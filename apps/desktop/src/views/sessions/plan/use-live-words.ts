@@ -1,5 +1,5 @@
 import type { ProjectId, ShapeProposalDto, TaskDto } from '@10db/contracts';
-import { useTasks, useWorkstreams } from '../../../daemon/queries';
+import { useNamedReach, useTasks, useWorkstreams } from '../../../daemon/queries';
 import { taskLiveWord, type LiveWord } from './live-state';
 
 /** What an accepted goal or task row says about its tasks now, from the caches the Board reads. */
@@ -10,7 +10,9 @@ export function useLiveWords(
   readonly words: readonly LiveWord[];
   readonly tasks: readonly (TaskDto | undefined)[];
 } | null {
-  const tasks = useTasks(projectId);
+  // A task finished long ago is in no default list: it is named, so it still reads as done and not as removed.
+  const reach = useNamedReach(projectId, row.converted === null ? [] : row.converted.taskIds);
+  const tasks = useTasks(projectId, reach);
   const workstreams = useWorkstreams({ active: false });
   if ((row.kind !== 'goal' && row.kind !== 'task') || row.converted === null) return null;
   const byId = new Map((tasks.data ?? []).map((t) => [t.id, t]));

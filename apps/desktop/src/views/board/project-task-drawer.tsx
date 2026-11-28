@@ -2,6 +2,7 @@ import { Delivery, type ProjectViewDto, type TaskId, type WorkstreamDto } from '
 import {
   useBatches,
   useBoardColumns,
+  useNamedReach,
   useTask,
   useTasks,
   useWorkstreams,
@@ -38,10 +39,12 @@ export function ProjectTaskDrawer({
   onOpenBoard,
   onClose,
 }: ProjectTaskDrawerProps) {
-  const tasks = useTasks(project.id).data ?? [];
+  // An old finished task is in no default list: it is named, and its batch comes with it.
+  const reach = useNamedReach(project.id, [taskId]);
+  const tasks = useTasks(project.id, reach).data ?? [];
   const columns = useBoardColumns(project.id).data ?? [];
   const workstreams = useWorkstreams({ active: false }).data ?? [];
-  const batchList = useBatches(project.id).data ?? [];
+  const batchList = useBatches(project.id, reach).data ?? [];
   // The list's task has no description or criteria; the drawer shows and edits the task read whole.
   const task = useTask(taskId).data;
   if (task === undefined || !tasks.some((t) => t.id === taskId)) return null;

@@ -1,0 +1,102 @@
+import {
+  BatchState,
+  BoardStatus,
+  LIST_SETTLED_WINDOW,
+  TaskStatus,
+  type BatchDto,
+  type BatchId,
+  type GoalId,
+  type TaskDto,
+  type TaskId,
+} from '@10db/contracts';
+import { describe, expect, it } from 'vitest';
+import { windowBatches, windowTasks } from './list-window';
+
+let counter = 0;
+
+function task(patch: Partial<TaskDto> & { readonly settled?: boolean } = {}): TaskDto {
+  counter += 1;
+  const { settled, ...rest } = patch;
+  // A cast at the fixture: only the fields the window reads are filled.
+  return {
+    id: `task_${String(counter).padStart(4, '0')}` as TaskId,
+    status: settled === true ? TaskStatus.Done : TaskStatus.Open,
+    boardStatus: settled === true ? BoardStatus.Done : BoardStatus.Ready,
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, counter)).toISOString(),
+    dependsOn: [],
+    goalId: null,
+    ...rest,
+  } as TaskDto;
+}
+
+function batch(patch: Partial<BatchDto> = {}): BatchDto {
+  counter += 1;
+  // A cast at the fixture: only the fields the window reads are filled.
+  return {
+    id: `batch_${String(counter).padStart(4, '0')}` as BatchId,
+    state: BatchState.Shipped,
+    ciFixOf: null,
+    ...patch,
+  } as BatchDto;
+}
+
+const ids = (list: readonly { readonly id: string }[]) => list.map((item) => item.id);
+
+describe('windowTasks', () => {
+  it('keeps every open task and only the newest settled ones, in the order given', () => {
+    const open = task();
+    const old = Array.from({ length: LIST_SETTLED_WINDOW + 5 }, () => task({ settled: true }));
+    const all = [open, ...old];
+    const window = windowTasks(all, {});
+    expect(ids(window)).toEqual([open.id, ...ids(old.slice(5))]);
+  });
+
+  it('reaches a goal, a named task, a dependency of a kept task, or all history on request', () => {
+    const goalId = 'goal_0001' as GoalId;
+    // The older settled tasks first, so the newest fifty are the fillers.
+    const ofGoal = task({ settled: true, goalId });
+    const named = task({ settled: true });
+    const dependency = task({ settled: true });
+    const forgotten = task({ settled: true });
+    const fillers = Array.from({ length: LIST_SETTLED_WINDOW }, () => task({ settled: true }));
+    const waiting = task({ dependsOn: [dependency.id] });
+    const all = [ofGoal, named, dependency, forgotten, ...fillers, waiting];
+
+    expect(ids(windowTasks(all, {}))).toEqual(
+      [...ids(fillers), waiting.id, dependency.id].sort(order(all)),
+    );
+    expect(ids(windowTasks(all, { goalId }))).toContain(ofGoal.id);
+    expect(ids(windowTasks(all, { taskIds: [named.id] }))).toContain(named.id);
+    expect(windowTasks(all, { history: true })).toEqual(all);
+  });
+});
+
+describe('windowBatches', () => {
+  it('keeps unfinished batches, the batches the window tasks ran in, and the fixes around them, newest first', () => {
+    const shippedOld = batch();
+    const shippedForOpenTask = batch();
+    const root = batch();
+    const fix = batch({ ciFixOf: root.id });
+    const open = batch({ state: BatchState.Open });
+    const all = [shippedOld, shippedForOpenTask, root, fix, open];
+    const kept = task();
+    const forgotten = task({ settled: true });
+    const runs = [
+      { taskId: kept.id, batchId: shippedForOpenTask.id },
+      { taskId: kept.id, batchId: fix.id },
+      { taskId: forgotten.id, batchId: shippedOld.id },
+    ];
+    const window = windowBatches(all, runs, new Set([kept.id]), {});
+    expect(ids(window)).toEqual([open.id, fix.id, root.id, shippedForOpenTask.id]);
+    expect(ids(windowBatches(all, runs, new Set([forgotten.id]), {}))).toContain(shippedOld.id);
+    expect(ids(windowBatches(all, runs, new Set(), { history: true }))).toEqual(
+      [...ids(all)].reverse(),
+    );
+  });
+});
+
+/** Orders IDs as `all` does. */
+function order(all: readonly TaskDto[]) {
+  const index = new Map(all.map((t, i) => [t.id as string, i]));
+  return (a: string, b: string) => (index.get(a) ?? 0) - (index.get(b) ?? 0);
+}

@@ -158,6 +158,40 @@ describe('API', () => {
   });
 });
 
+describe('the task and batch lists', () => {
+  const projectId = mintId('Project');
+  const goalId = mintId('Goal');
+  const taskId = mintId('Task');
+
+  it('read what they reach from the query string and refuse one that names no task', async () => {
+    const asked: unknown[] = [];
+    const services = stubServices({
+      listTaskWindow: (_project, reach) => {
+        asked.push(reach);
+        return [];
+      },
+      listBatchWindow: (_project, reach) => {
+        asked.push(reach);
+        return [];
+      },
+    });
+    const query = `?goalId=${goalId}&taskIds=${taskId}&history=all`;
+    for (const list of ['tasks', 'batches'])
+      expect(
+        (await app(services).request(`/projects/${projectId}/${list}${query}`, auth)).status,
+      ).toBe(200);
+    expect((await app(services).request(`/projects/${projectId}/tasks`, auth)).status).toBe(200);
+    expect(asked).toEqual([
+      { goalId, taskIds: [taskId], history: true },
+      { goalId, taskIds: [taskId], history: true },
+      {},
+    ]);
+    expect(
+      (await app(services).request(`/projects/${projectId}/tasks?taskIds=not-a-task`, auth)).status,
+    ).toBe(400);
+  });
+});
+
 describe('shape routes', () => {
   const projectId = mintId('Project');
   const shapeId = mintId('Shape');

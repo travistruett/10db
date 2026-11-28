@@ -19,6 +19,7 @@ import {
   TaskStartResult,
   WorkstreamChangesDto,
   WorkstreamDto,
+  listReachQuery,
   type BatchId,
   type BoardColumnDelete,
   type BoardColumnId,
@@ -29,6 +30,7 @@ import {
   type InboxItemId,
   type InboxPageQuery,
   type KeepAwakeMode,
+  type ListReach,
   type ProjectId,
   type ProjectInput,
   type ProjectPatch,
@@ -58,8 +60,13 @@ export const queryKeys = {
   projects: ['projects'],
   /** The Workbench setup read for a project (`useWorkbenchSetup`). */
   workbenchSetup: (projectId: ProjectId) => ['workbench-setup', projectId] as const,
-  tasks: (projectId: ProjectId) => ['tasks', projectId] as const,
-  batches: (projectId: ProjectId) => ['batches', projectId] as const,
+  /** A reach beyond the default window has a key of its own, under the project's, so events refresh it too. */
+  tasks: (projectId: ProjectId, reach?: ListReach) =>
+    reach === undefined ? (['tasks', projectId] as const) : (['tasks', projectId, reach] as const),
+  batches: (projectId: ProjectId, reach?: ListReach) =>
+    reach === undefined
+      ? (['batches', projectId] as const)
+      : (['batches', projectId, reach] as const),
   boardColumns: (projectId: ProjectId) => ['board-columns', projectId] as const,
   workstreams: (active: boolean) => ['workstreams', { active }] as const,
   inbox: ['inbox'],
@@ -101,25 +108,60 @@ export function useProjects() {
 }
 
 /** The project's task list as its rows say it; a task's description and criteria are in `useTask`. */
-async function readTaskList(client: DaemonClient, projectId: ProjectId): Promise<TaskDto[]> {
+async function readTaskList(
+  client: DaemonClient,
+  projectId: ProjectId,
+  reach?: ListReach,
+): Promise<TaskDto[]> {
   const rows = await readJson(
-    await client.projects[':projectId'].tasks.$get({ param: { projectId } }),
+    await client.projects[':projectId'].tasks.$get({
+      param: { projectId },
+      query: listReachQuery(reach),
+    }),
     TaskRowList,
   );
   return rows.map((row) => fromTaskRow(projectId, row));
 }
 
 /**
- * The project's tasks. Each carries what the Board and the lists show; its `description`, `acceptanceCriteria`
+ * The project's open tasks and its newest finished ones, plus what `reach` names: a goal's tasks, tasks by
+ * ID (a view that looks a task up by ID names it, since an older finished task isn't in the default list)
+ * or all of history. Each carries what the Board and the lists show; its `description`, `acceptanceCriteria`
  * and the reasons for its rigor are empty here, and `useTask` reads them.
  */
-export function useTasks(projectId: ProjectId | null) {
+export function useTasks(projectId: ProjectId | null, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? queryKeys.tasks(projectId) : ['tasks', 'none'],
-    queryFn: async () => (projectId ? readTaskList(client, projectId) : []),
+    queryKey: projectId ? queryKeys.tasks(projectId, reach) : ['tasks', 'none'],
+    queryFn: async () => (projectId ? readTaskList(client, projectId, reach) : []),
     enabled: projectId !== null,
+    placeholderData: keepWithinProject(projectId),
   });
+}
+
+/**
+ * The reach a view passes to `useTasks` and `useBatches` to find tasks it knows by ID: none while the
+ * project's list already has them all, so the view shares that list, and otherwise the ones it lacks,
+ * which are tasks finished long ago.
+ */
+export function useNamedReach(
+  projectId: ProjectId | null,
+  ids: readonly TaskId[],
+): ListReach | undefined {
+  const listed = useTasks(projectId);
+  if (listed.data === undefined || ids.length === 0) return undefined;
+  const have = new Set(listed.data.map((t) => t.id));
+  const missing = ids.filter((id) => !have.has(id));
+  return missing.length === 0 ? undefined : { taskIds: missing };
+}
+
+/**
+ * While a wider reach loads, a project's list keeps showing what it had; another project's list never
+ * stands in for it.
+ */
+function keepWithinProject<T>(projectId: ProjectId | null) {
+  return (previous: T | undefined, previousQuery: { readonly queryKey: QueryKey } | undefined) =>
+    previousQuery?.queryKey[1] === projectId ? previous : undefined;
 }
 
 /**
@@ -160,26 +202,34 @@ export function useBatchesOfProjects(projectIds: readonly ProjectId[]) {
       queryKey: queryKeys.batches(projectId),
       queryFn: async () =>
         readJson(
-          await client.projects[':projectId'].batches.$get({ param: { projectId } }),
+          await client.projects[':projectId'].batches.$get({ param: { projectId }, query: {} }),
           BatchList,
         ),
     })),
   });
 }
 
-/** Every batch of the project, newest first; the board lists them and finds each shipped pull request. */
-export function useBatches(projectId: ProjectId | null) {
+/**
+ * The project's unfinished batches and those its listed tasks ran in, newest first; the board finds each
+ * task's pull request among them. A view that asks `useTasks` for a `reach` asks here for the same one, so
+ * a task and its batch arrive together.
+ */
+export function useBatches(projectId: ProjectId | null, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? queryKeys.batches(projectId) : ['batches', 'none'],
+    queryKey: projectId ? queryKeys.batches(projectId, reach) : ['batches', 'none'],
     queryFn: async () =>
       projectId
         ? readJson(
-            await client.projects[':projectId'].batches.$get({ param: { projectId } }),
+            await client.projects[':projectId'].batches.$get({
+              param: { projectId },
+              query: listReachQuery(reach),
+            }),
             BatchList,
           )
         : [],
     enabled: projectId !== null,
+    placeholderData: keepWithinProject(projectId),
   });
 }
 
