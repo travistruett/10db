@@ -3845,10 +3845,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'push' }),
   });
   const httpLog = logger.child({ component: 'http' });
+  const lagLog = logger.child({ component: 'event-loop' });
   const stopLagMonitor = startLagMonitor({
     clock,
     report: (summary) => {
-      logger.child({ component: 'event-loop' }).warn(summary, 'event loop lag');
+      lagLog.warn(summary, 'event loop lag');
     },
   });
   const app = createApp({

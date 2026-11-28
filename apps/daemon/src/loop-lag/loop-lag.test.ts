@@ -28,11 +28,10 @@ function run(histogram: LagHistogram): LagSummary[] {
 }
 
 describe('startLagMonitor', () => {
-  it('reports the window p50, p99 and max once a minute when p99 is over 50 ms', () => {
+  it('reports a window whose p99 is over 50 ms or whose max is over 250 ms, and nothing for a quiet one', () => {
     expect(run(histogramOf(4, 120, 900))).toEqual([{ p50Ms: 4, p99Ms: 120, maxMs: 900 }]);
-  });
-
-  it('writes nothing when p99 is 50 ms or under, however high the max', () => {
-    expect(run(histogramOf(1, 50, 900))).toEqual([]);
+    // A freeze of seconds is one sample among thousands: the p99 stays low and the max shows it.
+    expect(run(histogramOf(1, 2, 1500))).toEqual([{ p50Ms: 1, p99Ms: 2, maxMs: 1500 }]);
+    expect(run(histogramOf(1, 50, 250))).toEqual([]);
   });
 });

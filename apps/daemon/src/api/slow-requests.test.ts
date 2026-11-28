@@ -24,10 +24,10 @@ function appWithClock(): { app: Hono; reports: SlowRequest[] } {
 describe('slowRequestLog', () => {
   it('reports a request over 250 ms by its route pattern, with method, status, time and size', async () => {
     const { app, reports } = appWithClock();
-    const response = await app.request('/tasks/t-1?ms=400');
-    const body = await response.text();
+    await app.request('/tasks/t-1?ms=400');
+    // A JSON body declares no length, and the log never reads a body to count it.
     expect(reports).toEqual([
-      { route: '/tasks/:id', method: 'GET', status: 202, ms: 400, bytes: body.length },
+      { route: '/tasks/:id', method: 'GET', status: 202, ms: 400, bytes: null },
     ]);
   });
 
