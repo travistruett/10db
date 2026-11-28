@@ -159,15 +159,12 @@ function projectFilter(search: Record<string, unknown>): { project?: ProjectId }
 const factoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/factory',
-  // `goal` opens that goal's row, so a goal page's "Show in Factory" lands on the goal expanded. `task` opens
-  // that task's drawer over the page, so Back and a shared link reopen it.
+  // `task` opens that task's drawer over the page, so Back and a shared link reopen it.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { goal?: GoalId; project?: ProjectId; view?: FactoryMode; task?: TaskId } => {
-    const goal = GoalId.safeParse(search['goal']);
+  ): { project?: ProjectId; view?: FactoryMode; task?: TaskId } => {
     const task = TaskId.safeParse(search['task']);
     return {
-      ...(goal.success ? { goal: goal.data } : {}),
       ...(task.success ? { task: task.data } : {}),
       ...projectFilter(search),
       // Only Metrics is named in the link; Live is the page without it.

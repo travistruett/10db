@@ -48,6 +48,7 @@ import { PlannedIn } from '../factory/planned-in';
 import type { TaskRow } from '../factory/task-rows';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { WorkOnThis } from '../workbench/work-on-this';
 import { DiscussButton } from './discuss-button';
 import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
@@ -119,6 +120,7 @@ export function GoalPage({
               <Text size="sm" c="dimmed">{`${String(summary.newItems)} new since you looked`}</Text>
             ) : null}
           </Group>
+          <WorkOnThis project={project} goalId={goal.id} />
           <DiscussButton goalId={goal.id} />
           <Menu position="bottom-end">
             <Menu.Target>
@@ -131,11 +133,6 @@ export function GoalPage({
                 renderRoot={(props) => <Link {...props} to="/board" search={{ goal: goal.id }} />}
               >
                 Show on Board
-              </Menu.Item>
-              <Menu.Item
-                renderRoot={(props) => <Link {...props} to="/factory" search={{ goal: goal.id }} />}
-              >
-                Show in Factory
               </Menu.Item>
               <Menu.Item leftSection={<IconPencil size={14} aria-hidden />} onClick={startEditing}>
                 Edit Goal

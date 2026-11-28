@@ -69,7 +69,6 @@ export interface ProjectListProps {
   readonly entries: readonly ProjectEntry[];
   /** Each task's goal, for telling a project's work in a goal from the rest. */
   readonly goalOf: ReadonlyMap<TaskId, GoalId | null>;
-  readonly linkedGoalId: GoalId | undefined;
   readonly now: number;
   /** Whether the daemon takes a retry of this failed run. */
   readonly canRetry: (ws: WorkstreamDto) => boolean;
@@ -295,9 +294,7 @@ function ProjectItem({
           select(project.id);
         }}
       >
-        {hasGoals ? (
-          <GoalList project={project} list={goals} linkedGoalId={props.linkedGoalId} />
-        ) : null}
+        {hasGoals ? <GoalList project={project} list={goals} /> : null}
         {hasGoals && loose.length + passes.length > 0 ? (
           <Text size="xs" fw={600} c="dimmed" pt={16} pb={6}>
             Not in a goal
@@ -343,22 +340,18 @@ const withPasses = (e: ProjectEntry): BarCounts => {
  * work. Projects that need the builder come first and start open, idle ones last and folded.
  */
 export function ProjectList(props: ProjectListProps) {
-  const { entries, linkedGoalId } = props;
+  const { entries } = props;
   const ranked = [...entries].sort(
     (a, b) =>
       projectRank(withPasses(a)) - projectRank(withPasses(b)) ||
       latestOf(b).localeCompare(latestOf(a)) ||
       a.project.name.localeCompare(b.project.name),
   );
-  const holdsLinked = (e: ProjectEntry): boolean =>
-    linkedGoalId !== undefined && (e.goals?.goals.some((g) => g.goal.id === linkedGoalId) ?? false);
   const goalAsks = (e: ProjectEntry): boolean =>
     e.goals?.goals.some((g) => OPENING_GOALS.has(g.digest.status)) ?? false;
   // One project shown opens whatever it holds; several open only those with something going on.
   const opened = ranked
-    .filter(
-      (e) => entries.length === 1 || startsOpen(withPasses(e)) || goalAsks(e) || holdsLinked(e),
-    )
+    .filter((e) => entries.length === 1 || startsOpen(withPasses(e)) || goalAsks(e))
     .map((e) => e.project.id);
   return (
     <Stack component="section" aria-labelledby="factory-projects" gap={12}>
