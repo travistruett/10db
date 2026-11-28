@@ -61,7 +61,9 @@ export function useSavePerson() {
             await client.people[':personId'].$put({ param: { personId: id }, json: input }),
             PersonDto,
           ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PEOPLE_KEY }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: PEOPLE_KEY });
+    },
   });
 }
 
@@ -71,7 +73,9 @@ export function useRemovePerson() {
   return useMutation({
     mutationFn: async (id: PersonId) =>
       readJson(await client.people[':personId'].$delete({ param: { personId: id } }), z.object({})),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PEOPLE_KEY }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: PEOPLE_KEY });
+    },
   });
 }
 
@@ -92,7 +96,10 @@ export function useSetSlackToken() {
       readJson(await client.slack.token.$put({ json: input }), SlackStatusDto),
     // The variable is the bot token: nothing keeps it once the call settles.
     gcTime: 0,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: SLACK_KEY }),
+    onSuccess: (status) => {
+      queryClient.setQueryData(SLACK_KEY, status);
+      void queryClient.invalidateQueries({ queryKey: SLACK_KEY });
+    },
   });
 }
 
@@ -105,7 +112,10 @@ export function useRemoveSlackWorkspace() {
         await client.slack.workspaces[':teamId'].$delete({ param: { teamId } }),
         SlackStatusDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: SLACK_KEY }),
+    onSuccess: (status) => {
+      queryClient.setQueryData(SLACK_KEY, status);
+      void queryClient.invalidateQueries({ queryKey: SLACK_KEY });
+    },
   });
 }
 
@@ -152,7 +162,9 @@ export function useSetStakeholderTimers() {
   return useMutation({
     mutationFn: async (timers: StakeholderTimersDto) =>
       readJson(await client.stakeholders.timers.$put({ json: timers }), StakeholderTimersDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TIMERS_KEY }),
+    onSuccess: (timers) => {
+      queryClient.setQueryData(TIMERS_KEY, timers);
+    },
   });
 }
 
@@ -180,11 +192,11 @@ export function useSetRoutingRules(projectId: ProjectId) {
         }),
         RuleList,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ROUTING_RULES_KEY }),
-        queryClient.invalidateQueries({ queryKey: QUESTION_ROUTES_KEY }),
-      ]),
+    onSuccess: (rules) => {
+      queryClient.setQueryData([...ROUTING_RULES_KEY, projectId], rules);
+      void queryClient.invalidateQueries({ queryKey: ROUTING_RULES_KEY });
+      void queryClient.invalidateQueries({ queryKey: QUESTION_ROUTES_KEY });
+    },
   });
 }
 
@@ -240,11 +252,11 @@ function useInboxMutation<V>(call: (variables: V) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: call,
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: INBOX_KEY }),
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-      ]),
+    // Started, not awaited: a returned promise would hold the card's spinner until the lists are read again.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: INBOX_KEY });
+      void queryClient.invalidateQueries({ queryKey: ['workstreams'] });
+    },
   });
 }
 

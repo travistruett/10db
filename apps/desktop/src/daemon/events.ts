@@ -233,8 +233,9 @@ export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly Qu
 const PER_CALL_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryKey[]>>> = {
   // Written into its pass's cached page (`writePassActivity`); nothing a list shows follows it.
   'session.activity': [],
-  // The context a run has used, which its workstream's row carries.
-  'session.context': [['workstreams']],
+  // The context a run has used, which its workstream's row carries. Only a running session sends it, so only
+  // the active runs are read again, not the whole history.
+  'session.context': [queryKeys.workstreams(true)],
 };
 
 /** Every query an event makes stale. */
