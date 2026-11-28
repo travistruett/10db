@@ -4,6 +4,9 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "daemon_connection",
+            "startup_status",
+            "open_sidecar_log",
+            "retry_daemon_start",
             "update_tray",
             "open_app_page",
             "start_dictation",

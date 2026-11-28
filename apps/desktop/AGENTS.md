@@ -7,8 +7,8 @@ tokens; the app still uses the main listener.
 - Daemon calls go through `src/daemon/client.ts` (Hono typed client over `AppType`). Never
   hand-write a fetch to the daemon. Parse every response with its `@10db/contracts` schema via `readJson`.
 - The UI gets its daemon connection from `DaemonProvider` (Tauri `daemon_connection`, or
-  `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it also polls `/health` and owns the connecting,
-  reconnecting and version-mismatch states. A page coming back (`visibilitychange` to visible, `pageshow`, `online`,
+  `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it also polls `/health` and owns the connecting
+  (the startup screen, `src/startup/AGENTS.md`), reconnecting and version-mismatch states. A page coming back (`visibilitychange` to visible, `pageshow`, `online`,
   `focus`) asks at once rather than waiting on a timer the browser held, one attempt at a time. Use `useDaemon()`
   and the hooks in `src/daemon/queries.ts`.
 - One event stream (`useEventStream`) invalidates queries by entity type (`INVALIDATIONS`). Don't poll lists. An
@@ -98,6 +98,7 @@ tokens; the app still uses the main listener.
 Each view's notes are in its own `src/views/<view>/AGENTS.md` (and a module's in `src/<module>/AGENTS.md`).
 Read the ones for what you touch, and write a view's notes there, not here. This file keeps what crosses views.
 
+- `startup/`: the startup screen until the daemon first answers: the mark filling, the boot steps (`src/startup/AGENTS.md`)
 - `conversation/`: the conversation kit: markdown, the windowed list, tool call cards (`src/conversation/AGENTS.md`)
 - `screens/`: screens for Plan's `see_screen` (`src/screens/AGENTS.md`)
 - `served/`: the phone's app, a second build of this UI the daemon serves on the share listener (`src/served/AGENTS.md`)
