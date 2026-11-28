@@ -58,5 +58,26 @@
   on `at`, so its cost grows with the log's notices. Bounding it to the window is a change to the query, not to
   the index.
 
+- **Measured against the audit's figures.** The live database could not be read from the lane, so its own
+  before and after are the audit's: 35 to 2 ms for Activity's page and 25 to 1 ms for rule stats, with a full
+  `events(type, seq)` index. Two further runs tie the partial index to those figures. Each is a median of 20 runs
+  of `pageActivity` and `ruleStats` in ms, on the same file with no index, the partial index, and the audit's
+  full index.
+  - A synthetic database sized to the audit's "before": 160,000 events and 600 notices that fold into 40 rows, so
+    the page reads every notice in the log.
+
+    | Read                     | No index | Partial index | Full index |
+    | ------------------------ | -------- | ------------- | ---------- |
+    | Activity, all projects   | 26.70    | 1.99          | 1.95       |
+    | Rule stats, all projects | 24.72    | 0.48          | 0.44       |
+    | Rule stats, one project  | 25.69    | 0.25          | 0.24       |
+
+  - The partial index was never more than 0.4 ms slower than the full one in seven shapes, from 100,000 to 400,000 events and 500
+    to 3,000 notices. The slowest read with it was a first page that folds 1,500 notices, 5.74 ms against 5.41 ms
+    with the full index and 77.82 ms with none.
+
+  Both reads cost what the log's notices cost, not what the log costs. A measurement on the live database itself is
+  still owed; the audit's replay scripts make it.
+
 - **Turned down:** the full `events(type, seq)` index the task first named; ANALYZE or `PRAGMA optimize`, which
   would change every plan in the database at once; and a unary `+type` for the by-entity reads.
