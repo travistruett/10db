@@ -4,6 +4,7 @@ export {
   raiseDockerMayBeNeededNote,
   raiseDockerOnNote,
 } from './docker-card';
+export { createCreditsCard } from './credits-card';
 export { createJudgeOutageCard } from './judge-outage-card';
 export {
   AutoCeilingChoice,

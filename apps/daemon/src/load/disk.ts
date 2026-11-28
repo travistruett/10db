@@ -10,10 +10,10 @@ import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
 import { CardTier, decidedByBuilder } from '../inbox';
 
 /**
- * Where the free-disk floor is set. Settings has no Capacity section yet, so the link opens Settings
- * itself; the floor is read from the `capacity` app setting (`capacity.ts`).
+ * Where the free-disk floor is set: Settings › Capacity, read from the `capacity` app setting
+ * (`capacity.ts`).
  */
-const CAPACITY_SETTINGS = { to: 'settings', section: 'overview', label: 'Open Settings' } as const;
+const CAPACITY_SETTINGS = { to: 'settings', section: 'capacity', label: 'Open Capacity' } as const;
 
 /** How far above the floor free disk must climb before a hold ends, so it doesn't flap at the edge. */
 export const CLEAR_MARGIN_BYTES = 5_000_000_000;
