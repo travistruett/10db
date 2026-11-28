@@ -754,11 +754,13 @@ export function createServices(deps: {
     listBatchWindow(projectId, reach) {
       if (reach.history === true)
         return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
-      const taskIds = new Set(windowTasks(listTasks(db, projectId), reach).map((t) => t.id));
+      const listed = listTasks(db, projectId);
+      const inWindow = new Set(windowTasks(listed, reach).map((t) => t.id));
+      const leftOut = new Set(listed.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
       return windowBatches(
         listBatches(db, { projectId }),
         listWorkstreams(db, { projectId }),
-        taskIds,
+        leftOut,
         reach,
       );
     },

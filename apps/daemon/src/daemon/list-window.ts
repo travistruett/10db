@@ -46,14 +46,16 @@ export interface BatchRun {
 }
 
 /**
- * The batches a project's list sends by default, newest first: the unfinished ones, every batch a task of
- * the window ran in, and the fixes and roots beside those (a pull request's CI fix finds its root, and a
- * root its fixes). `batches` come oldest first, as the store lists them. All of history on request.
+ * The batches a project's list sends by default, newest first: the unfinished ones, every batch a run
+ * ran in unless its task is one the task window left out (`leftOutTaskIds`: listed, settled and old), and
+ * the fixes and roots beside those (a pull request's CI fix finds its root, and a root its fixes). A run
+ * of a task the list no longer shows, such as a removed one, keeps its batch, which the builder just
+ * closed. `batches` come oldest first, as the store lists them. All of history on request.
  */
 export function windowBatches(
   batches: readonly BatchDto[],
   runs: readonly BatchRun[],
-  windowTaskIds: ReadonlySet<TaskId>,
+  leftOutTaskIds: ReadonlySet<TaskId>,
   reach: ListReach,
 ): BatchDto[] {
   const newestFirst = [...batches].reverse();
@@ -63,7 +65,7 @@ export function windowBatches(
     if (UNFINISHED_BATCH_STATES.includes(batch.state)) keep.add(batch.id);
   }
   for (const run of runs) {
-    if (run.batchId !== null && windowTaskIds.has(run.taskId)) keep.add(run.batchId);
+    if (run.batchId !== null && !leftOutTaskIds.has(run.taskId)) keep.add(run.batchId);
   }
   const beside = new Set<BatchId>();
   for (const batch of batches) {

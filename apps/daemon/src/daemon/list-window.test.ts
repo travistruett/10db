@@ -82,9 +82,15 @@ describe('windowBatches', () => {
       { taskId: kept.id, batchId: fix.id },
       { taskId: forgotten.id, batchId: shippedOld.id },
     ];
-    const window = windowBatches(all, runs, new Set([kept.id]), {});
+    const window = windowBatches(all, runs, new Set([forgotten.id]), {});
     expect(ids(window)).toEqual([open.id, fix.id, root.id, shippedForOpenTask.id]);
-    expect(ids(windowBatches(all, runs, new Set([forgotten.id]), {}))).toContain(shippedOld.id);
+    expect(ids(windowBatches(all, runs, new Set(), {}))).toContain(shippedOld.id);
+    // A removed task is not listed, so it is never left out: its closed batch stays.
+    const removed = task();
+    const closed = batch({ state: BatchState.Closed });
+    expect(
+      ids(windowBatches([closed], [{ taskId: removed.id, batchId: closed.id }], new Set(), {})),
+    ).toEqual([closed.id]);
     expect(ids(windowBatches(all, runs, new Set(), { history: true }))).toEqual(
       [...ids(all)].reverse(),
     );
