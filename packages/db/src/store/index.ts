@@ -23,6 +23,7 @@ export * from './gate-history';
 export * from './goal-digest';
 export * from './goal-removal';
 export * from './folder-lanes';
+export * from './goal-discussion';
 export * from './goals';
 export * from './handoffs';
 export * from './hazard-assessment';

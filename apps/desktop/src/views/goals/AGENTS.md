@@ -23,6 +23,10 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
   how it is proven and whether it is) and Plan (Planned in and Open Session, or "Adopted from a brief").
+- `discuss-button.tsx` is Discuss, beside the ⋯ menu in the content row: a split button whose press (and "New Session
+  About This Goal") is `useDiscussGoal` (`POST /goals/:goalId/discuss`) and then opens the new session; its
+  menu also holds "Continue “<title>”" when a session planned the goal (`useShapeOf`). A refusal's words show
+  beside it.
 - `goal-edit-form.tsx` is Edit Goal (the ⋯ menu and the pencil on About This Goal): the page swaps About and Done
   When for the form in place, and `useEditGoal` sends `PATCH /goals/:goalId` (`GoalPatch`). Title, objective, what
   matters most (empty clears it), the notes and the unproven criteria change; a criterion's check kind does not

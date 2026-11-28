@@ -42,6 +42,8 @@ export interface PlanWorld {
   /** Keys in `convertedTasks` whose task is cancelled, by a converted remove_task or by the single-task Remove action. */
   readonly removedTasks: ReadonlySet<string>;
   readonly convertedGoals: ReadonlySet<GoalId>;
+  /** Whether an addition may name this goal: one this conversation converted, or the one it was started to discuss. */
+  takesAdditions(id: GoalId): boolean;
   /** Why this task cannot be a basis, or null when it is a finished task of the project. */
   basisProblem(id: TaskId): string | null;
   /** Why a record cannot supersede this decision, or null when it is a current one that applies. */
@@ -235,8 +237,10 @@ export function validatePlan(draft: PlanDraft, world: PlanWorld): string[] {
   });
   draft.additions.forEach((t, i) => {
     const label = `Addition ${String(i + 1)}`;
-    if (!world.convertedGoals.has(t.goalId))
-      errors.push(`${label}, goal: ${t.goalId} is not a goal this conversation converted`);
+    if (!world.takesAdditions(t.goalId))
+      errors.push(
+        `${label}, goal: ${t.goalId} is not a goal this conversation converted or was started to discuss`,
+      );
     if (t.criteria.length === 0)
       errors.push(`${label}, criteria: a task needs at least one acceptance criterion`);
     for (const area of t.areas)

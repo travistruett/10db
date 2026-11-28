@@ -840,6 +840,14 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(nextStep).toContainText('Nothing has run yet. All 2 tasks are ready.');
   await expect(nextStep.getByRole('button', { name: 'Start 2 Ready Tasks' })).toBeVisible();
   await expectAccessible(taskPage, 'a goal page');
+  // Discuss opens a new session that starts from the goal: its first message names the goal, by its id too.
+  await taskPage.getByRole('button', { name: 'Discuss', exact: true }).click();
+  await expect(taskPage).toHaveURL(/\/sessions\?chat=/);
+  await expect(
+    taskPage.getByRole('article', { name: 'You' }).getByText(/Let's talk about this goal \(gol_/),
+  ).toBeVisible();
+  await taskPage.goBack();
+  await expect(taskPage.getByRole('region', { name: 'Next step' })).toBeVisible();
   // Edit Goal turns the About card into a form; Save returns to the card with the new words.
   await taskPage.getByRole('button', { name: 'Edit Goal' }).click();
   const editForm = taskPage.getByRole('form', { name: 'Edit Goal' });

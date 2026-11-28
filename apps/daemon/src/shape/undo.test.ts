@@ -18,6 +18,7 @@ import {
 } from '@10db/contracts';
 import {
   createTestStore,
+  findShapeLinkOfGoal,
   getDecision,
   getGoal,
   getPrinciple,
@@ -32,6 +33,7 @@ import {
   insertGoalTask,
   latestShapeAccept,
   listShapeLinks,
+  recordGoalDiscussion,
   listShapeProposals,
   listShapeQuestions,
   schema,
@@ -282,6 +284,76 @@ describe('Undo Accept', () => {
         history: true,
       }).map((id) => getPrinciple(store.db, id).state),
     ).toEqual([KnowledgeState.Withdrawn]);
+  });
+
+  it('lets a session started to discuss a goal add under it, and Undo takes back only the addition', () => {
+    const { store, projectId } = world();
+    // Another conversation made the goal; it is the one the goal was planned in.
+    const maker = newPlan(store, projectId);
+    accept(store, maker, {
+      goals: [
+        {
+          key: 'g',
+          title: 'Goal',
+          objective: 'Ship it',
+          ceremony: 'direct',
+          tasks: [{ key: 'g1', title: 'G one', areas: ['api'], size: 'S' }],
+        },
+      ],
+    });
+    const goalId = listShapeLinks(store.db, maker).find((l) => l.key === 'g')?.goalId;
+    if (goalId === undefined || goalId === null) throw new Error('no goal');
+    const addition = {
+      key: 'more',
+      title: 'More',
+      areas: ['api'],
+      size: 'S',
+      ceremony: 'direct',
+      goalId,
+    };
+    const stated = (shapeId: ShapeId): readonly string[] =>
+      store.write((ctx) => {
+        const source = insertShapeMessage(ctx, shapeId, {
+          author: ShapeMessageAuthor.Builder,
+          kind: ShapeMessageKind.Text,
+          body: 'Add this',
+        }).id;
+        const round = reconcileDraft(
+          ctx,
+          shapeId,
+          PlanDraft.parse(cited({ additions: [addition] }, source)),
+        );
+        return round.ok ? [] : round.errors;
+      }).value;
+
+    // A session that did not start from the goal may not add under it.
+    expect(stated(newPlan(store, projectId))).toEqual([
+      expect.stringContaining(
+        'is not a goal this conversation converted or was started to discuss',
+      ),
+    ]);
+
+    const session = store.write((ctx) =>
+      insertPlanSession(ctx, {
+        projectId,
+        title: 'Discuss',
+        origin: ShapeOrigin.App,
+        tabPosition: null,
+      }),
+    ).value;
+    store.write((ctx) => {
+      recordGoalDiscussion(ctx, session.chat.id, goalId);
+    });
+    const acceptId = accept(store, session.shape.id, { additions: [addition] });
+    const added = taskOf(store, session.shape.id, 'more');
+    expect(getTask(store.db, added).goalId).toBe(goalId);
+    // The goal is still the maker's: the discussion is no link to it.
+    expect(findShapeLinkOfGoal(store.db, goalId)?.shapeId).toBe(maker);
+
+    store.write((ctx) => undoAccept(ctx, session.shape.id, acceptId));
+    expect(getTask(store.db, added).status).toBe(TaskStatus.Cancelled);
+    expect(getGoal(store.db, goalId).taskIds).toContain(taskOf(store, maker, 'g1'));
+    expect(findShapeLinkOfGoal(store.db, goalId)?.shapeId).toBe(maker);
   });
 
   it('refuses and writes nothing when a task it would remove has any run, a goal holds a task it did not make, or an outside task waits on one', () => {

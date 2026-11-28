@@ -813,6 +813,8 @@ export interface ApiServices extends PlanRecordServices {
   searchChats(query: ChatSearchQuery): ChatSearchPage;
   /** A new chat on the project's account; ConflictError, in words, on an account that runs none yet. */
   createChat(input: ChatCreateInput): ChatDto;
+  /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
+  discussGoal(goalId: GoalId): ChatDto;
   /** Renames, moves or closes a tab, or picks a model between turns. */
   patchChat(id: ChatId, input: ChatPatchInput): Promise<ChatDto>;
   /** Ends the chat's session in whatever state it is in, then archives it and removes its folder. */
