@@ -14,6 +14,7 @@
   cursor: default;
 }
 
+.toggle,
 .changes {
   flex: none;
   display: inline-flex;
@@ -27,11 +28,19 @@
   transition: background-color 120ms ease;
 }
 
+.toggle {
+  align-items: center;
+  font-family: inherit;
+}
+
+.toggle:hover,
+.toggle[aria-pressed='true'],
 .changes:hover,
 .changes[aria-pressed='true'] {
   background: var(--mantine-color-default-hover);
 }
 
+.toggle:focus-visible,
 .changes:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 1px;

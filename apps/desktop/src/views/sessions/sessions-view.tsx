@@ -1,7 +1,6 @@
 import { ConversationState, type ChatDto, type ProjectId } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
-import { Box, Button, Group, Modal, Paper, Text, Tooltip } from '@mantine/core';
-import { IconLayoutSidebarRight } from '@tabler/icons-react';
+import { Box, Button, Group, Modal, Paper, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArchiveConfirm } from './archive-confirm';
 import { useOpenChats, usePatchChat, useUnarchiveChat } from '../../daemon/chat-queries';
@@ -440,29 +439,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           });
         }}
       />
-      {selected?.kind === 'fresh' ? (
-        <TitleRow
-          title={switcherFor('New Session')}
-          actions={
-            // Before the first message the Plan toggle decides whether the session starts with a Plan.
-            <Tooltip label={selected.tab.plan ? 'Close Plan' : 'Show Plan'}>
-              <Button
-                variant={selected.tab.plan ? 'light' : 'default'}
-                size="xs"
-                aria-pressed={selected.tab.plan}
-                leftSection={<IconLayoutSidebarRight size={14} stroke={1.5} />}
-                onClick={() => {
-                  const id = selected.tab.id;
-                  const on = !selected.tab.plan;
-                  setFresh((tabsNow) => setFreshPlan(tabsNow, id, on));
-                }}
-              >
-                Plan
-              </Button>
-            </Tooltip>
-          }
-        />
-      ) : null}
+      {selected?.kind === 'fresh' ? <TitleRow title={switcherFor('New Session')} /> : null}
       {closing.notice === null ? null : (
         <Paper role="status" withBorder px="sm" py={6} mx="md" mt="xs">
           <Group justify="space-between" wrap="nowrap">
@@ -492,6 +469,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               }}
               onModel={(model, effort) => {
                 setFresh((tabsNow) => setFreshModel(tabsNow, selected.tab.id, model, effort));
+              }}
+              onPlan={(on) => {
+                setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onChatMade={(chat, send) => {
                 chatMade(selected.tab, chat, send);
