@@ -15,6 +15,8 @@ const WINDOW_CALLS_MAX = 512;
 export const OUTAGE_RECOVERY_ANSWERS = 3;
 /** A cause that may clear alone is not raised again this soon after the card closed. */
 export const OUTAGE_COOLDOWN_MS = 30 * 60 * 1000;
+/** How often a card that is up is told how long the outage has lasted and how many calls have failed. */
+export const OUTAGE_UPDATE_MS = 60 * 60 * 1000;
 
 /** What a judge call came to, as far as the account's health goes. A call that was stopped says nothing. */
 export type JudgeCallHealth =
@@ -48,6 +50,10 @@ export interface JudgeOutage {
    * sink raises a card at once. Otherwise it is a timeout or a 5xx that may clear alone: a notice.
    */
   readonly hard: boolean;
+  /** When the outage began: its first failing call, or the first of a failing run that led to it. */
+  readonly since: Date;
+  /** The failed calls the sink has not been told of yet, so a card that outlives a restart keeps a running total. */
+  readonly newFailures: number;
   readonly taskId?: TaskId;
   readonly workstreamId?: WorkstreamId;
 }
@@ -57,6 +63,10 @@ export interface JudgeOutage {
  * Activity notice for a transient one.
  */
 export interface JudgeOutageSink {
+  /**
+   * Tells the outage: a hard one opens the card, and is told again each `OUTAGE_UPDATE_MS` it lasts, so
+   * the card can say how long and how many calls; a transient one posts a notice once.
+   */
   raise(outage: JudgeOutage): void;
   /** Closes the outage's card; called on the first answer after a failure, and once after a start. */
   clear(): void;
@@ -137,7 +147,8 @@ function causeOf(failure: Extract<JudgeCallHealth, { kind: 'failed' }>): {
  * that won't clear on its own, most calls failing over `OUTAGE_WINDOW_MS` (at least `OUTAGE_FAILURES` of
  * them), or failing for `OUTAGE_SILENCE_MS` with no answer between, tells the sink once. A tail of slow
  * answers among many good ones raises nothing. The card closes after `OUTAGE_RECOVERY_ANSWERS` answers in a
- * row; no cause is raised again within `OUTAGE_COOLDOWN_MS` of that.
+ * row; no cause is raised again within `OUTAGE_COOLDOWN_MS` of that. While a hard outage lasts the sink is
+ * told again each `OUTAGE_UPDATE_MS`, with how long it has lasted and how many calls failed since the last telling.
  */
 export function createJudgeOutageWatch(deps: {
   readonly clock: Clock;
@@ -162,6 +173,10 @@ export function createJudgeOutageWatch(deps: {
   let raisedHard = false;
   let answersSinceRaise = 0;
   let clearedAt: number | null = null;
+  // The raised outage's start, the failed calls the sink has not been told of, and when it was last told.
+  let outageSince = 0;
+  let untold = 0;
+  let toldAt = 0;
   // A card left open by a daemon that stopped during an outage is looked for once, at the first answer.
   let checkedAtStart = false;
 
@@ -170,6 +185,7 @@ export function createJudgeOutageWatch(deps: {
     raised = false;
     raisedHard = false;
     answersSinceRaise = 0;
+    untold = 0;
     clearedAt = deps.clock.now().getTime();
   };
 
@@ -209,13 +225,19 @@ export function createJudgeOutageWatch(deps: {
           "10db's judge is failing; the rules decide until it answers again",
         );
       }
+      if (raised) untold += 1;
       // A transient outage already told as a notice doesn't hide a hard cause that follows it.
-      if (raised && (raisedHard || !hard)) return;
+      if (raised && !hard) return;
+      if (raised && raisedHard && now - toldAt < OUTAGE_UPDATE_MS) return;
       const failed = calls.filter((c) => !c.ok).length;
       const mostFail = failed >= OUTAGE_FAILURES && failed > calls.length - failed;
       const lasting = mostFail || now - failingSince >= OUTAGE_SILENCE_MS;
       const cooling = clearedAt !== null && now - clearedAt < OUTAGE_COOLDOWN_MS;
       if (!raised && (cooling || (!hard && !lasting))) return;
+      if (!raised) {
+        outageSince = failingSince;
+        untold = failures;
+      }
       raised = true;
       raisedHard = hard;
       deps.sink.raise({
@@ -224,9 +246,13 @@ export function createJudgeOutageWatch(deps: {
         cause,
         fix,
         hard,
+        since: new Date(outageSince),
+        newFailures: untold,
         ...(health.taskId === undefined ? {} : { taskId: health.taskId }),
         ...(health.workstreamId === undefined ? {} : { workstreamId: health.workstreamId }),
       });
+      toldAt = now;
+      if (hard) untold = 0;
     } catch (error) {
       // Telling the builder must never break a decision, which has its own answer already.
       deps.logger.error({ err: error }, 'judge outage watch failed');

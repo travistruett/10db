@@ -1,9 +1,9 @@
-import { InboxState } from '@10db/contracts';
+import { EventType, InboxState, Urgency } from '@10db/contracts';
 import { createTestStore, listInbox, seedProject, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { noticesPosted } from '../../test/notices-posted';
-import { createEventBus, createStateStore, type StateStore } from '../events';
+import { createEventBus, createStateStore, type EventBus, type StateStore } from '../events';
 import { createInboxService, createJudgeOutageCard } from '../inbox';
 
 import { silentLogger } from '../log';
@@ -19,6 +19,7 @@ const request: JudgeRequest = {
 let store: Store;
 let close: () => void;
 let state: StateStore;
+let bus: EventBus;
 let clock: ManualClock;
 let status: number;
 let message = 'Insufficient credits';
@@ -28,7 +29,7 @@ function build() {
   const watch = createJudgeOutageWatch({
     clock,
     logger: silentLogger,
-    sink: createJudgeOutageCard({ state, inbox }),
+    sink: createJudgeOutageCard({ state, inbox, clock }),
   });
   return createJudge({
     state,
@@ -71,9 +72,15 @@ const cards = () =>
     c.title.startsWith('Unattended work skips more: '),
   );
 
+const allCards = () =>
+  listInbox(state.db, {
+    states: [InboxState.Open, InboxState.Resolved, InboxState.Cancelled],
+  }).filter((c) => c.title.startsWith('Unattended work skips more: '));
+
 beforeEach(() => {
   ({ store, close } = createTestStore());
-  state = createStateStore(store, createEventBus());
+  bus = createEventBus();
+  state = createStateStore(store, bus);
   clock = new ManualClock();
   status = 402;
   message = 'Insufficient credits';
@@ -140,6 +147,41 @@ describe('a judge outage', () => {
     await judge.choose(request);
     expect(notices()).toHaveLength(1);
     expect(cards()).toHaveLength(0);
+  });
+
+  // Value: protects=a hard judge outage is loud: high urgency, one push when it opens, one more each day it lasts, and a card that says how long and how many calls; fails_when=the card is normal urgency, never pushes again after the first day, or shows no duration or count; why_new=escaped bug: a two-day outage sat as a normal card with one push; no_claim=a phone receives the push
+  it('opens a hard outage as a high-urgency card, pushes again each day, and says how long and how many calls failed', async () => {
+    const opened: string[] = [];
+    bus.subscribe((event) => {
+      if (event.type === EventType.InboxOpened) opened.push(event.entityId);
+    });
+    const judge = build();
+    status = 402;
+    await judge.choose(request);
+    expect(opened).toHaveLength(1);
+    expect(allCards()).toMatchObject([{ state: InboxState.Open, urgency: Urgency.High }]);
+
+    // The same cause an hour later and many calls on: the card is told again in place, with no push.
+    for (let i = 0; i < 9; i += 1) await judge.choose(request);
+    clock.advance(61 * 60 * 1000);
+    await judge.choose(request);
+    expect(opened).toHaveLength(1);
+    expect(allCards()).toHaveLength(1);
+    expect(allCards()[0]?.body).toContain('Down for 1 hour');
+    expect(allCards()[0]?.body).toContain('11 calls have failed');
+
+    // A day after the push the card is raised again, so the phone buzzes again.
+    clock.advance(24 * 60 * 60 * 1000);
+    await judge.choose(request);
+    expect(opened).toHaveLength(2);
+    expect(allCards().map((c) => c.state)).toEqual([InboxState.Cancelled, InboxState.Open]);
+    expect(allCards()[1]).toMatchObject({ urgency: Urgency.High });
+    expect(allCards()[1]?.body).toContain('Down for 1 day');
+    expect(allCards()[1]?.body).toContain('12 calls have failed');
+
+    status = 200;
+    for (let i = 0; i < 3; i += 1) await judge.choose(request);
+    expect(allCards()[1]?.state).toBe(InboxState.Resolved);
   });
 
   it('cards a 401 at once, with no notice', async () => {
