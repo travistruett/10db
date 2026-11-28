@@ -68,6 +68,7 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
+export { hasOpenWaitCard, raiseWaitCard } from './copy-landing-cards';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';

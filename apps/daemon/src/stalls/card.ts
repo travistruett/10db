@@ -9,7 +9,7 @@ import {
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
-import { getWorkstreamRow } from '@10db/db';
+import { getWorkstreamRow, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import {
@@ -21,7 +21,7 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 import type { StallFault } from './restart-rule';
-import { StallAction, type Stall } from './rules';
+import { StallAction, stallKeptKey, type Stall } from './rules';
 
 /** The `detail` key of a Stuck card: what it was raised for, which its answers act on. */
 export const STALL_CARD = 'stallCard';
@@ -45,6 +45,8 @@ const ACTION_WORDS: Readonly<Record<StallAction, string>> = {
   [StallAction.CancelWaiting]:
     "Cancels the tasks that can't start, so the batch can ship without them.",
   [StallAction.AbandonBatch]: "Abandons the batch: its work doesn't land.",
+  [StallAction.KeepWaiting]:
+    'Changes nothing and loses no work; 10db looks again when the batch has been quiet as long again.',
 };
 
 /** The card's detail, read back from the database: a boundary, so it is parsed. */
@@ -217,6 +219,13 @@ export function createStallCardAnswers(deps: {
         return;
       case StallAction.AbandonBatch:
         if (card.batchId !== null) deps.abandon(card.batchId);
+        return;
+      case StallAction.KeepWaiting:
+        // The card closes with the answer; the sweep holds the stall back until the batch has been
+        // quiet for as long again, instead of raising the card at its next look.
+        deps.state.write((ctx) => {
+          setAppSetting(ctx, stallKeptKey(card.key), ctx.now);
+        });
         return;
       default:
         return;
