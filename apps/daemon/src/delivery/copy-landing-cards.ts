@@ -5,6 +5,7 @@ import {
   CopyWait,
   DecisionRule,
   Urgency,
+  WorkstreamState,
   type BatchDto,
   type BatchId,
   type ProjectDto,
@@ -22,8 +23,9 @@ import { areaMatches } from '../guard';
 import type { StateStore } from '../events';
 import type { GateResult } from '../verify';
 import { BY_ANSWER, CardTier, decidedByBuilder, type InboxService } from '../inbox';
-import { shipFailureFoldKey, type Card, type ShipFailure } from './cards';
+import { shipFailureFoldKey, worktreeOffer, type Card, type ShipFailure } from './cards';
 import { raise, type DeliveryContext } from './context';
+import type { FolderEdits } from './folder-edits';
 
 // The cards of a separate copy's landing, each keyed by its batch and kind: a rerun raises it once, and the
 // landing withdraws a wait's card when it goes on (spec §5).
@@ -39,7 +41,37 @@ function lines(paths: readonly string[]): string {
   return [...shown, ...(more > 0 ? [`- and ${String(more)} more`] : [])].join('\n');
 }
 
-function waitCard(batch: BatchDto, wait: CopyWait, detail: readonly string[]): Card {
+const RUN_STATE_WORDS = {
+  [WorkstreamState.Cancelled]: 'cancelled',
+  [WorkstreamState.Failed]: 'failed',
+} as const;
+
+/** What the card says of who wrote the files: a run that is over named, or no claim of whose they are. */
+function editsText(detail: readonly string[], edits: FolderEdits | undefined): string {
+  const runs = edits?.runs ?? [];
+  if (runs.length === 0)
+    return `These files have uncommitted changes that the landing would overwrite:\n${lines(detail)}`;
+  const byRun = runs.map(
+    (run) =>
+      `Written by a 10db run that is now ${RUN_STATE_WORDS[run.state]}: "${run.taskTitle}" (run ${run.workstreamId}, task ${run.taskId}):\n${lines(run.paths)}`,
+  );
+  const others =
+    edits === undefined || edits.others.length === 0
+      ? []
+      : [`Other uncommitted changes, which 10db can't tell the author of:\n${lines(edits.others)}`];
+  return [
+    'These files have uncommitted changes that the landing would overwrite.',
+    ...byRun,
+    ...others,
+  ].join('\n\n');
+}
+
+function waitCard(
+  batch: BatchDto,
+  wait: CopyWait,
+  detail: readonly string[],
+  edits?: FolderEdits,
+): Card {
   const title = `Batch "${batch.title}" is waiting to land in your folder`;
   const common = {
     tier: CardTier.Ask,
@@ -59,8 +91,9 @@ function waitCard(batch: BatchDto, wait: CopyWait, detail: readonly string[]): C
     case CopyWait.EditsInTheWay:
       return {
         ...common,
-        title: `${title}: you have edits where it writes`,
-        body: `These files have changes of yours that the landing would overwrite:\n${lines(detail)}\n\nCommit, stash or discard them and the landing goes on by itself. 10db never touches them.`,
+        title: `${title}: your folder has uncommitted changes where it writes`,
+        body: `${editsText(detail, edits)}\n\nCommit, stash or discard them and the landing goes on by itself. Or answer Save and Clear: 10db copies exactly the files listed to ~/.10db/kept/, checks each copy, then puts each back as ${batch.baseBranch} has it (a new file is removed). It touches no other file.`,
+        ...worktreeOffer({ kind: 'folder-edits', batchId: batch.id, paths: [...detail] }),
       };
     case CopyWait.IndexLocked:
       return {
@@ -79,14 +112,18 @@ function waitCard(batch: BatchDto, wait: CopyWait, detail: readonly string[]): C
   }
 }
 
-/** The wait's card, once: the key folds a repeat into the open one. */
+/**
+ * The wait's card, once: the key folds a repeat into the open one. `edits` says who wrote the files of an
+ * edits-in-the-way wait, when known.
+ */
 export function raiseWaitCard(
   inbox: InboxService,
   batch: BatchDto,
   wait: CopyWait,
   detail: readonly string[],
+  edits?: FolderEdits,
 ): void {
-  raise(inbox, batch.projectId, waitCard(batch, wait, detail));
+  raise(inbox, batch.projectId, waitCard(batch, wait, detail, edits));
 }
 
 /** Withdraws the batch's open wait cards, except the one of `keep`. */

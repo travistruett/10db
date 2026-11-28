@@ -113,6 +113,8 @@ export const WorktreeChoice = {
   Delete: 'Delete directory',
   /** Remove the worktrees in the builder's hand-made folder whose pull request merged. */
   RemoveMerged: 'Remove Merged Worktrees',
+  /** Save the files a landing waits on under the kept folder, then put them back as the branch has them. */
+  SaveAndClear: 'Save and Clear',
   Keep: 'Keep',
 } as const;
 export type WorktreeChoice = (typeof WorktreeChoice)[keyof typeof WorktreeChoice];
@@ -143,6 +145,8 @@ export type WorktreeOffer =
   | { readonly kind: 'merged-hand-made' }
   /** The project's hand-made worktree folder, which Spotlight indexes. */
   | { readonly kind: 'spotlight'; readonly path: string }
+  /** The files in Your folder a waiting landing would overwrite; the answer acts on these and no others. */
+  | { readonly kind: 'folder-edits'; readonly batchId: BatchId; readonly paths: string[] }
   /** A finished local copy whose teardown failed: run its retirement again. */
   | { readonly kind: 'teardown'; readonly batchId: BatchId }
   /** A checkout that is off the branch of an open or failed batch: switch it to the batch's branch. */
@@ -216,6 +220,14 @@ export function worktreeOffer(
         ];
       case 'spotlight':
         return [keep('Spotlight indexing the folder')];
+      case 'folder-edits':
+        return [
+          {
+            label: WorktreeChoice.SaveAndClear,
+            description:
+              'Copy the files listed to ~/.10db/kept/, check each copy, then put each back as your branch has it (a new file is removed); no other file is touched',
+          },
+        ];
       case 'branch':
         return [
           {
