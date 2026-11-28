@@ -120,6 +120,7 @@ import {
 import {
   createDecisionModelList,
   createJudge,
+  createCreditsWatch,
   createJudgeOutageWatch,
   type JudgeCallHealth,
   JUDGE_LOG_RETENTION_MS,
@@ -315,6 +316,7 @@ import {
   createAutoCeilingCards,
   createGuardrailAnswers,
   createInboxService,
+  createCreditsCard,
   createJudgeOutageCard,
   createOutOfMovesAnswers,
   createParkAnswers,
@@ -1325,6 +1327,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sink: createJudgeOutageCard({ state, inbox }),
   });
   watchJudgeOutage = watch;
+  // The Decisions account's OpenRouter credit is read at most once an hour; with the sync's switch off none is read.
+  const creditsWatch = createCreditsWatch({
+    state,
+    clock,
+    fetch: outbound,
+    readCredential: readJudgeCredential,
+    sink: createCreditsCard({ state, inbox }),
+    logger: logger.child({ component: 'judge' }),
+  });
+  if (opts.openRouterSync === true && opts.judgeOff !== true) creditsWatch.start();
   // A card a stopped daemon left is closed at once when the judge is off.
   if (opts.judgeOff === true) watch({ kind: 'off' });
   // Holds that pause work and end by themselves show as a line in the app's header, not as Inbox cards.
@@ -3404,7 +3416,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       off: opts.judgeOff === true,
       onAccountChanged: () => {
         void openRouterSync?.poke();
+        void creditsWatch.poke();
       },
+      credits: creditsWatch,
       clock,
     }),
     stakeholders: createStakeholderApiServices({
@@ -4119,6 +4133,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await takeover.stop();
       await Promise.all([deliveryJobs.stop(), selfUpdateStopped]);
       benchmarks.stop();
+      creditsWatch.stop();
+      await creditsWatch.idle();
       openRouterSync?.stop();
       await openRouterSync?.idle();
       catalogue.stop();

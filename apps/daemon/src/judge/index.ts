@@ -19,6 +19,15 @@ export { createDecisionModelList, type DecisionModelList } from './decision-mode
 export { decisionModelNumbers, typicalDecisionTokens } from './decision-model-numbers';
 export { NO_DECISION_CREDENTIAL, type JudgeCredential } from './credential';
 export {
+  CREDITS_CHECK_EVERY_MS,
+  createCreditsWatch,
+  LOW_BALANCE_DAYS,
+  LOW_BALANCE_USD,
+  type CreditsLow,
+  type CreditsSink,
+  type CreditsWatch,
+} from './credits-watch';
+export {
   createJudgeOutageWatch,
   type JudgeCallHealth,
   type JudgeOutage,
