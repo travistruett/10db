@@ -45,6 +45,7 @@ import {
 } from '../environment';
 import type { StateStore } from '../events';
 import {
+  type CreditsWatch,
   decisionModelNumbers,
   JUDGE_LOG_RETENTION_MS,
   typicalDecisionTokens,
@@ -219,6 +220,8 @@ export function createJudgeServices(deps: {
   readonly off: boolean;
   /** Called after a patch changed the account decisions run on, so a sync can read with the new key. */
   readonly onAccountChanged?: () => void;
+  /** What the Decisions account's provider reports as left to spend. */
+  readonly credits: Pick<CreditsWatch, 'balanceOf'>;
   /** The time the 30-day window of the builder's own calls and the age of OpenRouter's latencies are judged by. */
   readonly clock: Clock;
 }): JudgeApiServices {
@@ -247,6 +250,7 @@ export function createJudgeServices(deps: {
         secretState: secret.state,
         fallback: deps.judge.lastFallback(row.id),
         awsProfile: awsProfileOf(row),
+        balance: deps.credits.balanceOf(row),
       },
       off: deps.off,
     };

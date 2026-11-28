@@ -204,6 +204,32 @@ export function isAskedDecision(decision: JudgeDecision): decision is AskedDecis
   return decision in DEFAULT_JUDGE_CONFIG.decisions;
 }
 
+/**
+ * What the Decisions account's provider says is left to spend. An OpenRouter account is read on a slow
+ * schedule; an Anthropic API key or Bedrock reports no balance, which is said instead of guessed.
+ */
+export const AccountBalanceDto = z.discriminatedUnion('state', [
+  z.object({
+    state: z.literal('reported'),
+    remainingUsd: z.number(),
+    /** When the provider was asked. */
+    readAt: z.iso.datetime(),
+    /** `credits`: the account's purchased credits less its usage; `key_limit`: what is left of the key's own spend limit. */
+    source: z.enum(['credits', 'key_limit']),
+  }),
+  z.object({
+    state: z.literal('unreported'),
+    /** Why there is no figure, and what 10db relies on instead. */
+    reason: z.string(),
+  }),
+  z.object({
+    state: z.literal('unread'),
+    /** Why the last read failed; null before the first read. */
+    problem: z.string().nullable(),
+  }),
+]);
+export type AccountBalanceDto = z.infer<typeof AccountBalanceDto>;
+
 export const JudgeStatusDto = z.object({
   config: JudgeConfig,
   /** The account decisions run on, or null when none is picked or the one picked no longer resolves. */
@@ -219,6 +245,8 @@ export const JudgeStatusDto = z.object({
       fallback: z.string().nullable().optional(),
       /** The AWS profile a Bedrock account signs with; it keeps no key. Absent for any other account. */
       awsProfile: z.string().nullable().optional(),
+      /** What the account's provider reports as left to spend; absent from a daemon with the judge off. */
+      balance: AccountBalanceDto.optional(),
     })
     .nullable(),
   /** The daemon was started with `TENDB_JUDGE=off`: it never reads the key or calls OpenRouter. */
