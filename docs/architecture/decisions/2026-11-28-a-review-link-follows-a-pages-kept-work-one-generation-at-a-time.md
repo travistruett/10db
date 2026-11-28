@@ -16,15 +16,16 @@ What changes:
 
 - **A link is made from a Workbench page and follows it,** not a commit the builder picks.
 - **What is built is the review commit:** what Sign Off would put on the pass's branch for that page now.
-  - A page in an open pass, not signed off: its kept commit (`refs/10db/passes/<pass>/<task>`, the pass branch's
-    tip plus the page's files) with the files of each unlanded shared change the page needs laid on.
+  - A page in an open pass, not signed off: the pass branch's tip now, with the page's files as its kept commit
+    has them (`refs/10db/passes/<pass>/<task>`) and the files of each unlanded shared change the page needs
+    laid on.
   - A page with no kept commit yet, or signed off while the pass is open: the pass branch's tip.
   - A page that has left its pass: nothing new. The link stops following and serves its last live build.
 - The review commit is unsigned, never pushed, and kept at `refs/10db/review/<link>/<generation>` until its
   generation ends. Other pages' unsigned work is not in it.
 - **A generation is one build of one review commit,** with its own worktree and server. One is made when a turn
-  of the page ends with a new kept commit, at a hand-edit fold, a sign-off, Rebuild or Publish. A raw ref move
-  never starts one.
+  of the page ends with a new kept commit, at a hand-edit fold, a sign-off or Rebuild. A raw ref move never
+  starts one, and Publish only promotes a generation already built.
 - **One guest build runs at a time on a Mac.** A newer commit replaces a queued one for the same link. At most
   three links are live.
 - **A generation is promoted only after its server answers the link's route and passes the bind check.** A
@@ -47,7 +48,8 @@ What changes:
 - **Why not "the page's branch".** A page has none. Its work is uncommitted in the builder's folder and kept per
   turn at a ref (`decisions/2026-11-09-a-turns-work-is-kept-at-a-ref.md`). The kept commit is a whole tree and
   builds alone, but a change the page made in a shared area lives on the pass's shared chain until sign-off, so
-  a build of the kept commit alone can be missing a component the page uses.
+  a build of the kept commit alone can be missing a component the page uses, and its base goes stale when
+  another page's sign-off moves the tip.
 - **Why "what Sign Off would land".** It is a definition the builder already knows, it stays true through
   sign-off, and it shows one page, not a neighbour's half-done turn.
 - **Why turn ends, not ref moves.** A turn's end is when the work is whole enough to keep. Ref moves would build

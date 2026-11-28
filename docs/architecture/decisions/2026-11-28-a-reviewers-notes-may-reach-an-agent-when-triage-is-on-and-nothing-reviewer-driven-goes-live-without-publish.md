@@ -25,12 +25,20 @@ What changes:
 - **"Mark decides on this page"** is a per-link switch that lets a product-and-taste yes go to the agent when
   the change is clear. One-way doors and promises stay the builder's.
 - **Code decides before the judge:** triage acts only on a page that is open and not signed off; at most 10
-  triage turns a link a day; a triage turn counts toward the project's daily ceiling; a judge that isn't ready
-  sends every note to the builder.
-- **Click to publish.** A turn started by triage is marked reviewer-driven. A build whose commit contains a
-  reviewer-driven turn the builder hasn't published is built and checked but not served. It goes live on the
-  link only when the builder presses Publish on the link's card, which lists the notes and the changed files.
-  There is no automatic publish. Publish is a route only the builder's own clients can call.
+  triage turns a link a day; a judge that isn't ready sends every note to the builder.
+- **A triage message is delivered only when the page has no open turn.** A message sent during a turn joins
+  it, so triage waits for the turn to settle, and a builder's waiting message goes first, in its own turn.
+- **A turn is reviewer-driven when any message it took came from triage.** A builder's message that arrives
+  during such a turn joins it, and its work waits for Publish with the rest.
+- **A reviewer-driven turn takes no shared hold.** A note whose fix needs a shared area goes to the builder.
+- **Click to publish.** A build is held when an unpublished reviewer-driven turn's work is in its tree, read
+  from turn rows and never from git ancestry: a turn of the link's own page, or of any signed-off page of the
+  pass. A held build is built and checked but not served. It goes live only when the builder presses Publish
+  on the link's card, which lists the notes and the changed files. Publish names the build and the turns the
+  card showed, and is refused when newer held work exists. There is no automatic publish. Publish is a route
+  only the builder's own clients can call.
+- **Sign Off doesn't publish.** A page signed off with an unpublished reviewer-driven turn lands as usual, and
+  every link of the pass stays held until Publish.
 - A turn the builder starts, by Do It on a card or by sending notes as chips from Open in Workbench, is the
   builder's own and its build goes live as any of their turns does.
 - **"Done" means served.** A note reads "Done in version n" only when a live build contains the kept commit of

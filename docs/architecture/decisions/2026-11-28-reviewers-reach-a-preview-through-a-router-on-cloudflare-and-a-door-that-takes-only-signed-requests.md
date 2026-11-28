@@ -19,11 +19,17 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
 - **No tunnel protocol of 10db's own.** 10db runs a pinned `cloudflared` (a `PinnedRelease`, `--no-autoupdate`)
   as the daemon's child while a link is live. The router creates each install's tunnel and DNS name through
   Cloudflare's API and hands the Mac the tunnel's credentials once. The Mac never holds a Cloudflare API token.
-- **The tunnel's ingress is written on the Mac:** one rule, to the door's Unix socket. If Cloudflare allows
-  only an ingress it holds for such a tunnel, the R0 spike decides between that and the fallback below.
+- **`cloudflared` runs under a sandbox profile whose only local destination is the door's socket:** loopback
+  TCP denied, that one Unix socket allowed, Cloudflare's edge as its only hosts. Whatever ingress Cloudflare's
+  side sends it, the tunnel reaches nothing on the Mac but the door. The ingress is also written on the Mac
+  where Cloudflare allows it, as a second layer. If the R0 spike can't prove the profile with the hostile case,
+  `cloudflared` does not ship.
+- **The router lives in a Cloudflare account of its own,** apart from the one that holds `10db.app`: a token
+  that can edit tunnels can edit every tunnel in its account.
 - **The door** is its own small process on the Mac, listening on a Unix socket in `~/.10db/review-door/`, never
   a port. It refuses every request that lacks a valid signature: an HMAC-SHA-256 under a per-install door key
-  over the version, the time (within 60 s), the method, the label, the path, the generation and the session.
+  over the version, the time (within 60 s), the method, the label, the link's epoch, the path, the generation
+  and the session.
   Only the Worker holds the key besides the Mac. A request to the tunnel's public name that the Worker didn't
   make gets the refusal.
 - **The door sends a request only to a registered server instance** named by the daemon's table. It never uses
@@ -37,8 +43,9 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
   it. No socket to a Durable Object stays open.
 - **A link's mode, limits and expiry live on the Mac** and are enforced there again. The router can't widen
   them, and can't publish.
-- **Delivery is durable.** Notes have stable ids and apply once. The router never deletes a note the Mac hasn't
-  acknowledged, whatever revoke or retention says. Statuses go out from an outbox row until the router answers.
+- **Delivery is durable.** Notes have stable ids and apply once. The Mac answers each note `applied` or
+  `refused` with a reason, and a refused one is shown to the reviewer as not delivered and never offered again.
+  The router never deletes a note that has had neither answer, whatever revoke or retention says. Statuses go out from an outbox row until the router answers.
 - **Revoke** takes the link out of the door's table first and answers once the door has closed its streams; the
   router is told next and retried.
 - **Previews are on a registrable domain of their own,** never `10db.app`, one first-level name per origin.
@@ -46,7 +53,9 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
   Mac, the door, the preview. The amended record's "the tailnet is the only reach" still holds for the daemon
   and for the builder's own devices.
 - **The fallback** if the spike finds `cloudflared` unfit is the same router logic as a small relay on Fly that
-  the Mac dials; the door, the shell and the Mac's side don't change.
+  the Mac dials; the door, the shell and the Mac's side don't change. Nothing switches to it by itself: it
+  costs money, which is the builder's call.
+- New Link and End All raise the link's epoch on the Mac, and the door refuses every older session at once.
 - Calls and their costs:
   - Cloudflare and the router see preview traffic in the clear. A router or Cloudflare account that is broken
     into can read live previews, forge notes, serve script to a reviewer on the review hosts and sign requests to
@@ -68,8 +77,9 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
   back-pressure.
 - **Why the door's signature.** A tunnel publishes a hostname, and the superseded record's own worry was a
   hostname that reaches something it shouldn't. With the signature the door fails closed however the request
-  arrived, and with the ingress written on the Mac no Cloudflare-side change can point the tunnel at another
-  port.
+  arrived. The signature guards only the door, and an ingress written on the Mac may be overridden from
+  Cloudflare's side, so the sandbox around `cloudflared` is what stops a Cloudflare-side change from pointing
+  the tunnel at another port.
 - **Why a Unix socket.** A sandboxed run with loopback on can connect to any local port. It can't connect to a
   socket in a folder it may not read.
 - **Why the router mints the tunnel.** The superseded record had the builder make a tunnel and a wildcard by
