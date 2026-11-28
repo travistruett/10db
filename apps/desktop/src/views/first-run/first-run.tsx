@@ -74,6 +74,7 @@ function CheckYourSetup({ check }: { readonly check: ReturnType<typeof useSetupC
             </Group>
           ) : null}
         </SetupItem>
+        <SetupItem name="Codex" row={check.codex} />
       </SetupSection>
       <SetupSection
         title="Tools"
@@ -177,7 +178,7 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
             size="sm"
           >
             <Stepper.Step label="Welcome" description="What 10db does" />
-            <Stepper.Step label="Check Your Setup" description="Claude, git, gh" />
+            <Stepper.Step label="Check Your Setup" description="Agents, git, gh" />
             <Stepper.Step label="Add a Project" description="A repository on this Mac" />
           </Stepper>
         </Stack>

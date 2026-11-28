@@ -29,6 +29,8 @@ export interface ClaudeRowInput {
   readonly identity: AccountIdentityDto | null;
   /** Why the probe request itself failed. */
   readonly error: string | null;
+  /** Codex is found: either agent is enough, so a missing Claude Code is then optional. */
+  readonly codexFound?: boolean;
 }
 
 const STARTING = 'Starting Claude Code to read the account…';
@@ -45,7 +47,7 @@ function shownOrganization(identity: AccountIdentityDto, email: string | null): 
  * A login 10db hasn't recorded yet still counts as signed in; the account preparer records it.
  */
 export function claudeRow(input: ClaudeRowInput): ClaudeRow {
-  const { claude, copy, probing, identity, error } = input;
+  const { claude, copy, probing, identity, error, codexFound = false } = input;
   if (claude === undefined)
     return {
       mark: 'pending',
@@ -68,9 +70,16 @@ export function claudeRow(input: ClaudeRowInput): ClaudeRow {
       canAddLogin: false,
     };
   if (claude.path === null) {
+    if (codexFound)
+      return {
+        mark: 'warn',
+        detail: 'Optional. Codex is set up, so tasks can run without Claude Code.',
+        runsAs: null,
+        canAddLogin: false,
+      };
     return {
       mark: 'bad',
-      detail: `10db runs its own copy of Claude Code, and none is managed here.`,
+      detail: `10db runs its own copy of Claude Code, and none is managed here. Set up Claude Code or Codex to continue.`,
       runsAs: null,
       canAddLogin: false,
     };

@@ -11,8 +11,9 @@ import type { AgentStatus } from './pinned-tools';
 const VERSION_PROBE_TIMEOUT_MS = 5_000;
 
 export const REQUIRED_TOOLS = [
-  { name: ToolName.Claude, required: true },
-  // Needed only by a project on a ChatGPT plan, so a missing codex is reported but never blocks.
+  // Either agent is enough to run tasks, so neither is required alone: a missing one is reported, and
+  // the first run asks for at least one of the two.
+  { name: ToolName.Claude, required: false },
   { name: ToolName.Codex, required: false },
   { name: ToolName.Git, required: true },
   { name: ToolName.Docker, required: false },
