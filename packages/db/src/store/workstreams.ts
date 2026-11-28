@@ -221,6 +221,16 @@ export function getWorkstream(db: DbReader, id: WorkstreamId): WorkstreamDto {
   return dto;
 }
 
+/** The ids of every run that is not done, failed or cancelled: one indexed read, no DTO built. */
+export function liveWorkstreamIds(db: DbReader): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(inArray(schema.workstreams.state, [...ACTIVE_STATES]))
+    .all()
+    .map((r) => r.id);
+}
+
 export function listWorkstreams(
   db: DbReader,
   filter: {
