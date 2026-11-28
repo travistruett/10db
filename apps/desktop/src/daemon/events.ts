@@ -132,8 +132,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   pass: [passKeys.all, folderKeys.all, taskSessionKeys.all],
   board_column: [['board-columns'], CANDIDATES],
   network_hosts: [NETWORK_HOSTS_KEY],
-  // Sharing this Mac changed state; a device paired, was used or was revoked.
-  sharing: [sharingKeys.all],
+  // Sharing this Mac changed state; a device paired, was used or was revoked. Share, Stop and Stay Reachable
+  // can switch keep-awake on or off.
+  sharing: [sharingKeys.all, queryKeys.keepAwake],
   device: [deviceKeys.all],
   // One account's sign-in to one of the builder's MCP servers started, ended or was cancelled; an ended
   // Connect Linear also turns the project's Linear on.
