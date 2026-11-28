@@ -1,0 +1,101 @@
+import { invoke } from '@tauri-apps/api/core';
+import { z } from 'zod';
+import { isTauri } from '../desktop/tauri';
+
+/** One Mac the window may show besides this one, as the shell's `host_state` answers it. */
+export const HostEntry = z.object({ name: z.string().min(1), url: z.url(), paired: z.boolean() });
+export type HostEntry = z.infer<typeof HostEntry>;
+
+/** The shell's hosts, the one the window shows (null: This Mac) and the Keychain's refusal of its token. */
+export const HostState = z.object({
+  hosts: z.array(HostEntry),
+  selected: z.string().nullable(),
+  keychainError: z.string().nullable(),
+});
+export type HostState = z.infer<typeof HostState>;
+
+/** A host command the shell refused; the message is the shell's own, which never holds a token. */
+export class HostCommandError extends Error {
+  override readonly name = 'HostCommandError';
+}
+
+/**
+ * Only the app's shell keeps hosts; a browser build has none.
+ * @public
+ */
+export function hostsAvailable(): boolean {
+  return isTauri();
+}
+
+async function hostCommand(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  try {
+    return await invoke(cmd, args);
+  } catch (error) {
+    throw new HostCommandError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+let leaving = false;
+
+/**
+ * True from the start of selectHost or removeHost until the reload: the 401 watcher stands down.
+ * @public
+ */
+export function isLeavingHost(): boolean {
+  return leaving;
+}
+
+/** Runs a switch with the watcher stood down; a failed one stands it up again. */
+async function leaveWith(cmd: string, args: Record<string, unknown>): Promise<void> {
+  leaving = true;
+  try {
+    await hostCommand(cmd, args);
+  } catch (error) {
+    leaving = false;
+    throw error;
+  }
+}
+
+export async function readHostState(): Promise<HostState> {
+  return HostState.parse(await hostCommand('host_state'));
+}
+
+/**
+ * Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it.
+ * @public
+ */
+export async function saveHost(input: { name: string; url: string; token: string }): Promise<void> {
+  await hostCommand('save_host', input);
+  window.location.reload();
+}
+
+/**
+ * Shows another Mac, or This Mac for null; the shell stops or starts this Mac's daemon, then the window reloads.
+ * @public
+ */
+export async function selectHost(url: string | null): Promise<void> {
+  await leaveWith('select_host', { url });
+  window.location.reload();
+}
+
+/**
+ * Deletes the host's token and keeps its entry, which then reads unpaired.
+ * @public
+ */
+export async function forgetHostToken(url: string): Promise<void> {
+  await hostCommand('forget_host_token', { url });
+}
+
+/**
+ * Deletes the host's entry and token, then reloads onto This Mac when it was the one shown.
+ * @public
+ */
+export async function removeHost(url: string): Promise<void> {
+  const { selected } = await readHostState();
+  if (selected !== url) {
+    await hostCommand('remove_host', { url });
+    return;
+  }
+  await leaveWith('remove_host', { url });
+  window.location.reload();
+}
