@@ -44,6 +44,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     listInbox: () => [],
     pageInbox: track('pageInbox'),
     pageActivity: () => ({ rows: [], next: null }),
+    activityAttention: () => ({ since: null }),
+    markActivitySeen: none,
     ruleStats: () => ({ since: new Date(0).toISOString(), rules: [] }),
     undoActivity: none,
     askNextTime: none,

@@ -5,6 +5,7 @@ import {
   Anchor,
   Box,
   Button,
+  Indicator,
   Stack,
   Switch,
   Text,
@@ -15,7 +16,11 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconHistory, IconSearch } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
-import { useActivityRows } from '../../daemon/activity-queries';
+import {
+  useActivityAttention,
+  useActivityRows,
+  useMarkActivitySeen,
+} from '../../daemon/activity-queries';
 import { useNow } from '../../shell/relative';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { ActivityContent } from './activity-content';
@@ -35,22 +40,29 @@ const MORE_SHOWN = 20;
  */
 export function ActivityButton({ project }: { readonly project: ProjectId | null }) {
   const [opened, setOpened] = useState(false);
+  const attention = useActivityAttention();
+  const seen = useMarkActivitySeen();
+  // Open, the builder is looking at it: the dot comes back on closing if something changed meanwhile.
+  const dot = attention && !opened;
   return (
     <>
-      <Tooltip label="Activity" position="bottom">
-        <ActionIcon
-          size={ControlSize.Toolbar}
-          variant={opened ? 'light' : 'subtle'}
-          color="gray"
-          aria-label="Activity"
-          aria-expanded={opened}
-          onClick={() => {
-            setOpened((was) => !was);
-          }}
-        >
-          <IconHistory size={16} stroke={1.6} />
-        </ActionIcon>
-      </Tooltip>
+      <Indicator disabled={!dot} inline size={8} offset={4} color="red" processing={false}>
+        <Tooltip label="Activity" position="bottom">
+          <ActionIcon
+            size={ControlSize.Toolbar}
+            variant={opened ? 'light' : 'subtle'}
+            color="gray"
+            aria-label={dot ? 'Activity, something changed' : 'Activity'}
+            aria-expanded={opened}
+            onClick={() => {
+              if (!opened && attention) seen.mutate();
+              setOpened((was) => !was);
+            }}
+          >
+            <IconHistory size={16} stroke={1.6} />
+          </ActionIcon>
+        </Tooltip>
+      </Indicator>
       <SurfaceDrawer
         opened={opened}
         onClose={() => {
