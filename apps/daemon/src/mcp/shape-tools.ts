@@ -33,7 +33,7 @@ export const SHAPE_TOOL_DESCRIPTIONS: Record<ShapeToolName, string> = {
   similar_tasks:
     'Finished tasks like a query, with their lane time, wall time and tokens, to base a size on.',
   propose_plan:
-    "State the whole plan: goals, loose tasks, landings, records, questions (each with about, the key of the goal or task it belongs to) and, once something is converted, additions, changes and removals. Every call restates everything; rows you leave out move to Earlier. The first call that passes starts this session's Plan. Every error comes back at once; fix them all and call again.",
+    "State the whole plan: goals, loose tasks, landings, records, questions (each with about, the key of the goal or task it belongs to) and, once something is converted, changes and removals, and additions under a goal this session converted or was started to discuss. Every call restates everything; rows you leave out move to Earlier. The first call that passes starts this session's Plan. Every error comes back at once; fix them all and call again.",
   attach:
     "Attach a Mermaid diagram, a chart or an HTML mockup to a proposed task or goal. Needs the session's Plan.",
   write_spec:

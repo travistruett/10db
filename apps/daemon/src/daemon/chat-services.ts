@@ -13,6 +13,7 @@ import {
   type TitleRowGit,
 } from '../chat';
 import type { StateStore } from '../events';
+import { startGoalDiscussion } from '../goals';
 import { folderView, type FolderHold } from '../folder-hold';
 import type { Logger } from '../log';
 import type { ChatChanges } from './chat-changes';
@@ -26,6 +27,7 @@ export type ChatApiServices = Pick<
   | 'recentChats'
   | 'searchChats'
   | 'createChat'
+  | 'discussGoal'
   | 'patchChat'
   | 'archiveChat'
   | 'unarchiveChat'
@@ -72,6 +74,7 @@ export function createChatApiServices(deps: {
     recentChats: (projectId, limit) => chat.recent(projectId, limit),
     searchChats: (query) => chat.search(query),
     createChat: (input) => chat.create(input),
+    discussGoal: (goalId) => startGoalDiscussion({ state, chat }, goalId),
     patchChat: (id, input) => chat.patch(id, input),
     async archiveChat(id, request) {
       try {

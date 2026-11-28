@@ -182,7 +182,7 @@ const looseTaskFields = {
 export const PlanLooseTask = z.object(looseTaskFields).refine(oneSizing, ONE_SIZING);
 export type PlanLooseTask = z.infer<typeof PlanLooseTask>;
 
-/** A task added under a goal this conversation already converted. */
+/** A task added under a goal this conversation already converted, or the goal it was started to discuss. */
 export const PlanAddition = z
   .object({ ...looseTaskFields, goalId: GoalId })
   .refine(oneSizing, ONE_SIZING);

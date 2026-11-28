@@ -48,6 +48,7 @@ import { PlannedIn } from '../factory/planned-in';
 import type { TaskRow } from '../factory/task-rows';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { DiscussButton } from './discuss-button';
 import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
 
@@ -109,8 +110,8 @@ export function GoalPage({
             All Goals
           </Group>
         </Anchor>
-        <Group justify="space-between" wrap="nowrap" align="center" gap="xl">
-          <Group gap="xs">
+        <Group justify="space-between" wrap="nowrap" align="center" gap="xs">
+          <Group gap="xs" mr="auto">
             <Badge color={look.color} variant="light" size="md" tt="none">
               {goalStatusWord(digest)}
             </Badge>
@@ -118,6 +119,7 @@ export function GoalPage({
               <Text size="sm" c="dimmed">{`${String(summary.newItems)} new since you looked`}</Text>
             ) : null}
           </Group>
+          <DiscussButton goalId={goal.id} />
           <Menu position="bottom-end">
             <Menu.Target>
               <ActionIcon variant="default" size={30} aria-label="More goal actions">

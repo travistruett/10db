@@ -580,7 +580,7 @@ export function createApp(deps: ApiDeps) {
   const served = serveApp(deps.appDir ?? null);
   base.get('/app', served);
   base.get('/app/*', served);
-  const app = base
+  const routes = base
     .all('/mcp', (c) => deps.mcp(c.req.raw))
     // Behind the UI-token middleware above: a managed session's token fails it.
     .all('/builder/mcp', async (c) =>
@@ -1215,6 +1215,9 @@ export function createApp(deps: ApiDeps) {
     .get('/goals/:goalId/shape', (c) =>
       c.json(deps.services.getGoalShape(GoalId.parse(c.req.param('goalId')))),
     )
+    .post('/goals/:goalId/discuss', (c) =>
+      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')))),
+    )
     .get('/tasks/:taskId/shape', (c) =>
       c.json(deps.services.getTaskShape(TaskId.parse(c.req.param('taskId')))),
     )
@@ -1305,7 +1308,9 @@ export function createApp(deps: ApiDeps) {
           201,
         );
       },
-    )
+    );
+  // The chain is cut in two statements: one chain of every route is deeper than the linter's parser can read.
+  const app = routes
     // Screens (§5.5): the window asks for a screen to draw, and answers with the picture or a reason.
     // They are the UI token's alone; a render token reaches none of them.
     .post('/screens/claim', async (c) => {
