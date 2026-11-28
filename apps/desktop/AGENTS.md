@@ -6,8 +6,8 @@ tokens; the app still uses the main listener.
 
 - Daemon calls go through `src/daemon/client.ts` (Hono typed client over `AppType`). Never
   hand-write a fetch to the daemon. Parse every response with its `@10db/contracts` schema via `readJson`.
-- The UI gets its daemon connection from `DaemonProvider` (Tauri `daemon_connection`, or
-  `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it also polls `/health` and owns the connecting,
+- The UI gets its daemon connection from `DaemonProvider` (Tauri `daemon_connection`, which answers this Mac's
+  daemon or the selected host, `src/hosts/AGENTS.md`; or `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it also polls `/health` and owns the connecting,
   reconnecting and version-mismatch states. A page coming back (`visibilitychange` to visible, `pageshow`, `online`,
   `focus`) asks at once rather than waiting on a timer the browser held, one attempt at a time. Use `useDaemon()`
   and the hooks in `src/daemon/queries.ts`.
