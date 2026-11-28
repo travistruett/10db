@@ -15,7 +15,11 @@ export function useLiveWords(
   if ((row.kind !== 'goal' && row.kind !== 'task') || row.converted === null) return null;
   const byId = new Map((tasks.data ?? []).map((t) => [t.id, t]));
   const runs = new Map((workstreams.data ?? []).map((w) => [w.id, w]));
-  const found = row.converted.taskIds.map((id) => byId.get(id));
+  // An accepted task with no task left went with its goal (Remove Draft Goal drops the links of the
+  // goal's tasks, additions included), so it reads as removed.
+  const ids =
+    row.kind === 'task' && row.converted.taskIds.length === 0 ? [undefined] : row.converted.taskIds;
+  const found = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
   const words = found.map((task) =>
     taskLiveWord(task, task?.workstreamId == null ? undefined : runs.get(task.workstreamId)),
   );
