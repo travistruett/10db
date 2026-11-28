@@ -8,12 +8,18 @@ export function pinRemoteHost(host: HostRef | null): void {
   current = host;
 }
 
-/** The Mac this window shows when it is not this one, outside React; set once per load by resolveConnection. */
+/**
+ * The Mac this window shows when it is not this one, outside React; set once per load by resolveConnection.
+ * @public
+ */
 export function remoteHost(): HostRef | null {
   return current;
 }
 
-/** The Mac this window shows when it is not this one. */
+/**
+ * The Mac this window shows when it is not this one.
+ * @public
+ */
 export function useRemoteHost(): HostRef | null {
   return useDaemon().connection.host ?? null;
 }

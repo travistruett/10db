@@ -19,7 +19,10 @@ export class HostCommandError extends Error {
   override readonly name = 'HostCommandError';
 }
 
-/** Only the app's shell keeps hosts; a browser build has none. */
+/**
+ * Only the app's shell keeps hosts; a browser build has none.
+ * @public
+ */
 export function hostsAvailable(): boolean {
   return isTauri();
 }
@@ -34,7 +37,10 @@ async function hostCommand(cmd: string, args?: Record<string, unknown>): Promise
 
 let leaving = false;
 
-/** True from the start of selectHost or removeHost until the reload: the 401 watcher stands down. */
+/**
+ * True from the start of selectHost or removeHost until the reload: the 401 watcher stands down.
+ * @public
+ */
 export function isLeavingHost(): boolean {
   return leaving;
 }
@@ -54,24 +60,36 @@ export async function readHostState(): Promise<HostState> {
   return HostState.parse(await hostCommand('host_state'));
 }
 
-/** Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it. */
+/**
+ * Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it.
+ * @public
+ */
 export async function saveHost(input: { name: string; url: string; token: string }): Promise<void> {
   await hostCommand('save_host', input);
   window.location.reload();
 }
 
-/** Shows another Mac, or This Mac for null; the shell stops or starts this Mac's daemon, then the window reloads. */
+/**
+ * Shows another Mac, or This Mac for null; the shell stops or starts this Mac's daemon, then the window reloads.
+ * @public
+ */
 export async function selectHost(url: string | null): Promise<void> {
   await leaveWith('select_host', { url });
   window.location.reload();
 }
 
-/** Deletes the host's token and keeps its entry, which then reads unpaired. */
+/**
+ * Deletes the host's token and keeps its entry, which then reads unpaired.
+ * @public
+ */
 export async function forgetHostToken(url: string): Promise<void> {
   await hostCommand('forget_host_token', { url });
 }
 
-/** Deletes the host's entry and token, then reloads onto This Mac when it was the one shown. */
+/**
+ * Deletes the host's entry and token, then reloads onto This Mac when it was the one shown.
+ * @public
+ */
 export async function removeHost(url: string): Promise<void> {
   const { selected } = await readHostState();
   if (selected !== url) {
