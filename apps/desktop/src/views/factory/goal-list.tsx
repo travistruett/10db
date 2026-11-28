@@ -1,15 +1,12 @@
 import {
   GoalStatus,
-  type GoalId,
   type GoalListDto,
   type GoalSummaryDto,
   type ProjectViewDto,
 } from '@10db/contracts';
 import { Box } from '@mantine/core';
-import { useEffect, useRef, useState } from 'react';
-import { useOpenGoal } from '../../daemon/goal-queries';
+import { useState } from 'react';
 import { useNow } from '../../shell/relative';
-import { GoalDetail } from './goal-detail';
 import { GoalRow } from './goal-row';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { goalDetails, goalStatusWord, groupGoals, verdictLine } from './goal-status';
@@ -28,54 +25,27 @@ function newsOf(summary: GoalSummaryDto, now: number): string | undefined {
 
 /**
  * The project's goals as one list: open goals in status order, then the done ones behind one collapsed
- * line. Work in no goal is listed under the goals, in its project's row. Every row starts collapsed and one is open at a time.
+ * line. Each goal's row opens its page. Work in no goal is listed under the goals, in its project's row.
  */
 export function GoalList({
   project,
   list,
-  linkedGoalId,
 }: {
   readonly project: ProjectViewDto;
   readonly list: GoalListDto;
-  /** A link's goal (a goal page's "Show in Factory"): its row starts open, with the Done group open if it is in it. */
-  readonly linkedGoalId?: GoalId | undefined;
 }) {
   const now = useNow();
-  const open = useOpenGoal();
-  // A link to a goal this project does not have opens nothing.
-  const linked = list.goals.find((g) => g.goal.id === linkedGoalId);
-  const [openKey, setOpenKey] = useState<string | null>(linked?.goal.id ?? null);
-  const [doneShown, setDoneShown] = useState(linked?.digest.status === GoalStatus.Done);
+  const [doneShown, setDoneShown] = useState(false);
   const { open: goals, done } = groupGoals(list.goals);
-
-  // A row opened by a link reads the digest once, as a click would; a ref keeps a StrictMode
-  // remount from reading it twice and finding its own window closed.
-  const openedForLink = useRef<GoalId | null>(null);
-  const linkedId = linked?.goal.id;
-  const { mutate } = open;
-  useEffect(() => {
-    if (linkedId === undefined || openedForLink.current === linkedId) return;
-    openedForLink.current = linkedId;
-    mutate(linkedId);
-  }, [linkedId, mutate]);
-
-  function toggleGoal(summary: GoalSummaryDto): void {
-    if (openKey === summary.goal.id) {
-      setOpenKey(null);
-      return;
-    }
-    setOpenKey(summary.goal.id);
-    open.mutate(summary.goal.id);
-  }
 
   function goalRow(summary: GoalSummaryDto) {
     const id = summary.goal.id;
-    const expanded = openKey === id;
     const news = newsOf(summary, now);
     const { merged, total } = summary.digest.progress;
     return (
       <GoalRow
         key={id}
+        goalId={id}
         title={summary.goal.title}
         status={goalStatusWord(summary.digest)}
         waitsOnYou={summary.digest.status === GoalStatus.WaitingOnYou}
@@ -90,20 +60,7 @@ export function GoalList({
           .join(' ')}
         color={GOAL_STATUS_LOOK[summary.digest.status].color}
         bar={<StackedBar counts={goalBar(summary.digest.progress)} size="sm" tips={false} />}
-        expanded={expanded}
-        onToggle={() => {
-          toggleGoal(summary);
-        }}
-      >
-        <GoalDetail
-          project={project}
-          summary={summary}
-          opened={{
-            data: open.data?.goalId === id ? open.data : undefined,
-            error: open.isError && open.variables === id ? open.error.message : null,
-          }}
-        />
-      </GoalRow>
+      />
     );
   }
 
