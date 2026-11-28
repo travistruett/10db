@@ -1,5 +1,5 @@
 export { gateNote, gigabytes } from './card';
-export { capacitySettings, setCapacitySettings } from './capacity';
+export { capacitySettings, machineFacts, savedGateSlots, setCapacitySettings } from './capacity';
 export { CLEAR_MARGIN_BYTES, createDiskHold, systemFreeBytes } from './disk';
 export type { DiskHold } from './disk';
 export type { LoadGuard, OverloadEpisode } from './guard';

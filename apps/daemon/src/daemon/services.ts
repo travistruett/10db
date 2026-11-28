@@ -239,7 +239,8 @@ import type { KeepAwake } from '../keep-awake';
 import { releaseReplacedLaneRun, type Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { StatusService } from '../status';
-import { capacitySettings, setCapacitySettings } from '../load';
+import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
+import type { GateSlots } from '../verify';
 import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
 import {
   allowFoundHosts,
@@ -359,6 +360,8 @@ export function createServices(deps: {
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
   readonly admission: Pick<Admission, 'status'>;
+  /** The daemon's gate slots, whose limit Settings › Capacity reads and sets. */
+  readonly gateSlots: Pick<GateSlots, 'limit' | 'setLimit'>;
   readonly status: Pick<StatusService, 'current'>;
   /** Probes the tools and gh's login; the services keep its last answer. */
   readonly systemCheck: () => Promise<SystemCheckDto>;
@@ -1113,13 +1116,15 @@ export function createServices(deps: {
     agentSkill: () => deps.agentSkill.status(),
     setAgentSkill: (enabled) => deps.agentSkill.setEnabled(enabled),
     agentSkillInfo: () => ({ version: deps.agentSkill.shippedVersion() }),
-    capacitySettings: () => capacitySettings(db),
+    capacitySettings: () => ({ ...capacitySettings(db), gateSlots: deps.gateSlots.limit }),
     setCapacitySettings(input) {
       const saved = setCapacitySettings(deps.state, input);
+      deps.gateSlots.setLimit(saved.gateSlots);
       // A higher cap launches queued work at once rather than on the next tick.
       deps.scheduler.requestTick();
-      return saved;
+      return { ...saved, gateSlots: deps.gateSlots.limit };
     },
+    machineFacts,
     admission: () => deps.admission.status(),
     status: () => deps.status.current(),
     lanePermissions: () => ({ autoMode: laneAutoMode(db) }),
