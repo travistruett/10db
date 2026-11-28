@@ -1326,7 +1326,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const watch = createJudgeOutageWatch({
     clock,
     logger: logger.child({ component: 'judge' }),
-    sink: createJudgeOutageCard({ state, inbox }),
+    sink: createJudgeOutageCard({ state, inbox, clock }),
   });
   watchJudgeOutage = watch;
   // The Decisions account's OpenRouter credit is read at most once an hour; with the sync's switch off none is read.
