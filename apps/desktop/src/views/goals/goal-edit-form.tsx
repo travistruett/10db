@@ -3,6 +3,7 @@ import { ActionIcon, Button, Group, Stack, Text, Textarea, TextInput } from '@ma
 import { IconCircleCheck, IconPlus, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useEditGoal } from '../../daemon/goal-queries';
+import { useReportUnsaved } from '../../shell/unsaved-guard';
 
 interface Row {
   /** Absent for a criterion added here. */
@@ -37,6 +38,16 @@ export function GoalEditForm({
   );
   const [nextKey, setNextKey] = useState(rows.length);
   const titleOk = Title.safeParse(title.trim()).success;
+  const initialRows = goal.criteria.filter((c) => c.state === CriterionState.Unproven);
+  // Unsaved words hold a route change or the rail until the builder keeps or discards them.
+  useReportUnsaved(
+    title !== goal.title ||
+      objective !== goal.objective ||
+      caresMost !== (goal.caresMost ?? '') ||
+      description !== goal.description ||
+      rows.length !== initialRows.length ||
+      rows.some((r, i) => r.id !== initialRows[i]?.id || r.text !== initialRows[i]?.text),
+  );
   const canSave = titleOk && objective.trim() !== '' && rows.every((r) => r.text.trim() !== '');
 
   const save = () => {
@@ -68,7 +79,13 @@ export function GoalEditForm({
       <TextInput
         label="Title"
         value={title}
-        error={titleOk ? undefined : 'A title is one line, up to the length the board shows'}
+        error={
+          titleOk
+            ? undefined
+            : title.trim() === ''
+              ? 'A goal needs a title'
+              : 'A title is one line, up to the length the board shows'
+        }
         onChange={(e) => {
           setTitle(e.currentTarget.value);
         }}

@@ -18,7 +18,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.
 - `goal-page.tsx`: the title row holds only the title and the project (`ScopeBadge`), and the content never
-  repeats the title (DESIGN.md); All Goals, the status badge and the ⋯ menu (Show on Board, Show in Factory, Remove Draft Goal) open the content. The
+  repeats the title (DESIGN.md); All Goals, the status badge and the ⋯ menu (Edit Goal, Show on Board, Show in Factory, Remove Draft Goal) open the content. The
   left column is the Next step panel (its button), then Factory's open-goal parts reused whole (`GoalBar`,
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
@@ -33,3 +33,6 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open
   Goal; and a task drawer's goal line. `e2e/sessions.spec.ts` (New Plan) walks Accept, the list, the page and
   a task's drawer.
+- `goal-edit-form.tsx` reports unsaved words to the frame's guard (`useReportUnsaved`), so a rail click or
+  link while editing asks before it discards them; the form is keyed by the goal, so it never saves onto
+  another.

@@ -188,7 +188,7 @@ export type GoalDto = z.infer<typeof GoalDto>;
  */
 export const GoalPatch = z
   .object({
-    title: Title,
+    title: z.string().trim().pipe(Title),
     objective: z.string().trim().min(1),
     caresMost: z.string().trim(),
     description: z.string(),

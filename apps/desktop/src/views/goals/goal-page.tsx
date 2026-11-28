@@ -179,6 +179,8 @@ export function GoalPage({
             {editing ? (
               <SideCard title="Edit Goal">
                 <GoalEditForm
+                  // A form seeded from one goal never saves onto another.
+                  key={goal.id}
                   goal={goal}
                   onDone={() => {
                     setEditing(false);
