@@ -2,10 +2,20 @@ import { invoke } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { isTauri } from '../desktop/tauri';
 import { DEV_UI_HANDOFF_KEY, takenHandOff } from '@10db/contracts';
+import { HostUnpairedError } from '../hosts/host-fetch';
+import { readHostState } from '../hosts/host-store';
+import { pinRemoteHost } from '../hosts/remote-host';
+
+export interface HostRef {
+  readonly name: string;
+  readonly url: string;
+}
 
 export interface DaemonConnection {
   readonly url: string;
   readonly token: string;
+  /** The Mac this window shows when it is not this one. */
+  readonly host?: HostRef;
   /** A screen being drawn for a session (Shape spec §5.5): the client sends reads only. */
   readonly readOnly?: boolean;
   /** The fetch every call of this connection goes through, when it is not the page's own (the phone's, which watches for a 401). */
@@ -16,6 +26,10 @@ export type ConnectionResolver = () => Promise<DaemonConnection>;
 
 /** What `daemon_connection` returns; extra fields (pid, protocolVersion) are dropped. */
 const DaemonConnectionSchema = z.object({ url: z.url(), token: z.string().min(1) });
+/** The shell's answer also names the host it is for; null on This Mac. */
+const ShellConnectionSchema = DaemonConnectionSchema.extend({
+  host: z.object({ name: z.string().min(1), url: z.url() }).nullish(),
+});
 
 const DEV_DAEMON_URL = 'http://127.0.0.1:4317';
 /** Where `pnpm dev:factory`'s Vite answers the factory daemon's connection (`scripts/factory-vite.ts`). */
@@ -65,13 +79,45 @@ function keptHandOff(): DaemonConnection | null {
   }
 }
 
+/** The selection the first call of this load read: the Mac every client of the load talks to. */
+let pinned: { readonly selected: string | null } | undefined;
+
+/** Another Mac was selected since this load began: reload onto it, and never answer with a connection. */
+function reloadOntoAnotherMac(): Promise<never> {
+  window.location.reload();
+  return new Promise<never>(() => undefined);
+}
+
 /**
- * In the app, the shell reads the port and token the running daemon announced. In a browser
- * (Vite dev, Playwright), they come from the dev server under `pnpm dev:factory`, or from
- * VITE_DAEMON_URL and VITE_DAEMON_TOKEN.
+ * The shell's answer for the Mac this load pinned. The provider asks again on every failed health tick, and a
+ * switch stops this Mac's daemon for up to 30 s, so a call lands inside every switch; one that reads another
+ * selection reloads instead of building a client for another Mac under this load's caches.
+ */
+async function shellConnection(): Promise<DaemonConnection> {
+  const state = await readHostState();
+  pinned ??= { selected: state.selected };
+  if (state.selected !== pinned.selected) return reloadOntoAnotherMac();
+  if (state.selected !== null) {
+    const url = state.selected;
+    const entry = state.hosts.find((host) => host.url === url);
+    if (entry?.paired !== true) throw new HostUnpairedError({ name: entry?.name ?? url, url });
+  }
+  const { url, token, host } = ShellConnectionSchema.parse(await invoke('daemon_connection'));
+  // The selection can change between the two reads; the answer names the Mac it is for.
+  if ((host?.url ?? null) !== pinned.selected) return reloadOntoAnotherMac();
+  pinRemoteHost(host ?? null);
+  return host ? { url, token, host } : { url, token };
+}
+
+/**
+ * In the app, the shell answers the Mac the window shows: this one's port and token as its daemon announced
+ * them, or a host's url and the token the Keychain keeps for it. The first call of a load pins
+ * `HostState.selected`; a later call that reads another selection reloads the window and never resolves, so a
+ * client is never swapped onto another Mac in place. In a browser (Vite dev, Playwright), the connection comes
+ * from the dev server under `pnpm dev:factory`, or from VITE_DAEMON_URL and VITE_DAEMON_TOKEN.
  */
 export const resolveConnection: ConnectionResolver = async () => {
-  if (isTauri()) return DaemonConnectionSchema.parse(await invoke('daemon_connection'));
+  if (isTauri()) return shellConnection();
   // Only a dev build reads a token here, so one in the build environment never lands in dist/.
   if (!import.meta.env.DEV) throw new Error('A browser build has no daemon connection');
   // A fresh hand-off first, then the dev server's own token, then what this tab was handed before.

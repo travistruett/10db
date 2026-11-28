@@ -1,0 +1,26 @@
+# apps/desktop/src/hosts
+
+The Macs this window may show besides this one (remote host spec, slice 4). Built: the shell's side and the
+window's store; nothing in the window offers a host yet.
+
+- The shell owns the list: `window-hosts.json` in the data directory (`src-tauri/src/hosts.rs`), never in the
+  daemon's database, and it names no token. A host's id is its url, `https://<name>.ts.net:4319`; `host_url`
+  refuses any other scheme, name, port, path or user, as the window's policy does.
+- A host's token is a generic password in the login Keychain (`src-tauri/src/host_tokens.rs`), service
+  `<bundle identifier>.hosts`, account the url, so the dev shell and the installed app never share items. The
+  shell reads it once per launch and keeps it in memory; a refusal (locked, denied) is answered as
+  `keychainError` in `host_state`, the host reads unpaired and nothing is deleted. An unsigned dev build is a new
+  app to the Keychain at each rebuild, so macOS asks again for every item.
+- `host-store.ts` is the only module that invokes the host commands. A switch (`selectHost`, `removeHost` of the
+  selected host, `saveHost`) reloads the window once the shell returns: to a host the shell stops this Mac's
+  daemon before it writes the selection; to This Mac it writes it, then starts the daemon. Every switch ends with
+  the sidecar matching the selection on disk, failed or not. `TENDB_EXTERNAL_DAEMON=1` never starts or stops one.
+- `isLeavingHost()` is true from the start of a switch away until the reload, so a 401 watcher stands down.
+- `resolveConnection` (`daemon/connection.ts`) asks `host_state` first: a selected host that is unpaired throws
+  `HostUnpairedError` and `daemon_connection` is never called for it. Its first call of a load pins the selection;
+  a later call that reads another reloads and never resolves, because the provider re-resolves on every failed
+  health tick and a tick lands inside every switch.
+- Remote means `useRemoteHost()` (`useDaemon().connection.host`), or `remoteHost()` outside React. Never compare
+  addresses.
+- A token lives only in the Keychain, the shell's memory and the window's memory: never a file, web storage, a URL,
+  a log line or an error's text.
