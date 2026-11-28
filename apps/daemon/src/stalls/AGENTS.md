@@ -17,6 +17,11 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   Stuck cards: one `flagCard` refresh per stall whose card is missing or says something else
   (`fingerprint`), then `resolveStaleCards` for the `stall_cleared` cards whose stall is gone. A queued run with
   no wait yet (the first tick after a start has not run) is skipped, and its card, and its batch's, kept.
+- A batch with an open copy-landing wait card (`hasOpenWaitCard`: dirty folder, off base, locked index, moving
+  base) is left out of the batch stalls: that card names the cause, and a Stuck card already open for it closes
+  with `STALL_NAMED_REASON`. A batch Stuck card's first answer is Keep Waiting, which loses no work: it writes
+  `stall_kept:<key>` and the sweep skips that batch for one `batchMovingMs`, so the closed card is not raised again
+  at the next look.
 - Silence is counted from `countFrom` at the earliest: the later of the sweep's creation (the daemon's start,
   so a resumed run is not blamed for the time the daemon was down) and the last sweep that found
   `admission.held()` (load, low disk or an update's drain), so a STARTING run waiting for the hold to clear is
