@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
-import { InboxKind, InboxState } from './states';
+import { InboxKind, InboxState, SendState } from './states';
 import { PassCheckDetail } from './passes';
 import { shouldNotifyOpened } from './worth-notifying';
 
@@ -68,6 +68,39 @@ export const PUSH_FALLBACK_HEADLINE = 'A card needs you';
  * The headline is the title of the task the card is about, as the Board shows it, never the card's own title,
  * which an agent wrote; `taskTitle` is null for a card with no task.
  */
+const RETURN_WORDS = {
+  timer: "didn't answer",
+  disagreed: 'disagreed',
+  asked: 'asked a question',
+} as const;
+
+/**
+ * The push for a question that came back from the people it was sent to, or null when the card is not an open
+ * question with a returned send. It names who did not answer (the people's names, as the Board shows them) and
+ * the task that waits, and never the question's own text, which an agent wrote.
+ */
+export function pushPayloadOfReturned(
+  item: InboxItemDto,
+  taskTitle: string | null,
+): PushPayload | null {
+  const send = item.send;
+  if (item.state !== InboxState.Open || send?.state !== SendState.Sent) return null;
+  if (send.returnedAt === null) return null;
+  const names = send.people
+    .filter((p) => p.recipient)
+    .map((p) => p.name)
+    .join(', ');
+  const who = names === '' ? 'Someone' : names;
+  const words = RETURN_WORDS[send.returnedReason ?? 'timer'];
+  const task = taskTitle?.trim() ?? '';
+  const headline = task === '' ? `${who} ${words}` : `${who} ${words}: ${task}`;
+  return {
+    kind: item.kind,
+    headline: headline.slice(0, PUSH_HEADLINE_MAX),
+    inboxItemId: item.id,
+  };
+}
+
 export function pushPayloadOf(item: InboxItemDto, taskTitle: string | null): PushPayload | null {
   if (item.state !== InboxState.Open || !shouldNotifyOpened(item)) return null;
   if (item.kind === InboxKind.Check && PassCheckDetail.safeParse(item.detail).success) return null;

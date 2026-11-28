@@ -15,6 +15,11 @@ Web Push to paired phones when a card needs the builder.
   `shouldNotifyOpened`, not a Workbench page-ready card) and sends it to every subscription. A 404 or 410 from the
   push service deletes the subscription; any other failure is logged by status only (never the endpoint) and the next
   card tries again. `send` is injected; the default is `web-push`.
+- A question that comes back from the people it was sent to (`markReturned`, or a first `markAsked`) also pushes: the
+  `stakeholder_send.changed` event carries `returned: true` only on the write that sets `returnedAt`, so a return
+  pushes once, a question asked on an already returned send adds none, and Keep Waiting followed by another return
+  pushes again. `pushPayloadOfReturned` makes it: the same strict payload, with the headline "<who> didn't answer:
+  <task title>" (or "disagreed" / "asked a question" for those returns), never the question's own text.
 - **The payload is the card's kind, its task's headline (120 characters; the title the Board shows, from the
   workstream the card targets, or "A card needs you" for a card with no task) and its id, nothing else** (R9, spec
   §1): a lock screen is public, and a card's own title can be an agent's words. `PushPayload` is a strict object, and `push.test.ts` in contracts keeps a body, option or path
