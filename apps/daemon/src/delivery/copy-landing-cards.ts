@@ -1,6 +1,7 @@
 import {
   BatchFailure,
   BuilderOwns,
+  CARD_RESOLVES_WHEN,
   CardDecider,
   CopyWait,
   DecisionRule,
@@ -18,6 +19,7 @@ import {
   getProject,
   isRuleAsking,
   setAppSetting,
+  type Json,
   type DbReader,
 } from '@10db/db';
 import { areaMatches } from '../guard';
@@ -27,6 +29,7 @@ import { BY_ANSWER, CardTier, decidedByBuilder, type InboxService } from '../inb
 import { shipFailureFoldKey, worktreeOffer, type Card, type ShipFailure } from './cards';
 import { raise, type DeliveryContext } from './context';
 import type { FolderEdits } from './folder-edits';
+import { resolveMigrationCards } from './stale-cards';
 
 // The cards of a separate copy's landing, each keyed by its batch and kind: a rerun raises it once, and the
 // landing withdraws a wait's card when it goes on (spec §5).
@@ -163,8 +166,14 @@ export function raiseMigrationsCard(
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `The landing of "${batch.title}" brought migrations into ${batch.baseBranch}`,
     body: `Apply them to your dev database before you use the app:\n${lines(paths)}`,
+    detail: migrateRanCloses(batch.projectId),
     foldKey: migrationsKey(batch.id),
   });
+}
+
+/** The detail that has 10db close a card once the project's Migrate Command has run cleanly. */
+function migrateRanCloses(projectId: ProjectId): Record<string, Json> {
+  return { [CARD_RESOLVES_WHEN]: { event: 'migrate_ran', projectId } };
 }
 
 /** The output lines a failed migrate's card and a migrate's notice keep. */
@@ -190,6 +199,7 @@ function raiseMigrateCommandCard(
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `Tell 10db how ${project.name} migrates`,
     body: `The landing of "${batch.title}" brought migrations into ${batch.baseBranch}:\n${lines(paths)}\n\nSet Migrate Command in Settings (such as pnpm db:migrate) and 10db applies new migrations to your dev database after each landing, or apply these by hand. 10db asks this once for the project.`,
+    detail: migrateRanCloses(project.id),
     foldKey: `migrate-command:${project.id}`,
   });
   ctx.state.write((w) => {
@@ -212,6 +222,7 @@ function raiseMigrateFailedCard(
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: `"${command}" failed after "${batch.title}" landed`,
     body: `10db ran your migrate command in your folder after the landing, and ${saw}. Your dev database may be partly migrated; fix it and apply the migrations by hand.\n\nLog: ${logPath}`,
+    detail: migrateRanCloses(batch.projectId),
     foldKey: migrationsKey(batch.id),
   });
 }
@@ -280,6 +291,8 @@ export async function migrateAfterLanding(
     raiseMigrateFailedCard(ctx.inbox, now, command, saw, result.logPath);
     return;
   }
+  // The command applies everything pending, so every card waiting on it is settled, an earlier landing's too.
+  resolveMigrationCards(ctx.state.db, ctx.inbox, project.id, command);
   ctx.inbox.notice({
     tier: CardTier.Notice,
     projectId: project.id,

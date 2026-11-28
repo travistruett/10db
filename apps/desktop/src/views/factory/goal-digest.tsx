@@ -1,11 +1,10 @@
-import type { GoalDigestDto, GoalDto } from '@10db/contracts';
+import type { GoalDigestDto } from '@10db/contracts';
 import {
   Alert,
   Anchor,
   Box,
   Button,
   Group,
-  List,
   Progress,
   Skeleton,
   Stack,
@@ -335,35 +334,6 @@ export function SinceYouLooked({ opened }: { readonly opened: OpenedDigest }) {
         </Disclosure>
       )}
     </Stack>
-  );
-}
-
-/** The collapsed "About this goal" section: the objective and the criteria, read-only. */
-export function AboutGoal({ goal }: { readonly goal: GoalDto }) {
-  return (
-    <Disclosure title="About This Goal" summary="objective, criteria">
-      <Stack gap="xs">
-        <Zone title="Objective">
-          <Text size="sm">{goal.objective}</Text>
-          {goal.caresMost ? (
-            <Text size="sm" c="dimmed">{`Cares most about: ${goal.caresMost}`}</Text>
-          ) : null}
-        </Zone>
-        <Zone title="Criteria">
-          {goal.criteria.length === 0 ? (
-            <Text size="sm" c="dimmed">
-              None yet.
-            </Text>
-          ) : (
-            <List size="sm" spacing={4}>
-              {goal.criteria.map((c) => (
-                <List.Item key={c.id}>{c.text}</List.Item>
-              ))}
-            </List>
-          )}
-        </Zone>
-      </Stack>
-    </Disclosure>
   );
 }
 

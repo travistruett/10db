@@ -1,12 +1,17 @@
 import {
   BatchState,
+  InboxKind,
+  InboxState,
   NotFoundError,
   PullRequestState,
+  TaskStatus,
+  WORKSTREAM_FAILED_TITLE_PREFIX,
   type BatchDto,
   type ProjectId,
   type TaskId,
+  type WorkstreamId,
 } from '@10db/contracts';
-import { getBatch, getTask, getWorkstreamRow, type DbReader } from '@10db/db';
+import { getBatch, getTask, getWorkstreamRow, listInbox, type DbReader } from '@10db/db';
 import { resolveStaleCards, type InboxService } from '../inbox';
 
 /**
@@ -62,6 +67,97 @@ export function resolveOverBatchCards(db: DbReader, inbox: InboxService): number
       throw error;
     }
   });
+}
+
+/** How long after its batch shipped a task's review card (acceptance or watchpoint) stays open. */
+export const SHIPPED_REVIEW_CARD_AGE_MS = 24 * 60 * 60_000;
+
+/**
+ * Whether the run's batch shipped at least `SHIPPED_REVIEW_CARD_AGE_MS` before `nowMs` and its change is out:
+ * its pull request merged, or it had none and nothing held it. A batch whose pull request is open,
+ * closed or unread still has something the card may decide.
+ */
+function shippedLongAgo(db: DbReader, workstreamId: WorkstreamId, nowMs: number): BatchDto | null {
+  try {
+    const { batchId } = getWorkstreamRow(db, workstreamId);
+    if (batchId === null) return null;
+    const batch = getBatch(db, batchId);
+    if (batch.state !== BatchState.Shipped) return null;
+    if (nowMs - Date.parse(batch.updatedAt) < SHIPPED_REVIEW_CARD_AGE_MS) return null;
+    return batch.pr === null || batch.pr.state === PullRequestState.Merged ? batch : null;
+  } catch (error) {
+    // A run or batch no longer stored leaves nothing to compare.
+    if (error instanceof NotFoundError) return null;
+    throw error;
+  }
+}
+
+/**
+ * Moves every open acceptance and watchpoint card of a task whose batch shipped more than a day ago to
+ * Resolved, with the reason, so it leaves Open and stays findable. A card held on a pull request that has
+ * not merged stays. Returns how many it closed.
+ */
+export function resolveShippedReviewCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+  nowMs: number,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Acceptance && item.kind !== InboxKind.Watchpoint) continue;
+    if (item.targets.length === 0) continue;
+    const batches = item.targets.map((t) => shippedLongAgo(db, t.workstreamId, nowMs));
+    const first = batches[0];
+    if (first === null || first === undefined || batches.some((b) => b === null)) continue;
+    inbox.resolve(item.id, `Its batch "${first.title}" shipped more than a day ago`);
+    closed += 1;
+  }
+  return closed;
+}
+
+/**
+ * Closes the open failed-run card of every task a later run finished. `markDone` withdraws it when the
+ * run ends; this catches a card raised after that or left by an earlier daemon. Returns how many it closed.
+ */
+export function resolveFinishedFailedCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Flag || !item.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX))
+      continue;
+    const finished = item.targets.some((t) => {
+      try {
+        const { taskId } = getWorkstreamRow(db, t.workstreamId);
+        return getTask(db, taskId).status === TaskStatus.Done;
+      } catch (error) {
+        if (error instanceof NotFoundError) return false;
+        throw error;
+      }
+    });
+    if (!finished) continue;
+    inbox.resolve(item.id, 'A later run of the task finished');
+    closed += 1;
+  }
+  return closed;
+}
+
+/**
+ * Closes every open card that waits on the project's Migrate Command (migrations a landing brought in, a
+ * failed migrate, no command declared) once the command has run cleanly: it applies everything pending.
+ */
+export function resolveMigrationCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+  projectId: ProjectId,
+  command: string,
+): number {
+  return resolveStaleCards(db, inbox, projectId, (when) =>
+    when.event === 'migrate_ran' && when.projectId === projectId
+      ? `"${command}" ran and applied the pending migrations`
+      : null,
+  );
 }
 
 /** Closes the batch's open "not shipped" cards: a later ship of the batch succeeded. */

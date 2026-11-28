@@ -32,7 +32,7 @@ const FACTORY_TABS: readonly PageTab<FactoryMode>[] = [
  */
 export function FactoryView() {
   const { projects, project: railProject } = useSelectedProject();
-  const { goal: linkedGoalId, project: filter, view, task } = useSearch({ from: '/factory' });
+  const { project: filter, view, task } = useSearch({ from: '/factory' });
   const navigate = useNavigate({ from: '/factory' });
   const all = projects.data ?? [];
   const shown = filter === undefined ? all : all.filter((p) => p.id === filter);
@@ -46,7 +46,6 @@ export function FactoryView() {
         const project = next.project === undefined ? prev.project : (next.project ?? undefined);
         const shownView = next.view ?? prev.view;
         return {
-          ...(prev.goal === undefined ? {} : { goal: prev.goal }),
           ...(project === undefined ? {} : { project }),
           ...(shownView === undefined || shownView === FactoryMode.Live ? {} : { view: shownView }),
         };
@@ -109,12 +108,7 @@ export function FactoryView() {
       {mode === FactoryMode.Metrics ? (
         <Metrics shown={shown} />
       ) : (
-        <FactoryOverview
-          projects={all}
-          filter={filter ?? null}
-          linkedGoalId={linkedGoalId}
-          openTaskId={task}
-        />
+        <FactoryOverview projects={all} filter={filter ?? null} openTaskId={task} />
       )}
     </Stack>
   );
