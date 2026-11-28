@@ -8,4 +8,3 @@ export { lsofHolderOf } from './lsof-holder';
 export { startShareListener } from './share-listener';
 export { createSharingService } from './sharing-service';
 export { createSharingSettings, type SharingSettings } from './sharing-settings';
-export { createPowerFacts, type PowerFacts } from './power-facts';
