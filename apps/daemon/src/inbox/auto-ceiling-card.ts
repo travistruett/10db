@@ -15,13 +15,15 @@ import {
   getProject,
   hasAnsweredByFoldKey,
   listOpenByFoldKeyPrefix,
+  markActivityAttention,
   type Json,
 } from '@10db/db';
 import { z } from 'zod';
 import type { AutoCeiling } from '../accounts';
 import type { StateStore } from '../events';
 import { CardTier, decidedByBuilder } from './card-tier';
-import type { InboxService } from './service';
+import { postNotice } from './notice';
+import { flagCard, type InboxService } from './service';
 
 /** The `detail` key of a ceiling card: the project, the day and the Carry On Todays it was raised under. */
 export const AUTO_CEILING_DETAIL = 'autoCeiling';
@@ -133,7 +135,7 @@ export interface AutoCeilingCards {
 
 export function createAutoCeilingCards(deps: {
   readonly state: StateStore;
-  readonly inbox: Pick<InboxService, 'flag' | 'withdraw'>;
+  readonly inbox: Pick<InboxService, 'withdraw'>;
   readonly ceiling: Pick<AutoCeiling, 'today' | 'day'>;
 }): AutoCeilingCards {
   const db = deps.state.db;
@@ -153,22 +155,36 @@ export function createAutoCeilingCards(deps: {
       const open = findOpenByFoldKey(db, projectId, foldKey);
       // Written again only when it says something new, so a tick that finds the same runs changes nothing.
       if (open?.body === card.body && open.title === card.title) return;
-      deps.inbox.flag({
-        projectId,
-        tier: CardTier.Ask,
-        urgency: Urgency.Normal,
-        closesWhen: {
-          by: 'withdrawn',
-          when: 'a later day closes it (closeEarlierDays); an answer closes it',
-        },
-        decision: decidedByBuilder(BuilderOwns.Money),
-        workstreamId: null,
-        title: card.title,
-        body: card.body,
-        options: card.options,
-        detail: card.detail,
-        foldKey,
-        refresh: open !== undefined,
+      deps.state.write((ctx) => {
+        flagCard(ctx, {
+          projectId,
+          tier: CardTier.Ask,
+          urgency: Urgency.Normal,
+          closesWhen: {
+            by: 'withdrawn',
+            when: 'a later day closes it (closeEarlierDays); an answer closes it',
+          },
+          decision: decidedByBuilder(BuilderOwns.Money),
+          workstreamId: null,
+          title: card.title,
+          body: card.body,
+          options: card.options,
+          detail: card.detail,
+          foldKey,
+          refresh: open !== undefined,
+        });
+        // The card's first raising is what the Activity icon's dot reports; the same card listing more runs is not.
+        if (open !== undefined) return;
+        markActivityAttention(ctx);
+        postNotice(ctx, {
+          tier: CardTier.Notice,
+          projectId,
+          taskId: null,
+          key: foldKey,
+          tone: 'warning',
+          line: `${project.name}'s own work reached today's ceiling`,
+          body: card.body,
+        });
       });
     },
     closeEarlierDays() {

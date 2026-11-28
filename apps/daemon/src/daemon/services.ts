@@ -106,6 +106,8 @@ import {
   listInbox,
   listLinearPosts,
   pageActivity,
+  clearActivityAttention,
+  readActivityAttention,
   RULE_WINDOW_DAYS,
   ruleStats,
   pageInbox,
@@ -1024,6 +1026,12 @@ export function createServices(deps: {
         connectedTeams: deps.slackConnections.connectedTeams(),
       }),
     pageActivity: (query) => pageActivity(db, query),
+    activityAttention: () => readActivityAttention(db),
+    markActivitySeen: () => {
+      deps.state.write((ctx) => {
+        clearActivityAttention(ctx);
+      });
+    },
     ruleStats(query) {
       const now = deps.clock.now();
       const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();

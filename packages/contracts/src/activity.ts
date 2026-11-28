@@ -150,6 +150,13 @@ export type ActivityRow = z.infer<typeof ActivityRow>;
 export const ActivityRowRef = z.strictObject({ seq: z.int().positive() });
 export type ActivityRowRef = z.infer<typeof ActivityRowRef>;
 
+/**
+ * Whether the Activity icon shows its dot: since when a rule was switched to asking or a ceiling was reached
+ * that the builder has not looked at, or null.
+ */
+export const ActivityAttentionDto = z.strictObject({ since: z.iso.datetime().nullable() });
+export type ActivityAttentionDto = z.infer<typeof ActivityAttentionDto>;
+
 /** One page of Activity; `next` is the cursor for the following page, null at the end. */
 export const ActivityPageDto = z.object({
   rows: z.array(ActivityRow),

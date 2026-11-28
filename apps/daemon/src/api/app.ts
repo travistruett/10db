@@ -2591,6 +2591,11 @@ export function createApp(deps: ApiDeps) {
       validator('query', (query) => ActivityPageQuery.parse(query)),
       (c) => c.json(deps.services.pageActivity(c.req.valid('query'))),
     )
+    .get('/activity/attention', (c) => c.json(deps.services.activityAttention()))
+    .post('/activity/seen', (c) => {
+      deps.services.markActivitySeen();
+      return c.body(null, 204);
+    })
     .get(
       '/rules/stats',
       validator('query', (query) => RuleStatsQuery.parse(query)),

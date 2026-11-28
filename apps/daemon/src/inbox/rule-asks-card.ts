@@ -11,6 +11,7 @@ import {
 import {
   clearRuleMarks,
   getProject,
+  markActivityAttention,
   RULE_UNDOS_TO_ASK,
   RULE_WINDOW_DAYS,
   RuleMark,
@@ -19,6 +20,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
+import { postNotice } from './notice';
 import { flagCard } from './service';
 
 /** The `detail` key of a rule-asks card: the project and the rule it switched. */
@@ -78,6 +80,17 @@ export function raiseRuleAsksCard(
     ],
     detail: { [RULE_ASKS_DETAIL]: { projectId, rule } },
     foldKey: ruleAsksFoldKey(projectId, rule),
+  });
+  markActivityAttention(ctx);
+  // A notice with no decision: Activity lists the switch, and the app refetches the dot when it is posted.
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId,
+    taskId: null,
+    key: `${ruleAsksFoldKey(projectId, rule)}:${ctx.now}`,
+    tone: 'info',
+    line: `${DECISION_RULE_NAMES[rule]} now asks you in ${project.name}`,
+    body: `You undid this rule's decision ${String(RULE_UNDOS_TO_ASK)} times in ${String(RULE_WINDOW_DAYS)} days, so its next one is a card.`,
   });
 }
 
