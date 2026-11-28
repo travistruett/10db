@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isBuilderCard } from './card-decider';
 import type { InboxItemDto } from './entities';
+import { InboxItemId } from './ids';
 import { RoutedBy, SendState } from './states';
 
 /**
@@ -15,6 +16,18 @@ export function shouldNotifyOpened(item: InboxItemDto): boolean {
   if (send?.state === SendState.Sent || send?.state === SendState.Sending) return false;
   // A draft nothing holds goes out by itself (Send Without Asking): it needs nothing from the builder.
   return !(send?.state === SendState.Draft && send.heldBy === null);
+}
+
+const ReturnedData = z.object({ returned: z.literal(true), inboxItemId: InboxItemId });
+
+/**
+ * The card whose send a change just brought back to the builder (its return clock newly set), or null for any
+ * other change. It is the one send change worth a notification, since the card was out of the builder's Open
+ * list until then.
+ */
+export function cardOfReturnedSend(data: unknown): InboxItemId | null {
+  const parsed = ReturnedData.safeParse(data);
+  return parsed.success ? parsed.data.inboxItemId : null;
 }
 
 const TriagedData = z.object({ toBuilder: z.boolean() });
