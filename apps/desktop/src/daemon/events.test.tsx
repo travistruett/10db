@@ -140,7 +140,7 @@ describe('useEventStream', () => {
     const ofSession = (type: DaemonEvent['type']) =>
       invalidationsFor(daemonEvent({ type, entityType: 'session', entityId: 'ses_1' }));
     expect(ofSession('session.activity')).toEqual([]);
-    expect(ofSession('session.context')).toEqual([['workstreams', { active: true }]]);
+    expect(ofSession('session.context')).toEqual([]);
     expect(ofSession('session.started')).toContainEqual(['tasks']);
   });
 

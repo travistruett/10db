@@ -71,9 +71,18 @@ export function useRemovePerson() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: PersonId) =>
-      readJson(await client.people[':personId'].$delete({ param: { personId: id } }), z.object({})),
-    onSuccess: () => {
+    mutationFn: async (id: PersonId) => {
+      await readJson(
+        await client.people[':personId'].$delete({ param: { personId: id } }),
+        z.object({}),
+      );
+      return id;
+    },
+    onSuccess: (id) => {
+      // The row leaves at once; the list is read again behind it.
+      queryClient.setQueryData<PersonDto[]>(PEOPLE_KEY, (people) =>
+        people?.filter((person) => person.id !== id),
+      );
       void queryClient.invalidateQueries({ queryKey: PEOPLE_KEY });
     },
   });

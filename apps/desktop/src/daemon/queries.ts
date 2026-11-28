@@ -361,6 +361,43 @@ function refetchInBackground(queryClient: QueryClient, keys: readonly QueryKey[]
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
 }
 
+/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once. */
+function writeWorkstream(queryClient: QueryClient, saved: WorkstreamDto): void {
+  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
+    Array.isArray(runs)
+      ? runs.map((run) => (run.id === saved.id ? { ...run, ...saved } : run))
+      : runs,
+  );
+}
+
+/** Writes the context a run has used into every cached run list. */
+export function writeWorkstreamContext(
+  queryClient: QueryClient,
+  workstreamId: WorkstreamId,
+  contextPct: number,
+): void {
+  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
+    Array.isArray(runs)
+      ? runs.map((run) => (run.id === workstreamId ? { ...run, contextPct } : run))
+      : runs,
+  );
+}
+
+/** Writes a task a mutation returned into its detail and its project's list. */
+function writeTask(queryClient: QueryClient, saved: TaskDto): void {
+  queryClient.setQueryData<TaskDto>(['tasks', 'task', saved.id], saved);
+  queryClient.setQueryData<TaskDto[]>(queryKeys.tasks(saved.projectId), (tasks) =>
+    tasks?.map((task) => (task.id === saved.id ? { ...task, ...saved } : task)),
+  );
+}
+
+/** Writes a batch a mutation returned into its project's batch list. */
+function writeBatch(queryClient: QueryClient, saved: BatchDto): void {
+  queryClient.setQueryData<BatchDto[]>(queryKeys.batches(saved.projectId), (batches) =>
+    batches?.map((batch) => (batch.id === saved.id ? saved : batch)),
+  );
+}
+
 export function useCreateProject() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -464,7 +501,8 @@ export function useHoldTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].hold.$post({ param: { taskId } }), WorkstreamDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
       refetchInBackground(queryClient, TASK_VIEWS);
     },
   });
@@ -477,7 +515,8 @@ export function useRemoveTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].remove.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
       refetchInBackground(queryClient, TASK_VIEWS);
     },
   });
@@ -490,7 +529,8 @@ export function useCloseTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].close.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
       refetchInBackground(queryClient, [['tasks'], ['candidates']]);
     },
   });
@@ -503,7 +543,8 @@ export function useReopenTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].reopen.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
       refetchInBackground(queryClient, [['tasks'], ['candidates']]);
     },
   });
@@ -523,7 +564,8 @@ export function useShipBatch() {
   return useMutation({
     mutationFn: async (batchId: BatchId) =>
       readJson(await client.batches[':batchId'].ship.$post({ param: { batchId } }), BatchDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeBatch(queryClient, saved);
       refetchInBackground(queryClient, BATCH_VIEWS);
     },
   });
@@ -535,7 +577,8 @@ export function useAbandonBatch() {
   return useMutation({
     mutationFn: async (batchId: BatchId) =>
       readJson(await client.batches[':batchId'].abandon.$post({ param: { batchId } }), BatchDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeBatch(queryClient, saved);
       refetchInBackground(queryClient, BATCH_VIEWS);
     },
   });
@@ -547,7 +590,8 @@ export function useCancelWorkstream() {
   return useMutation({
     mutationFn: async (id: WorkstreamId) =>
       readJson(await client.workstreams[':id'].cancel.$post({ param: { id } }), WorkstreamDto),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
       refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
     },
   });
@@ -565,7 +609,8 @@ export function useRetryWorkstream() {
         }),
         WorkstreamDto,
       ),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
       refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
     },
   });
@@ -775,10 +820,7 @@ export function usePatchTask() {
       readJson(await client.tasks[':taskId'].$patch({ param: { taskId }, json: patch }), TaskDto),
     onSuccess: (saved) => {
       // Written at once, so a field shows what was saved rather than what it held before.
-      queryClient.setQueryData<TaskDto>(['tasks', 'task', saved.id], saved);
-      queryClient.setQueryData<TaskDto[]>(queryKeys.tasks(saved.projectId), (tasks) =>
-        tasks?.map((task) => (task.id === saved.id ? { ...task, ...saved } : task)),
-      );
+      writeTask(queryClient, saved);
       // A new rigor or kind re-plans the task's steps.
       refetchInBackground(queryClient, [['tasks'], ['candidates']]);
     },
