@@ -62,22 +62,20 @@ export type PushPayload = z.infer<typeof PushPayload>;
 /** What a lock screen says for a card that names no task. */
 export const PUSH_FALLBACK_HEADLINE = 'A card needs you';
 
-/**
- * The push for a card that just opened for the builder, or null when it is not an ask worth a buzz: not open,
- * placed elsewhere (the desktop's rule), or a Workbench page-ready card, which is a notice and never pushes.
- * The headline is the title of the task the card is about, as the Board shows it, never the card's own title,
- * which an agent wrote; `taskTitle` is null for a card with no task.
- */
 const RETURN_WORDS = {
   timer: "didn't answer",
   disagreed: 'disagreed',
   asked: 'asked a question',
 } as const;
 
+/** How much of the question's own title a returned question's headline carries. */
+const RETURNED_TITLE_MAX = 50;
+
 /**
  * The push for a question that came back from the people it was sent to, or null when the card is not an open
- * question with a returned send. It names who did not answer (the people's names, as the Board shows them) and
- * the task that waits, and never the question's own text, which an agent wrote.
+ * question with a returned send. The headline names who did not answer (the people's names, as the Board shows
+ * them), the question (its title, cut short: the people had already been sent it) and the task that waits.
+ * This is the one push that carries the card's own title, because naming the question is its point.
  */
 export function pushPayloadOfReturned(
   item: InboxItemDto,
@@ -92,8 +90,13 @@ export function pushPayloadOfReturned(
     .join(', ');
   const who = names === '' ? 'Someone' : names;
   const words = RETURN_WORDS[send.returnedReason ?? 'timer'];
+  const title = item.title.trim();
+  const question =
+    title.length > RETURNED_TITLE_MAX ? `${title.slice(0, RETURNED_TITLE_MAX - 1)}…` : title;
   const task = taskTitle?.trim() ?? '';
-  const headline = task === '' ? `${who} ${words}` : `${who} ${words}: ${task}`;
+  const asked = question === '' ? '' : ` "${question}"`;
+  const waiting = task === '' ? '' : `, holding up ${task}`;
+  const headline = `${who} ${words}${asked}${waiting}`;
   return {
     kind: item.kind,
     headline: headline.slice(0, PUSH_HEADLINE_MAX),
@@ -101,6 +104,12 @@ export function pushPayloadOfReturned(
   };
 }
 
+/**
+ * The push for a card that just opened for the builder, or null when it is not an ask worth a buzz: not open,
+ * placed elsewhere (the desktop's rule), or a Workbench page-ready card, which is a notice and never pushes.
+ * The headline is the title of the task the card is about, as the Board shows it, never the card's own title,
+ * which an agent wrote; `taskTitle` is null for a card with no task.
+ */
 export function pushPayloadOf(item: InboxItemDto, taskTitle: string | null): PushPayload | null {
   if (item.state !== InboxState.Open || !shouldNotifyOpened(item)) return null;
   if (item.kind === InboxKind.Check && PassCheckDetail.safeParse(item.detail).success) return null;

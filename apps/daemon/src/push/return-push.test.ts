@@ -125,7 +125,7 @@ describe('a question that comes back from a stakeholder', () => {
     });
     expect(pushed[0]).toEqual({
       kind: 'question',
-      headline: "Dana didn't answer: Charge tax at checkout",
+      headline: 'Dana didn\'t answer "Charge tax?", holding up Charge tax at checkout',
       inboxItemId: card,
     });
 
@@ -143,8 +143,8 @@ describe('a question that comes back from a stakeholder', () => {
       expect(pushed).toHaveLength(2);
     });
     expect(pushed.map((p) => p.headline)).toEqual([
-      "Dana didn't answer: Charge tax at checkout",
-      "Dana didn't answer: Charge tax at checkout",
+      'Dana didn\'t answer "Charge tax?", holding up Charge tax at checkout',
+      'Dana didn\'t answer "Charge tax?", holding up Charge tax at checkout',
     ]);
   });
 });
