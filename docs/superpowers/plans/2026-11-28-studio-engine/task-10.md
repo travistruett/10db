@@ -18,7 +18,7 @@ start after task 1 is merged into the branch. One implementer, end to end.
 
 **Implements**, exactly: `SharingStatusDto.stayReachable`, `StayReachableBody`, `PowerFactsDto`,
 `parseFileVault`, `parseAutoRestart`, `KeepAwakeStatus.reachable`, `openAtLoginAvailable`, `readOpenAtLogin`,
-`setOpenAtLogin`.
+`setOpenAtLogin`. All are quoted at the end of this card.
 
 **State-table rows:** none.
 
@@ -43,12 +43,15 @@ start after task 1 is merged into the branch. One implementer, end to end.
 - `power-facts.ts` runs `/usr/bin/fdesetup status` and `/usr/bin/pmset -g` with `execFile`, no shell, a 5 s
   limit, on macOS only; elsewhere both are null. It is read on request and cached for a minute.
 - Both switches and the block show in every sharing state but "no Tailscale", so they can be set before Share.
+- **Classify the new GET** (`/sharing/power`) in `screens/render-access.ts` and `dev-ui-access.ts`, and run the
+  contracts generator.
 - A Mac that never turns sharing on: no login item, no `caffeinate`, no command run unless the page is open.
 
 **Tests.** One table on the two parsers (child-process output is a boundary): "FileVault is On.", "FileVault is
 Off.", a deferred-enablement line, empty; a `pmset -g` with `autorestart 1`, with `autorestart 0`, with no such
-line. Extend the existing keep-awake test with Stay Reachable on and sharing on, then off. Extend `inbox.spec.ts`
-where it opens Remote Access: Stay Reachable saves. No test of the login item: it waits for the Studio.
+line. Extend the existing keep-awake test with Stay Reachable on and sharing on, then off. Extend
+`stakeholder-questions.spec.ts`, which already opens Settings › Remote Access on the fake Tailscale (near line
+113): Stay Reachable saves and stays after a reload. No test of the login item: it waits for the Studio.
 
 `Value: protects=the power lines say what the Mac reports and Stay Reachable holds the Mac awake only while
 sharing; fails_when=a parser reads On for Off or a missing line as a value, or caffeinate is held with sharing
@@ -56,3 +59,26 @@ off; why_new=pure parsers of a child process's output, and keep-awake under a ne
 restarts, logs in or stays awake`.
 
 **Spec:** "3.1 Remote Access" (the last bullet: Stay reachable and Open at login wait for slice 4), "7. States".
+
+## Quoted from the index
+
+The index is the source; these are copied from it word for word.
+
+**Interfaces.**
+
+```ts
+// packages/contracts/src/sharing.ts
+SharingStatusDto: stayReachable: z.boolean().default(false) // added
+export const StayReachableBody = z.object({ enabled: z.boolean() }); // PUT /sharing/stay-reachable, this Mac only
+export const PowerFactsDto = z.object({ fileVault: z.boolean().nullable(),
+  restartsAfterPowerFailure: z.boolean().nullable() }); // GET /sharing/power; null: unreadable or no such setting
+// apps/daemon/src/sharing/power-facts.ts (pure parsers of `fdesetup status` and `pmset -g`)
+export function parseFileVault(stdout: string): boolean | null;
+export function parseAutoRestart(stdout: string): boolean | null;
+// packages/contracts/src/system.ts
+KeepAwakeStatus: reachable: z.boolean().default(false) // held because Stay Reachable is on while sharing
+// apps/desktop/src/desktop/open-at-login.ts
+export function openAtLoginAvailable(): boolean; // the installed app, never a browser or a dev build
+export function readOpenAtLogin(): Promise<boolean>;
+export function setOpenAtLogin(on: boolean): Promise<void>;
+```

@@ -9,7 +9,7 @@ Read the index's Brief and Global Constraints first. Size: Feature. Goal task
 `views/settings/remote-access-section.tsx`; the five "This Mac" strings in `apps/desktop/src`;
 `apps/daemon/src/takeover/` and its route in `api/app.ts`; `apps/daemon/src/takeover/AGENTS.md`.
 
-**Calls:** `remoteHost()`, `useRemoteHost()`.
+**Calls:** `remoteHost()`, `useRemoteHost()`, quoted at the end of this card.
 
 **State-table rows:** none.
 
@@ -30,7 +30,35 @@ Read the index's Brief and Global Constraints first. Size: Feature. Goal task
   slice 5, outside this goal.
 - On This Mac every control behaves and reads exactly as today.
 
+**Until this lands,** a remote window's Choose Folder picks a laptop path and Open in Terminal opens on the
+host's screen. `inbox.spec.ts` is shared with tasks 3, 4 and 7: merge the branch first and add steps after
+task 4's.
+
 **Tests.** No unit or component test. Extend task 3's second window: Add Project shows the typed path and no
 Choose Folder, and a path typed there is inspected by the daemon; a chat's menu offers Copy Command only.
 
 **Spec:** "10. Per provider" (what stays on the host); "Builder's cut" rows 4 and 5.
+
+## Quoted from the index
+
+The index is the source; these are copied from it word for word.
+
+**Interfaces.**
+
+```ts
+// apps/desktop/src/daemon/connection.ts
+export interface HostRef { readonly name: string; readonly url: string }
+export interface DaemonConnection { /* url, token, readOnly?, fetch? as today */
+  /** The Mac this window shows when it is not this one. */ readonly host?: HostRef;
+  /** A frame drawing a screen over the window's own token: the daemon holds it to a screen's reads. */
+  readonly screenRead?: boolean;
+}
+/**
+ * In the app, the first call of a load pins `HostState.selected`. A later call that reads another selection
+ * reloads the window and never resolves, so a client is never swapped onto another Mac in place.
+ */
+export const resolveConnection: ConnectionResolver;
+// apps/desktop/src/hosts/remote-host.ts
+export function remoteHost(): HostRef | null; // set once per load by resolveConnection
+export function useRemoteHost(): HostRef | null;
+```

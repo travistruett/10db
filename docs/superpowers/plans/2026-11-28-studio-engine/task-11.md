@@ -7,7 +7,8 @@ Read the index's Brief and Global Constraints first. Size: Feature (one Settings
 `remote-access-section.tsx`; `views/settings/AGENTS.md`; new `docs/moving-a-project-to-another-mac.md`; a link to
 it from `remote-access-guide.tsx`.
 
-**Calls:** `readOpenAtLogin`, `openAtLoginAvailable`; the queries behind `GET /sharing` (state and
+**Calls:** `readOpenAtLogin`, `openAtLoginAvailable`, `SharingStatusDto.stayReachable`, `PowerFactsDto` (quoted
+at the end of this card); the queries behind `GET /sharing` (state and
 `stayReachable`), `GET /sharing/power`, GitHub's login status (`daemon/github-queries.ts`), the accounts list
 (`daemon/account-queries.ts`) and `GET /admission` (`freeBytes` against `diskFloorBytes`).
 
@@ -51,3 +52,21 @@ task to a merged pull request with the Studio's own GitHub login) is today's beh
 the Studio.
 
 **Spec:** "3.1 Remote Access" (a Ready card waits for slice 4), "1. Decisions" (R1: nothing syncs).
+
+## Quoted from the index
+
+The index is the source; these are copied from it word for word.
+
+**Interfaces.**
+
+```ts
+// packages/contracts/src/sharing.ts
+SharingStatusDto: stayReachable: z.boolean().default(false) // added
+export const StayReachableBody = z.object({ enabled: z.boolean() }); // PUT /sharing/stay-reachable, this Mac only
+export const PowerFactsDto = z.object({ fileVault: z.boolean().nullable(),
+  restartsAfterPowerFailure: z.boolean().nullable() }); // GET /sharing/power; null: unreadable or no such setting
+// apps/desktop/src/desktop/open-at-login.ts
+export function openAtLoginAvailable(): boolean; // the installed app, never a browser or a dev build
+export function readOpenAtLogin(): Promise<boolean>;
+export function setOpenAtLogin(on: boolean): Promise<void>;
+```
