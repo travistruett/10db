@@ -32,6 +32,7 @@ objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSValue", "NSGeometry"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 block2 = "=0.6.2"
+security-framework = { version = "=3.7.0", default-features = false }
 
 [lints.rust]
 # Denied, not forbidden: dictation.rs and snapshot.rs allow their AppKit and WebKit calls.
