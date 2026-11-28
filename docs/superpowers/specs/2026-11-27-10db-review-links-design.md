@@ -1,6 +1,9 @@
 # 10db review links: a partner marks up a built preview from a secret link, and the notes land in the Inbox
 
-**Status:** 2026-11-27; designed, nothing built. **Sizes:** M1 Core, M2 Core, M3 Core (cut for now). It builds on
+**Status:** superseded on 2026-11-28 by the review loop spec (`2026-11-28-10db-review-loop-design.md`), except §2
+to §4 (pages over the tailnet, M1), which stand and move to their own goal after the Mac Studio goal. That spec
+carries §3.2, §5.3, §5.4 and §5.7 with the overrides in its "Carried from the old spec" table. Nothing here is
+built. **Sizes:** M1 Core, M2 Core, M3 Core (cut for now). It builds on
 the remote-host spec (`2026-11-25-10db-remote-host-design.md`) and the Pick on Page spec
 (`2026-11-25-10db-pick-on-page-design.md`) and restates neither. Research, outside the repo, in
 `~/Agents/notes/10db/`: `2026-11-27-review-links-research.md`, `2026-11-27-review-links-picker-spike.md` and

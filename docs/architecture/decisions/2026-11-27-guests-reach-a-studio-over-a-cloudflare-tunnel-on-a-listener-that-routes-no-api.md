@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-27
 - **Amends:** `decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`
+- **Superseded by:** `decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`
 
 ## Decision
 
