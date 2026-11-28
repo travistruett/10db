@@ -29,7 +29,8 @@ flight, Use This Mac, both Remove Host rows (the shell's half) and `TENDB_EXTERN
   so the dev shell and the installed app never share items. An unsigned dev build is asked by macOS at each
   rebuild; say so in `hosts/AGENTS.md`.
 - A token is read from the Keychain once per launch and kept in the shell's memory; `save_host` and
-  `forget_host_token` update both. A token never goes into `window-hosts.json`, a log line or an error's text.
+  `forget_host_token` update both. After a refusal, the next `host_state` reads the Keychain again, so Retry
+  can succeed. A token never goes into `window-hosts.json`, a log line or an error's text.
 - `daemon_connection` with a host selected answers `{ url, token, host }` and reads no `daemon.json`. With no
   item it fails; the window asks `host_state` first, so it never calls it for an unpaired host.
 - `host_state` never fails. When the Keychain refuses the selected host's item (locked, denied) it answers
@@ -45,7 +46,9 @@ flight, Use This Mac, both Remove Host rows (the shell's half) and `TENDB_EXTERN
 
 **The window.** `resolveConnection`, in the app: `readHostState()`; a selected host with `paired: false` throws
 `HostUnpairedError`; else `daemon_connection`, whose `host` sets `remoteHost()`. `selectHost` and `removeHost`
-set `isLeavingHost()`, run the command and reload the window once it returns.
+set `isLeavingHost()`, run the command and reload the window once it returns; a failed command clears
+`isLeavingHost()` too. Every switch command, failed or not, ends by reconciling the sidecar to
+`sidecar_wanted` of the selection on disk, so a failure after the stop never leaves This Mac with no daemon.
 
 **The pin.** `DaemonProvider.attempt()` (`daemon/provider.tsx`) calls the resolver again on every failed health
 tick, and a switch stops this Mac's daemon for up to 30 s, so a tick lands inside every switch. The resolver

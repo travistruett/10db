@@ -51,9 +51,11 @@ stand-in closes:
 - `fakeTauriWindow` answers the host commands through functions the spec exposes (`exposeBinding`): the host
   list and the token live in the spec's Node process, survive a reload, and never enter the page's storage.
   `daemon_connection` answers the selected host.
-- The second window is its own `chromium.launch` with `--host-resolver-rules=MAP mac.e2e.ts.net
-127.0.0.1:<the laptop stand-in's port>`, so the address it types is `mac.e2e.ts.net` on 4319 while nothing
-  binds 4319. If the rule turns out not to remap the port, stop and report; do not loosen the port rule.
+- The second window is its own `chromium.launch` with `--host-resolver-rules=MAP mac.e2e.ts.net:4319
+  127.0.0.1:<the laptop stand-in's port>`, so the address it types is `mac.e2e.ts.net` on 4319 while nothing
+  binds 4319. Its context sets `ignoreHTTPSErrors`, as the phone's does, since TLS still checks the original name.
+  If the rule doesn't remap the port, forward with `page.route('https://mac.e2e.ts.net:4319/**')` and
+  `routeWebSocket` to the stand-in instead; never loosen the port rule.
 - In that window: Add Host with a wrong code keeps the form and says why; the right code lands on the host's
   Inbox with the seeded card; Devices on the main page lists a macOS device.
 - **Where requests go.** Record every request the second window makes. Before Add Host, none goes to
