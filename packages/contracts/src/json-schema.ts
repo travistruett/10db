@@ -240,7 +240,7 @@ import {
   ProposalVerdictReject,
 } from './knowledge-api';
 import { SelfUpdateInput, SelfUpdateStatusDto, SelfUpdateWaitInput } from './self-update';
-import { AdmissionDto, AdmissionHoldDto, CapacitySettingsDto } from './admission';
+import { AdmissionDto, AdmissionHoldDto, CapacitySettingsDto, MachineFactsDto } from './admission';
 import { StatusDto, StatusLine } from './status';
 import { McpToolInputs, McpToolName, McpToolOutputs } from './mcp-tools';
 import { ModelProfileDto, ModelProfilePatch } from './model-profiles';
@@ -488,6 +488,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'status-dto': StatusDto,
   'status-line': StatusLine,
   'capacity-settings-dto': CapacitySettingsDto,
+  'machine-facts-dto': MachineFactsDto,
   'lane-permissions-dto': LanePermissionsDto,
   'trust-switches': TrustSwitches,
   'live-systems-dto': LiveSystemsDto,
