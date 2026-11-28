@@ -18,8 +18,12 @@ works in Your folder. Otherwise it copies the listed files that are still change
 `~/.10db/kept/landing-<batch id>/<time>/`, reads each copy back by size and SHA-256 (`saveKept`), and only
 then puts each listed file back as HEAD has it, a new file being removed (`Git.restoreFiles`, which
 hashes each file again just before it writes and leaves one that changed since). A copy that is not good
-removes nothing. What the answer left (a folder entry, a staged-only change, a file that changed since
-it was copied) is named in the notice that reports the answer. The landing goes on at its next recheck.
+removes nothing. The notice that reports the answer names every listed file the answer did not clear.
+Those that still block are under "left": a folder entry, a file git ignores (never touched) and a file
+that changed since it was copied. Those that already hold what HEAD holds are listed apart: clean, or
+changed only in the index, which 10db never writes (the notice says to unstage with
+`git restore --staged`). The notice says the landing goes on by itself only when neither list has a file;
+otherwise it says it goes on once nothing is left. The landing rechecks every minute.
 
 ## Why
 
@@ -38,4 +42,5 @@ makes clearing safe even when a listed file is the builder's own.
 - The answer is refused while any run works in Your folder, even one unrelated to the files, because a
   running run's half-done edits are not worth guessing about.
 - A change that is staged but matches HEAD in the worktree is not cleared (the folder's own index is
-  never written), so the landing may wait again on it.
+  never written), and neither is an ignored file in the way, so the landing may wait again on them; the
+  notice names them rather than saying the landing goes on.

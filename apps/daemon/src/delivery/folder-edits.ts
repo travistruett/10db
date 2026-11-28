@@ -96,15 +96,20 @@ export type FolderCleared =
       readonly dir: string | null;
       readonly saved: readonly string[];
       readonly cleared: readonly string[];
+      /** Listed files that still block: a folder entry, an ignored file, or one whose rewrite was refused. */
       readonly left: readonly string[];
+      /** Listed files that already hold what HEAD holds: clean, or changed only in the index. */
+      readonly matching: readonly string[];
     };
 
 /**
  * Saves the listed files that are still changed in the project's folder under the kept folder, checks
  * every copy by size and SHA-256, and only then puts each of them back as HEAD has it: a changed file is
  * rewritten and a new one removed. A file not on `paths` is never read or written. A file changed since
- * it was copied is left as it is, and so is a folder entry, a staged-only change and anything the
- * rewrite is refused. Nothing is removed while a run works in the folder, or when a copy is not good.
+ * it was copied, a folder entry, a file git ignores and anything the rewrite refuses are left as they are
+ * and named in `left`; a listed file already holding what HEAD holds (clean, or changed only in the
+ * index, which is never written) is named in `matching`. Nothing is removed while a run works in the
+ * folder, or when a copy is not good.
  */
 export async function saveAndClearFolderEdits(
   ctx: Pick<DeliveryContext, 'state' | 'git' | 'clock' | 'keptRoot'>,
@@ -151,12 +156,24 @@ export async function saveAndClearFolderEdits(
     expect,
   );
   const cleared = new Set(restored.written);
+  // A listed file that is not changed in the worktree is ignored by git (an ignored file in the way, which
+  // is never touched), or holds what HEAD holds: clean, or changed only in the index, which is not written.
+  const unlisted = files.filter((p) => !changed.has(p));
+  const ignored: string[] = [];
+  const matching: string[] = [];
+  const there = new Map((await ctx.git.hashOnDisk(folder, unlisted)).map((e) => [e.path, e.blob]));
+  for (const path of unlisted)
+    ((there.get(path) ?? null) === (await ctx.git.blobAt(folder, head, path))
+      ? matching
+      : ignored
+    ).push(path);
   return {
     kind: 'cleared',
     dir,
     saved: present,
     cleared: stillChanged.filter((p) => cleared.has(p)),
-    left: [...dirs, ...restored.left],
+    left: [...dirs, ...restored.left, ...ignored],
+    matching,
   };
 }
 
@@ -186,13 +203,25 @@ export function postFolderCleared(
   const left =
     result.left.length === 0
       ? ''
-      : `\n\n10db left these as they are, for you to settle:\n${listPaths(result.left)}`;
+      : `\n\n10db left these as they are, and the landing still waits on them (a folder, a file git ignores, or a file that changed after it was copied); settle them yourself:\n${listPaths(result.left)}`;
+  const matching =
+    result.matching.length === 0
+      ? ''
+      : `\n\nThese already match your branch in the folder, so there was nothing to clear. If the landing still waits on them, the change is staged in git's index, which 10db never writes; unstage it with git restore --staged:\n${listPaths(result.matching)}`;
+  const goesOn =
+    result.left.length === 0 && result.matching.length === 0
+      ? 'The landing goes on by itself.'
+      : 'The landing goes on by itself only once nothing is left above.';
+  const cleared =
+    result.cleared.length === 0
+      ? 'Nothing was put back.'
+      : `Put back as your branch has them:\n${listPaths(result.cleared)}`;
   post(ctx.inbox, project.id, {
     tier: CardTier.Notice,
     taskId: null,
     key,
-    tone: result.left.length === 0 ? 'info' : 'warning',
+    tone: result.left.length === 0 && result.matching.length === 0 ? 'info' : 'warning',
     line: `Cleared ${String(result.cleared.length)} ${result.cleared.length === 1 ? 'file' : 'files'} from your folder for "${batch.title}"`,
-    body: `${where}\n\nPut back as your branch has them:\n${listPaths(result.cleared)}${left}\n\nThe landing goes on by itself.`,
+    body: `${where}\n\n${cleared}${left}${matching}\n\n${goesOn}`,
   });
 }

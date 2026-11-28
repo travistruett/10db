@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CopyWait, EventType } from '@10db/contracts';
 import { insertSession, insertWorkstream } from '@10db/db';
@@ -57,7 +57,16 @@ describe('the files a landing waits on in Your folder', () => {
   it('names the cancelled run that wrote them, and Save and Clear saves and clears only those', async () => {
     h.commit('src/a.ts', 'one\n');
     h.commit('src/b.ts', 'one\n');
+    h.commit('src/c.ts', 'one\n');
+    h.commit('.gitignore', 'dist/\n');
     const folder = h.project.repoPath;
+    // c.ts is changed only in the index (staged, then put back on disk), and dist/x.js is ignored: the
+    // landing can wait on either, and Save and Clear neither saves nor clears them.
+    writeFileSync(join(folder, 'src/c.ts'), 'staged\n');
+    h.git$('add', 'src/c.ts');
+    writeFileSync(join(folder, 'src/c.ts'), 'one\n');
+    mkdirSync(join(folder, 'dist'));
+    writeFileSync(join(folder, 'dist/x.js'), 'ignored\n');
     // a.ts is edited and n.ts is new, both by the cancelled run; b.ts is edited by someone and is not listed.
     writeFileSync(join(folder, 'src/a.ts'), 'edited by the run\n');
     writeFileSync(join(folder, 'n.ts'), 'new by the run\n');
@@ -71,12 +80,12 @@ describe('the files a landing waits on in Your folder', () => {
     ]);
     const { batch } = await opened(h);
 
-    const listed = ['n.ts', 'src/a.ts', 'x.ts'];
+    const listed = ['dist/x.js', 'n.ts', 'src/a.ts', 'src/c.ts', 'x.ts'];
     const edits = attributeFolderEdits(h.store.db, h.project, listed);
     expect(edits.runs.map((r) => [r.workstreamId, r.paths])).toEqual([
       [ws.id, ['n.ts', 'src/a.ts']],
     ]);
-    expect(edits.others).toEqual(['x.ts']);
+    expect(edits.others).toEqual(['dist/x.js', 'src/c.ts', 'x.ts']);
 
     raiseWaitCard(h.inbox, batch, CopyWait.EditsInTheWay, listed, edits);
     const card = h.only(h.cards());
@@ -110,5 +119,13 @@ describe('the files a landing waits on in Your folder', () => {
     expect(readFileSync(join(saved, 'n.ts'), 'utf8')).toBe('new by the run\n');
     expect(readFileSync(join(saved, 'x.ts'), 'utf8')).toBe('unattributed\n');
     expect(existsSync(join(saved, 'src/b.ts'))).toBe(false);
+    // The ignored file and the staged-only one are still there, and the notice names each with what blocks.
+    expect(readFileSync(join(folder, 'dist/x.js'), 'utf8')).toBe('ignored\n');
+    const notice = h.notices().find((n) => n.key === `folder-cleared:${batch.id}`);
+    expect(notice?.tone).toBe('warning');
+    expect(notice?.body).toContain('- dist/x.js');
+    expect(notice?.body).toContain('- src/c.ts');
+    expect(notice?.body).toContain('only once nothing is left above');
+    expect(notice?.body).not.toContain('The landing goes on by itself.');
   });
 });
