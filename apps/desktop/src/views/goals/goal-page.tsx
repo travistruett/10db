@@ -23,6 +23,7 @@ import {
   IconCircleCheck,
   IconCircleDashed,
   IconDots,
+  IconPencil,
   IconTrash,
 } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -47,6 +48,7 @@ import { PlannedIn } from '../factory/planned-in';
 import type { TaskRow } from '../factory/task-rows';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
+import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
 
 export interface GoalPageProps {
@@ -88,6 +90,10 @@ export function GoalPage({
   const ready = rows.filter((r) => r.bucket === 'ready').length;
   const step = nextStep(digest, ready);
   const removal = useRemoveDraftGoalAction(summary);
+  const [editing, setEditing] = useState(false);
+  const startEditing = () => {
+    setEditing(true);
+  };
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title={goal.title} meta={<ScopeBadge name={project.name} />} />
@@ -129,6 +135,9 @@ export function GoalPage({
               >
                 Show in Factory
               </Menu.Item>
+              <Menu.Item leftSection={<IconPencil size={14} aria-hidden />} onClick={startEditing}>
+                Edit Goal
+              </Menu.Item>
               {removal.offer === 'available' ? (
                 <>
                   <Menu.Divider />
@@ -167,8 +176,23 @@ export function GoalPage({
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4.5 }}>
           <Stack gap="md">
-            <AboutCard summary={summary} />
-            <DoneWhen summary={summary} />
+            {editing ? (
+              <SideCard title="Edit Goal">
+                <GoalEditForm
+                  // A form seeded from one goal never saves onto another.
+                  key={goal.id}
+                  goal={goal}
+                  onDone={() => {
+                    setEditing(false);
+                  }}
+                />
+              </SideCard>
+            ) : (
+              <>
+                <AboutCard summary={summary} onEdit={startEditing} />
+                <DoneWhen summary={summary} />
+              </>
+            )}
             <PlanCard summary={summary} />
           </Stack>
         </Grid.Col>
@@ -269,13 +293,24 @@ function NextStepPanel({
   );
 }
 
-function SideCard({ title, children }: { readonly title: string; readonly children: ReactNode }) {
+function SideCard({
+  title,
+  action,
+  children,
+}: {
+  readonly title: string;
+  readonly action?: ReactNode;
+  readonly children: ReactNode;
+}) {
   return (
     <Paper variant="raised" radius="md" p="md" role="region" aria-label={title}>
       <Stack gap="sm">
-        <Text size="xs" c="dimmed" fw={600} tt="uppercase">
-          {title}
-        </Text>
+        <Group justify="space-between" wrap="nowrap" align="center" mih={22}>
+          <Text size="xs" c="dimmed" fw={600} tt="uppercase">
+            {title}
+          </Text>
+          {action}
+        </Group>
         {children}
       </Stack>
     </Paper>
@@ -283,12 +318,25 @@ function SideCard({ title, children }: { readonly title: string; readonly childr
 }
 
 /** Objective, what matters most and the notes (where a brief names its spec), folded to a few lines. */
-function AboutCard({ summary }: { readonly summary: GoalSummaryDto }) {
+function AboutCard({
+  summary,
+  onEdit,
+}: {
+  readonly summary: GoalSummaryDto;
+  readonly onEdit: () => void;
+}) {
   const { goal } = summary;
   const [whole, setWhole] = useState(false);
   const notes = goal.description.trim();
   return (
-    <SideCard title="About This Goal">
+    <SideCard
+      title="About This Goal"
+      action={
+        <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Edit Goal" onClick={onEdit}>
+          <IconPencil size={14} aria-hidden />
+        </ActionIcon>
+      }
+    >
       <Stack gap={4}>
         <Text size="xs" c="dimmed">
           Objective

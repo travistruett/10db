@@ -180,6 +180,26 @@ export const GoalDto = z.object({
 });
 export type GoalDto = z.infer<typeof GoalDto>;
 
+/**
+ * `PATCH /goals/:goalId`: the builder's edit of a goal's words. `criteria` is the full new list of the
+ * editable (unproven) criteria: an entry with an id changes that criterion's text, one without adds
+ * an `accept` criterion, and an unproven criterion left out is removed. Proven criteria are never
+ * touched. An empty `caresMost` clears it.
+ */
+export const GoalPatch = z
+  .object({
+    title: z.string().trim().pipe(Title),
+    objective: z.string().trim().min(1),
+    caresMost: z.string().trim(),
+    description: z.string(),
+    criteria: z.array(z.object({ id: GoalCriterionId.optional(), text: z.string().trim().min(1) })),
+  })
+  .partial()
+  .refine((p) => Object.values(p).some((v) => v !== undefined), {
+    message: 'Send at least one field to change',
+  });
+export type GoalPatch = z.infer<typeof GoalPatch>;
+
 // --- The digest (§8) ----------------------------------------------------------------------------
 
 /** A Δ row: what changed in the window, and the rest behind Show Earlier. Both empty reads "None". */

@@ -34,6 +34,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     getPlanRecordPage: none,
     getTaskPlanContext: none,
     getGoal: none,
+    updateGoal: none,
     listWorkstreams: () => [],
     cancelWorkstream: none,
     retryWorkstream: none,

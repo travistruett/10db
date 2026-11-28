@@ -12,13 +12,14 @@ import {
   type GoalCriterionDto,
   type GoalDto,
   type GoalId,
+  type GoalPatch,
   type PersonId,
   type ProjectId,
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
 import type { z } from 'zod';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
@@ -330,6 +331,114 @@ export function getGoal(db: DbReader, id: GoalId): GoalDto {
   const row = db.select().from(schema.goals).where(eq(schema.goals.id, id)).get();
   if (!row) throw new NotFoundError('goal', id);
   return toGoalDto(db, row);
+}
+
+/**
+ * Changes a goal's words in one transaction (`GoalPatch`). Criteria keep their order; removals close
+ * the gap and added ones go last, so `position` stays contiguous. Throws NotFoundError for an unknown
+ * goal and InvalidError for a criterion that is not the goal's or is already proven.
+ */
+export function updateGoal(ctx: WriteContext, goalId: GoalId, patch: GoalPatch): GoalDto {
+  const goal = getGoal(ctx.tx, goalId);
+  const changes = {
+    ...(patch.title === undefined ? {} : { title: patch.title }),
+    ...(patch.objective === undefined ? {} : { objective: patch.objective }),
+    ...(patch.caresMost === undefined ? {} : { caresMost: patch.caresMost || null }),
+    ...(patch.description === undefined ? {} : { description: patch.description }),
+  };
+  if (patch.criteria !== undefined) editCriteria(ctx, goal, patch.criteria);
+  ctx.tx
+    .update(schema.goals)
+    .set({ ...changes, updatedAt: ctx.now })
+    .where(eq(schema.goals.id, goalId))
+    .run();
+  ctx.emit({
+    type: EventType.GoalChanged,
+    entityType: 'goal',
+    entityId: goalId,
+    data: { projectId: goal.projectId },
+  });
+  return getGoal(ctx.tx, goalId);
+}
+
+function editCriteria(
+  ctx: WriteContext,
+  goal: GoalDto,
+  entries: NonNullable<GoalPatch['criteria']>,
+): void {
+  const byId = new Map(goal.criteria.map((c) => [c.id, c]));
+  const kept = new Set<string>();
+  for (const entry of entries) {
+    if (entry.id === undefined) continue;
+    const found = byId.get(entry.id);
+    if (found === undefined)
+      throw new InvalidError(`Criterion ${entry.id} is not a criterion of this goal`);
+    if (found.state !== CriterionState.Unproven)
+      throw new InvalidError(`"${found.text}" is already proven, so it can't be changed`);
+    if (kept.has(entry.id)) throw new InvalidError(`Criterion ${entry.id} is listed twice`);
+    kept.add(entry.id);
+  }
+  const removed = goal.criteria.filter(
+    (c) => c.state === CriterionState.Unproven && !kept.has(c.id),
+  );
+  if (removed.length > 0)
+    ctx.tx
+      .delete(schema.goalCriteria)
+      .where(
+        inArray(
+          schema.goalCriteria.id,
+          removed.map((c) => c.id),
+        ),
+      )
+      .run();
+  for (const entry of entries)
+    if (entry.id !== undefined)
+      ctx.tx
+        .update(schema.goalCriteria)
+        .set({ text: entry.text, updatedAt: ctx.now })
+        .where(eq(schema.goalCriteria.id, entry.id))
+        .run();
+
+  const survivors = goal.criteria.filter((c) => !removed.includes(c));
+  // The unique (goal, position) index forbids two rows sharing a slot mid-update, so park each row
+  // out of range first.
+  const park = goal.criteria.length + entries.length;
+  survivors.forEach((c, i) =>
+    ctx.tx
+      .update(schema.goalCriteria)
+      .set({ position: park + i })
+      .where(eq(schema.goalCriteria.id, c.id))
+      .run(),
+  );
+  survivors.forEach((c, i) =>
+    ctx.tx
+      .update(schema.goalCriteria)
+      .set({ position: i })
+      .where(eq(schema.goalCriteria.id, c.id))
+      .run(),
+  );
+  entries
+    .filter((e) => e.id === undefined)
+    .forEach((entry, i) =>
+      ctx.tx
+        .insert(schema.goalCriteria)
+        .values({
+          id: mintId('GoalCriterion'),
+          goalId: goal.id,
+          position: survivors.length + i,
+          text: entry.text,
+          check: CriterionCheck.Accept,
+          taskId: null,
+          command: null,
+          commandApproved: false,
+          personId: null,
+          state: CriterionState.Unproven,
+          proof: [],
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        })
+        .run(),
+    );
 }
 
 /** The project's goals, oldest first. */

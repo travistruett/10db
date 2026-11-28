@@ -1,4 +1,11 @@
-import { GoalDigestDto, GoalDto, GoalListDto, type GoalId, type ProjectId } from '@10db/contracts';
+import {
+  GoalDigestDto,
+  GoalDto,
+  GoalListDto,
+  type GoalId,
+  type GoalPatch,
+  type ProjectId,
+} from '@10db/contracts';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DaemonRequestError, readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
@@ -69,6 +76,17 @@ export function useOpenGoal() {
     mutationFn: async (goalId: GoalId) =>
       readJson(await client.goals[':goalId'].digest.$get({ param: { goalId } }), GoalDigestDto),
     // The list counted this goal's news from the old mark; the move makes it zero.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
+  });
+}
+
+/** Edit Goal: changes the goal's words and unproven criteria; a refusal carries the daemon's words. */
+export function useEditGoal(goalId: GoalId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: GoalPatch) =>
+      readJson(await client.goals[':goalId'].$patch({ param: { goalId }, json: patch }), GoalDto),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
   });
 }
