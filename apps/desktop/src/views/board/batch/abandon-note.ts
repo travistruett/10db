@@ -32,7 +32,10 @@ function names(titles: readonly string[]): string {
  * What Abandon does to a batch: its separate copy goes, the branch goes too when nothing is
  * committed on it (and stays otherwise), and every unfinished task on it is cancelled.
  */
-export function abandonNote(batch: BatchDto, workstreams: readonly WorkstreamSummaryDto[]): AbandonNote {
+export function abandonNote(
+  batch: BatchDto,
+  workstreams: readonly WorkstreamSummaryDto[],
+): AbandonNote {
   const runs = workstreams.filter((w) => w.batchId === batch.id);
   const live = latestPerTask(runs.filter(isLive)).map((w) => w.taskTitle);
   const unfinished = latestPerTask(runs).filter((w) => !isTerminal(w.state)).length;
