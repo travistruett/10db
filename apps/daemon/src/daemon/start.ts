@@ -232,7 +232,9 @@ import {
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
+  resolveFinishedFailedCards,
   resolveOverBatchCards,
+  resolveShippedReviewCards,
   runSecondReviews,
   closeGoneMergedWorktreeCards,
   createHandMadeFolderLook,
@@ -2734,9 +2736,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
+      resolveFinishedFailedCards(state.db, inbox);
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
+      resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) reviewRejectedAgain(batchId.data);
     } else if (
@@ -2778,9 +2782,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
-    resolveOverBatchCards(state.db, inbox);
+    resolveOverBatchCards(state.db, inbox) +
+    resolveFinishedFailedCards(state.db, inbox) +
+    resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
+  // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
+  const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
+  let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
+    try {
+      resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
+    } catch (error) {
+      logger.warn({ err: error }, 'review cards of shipped batches not swept');
+    } finally {
+      reviewCardSweep = clock.setTimeout(sweepReviewCards, REVIEW_CARD_SWEEP_MS);
+    }
+  }, REVIEW_CARD_SWEEP_MS);
   // A card a crash left waiting for triage takes the lane's rule, a routed card without its message gets
   // one. A send that was mid-post is looked for by its workspace's reply watch.
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
@@ -4114,6 +4131,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A capture in flight is dropped; its browser closes with it.
       clearInterval(pictureRetries);
       copyRecheck.cancel();
+      reviewCardSweep.cancel();
       await pictures?.stop();
       await appStart?.stop();
       // The dev server 10db started ends with it; a builder's own is never 10db's to stop.

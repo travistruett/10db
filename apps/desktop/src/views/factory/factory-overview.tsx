@@ -4,7 +4,6 @@ import {
   passHoldsTasks,
   WORKSTREAM_FAILED_TITLE_PREFIX,
   WorkstreamState,
-  type GoalId,
   type ProjectId,
   type ProjectViewDto,
   type TaskId,
@@ -48,12 +47,10 @@ import { ProjectList, type BusyPass } from './project-list';
 export function FactoryOverview({
   projects,
   filter,
-  linkedGoalId,
   openTaskId,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly filter: ProjectId | null;
-  readonly linkedGoalId: GoalId | undefined;
   /** The task whose drawer is open over the page, from the link's `task`. */
   readonly openTaskId: TaskId | undefined;
 }) {
@@ -116,7 +113,6 @@ export function FactoryOverview({
   const closeTask = (): void => {
     void here({
       search: (prev) => ({
-        ...(prev.goal === undefined ? {} : { goal: prev.goal }),
         ...(prev.project === undefined ? {} : { project: prev.project }),
         ...(prev.view === undefined ? {} : { view: prev.view }),
       }),
@@ -238,7 +234,6 @@ export function FactoryOverview({
             goals: goalLists[i]?.data,
           }))}
           goalOf={new Map([...tasks.values()].map((t) => [t.id, t.goalId ?? null]))}
-          linkedGoalId={linkedGoalId}
           now={now}
           canRetry={canRetry}
           canClose={canClose}

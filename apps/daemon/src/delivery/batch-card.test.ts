@@ -16,6 +16,7 @@ import {
   getInboxItem,
   getWorkstream,
   getWorkstreamRow,
+  insertInboxItem,
   insertToolOp,
   listEvidence,
   listInbox,
@@ -38,7 +39,13 @@ import {
 } from '../team';
 import { leftOutCards, shipCards } from './cards';
 import { raise } from './context';
-import { batchCardFields, createBatchCardAnswers, resolveOverBatchCards } from './index';
+import {
+  batchCardFields,
+  createBatchCardAnswers,
+  resolveFinishedFailedCards,
+  resolveOverBatchCards,
+  resolveShippedReviewCards,
+} from './index';
 import { leftOutNotices } from './notices';
 
 let h: DeliveryHarness;
@@ -1479,5 +1486,61 @@ describe('the failed workstream card', () => {
       );
       expect(getInboxItem(h.store.db, card.id).state).toBe('OPEN');
     });
+  });
+});
+
+describe('cards that outlive their cause', () => {
+  // Value: protects=a failed-run card closes once a later run of its task finished; fails_when=the card
+  // stays open for a task that is done; why_new=escaped bug: a failed card raised after its task finished
+  // stayed in the Inbox; no_claim=a task still open keeps its card
+  it('closes a failed run card of a task that is done, and not before', async () => {
+    const { card, failed } = await failedInBatch('DONE');
+    expect(resolveFinishedFailedCards(h.store.db, inbox)).toBe(0);
+    h.state.write((w) => {
+      setTaskStatus(w, getWorkstreamRow(h.store.db, failed).taskId, 'done');
+    });
+    expect(resolveFinishedFailedCards(h.store.db, inbox)).toBe(1);
+    expect(getInboxItem(h.store.db, card.id).state).toBe('RESOLVED');
+  });
+
+  // Value: protects=a review card of a batch shipped over a day ago leaves Open with its reason;
+  // fails_when=an acceptance or look card stays open days after its pull request merged;
+  // why_new=escaped bug: review cards of shipped work piled up in the Inbox; no_claim=a card held on an
+  // unmerged pull request, or a batch shipped under a day ago, is never closed here
+  it('resolves review cards a day after the batch shipped, with the reason', async () => {
+    const { batchId, failed } = await failedInBatch('DONE');
+    const review = (kind: 'acceptance' | 'watchpoint') =>
+      h.state.write((w) =>
+        insertInboxItem(w, {
+          projectId: h.project.id,
+          kind,
+          title: `A ${kind} card`,
+          body: '',
+          options: [],
+          recommendation: null,
+          category: 'product',
+          urgency: 'normal',
+          detail: null,
+          foldKey: null,
+          targets: [{ workstreamId: failed, sessionId: null }],
+        }),
+      );
+    const cards = [review('acceptance'), review('watchpoint')];
+    const day = 24 * 60 * 60_000;
+    h.state.write((w) => {
+      transitionBatch(w, batchId, { to: 'SHIPPING' });
+      transitionBatch(w, batchId, { to: 'SHIPPED' });
+    });
+    const shippedAt = Date.parse(getBatch(h.store.db, batchId).updatedAt);
+
+    expect(resolveShippedReviewCards(h.store.db, inbox, shippedAt + day - 1)).toBe(0);
+    expect(resolveShippedReviewCards(h.store.db, inbox, shippedAt + day)).toBe(2);
+    for (const card of cards)
+      expect(getInboxItem(h.store.db, card.id)).toMatchObject({
+        state: 'RESOLVED',
+        detail: {
+          resolution: { by: '10db', reason: 'Its batch "Greetings" shipped more than a day ago' },
+        },
+      });
   });
 });

@@ -7,7 +7,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   so a link from any project's page opens it and its Board and All Goals links stay in its project, then that project's `useGoals` for its summary. `?task=<id>` mounts the Board's `ProjectTaskDrawer` over
   either, as Factory does; closing drops `task` with `replace`. A goal that is gone (removed, or its project
   removed) shows "This goal is gone" with All Goals, not an error. Opening a goal's page reads its digest once
-  (`useOpenGoal`), which moves its "since you last looked" mark, as opening it in Factory does.
+  (`useOpenGoal`), which moves its "since you last looked" mark.
 - `goals-list.tsx` is one raised table, a line per goal on `goals-list.module.css`'s shared columns (dot, title,
   bar and merged/total, status word, the next step's short words, one action, last change) under Needs you
   (failed, waiting on you), In progress, Not started and a folded Done. The title is the link; a click
@@ -18,8 +18,8 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.
 - `goal-page.tsx`: the title row holds only the title and the project (`ScopeBadge`), and the content never
-  repeats the title (DESIGN.md); All Goals, the status badge and the ⋯ menu (Edit Goal, Show on Board, Show in Factory, Remove Draft Goal) open the content. The
-  left column is the Next step panel (its button), then Factory's open-goal parts reused whole (`GoalBar`,
+  repeats the title (DESIGN.md); All Goals, the status badge, Work on This (`workbench/work-on-this.tsx`, only once the goal's tasks committed in a page), Discuss and the ⋯ menu (Edit Goal, Show on Board, Remove Draft Goal) open the content. The
+  left column is the Next step panel (its button), then the goal parts from `factory/goal-digest.tsx` and `factory/goal-tasks.tsx` (`GoalBar`,
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
   how it is proven and whether it is) and Plan (Planned in and Open Session, or "Adopted from a brief").
@@ -33,7 +33,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   (an added one is `accept`), and a proven one is shown read-only. Tasks are not editable here. A refusal shows
   the daemon's words in the form. Its `goal.changed` event refreshes the goal queries.
 - `task-goal-link.tsx` is "Goal · <title>" under a task drawer's title, a link to the goal's page.
-- Ways in: the rail; Factory's open goal (Open Goal); the Board's goal line (Open Goal); a Plan's accepted goal
+- Ways in: the rail; a goal's row in Factory (the row is the link); the Board's goal line (Open Goal); a Plan's accepted goal
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open
   Goal; and a task drawer's goal line. `e2e/sessions.spec.ts` (New Plan) walks Accept, the list, the page and
   a task's drawer.
