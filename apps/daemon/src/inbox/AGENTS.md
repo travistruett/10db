@@ -108,7 +108,9 @@
   claim to a path that is no guardrail (`watcher/AGENTS.md`), a flaky check (`prCards.flakyCheck`, key
   `flaky-check:<name>`; `resolveNoticeCards` closes an older open card of it), and a judge outage whose cause may clear
   alone, a timeout or a 5xx (`createJudgeOutageCard`, key `judge-outage`). No key, no credits, a 401 or 403 and an
-  expired AWS sign-in are `hard` (`JudgeOutage.hard`): one card at once, even after a notice for a transient outage.
+  expired AWS sign-in are `hard` (`JudgeOutage.hard`): one high-urgency card at once, even after a notice for a transient outage.
+  The card's detail keeps `outageSince`, `pushedAt` and `failedCalls`, which its body shows as how long and how many;
+  a day after `pushedAt` it is withdrawn and raised again, so the push repeats until the judge answers.
 - Every card builder declares who decides it (`what-reaches-the-builder` spec §1, §3, §9; `card-decider.ts` in contracts):
   `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` (one of the seven things the builder owns) or a rule,
   judge or stakeholder, and `flagCard` stores it as `detail.decider` and `detail.owns`. Open (`openRowsPage`) holds
