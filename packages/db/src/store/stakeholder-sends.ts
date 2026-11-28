@@ -147,7 +147,12 @@ function change(
     type: EventType.StakeholderSendChanged,
     entityType: 'stakeholder_send',
     entityId: row.id,
-    data: { inboxItemId: row.inboxItemId, state: set.state ?? row.state },
+    data: {
+      inboxItemId: row.inboxItemId,
+      state: set.state ?? row.state,
+      // Only the change that starts a return says so: a question asked on an already returned send does not.
+      ...(row.returnedAt === null && typeof set.returnedAt === 'string' ? { returned: true } : {}),
+    },
   });
 }
 
