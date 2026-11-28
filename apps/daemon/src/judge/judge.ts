@@ -35,8 +35,10 @@ import {
 } from './session-answer';
 import { untilAborted } from './until-aborted';
 
-/** Logged calls are kept this long; older rows are deleted when the daemon starts. */
+/** Logged calls are kept this long; older rows are deleted at start-up and once a day after. */
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** A call keeps its stored input this long; the rest of its row stays for `JUDGE_LOG_RETENTION_MS`. */
+export const JUDGE_INPUT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a question asked in a session on the project's own account may take: a CLI start is slow. */
 export const SESSION_JUDGE_TIMEOUT_MS = 60_000;
 /** How much later a session's own deadline is than the call's, so the call's timeout is the one logged. */

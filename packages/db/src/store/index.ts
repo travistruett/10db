@@ -37,6 +37,7 @@ export * from './inbox-open-rows';
 export * from './inbox-card-types';
 export * from './inbox-page';
 export * from './inbox-sql';
+export * from './free-space';
 export * from './kinds';
 export * from './knowledge';
 export * from './knowledge-list';

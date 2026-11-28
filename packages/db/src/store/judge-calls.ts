@@ -20,6 +20,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  ne,
   notInArray,
   type SQL,
 } from 'drizzle-orm';
@@ -281,8 +282,57 @@ export function listPrecedentStops(
     );
 }
 
-/** Deletes calls made before `cutoff` (an ISO time) and answers how many. */
-export function deleteJudgeCallsBefore(ctx: WriteContext, cutoff: string): number {
-  return ctx.tx.delete(schema.judgeCalls).where(lt(schema.judgeCalls.createdAt, cutoff)).run()
-    .changes;
+/**
+ * What a call's stored input reads once it is cleared. A call's input is never empty, so this tells a cleared
+ * one apart; every reader of `state` takes it as a call whose input is gone.
+ */
+export const JUDGE_INPUT_CLEARED = '';
+
+/**
+ * Clears the stored input (`state`) of up to `limit` calls made before `cutoff` (an ISO time), oldest first,
+ * and answers how many. The rest of each row stays. A call already cleared is not counted again.
+ */
+export function clearJudgeCallInputsBefore(
+  ctx: WriteContext,
+  cutoff: string,
+  limit: number,
+): number {
+  return ctx.tx
+    .update(schema.judgeCalls)
+    .set({ state: JUDGE_INPUT_CLEARED })
+    .where(
+      inArray(
+        schema.judgeCalls.id,
+        ctx.tx
+          .select({ id: schema.judgeCalls.id })
+          .from(schema.judgeCalls)
+          .where(
+            and(
+              lt(schema.judgeCalls.createdAt, cutoff),
+              ne(schema.judgeCalls.state, JUDGE_INPUT_CLEARED),
+            ),
+          )
+          .orderBy(asc(schema.judgeCalls.createdAt))
+          .limit(limit),
+      ),
+    )
+    .run().changes;
+}
+
+/** Deletes up to `limit` calls made before `cutoff` (an ISO time), oldest first, and answers how many. */
+export function deleteJudgeCallsBefore(ctx: WriteContext, cutoff: string, limit: number): number {
+  return ctx.tx
+    .delete(schema.judgeCalls)
+    .where(
+      inArray(
+        schema.judgeCalls.id,
+        ctx.tx
+          .select({ id: schema.judgeCalls.id })
+          .from(schema.judgeCalls)
+          .where(lt(schema.judgeCalls.createdAt, cutoff))
+          .orderBy(asc(schema.judgeCalls.createdAt))
+          .limit(limit),
+      ),
+    )
+    .run().changes;
 }
