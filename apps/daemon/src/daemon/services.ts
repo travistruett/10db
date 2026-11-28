@@ -68,6 +68,7 @@ import {
   reopenTask,
   deleteBoardColumn,
   getGoal,
+  updateGoal,
   getMcpApproval,
   getProject,
   getSmallProposalLimit,
@@ -976,6 +977,7 @@ export function createServices(deps: {
     abandonBatch: (id) => deps.shipper.abandon(id),
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
+    updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
     listWorkstreams({ active }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
       return listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})

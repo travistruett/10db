@@ -840,6 +840,21 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await expect(nextStep).toContainText('Nothing has run yet. All 2 tasks are ready.');
   await expect(nextStep.getByRole('button', { name: 'Start 2 Ready Tasks' })).toBeVisible();
   await expectAccessible(taskPage, 'a goal page');
+  // Edit Goal turns the About card into a form; Save returns to the card with the new words.
+  await taskPage.getByRole('button', { name: 'Edit Goal' }).click();
+  const editForm = taskPage.getByRole('form', { name: 'Edit Goal' });
+  await editForm.getByLabel('Objective').fill('Make the Board calmer to scan.');
+  await editForm.getByRole('button', { name: 'Add Criterion' }).click();
+  await editForm
+    .getByLabel(/^Criterion \d+$/)
+    .last()
+    .fill('The owner has looked it over');
+  await editForm.getByRole('button', { name: 'Save' }).click();
+  const about = taskPage.getByRole('region', { name: 'About This Goal' });
+  await expect(about).toContainText('Make the Board calmer to scan.');
+  await expect(taskPage.getByRole('region', { name: 'Done When' })).toContainText(
+    'The owner has looked it over',
+  );
   await taskPage.getByRole('link', { name: 'Thin scrollbars' }).click();
   await expect(
     taskPage.getByRole('dialog').getByRole('link', { name: 'Board polish' }),
