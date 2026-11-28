@@ -53,6 +53,16 @@ export function readListReach(query: ListReachQuery): ListReach {
   };
 }
 
+/** A reach as a URL search string, with its `?`; empty for the empty reach. */
+export function listReachSearch(reach: ListReach | undefined): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(listReachQuery(reach))) {
+    if (value !== undefined) search.set(key, value);
+  }
+  const text = search.toString();
+  return text === '' ? '' : `?${text}`;
+}
+
 /** The query string a reach is asked for with; the empty reach has none. */
 export function listReachQuery(reach: ListReach | undefined): ListReachQuery {
   if (reach === undefined) return {};

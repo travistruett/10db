@@ -48,6 +48,14 @@ export const TaskView = z.looseObject({
 });
 export type TaskView = z.infer<typeof TaskView>;
 
+/** One task read whole (`GET /tasks/:taskId`): what finds its project. */
+export const TaskOwnerView = z.looseObject({
+  id: z.string(),
+  projectId: z.string(),
+  title: z.string(),
+});
+export type TaskOwnerView = z.infer<typeof TaskOwnerView>;
+
 export const KindView = z.object({
   key: z.string(),
   label: z.unknown(),
