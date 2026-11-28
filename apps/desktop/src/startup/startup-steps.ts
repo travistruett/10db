@@ -123,6 +123,8 @@ export function startupSteps(input: {
       problem: null,
     });
   }
+  // The shell and the daemon report on their own clocks; the list reads in the order things happened.
+  steps.sort((a, b) => a.after - b.after);
   if (!answered) {
     const last = steps[steps.length - 1];
     if (last !== undefined) {
