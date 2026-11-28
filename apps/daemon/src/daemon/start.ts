@@ -1324,7 +1324,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const watch = createJudgeOutageWatch({
     clock,
     logger: logger.child({ component: 'judge' }),
-    sink: createJudgeOutageCard({ state, inbox }),
+    sink: createJudgeOutageCard({ state, inbox, clock }),
   });
   watchJudgeOutage = watch;
   // A card a stopped daemon left is closed at once when the judge is off.
