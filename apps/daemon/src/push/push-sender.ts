@@ -1,11 +1,14 @@
 import {
+  cardOfReturnedSend,
   EventType,
   InboxItemId,
   isPushServiceEndpoint,
   pushPayloadOf,
+  pushPayloadOfReturned,
   triagedToBuilder,
   type DaemonEvent,
   type InboxItemDto,
+  type PushPayload,
 } from '@10db/contracts';
 import {
   deletePushSubscriptionByEndpoint,
@@ -78,11 +81,14 @@ export function startPushSender(deps: {
 }): () => void {
   const send = deps.send ?? sendWebPush;
 
-  async function push(id: InboxItemId): Promise<void> {
+  async function push(
+    id: InboxItemId,
+    payloadOf: (item: InboxItemDto, taskTitle: string | null) => PushPayload | null,
+  ): Promise<void> {
     const subscriptions = listPushSubscriptions(deps.state.db);
     if (subscriptions.length === 0) return;
     const item = getInboxItem(deps.state.db, id);
-    const payload = pushPayloadOf(item, taskTitleOf(deps.state.db, item));
+    const payload = payloadOf(item, taskTitleOf(deps.state.db, item));
     if (payload === null) return;
     const vapid = await deps.keys.read();
     if (vapid === null) return;
@@ -117,11 +123,22 @@ export function startPushSender(deps: {
   return deps.bus.subscribe((event: DaemonEvent) => {
     const opened = event.type === EventType.InboxOpened;
     const triaged = event.type === EventType.InboxTriaged && triagedToBuilder(event.data);
-    if (!opened && !triaged) return;
-    const id = InboxItemId.safeParse(event.entityId);
-    if (!id.success) return;
-    push(id.data).catch((error: unknown) => {
-      deps.log.warn({ err: error }, 'the push sender failed');
-    });
+    const returnedCard =
+      event.type === EventType.StakeholderSendChanged ? cardOfReturnedSend(event.data) : null;
+    let id: InboxItemId;
+    if (returnedCard !== null) {
+      id = returnedCard;
+    } else if (opened || triaged) {
+      const parsed = InboxItemId.safeParse(event.entityId);
+      if (!parsed.success) return;
+      id = parsed.data;
+    } else {
+      return;
+    }
+    push(id, returnedCard !== null ? pushPayloadOfReturned : pushPayloadOf).catch(
+      (error: unknown) => {
+        deps.log.warn({ err: error }, 'the push sender failed');
+      },
+    );
   });
 }

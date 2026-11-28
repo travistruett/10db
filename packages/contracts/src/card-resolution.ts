@@ -37,6 +37,11 @@ export const CardResolvesWhen = z.discriminatedUnion('event', [
     projectId: ProjectId,
     hash: z.string().min(1),
   }),
+  /**
+   * A card about migrations a landing brought in, or a migrate that failed or has no command: stale once the
+   * project's Migrate Command has run cleanly after it, since the command applies everything pending.
+   */
+  z.object({ event: z.literal('migrate_ran'), projectId: ProjectId }),
 ]);
 export type CardResolvesWhen = z.infer<typeof CardResolvesWhen>;
 

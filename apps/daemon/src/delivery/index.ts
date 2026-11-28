@@ -68,6 +68,7 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
+export { hasOpenWaitCard, raiseWaitCard } from './copy-landing-cards';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';
@@ -78,7 +79,11 @@ export { createBranchCardAnswers } from './branch-card';
 export { StartChoice } from './cards';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
-export { resolveOverBatchCards } from './stale-cards';
+export {
+  resolveFinishedFailedCards,
+  resolveOverBatchCards,
+  resolveShippedReviewCards,
+} from './stale-cards';
 export { runSecondReviews, secondReviewRequested, shipAnywayOffered } from './second-review';
 export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';
