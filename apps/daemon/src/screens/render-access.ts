@@ -37,6 +37,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/inbox/page' },
   // The Inbox's Activity list and a task's notices: one page of notice events. A database read.
   { route: '/activity/page' },
+  // Whether the Activity icon shows its dot: one app setting. A database read; clearing it is a separate write.
+  { route: '/activity/attention' },
   // A selected question's last messages. A database read.
   { route: '/inbox/:id/context' },
   { route: '/projects/:projectId/proposals' },
