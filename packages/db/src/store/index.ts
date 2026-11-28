@@ -59,6 +59,7 @@ export * from './passes';
 export * from './pass-previews';
 export * from './permission-rules';
 export * from './playbook';
+export * from './prerequisites';
 export * from './projects';
 export * from './question-routes';
 export * from './routing-rules';

@@ -115,6 +115,7 @@ import {
   activeClaims,
   insertJudgeCall,
   clearLease,
+  dependencyWaits,
   endSession,
   getAccountRow,
   getBatch,
@@ -2665,6 +2666,35 @@ export function createRunner(opts: RunnerOptions): Runner {
       transitionWorkstream(ctx, id, { to: S.Queued, fence: ctl.fence, reason: queuedFor });
       clearLease(ctx, id);
     });
+  }
+
+  /**
+   * Whether the session that just ended left its task waiting on a prerequisite (`wait_on_prerequisite`
+   * adds a dependency mid-run; every dependency a run launched with was done). The run goes back to the
+   * queue, which the scheduler holds on a dependency wait until the prerequisite lands, and its next
+   * session continues from the last handoff. The step is not finished and nothing is verified or
+   * checked against the acceptance criteria, which the run never attempted.
+   */
+  function parkedOnPrerequisite(id: WorkstreamId, ctl: Control): boolean {
+    const row = getWorkstreamRow(db, id);
+    const waits = dependencyWaits(db, row.taskId);
+    if (waits.length === 0) return false;
+    const on = waits.map((w) => w.title).join(', ');
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.PausedLimit,
+        fence: ctl.fence,
+        patch: { nextAction: carryingUndelivered(ctx.tx, id, freshAction(ctx.tx, id)) },
+        reason: `waiting on a prerequisite: ${on}`,
+      });
+      transitionWorkstream(ctx, id, {
+        to: S.Queued,
+        fence: ctl.fence,
+        reason: `waits for ${on}`,
+      });
+      clearLease(ctx, id);
+    });
+    return true;
   }
 
   function settle(id: WorkstreamId, ctl: Control, outcome: Terminal): void {
@@ -6189,6 +6219,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           outcome.kind !== 'model_refused'
         )
           ctl.unaskedHandoffs = null;
+        if (
+          (outcome.kind === 'handoff' || outcome.kind === 'step_done') &&
+          !pass &&
+          parkedOnPrerequisite(id, ctl)
+        )
+          return;
         if (outcome.kind === 'handoff' || outcome.kind === 'moved') continue;
         if (outcome.kind === 'model_refused') {
           if (refuseModel(id, ctl, outcome) === 'retry') continue;

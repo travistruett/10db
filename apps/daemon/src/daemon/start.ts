@@ -3591,7 +3591,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startFollowUps();
   });
   startFollowUps();
-  startSignInSetup = (taskId) => {
+  /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
+  const startOnItsOwn = (taskId: TaskId, what: string): void => {
     try {
       const task = getTask(db, taskId);
       if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
@@ -3601,9 +3602,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // The task stays on the board, where the builder can start it.
       logger.warn(
         { taskId, err: error instanceof Error ? error.message : String(error) },
-        'could not start the sign-in setup task',
+        `could not start the ${what}`,
       );
     }
+  };
+  startSignInSetup = (taskId) => {
+    startOnItsOwn(taskId, 'sign-in setup task');
   };
   const build = opts.build ?? null;
   let selfUpdate: SelfUpdate | null = null;
@@ -3921,6 +3925,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
       dependencyChanges,
+      startPrerequisite: (taskId) => {
+        startOnItsOwn(taskId, 'prerequisite of a waiting task');
+      },
       shapeTools: shape.toolsFor,
       pictures: picturesNow,
       signInSetup: {

@@ -15,6 +15,7 @@ import {
   MAX_STEP_SUMMARY,
   McpToolName,
   McpToolOutputs,
+  NotFoundError,
   PrincipleDraft,
   ProposalKind,
   QUESTION_CATEGORY_HINTS,
@@ -25,6 +26,7 @@ import {
   RigorSource,
   rigorTitle,
   StepRole,
+  TaskStatus,
   ToolAccess,
   JudgeKind,
   SkipKind,
@@ -41,6 +43,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  addPrerequisite,
   activeClaims,
   countStepToolOps,
   findToolOp,
@@ -194,6 +197,8 @@ export interface McpDeps {
   readonly migrationsBase?: MigrationsBase;
   /** Installs a lane's dependency change in its copy; absent, `install_dependencies` is refused. */
   readonly dependencyChanges?: DependencyChanges;
+  /** Starts a prerequisite a lane's task waits on, as the Board's Start does; absent, it waits on the Board. */
+  readonly startPrerequisite?: (taskId: TaskId) => void;
   /** The tools of a Shape conversation's session; absent, such a session is refused. */
   readonly shapeTools?: ShapeToolsFor;
   /** The tools of a chat's session; absent, such a session is refused. */
@@ -329,6 +334,8 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Only in a task nobody is watching: say the step can't do its job without a call 10db or auto mode skipped. The step ends failed when your turn ends, naming your reason and the skipped calls, and the builder can run them. Use it only when carrying on without the call can't do the step's job.",
   resize_task:
     "Change the rigor your own task runs at, when its size is not what it was filed as: a plan or build session only. The steps still to come follow the new rigor, and the builder is told why. You can't go below what the task's kinds ask for, can't change a rigor the builder set, and a Workbench page has none to change. A refusal comes back as the result, with what to do.",
+  wait_on_prerequisite:
+    "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, or one that already waits on yours).",
   complete_step:
     'Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. A review role may also send followUps; a step files at most 10 in all through complete_step, however many times you call it, and a call that would pass 10 is refused. They are not counted toward the per-step cap of 10 that propose and file_follow_up share. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.',
 };
@@ -1326,6 +1333,55 @@ export function createToolHandlers(
         record('resize_task', input.opId, reply, ctx);
       });
       return Promise.resolve(reply);
+    },
+
+    wait_on_prerequisite: (input) => {
+      const done = prior(input.opId, McpToolName.WaitOnPrerequisite);
+      if (done !== undefined)
+        return Promise.resolve(McpToolOutputs.wait_on_prerequisite.parse(done));
+      const refused = (message: string) => Promise.resolve({ waiting: false, message });
+      const { task } = context();
+      if (passHoldingTask(db, task) !== undefined)
+        return refused('A Workbench page waits on nothing: hand off and say what is missing');
+      let written: { reply: { waiting: boolean; message: string }; start: TaskId | null };
+      try {
+        written = deps.state.write((ctx) => {
+          const added = addPrerequisite(ctx, task.id, input.taskId);
+          const { prerequisite } = added;
+          const result = added.waits
+            ? {
+                waiting: true,
+                message: `${prerequisite.title} is now this task's prerequisite. Commit what you have, write the handoff naming what is left, and end your turn: no new session starts until it lands, then this task starts again from your handoff.`,
+              }
+            : {
+                waiting: false,
+                message: `${prerequisite.title} has already landed, so nothing is left to wait for. Carry on.`,
+              };
+          let start: TaskId | null = null;
+          if (added.waits) {
+            // One notice per task and prerequisite, so a repeat call says nothing new.
+            postNotice(ctx, {
+              tier: CardTier.Notice,
+              projectId: task.projectId,
+              taskId: task.id,
+              key: `waits-on:${task.id}:${prerequisite.id}`,
+              tone: 'info',
+              line: `${task.title} waits for ${prerequisite.title}`,
+              body: `${task.title} can't go on until ${prerequisite.title} lands: ${input.why}\n\nIt starts again by itself when that task lands; no session runs and no acceptance criterion is checked until then.`,
+            });
+            if (prerequisite.status === TaskStatus.Open && prerequisite.workstreamId === null)
+              start = prerequisite.id;
+          }
+          return { reply: record('wait_on_prerequisite', input.opId, result, ctx), start };
+        });
+      } catch (error) {
+        if (error instanceof InvalidError || error instanceof NotFoundError)
+          return refused(error.message);
+        throw error;
+      }
+      // After the write, so a refused start leaves the dependency and the notice in place.
+      if (written.start !== null) deps.startPrerequisite?.(written.start);
+      return Promise.resolve(written.reply);
     },
 
     complete_step: (input) => {

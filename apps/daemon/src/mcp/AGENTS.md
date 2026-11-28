@@ -2,6 +2,12 @@
 
 - `resize_task { rigor, why, opId }` (`mcp/tools.ts`, `setAgentRigor` in `packages/db`): a plan or build session sets its own task's rigor (source `agent`, reason `why`) and the next step boundary re-plans. Refusals are results (`resized: false`, `message`), never errors: any other step, a Workbench page (`task.passId`), a rigor the builder pinned (`rigorSource` builder), and a rigor below the kinds' minimum (`refuseRigorBelowKinds`). A success is recorded under its `opId` in the same write as the rigor, so a replay answers the first result and raises nothing; the notice (`postNotice` in that same write, key `resize:<taskId>`, info, on the task, no card and no answer) is posted with it, so a replay posts none and a crash loses neither; a later resize posts another notice, and Activity groups repeats.
 
+- `wait_on_prerequisite { taskId, why, opId }` (`mcp/tools.ts`, `addPrerequisite` in `packages/db`;
+  `decisions/2026-11-28-a-run-blocked-on-a-prerequisite-waits-as-a-queued-run-behind-a-dependency.md`): one write adds the
+  task's dependency, takes the prerequisite out of a parked column, posts one `waits-on:<task>:<prerequisite>` notice
+  and records the opId; then `McpDeps.startPrerequisite` starts it. Refusals are results (`waiting: false`,
+  `message`): a Workbench page, itself, another project, a removed task, a loop. A prerequisite already done answers
+  `waiting: false`. The runner's `parkedOnPrerequisite` queues the run when its session ends by handoff or turn end.
 - `report_pages` (`mcp/report-pages.ts`,
   `decisions/2026-11-10-report-pages-loads-only-a-page-areas-route.md`): the browser loads a reported route
   signed in, so `keptRoute` keeps only a page area's route, each parameter (`[id]`, `[...slug]`, `:id`) one
