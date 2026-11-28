@@ -13,7 +13,9 @@ tokens; the app still uses the main listener.
   and the hooks in `src/daemon/queries.ts`.
 - One event stream (`useEventStream`) invalidates queries by entity type (`INVALIDATIONS`). Don't poll lists. An
   event sent once per tool call (`session.activity`, `session.context`) names only what it changes
-  (`PER_CALL_INVALIDATIONS`), never a task or goal list: the daemon builds those on its main thread. A page
+  (`PER_CALL_INVALIDATIONS`), never a task or goal list: the daemon builds those on its main thread. An event's
+  invalidations are held for a fixed window (`invalidation-batch.ts`, 750 ms) and merged, so a burst reads each list
+  once; a builder's own action shows at once because its mutation invalidates itself, not through the stream. A page
   coming back opens it at once instead of waiting out a retry, and one hidden 30 s or more gets a new socket, since
   one that died while a phone slept says nothing until TCP gives up.
 - A mutation's `onSuccess`/`onSettled` starts its invalidations with `void` and returns nothing: TanStack Query
