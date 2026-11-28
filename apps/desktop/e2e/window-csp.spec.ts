@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
+import { z } from 'zod';
+import { windowConnectSrc } from '../window-csp';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { startNewPlan } from './new-plan-session';
+import { DESKTOP_DIR } from './paths';
 import { createProject } from './shape-project';
 
 // The browser modes (`pnpm dev`, `pnpm dev:factory`) serve the UI from Vite, which has no CSP of its own;
@@ -80,6 +85,86 @@ test("a page Vite serves carries the window's img-src and stops an image from el
       message: 'the stylesheet url() load is reported blocked',
     })
     .toBe(true);
+});
+
+const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
+
+/** The installed window's connect-src, read from the shell's config. */
+const WINDOW_CONNECT_SRC = windowConnectSrc(
+  TauriConf.parse(
+    JSON.parse(readFileSync(resolve(DESKTOP_DIR, 'src-tauri/tauri.conf.json'), 'utf8')),
+  ).app.security.csp,
+);
+
+// A remote window calls its host's share listener at `https://<name>.ts.net:4319`. Any other port
+// on a tailnet name would also reach other people's Funnel hosts (443, 8443, 10000), so only 4319
+// passes; every other origin but loopback stays refused.
+test("the window's connect-src reaches a tailnet name on the share port and no other origin", async ({
+  page,
+  baseURL,
+}) => {
+  const ui = new URL(baseURL ?? '');
+  const tailnet = 'https://mac.e2e.ts.net:4319';
+  const refused = [
+    'https://mac.e2e.ts.net',
+    'https://mac.e2e.ts.net:8443',
+    'https://example.com',
+    'http://192.168.0.1',
+  ];
+
+  // The network is cut off here: a fetch the policy lets out is answered by this route, so it
+  // succeeds, and one the policy stops never reaches it.
+  const arrived: string[] = [];
+  await page.route(
+    (url) => [tailnet, ...refused].includes(url.origin),
+    async (route) => {
+      arrived.push(new URL(route.request().url()).origin);
+      await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: 'ok' });
+    },
+  );
+  // Vite's page also opens its hot-reload socket to its own port, which the window never does.
+  const policy = `${WINDOW_CONNECT_SRC} ws://localhost:${ui.port}`;
+  await page.route(`${ui.origin}/`, async (route) => {
+    const response = await route.fetch({ maxRetries: 2 });
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-security-policy': policy },
+    });
+  });
+  const response = await page.goto('/');
+  expect(response?.headers()['content-security-policy']).toBe(policy);
+
+  const outcome = await page.evaluate(
+    async ({ allowed, others }) => {
+      const blocked: string[] = [];
+      (window as unknown as { connectBlocked: string[] }).connectBlocked = blocked;
+      document.addEventListener('securitypolicyviolation', (event) => {
+        if (event.effectiveDirective === 'connect-src') blocked.push(event.blockedURI);
+      });
+      const reach = (url: string): Promise<boolean> =>
+        fetch(`${url}/health`).then(
+          (r) => r.ok,
+          () => false,
+        );
+      const fromTailnet = await reach(allowed);
+      const fromOthers = await Promise.all(others.map(reach));
+      return { fromTailnet, fromOthers };
+    },
+    { allowed: tailnet, others: refused },
+  );
+  expect(outcome).toEqual({ fromTailnet: true, fromOthers: refused.map(() => false) });
+
+  // The violation events are queued after the fetches settle: wait for them by condition. WebKit
+  // may reduce a cross-origin blocked URI to its origin, so they are compared by origin.
+  const blockedOrigins = async (): Promise<string[]> =>
+    (
+      await page.evaluate(() => (window as unknown as { connectBlocked: string[] }).connectBlocked)
+    ).map((uri) => new URL(uri).origin);
+  await expect
+    .poll(blockedOrigins, { message: 'each refused fetch is reported blocked by connect-src' })
+    .toEqual(expect.arrayContaining(refused));
+  expect(await blockedOrigins()).not.toContain(tailnet);
+  expect(arrived).toEqual([tailnet]);
 });
 
 // The window's CSP has no `script-src`, so its `default-src 'self'` allows neither WebAssembly nor

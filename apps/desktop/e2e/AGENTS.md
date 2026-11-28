@@ -35,8 +35,8 @@ Inbox, and checks the Mac's dialog closed and the card is gone. `prepare.ts` bui
 sharing and revokes the device when it ends.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
-`window-csp.spec.ts` (the window's content policy stops an outside image, and a script policy with no eval still
-highlights code) and `see-screen.spec.ts` (the screen a session draws is a real picture, not an empty canvas).
+`window-csp.spec.ts` (the window's content policy stops an outside image and any connection but loopback and a
+tailnet name on 4319, and a script policy with no eval still highlights code) and `see-screen.spec.ts` (the screen a session draws is a real picture, not an empty canvas).
 
 ## Rules for the specs
 
