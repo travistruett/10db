@@ -108,6 +108,7 @@ import type {
   HazardAssessmentDto,
   HazardLookAgainResult,
   GoalAdoptInput,
+  GoalPatch,
   GoalAdoptIssue,
   GoalAdoptPreview,
   GoalDigestDto,
@@ -730,6 +731,8 @@ export interface ApiServices extends PlanRecordServices {
   adoptGoal(projectId: ProjectId, input: GoalAdoptInput): Promise<GoalAdoptResult>;
   /** Throws NotFoundError for an unknown goal. */
   getGoal(id: GoalId): GoalDto;
+  /** Edit Goal: changes the goal's words and its unproven criteria; NotFoundError or InvalidError (400) says why not. */
+  updateGoal(id: GoalId, patch: GoalPatch): GoalDto;
   listWorkstreams(filter: { readonly active: boolean }): WorkstreamDto[];
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;
   retryWorkstream(id: WorkstreamId, note?: string): WorkstreamDto;

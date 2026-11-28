@@ -23,6 +23,11 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
   how it is proven and whether it is) and Plan (Planned in and Open Session, or "Adopted from a brief").
+- `goal-edit-form.tsx` is Edit Goal (the ⋯ menu and the pencil on About This Goal): the page swaps About and Done
+  When for the form in place, and `useEditGoal` sends `PATCH /goals/:goalId` (`GoalPatch`). Title, objective, what
+  matters most (empty clears it), the notes and the unproven criteria change; a criterion's check kind does not
+  (an added one is `accept`), and a proven one is shown read-only. Tasks are not editable here. A refusal shows
+  the daemon's words in the form. Its `goal.changed` event refreshes the goal queries.
 - `task-goal-link.tsx` is "Goal · <title>" under a task drawer's title, a link to the goal's page.
 - Ways in: the rail; Factory's open goal (Open Goal); the Board's goal line (Open Goal); a Plan's accepted goal
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open

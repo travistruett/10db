@@ -32,6 +32,7 @@ import {
   type PushKeyDto,
   FolderInspectInput,
   GoalAdoptInput,
+  GoalPatch,
   PlanExportInput,
   PlanImportInput,
   PlanRecordList,
@@ -647,6 +648,12 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/goals/:goalId', (c) =>
       c.json(deps.services.getGoal(GoalId.parse(c.req.param('goalId')))),
+    )
+    .patch(
+      '/goals/:goalId',
+      validator('json', (value): GoalPatch => GoalPatch.parse(value)),
+      (c) =>
+        c.json(deps.services.updateGoal(GoalId.parse(c.req.param('goalId')), c.req.valid('json'))),
     )
     .get('/projects/:projectId/shapes', (c) =>
       c.json(deps.services.listShapes(ProjectId.parse(c.req.param('projectId')))),
