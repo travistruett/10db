@@ -208,7 +208,7 @@ to step 2 if it isn't.
    | `promoted` | `step: landed` |
    | `base_moved` | `attempt + 1`, back to step 2. On the fourth race, `wait: base_moving` with one card, "build keeps moving; the landing waits for it to be still for 10 minutes". `retry_at` is 10 minutes after the last base change. Each base change pushes it back. |
    | `off_base` | `wait: folder_off_base`, one card naming the branch your folder is on |
-   | `in_the_way` | `wait: edits_in_the_way`, one card naming the files |
+   | `in_the_way` | `wait: edits_in_the_way`, one card naming the files as uncommitted changes, with the cancelled or failed 10db run that wrote each when its edits say so, and a Save and Clear answer (`decisions/2026-11-28-a-landing-that-waits-on-files-says-who-wrote-them-and-can-save-and-clear-them.md`) |
    | `index_locked` | `wait: index_locked`, retried every 30 s. After 10 minutes, one card saying another git holds your folder's index |
    | `filters` | the batch fails with a card naming the paths whose git filters 10db won't run |
    | `unclear` | read the folder (§8's classifier) and act on its row |

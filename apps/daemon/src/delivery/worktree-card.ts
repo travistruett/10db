@@ -19,6 +19,7 @@ import {
 } from './cards';
 import { post, raise, withdraw, type DeliveryContext } from './context';
 import { finishCopyRetirement, retireCopy } from './copy-retire';
+import { postFolderCleared, saveAndClearFolderEdits } from './folder-edits';
 import { handMadeCards } from './hand-made-cards';
 import { removeMergedHandMade } from './hand-made-worktrees';
 import { jobKey, JobQueue } from './jobs';
@@ -39,6 +40,7 @@ const Offer = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('stray'), path: z.string() }),
   z.object({ kind: z.literal('merged-hand-made') }),
   z.object({ kind: z.literal('spotlight'), path: z.string() }),
+  z.object({ kind: z.literal('folder-edits'), batchId: BatchId, paths: z.array(z.string()) }),
   z.object({ kind: z.literal('branch'), batchId: BatchId }),
   z.object({
     kind: z.literal('checkout'),
@@ -194,6 +196,31 @@ export function createWorktreeCardAnswers(
       case 'spotlight':
         // The card only tells the builder; its answer changes nothing.
         return;
+      case 'folder-edits': {
+        if (answer.choice !== WorktreeChoice.SaveAndClear) return;
+        const batch = getBatch(ctx.state.db, offer.batchId);
+        const project = getProject(ctx.state.db, item.projectId);
+        ctx.jobs.run(jobKey(batch, JobQueue.Ship), async () => {
+          try {
+            postFolderCleared(
+              ctx,
+              project,
+              batch,
+              await saveAndClearFolderEdits(ctx, project, batch, offer.paths),
+            );
+          } catch (error) {
+            ctx.logger.warn(
+              { batchId: batch.id, err: message(error) },
+              'folder files not saved and cleared',
+            );
+            postFolderCleared(ctx, project, batch, {
+              kind: 'refused',
+              why: `it failed: ${message(error)}`,
+            });
+          }
+        });
+        return;
+      }
       case 'branch': {
         if (answer.choice !== CheckoutChoice.SwitchBack) return;
         const batch = getBatch(ctx.state.db, offer.batchId);

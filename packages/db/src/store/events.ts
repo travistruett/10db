@@ -1,6 +1,7 @@
-import { EventType, type DaemonEvent } from '@10db/contracts';
-import { and, asc, eq, gt, max, sql } from 'drizzle-orm';
+import { EventType, type DaemonEvent, type WorkstreamId } from '@10db/contracts';
+import { and, asc, eq, gt, inArray, max, sql } from 'drizzle-orm';
 import * as schema from '../schema';
+import type { Json } from '../json';
 import { toDaemonEvent, type DbReader, type WriteContext } from './store';
 
 export function listEventsAfter(db: DbReader, afterSeq: number, limit: number): DaemonEvent[] {
@@ -32,6 +33,38 @@ export function listWorkstreamCommitShas(db: DbReader, workstreamId: string): st
     .orderBy(asc(schema.events.seq))
     .all()
     .flatMap(({ data }) => (typeof data['sha'] === 'string' ? [data['sha']] : []));
+}
+
+/**
+ * The `session.activity` data of every session of the workstream whose tool call is one of `tools`
+ * (by the agent's own tool name), oldest first. A row the retention sweep has deleted is not here.
+ */
+export function listToolActivity(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+  tools: readonly string[],
+): Record<string, Json>[] {
+  if (tools.length === 0) return [];
+  return db
+    .select({ data: schema.events.data })
+    .from(schema.sessions)
+    .innerJoin(
+      schema.events,
+      and(
+        eq(schema.events.entityType, 'session'),
+        eq(schema.events.entityId, schema.sessions.id),
+        eq(schema.events.type, EventType.SessionActivity),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.sessions.workstreamId, workstreamId),
+        inArray(sql`json_extract(${schema.events.data}, '$.tool.name')`, [...tools]),
+      ),
+    )
+    .orderBy(asc(schema.events.seq))
+    .all()
+    .map(({ data }) => data);
 }
 
 export function latestEventSeq(db: DbReader): number {

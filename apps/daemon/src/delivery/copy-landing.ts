@@ -28,6 +28,7 @@ import {
   withdrawWaitCards,
 } from './copy-landing-cards';
 import { retireCopy } from './copy-retire';
+import { attributeFolderEdits } from './folder-edits';
 import type { DeliveryContext } from './context';
 import { shipCheck, type LocalCheck } from './local-check';
 import { resolveShipCards } from './stale-cards';
@@ -367,7 +368,13 @@ export function createCopyLanding(deps: CopyLandingDeps): CopyLanding {
   ): Next {
     patch(batch.id, { step: CopyStep.Promoting, wait, waitDetail: detail, retryAt });
     withdrawWaitCards(ctx, batch.projectId, batch.id, wait);
-    if (card) raiseWaitCard(ctx.inbox, getBatch(db, batch.id), wait, detail);
+    if (card) {
+      const edits =
+        wait === CopyWait.EditsInTheWay
+          ? attributeFolderEdits(db, getProject(db, batch.projectId), detail)
+          : undefined;
+      raiseWaitCard(ctx.inbox, getBatch(db, batch.id), wait, detail, edits);
+    }
     return 'done';
   }
 
