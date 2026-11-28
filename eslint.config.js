@@ -135,6 +135,31 @@ export default defineConfig(
     },
   },
   {
+    // The app's shared mutations: a saved answer or setting settles when the daemon accepts it, not when
+    // the lists it changed are read again (apps/desktop/AGENTS.md).
+    files: [
+      'apps/desktop/src/daemon/queries.ts',
+      'apps/desktop/src/daemon/people.ts',
+      'apps/desktop/src/views/board/batch/use-start-work.ts',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        // Repeated: a later block replaces a rule's options rather than merging them.
+        { selector: 'TSEnumDeclaration', message: 'Use an `as const` object and a derived type.' },
+        ...[
+          'Property[key.name=/^on(Success|Settled)$/] > ArrowFunctionExpression[expression=true]',
+          'Property[key.name=/^on(Success|Settled)$/] > :function[async=true]',
+          'Property[key.name=/^on(Success|Settled)$/] > :function > BlockStatement > ReturnStatement[argument]',
+        ].map((selector) => ({
+          selector,
+          message:
+            "A mutation's onSuccess/onSettled returns nothing: TanStack Query waits on a returned promise, so a refetch would hold its spinner. Start refetches with `void`.",
+        })),
+      ],
+    },
+  },
+  {
     files: ['apps/desktop/e2e/**/*.ts'],
     languageOptions: { globals: globals.node },
   },

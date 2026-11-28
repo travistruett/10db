@@ -46,6 +46,7 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type QueryKey,
 } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useRenderMode } from '../screens/render-context';
@@ -75,10 +76,12 @@ export const queryKeys = {
 } as const;
 
 const ProjectList = z.array(ProjectViewDto);
+type ProjectList = z.infer<typeof ProjectList>;
 const TaskRowList = z.array(TaskRowDto);
 const BatchList = z.array(BatchDto);
 export const WorkstreamList = z.array(WorkstreamDto);
 const BoardColumnList = z.array(BoardColumnDto);
+type BoardColumnList = z.infer<typeof BoardColumnList>;
 const InboxList = z.array(InboxItemDto);
 
 /** Open cards; shared by the Inbox view, the nav badge and notifications. */
@@ -349,13 +352,61 @@ export function useRecheckSystem() {
   });
 }
 
+/**
+ * Starts reading again the lists a mutation changed, without waiting for them. TanStack Query waits on a
+ * promise an `onSuccess` returns, so returning one would hold the mutation, its spinner and its caller's
+ * `onSuccess` until every list is read again.
+ */
+function refetchInBackground(queryClient: QueryClient, keys: readonly QueryKey[]): void {
+  for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
+}
+
+/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once. */
+function writeWorkstream(queryClient: QueryClient, saved: WorkstreamDto): void {
+  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
+    Array.isArray(runs)
+      ? runs.map((run) => (run.id === saved.id ? { ...run, ...saved } : run))
+      : runs,
+  );
+}
+
+/** Writes the context a run has used into every cached run list. */
+export function writeWorkstreamContext(
+  queryClient: QueryClient,
+  workstreamId: WorkstreamId,
+  contextPct: number,
+): void {
+  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
+    Array.isArray(runs)
+      ? runs.map((run) => (run.id === workstreamId ? { ...run, contextPct } : run))
+      : runs,
+  );
+}
+
+/** Writes a task a mutation returned into its detail and its project's list. */
+function writeTask(queryClient: QueryClient, saved: TaskDto): void {
+  queryClient.setQueryData<TaskDto>(['tasks', 'task', saved.id], saved);
+  queryClient.setQueryData<TaskDto[]>(queryKeys.tasks(saved.projectId), (tasks) =>
+    tasks?.map((task) => (task.id === saved.id ? { ...task, ...saved } : task)),
+  );
+}
+
+/** Writes a batch a mutation returned into its project's batch list. */
+function writeBatch(queryClient: QueryClient, saved: BatchDto): void {
+  queryClient.setQueryData<BatchDto[]>(queryKeys.batches(saved.projectId), (batches) =>
+    batches?.map((batch) => (batch.id === saved.id ? saved : batch)),
+  );
+}
+
 export function useCreateProject() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: ProjectInput) =>
       readJson(await client.projects.$post({ json: input }), ProjectDto),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
+    onSuccess: () => {
+      refetchInBackground(queryClient, [queryKeys.projects]);
+    },
   });
 }
 
@@ -368,9 +419,20 @@ export function useCreateTask(projectId: ProjectId) {
         await client.projects[':projectId'].tasks.$post({ param: { projectId }, json: input }),
         TaskDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () => {
+      refetchInBackground(queryClient, [['tasks']]);
+    },
   });
 }
+
+/** A start changes the task's run, its column and the project's batch, and a refused one raises an Inbox card. */
+const START_VIEWS: readonly QueryKey[] = [
+  queryKeys.inbox,
+  ['tasks'],
+  ['workstreams'],
+  queryKeys.projects,
+  ['batches'],
+];
 
 export function useStartTask() {
   const { client } = useDaemon();
@@ -378,15 +440,9 @@ export function useStartTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].start.$post({ param: { taskId } }), TaskStartResult),
-    // A pull-request start also changes the project's batch, and a refused one raises an Inbox card.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-        queryClient.invalidateQueries({ queryKey: ['batches'] }),
-      ]),
+    onSuccess: () => {
+      refetchInBackground(queryClient, START_VIEWS);
+    },
   });
 }
 
@@ -408,14 +464,9 @@ export function useStartTaskOver() {
         ),
         TaskStartResult,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-        queryClient.invalidateQueries({ queryKey: ['batches'] }),
-      ]),
+    onSuccess: () => {
+      refetchInBackground(queryClient, START_VIEWS);
+    },
   });
 }
 
@@ -429,23 +480,19 @@ export function useRunNext() {
         await client.tasks[':taskId']['run-next'].$post({ param: { taskId } }),
         RunNextResult,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-      ]),
+    onSuccess: () => {
+      refetchInBackground(queryClient, [['tasks'], ['workstreams']]);
+    },
   });
 }
 
 /** A hold or a removal changes the task's run, its column and, for a removed run, its batch. */
-function invalidateTaskViews(queryClient: QueryClient): Promise<unknown> {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-    queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-    queryClient.invalidateQueries({ queryKey: ['batches'] }),
-  ]);
-}
+const TASK_VIEWS: readonly QueryKey[] = [
+  ['tasks'],
+  ['workstreams'],
+  queryKeys.projects,
+  ['batches'],
+];
 
 /** Sets a started task that has not run aside (`POST /tasks/:taskId/hold`): its run leaves the queue and keeps its worktree. */
 export function useHoldTask() {
@@ -454,7 +501,10 @@ export function useHoldTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].hold.$post({ param: { taskId } }), WorkstreamDto),
-    onSuccess: () => invalidateTaskViews(queryClient),
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
+      refetchInBackground(queryClient, TASK_VIEWS);
+    },
   });
 }
 
@@ -465,7 +515,10 @@ export function useRemoveTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].remove.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () => invalidateTaskViews(queryClient),
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
+      refetchInBackground(queryClient, TASK_VIEWS);
+    },
   });
 }
 
@@ -476,11 +529,10 @@ export function useCloseTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].close.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['candidates'] }),
-      ]),
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
+      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+    },
   });
 }
 
@@ -491,13 +543,20 @@ export function useReopenTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].reopen.$post({ param: { taskId } }), TaskDto),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['candidates'] }),
-      ]),
+    onSuccess: (saved) => {
+      writeTask(queryClient, saved);
+      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+    },
   });
 }
+
+/** A batch action changes the project's strip, its workstreams and its tasks' columns. */
+const BATCH_VIEWS: readonly QueryKey[] = [
+  queryKeys.projects,
+  ['batches'],
+  ['workstreams'],
+  ['tasks'],
+];
 
 export function useShipBatch() {
   const { client } = useDaemon();
@@ -505,7 +564,10 @@ export function useShipBatch() {
   return useMutation({
     mutationFn: async (batchId: BatchId) =>
       readJson(await client.batches[':batchId'].ship.$post({ param: { batchId } }), BatchDto),
-    onSuccess: () => invalidateBatchViews(queryClient),
+    onSuccess: (saved) => {
+      writeBatch(queryClient, saved);
+      refetchInBackground(queryClient, BATCH_VIEWS);
+    },
   });
 }
 
@@ -515,18 +577,11 @@ export function useAbandonBatch() {
   return useMutation({
     mutationFn: async (batchId: BatchId) =>
       readJson(await client.batches[':batchId'].abandon.$post({ param: { batchId } }), BatchDto),
-    onSuccess: () => invalidateBatchViews(queryClient),
+    onSuccess: (saved) => {
+      writeBatch(queryClient, saved);
+      refetchInBackground(queryClient, BATCH_VIEWS);
+    },
   });
-}
-
-/** A batch action changes the project's strip, its workstreams and its tasks' columns. */
-function invalidateBatchViews(queryClient: QueryClient): Promise<unknown> {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-    queryClient.invalidateQueries({ queryKey: ['batches'] }),
-    queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-    queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-  ]);
 }
 
 export function useCancelWorkstream() {
@@ -535,11 +590,10 @@ export function useCancelWorkstream() {
   return useMutation({
     mutationFn: async (id: WorkstreamId) =>
       readJson(await client.workstreams[':id'].cancel.$post({ param: { id } }), WorkstreamDto),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-      ]),
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
+      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+    },
   });
 }
 
@@ -555,11 +609,10 @@ export function useRetryWorkstream() {
         }),
         WorkstreamDto,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-      ]),
+    onSuccess: (saved) => {
+      writeWorkstream(queryClient, saved);
+      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+    },
   });
 }
 
@@ -578,11 +631,9 @@ export function useAnswerInbox() {
         await client.inbox[':id'].answer.$post({ param: { id }, json: answer }),
         InboxItemDto,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),
-        queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-      ]),
+    onSuccess: () => {
+      refetchInBackground(queryClient, [queryKeys.inbox, ['workstreams']]);
+    },
   });
 }
 
@@ -646,8 +697,21 @@ export function useCreateBoardColumn(projectId: ProjectId) {
         }),
         BoardColumnDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['board-columns'] }),
+    onSuccess: (created) => {
+      queryClient.setQueryData<BoardColumnList>(queryKeys.boardColumns(projectId), (columns) =>
+        columns ? [...columns, created] : columns,
+      );
+      refetchInBackground(queryClient, [['board-columns']]);
+    },
   });
+}
+
+/** Writes a project's columns as a save returned them, so the board shows them before the read again. */
+function writeBoardColumns(queryClient: QueryClient, columns: BoardColumnList): void {
+  const first = columns[0];
+  if (first !== undefined) {
+    queryClient.setQueryData<BoardColumnList>(queryKeys.boardColumns(first.projectId), columns);
+  }
 }
 
 export function usePatchBoardColumn() {
@@ -665,7 +729,10 @@ export function usePatchBoardColumn() {
         await client['board-columns'][':columnId'].$patch({ param: { columnId: id }, json: patch }),
         BoardColumnList,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['board-columns'] }),
+    onSuccess: (columns) => {
+      writeBoardColumns(queryClient, columns);
+      refetchInBackground(queryClient, [['board-columns']]);
+    },
   });
 }
 
@@ -687,11 +754,10 @@ export function useDeleteBoardColumn() {
         }),
         BoardColumnList,
       ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['board-columns'] }),
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-      ]),
+    onSuccess: (columns) => {
+      writeBoardColumns(queryClient, columns);
+      refetchInBackground(queryClient, [['board-columns'], ['tasks']]);
+    },
   });
 }
 
@@ -704,16 +770,20 @@ export function usePatchProject(projectId: ProjectId) {
         await client.projects[':projectId'].$patch({ param: { projectId }, json: patch }),
         ProjectDto,
       ),
-    // A saved project makes the setup read of it stale: an Apply must not send an old proposal over it.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-        // Marked stale, read again only when the setup is next asked for.
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.workbenchSetup(projectId),
-          refetchType: 'none',
-        }),
-      ]),
+    onSuccess: (saved) => {
+      // Written at once: a settings page compares its draft with the cached project, and would show the
+      // save as unsaved until the list is read again.
+      queryClient.setQueryData<ProjectList>(queryKeys.projects, (projects) =>
+        projects?.map((project) => (project.id === saved.id ? { ...project, ...saved } : project)),
+      );
+      refetchInBackground(queryClient, [queryKeys.projects]);
+      // A saved project makes the setup read of it stale: an Apply must not send an old proposal over it.
+      // Marked stale, read again only when the setup is next asked for.
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.workbenchSetup(projectId),
+        refetchType: 'none',
+      });
+    },
   });
 }
 
@@ -748,11 +818,11 @@ export function usePatchTask() {
   return useMutation({
     mutationFn: async ({ taskId, patch }: { readonly taskId: TaskId; readonly patch: TaskPatch }) =>
       readJson(await client.tasks[':taskId'].$patch({ param: { taskId }, json: patch }), TaskDto),
-    // A new rigor or kind re-plans the task's steps.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-        queryClient.invalidateQueries({ queryKey: ['candidates'] }),
-      ]),
+    onSuccess: (saved) => {
+      // Written at once, so a field shows what was saved rather than what it held before.
+      writeTask(queryClient, saved);
+      // A new rigor or kind re-plans the task's steps.
+      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+    },
   });
 }
