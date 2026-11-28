@@ -111,12 +111,15 @@ function KindEntry({
   kind,
   onPick,
   onKind,
+  answeredInBar,
 }: {
   readonly candidate: PrecedentCandidateDto;
   readonly pick: KindAnswer;
   readonly kind: string;
   readonly onPick: (pick: KindAnswer) => void;
   readonly onKind: (kind: string) => void;
+  /** The card's only kind: its answers are the bar's buttons, so the entry draws no choice of its own. */
+  readonly answeredInBar: boolean;
 }) {
   const parsed = PrecedentKind.safeParse(kind);
   const worry = candidate.topWorry;
@@ -165,19 +168,23 @@ function KindEntry({
         {candidate.stoppedAtLimit.length === 0 ? null : (
           <Alert color="yellow" variant="light">
             A call of this kind was stopped at {candidate.stoppedAtLimit.join(', ')} in the last 30
-            days, so it is not ticked. Approving it never lets a call cross a limit.
+            days{answeredInBar ? '' : ', so it starts on Later'}. Approving it never lets a call
+            cross a limit.
           </Alert>
         )}
-        <SegmentedControl
-          aria-label={`Answer for ${kind}`}
-          size="xs"
-          value={pick}
-          data={[...PICKS]}
-          onChange={(value) => {
-            const next = PICKS.find((p) => p === value);
-            if (next !== undefined) onPick(next);
-          }}
-        />
+        {answeredInBar ? null : (
+          <SegmentedControl
+            aria-label={`Answer for ${kind}`}
+            size="xs"
+            style={{ alignSelf: 'flex-start' }}
+            value={pick}
+            data={[...PICKS]}
+            onChange={(value) => {
+              const next = PICKS.find((p) => p === value);
+              if (next !== undefined) onPick(next);
+            }}
+          />
+        )}
       </Stack>
     </Paper>
   );
@@ -185,8 +192,10 @@ function KindEntry({
 
 /**
  * A project's proposal of standing approvals: one entry per kind of command 10db's judge keeps doubting, each
- * answered Approve, Keep Skipping, Report or Later. One Save Answers sends every kind not on Later, and the
- * daemon rewords or resolves the card in the same write. Answered with its own buttons, never an Inbox key.
+ * answered Approve, Keep Skipping, Report or Later. With one kind, Approve, Keep Skipping and Report are the
+ * bar's buttons and Later is leaving the card. With several, each kind has its choice and one Save Answers
+ * sends every kind not on Later. The daemon rewords or resolves the card in the same write. Answered with its
+ * own buttons, never an Inbox key.
  */
 export function PrecedentCard({
   item,
@@ -206,16 +215,20 @@ export function PrecedentCard({
   const kindOf = (c: PrecedentCandidateDto): string => kinds[entryKey(c)] ?? c.kind;
   const chosen = candidates.filter((c) => pickOf(c) !== KindAnswer.Later);
   const invalid = chosen.some((c) => !PrecedentKind.safeParse(kindOf(c)).success);
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  const onlyInvalid = only !== undefined && !PrecedentKind.safeParse(kindOf(only)).success;
 
-  const save = (): void => {
-    const reports = chosen.filter((c) => pickOf(c) === KindAnswer.Report).map(reportOf);
+  /** Sends `answerOf` for every kind it doesn't leave on Later. */
+  const send = (answerOf: (c: PrecedentCandidateDto) => KindAnswer): void => {
+    const sent = candidates.filter((c) => answerOf(c) !== KindAnswer.Later);
+    const reports = sent.filter((c) => answerOf(c) === KindAnswer.Report).map(reportOf);
     if (reports.length > 0) {
       // The copy is a courtesy: a clipboard that refuses never stops the answer.
       void navigator.clipboard.writeText(reports.join('\n\n')).catch(() => undefined);
     }
     const body: PrecedentAnswer = {
-      kinds: chosen.flatMap((c) => {
-        const choice = choiceOf(pickOf(c));
+      kinds: sent.flatMap((c) => {
+        const choice = choiceOf(answerOf(c));
         return choice === null
           ? []
           : [
@@ -230,6 +243,16 @@ export function PrecedentCard({
     };
     answer.mutate(body);
   };
+
+  /** One kind: its answers are the bar's buttons, and Later is leaving the card as it is. */
+  const barButton = (pick: KindAnswer) => ({
+    label: pick,
+    loading: answer.isPending,
+    disabled: onlyInvalid,
+    onClick: () => {
+      send(() => pick);
+    },
+  });
 
   const skips = candidates.reduce((sum, c) => sum + c.skips, 0);
   const runs = candidates.reduce((sum, c) => sum + c.runCount, 0);
@@ -260,22 +283,34 @@ export function PrecedentCard({
                   onKind={(kind) => {
                     setKinds((saved) => ({ ...saved, [entryKey(candidate)]: kind }));
                   }}
+                  answeredInBar={only !== undefined}
                 />
               ))}
             </>
           )}
         </Stack>
       </Box>
-      <CardActions
-        framed={framed}
-        error={answer.isError ? answer.error.message : null}
-        primary={{
-          label: 'Save Answers',
-          loading: answer.isPending,
-          disabled: chosen.length === 0 || invalid,
-          onClick: save,
-        }}
-      />
+      {only === undefined ? (
+        <CardActions
+          framed={framed}
+          error={answer.isError ? answer.error.message : null}
+          primary={{
+            label: 'Save Answers',
+            loading: answer.isPending,
+            disabled: chosen.length === 0 || invalid,
+            onClick: () => {
+              send(pickOf);
+            },
+          }}
+        />
+      ) : (
+        <CardActions
+          framed={framed}
+          error={answer.isError ? answer.error.message : null}
+          secondary={[barButton(KindAnswer.KeepSkipping), barButton(KindAnswer.Report)]}
+          primary={barButton(KindAnswer.Approve)}
+        />
+      )}
     </CardSurface>
   );
 }
