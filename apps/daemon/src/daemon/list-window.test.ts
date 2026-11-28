@@ -43,15 +43,11 @@ function batch(patch: Partial<BatchDto> = {}): BatchDto {
 const ids = (list: readonly { readonly id: string }[]) => list.map((item) => item.id);
 
 describe('windowTasks', () => {
-  it('keeps every open task and only the newest settled ones, in the order given', () => {
+  it('keeps open tasks and the newest settled ones, and reaches older ones on request', () => {
     const open = task();
     const old = Array.from({ length: LIST_SETTLED_WINDOW + 5 }, () => task({ settled: true }));
-    const all = [open, ...old];
-    const window = windowTasks(all, {});
-    expect(ids(window)).toEqual([open.id, ...ids(old.slice(5))]);
-  });
+    expect(ids(windowTasks([open, ...old], {}))).toEqual([open.id, ...ids(old.slice(5))]);
 
-  it('reaches a goal, a named task, a dependency of a kept task, or all history on request', () => {
     const goalId = 'goal_0001' as GoalId;
     // The older settled tasks first, so the newest fifty are the fillers.
     const ofGoal = task({ settled: true, goalId });
