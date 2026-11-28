@@ -19,7 +19,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import { pickCandidates } from '../picker';
-import { resolveStepPlan } from './steps';
+import { planTaskWith, readStepPlanInputs } from './steps';
 
 /** Claim names active work holds or will claim when it launches, each with its task's title. */
 function heldClaims(db: DbReader, projectId: ProjectId): Map<string, string> {
@@ -51,10 +51,15 @@ export function proposeCandidates(
   const plans = new Map<TaskId, StepPlanDto>();
   const planErrors = new Map<TaskId, string>();
   const ruledOut = new Map<TaskId, string>();
-  for (const task of tasks) {
-    if (task.boardStatus !== BoardStatus.Ready || task.boardColumnId !== null) continue;
+  const ready = tasks.filter(
+    (t) => t.boardStatus === BoardStatus.Ready && t.boardColumnId === null,
+  );
+  // The inputs are the project's, so one read serves every Ready task.
+  const inputs = ready.length > 0 ? readStepPlanInputs(db, project) : undefined;
+  for (const task of ready) {
+    if (!inputs) break;
     try {
-      const plan = resolveStepPlan(db, task.id);
+      const plan = planTaskWith(task, inputs);
       plans.set(task.id, plan);
       if (plan.overBudget.length > 0) {
         const steps = plan.overBudget.map(

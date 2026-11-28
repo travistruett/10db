@@ -16,7 +16,9 @@ import {
   type BatchId,
   type NextAction,
   type Notice,
+  type ProjectDto,
   type StepPlanDto,
+  type TaskDto,
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
@@ -51,7 +53,7 @@ import {
   resetLocalCopy,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { planSteps } from '../routing';
+import { planSteps, type PlanInput } from '../routing';
 import { playbookInputs, routingInputs } from './routing-inputs';
 import {
   commitCoveredByRevert,
@@ -71,19 +73,28 @@ import {
   withoutFixFresh,
 } from './step-flow';
 
-/** What starting this task would run: its rigor and kinds resolved against the playbook and the catalogue. */
-export function resolveStepPlan(db: DbReader, taskId: TaskId): StepPlanDto {
-  const task = getTask(db, taskId);
-  const project = getProject(db, task.projectId);
-  return planSteps({
-    rigor: task.effectiveRigor,
-    task,
-    taskKinds: task.kinds,
+/** What a project's tasks resolve their plans against: read once, then shared by every task's plan. */
+export type StepPlanInputs = Omit<PlanInput, 'rigor' | 'task' | 'taskKinds'>;
+
+/** Reads the routing inputs, the playbook and the personas that plan every task of `project`. */
+export function readStepPlanInputs(db: DbReader, project: ProjectDto): StepPlanInputs {
+  return {
     project,
     personas: listPersonas(db),
     ...playbookInputs(db, project.id),
     ...routingInputs(db, project),
-  });
+  };
+}
+
+/** The plan of `task` against inputs already read for its project. */
+export function planTaskWith(task: TaskDto, inputs: StepPlanInputs): StepPlanDto {
+  return planSteps({ rigor: task.effectiveRigor, task, taskKinds: task.kinds, ...inputs });
+}
+
+/** What starting this task would run: its rigor and kinds resolved against the playbook and the catalogue. */
+export function resolveStepPlan(db: DbReader, taskId: TaskId): StepPlanDto {
+  const task = getTask(db, taskId);
+  return planTaskWith(task, readStepPlanInputs(db, getProject(db, task.projectId)));
 }
 
 /**
