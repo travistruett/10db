@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { InboxItemDto } from './entities';
 import { InboxItemId } from './ids';
-import { InboxKind, InboxState } from './states';
+import { InboxKind, InboxState, SendState } from './states';
 import { PassCheckDetail } from './passes';
 import { shouldNotifyOpened } from './worth-notifying';
 
@@ -61,6 +61,48 @@ export type PushPayload = z.infer<typeof PushPayload>;
 
 /** What a lock screen says for a card that names no task. */
 export const PUSH_FALLBACK_HEADLINE = 'A card needs you';
+
+const RETURN_WORDS = {
+  timer: "didn't answer",
+  disagreed: 'disagreed',
+  asked: 'asked a question',
+} as const;
+
+/** How much of the question's own title a returned question's headline carries. */
+const RETURNED_TITLE_MAX = 50;
+
+/**
+ * The push for a question that came back from the people it was sent to, or null when the card is not an open
+ * question with a returned send. The headline names who did not answer (the people's names, as the Board shows
+ * them), the question (its title, cut short: the people had already been sent it) and the task that waits.
+ * This is the one push that carries the card's own title, because naming the question is its point.
+ */
+export function pushPayloadOfReturned(
+  item: InboxItemDto,
+  taskTitle: string | null,
+): PushPayload | null {
+  const send = item.send;
+  if (item.state !== InboxState.Open || send?.state !== SendState.Sent) return null;
+  if (send.returnedAt === null) return null;
+  const names = send.people
+    .filter((p) => p.recipient)
+    .map((p) => p.name)
+    .join(', ');
+  const who = names === '' ? 'Someone' : names;
+  const words = RETURN_WORDS[send.returnedReason ?? 'timer'];
+  const title = item.title.trim();
+  const question =
+    title.length > RETURNED_TITLE_MAX ? `${title.slice(0, RETURNED_TITLE_MAX - 1)}…` : title;
+  const task = taskTitle?.trim() ?? '';
+  const asked = question === '' ? '' : ` "${question}"`;
+  const waiting = task === '' ? '' : `, holding up ${task}`;
+  const headline = `${who} ${words}${asked}${waiting}`;
+  return {
+    kind: item.kind,
+    headline: headline.slice(0, PUSH_HEADLINE_MAX),
+    inboxItemId: item.id,
+  };
+}
 
 /**
  * The push for a card that just opened for the builder, or null when it is not an ask worth a buzz: not open,

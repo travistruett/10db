@@ -1,5 +1,5 @@
 import { CardDecider, DecisionRule, type BatchDto } from '@10db/contracts';
-import { patchProject } from '@10db/db';
+import { getInboxItem, patchProject } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { migrateAfterLanding } from './copy-landing-cards';
@@ -58,6 +58,25 @@ describe('a landing that brings migrations', () => {
     expect(card.body).toContain('exited 3');
     expect(card.body).toContain('relation notes already exists');
     expect(h.notices().filter((n) => n.key.startsWith('migrate-after-landing:'))).toEqual([]);
+  });
+
+  // Value: protects=a migrations card closes once the Migrate Command has run cleanly after it;
+  // fails_when=the card of a failed or unrun migrate stays open after a later landing migrated the
+  // database; why_new=escaped bug: cards of landings long since migrated stayed in the Inbox;
+  // no_claim=migrations the builder applied by hand without the command are not found applied
+  it('closes the cards waiting on the command once it runs cleanly after a landing', async () => {
+    setMigrate('exit 3');
+    await land(await landing('Notes', 'db/migrations/0042_notes.sql'));
+    const failed = h.only(h.cards());
+
+    setMigrate('echo applied');
+    await land(await landing('Tags', 'db/migrations/0043_tags.sql'));
+
+    expect(h.cards()).toEqual([]);
+    expect(getInboxItem(h.store.db, failed.id)).toMatchObject({
+      state: 'RESOLVED',
+      detail: { resolution: { by: '10db' } },
+    });
   });
 
   it('asks once per project how it migrates when no command is declared', async () => {
