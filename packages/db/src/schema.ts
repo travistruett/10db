@@ -935,28 +935,32 @@ export const toolOps = sqliteTable(
   (t) => [uniqueIndex('tool_ops_unique').on(t.workstreamId, t.opId)],
 );
 
-export const evidence = sqliteTable('evidence', {
-  id: text('id').$type<EvidenceId>().primaryKey(),
-  workstreamId: text('workstream_id')
-    .$type<WorkstreamId>()
-    .notNull()
-    .references(() => workstreams.id),
-  kind: text('kind').$type<EvidenceKind>().notNull(),
-  command: text('command'),
-  exitCode: integer('exit_code'),
-  summary: text('summary').notNull(),
-  logPath: text('log_path'),
-  commitShas: text('commit_shas', { mode: 'json' }).$type<string[]>().notNull(),
-  /** The picture a `browser` evidence row records; null for every other kind. */
-  screenId: text('screen_id')
-    .$type<TaskScreenId>()
-    .references(() => taskScreens.id),
-  /** The reading an `acceptance`, `watchpoint` or `eval_coverage` row carries; null for every other kind. */
-  detail: text('detail', { mode: 'json' }).$type<
-    AcceptanceDetail | WatchpointDetail | EvalCoverageDetail
-  >(),
-  createdAt: createdAt(),
-});
+export const evidence = sqliteTable(
+  'evidence',
+  {
+    id: text('id').$type<EvidenceId>().primaryKey(),
+    workstreamId: text('workstream_id')
+      .$type<WorkstreamId>()
+      .notNull()
+      .references(() => workstreams.id),
+    kind: text('kind').$type<EvidenceKind>().notNull(),
+    command: text('command'),
+    exitCode: integer('exit_code'),
+    summary: text('summary').notNull(),
+    logPath: text('log_path'),
+    commitShas: text('commit_shas', { mode: 'json' }).$type<string[]>().notNull(),
+    /** The picture a `browser` evidence row records; null for every other kind. */
+    screenId: text('screen_id')
+      .$type<TaskScreenId>()
+      .references(() => taskScreens.id),
+    /** The reading an `acceptance`, `watchpoint` or `eval_coverage` row carries; null for every other kind. */
+    detail: text('detail', { mode: 'json' }).$type<
+      AcceptanceDetail | WatchpointDetail | EvalCoverageDetail
+    >(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('evidence_workstream_idx').on(t.workstreamId)],
+);
 
 export const decisions = sqliteTable(
   'decisions',

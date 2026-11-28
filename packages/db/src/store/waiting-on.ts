@@ -67,18 +67,18 @@ export function sentCards(db: DbReader, projectId?: ProjectId): SentCard[] {
 }
 
 /**
- * Who a run's question is out with, or null. A run with a card of the builder's open as well is still
- * waiting on the builder, so it says nothing of Slack.
+ * Who each run's question is out with, read once for any number of runs: the answer for a run is
+ * null when none is. A run with a card of the builder's open as well is still waiting on the builder,
+ * so it says nothing of Slack.
  */
-export function waitingOnWorkstream(
+export function waitingOnWorkstreams(
   db: DbReader,
-  workstreamId: WorkstreamId,
-): { names: string[]; since: string } | null {
-  const sent = sentCards(db).filter((c) => c.workstreamIds.includes(workstreamId));
-  const first = sent[0];
-  if (first === undefined) return null;
+): (workstreamId: WorkstreamId) => { names: string[]; since: string } | null {
+  const sent = sentCards(db);
+  if (sent.length === 0) return () => null;
+  // A sent card names its own runs, so one set of every sent card is each run's own set too.
   const sentIds = new Set(sent.map((c) => c.inboxItemId));
-  const open = db
+  const builderCards = db
     .select({ id: schema.inboxItems.id, targets: schema.inboxItems.targets })
     .from(schema.inboxItems)
     .where(
@@ -88,9 +88,14 @@ export function waitingOnWorkstream(
         notInArray(schema.inboxItems.kind, [InboxKind.Acceptance, InboxKind.Watchpoint]),
       ),
     )
-    .all();
-  const builderCard = open.some(
-    (card) => !sentIds.has(card.id) && card.targets.some((t) => t.workstreamId === workstreamId),
+    .all()
+    .filter((card) => !sentIds.has(card.id));
+  const withBuilder = new Set(
+    builderCards.flatMap((card) => card.targets.map((t) => t.workstreamId)),
   );
-  return builderCard ? null : { names: [...first.names], since: first.since };
+  return (workstreamId) => {
+    if (withBuilder.has(workstreamId)) return null;
+    const first = sent.find((c) => c.workstreamIds.includes(workstreamId));
+    return first === undefined ? null : { names: [...first.names], since: first.since };
+  };
 }
