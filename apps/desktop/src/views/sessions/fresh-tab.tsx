@@ -1,5 +1,6 @@
 import type { ChatDto, Effort, ProjectId, ProjectViewDto } from '@10db/contracts';
-import { Alert, Box, Button, Container, Group, Select, Text } from '@mantine/core';
+import { Alert, Box, Button, Container, Group, Select, Text, Tooltip } from '@mantine/core';
+import { IconLayoutSidebarRight } from '@tabler/icons-react';
 import { useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState } from 'react';
 import { Composer } from '../../conversation/composer';
@@ -34,6 +35,8 @@ export interface FreshTabProps {
   readonly projects: readonly ProjectViewDto[];
   readonly onProject: (projectId: ProjectId) => void;
   readonly onModel: (model: string | null, effort: Effort | null) => void;
+  /** Before the first message, whether the session starts with a Plan. */
+  readonly onPlan: (on: boolean) => void;
   /** The chat exists: the screen replaces this tab with it and, when `send` is set, sends the draft there. */
   readonly onChatMade: (chat: ChatDto, send: SendRequest | null) => void;
 }
@@ -44,6 +47,7 @@ export function FreshTab({
   projects,
   onProject,
   onModel,
+  onPlan,
   onChatMade,
 }: FreshTabProps) {
   const project = projects.find((p) => p.id === tab.projectId);
@@ -172,6 +176,20 @@ export function FreshTab({
               if (next !== undefined) onProject(next.id);
             }}
           />
+          <Tooltip label={tab.plan ? 'Close Plan' : 'Show Plan'}>
+            <Button
+              variant={tab.plan ? 'light' : 'default'}
+              size="xs"
+              aria-pressed={tab.plan}
+              disabled={chosen}
+              leftSection={<IconLayoutSidebarRight size={14} stroke={1.5} />}
+              onClick={() => {
+                onPlan(!tab.plan);
+              }}
+            >
+              Plan
+            </Button>
+          </Tooltip>
         </Group>
         <Box mx="calc(var(--mantine-spacing-md) * -1)">
           <Composer
