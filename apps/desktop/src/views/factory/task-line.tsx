@@ -1,6 +1,7 @@
-import { WorkstreamState, type WorkstreamDto } from '@10db/contracts';
+import { WorkstreamState } from '@10db/contracts';
 import { Box, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
 import { ModelBadge, StepProgress, stepLabel } from './stacked-bar';
@@ -10,7 +11,7 @@ import { STEP_LABEL } from './task-rows';
 const S = WorkstreamState;
 
 /** What a run is doing, in a few words after its title. */
-export function doing(ws: WorkstreamDto): string {
+export function doing(ws: RunWithSteps): string {
   switch (ws.state) {
     case S.WaitingHuman:
       return ws.waitingOn === null
@@ -44,7 +45,7 @@ export function doing(ws: WorkstreamDto): string {
 }
 
 /** A failed line's quiet detail: the step it stopped at. Its dot's hover card says the rest. */
-export function failedAt(run: WorkstreamDto): string {
+export function failedAt(run: RunWithSteps): string {
   const step = run.steps[run.stepIndex];
   return step === undefined ? 'Failed' : `Failed at ${STEP_LABEL[step.role]}`;
 }
@@ -72,7 +73,7 @@ export function TaskLine({
   readonly mark: ReactNode;
   readonly title: string;
   /** Shows the step segments, step and model when the run is under way. */
-  readonly run?: WorkstreamDto | undefined;
+  readonly run?: RunWithSteps | undefined;
   readonly detail: string;
   readonly tone?: LineTone;
   readonly when: string;

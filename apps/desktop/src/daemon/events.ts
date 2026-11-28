@@ -68,7 +68,13 @@ const STREAM_STALE_AFTER_MS = 30_000;
 const HEAD_TIMEOUT_MS = 2_000;
 
 /** A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. */
-const WORK: readonly QueryKey[] = [['workstreams'], ['tasks'], goalKeys.all];
+const WORK: readonly QueryKey[] = [
+  ['workstreams'],
+  // A run's steps, read for its own view; the context updates of `PER_CALL_INVALIDATIONS` leave them be.
+  queryKeys.runs,
+  ['tasks'],
+  goalKeys.all,
+];
 /** The batch sheet's proposal: its candidates, claims and step plans follow all of these. */
 const CANDIDATES: QueryKey = ['candidates'];
 
@@ -172,6 +178,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   inbox: [
     queryKeys.inbox,
     ['workstreams'],
+    queryKeys.runs,
     goalKeys.all,
     humanTouchKeys.all,
     cardTypesKeys.all,

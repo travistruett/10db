@@ -6,6 +6,7 @@ import {
   TaskStatus,
   WorkstreamDto,
   WorkstreamState,
+  WorkstreamSummaryDto,
   type WorkstreamId,
   type WorkstreamState as State,
 } from '@10db/contracts';
@@ -101,8 +102,8 @@ describe('POST /tasks/:id/close', () => {
     expect(res.status).toBe(200);
     expect(TaskDto.parse(res.body)).toMatchObject({ id: stale.id, status: TaskStatus.Cancelled });
     expect((await tasksOf(project.id)).map((t) => t.id)).toEqual([keep.id]);
-    const history = await api().get('/workstreams?active=false', z.array(WorkstreamDto));
-    expect(history.map((w) => [w.id, w.state])).toEqual([[wsId, WorkstreamState.Failed]]);
+    const history = await api().get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
+expect(history.map((w) => [w.id, w.state])).toEqual([[wsId, WorkstreamState.Failed]]);
     const changed = (await eventsAfter(head.seq)).filter((e) => e.entityId === stale.id);
     expect(changed).toEqual([
       expect.objectContaining({

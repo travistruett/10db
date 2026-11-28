@@ -982,8 +982,9 @@ export function createServices(deps: {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
       return listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
         .filter((w) => live.has(w.projectId))
-        .map((w) => ({ ...w, wait: deps.waits.get(w.id) ?? null }));
+        .map(({ steps: _steps, ...run }) => ({ ...run, wait: deps.waits.get(run.id) ?? null }));
     },
+    readWorkstream: (id) => ({ ...getWorkstream(db, id), wait: deps.waits.get(id) ?? null }),
     async cancelWorkstream(id) {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);

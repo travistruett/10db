@@ -19,6 +19,7 @@ import {
   TaskStartResult,
   WorkstreamChangesDto,
   WorkstreamDto,
+  WorkstreamSummaryDto,
   type BatchId,
   type BoardColumnDelete,
   type BoardColumnId,
@@ -61,6 +62,12 @@ export const queryKeys = {
   batches: (projectId: ProjectId) => ['batches', projectId] as const,
   boardColumns: (projectId: ProjectId) => ['board-columns', projectId] as const,
   workstreams: (active: boolean) => ['workstreams', { active }] as const,
+  /**
+   * One run with its steps. Its own prefix, not under `workstreams`: the run list refetches on every
+   * context update of a working lane, and a run's steps do not change with it.
+   */
+  runs: ['runs'],
+  run: (id: WorkstreamId | undefined) => ['runs', id] as const,
   inbox: ['inbox'],
   // Under `inbox`, so the events that refresh the open cards refresh the pages too.
   inboxPage: (query: InboxPageRead) => ['inbox', 'page', query] as const,
@@ -77,7 +84,7 @@ export const queryKeys = {
 const ProjectList = z.array(ProjectViewDto);
 const TaskRowList = z.array(TaskRowDto);
 const BatchList = z.array(BatchDto);
-export const WorkstreamList = z.array(WorkstreamDto);
+export const WorkstreamList = z.array(WorkstreamSummaryDto);
 const BoardColumnList = z.array(BoardColumnDto);
 const InboxList = z.array(InboxItemDto);
 
@@ -204,6 +211,27 @@ export function useWorkstreams(filter: { readonly active: boolean }) {
         await client.workstreams.$get({ query: { active: String(filter.active) } }),
         WorkstreamList,
       ),
+  });
+}
+
+/**
+ * One run with its steps: the plan, review rounds and results the run list leaves out. A view that says
+ * something from a run's steps reads it here; undefined reads nothing.
+ */
+export function useWorkstream(id: WorkstreamId | undefined) {
+  const { client } = useDaemon();
+  return useQuery(workstreamQuery(client, id));
+}
+
+/** The read of one run, shared by `useWorkstream` and the views that read the steps of many runs. */
+export function workstreamQuery(client: DaemonClient, id: WorkstreamId | undefined) {
+  return queryOptions({
+    queryKey: queryKeys.run(id),
+    queryFn:
+      id === undefined
+        ? skipToken
+        : async () =>
+            readJson(await client.workstreams[':id'].$get({ param: { id } }), WorkstreamDto),
   });
 }
 
