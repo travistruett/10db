@@ -33,8 +33,10 @@ export type GhMethod =
   | 'baseFailingChecks'
   | 'prCreate'
   | 'prAutoMerge'
+  | 'prDisableAutoMerge'
   | 'prMerge'
   | 'prReady'
+  | 'closePullRequest'
   | 'prEditBase'
   | 'prEditBody';
 export interface PrCreateCall {
@@ -59,8 +61,12 @@ export class FakeGh implements Gh {
   noRequiredChecks = false;
   /** The pull requests auto-merge was turned on for, in order. */
   readonly autoMerged: string[] = [];
+  /** The pull requests auto-merge was turned off for, in order. */
+  readonly autoMergeOff: string[] = [];
   /** The pull requests merged directly, in order. */
   readonly merged: string[] = [];
+  /** The pull requests closed without a merge, in order. */
+  readonly closed: string[] = [];
   /** One error per method, thrown by its next call only. */
   readonly failNext = new Map<GhMethod, GhError>();
   /**
@@ -257,6 +263,15 @@ export class FakeGh implements Gh {
     });
   }
 
+  closePullRequest(input: { readonly repo: string; readonly url: string }): Promise<void> {
+    return this.call('closePullRequest', input, () => {
+      const found = this.byRef.get(input.url);
+      if (!found) throw new Error(`no PR ${input.url}`);
+      found.pr.state = PrState.Closed;
+      this.closed.push(input.url);
+    });
+  }
+
   prEditBase(input: {
     readonly repo: string;
     readonly url: string;
@@ -295,6 +310,12 @@ export class FakeGh implements Gh {
           )
         : undefined,
     );
+  }
+
+  prDisableAutoMerge(input: { readonly repo: string; readonly url: string }): Promise<void> {
+    return this.call('prDisableAutoMerge', input, () => {
+      this.autoMergeOff.push(input.url);
+    });
   }
 
   prMerge(input: { readonly repo: string; readonly url: string }): Promise<void> {

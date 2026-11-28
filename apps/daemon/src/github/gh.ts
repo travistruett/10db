@@ -221,6 +221,11 @@ export interface Gh {
   ): Promise<string>;
   /** Marks a draft pull request ready for review. Throws a GhError with GitHub's reason when it refuses. */
   prReady(input: { readonly repo: string; readonly url: string }, call: GhCall): Promise<void>;
+  /** Closes the pull request without merging it. Throws a GhError with GitHub's reason when it refuses. */
+  closePullRequest(
+    input: { readonly repo: string; readonly url: string },
+    call: GhCall,
+  ): Promise<void>;
   /**
    * Moves the pull request onto another base branch, as a stacked pass's does once the pass it was
    * based on merges (D24). Throws a GhError with GitHub's reason when it refuses.
@@ -256,6 +261,15 @@ export interface Gh {
    */
   prAutoMerge(input: { readonly repo: string; readonly url: string }, call: GhCall): Promise<void>;
   /**
+   * Turns auto-merge off for the pull request, so a push to its branch can never be merged by GitHub on
+   * its own. Auto-merge not being on already is success. Throws a GhError with GitHub's reason for any
+   * other failure.
+   */
+  prDisableAutoMerge(
+    input: { readonly repo: string; readonly url: string },
+    call: GhCall,
+  ): Promise<void>;
+  /**
    * Squash-merges the pull request now, for one with nothing to wait for. Throws a GhError when
    * GitHub refuses, with its reason, such as a conflict or a branch rule.
    */
@@ -282,6 +296,8 @@ const NO_PR = /no pull requests found/i;
  */
 const PR_NOT_FOUND = /could not resolve to a (pullrequest|repository)\b/i;
 const SIGNED_OUT = /gh auth login|not logged in|HTTP 401|Bad credentials/i;
+/** What GitHub says when asked to turn off auto-merge that was never on: nothing to do. */
+const AUTO_MERGE_NOT_ENABLED = /auto.?merge is not enabled/i;
 /**
  * gh's words when it never reached GitHub: its own line for a DNS failure, or the network error Go
  * gave it (`dial tcp ...: i/o timeout`, `connection refused`, a TLS handshake that timed out, a
@@ -948,11 +964,20 @@ export function createGh(exec: GhExec): Gh {
     async prAutoMerge({ repo, url }, call) {
       await ok(['pr', 'merge', url, '-R', repo, '--auto', '--squash'], call);
     },
+    async prDisableAutoMerge({ repo, url }, call) {
+      const args = ['pr', 'merge', url, '-R', repo, '--disable-auto'];
+      const out = await exec(args, call);
+      if (out.exitCode === 0 || AUTO_MERGE_NOT_ENABLED.test(out.stderr)) return;
+      throw failure(args, out);
+    },
     async prMerge({ repo, url }, call) {
       await ok(['pr', 'merge', url, '-R', repo, '--squash'], call);
     },
     async prReady({ repo, url }, call) {
       await ok(['pr', 'ready', url, '-R', repo], call);
+    },
+    async closePullRequest({ repo, url }, call) {
+      await ok(['pr', 'close', url, '-R', repo], call);
     },
     async prEditBase({ repo, url, base }, call) {
       await ok(['pr', 'edit', url, '-R', repo, '--base', base], call);

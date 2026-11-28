@@ -4,7 +4,7 @@ import {
   type Watchpoint,
   type WatchpointCoverage,
 } from '@10db/contracts';
-import { Alert, Box, Button, Group, Menu, Stack, Text } from '@mantine/core';
+import { Alert, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
@@ -29,14 +29,20 @@ import { coverageLookup, withItem, withoutKey } from './watchpoint-lists';
 import { LoudnessControl } from './watchpoint-loudness';
 import { WATCHPOINTS_GUIDE, WatchpointsGuide, WhenItMatchesHelp } from './watchpoints-guide';
 
-/** What a starter covers, as the menu says it: "Fits · 14 files", "Asks the judge · every file", or "Counting…". */
-function fitLine(coverage: WatchpointCoverage): string {
+/**
+ * What a starter covers, as its item says it beside the name: "14 files", "629+ files", "every file" or
+ * "Counting…". The group heading says whether it fits or asks the judge.
+ */
+function countWords(coverage: WatchpointCoverage): string {
   if (coverage.state === WatchpointCoverageState.Counting) return 'Counting…';
-  const files =
-    coverage.asks && coverage.files > 0 && coverage.files === coverage.repoFiles
-      ? 'every file'
-      : `${coverage.partial ? 'at least ' : ''}${String(coverage.files)} file${coverage.files === 1 ? '' : 's'}`;
-  return `${coverage.asks ? 'Asks the judge' : 'Fits'} · ${files}`;
+  if (
+    coverage.state === WatchpointCoverageState.Unreadable ||
+    (coverage.partial && coverage.files === 0)
+  )
+    return 'Not counted';
+  if (coverage.asks && coverage.files > 0 && coverage.files === coverage.repoFiles)
+    return 'every file';
+  return `${String(coverage.files)}${coverage.partial ? '+' : ''} file${coverage.files === 1 ? '' : 's'}`;
 }
 
 /** The menu's group names: for All Projects the counts are taken across the projects, otherwise in one. */
@@ -45,28 +51,15 @@ const GROUPS = {
   'This Project': { fits: 'Fits This Project', none: 'Nothing Here Yet' },
 } as const;
 
-/** The menu's heading and what a click does. */
-function StarterHeading({ into }: { readonly into: string }) {
-  return (
-    <Menu.Label>
-      <Text size="xs" fw={600} c="dimmed">
-        Add a Starter
-      </Text>
-      <Text size="xs" c="dimmed" fw={400}>{`Adds it to ${into}, ready to edit`}</Text>
-    </Menu.Label>
-  );
-}
-
 /**
- * The library's starters not in `taken`, as menu items, or one disabled line when every one is. Each says what it
- * is for (its `why`, one line) and, with `coverage`, what it covers here. The starters that cover files come first,
- * most files first, and the rest sit under "Nothing here yet".
+ * The library's starters not in `taken`, as menu items, or one disabled line when every one is. Each is one line:
+ * its name and, with `coverage`, how much it covers here; what it is for (its `why`) is the item's tooltip. The
+ * starters that cover files come first, most files first, and the rest sit under "Nothing here yet".
  */
 export function LibraryItems({
   taken,
   onAdd,
   disabled,
-  into,
   where,
   coverage,
 }: {
@@ -74,8 +67,6 @@ export function LibraryItems({
   readonly onAdd: (starter: Watchpoint) => void;
   /** While a save is on its way, so an add is never built from the list before it. */
   readonly disabled: boolean;
-  /** Where a click puts it, in words: "your list" or "this project". */
-  readonly into: string;
   /** Which scope's page the menu is on, so its groups say where the count was taken. */
   readonly where: keyof typeof GROUPS;
   /** Each starter's count where this menu is; the menu is one flat list until it is read. */
@@ -83,39 +74,40 @@ export function LibraryItems({
 }) {
   const missing = STARTER_WATCHPOINTS.filter((s) => !taken.has(s.key));
   const item = (starter: Watchpoint, found: WatchpointCoverage | undefined) => (
-    <Menu.Item
+    <Tooltip
       key={starter.key}
-      disabled={disabled}
-      onClick={() => {
-        onAdd(starter);
-      }}
+      label={starter.why}
+      position="right"
+      offset={12}
+      multiline
+      w={260}
+      openDelay={300}
+      withinPortal
     >
-      <Stack gap={0} maw={280}>
-        <Text size="sm">{starter.label}</Text>
-        <Text size="xs" c="dimmed" truncate title={starter.why}>
-          {starter.why}
-        </Text>
-        {found === undefined ||
-        (found.state === WatchpointCoverageState.Counted && found.files === 0) ? null : (
-          <Text size="xs" c="dimmed">
-            {found.state === WatchpointCoverageState.Unreadable ||
-            (found.partial && found.files === 0)
-              ? 'Not counted in full'
-              : fitLine(found)}
+      <Menu.Item
+        disabled={disabled}
+        onClick={() => {
+          onAdd(starter);
+        }}
+      >
+        <Group gap="lg" justify="space-between" wrap="nowrap" w={240}>
+          <Text size="sm" truncate>
+            {starter.label}
           </Text>
-        )}
-        {found?.examples[0] === undefined ? null : (
-          <Text size="xs" c="dimmed" ff="monospace" truncate>
-            {found.examples[0]}
-          </Text>
-        )}
-      </Stack>
-    </Menu.Item>
+          {found === undefined ||
+          (found.state === WatchpointCoverageState.Counted && found.files === 0) ? null : (
+            <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+              {countWords(found)}
+            </Text>
+          )}
+        </Group>
+      </Menu.Item>
+    </Tooltip>
   );
   if (missing.length === 0)
     return (
       <>
-        <StarterHeading into={into} />
+        <Menu.Label>Starters</Menu.Label>
         <Menu.Item disabled>Every starter is in your list</Menu.Item>
       </>
     );
@@ -123,7 +115,7 @@ export function LibraryItems({
   if (coverage === undefined || counts.some((c) => c.found === undefined))
     return (
       <>
-        <StarterHeading into={into} />
+        <Menu.Label>Starters</Menu.Label>
         {counts.map(({ starter }) => item(starter, undefined))}
       </>
     );
@@ -146,7 +138,6 @@ export function LibraryItems({
   const none = counts.filter((c) => !fits.includes(c) && !asks.includes(c));
   return (
     <>
-      <StarterHeading into={into} />
       {fits.length === 0 ? null : (
         <>
           <Menu.Label>{GROUPS[where].fits}</Menu.Label>
@@ -293,7 +284,6 @@ export function AllWatchpointsSection() {
         taken={new Set(list.map((w) => w.key))}
         disabled={set.isPending}
         coverage={countFor}
-        into="your list"
         where="All Projects"
         onAdd={(starter) => {
           void save([...list, starter], () => {

@@ -1,4 +1,6 @@
 import {
+  CardDecider,
+  DecisionRule,
   INSTALL_REPAIRED_NOTICE_KEY,
   LEFT_OUT_NOTICE_KEY,
   MIGRATIONS_RENUMBERED_NOTICE_KEY,
@@ -8,8 +10,9 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { worktreeMergeCommand, worktreeRestoreCommand } from '../git';
+import { CardTier } from '../inbox';
 import { revertCommitLine } from '../team';
-import { detailOf, inSteps, listPaths, RERAN, testLines } from './cards';
+import { detailOf, inSteps, listPaths, RERAN, testLines, type DeliveryNotice } from './cards';
 import { flakeNote, type FlakyTest } from './flaky-tests';
 import type { GateStepFailure } from './gate-failures';
 import type { TakenNumber } from './migration-numbers';
@@ -76,6 +79,8 @@ export const NOTICE_KEY = {
    * run and how the rerun came out, so a restart never runs the head's checks a second time.
    */
   checksFailedRerun: 'checks-failed-rerun',
+  /** 10db stopped fixing the pull request's CI and asks the builder later, unless the checks recover first. */
+  ciOutOfMoves: 'ci-out-of-moves',
   /** A task started over from a failed attempt whose commits are still on the batch's branch. */
   supersededAttempt: 'superseded-attempt',
   /** The install before a gate left the copy broken, and 10db removed node_modules and installed again. */
@@ -499,6 +504,28 @@ export const baseNotices = {
   }),
 };
 
+/** What delivery posts, as an event, about a finished worktree's files: nothing is asked of the builder. */
+export const worktreeNotices = {
+  /** `saved` are the worktree's files now under `dir`; the worktree is removed. */
+  savedAndRemoved: (path: string, dir: string, saved: readonly string[]): DeliveryNotice => ({
+    tier: CardTier.Notice,
+    taskId: null,
+    key: `worktree-saved:${path}`,
+    tone: 'info',
+    line: `Saved ${String(saved.length)} ${saved.length === 1 ? 'file' : 'files'} from a finished worktree and removed it`,
+    body: `The worktree ${path} held files found nowhere else, so 10db copied them to ${dir}, checked each copy by size and hash, and then removed the worktree:\n${listPaths(saved)}\n\nFiles with an identical copy in the project's checkout, and files a tool writes again, were not saved.`,
+    decision: {
+      by: CardDecider.Rule,
+      rule: DecisionRule.WorktreeLeftovers,
+      confidence: null,
+      undo: {
+        state: 'final',
+        reason: 'The files are in the kept folder; the worktree is not made again.',
+      },
+    },
+  }),
+};
+
 /** What delivery shows on a batch's tasks about a shipping gate that needed no answer from the builder. */
 export const gateNotices = {
   /** The second run 10db made by itself passed, and the batch went on to ship. */
@@ -532,6 +559,16 @@ export const ciNotices = {
       body: `GitHub waits for the required checks of ${batch.baseBranch}, but the head of ${named}${prUrl === null ? '' : ` (${prUrl})`} has no run of them, minutes after it was pushed. GitHub skips a pull request's workflows when it cannot build the merge commit at push time, so the pull request waits for checks that will never come.\n\n${batch.autoMerge ? '10db tried to start them again by merging the base into the pull request, and they still did not start. ' : 'This pull request is held for you, so 10db pushes nothing to it. '}Push a commit to the branch, or merge ${batch.baseBranch} into it on GitHub (Update branch), to start the checks. This notice goes once any check appears on the head.`,
     };
   },
+  /**
+   * 10db stopped fixing the pull request's failing checks after `fixes` fixes, and raises its
+   * out-of-moves card `afterMinutes` later unless the checks pass or run again first.
+   */
+  outOfMovesPending: (batch: BatchDto, fixes: number, afterMinutes: number): Notice => ({
+    key: NOTICE_KEY.ciOutOfMoves,
+    tone: 'warning',
+    line: `CI still fails after ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'}; 10db asks you in ${String(afterMinutes)} minutes`,
+    body: `10db made ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'} for ${batch.prUrl ?? 'the pull request'} and its required checks still fail, so it starts no more. In ${String(afterMinutes)} minutes it asks you whether to spend more attempts, change the task, or close the pull request. If the checks pass or run again before then (a rerun, or a commit someone pushed), it asks nothing.`,
+  }),
 };
 
 /** Why 10db stopped trying to get a cancelled required check to run. */

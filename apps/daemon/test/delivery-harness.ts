@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  DecisionRule,
   InboxKind,
   WORKSTREAM_TRANSITIONS,
   type BatchId,
@@ -31,12 +32,13 @@ import {
   insertTask,
   listInbox,
   seedProject,
+  setRuleAsking,
   setTaskStatus,
   transitionWorkstream,
   type Store,
 } from '@10db/db';
 import { readDefaultPersonas } from '@10db/harness';
-import { ManualClock } from '../src/clock';
+import { ManualClock, type Clock } from '../src/clock';
 import {
   createBaseUpdates,
   createBatchStarter,
@@ -45,6 +47,7 @@ import {
   createShipper,
   createWorktreeDependencies,
   createCopyTeardown,
+  createDevMigrate,
   createWorktreeGenerators,
   DEFAULT_DELIVERY_LIMITS,
   subscribeShipTrigger,
@@ -245,12 +248,16 @@ export interface DeliveryHarness {
    * The ship trigger, when on, still calls the first one.
    */
   restartShipper(): Shipper;
+  /** Sets the project's worktree-leftovers rule to ask, so a finished worktree's files raise today's card. */
+  askBeforeSaving(): void;
   /** The current shipper's clock: advancing it lets a throttled catch-up run again. */
   readonly shipClock: ManualClock;
   /** Where the shipper writes PR bodies and gate logs. */
   readonly dataDir: string;
   /** The daemon's worktree root (its hashed level), a real path not made until the first cut. */
   readonly worktreeRoot: string;
+  /** Where a finished worktree's only-here files are saved: a folder of the test's own, not made until a save. */
+  readonly keptRoot: string;
   /** Workstreams whose runner is live, as the shipper's `isRunning` sees them. */
   readonly running: Set<WorkstreamId>;
   readonly project: ProjectDto;
@@ -314,13 +321,20 @@ export function createDeliveryHarness(
     readonly shipBaseUpdates?: (updates: BaseUpdates) => BaseUpdates;
     /** Wraps the real git, as a test that needs a push GitHub's server fails. */
     readonly wrapGit?: (git: Git) => Git;
+    /** The store's clock, so each write's `now` follows a watch's manual clock; the system's when not given. */
+    readonly clock?: Pick<Clock, 'now'>;
+    /** How many processes work inside a directory, in place of `lsof`; no process anywhere when not given. */
+    readonly processesIn?: (path: string) => Promise<number | null>;
   } = {},
 ): DeliveryHarness {
   const remote = createTempRepoWithOrigin();
   // origin is github.com, as the daemon pins it and gh is told it; network calls and the test's
   // own pushes go to the local bare repository instead.
   const network = githubOrigin(remote.repo.path, remote.origin.path);
-  const { store, close } = createTestStore();
+  const storeClock = opts.clock;
+  const { store, close } = createTestStore(
+    storeClock === undefined ? undefined : () => storeClock.now(),
+  );
   const bus = createEventBus();
   const state = createStateStore(store, bus);
   seedTeam(state, readDefaultPersonas());
@@ -330,6 +344,7 @@ export function createDeliveryHarness(
   const gitRefusals: GitTrustError[] = [];
   const worktrees = tempDir('worktrees');
   const worktreeRoot = join(realpathSync(worktrees.path), 'level');
+  const keptRoot = join(tempDir('kept').path, 'kept');
   const realGit = createGit({ onRefused: (error) => gitRefusals.push(error), worktreeRoot });
   const git = opts.wrapGit?.(realGit) ?? realGit;
   const gh = new FakeGh();
@@ -396,11 +411,19 @@ export function createDeliveryHarness(
     putBack: (input) =>
       putBackKeptWork({ state, git, inbox, jobs, logger: logs.logger, clock: installClock }, input),
     worktreeRoot,
+    keptRoot,
+    // The real `lsof` would see this machine's processes, so the harness has none unless a test says.
+    processesIn: opts.processesIn ?? (() => Promise.resolve(0)),
     dependencies: createWorktreeDependencies(worktreeTools),
     generators: createWorktreeGenerators(worktreeTools),
     copyTeardown: createCopyTeardown({
       ...worktreeTools,
       logger: logs.logger,
+    }),
+    devMigrate: createDevMigrate({
+      ...worktreeTools,
+      logger: logs.logger,
+      usesDocker: () => Promise.resolve(false),
     }),
   };
   const running = new Set<WorkstreamId>();
@@ -444,6 +467,11 @@ export function createDeliveryHarness(
     get shipper() {
       return shipper;
     },
+    askBeforeSaving() {
+      state.write((c) => {
+        setRuleAsking(c, seeded.id, DecisionRule.WorktreeLeftovers, true);
+      });
+    },
     restartShipper() {
       shipper = makeShipper();
       return shipper;
@@ -453,6 +481,7 @@ export function createDeliveryHarness(
     },
     dataDir: data.path,
     worktreeRoot,
+    keptRoot,
     running,
     project: seeded,
     repo: remote.repo.path,

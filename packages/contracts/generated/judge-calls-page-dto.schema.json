@@ -30,7 +30,9 @@
               "test_value",
               "acceptance",
               "acceptance_second",
-              "watchpoint_question"
+              "watchpoint_question",
+              "watchpoint_read",
+              "ownership_test"
             ]
           },
           "model": {

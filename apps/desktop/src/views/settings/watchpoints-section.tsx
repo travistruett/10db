@@ -233,7 +233,6 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         taken={taken}
         disabled={set.isPending}
         coverage={countFor}
-        into="this project"
         where="This Project"
         onAdd={(starter) => {
           void save(withItem(entries, starter), () => {

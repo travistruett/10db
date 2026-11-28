@@ -9,6 +9,7 @@ import { flagCard, postNotice, rewordCard, withdrawCard, type InboxService } fro
 import type { Logger } from '../log';
 import type { Card, DeliveryNotice } from './cards';
 import type { CopyTeardown } from './copy-teardown-run';
+import type { DevMigrate } from './dev-migrate';
 import type { DeliveryJobs } from './jobs';
 import type { PutBackKeptWork } from './pass-open';
 import type { WorktreeDependencies } from './worktree-dependencies';
@@ -53,12 +54,21 @@ export interface DeliveryContext {
   readonly limits: DeliveryLimits;
   /** Where this daemon makes worktrees: the data dir's hashed level, made at the first worktree cut. */
   readonly worktreeRoot: string;
+  /** Where a finished worktree's only-here files are saved before it is removed; `~/.10db/kept` when absent. */
+  readonly keptRoot?: string | undefined;
+  /**
+   * How many processes have a directory as their working directory; null when that can't be read.
+   * `processesIn` (from `lsof`) when absent.
+   */
+  readonly processesIn?: ((path: string) => Promise<number | null>) | undefined;
   /** Brings a new worktree's seeded packages in line with its lockfile. */
   readonly dependencies: WorktreeDependencies;
   /** Regenerates the generated files of a worktree after a merge with its base took the base's. */
   readonly generators: WorktreeGenerators;
   /** Runs a retiring local copy's pinned teardown command. */
   readonly copyTeardown: CopyTeardown;
+  /** Runs a project's declared migrate command on its dev database after a landing brings migrations. */
+  readonly devMigrate: DevMigrate;
   /** The login environment network calls run in (environment/buildNetworkEnv). */
   networkEnv(): Readonly<Record<string, string>>;
   /** Asks the scheduler to look for work: a batch opened, grew or reopened. */
@@ -91,6 +101,7 @@ function flagOf(projectId: ProjectId, card: Card) {
     body: card.body,
     ...(card.foldKey ? { foldKey: card.foldKey } : {}),
     ...(card.refresh ? { refresh: true } : {}),
+    ...(card.sentUp ? { sentUp: card.sentUp } : {}),
     tier: card.tier,
     urgency: card.urgency,
     closesWhen: card.closesWhen,

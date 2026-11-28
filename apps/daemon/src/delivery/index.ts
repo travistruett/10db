@@ -18,6 +18,7 @@ export {
 export { uncarriedSaid } from './notices';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { retireWorktree } from './worktree-cleanup';
+export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 export { cutChatWorktree } from './chat-worktree-cut';
@@ -61,10 +62,16 @@ export { finalCheck, stepCheck } from './local-check';
 export { fileFlakyTests, flakeNote, rerunFlaky, type FlakyTest } from './flaky-tests';
 export { prBody } from './pr-text';
 export { watchpointHitsOf } from './watchpoint-hits';
+export {
+  answerWatchpointCardBeforeShipper,
+  createWatchpointHoldAnswers,
+  heldLandingOf,
+} from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';
+export { createGuardrailHoldAnswers } from './guardrail-hold-card';
 export { createGhCardAnswers } from './gh-card';
 export { batchCardFields, createBatchCardAnswers } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
@@ -77,6 +84,7 @@ export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';
 export { removeMergedBranches } from './branch-sweep';
 export { closeGoneMergedWorktreeCards, createHandMadeFolderLook } from './hand-made-worktrees';
+export { undoHandMadeRemoval } from './hand-made-undo';
 export {
   batchLaunchVerdict,
   flagWorktreeMissing,
@@ -98,6 +106,7 @@ export { createWorktreeDependencies } from './worktree-dependencies';
 export { createNodeModulesTemplates, templatesRoot } from './node-modules-template';
 export { createWorktreeGenerators } from './worktree-generated';
 export { createCopyTeardown } from './copy-teardown-run';
+export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export {
   applySkippedChoice,

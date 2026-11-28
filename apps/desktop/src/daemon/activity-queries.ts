@@ -1,4 +1,5 @@
 import {
+  ActivityAttentionDto,
   ActivityPageDto,
   type ActivityPageQuery,
   type ActivityRow,
@@ -113,6 +114,32 @@ export function useAskNextTime() {
           : await client.activity[':seq']['ask-next-time'].$delete({ param }),
         z.null(),
       );
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
+  });
+}
+
+/**
+ * Whether the Activity icon shows its dot: a rule was switched to asking or a ceiling was reached since the
+ * builder last opened Activity. It sits under `activityKeys.all`, so the `notice.posted` of either refetches it.
+ */
+export function useActivityAttention(): boolean {
+  const { client } = useDaemon();
+  const query = useQuery({
+    queryKey: [...activityKeys.all, 'attention'],
+    queryFn: async () => readJson(await client.activity.attention.$get(), ActivityAttentionDto),
+  });
+  return query.data?.since != null;
+}
+
+/** Opening Activity clears the dot. */
+export function useMarkActivitySeen() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () => {
+      await readJson(await client.activity.seen.$post(), z.null());
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
   });

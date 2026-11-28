@@ -212,6 +212,17 @@
         "null"
       ]
     },
+    "autoCeilingUsd": {
+      "type": "number"
+    },
+    "autoCeilingShare": {
+      "type": "number"
+    },
+    "autoCeilingSessions": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
     "delivery": {
       "type": "string",
       "enum": [
@@ -313,6 +324,12 @@
       ]
     },
     "appStartCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "migrateCommand": {
       "type": [
         "string",
         "null"
@@ -1344,6 +1361,9 @@
     "humanWaitMinutes",
     "defaultRigor",
     "budgetCeiling",
+    "autoCeilingUsd",
+    "autoCeilingShare",
+    "autoCeilingSessions",
     "delivery",
     "baseBranch",
     "landing",
@@ -1364,6 +1384,7 @@
     "devLoginCommand",
     "previewCommand",
     "appStartCommand",
+    "migrateCommand",
     "screens",
     "leftOutPages",
     "createdAt",

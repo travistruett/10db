@@ -925,7 +925,7 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
 
   await page.keyboard.press('Escape');
 
-  // Under the side-by-side width the panel is a drawer, which Close Plan closes and the title's Plan reopens.
+  // Under the side-by-side width the panel is a drawer, which Close Plan closes and the strip's Plan reopens.
   await page.setViewportSize({ width: 760, height: 900 });
   const drawer = page.getByRole('dialog', { name: 'Plan' });
   await expect(drawer).toBeVisible();

@@ -9,19 +9,30 @@ import {
   type UndoAction,
   type WorkstreamId,
 } from '@10db/contracts';
-import { getPostedNotice, isRuleAsking, markRowUndone, setRuleAsking, undoneRows } from '@10db/db';
+import {
+  getPostedNotice,
+  isRuleAsking,
+  markRowUndone,
+  recordRuleMark,
+  RULE_UNDOS_TO_ASK,
+  RuleMark,
+  setRuleAsking,
+  undoneRows,
+  type WriteContext,
+} from '@10db/db';
 import type { StateStore } from '../events';
 import { CardTier } from './card-tier';
 import { postNotice } from './notice';
+import { raiseRuleAsksCard, type UndoneLine } from './rule-asks-card';
 
 /** What the builder does to an Activity row that reports a decision 10db made for them. */
 export interface ActivityActions {
   /**
    * Takes the row's decision back where it can be: a `NotFoundError` for a row that is no decision, a
    * `ConflictError` for one that can't be undone or was already undone. The row's rule then stays as it
-   * was; Undo undoes one move, Ask Me Next Time changes the rule.
+   * was; Undo undoes one move, Ask Me Next Time changes the rule. A move that fails marks nothing.
    */
-  undo(seq: number): void;
+  undo(seq: number): Promise<void>;
   /**
    * Sets the row's rule to ask (or back to deciding) in the row's project, so the rule's next
    * occurrence is a card. A `NotFoundError` for a row that is no decision of a project.
@@ -40,6 +51,8 @@ export interface UndoMoves {
   moveProject(projectId: ProjectId, accountId: AccountId): void;
   /** Forgets the deadlock record of the pair, leaving every claim where it is. */
   forgetClaimDeadlock(a: WorkstreamId, b: WorkstreamId): void;
+  /** Makes a removed hand-made worktree again; a `ConflictError` when its path or branch is not as it was. */
+  restoreWorktree(action: Extract<UndoAction, { kind: 'restore_worktree' }>): Promise<void>;
 }
 
 export function createActivityActions(deps: {
@@ -56,8 +69,31 @@ export function createActivityActions(deps: {
     return { data: notice.data, decision: notice.data.decision };
   }
 
-  /** Each kind of `UndoAction` is one move. */
-  function perform(action: UndoAction): void {
+  /** The rule's newest undone decisions in the project, oldest first: what its card lists. */
+  function lastUndone(ctx: WriteContext, projectId: ProjectId, rule: DecisionRule): UndoneLine[] {
+    const found: UndoneLine[] = [];
+    for (const seq of [...undoneRows(ctx.tx)].reverse()) {
+      const notice = getPostedNotice(ctx.tx, seq);
+      if (notice?.data.projectId !== projectId || notice.data.decision?.rule !== rule) continue;
+      found.unshift({ line: notice.data.line, at: notice.at });
+      if (found.length === RULE_UNDOS_TO_ASK) break;
+    }
+    return found;
+  }
+
+  /**
+   * Records an undo of the rule in the project. The undo that reaches `RULE_UNDOS_TO_ASK` inside the window
+   * sets the rule to ask there and raises its card, in the undo's own write; a rule already asking raises none.
+   */
+  function countUndo(ctx: WriteContext, projectId: ProjectId, rule: DecisionRule): void {
+    const undone = recordRuleMark(ctx, projectId, rule, RuleMark.Undone);
+    if (undone < RULE_UNDOS_TO_ASK || isRuleAsking(ctx.tx, projectId, rule)) return;
+    setRuleAsking(ctx, projectId, rule, true);
+    raiseRuleAsksCard(ctx, { projectId, rule, undone: lastUndone(ctx, projectId, rule) });
+  }
+
+  /** Each kind of `UndoAction` is one move; a move that fails throws and the row stays as it was. */
+  async function perform(action: UndoAction): Promise<void> {
     switch (action.kind) {
       case 'move_project':
         deps.moves.moveProject(action.projectId, action.accountId);
@@ -65,17 +101,20 @@ export function createActivityActions(deps: {
       case 'forget_claim_deadlock':
         deps.moves.forgetClaimDeadlock(action.a, action.b);
         return;
+      case 'restore_worktree':
+        await deps.moves.restoreWorktree(action);
+        return;
     }
   }
 
   return {
-    undo(seq) {
+    async undo(seq) {
       const { data, decision } = decidedRow(seq);
       if (decision.undo.state === 'final') {
         throw new ConflictError(`This decision can't be undone now: ${decision.undo.reason}`);
       }
       if (undoneRows(db).has(seq)) throw new ConflictError('This decision was already undone');
-      perform(decision.undo.action);
+      await perform(decision.undo.action);
       deps.state.write((ctx) => {
         markRowUndone(ctx, seq);
         postNotice(ctx, {
@@ -87,6 +126,8 @@ export function createActivityActions(deps: {
           line: `Undone: ${data.line}`,
           body: `You undid this decision from Activity.\n\n${data.body}`,
         });
+        // A rule asks per project: an app's row has none, so it counts toward nothing.
+        if (data.projectId !== null) countUndo(ctx, data.projectId, decision.rule);
       });
     },
     askNextTime(seq, asking) {

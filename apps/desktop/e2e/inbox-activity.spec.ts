@@ -19,6 +19,7 @@ const BRANCH = '10db/activity-e2e';
 const BATCH_TITLE = 'Say goodbye';
 const NOTICE_LINE = `Batch "${BATCH_TITLE}" abandoned: ${BRANCH} deleted`;
 
+const Attention = z.object({ since: z.string().nullable() });
 const Created = z.looseObject({ id: z.string() });
 const Page_ = z.looseObject({ total: z.number() });
 const Notices = z.object({
@@ -240,4 +241,104 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(await openTotal(request)).toBe(openBefore);
   expect(await openCardIds(request)).toEqual(cardsBefore);
   expect(await badgeText()).toBe(settled);
+});
+
+const DECISION_LINE = 'The later task yielded its claim on docs';
+const DECIDED_ROWS = z.object({
+  rows: z.array(z.looseObject({ seq: z.number(), line: z.string() })),
+});
+
+test('a decision and its undo show in Settings › Decisions › Rules, in the project they were made in', async ({
+  page,
+  request,
+}) => {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-claim-deadlock-decision.ts',
+      join(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, line: DECISION_LINE }),
+    ],
+    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  );
+  const decided = DECIDED_ROWS.parse(
+    await (
+      await request.get(`${daemonUrl}/activity/page?project=${projectId}&decided=true`, {
+        headers: auth,
+        maxRetries: 2,
+      })
+    ).json(),
+  );
+  const seq = decided.rows.find((row) => row.line === DECISION_LINE)?.seq;
+  expect(seq).toBeDefined();
+  const undone = await request.post(`${daemonUrl}/activity/${String(seq)}/undo`, {
+    headers: auth,
+  });
+  expect(undone.ok()).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/decisions?tab=rules');
+  // The combobox role and an exact name: the sidebar's project switcher and the settings scope switch also
+  // carry "Project" in their labels, and the select's option list is a listbox with the same label.
+  await page.getByRole('combobox', { name: 'Project', exact: true }).click();
+  await page.getByRole('option', { name: PROJECT_NAME }).click();
+  // One decided and one undone: the row's two counts, then nothing sent up and nothing in either week
+  // but this one.
+  const row = page.getByRole('row', { name: /A claim deadlock, ended by the later task yielding/ });
+  await expect(row.getByRole('cell')).toHaveText([
+    'A claim deadlock, ended by the later task yielding',
+    '1',
+    '1',
+    '0',
+    '1',
+    '0',
+  ]);
+  await expectAccessible(page, 'settings, decisions, rules');
+
+  // A second undo of the same rule in the project switches it to asking: the Activity icon shows its dot until
+  // the panel opens. An ordinary decision, a notice and the first undo above raised none.
+  const attention = async (): Promise<string | null> =>
+    Attention.parse(
+      await (
+        await request.get(`${daemonUrl}/activity/attention`, { headers: auth, maxRetries: 2 })
+      ).json(),
+    ).since;
+  expect(await attention()).toBeNull();
+  const secondLine = `${DECISION_LINE} again`;
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-claim-deadlock-decision.ts',
+      join(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, line: secondLine }),
+    ],
+    { cwd: resolve(DESKTOP_DIR, '../daemon'), stdio: 'inherit' },
+  );
+  const again = DECIDED_ROWS.parse(
+    await (
+      await request.get(`${daemonUrl}/activity/page?project=${projectId}&decided=true`, {
+        headers: auth,
+        maxRetries: 2,
+      })
+    ).json(),
+  );
+  const secondSeq = again.rows.find((row) => row.line === secondLine)?.seq;
+  expect(secondSeq).toBeDefined();
+  expect(
+    (await request.post(`${daemonUrl}/activity/${String(secondSeq)}/undo`, { headers: auth })).ok(),
+  ).toBe(true);
+  expect(await attention()).not.toBeNull();
+
+  await page.goto(`/factory?project=${projectId}`);
+  const button = page.getByRole('button', { name: 'Activity, something changed' });
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Activity', exact: true })).toBeVisible();
+  await expect.poll(attention).toBeNull();
 });

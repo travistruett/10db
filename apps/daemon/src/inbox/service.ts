@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   type ConversationId,
+  type DecisionRule,
   CARD_CLOSES_ITSELF,
   BuilderOwns,
   decisionDetail,
@@ -53,6 +54,8 @@ import {
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
+  recordRuleMark,
+  RuleMark,
   getInboxItem,
   getJudgeConfig,
   getPerson,
@@ -103,7 +106,7 @@ import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { applyMcpApproval } from './mcp-approval';
-import { declaredKinds, taskFieldsFromProposal } from './proposal-task';
+import { acceptPlanReview, declaredKinds, taskFieldsFromProposal } from './proposal-task';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -206,6 +209,11 @@ export interface FlagInput {
    * Without it a repeat is a silent no-op, which callers that raise on every poll rely on.
    */
   readonly refresh?: boolean;
+  /**
+   * The rule that would have decided this itself had it not been set to ask: a card raised new records
+   * it as sent up to the builder, once per card.
+   */
+  readonly sentUp?: DecisionRule;
   readonly options?: readonly InboxOption[];
   /** The label of the option the card recommends. */
   readonly recommendation?: string | null;
@@ -310,6 +318,7 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
         detail: stored,
       });
   }
+  if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
   return insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Flag,
@@ -571,6 +580,8 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
     throw new ConflictError(`Proposal ${proposal.id} is already ${proposal.status}`);
   }
   const accepted = answer.choice === 'accept';
+  // Refused while nothing is written when the plan step that asked has ended.
+  if (accepted && proposal.kind === ProposalKind.PlanReview) acceptPlanReview(ctx, item.detail);
   resolveProposal(ctx, proposalId.data, {
     status: accepted ? 'accepted' : 'rejected',
     rationale: answer.note ?? null,
@@ -620,8 +631,15 @@ export function createInboxService(deps: {
    * task. Throwing keeps the card open. The card never reaches `onParkedAnswer`.
    */
   onAcceptanceAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void;
-  /** Acts on an open Look card's answer as `onAcceptanceAnswer` does an acceptance card's. */
-  onWatchpointAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void;
+  /**
+   * Acts on an open Look card's answer as `onAcceptanceAnswer` does an acceptance card's. A card that holds a
+   * pull request answers with what runs once that write has committed: arming it, or closing it.
+   */
+  onWatchpointAnswer?(
+    ctx: WriteContext,
+    item: InboxItemDto,
+    answer: InboxAnswer,
+  ): (() => void) | undefined;
   /** Acts on an open plan card's answer as `onCheckAnswer` does a check card's, and closes the card the same way. */
   onPlanAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): () => void;
   /**
@@ -901,7 +919,8 @@ export function createInboxService(deps: {
     answer(id, raw, answerer = Answerer.Builder) {
       const answer = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
-      if (current.kind === InboxKind.Flag && current.state === InboxState.Open) {
+      const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
+      if (flagActed) {
         if (
           current.detail?.[CARD_CLOSES_ITSELF] === true &&
           !current.options.some((option) => option.label === answer.choice)
@@ -957,14 +976,17 @@ export function createInboxService(deps: {
       let afterCommit: (() => void) | undefined;
       const answered = deps.state.write((ctx) => {
         const item = getInboxItem(ctx.tx, id);
-        if (item.state !== InboxState.Open) {
+        // A flag's answer may close the card itself (a retry cancels its run's cards, an abandon its
+        // batch's): the answer is still the builder's, so it is recorded on the card it closed.
+        if (item.state !== InboxState.Open && !(flagActed && item.kind === InboxKind.Flag)) {
           throw new ConflictError(`Inbox item ${id} is already ${item.state}`);
         }
         assertKnownChoice(item, answer);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Acceptance) deps.onAcceptanceAnswer?.(ctx, item, answer);
-        if (item.kind === InboxKind.Watchpoint) deps.onWatchpointAnswer?.(ctx, item, answer);
+        if (item.kind === InboxKind.Watchpoint)
+          afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer);
         // Parking ends the run, so no session is handed the answer: the card closes with it. It is
         // 10db's control over the run, not the builder's answer to the question, so it is no decision
         // either: the question and answer live only on the parked run's notice.

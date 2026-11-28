@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import {
   TrustSurface,
   BuilderOwns,
+  CardDecider,
+  DecisionRule,
   ClaimKind,
   JudgeDecision,
   JudgeOutcome,
@@ -74,6 +76,8 @@ import {
   PassTurnId,
   JudgeKind,
   Provider,
+  WatchpointLoudness,
+  WatchpointReadVerdict,
   TakeOutStep,
   type CopyId,
   type PassId,
@@ -135,6 +139,7 @@ import {
   retryLimitSourceOf,
   insertPassTurn,
   insertSession,
+  setSessionLimitShare,
   insertSource,
   ensureTaskConversation,
   insertSystemNotice,
@@ -185,6 +190,9 @@ import {
   approvedSkipsForTask,
   listSkipsForWorkstream,
   getTaskStartDirt,
+  isRuleAsking,
+  recordRuleMark,
+  RuleMark,
   recordTaskStartDirt,
   taskHasRunASession,
   listToolOpResults,
@@ -221,10 +229,15 @@ import {
 } from '../linear';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
 import {
+  ceilingLimit,
+  isChecked,
+  limitShare,
   unready,
   type AccountLimits,
   type AccountPreparer,
   type AccountRuntime,
+  type AutoCeiling,
+  type LimitShareState,
   type ModelListWait,
   type StartGate,
 } from '../accounts';
@@ -254,6 +267,7 @@ import {
   finalCheck,
   stepCheck,
   uncarriedSaid,
+  heldLandingOf,
   type BaseUpdate,
   type BaseUpdates,
   type DeliveryJobs,
@@ -292,6 +306,9 @@ import {
   createProjectMcpReader,
   flagFailedRun,
   flagMcpFailure,
+  postNotice,
+  OutOfMovesKind,
+  outOfMovesFields,
   withdrawFailedCard,
   type InboxService,
   type WaitObserver,
@@ -330,6 +347,7 @@ import {
   yourMcpForSession,
 } from '../session-setup';
 import { takeFoundHostsReading } from '../registries';
+import { clearRestart, postRestartNotice, recordRestart, STALL_STOP_DEADLINE_MS } from '../stalls';
 import {
   escalateStep,
   planAddedStep,
@@ -396,7 +414,7 @@ import {
 import type { LiveSessions } from './live-sessions';
 import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-check';
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
-import { planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
+import { planGate, planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
 import { outstandingFixEvidence } from './fix-evidence';
 import { shipsAtRetryLimit } from './limit-ship';
 import {
@@ -424,6 +442,8 @@ import {
   watchpointBuildBrief,
   WATCHPOINT_HIT_SOURCES,
   evalDefinitionSource,
+  projectReadActs,
+  readWatchpointHits,
   watchpointHitsAfter,
   watchpointPrinciples,
   touchedPrincipleWatchpoints,
@@ -481,8 +501,19 @@ const HANDOFF_BASELINE_MARGIN_PCT = 5;
 /** A hook call's input, as the agent sent it: read as a record where a skip keys it. */
 const ToolInputRecord = z.record(z.string(), z.unknown());
 
-/** Why a lane is stopped; `closed` is the runner closing a pass task's session itself. */
-export type StopReason = 'cancelled' | 'paused' | 'shutdown' | 'closed';
+/**
+ * Why a lane is stopped; `closed` is the runner closing a pass task's session itself, and `stalled` the
+ * stall restart stopping a silent run, whose own ending writes no state.
+ */
+export type StopReason = 'cancelled' | 'paused' | 'shutdown' | 'closed' | 'stalled';
+
+/** How a stall's restart ended: see `Runner.restartStalled`. */
+export type StallRestartResult = 'restarted' | 'stop_hung' | 'not_active';
+
+/** A stop whose lane ends without writing workstream state: the one that stopped it, or recovery, does. */
+function leavesStateAlone(reason: StopReason | null): boolean {
+  return reason === 'shutdown' || reason === 'stalled';
+}
 
 export interface RunnerLimits {
   readonly maxRecoveryAttempts: number;
@@ -569,6 +600,11 @@ export interface RunnerOptions {
     Pick<AccountLimits, 'usageReported'>;
   /** One start at a time on a subscription account. */
   readonly startGate: StartGate;
+  /**
+   * The daily ceiling of 10db's own work. A checked run that reaches it between two sessions goes back
+   * to the queue, where the scheduler holds it. Absent, nothing is held.
+   */
+  readonly ceiling?: Pick<AutoCeiling, 'reached'>;
   onLaneFreed(): void;
   /** Runs after every session ends (the watcher's step-end diff). Errors are logged, never thrown. */
   readonly afterSession?: (workstreamId: WorkstreamId) => Promise<void>;
@@ -630,6 +666,20 @@ export interface Runner {
   stopAccount(accountId: AccountId, reason: StopReason): Promise<void>;
   stopAll(reason: StopReason): Promise<void>;
   isRunning(id: WorkstreamId): boolean;
+  /**
+   * Stops a stalled run's session and gate and queues it again from its latest handoff, claims kept and
+   * one recovery attempt charged, with its record and notice in the same write. One call per run at a
+   * time: a call while one is in flight answers that one's promise and stops nothing. `stop_hung`: the
+   * stop outlasted `deadlineMs` (two minutes by default) and nothing was written; `not_active`: the run
+   * is no longer starting, running or verifying, so nothing was written. `note` reaches the next brief.
+   * `byBuilder` says the builder asked for the restart, so the run is not marked as one 10db re-ran.
+   */
+  restartStalled(
+    id: WorkstreamId,
+    opts?: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+  ): Promise<StallRestartResult>;
+  /** Whether a `restartStalled` call for the run has not returned. */
+  isRestarting(id: WorkstreamId): boolean;
   /**
    * Whether the lane waits for the start hold (an overloaded Mac, the update drain) before its next
    * session or its gate: it keeps its claims and frees none until the hold clears.
@@ -1070,6 +1120,10 @@ interface SessionState {
   wrote: string;
   /** The share of its context window the session last reported using. */
   contextPct: number | null;
+  /** What the session has heard of each limit of its plan, which `sessions.limit_share` is read from. */
+  limits: LimitShareState;
+  /** The share last written to `sessions.limit_share`, so an unchanged one is not written again. */
+  limitShareWritten: number | null;
   parkedFor: InboxItemId | null;
   /**
    * The cards the session is waiting on, oldest first, with how many waits each has: a folded card can
@@ -1407,12 +1461,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     clearLease(ctx, id);
   }
 
-  /** The task's failed card; `review` is the reviewer's rejection that ended the workstream, when one did. */
+  /**
+   * The task's failed card; `review` is the reviewer's rejection that ended the workstream, when one did.
+   * `outOfMoves` says the run used up its retries: the card asks the out-of-moves answers instead of the
+   * batch's, and keeps the batch card's detail so the batch's own settling still finds it.
+   */
   function flagFailed(
     row: WorkstreamRow,
     reason: string,
     review?: ReviewCardDetail,
     kind?: WorkstreamFailure,
+    outOfMoves = false,
   ): void {
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
     const batch = batchCardFields(
@@ -1424,16 +1483,26 @@ export function createRunner(opts: RunnerOptions): Runner {
         secondReviewRequested(db, row.id),
       ),
     );
+    const oom = outOfMoves
+      ? outOfMovesFields({
+          kind: OutOfMovesKind.Run,
+          more: opts.limits.maxFixAttempts,
+          batchId: row.batchId,
+          workstreamId: row.id,
+        })
+      : null;
+    const options = oom?.options ?? batch?.options;
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
       flagFailedRun(ctx, row, {
         body: reason,
-        ...(batch ? { options: batch.options } : {}),
-        ...(batch || review || lane
+        ...(options ? { options } : {}),
+        ...(batch || oom || review || lane
           ? {
               detail: {
                 ...batch?.detail,
+                ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(lane ? { [LANE_BRANCH_DETAIL]: lane.lane } : {}),
               },
@@ -1465,12 +1534,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     fence: number | null,
     failure: Failure,
     review?: ReviewCardDetail,
+    outOfMoves = false,
   ): void {
     const row = getWorkstreamRow(db, id);
     opts.state.write((ctx) => {
       failIn(ctx, id, fence, row, failure);
     });
-    flagFailed(row, failure.reason, review, failure.kind);
+    flagFailed(row, failure.reason, review, failure.kind, outOfMoves);
   }
 
   /** A step entered now; its floor is the sessions this workstream has run so far. */
@@ -1822,6 +1892,28 @@ export function createRunner(opts: RunnerOptions): Runner {
           });
         },
       });
+      // Each Ask hit is read and the read is kept on the reading. It acts (holds a pull request, or is a notice with no
+      // card) only once the project's shadow week is over and no clean read was sent back; until then it is asked in
+      // shadow. The same head was read already (a Review or QA step with no new commits): the answered reads stand,
+      // as the project's read acts now, and the rest are asked again.
+      const acts =
+        detail.hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Ask) &&
+        projectReadActs(db, row.projectId, opts.clock.now()).acts;
+      const kept =
+        earlier?.head === head
+          ? (earlier.reads ?? [])
+              .filter((r) => r.verdict === WatchpointReadVerdict.Hold || r.meets !== null)
+              .map((r) => (r.verdict === WatchpointReadVerdict.Hold ? r : { ...r, acted: acts }))
+          : [];
+      const fresh = await readWatchpointHits(
+        { judge: opts.judge, read, acts },
+        detail.hits.filter((h) => !kept.some((r) => r.key === h.watchpoint.key)),
+        { projectId: row.projectId, workstreamId: id },
+      );
+      const reads = detail.hits.flatMap((h) =>
+        [...kept, ...fresh].filter((r) => r.key === h.watchpoint.key).slice(0, 1),
+      );
+      if (reads.length > 0) detail = { ...detail, reads };
     } catch (error) {
       opts.logger.warn(
         { workstreamId: id, err: error instanceof Error ? error.message : String(error) },
@@ -1890,6 +1982,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       taskId: task.id,
       taskTitle: task.title,
       detail,
+      landing: heldLandingOf(ctx.tx, id),
     });
     const files = detail.hits.reduce((n, h) => n + h.files.length, 0);
     const asked = detail.shadow?.length ?? 0;
@@ -2137,12 +2230,15 @@ export function createRunner(opts: RunnerOptions): Runner {
     fence: number | null,
     row: WorkstreamRow,
     steps: WorkstreamStep[],
+    why: { readonly reason: string; readonly owns: BuilderOwns },
   ): void {
     const card = raisePlanApproval(ctx, {
       workstreamId: id,
       projectId: row.projectId,
       taskTitle: getTask(ctx.tx, row.taskId).title,
       plan: planOf(row),
+      reason: why.reason,
+      owns: why.owns,
     });
     transitionWorkstream(ctx, id, {
       to: S.WaitingHuman,
@@ -2155,6 +2251,54 @@ export function createRunner(opts: RunnerOptions): Runner {
       reason: 'waiting for the builder to approve the plan',
     });
     clearLease(ctx, id);
+  }
+
+  /**
+   * Inside the write that starts Build without the builder's approval: one Activity row saying the plan went
+   * ahead, by which rule, with the plan, so the builder can read what is being built.
+   */
+  function postPlanAhead(ctx: WriteContext, row: WorkstreamRow): void {
+    const task = getTask(ctx.tx, row.taskId);
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId: row.projectId,
+      taskId: row.taskId,
+      key: `plan-ahead:${row.id}`,
+      tone: 'info',
+      line: `The plan for "${task.title}" went ahead after its review`,
+      body: `Its brief needs nothing from you, and its plan review found no call of yours it leaves out, so the build started without a card.\n\n${planOf(row)}`,
+      decision: {
+        by: CardDecider.Rule,
+        rule: DecisionRule.PlanGoesAhead,
+        confidence: null,
+        undo: {
+          state: 'final',
+          reason: 'The build has started; send the task back from its drawer to plan it again.',
+        },
+      },
+    });
+  }
+
+  /**
+   * The steps of `row` with a Plan Review added after its current Plan step when the planner asked for one
+   * (`planReviewAsked`, set by a `plan_review` proposal) and none follows. The review is planned for the task's
+   * rigor like any added step, and it is entered at once, so a later replan keeps it.
+   */
+  function withAskedPlanReview(tx: DbReader, leased: AccountId, row: WorkstreamRow): WorkstreamRow {
+    const at = row.stepIndex;
+    const step = row.steps[at];
+    if (step?.role !== StepRole.Plan || step.planReviewAsked !== true) return row;
+    if (row.steps.slice(at + 1).some((s) => s.role === StepRole.PlanReview)) return row;
+    const review = planAddedStep(planInputOf(tx, row, leased), StepRole.PlanReview);
+    if (review === undefined) return row;
+    const added = {
+      ...review,
+      reason: `plan review added: the planner asked for one; ${review.reason}`,
+    };
+    return {
+      ...row,
+      steps: [...row.steps.slice(0, at + 1), added, ...row.steps.slice(at + 1)],
+    };
   }
 
   /**
@@ -2219,14 +2363,31 @@ export function createRunner(opts: RunnerOptions): Runner {
       const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
       const qaAt = current.stepIndex + 1;
       const qaSkipped = ending.skipQa && current.steps[qaAt]?.role === StepRole.Qa;
-      const row = qaSkipped
-        ? { ...current, steps: current.steps.filter((_, i) => i !== qaAt) }
-        : current;
+      const row = withAskedPlanReview(
+        ctx.tx,
+        ctl.accountId,
+        qaSkipped ? { ...current, steps: current.steps.filter((_, i) => i !== qaAt) } : current,
+      );
       const to = row.stepIndex + 1 < row.steps.length ? row.stepIndex + 1 : -1;
       const next = row.steps[to];
       if (next && approvesPlanBefore(ctx.tx, row, to)) {
-        parkForPlanApproval(ctx, id, ctl.fence, row, stepsAdvanced(ctx, row, -1, ending.atLimit));
-        return { outcome: 'stop' as const, qaSkipped };
+        const asking = isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
+        const gate = planGate(row.steps, to, asking);
+        if (gate.kind === 'card') {
+          // A plan that would have gone ahead is a card only because the rule asks.
+          if (asking && planGate(row.steps, to, false).kind === 'ahead')
+            recordRuleMark(ctx, row.projectId, DecisionRule.PlanGoesAhead, RuleMark.SentUp);
+          parkForPlanApproval(
+            ctx,
+            id,
+            ctl.fence,
+            row,
+            stepsAdvanced(ctx, row, -1, ending.atLimit),
+            gate,
+          );
+          return { outcome: 'stop' as const, qaSkipped };
+        }
+        postPlanAhead(ctx, row);
       }
       if (next) {
         patchWorkstream(ctx, id, ctl.fence, {
@@ -2659,7 +2820,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           transitionWorkstream(ctx, id, {
             to: S.Queued,
             fence: ctl.fence,
-            patch: { nextAction, recoveryAttempts: attempts },
+            // 10db re-runs the run itself: the one session it starts counts against the daily ceiling.
+            patch: { nextAction, recoveryAttempts: attempts, autoRerun: true },
             reason: 'retrying after a crash',
           });
           clearLease(ctx, id);
@@ -3766,6 +3928,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     let session: ReturnType<typeof insertSession>;
     try {
       session = opts.state.write((ctx) => {
+        // Read in the write, so a re-run mark set a moment ago is seen and this insert ends it.
+        const checked = getWorkstreamRow(ctx.tx, id);
         const s = insertSession(ctx, {
           workstreamId: id,
           provider: agent.harness,
@@ -3776,6 +3940,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           mcpTokenHash: hash,
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
+          selfStarted: checked.selfStarted || checked.autoRerun,
         });
         patchWorkstream(ctx, id, ctl.fence, {
           currentSessionId: s.id,
@@ -3831,6 +3996,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       modelProven: false,
       wrote: '',
       contextPct: null,
+      limits: new Map(),
+      limitShareWritten: null,
       parkedFor: null,
       waitingOn: new Map(),
       waitTimer: null,
@@ -3842,6 +4009,20 @@ export function createRunner(opts: RunnerOptions): Runner {
       outcome: null,
     };
     const log = opts.logger.child({ workstreamId: id, sessionId: session.id });
+    /** Folds a usage report into the session's limits and writes the rise of the ceiling limit when it moved. */
+    const recordLimitShare = (report: {
+      readonly limitType: string | null;
+      readonly utilization: number | null;
+    }): void => {
+      st.limits = limitShare(st.limits, report);
+      const heard = ceilingLimit([...st.limits.keys()]);
+      const rise = heard === null ? null : (st.limits.get(heard)?.rise ?? null);
+      if (rise === st.limitShareWritten) return;
+      st.limitShareWritten = rise;
+      opts.state.write((ctx) => {
+        setSessionLimitShare(ctx, session.id, rise);
+      });
+    };
     let handle: SessionHandle | null = null;
     let sawEnded = false;
     /** The oldest card still open: a stop or the wait timer parks on it, never on one already answered. */
@@ -4648,6 +4829,8 @@ export function createRunner(opts: RunnerOptions): Runner {
               { status: event.status, utilization: event.utilization, limitType: event.limitType },
               'usage reported',
             );
+            // The rise of the plan's limit while this session ran, for the daily ceiling of 10db's own work.
+            recordLimitShare(event);
             // First, so a project that moves to its fallback is off the account before the pause raises cards.
             opts.accounts.usageReported(ctl.accountId, {
               status: event.status,
@@ -5031,6 +5214,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             }
           : {}),
       });
+      // The step moved on, so a later stall of it is a new one, restarted once again.
+      if (progressed) clearRestart(ctx, id);
     });
     return outcome;
   }
@@ -5062,10 +5247,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     const attempt = free ? row.attempt : row.attempt + 1;
     if (attempt > opts.limits.maxFixAttempts) {
-      fail(id, ctl.fence, {
-        kind: WorkstreamFailure.RetryLimit,
-        reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up`,
-      });
+      fail(
+        id,
+        ctl.fence,
+        {
+          kind: WorkstreamFailure.RetryLimit,
+          reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up`,
+        },
+        undefined,
+        true,
+      );
       return;
     }
     opts.state.write((ctx) => {
@@ -5100,14 +5291,20 @@ export function createRunner(opts: RunnerOptions): Runner {
       const base = batch?.baseBranch ?? 'the base';
       const sessions = `${String(row.attempt)} fix and merge sessions of this step`;
       const limit = `its retry limit (${String(opts.limits.maxFixAttempts)}, and one more session for a merge) is used up`;
-      fail(id, ctl.fence, {
-        kind: WorkstreamFailure.RetryLimit,
-        // A merge this gate made just now left markers no session has seen: they are not "still" there.
-        reason:
-          update.fresh === true
-            ? `A new merge of ${base} left conflict markers in ${update.paths.join(', ')} that no session has seen yet, but the step has no session left to resolve them: it ran ${sessions}, and ${limit}`
-            : `The conflict markers of the merge of ${base} are still in ${update.paths.join(', ')} after ${sessions}, and ${limit}`,
-      });
+      fail(
+        id,
+        ctl.fence,
+        {
+          kind: WorkstreamFailure.RetryLimit,
+          // A merge this gate made just now left markers no session has seen: they are not "still" there.
+          reason:
+            update.fresh === true
+              ? `A new merge of ${base} left conflict markers in ${update.paths.join(', ')} that no session has seen yet, but the step has no session left to resolve them: it ran ${sessions}, and ${limit}`
+              : `The conflict markers of the merge of ${base} are still in ${update.paths.join(', ')} after ${sessions}, and ${limit}`,
+        },
+        undefined,
+        true,
+      );
       return;
     }
     opts.state.write((ctx) => {
@@ -5457,7 +5654,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const run = listEvidence(db, id).filter((e) => e.kind === 'gate').length + 1;
     const gateAbort = new AbortController();
     ctl.gateAbort = gateAbort;
-    if (ctl.stopReason === 'cancelled' || ctl.stopReason === 'shutdown') gateAbort.abort();
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) gateAbort.abort();
     // A batch's branch takes its base as origin has it now, so the gate tests what would merge
     // rather than the base it was cut from. It runs once the gate holds its slot, so no other gate's
     // merge changes the tree under a running gate. Work outside a batch has no base to take.
@@ -5640,7 +5837,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return;
     }
     // The base merge left conflict markers: no gate ran, and a session resolves them.
-    if (before.update?.kind === 'conflicted' && ctl.stopReason !== 'shutdown') {
+    if (before.update?.kind === 'conflicted' && !leavesStateAlone(ctl.stopReason)) {
       sendToMerge(id, ctl, row, before.update);
       return;
     }
@@ -5648,7 +5845,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // not fail. The task stops with a card that says the install is broken, and no attempt is counted
     // (a fix session could not repair it: 10db installs, and already did). With no trustworthy pnpm
     // no install ran and a Retry meets the same refusal, so that has its own kind for the failure line.
-    if (before.update?.kind === 'install_broken' && ctl.stopReason !== 'shutdown') {
+    if (before.update?.kind === 'install_broken' && !leavesStateAlone(ctl.stopReason)) {
       fail(id, ctl.fence, {
         kind:
           before.update.noPnpm === true
@@ -5661,7 +5858,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // A merge of the base lost a migration and the merge stands: no gate ran, and this counts as one
     // that failed, so a fix session re-creates it, told how by the note and the batch's notice. With a
     // notice whose list can't be read there is nothing to re-create, and the note says that instead.
-    if (before.update?.kind === 'uncarried' && ctl.stopReason !== 'shutdown')
+    if (before.update?.kind === 'uncarried' && !leavesStateAlone(ctl.stopReason))
       result = { ...result, exitCode: 1, aborted: false };
     // Shutdown killed the gate: record nothing. The workstream stays VERIFYING and recovery re-runs it.
     if (result.aborted) return;
@@ -5708,7 +5905,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           cancelNow(id, ctl.fence);
           return;
         }
-        if (stopRequested(ctl) === 'shutdown') return;
+        if (leavesStateAlone(stopRequested(ctl))) return;
         const deferred = opts.state.write((ctx) => {
           const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
           const implementLeft = current.steps
@@ -5744,7 +5941,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       // Shutdown stopped it: record nothing, and recovery runs the gate again.
       // An acceptance check a stop cut short is the same: stay Verifying, and the gate and the check run again.
-      if (stopRequested(ctl) === 'shutdown' || acceptance === ACCEPTANCE_STOPPED) return;
+      if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
       const landing = opts.state.write((ctx): boolean => {
         insertEvidence(ctx, evidence);
         // Before the acceptance card, which names the suites the change touched.
@@ -5814,10 +6011,16 @@ export function createRunner(opts: RunnerOptions): Runner {
         lane === null
           ? ''
           : `. This run's commits are on branch ${lane.lane}, not on ${lane.base}, until it lands: if your gate reads git history, diffs HEAD or checks that the index is clean, it saw the run's work as uncommitted`;
-      fail(id, ctl.fence, {
-        kind: WorkstreamFailure.GateFailed,
-        reason: `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})${unlanded}`,
-      });
+      fail(
+        id,
+        ctl.fence,
+        {
+          kind: WorkstreamFailure.GateFailed,
+          reason: `The gate failed ${String(attempt)} times (last exit ${String(result.exitCode)})${unlanded}`,
+        },
+        undefined,
+        true,
+      );
       return;
     }
     const failedStep = currentStep(row);
@@ -5862,7 +6065,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
     const abort = new AbortController();
     ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || ctl.stopReason === 'shutdown') abort.abort();
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
     try {
       await opts.baseUpdates.atLaunch(row.batchId, abort.signal);
     } catch (error) {
@@ -5891,7 +6094,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (!claim) return;
     const abort = new AbortController();
     ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || ctl.stopReason === 'shutdown') abort.abort();
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
     try {
       const taken = await opts.migrationsBase.take(id, abort.signal);
       if (taken.kind !== 'held') return;
@@ -5954,6 +6157,17 @@ export function createRunner(opts: RunnerOptions): Runner {
           return;
         }
         const lane = getProject(db, getWorkstreamRow(db, id).projectId);
+        // 10db's own work stops at the project's daily ceiling, passed here mid-run: the run goes back to
+        // the queue, which the scheduler holds. The scheduler never launches a checked run at the
+        // ceiling, so this is reached once; the builder's own runs are never checked.
+        if (
+          opts.ceiling !== undefined &&
+          isChecked(getWorkstreamRow(db, id)) &&
+          opts.ceiling.reached(lane.id) !== null
+        ) {
+          requeue(id, ctl, "the project's own work reached today's ceiling", 'waits for tomorrow');
+          return;
+        }
         // A running session finished on the account it started on; the next one runs where the project is now.
         ctl.accountId = lane.accountId;
         // The scheduler checked before the launch; a lane checks again before each further session (accounts spec §6).
@@ -6092,6 +6306,136 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
   }
 
+  /** The restarts of stalled runs that have not returned, by run: one stop at a time, whoever asks. */
+  const restarting = new Map<WorkstreamId, Promise<StallRestartResult>>();
+
+  /**
+   * Ends the lane's session and gate for a stall, and answers `ended` when its ending came in time or
+   * `hung` when `deadlineMs` passed first. The lane's own ending writes no state for a `stalled` stop.
+   */
+  async function stopForStall(ctl: Control, deadlineMs: number): Promise<'ended' | 'hung'> {
+    // A stop already asked for (a cancel, a shutdown) keeps its own reason; this one only waits for it.
+    ctl.stopReason ??= 'stalled';
+    ctl.gateAbort?.abort();
+    ctl.acceptAbort?.abort();
+    ctl.holdAbort?.abort();
+    ctl.endWaits?.();
+    const ending = (async (): Promise<'ended' | 'hung'> => {
+      try {
+        await ctl.handle?.stop();
+        await ctl.done;
+        return 'ended';
+      } catch (error) {
+        opts.logger.warn(
+          { err: error instanceof Error ? error.message : String(error) },
+          'a stalled run did not stop cleanly',
+        );
+        return 'hung';
+      }
+    })();
+    return new Promise((resolve) => {
+      const timer = opts.clock.setTimeout(() => {
+        resolve('hung');
+      }, deadlineMs);
+      void ending.then((result) => {
+        timer.cancel();
+        resolve(result);
+      });
+    });
+  }
+
+  /**
+   * The one write that requeues a stalled run, as recovery does, charges an attempt, records the
+   * restart and posts its notice. A run no longer active (it finished while it stopped) is left alone.
+   */
+  function requeueStalled(
+    id: WorkstreamId,
+    fence: number | null,
+    stalled: WorkstreamRow,
+    note: string | undefined,
+    restartedByBuilder: boolean,
+  ): 'restarted' | 'not_active' {
+    try {
+      return opts.state.write((ctx) => {
+        const row = getWorkstreamRow(ctx.tx, id);
+        if (row.state !== S.Starting && row.state !== S.Running && row.state !== S.Verifying)
+          return 'not_active';
+        const text = note?.trim() ?? '';
+        const evidence =
+          text === ''
+            ? null
+            : insertEvidence(ctx, {
+                workstreamId: id,
+                kind: EvidenceKind.Builder,
+                command: null,
+                exitCode: null,
+                summary: text,
+                logPath: null,
+                commitShas: [],
+              });
+        const verifying = row.state === S.Verifying || row.nextAction.kind === 'verify';
+        const resumed = freshAction(ctx.tx, id);
+        const nextAction: NextAction = evidence
+          ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
+          : verifying
+            ? { kind: 'verify' }
+            : carryingUndelivered(ctx.tx, id, resumed);
+        for (const session of listSessions(ctx.tx, id))
+          if (session.endedAt === null) endSession(ctx, session.id, 'stalled');
+        transitionWorkstream(ctx, id, {
+          to: S.Recovering,
+          fence,
+          patch: { currentSessionId: null, gatePid: null, gatePidStart: null },
+          reason: 'no activity; restarting',
+        });
+        transitionWorkstream(ctx, id, {
+          to: S.Queued,
+          fence,
+          // A restart the builder asked for is the builder's; one 10db made on a stall is its own.
+          patch: {
+            nextAction,
+            recoveryAttempts: row.recoveryAttempts + 1,
+            autoRerun: !restartedByBuilder,
+          },
+          reason: 'restarted after it showed no activity',
+        });
+        clearLease(ctx, id);
+        recordRestart(ctx, { id, state: stalled.state, at: ctx.now });
+        postRestartNotice(ctx, {
+          projectId: row.projectId,
+          taskId: row.taskId,
+          workstreamId: id,
+          title: taskTitleOf(id),
+          state: stalled.state,
+          since: stalled.lastActivityAt ?? stalled.updatedAt,
+          fromHandoff: resumed.kind === 'continue_from_handoff',
+        });
+        return 'restarted';
+      });
+    } catch (error) {
+      // A newer lease took the run meanwhile: it is no longer this stall's to move.
+      if (error instanceof StaleFenceError) return 'not_active';
+      throw error;
+    }
+  }
+
+  async function restartNow(
+    id: WorkstreamId,
+    opt: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+  ): Promise<StallRestartResult> {
+    const stalled = getWorkstreamRow(db, id);
+    if (
+      stalled.state !== S.Starting &&
+      stalled.state !== S.Running &&
+      stalled.state !== S.Verifying
+    )
+      return 'not_active';
+    const ctl = active.get(id);
+    if (ctl && (await stopForStall(ctl, opt.deadlineMs ?? STALL_STOP_DEADLINE_MS)) === 'hung')
+      return 'stop_hung';
+    return requeueStalled(id, ctl?.fence ?? null, stalled, opt.note, opt.byBuilder === true);
+  }
+
   const runner: Runner = {
     launch(id, fence) {
       if (active.has(id)) return;
@@ -6155,6 +6499,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       await Promise.all([...active.keys()].map((id) => runner.stop(id, reason)));
     },
     isRunning: (id) => active.has(id),
+    restartStalled(id, restartOpts = {}) {
+      const pending = restarting.get(id);
+      if (pending) return pending;
+      const call = restartNow(id, restartOpts).finally(() => {
+        restarting.delete(id);
+      });
+      restarting.set(id, call);
+      return call;
+    },
+    isRestarting: (id) => restarting.has(id),
     isParked: (id) => active.get(id)?.parked === true,
     handOff(projectId, accountId, reason) {
       for (const c of active.values())
@@ -6433,7 +6787,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           },
         );
         return () => {
-          flagFailed(row, reason);
+          flagFailed(row, reason, undefined, undefined, true);
           opts.onLaneFreed();
         };
       }
@@ -6546,7 +6900,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           },
         );
         return () => {
-          flagFailed(row, reason);
+          flagFailed(row, reason, undefined, undefined, true);
           opts.onLaneFreed();
         };
       }

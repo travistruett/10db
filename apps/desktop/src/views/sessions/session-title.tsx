@@ -1,6 +1,6 @@
 import type { ChatDto, ConversationDto } from '@10db/contracts';
-import { ActionIcon, Alert, Box, Button, Menu, TextInput, Tooltip } from '@mantine/core';
-import { IconDots, IconLayoutSidebarRight } from '@tabler/icons-react';
+import { ActionIcon, Alert, Box, Menu, TextInput } from '@mantine/core';
+import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../conversation/escape';
 import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
@@ -29,12 +29,6 @@ export interface SessionTitleProps {
   readonly onTerminalUncopied?: (line: string) => void;
   /** Controls before the terminal button: the git step. */
   readonly steps?: ReactNode;
-  /** The Plan panel's toggle; `pending` while Show Plan is being made. */
-  readonly plan?: {
-    readonly open: boolean;
-    readonly onToggle: () => void;
-    readonly pending?: boolean;
-  };
 }
 
 /** The title: the session switcher, or, while renaming, a field over it. */
@@ -113,7 +107,6 @@ export function SessionTitle({
   onTerminalAsked,
   onTerminalUncopied,
   steps,
-  plan,
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
@@ -185,20 +178,6 @@ export function SessionTitle({
               }}
             />
           ) : null}
-          {plan === undefined ? null : (
-            <Tooltip label={plan.open ? 'Close Plan' : 'Show Plan'}>
-              <Button
-                variant={plan.open ? 'light' : 'default'}
-                size="xs"
-                aria-pressed={plan.open}
-                loading={plan.pending === true}
-                leftSection={<IconLayoutSidebarRight size={14} stroke={1.5} />}
-                onClick={plan.onToggle}
-              >
-                Plan
-              </Button>
-            </Tooltip>
-          )}
           {steps}
           {offersTerminal ? (
             <TerminalButton
