@@ -17,6 +17,7 @@ import {
   getProject,
   isRuleAsking,
   setAppSetting,
+  type DbReader,
 } from '@10db/db';
 import { areaMatches } from '../guard';
 import type { StateStore } from '../events';
@@ -87,6 +88,13 @@ export function raiseWaitCard(
   detail: readonly string[],
 ): void {
   raise(inbox, batch.projectId, waitCard(batch, wait, detail));
+}
+
+/** Whether the batch has an open wait card: its landing's wait is already named for the builder. */
+export function hasOpenWaitCard(db: DbReader, projectId: ProjectId, batchId: BatchId): boolean {
+  return Object.values(CopyWait).some(
+    (wait) => findOpenByFoldKey(db, projectId, waitKey(batchId, wait)) !== undefined,
+  );
 }
 
 /** Withdraws the batch's open wait cards, except the one of `keep`. */

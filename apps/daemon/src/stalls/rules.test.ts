@@ -184,7 +184,7 @@ describe('findStalls', () => {
       workstreamId: null,
       batchId,
       waitingRunIds: [waiting.run.id],
-      actions: [StallAction.CancelWaiting, StallAction.AbandonBatch],
+      actions: [StallAction.KeepWaiting, StallAction.CancelWaiting, StallAction.AbandonBatch],
     });
   });
 
@@ -201,7 +201,10 @@ describe('findStalls', () => {
       members: [],
     });
     expect(findStalls(input({ batches: [batch(59)] }))).toHaveLength(0);
+    const [late] = findStalls(input({ batches: [batch(61)] }));
     expect(findStalls(input({ batches: [batch(61)] }))).toHaveLength(1);
+    // Beside Abandon Batch, which loses the work, the card offers an answer that loses none.
+    expect(late?.actions).toEqual([StallAction.KeepWaiting, StallAction.AbandonBatch]);
   });
 
   it('keeps the earlier since an open card carried across a restart', () => {

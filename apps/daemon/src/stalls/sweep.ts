@@ -2,12 +2,14 @@ import {
   BatchState,
   DecisionRule,
   WorkstreamState,
+  type BatchId,
   type ProjectId,
   type TaskId,
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  getAppSetting,
   getWorkstreamRow,
   isRuleAsking,
   listActiveProjects,
@@ -17,6 +19,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
+import { hasOpenWaitCard } from '../delivery';
 import type { StateStore } from '../events';
 import { cardsResolvedByEvent, flagCard, resolveStaleCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
@@ -32,6 +35,7 @@ import {
   findStalls,
   runStallKey,
   StallKind,
+  stallKeptKey,
   type ActiveRun,
   type QueuedRun,
   type Stall,
@@ -46,6 +50,9 @@ const ACTIVE_STATES: ReadonlySet<string> = new Set([
 
 /** The reason 10db writes on a Stuck card it closed because the item moved. */
 export const STALL_CLEARED_REASON = 'It moved again';
+
+/** The reason on a Stuck card closed because the batch's wait now has its own card. */
+export const STALL_NAMED_REASON = 'Its wait is on its own card';
 
 export interface StallSweep {
   start(): void;
@@ -220,11 +227,23 @@ export function createStallSweep(deps: {
       });
     // A copy waiting for its turn is not being cut, however long it waits.
     const waiting = new Set(queuedCopyBatchIds(db));
+    // A batch whose landing wait has its own card is not stuck: that card names the cause.
+    const named = new Set<string>();
+    const kept = (batch: { readonly id: BatchId }): boolean => {
+      const at = getAppSetting(db, stallKeptKey(batchStallKey(batch.id)));
+      return typeof at === 'string' && now.getTime() - Date.parse(at) <= STALL.batchMovingMs;
+    };
     const batches = listBatches(db, {
       states: [BatchState.Open, BatchState.Shipping, BatchState.Cutting],
     })
       .filter(inLive)
       .filter((batch) => !waiting.has(batch.id))
+      .filter((batch) => {
+        if (!hasOpenWaitCard(db, batch.projectId, batch.id)) return true;
+        named.add(batchStallKey(batch.id));
+        return false;
+      })
+      .filter((batch) => !kept(batch))
       .map((batch) => ({
         batch,
         members: latestPerTask(listWorkstreams(db, { batchId: batch.id })),
@@ -284,7 +303,9 @@ export function createStallSweep(deps: {
       live.has(item.projectId) &&
       !current.has(when.key) &&
       !unknown.has(when.key)
-        ? STALL_CLEARED_REASON
+        ? named.has(when.key)
+          ? STALL_NAMED_REASON
+          : STALL_CLEARED_REASON
         : null,
     );
     const raised = [...changed.map((s) => s.key), ...changedOutOfMoves.map((i) => i.stall.key)];
