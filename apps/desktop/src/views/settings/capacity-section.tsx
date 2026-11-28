@@ -1,13 +1,23 @@
-import { DEFAULT_CAPACITY_SETTINGS, type CapacitySettingsDto } from '@10db/contracts';
-import { Group, NumberInput, Stack, Text } from '@mantine/core';
+import {
+  DEFAULT_CAPACITY_SETTINGS,
+  GATE_SLOTS_MAX,
+  type CapacitySettingsDto,
+} from '@10db/contracts';
+import { Button, Group, NumberInput, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
-import { useCapacitySettings, useSetCapacitySettings } from '../../daemon/capacity-queries';
+import {
+  useCapacitySettings,
+  useMachineFacts,
+  useSetCapacitySettings,
+} from '../../daemon/capacity-queries';
 import { useProjects } from '../../daemon/queries';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const MACHINE_LABEL = 'Tasks at Once on This Mac';
 const DISK_LABEL = 'Free Disk to Keep';
+const GATES_LABEL = 'Gates at Once';
+const GIB = 1024 ** 3;
 
 /** A number typed in a field, kept until the field is left, then saved when it is a valid, changed value. */
 function SavedNumberInput({
@@ -56,6 +66,42 @@ function SavedNumberInput({
   );
 }
 
+/** The value suggested for this Mac under a limit, with Use when the limit differs from it. */
+function Suggestion({
+  label,
+  suggested,
+  value,
+  disabled,
+  onUse,
+}: {
+  readonly label: string;
+  readonly suggested: number;
+  readonly value: number;
+  readonly disabled: boolean;
+  readonly onUse: (next: number) => void;
+}) {
+  return (
+    <Group gap="xs" wrap="nowrap">
+      <Text size="sm" c="dimmed">
+        Suggested for this Mac: {String(suggested)}
+      </Text>
+      {suggested === value ? null : (
+        <Button
+          size="compact-xs"
+          variant="light"
+          aria-label={`Use Suggested ${label}`}
+          disabled={disabled}
+          onClick={() => {
+            onUse(suggested);
+          }}
+        >
+          Use
+        </Button>
+      )}
+    </Group>
+  );
+}
+
 /** One read-only line per project or account: its name, and the cap set there. */
 function CapList({
   rows,
@@ -78,9 +124,17 @@ function CapList({
   );
 }
 
-/** Settings › Capacity: what this Mac runs at once and the disk it keeps free, beside the caps that also apply. */
+/**
+ * Settings › Capacity: what this Mac runs at once and the disk it keeps free, with its cores, memory
+ * and a suggested value for each limit (never applied alone), beside the caps that also apply.
+ */
 export function CapacitySection() {
   const capacity = useCapacitySettings();
+  const machine = useMachineFacts();
+  const suggested = machine.data?.suggested;
+  const factsLine = machine.data
+    ? `${String(machine.data.cores)} cores · ${String(Math.round(machine.data.memoryBytes / GIB))} GB`
+    : '';
   const save = useSetCapacitySettings();
   const projects = useProjects();
   const accounts = useAccounts();
@@ -96,10 +150,25 @@ export function CapacitySection() {
     .map((a) => ({ id: a.id, name: a.label, cap: a.laneCap }));
   return (
     <Stack gap="xl">
-      <SettingsCard>
+      <SettingsCard title="This Mac" description={factsLine}>
         <SettingRow
           label={MACHINE_LABEL}
           description={`Across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.machineLaneCap)}; applies from the next task start.`}
+          {...(suggested
+            ? {
+                below: (
+                  <Suggestion
+                    label={MACHINE_LABEL}
+                    suggested={suggested.machineLaneCap}
+                    value={current.machineLaneCap}
+                    disabled={!loaded}
+                    onUse={(machineLaneCap) => {
+                      save.mutate({ ...current, machineLaneCap });
+                    }}
+                  />
+                ),
+              }
+            : {})}
         >
           <SavedNumberInput
             key={current.machineLaneCap}
@@ -110,6 +179,37 @@ export function CapacitySection() {
             disabled={!loaded}
             onSave={(machineLaneCap) => {
               save.mutate({ ...current, machineLaneCap });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label={GATES_LABEL}
+          description={`Gates run at once across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.gateSlots)}; a change applies now, and a running gate always finishes.`}
+          {...(suggested
+            ? {
+                below: (
+                  <Suggestion
+                    label={GATES_LABEL}
+                    suggested={suggested.gateSlots}
+                    value={current.gateSlots}
+                    disabled={!loaded}
+                    onUse={(gateSlots) => {
+                      save.mutate({ ...current, gateSlots });
+                    }}
+                  />
+                ),
+              }
+            : {})}
+        >
+          <SavedNumberInput
+            key={current.gateSlots}
+            label={GATES_LABEL}
+            value={current.gateSlots}
+            min={1}
+            max={GATE_SLOTS_MAX}
+            disabled={!loaded}
+            onSave={(gateSlots) => {
+              save.mutate({ ...current, gateSlots });
             }}
           />
         </SettingRow>
