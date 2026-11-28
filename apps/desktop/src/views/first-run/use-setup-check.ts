@@ -3,15 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useAccounts, useCheckAccountIdentity } from '../../daemon/account-queries';
 import { useRecheckSystem, useSystemCheck } from '../../daemon/queries';
 import { claudeRow, type ClaudeRow, type SetupRow } from './claude-row';
-import { ghRow, gitRow } from './tool-rows';
+import { codexRow, ghRow, gitRow } from './tool-rows';
 
 export interface SetupCheck {
   readonly claude: ClaudeRow;
+  readonly codex: SetupRow;
   readonly git: SetupRow;
   readonly gh: SetupRow;
   /** gh is installed but signed out: the row offers Sign In. */
   readonly ghSignedOut: boolean;
-  /** Claude Code and git are both found; gh is optional. */
+  /** git and at least one of Claude Code and Codex are found; gh is optional. */
   readonly canContinue: boolean;
   /** The login the default account runs tasks as, once Claude Code has said. */
   readonly runsAs: string | null;
@@ -43,9 +44,11 @@ export function useSetupCheck(entered: boolean): SetupCheck {
   const claudeTool = system.data === undefined ? undefined : find(tools, ToolName.Claude);
   const gitTool = system.data === undefined ? undefined : find(tools, ToolName.Git);
   const ghTool = system.data === undefined ? undefined : find(tools, ToolName.Gh);
+  const codexTool = system.data === undefined ? undefined : find(tools, ToolName.Codex);
 
   const accountId = account?.id ?? null;
   const claudeFound = claudeTool?.path != null;
+  const codexFound = codexTool?.path != null;
   const { mutate: probe } = identity;
   useEffect(() => {
     if (!entered || accountId === null || !claudeFound) return;
@@ -69,14 +72,20 @@ export function useSetupCheck(entered: boolean): SetupCheck {
         probing: identity.isPending,
         identity: result,
         error: identity.isError ? identity.error.message : null,
+        codexFound,
       });
+  const codexCopy = system.data?.agents?.find((a) => a.tool === ToolName.Codex);
 
   return {
     claude,
+    codex:
+      toolsFailure === null
+        ? codexRow(codexTool, codexCopy, claudeFound)
+        : { mark: 'bad', detail: toolsFailure },
     git: toolsFailure === null ? gitRow(gitTool) : { mark: 'bad', detail: toolsFailure },
     gh: toolsFailure === null ? ghRow(ghTool) : { mark: 'bad', detail: toolsFailure },
     ghSignedOut: toolsFailure === null && ghTool?.path != null && ghTool.signedIn === null,
-    canContinue: claudeFound && gitTool?.path != null,
+    canContinue: (claudeFound || codexFound) && gitTool?.path != null,
     runsAs: claude.runsAs,
     recheckAgents: () => {
       setRound(round + 1);
