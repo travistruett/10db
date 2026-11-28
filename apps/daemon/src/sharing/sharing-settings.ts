@@ -7,6 +7,8 @@ import type { StateStore } from '../events';
 const KEY_ENABLED = 'sharing.enabled';
 const KEY_PORT = 'sharing.port';
 const KEY_CERTIFICATE_FOR = 'sharing.certificateFor';
+/** Keep-awake holds the Mac awake while this and `sharing.enabled` are both on. */
+const KEY_STAY_REACHABLE = 'sharing.stayReachable';
 /** The port whose mapping a failed unserve left behind; start and the monitor retry it. */
 const KEY_UNSERVE_OWED = 'sharing.unserveOwed';
 
@@ -32,6 +34,8 @@ export interface SharingSettings {
   /** True when the builder pressed Get Certificate for `fqdn`. */
   certificateRequestedFor(fqdn: string): boolean;
   requestCertificateFor(fqdn: string): void;
+  stayReachable(): boolean;
+  setStayReachable(on: boolean): void;
 }
 
 export function createSharingSettings(state: StateStore): SharingSettings {
@@ -72,6 +76,15 @@ export function createSharingSettings(state: StateStore): SharingSettings {
     requestCertificateFor(fqdn) {
       state.write((ctx) => {
         setAppSetting(ctx, KEY_CERTIFICATE_FOR, hashOf(fqdn));
+      });
+    },
+    stayReachable() {
+      const parsed = EnabledSetting.safeParse(getAppSetting(state.db, KEY_STAY_REACHABLE));
+      return parsed.success && parsed.data;
+    },
+    setStayReachable(on) {
+      state.write((ctx) => {
+        setAppSetting(ctx, KEY_STAY_REACHABLE, on);
       });
     },
   };

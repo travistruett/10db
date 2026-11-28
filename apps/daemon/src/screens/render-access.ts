@@ -88,6 +88,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     'What a lane skipped holds the commands it tried, which only the builder reads; no screen draws them.',
   '/health': 'Open to every caller; it needs no token.',
   '/sharing': "Sharing's status names the tailnet name and the host's login, kept to the 10db app.",
+  '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/devices': 'The paired devices are kept to the 10db app.',
   '/push/key': "The host's push key is for a paired phone's subscribe, not for a screen.",
   '/app': "The phone app's page is served to the share listener's devices, not to a screen.",
