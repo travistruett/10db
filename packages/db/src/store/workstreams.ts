@@ -51,7 +51,7 @@ import { recordLaneTime } from './lane-times';
 import { queuedCopyBatchIds } from './local-copies';
 import { passHoldingTask } from './passes';
 import { getProject } from './projects';
-import { waitingOnWorkstream } from './waiting-on';
+import { waitingOnWorkstreams } from './waiting-on';
 import type { DbReader, WriteContext } from './store';
 import { getTask, mergedDespiteFailure } from './tasks';
 
@@ -97,26 +97,80 @@ export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow 
   return row;
 }
 
-/** Who the run's question is out with, when it is. */
-function waitingOnFor(db: DbReader, id: WorkstreamId): WorkstreamDto['waitingOn'] {
-  return waitingOnWorkstream(db, id);
+/** What a run's DTO reads beyond its own row, each read once for every run in the list. */
+interface RunFacts {
+  readonly taskTitle: string | null;
+  readonly sessionCount: number;
+  readonly revertRecords: readonly { readonly kind: string; readonly summary: string }[];
+  readonly waitingOn: WorkstreamDto['waitingOn'];
 }
 
-function toDto(db: DbReader, row: WorkstreamRow): WorkstreamDto {
-  const sessions = db
-    .select({ n: count() })
-    .from(schema.sessions)
-    .where(eq(schema.sessions.workstreamId, row.id))
-    .get();
-  const task = db
-    .select({ title: schema.tasks.title })
-    .from(schema.tasks)
-    .where(eq(schema.tasks.id, row.taskId))
-    .get();
+/**
+ * The runs `where` picks, oldest first, in a fixed number of queries however many there are: the
+ * session counts, the revert evidence and the cards out with people are each read once for the list.
+ */
+function readWorkstreams(db: DbReader, where: SQL | undefined): WorkstreamDto[] {
+  const rows = db
+    .select({ row: schema.workstreams, taskTitle: schema.tasks.title })
+    .from(schema.workstreams)
+    .leftJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .where(where)
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all();
+  if (rows.length === 0) return [];
+  // A subquery rather than a bound list of ids, so a long list never meets SQLite's variable limit.
+  const ids = db.select({ id: schema.workstreams.id }).from(schema.workstreams).where(where);
+  const sessionCounts = new Map(
+    db
+      .select({ workstreamId: schema.sessions.workstreamId, n: count() })
+      .from(schema.sessions)
+      .where(inArray(schema.sessions.workstreamId, ids))
+      .groupBy(schema.sessions.workstreamId)
+      .all()
+      .map((r) => [r.workstreamId, r.n]),
+  );
+  const revertRecords = new Map<WorkstreamId, { kind: string; summary: string }[]>();
+  for (const r of db
+    .select({
+      workstreamId: schema.evidence.workstreamId,
+      kind: schema.evidence.kind,
+      summary: schema.evidence.summary,
+    })
+    .from(schema.evidence)
+    .where(
+      and(
+        inArray(schema.evidence.workstreamId, ids),
+        or(
+          eq(schema.evidence.kind, EvidenceKind.NoRevert),
+          and(
+            eq(schema.evidence.kind, EvidenceKind.Builder),
+            like(schema.evidence.summary, `%${REVERT_COMMIT_LINE}%`),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(schema.evidence.id))
+    .all()) {
+    const records = revertRecords.get(r.workstreamId) ?? [];
+    records.push({ kind: r.kind, summary: r.summary });
+    revertRecords.set(r.workstreamId, records);
+  }
+  const waitingOn = waitingOnWorkstreams(db);
+  return rows.map(({ row, taskTitle }) =>
+    toDto(row, {
+      taskTitle,
+      sessionCount: sessionCounts.get(row.id) ?? 0,
+      revertRecords: revertRecords.get(row.id) ?? [],
+      waitingOn: waitingOn(row.id),
+    }),
+  );
+}
+
+function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
   return {
     id: row.id,
     taskId: row.taskId,
-    taskTitle: task?.title ?? '',
+    taskTitle: facts.taskTitle ?? '',
     projectId: row.projectId,
     batchId: row.batchId,
     state: row.state,
@@ -128,7 +182,7 @@ function toDto(db: DbReader, row: WorkstreamRow): WorkstreamDto {
     steps: row.steps,
     stepIndex: row.stepIndex,
     currentSessionId: row.currentSessionId,
-    sessionCount: sessions?.n ?? 0,
+    sessionCount: facts.sessionCount,
     contextPct: row.contextPct,
     pausedUntil: row.pausedUntil,
     failureReason: row.failureReason,
@@ -138,8 +192,8 @@ function toDto(db: DbReader, row: WorkstreamRow): WorkstreamDto {
     notice: row.notice,
     // The scheduler holds what a queued run waits for in memory; the daemon's services add it.
     wait: null,
-    revertTold: revertTold(db, row),
-    waitingOn: waitingOnFor(db, row.id),
+    revertTold: revertTold(row, facts.revertRecords),
+    waitingOn: facts.waitingOn,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -148,33 +202,23 @@ function toDto(db: DbReader, row: WorkstreamRow): WorkstreamDto {
 /**
  * Whether a builder note among the run's evidence names a revert commit (a retry or a joined start wrote
  * it) that still stands. A `left-out` notice that names no revert says none does, and so does a
- * `no_revert` record newer than the note: Retry would not tell the run of it.
+ * `no_revert` record newer than the note: Retry would not tell the run of it. `records` are the run's
+ * `no_revert` rows and builder notes with a revert line, oldest first.
  */
-function revertTold(db: DbReader, row: WorkstreamRow): boolean {
+function revertTold(
+  row: WorkstreamRow,
+  records: readonly { readonly kind: string; readonly summary: string }[],
+): boolean {
   if (row.notice?.key === LEFT_OUT_NOTICE_KEY && revertCommitIn(row.notice.body) === null)
     return false;
-  const records = db
-    .select({ kind: schema.evidence.kind, summary: schema.evidence.summary })
-    .from(schema.evidence)
-    .where(
-      and(
-        eq(schema.evidence.workstreamId, row.id),
-        or(
-          eq(schema.evidence.kind, EvidenceKind.NoRevert),
-          and(
-            eq(schema.evidence.kind, EvidenceKind.Builder),
-            like(schema.evidence.summary, `%${REVERT_COMMIT_LINE}%`),
-          ),
-        ),
-      ),
-    )
-    .orderBy(asc(schema.evidence.id))
-    .all();
   return lastRevertTold(records) !== null;
 }
 
+/** One run, read as `listWorkstreams` reads each of its runs. */
 export function getWorkstream(db: DbReader, id: WorkstreamId): WorkstreamDto {
-  return toDto(db, getWorkstreamRow(db, id));
+  const dto = readWorkstreams(db, eq(schema.workstreams.id, id))[0];
+  if (dto === undefined) throw new NotFoundError('workstream', id);
+  return dto;
 }
 
 export function listWorkstreams(
@@ -191,13 +235,7 @@ export function listWorkstreams(
   if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
   if (filter.taskId) where.push(eq(schema.workstreams.taskId, filter.taskId));
   if (filter.batchId) where.push(eq(schema.workstreams.batchId, filter.batchId));
-  return db
-    .select()
-    .from(schema.workstreams)
-    .where(and(...where))
-    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
-    .all()
-    .map((r) => toDto(db, r));
+  return readWorkstreams(db, and(...where));
 }
 
 /**
@@ -292,7 +330,7 @@ export function insertWorkstream(
     entityId: row.id,
     data: { taskId, projectId: project.id, batchId: opts.batchId ?? null },
   });
-  return toDto(ctx.tx, row);
+  return getWorkstream(ctx.tx, row.id);
 }
 
 /** The task's newest workstream, whatever its state; undefined for a task that never started. */
