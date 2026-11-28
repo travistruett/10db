@@ -2704,6 +2704,11 @@ export function createRunner(opts: RunnerOptions): Runner {
         fence: ctl.fence,
         reason: `waits for ${on}`,
       });
+      // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
+      // never start; the launch takes the claims again. This holds for a run on a lane branch too: its
+      // work stays on the lane, which lands on the base as it stands then, as for any run another
+      // task's work reached the base before.
+      releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
     return true;

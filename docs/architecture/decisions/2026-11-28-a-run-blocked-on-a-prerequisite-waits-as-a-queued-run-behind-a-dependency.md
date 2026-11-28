@@ -19,6 +19,9 @@ opId }`, on every provider (the tool is one of the lane's MCP tools, which Claud
   with was done, so one that is not done after a session is the declared prerequisite. The scheduler already holds
   a queued run behind an unfinished dependency and shows "for X to finish"; when the prerequisite is done, the
   run launches by itself and continues from its last handoff.
+- The waiting run releases its area and hazard claims, a run on a lane branch too: the prerequisite usually works
+  in the same area and could never start against them, and the launch takes the claims again. A lane run's work
+  stays on its lane, which lands on the base as it stands then.
 - No acceptance check runs for a run that has not finished: the "Accept without proof, or drop" card only follows a
   run's last gate, which a waiting run never reaches.
 

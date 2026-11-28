@@ -99,4 +99,42 @@ describe('a run waiting on a prerequisite', () => {
       expect(listSessions(db, workstream.id)).toHaveLength(2);
     },
   );
+
+  it('lets a prerequisite on the same area run, then starts again after it', async () => {
+    const script: FakeScriptBook['Alpha'] = [];
+    const prerequisiteScript: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine({ Alpha: script, Prerequisite: prerequisiteScript });
+    const { task, workstream } = engine.addTask('Alpha', ['api']);
+    const prerequisite = engine.addTask('Prerequisite', ['api']);
+    script.push(
+      [
+        write('src/api/a.txt'),
+        commit('op-wait-c1', ['src/api/a.txt']),
+        waitOn(prerequisite.task.id),
+        turn,
+      ],
+      [write('src/api/b.txt'), commit('op-wait-c2', ['src/api/b.txt']), turn],
+    );
+    prerequisiteScript.push([
+      write('src/api/p.txt'),
+      commit('op-wait-p1', ['src/api/p.txt']),
+      turn,
+    ]);
+    const { db } = engine.store;
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
+
+    // The waiting run holds no claim, or the prerequisite on its area could never start.
+    engine.launch(prerequisite.workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, prerequisite.workstream.id).state).toBe(WorkstreamState.Done);
+    expect(getTask(db, prerequisite.task.id).status).toBe(TaskStatus.Done);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
+    expect(getTask(db, task.id).dependsOn).toEqual([prerequisite.task.id]);
+  });
 });
