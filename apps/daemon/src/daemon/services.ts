@@ -50,6 +50,7 @@ import {
   TaskMessageKind,
   type TaskLanding,
   type WorkstreamId,
+  WorkstreamSummaryDto,
   type FigmaSignInsDto,
   type LinearSignInsDto,
   effectiveWatchpoints,
@@ -980,9 +981,14 @@ export function createServices(deps: {
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
     listWorkstreams({ active }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
-      return listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
-        .filter((w) => live.has(w.projectId))
-        .map(({ steps: _steps, ...run }) => ({ ...run, wait: deps.waits.get(run.id) ?? null }));
+      return (
+        listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
+          .filter((w) => live.has(w.projectId))
+          // The summary schema drops the step rows: the list stays small and a run's own read carries them.
+          .map((run) =>
+            WorkstreamSummaryDto.parse({ ...run, wait: deps.waits.get(run.id) ?? null }),
+          )
+      );
     },
     readWorkstream: (id) => ({ ...getWorkstream(db, id), wait: deps.waits.get(id) ?? null }),
     async cancelWorkstream(id) {
