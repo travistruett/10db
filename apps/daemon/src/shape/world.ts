@@ -16,7 +16,9 @@ import {
 } from '@10db/contracts';
 import {
   decisionSuccessor,
+  discussedGoalOfPlan,
   getDecision,
+  getGoal,
   getProject,
   getShape,
   getTask,
@@ -58,6 +60,7 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
     }
     if (link.goalId !== null) convertedGoals.add(link.goalId);
   }
+  const discussed = discussedGoalOfPlan(db, shapeId);
   const citable = new Set<ConversationItemId>(
     listShapeMessages(db, shapeId)
       .filter(
@@ -87,6 +90,16 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
     convertedTasks,
     removedTasks,
     convertedGoals,
+    takesAdditions(id) {
+      if (convertedGoals.has(id)) return true;
+      if (discussed !== id) return false;
+      // A discussed goal that has been removed since takes nothing.
+      try {
+        return getGoal(db, id).projectId === project.id;
+      } catch {
+        return false;
+      }
+    },
     storedSources: new Set(proposals.map((r) => r.key)),
     storedKeys: new Set(proposals.flatMap((r) => [r.key, ...tasksInside(r)])),
     storedEfforts: new Set([

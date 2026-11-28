@@ -23,6 +23,10 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
   how it is proven and whether it is) and Plan (Planned in and Open Session, or "Adopted from a brief").
+- `discuss-button.tsx` is Discuss, beside the ⋯ menu in the content row: a split button whose press (and "New Session
+  About This Goal") is `useDiscussGoal` (`POST /goals/:goalId/discuss`) and then opens the new session; its
+  menu also holds "Continue “<title>”" when a session planned the goal (`useShapeOf`). A refusal's words show
+  beside it.
 - `task-goal-link.tsx` is "Goal · <title>" under a task drawer's title, a link to the goal's page.
 - Ways in: the rail; Factory's open goal (Open Goal); the Board's goal line (Open Goal); a Plan's accepted goal
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open

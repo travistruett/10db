@@ -1,5 +1,13 @@
-import { GoalDigestDto, GoalDto, GoalListDto, type GoalId, type ProjectId } from '@10db/contracts';
+import {
+  ChatDto,
+  GoalDigestDto,
+  GoalDto,
+  GoalListDto,
+  type GoalId,
+  type ProjectId,
+} from '@10db/contracts';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { chatKeys } from './chat-queries';
 import { DaemonRequestError, readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 
@@ -70,5 +78,16 @@ export function useOpenGoal() {
       readJson(await client.goals[':goalId'].digest.$get({ param: { goalId } }), GoalDigestDto),
     // The list counted this goal's news from the old mark; the move makes it zero.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
+  });
+}
+
+/** Discuss: a new Plan session in the goal's project that starts from the goal. */
+export function useDiscussGoal(goalId: GoalId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      readJson(await client.goals[':goalId'].discuss.$post({ param: { goalId } }), ChatDto),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }

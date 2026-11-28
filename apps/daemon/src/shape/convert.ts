@@ -405,7 +405,7 @@ export function convertProposals(
       // An addition names its goal by id. Remove Draft Goal takes that goal back and a converted
       // goal gets a new id, so the addition has to be stated again against it, or dropped.
       const goalId = ShapeProposalBody.task.parse(row.body).goalId;
-      if (goalId !== undefined && !world.convertedGoals.has(goalId))
+      if (goalId !== undefined && !world.takesAdditions(goalId))
         errors.push(
           `${row.key} is added to goal ${goalId}, which no longer exists: state it again against the goal's current id, or drop it`,
         );
