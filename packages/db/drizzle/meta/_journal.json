@@ -883,6 +883,13 @@
       "when": 1795859009233,
       "tag": "0125_rapid_major_mapleleaf",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "6",
+      "when": 1795901123183,
+      "tag": "0126_brave_bishop",
+      "breakpoints": true
     }
   ]
 }
