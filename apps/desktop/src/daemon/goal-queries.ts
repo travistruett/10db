@@ -4,6 +4,7 @@ import {
   GoalDto,
   GoalListDto,
   type GoalId,
+  type GoalPatch,
   type ProjectId,
 } from '@10db/contracts';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -89,5 +90,16 @@ export function useDiscussGoal(goalId: GoalId) {
     mutationFn: async () =>
       readJson(await client.goals[':goalId'].discuss.$post({ param: { goalId } }), ChatDto),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
+  });
+}
+
+/** Edit Goal: changes the goal's words and unproven criteria; a refusal carries the daemon's words. */
+export function useEditGoal(goalId: GoalId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (patch: GoalPatch) =>
+      readJson(await client.goals[':goalId'].$patch({ param: { goalId }, json: patch }), GoalDto),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: goalKeys.all }),
   });
 }

@@ -18,7 +18,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.
 - `goal-page.tsx`: the title row holds only the title and the project (`ScopeBadge`), and the content never
-  repeats the title (DESIGN.md); All Goals, the status badge and the ⋯ menu (Show on Board, Show in Factory, Remove Draft Goal) open the content. The
+  repeats the title (DESIGN.md); All Goals, the status badge and the ⋯ menu (Edit Goal, Show on Board, Show in Factory, Remove Draft Goal) open the content. The
   left column is the Next step panel (its button), then Factory's open-goal parts reused whole (`GoalBar`,
   `NeedsYou`, `WaitingOnOthers`, `GoalTasks`, `SinceYouLooked`, `GoalFooter`); the right is About This Goal
   (objective, what matters most, the notes as Markdown, folded until Show All), Done When (each criterion,
@@ -27,8 +27,16 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   About This Goal") is `useDiscussGoal` (`POST /goals/:goalId/discuss`) and then opens the new session; its
   menu also holds "Continue “<title>”" when a session planned the goal (`useShapeOf`). A refusal's words show
   beside it.
+- `goal-edit-form.tsx` is Edit Goal (the ⋯ menu and the pencil on About This Goal): the page swaps About and Done
+  When for the form in place, and `useEditGoal` sends `PATCH /goals/:goalId` (`GoalPatch`). Title, objective, what
+  matters most (empty clears it), the notes and the unproven criteria change; a criterion's check kind does not
+  (an added one is `accept`), and a proven one is shown read-only. Tasks are not editable here. A refusal shows
+  the daemon's words in the form. Its `goal.changed` event refreshes the goal queries.
 - `task-goal-link.tsx` is "Goal · <title>" under a task drawer's title, a link to the goal's page.
 - Ways in: the rail; Factory's open goal (Open Goal); the Board's goal line (Open Goal); a Plan's accepted goal
   row (Open Goal); the Accept modal, which stays open when the Accept made a goal, names it and offers Open
   Goal; and a task drawer's goal line. `e2e/sessions.spec.ts` (New Plan) walks Accept, the list, the page and
   a task's drawer.
+- `goal-edit-form.tsx` reports unsaved words to the frame's guard (`useReportUnsaved`), so a rail click or
+  link while editing asks before it discards them; the form is keyed by the goal, so it never saves onto
+  another.
