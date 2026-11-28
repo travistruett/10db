@@ -101,19 +101,26 @@ export function useStartWork(projectId: ProjectId) {
         }
       }
     },
-    onSettled: () => refetchAfterStart(queryClient),
+    onSettled: () => {
+      refetchAfterStart(queryClient);
+    },
   });
 }
 
-/** `currentBatch` and `openBatches` live on the project, so the project list refetches too. */
-function refetchAfterStart(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: queryKeys.projects }),
-    queryClient.invalidateQueries({ queryKey: ['batches'] }),
-    queryClient.invalidateQueries({ queryKey: ['tasks'] }),
-    queryClient.invalidateQueries({ queryKey: ['workstreams'] }),
-    queryClient.invalidateQueries({ queryKey: ['candidates'] }),
-  ]);
+/**
+ * `currentBatch` and `openBatches` live on the project, so the project list refetches too. The reads are
+ * started, not awaited: a promise `onSettled` returns would hold Start's spinner until every list is read again.
+ */
+function refetchAfterStart(queryClient: QueryClient): void {
+  for (const queryKey of [
+    queryKeys.projects,
+    ['batches'],
+    ['tasks'],
+    ['workstreams'],
+    ['candidates'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
 }
 
 export interface AddFixTaskInput {
@@ -136,6 +143,8 @@ export function useAddFixTask(projectId: ProjectId) {
         BatchStartResult,
       );
     },
-    onSettled: () => refetchAfterStart(queryClient),
+    onSettled: () => {
+      refetchAfterStart(queryClient);
+    },
   });
 }

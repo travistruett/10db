@@ -7,9 +7,11 @@ import {
   EventType,
   TaskId,
   GithubLoginEndedData,
+  WorkstreamId,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
+import { z } from 'zod';
 import { readJson } from './client';
 import type { DaemonConnection } from './connection';
 import { useDaemon } from './provider';
@@ -45,7 +47,7 @@ import {
 } from './people';
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
-import { queryKeys } from './queries';
+import { queryKeys, writeWorkstreamContext } from './queries';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
@@ -234,9 +236,12 @@ export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly Qu
 const PER_CALL_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryKey[]>>> = {
   // Written into its pass's cached page (`writePassActivity`); nothing a list shows follows it.
   'session.activity': [],
-  // The context a run has used, which its workstream's row carries.
-  'session.context': [['workstreams']],
+  // Written into the cached run lists (`writeWorkstreamContext`); nothing is read again.
+  'session.context': [],
 };
+
+/** What `session.context` carries: the run and the share of its context window used. */
+const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.number() });
 
 /** Every query an event makes stale. */
 export function invalidationsFor(event: DaemonEvent): readonly QueryKey[] {
@@ -329,6 +334,11 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       }
       // One arrives per tool call: a pass lane's is written into its page, never refetched.
       if (event.type === EventType.SessionActivity) writePassActivity(queryClient, event);
+      if (event.type === EventType.SessionContext) {
+        const context = SessionContextData.safeParse(event.data);
+        if (context.success)
+          writeWorkstreamContext(queryClient, context.data.workstreamId, context.data.percentage);
+      }
       listener.current?.(event);
       for (const heard of eventListeners) heard(event);
     }
