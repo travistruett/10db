@@ -12,6 +12,7 @@ import { useAccounts } from '../../../daemon/account-queries';
 import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
 import { ACCOUNT_KIND_LABEL } from '../account-kind-label';
+import { AccountBalance } from './account-balance';
 import { AccountPause } from './account-pause';
 import { ArchiveAccount } from './archive-account';
 import { EditAccountForm } from './edit-account-form';
@@ -84,6 +85,7 @@ function AccountDrawerBody({
           <TestAccount account={account} />
         )}
       </Stack>
+      <AccountBalance account={account} />
       <Stack gap="xs">
         <Title order={4}>Usage This Month</Title>
         <UsageByProject account={account} />

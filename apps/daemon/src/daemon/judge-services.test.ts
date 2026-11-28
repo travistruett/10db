@@ -112,6 +112,7 @@ function services() {
     judge,
     models: { list: () => Promise.reject(new Error('not asked')) },
     off: false,
+    credits: { balanceOf: () => ({ state: 'unread', problem: null }) },
     clock: new ManualClock(),
   });
 }
