@@ -1,4 +1,4 @@
-import { CapacitySettingsDto } from '@10db/contracts';
+import { CapacitySettingsDto, DEFAULT_CAPACITY_SETTINGS } from '@10db/contracts';
 import { getAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import type { StateStore } from '../events';
 
@@ -6,11 +6,10 @@ import type { StateStore } from '../events';
 // defaults: four lanes across all projects, and a 20 GB free-disk floor.
 
 const KEY = 'capacity';
-export const DEFAULT_CAPACITY: CapacitySettingsDto = { machineLaneCap: 4, diskFloorGb: 20 };
 
 export function capacitySettings(db: DbReader): CapacitySettingsDto {
   const parsed = CapacitySettingsDto.safeParse(getAppSetting(db, KEY));
-  return parsed.success ? parsed.data : DEFAULT_CAPACITY;
+  return parsed.success ? parsed.data : DEFAULT_CAPACITY_SETTINGS;
 }
 
 export function setCapacitySettings(
