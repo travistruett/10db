@@ -174,6 +174,7 @@ import {
   scheduleNightlyBackup,
 } from '../backups';
 import { systemClock, type Clock } from '../clock';
+import { startLagMonitor } from '../loop-lag';
 import {
   createDeviceService,
   createPairingCodes,
@@ -3829,7 +3830,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });
+  const httpLog = logger.child({ component: 'http' });
+  const stopLagMonitor = startLagMonitor({
+    clock,
+    report: (summary) => {
+      logger.child({ component: 'event-loop' }).warn(summary, 'event loop lag');
+    },
+  });
   const app = createApp({
+    slowRequests: {
+      now: () => performance.now(),
+      report: (request) => {
+        httpLog.warn(request, 'slow request');
+      },
+    },
     commit: build?.commit ?? null,
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
@@ -4185,6 +4199,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await createdScheduler.idle();
       unsubscribeSettled();
       stopPushSender();
+      stopLagMonitor();
       unsubscribeSkipped();
       await Promise.all(skippedRaises);
       state.write((ctx) => {
