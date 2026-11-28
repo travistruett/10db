@@ -219,6 +219,7 @@ import {
 } from './request-guards';
 import type { ListenerAllowlists } from '../listeners';
 import { streamEvents } from './stream';
+import { slowRequestLog, type SlowRequestLog } from './slow-requests';
 
 /** A kept picture never changes. */
 const PICTURE_HEADERS = {
@@ -276,6 +277,8 @@ export interface ApiDeps {
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
+  /** Where a request over 250 ms is reported; absent, none is. */
+  readonly slowRequests?: SlowRequestLog;
   /** The commit the app was built from, for `/health`; null or absent for a run from source. */
   readonly commit?: string | null;
   /**
@@ -506,6 +509,8 @@ export function createApp(deps: ApiDeps) {
   };
   // The guards are statements, not links of the route chain below, so that chain stays shallow.
   const base = new Hono<ApiEnv>();
+  // First, so a refusal by a guard below is timed like any other answer.
+  if (deps.slowRequests) base.use('*', slowRequestLog(deps.slowRequests));
   base.use(
     '*',
     cors({
