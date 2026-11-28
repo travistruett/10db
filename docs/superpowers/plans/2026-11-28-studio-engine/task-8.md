@@ -22,7 +22,7 @@ status gains `commit`, from the health answer it already reads); `apps/daemon/sr
 - On This Mac the screen is as today.
 
 The builder's ruling on the update path is the goal's default: no installer in the shell. Record it as a decision
-file, `docs/architecture/decisions/2026-11-28-a-window-onto-another-mac-updates-by-hand.md`, with its cost (two
+file in `docs/architecture/decisions/`, named for "a window onto another Mac updates by hand", with its cost (two
 clicks) and what would change it (a shell that stages its own build).
 
 **The second criterion needs no code.** A host that restarts for an update keeps its devices (their hashes are in
