@@ -23,6 +23,7 @@ export interface SharingStatusInput {
   readonly certificateError: string | null;
   readonly pausedReason: string | null;
   readonly portHolder: string | null;
+  readonly stayReachable: boolean;
 }
 
 /** The Remote Access checklist and the state it adds up to; pure. */
@@ -109,5 +110,6 @@ export function computeSharingStatus(input: SharingStatusInput): SharingStatusDt
     url: state === SharingState.Ready && fqdn !== null ? `https://${fqdn}:${String(port)}` : null,
     portHolder: input.portHolder,
     steps,
+    stayReachable: input.stayReachable,
   };
 }
