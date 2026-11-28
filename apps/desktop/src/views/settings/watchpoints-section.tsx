@@ -25,6 +25,7 @@ import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
 import {
   choiceOf,
+  pickedChoice,
   coverageLookup,
   isOffHere,
   isOverride,
@@ -49,8 +50,8 @@ function noteFor(row: ProjectRow): string {
 const WATCHPOINT_COLUMNS = {
   // The paths sit under the name: a column of their own beside the four-way control would not fit the window.
   label: { title: 'Watchpoint' },
-  // Wide enough for the four-way control at its widest ("Default · Show") and the cell's padding.
-  loudness: { title: 'When It Matches', width: 232 },
+  // Wide enough for the four-way control (Show, Ask, Hold, Off) and the cell's padding.
+  loudness: { title: 'When It Matches', width: 200 },
   // Wide enough for its header at the window's 1200 px.
   lastThirtyDays: { title: 'Last 30 Days', width: 112 },
   // Edit and Remove (or its space) and the cell's padding, so neither icon is squeezed.
@@ -171,7 +172,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
               value={choiceOf(row)}
               defaultLoudness={row.yours.loudness}
               onChange={(choice) => {
-                void save(withChoice(entries, row, choice), () => undefined);
+                void save(withChoice(entries, row, pickedChoice(row, choice)), () => undefined);
               }}
             />
           )}

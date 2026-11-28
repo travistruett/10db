@@ -424,8 +424,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .getByRole('link', { name: 'Watchpoints', exact: true })
     .click();
   const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
-  // Default names what All Projects has now.
-  await expect(promptsHere.getByText('Default · Ask', { exact: true })).toBeVisible();
+  // A row that follows All Projects shows All Projects' choice; there is no separate Default.
+  await expect(promptsHere.getByRole('radio', { name: 'Ask', exact: true })).toBeChecked();
   // The Matches column counts what each watchpoint covers in the checkout: the run's file landed under Greetings.
   await expect(
     page.getByRole('row', { name: /Greetings/ }).getByText(/^[1-9]\d* files?$/),
@@ -435,7 +435,8 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
     .toEqual({ key: 'prompts', off: true });
-  await promptsHere.getByText('Default · Ask', { exact: true }).click();
+  // Picking All Projects' choice again goes back to following it.
+  await promptsHere.getByText('Ask', { exact: true }).click();
   await expect.poll(async () => (await readHere()).some((e) => e.key === 'prompts')).toBe(false);
   // The project page changed only the project's entries: your list is as All Projects left it.
   expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('ask');

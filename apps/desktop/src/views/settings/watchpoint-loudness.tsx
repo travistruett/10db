@@ -74,8 +74,9 @@ function isProjectChoice(value: string): value is ProjectChoice {
 }
 
 /**
- * When It Matches for one of the builder's watchpoints in a project: Default follows All Projects and says
- * what that is now; Show and Ask set it here; Off turns it off here.
+ * When It Matches for one of the builder's watchpoints in a project: Show, Ask, Hold or Off, with the one that
+ * applies here selected. A row that follows All Projects shows All Projects' choice, so there is no separate
+ * Default; picking All Projects' choice again goes back to following it (the holder decides, `pickedChoice`).
  */
 export function ProjectChoiceControl({
   value,
@@ -97,13 +98,12 @@ export function ProjectChoiceControl({
         disabled={disabled}
         aria-label={ariaLabel}
         data={[
-          { value: ProjectChoice.Default, label: `Default · ${LOUDNESS_LABEL[defaultLoudness]}` },
           { value: ProjectChoice.Show, label: LOUDNESS_LABEL[WatchpointLoudness.Show] },
           { value: ProjectChoice.Ask, label: LOUDNESS_LABEL[WatchpointLoudness.Ask] },
           { value: ProjectChoice.Hold, label: LOUDNESS_LABEL[WatchpointLoudness.Hold] },
           { value: ProjectChoice.Off, label: 'Off' },
         ]}
-        value={value}
+        value={value === ProjectChoice.Default ? defaultLoudness : value}
         onChange={(next) => {
           if (isProjectChoice(next)) onChange(next);
         }}
