@@ -5,6 +5,7 @@ import { AgentSkillSection } from './agent-skill-section';
 import { AllWatchpointsSection } from './all-watchpoints-section';
 import { AgentCopiesSection } from './agent-copies-section';
 import { BoardColumnsSection } from './board-columns-section';
+import { CapacitySection } from './capacity-section';
 import { DecisionsSection } from './decisions-section';
 import { IntegrationsSection } from './integrations-section';
 import { AppearanceSection } from './appearance-section';
@@ -183,6 +184,13 @@ export function SectionBody({
         <>
           {heading}
           <KeepAwakeSection />
+        </>
+      );
+    case SettingsSectionKey.Capacity:
+      return (
+        <>
+          {heading}
+          <CapacitySection />
         </>
       );
     case SettingsSectionKey.AgentSkill:

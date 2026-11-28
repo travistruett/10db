@@ -42,6 +42,7 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
     "Who answers your projects' questions, and how 10db reaches each one.",
   [SettingsSectionKey.RemoteAccess]: "Reach this Mac's 10db from your phone, privately.",
   [SettingsSectionKey.Devices]: 'Paired phones and Macs; each has full access.',
+  [SettingsSectionKey.Capacity]: 'How much this Mac runs at once, and the disk it keeps free.',
   [SettingsSectionKey.Updates]: 'How 10db and the agents it runs stay up to date.',
   [SettingsSectionKey.AgentSkill]:
     'Lets a Claude Code or Codex session in any repo work with 10db.',

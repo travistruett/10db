@@ -36,3 +36,9 @@ export const CapacitySettingsDto = z.object({
   diskFloorGb: z.number().int().min(1).max(10_000),
 });
 export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
+
+/** What the Capacity settings read as until the builder changes them: four lanes, and a 20 GB floor. */
+export const DEFAULT_CAPACITY_SETTINGS: CapacitySettingsDto = {
+  machineLaneCap: 4,
+  diskFloorGb: 20,
+};

@@ -16,6 +16,7 @@ import { useDaemon } from './provider';
 import { accountKeys, accountLoginKey } from './account-queries';
 import { activityKeys } from './activity-queries';
 import { applyInboxEvent } from './inbox-live';
+import { capacityKey } from './capacity-queries';
 import { chatKeys } from './chat-queries';
 import { chatWorkKeys } from './chat-work-queries';
 import { taskSessionKeys } from './task-session-queries';
@@ -177,7 +178,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     acceptanceFiguresKeys.all,
     watchpointKeys.allStats,
   ],
-  app_setting: [queryKeys.keepAwake, queryKeys.agentSkill, watchpointKeys.all],
+  app_setting: [queryKeys.keepAwake, queryKeys.agentSkill, watchpointKeys.all, capacityKey],
   // Settings › People lists people and the routes each answers; Question Routing and a task's question routes
   // name them. Step plans, which only the batch sheet shows, are not read from people; they follow personas,
   // and so do the Models page's picks.
