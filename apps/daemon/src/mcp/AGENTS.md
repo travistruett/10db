@@ -4,7 +4,8 @@
 
 - `wait_on_prerequisite { taskId, why, opId }` (`mcp/tools.ts`, `addPrerequisite` in `packages/db`;
   `decisions/2026-11-28-a-run-blocked-on-a-prerequisite-waits-as-a-queued-run-behind-a-dependency.md`): one write adds the
-  task's dependency, takes the prerequisite out of a parked column, posts one `waits-on:<task>:<prerequisite>` notice
+  task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
+  (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)
   and records the opId; then `McpDeps.startPrerequisite` starts it. Refusals are results (`waiting: false`,
   `message`): a Workbench page, itself, another project, a removed task, a loop. A prerequisite already done answers
   `waiting: false`. The runner's `parkedOnPrerequisite` queues the run when its session ends by handoff or turn end.

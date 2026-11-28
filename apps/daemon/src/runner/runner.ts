@@ -311,6 +311,7 @@ import {
   OutOfMovesKind,
   outOfMovesFields,
   withdrawFailedCard,
+  withdrawPrerequisiteCards,
   type InboxService,
   type WaitObserver,
   BY_ANSWER,
@@ -1411,6 +1412,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     return getWorkstreamRow(db, id);
   }
 
+  /** Closes the cards saying the run's task waits on its prerequisites, in the caller's write. */
+  function withdrawWaitCards(ctx: WriteContext, id: WorkstreamId): void {
+    const row = getWorkstreamRow(ctx.tx, id);
+    withdrawPrerequisiteCards(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      prerequisiteIds: getTask(ctx.tx, row.taskId).dependsOn,
+    });
+  }
+
   function cancelNow(id: WorkstreamId, fence: number | null): void {
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
@@ -1421,6 +1432,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       releaseClaims(ctx, id);
       clearLease(ctx, id);
+      withdrawWaitCards(ctx, id);
     });
     opts.inbox.cancelForWorkstream(id);
   }
@@ -6140,6 +6152,10 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   async function run(id: WorkstreamId, ctl: Control): Promise<void> {
     try {
+      // A run that starts has every prerequisite it waited on done; the cards saying it waits close.
+      opts.state.write((ctx) => {
+        withdrawWaitCards(ctx, id);
+      });
       const pass = passOfWorkstream(db, id);
       if (pass) {
         // A turn that ended and was not carried through (its work not kept, a restart between) is

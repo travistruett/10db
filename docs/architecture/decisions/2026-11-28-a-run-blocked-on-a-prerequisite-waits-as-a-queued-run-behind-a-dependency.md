@@ -10,7 +10,9 @@ opId }`, on every provider (the tool is one of the lane's MCP tools, which Claud
   existing task of the same project.
 - The call is one write: `addPrerequisite` adds the dependency (refused for itself, another project, a removed
   task or a loop), takes the prerequisite out of the column it was parked in (the Icebox) when it has no run, and
-  posts one notice per task and prerequisite, keyed `waits-on:<task>:<prerequisite>`, saying what it waits for.
+  raises one Inbox card per task and prerequisite (`inbox/prerequisite-card.ts`, fold key
+  `waits-on:<task>:<prerequisite>`), saying what it waits for. It is a status card with no run behind it, so
+  nothing parks or waits on it; it is withdrawn when the run starts again or is cancelled.
   After the write 10db starts the prerequisite as the Board's Start does; a refusal leaves it planned on the Board.
 - When the session ends by a handoff or by ending its turn, the runner sends the run back to the queue
   (`parkedOnPrerequisite`) instead of verifying or starting another session. Every dependency a run launched
@@ -29,7 +31,8 @@ opId }`, on every provider (the tool is one of the lane's MCP tools, which Claud
 - The hand-off's `nextAction` naming a prerequisite was rejected as the signal: prose can't tell a wait from a
   next step, and a model that wrote it once wrote it again each session. An explicit call can be refused with a
   reason and replayed by `opId`.
-- The notice rather than an Inbox card: nothing waits on the builder (a card to answer would), and the Board
-  already shows the wait.
+- A status card rather than a card to answer: the builder is told what the run waits for, but nothing waits on
+  them. The card has no workstream target, so settling, parking and recovery never treat it as a wait on the
+  builder.
 - Not done: a Workbench page can't call it (it runs in a pass with no queue of its own), and a prerequisite that
   is itself blocked starts and waits in the same way.

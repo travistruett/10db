@@ -119,6 +119,7 @@ import {
   proposalCardBody,
   proposalFiling,
   raisedAsCardLine,
+  raisePrerequisiteCard,
 } from '../inbox';
 import type { InboxService, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
@@ -1359,15 +1360,12 @@ export function createToolHandlers(
               };
           let start: TaskId | null = null;
           if (added.waits) {
-            // One notice per task and prerequisite, so a repeat call says nothing new.
-            postNotice(ctx, {
-              tier: CardTier.Notice,
+            // One card per task and prerequisite, so a repeat call folds into it.
+            raisePrerequisiteCard(ctx, {
               projectId: task.projectId,
               taskId: task.id,
-              key: `waits-on:${task.id}:${prerequisite.id}`,
-              tone: 'info',
-              line: `${task.title} waits for ${prerequisite.title}`,
-              body: `${task.title} can't go on until ${prerequisite.title} lands: ${input.why}\n\nIt starts again by itself when that task lands; no session runs and no acceptance criterion is checked until then.`,
+              prerequisiteId: prerequisite.id,
+              why: input.why,
             });
             if (prerequisite.status === TaskStatus.Open && prerequisite.workstreamId === null)
               start = prerequisite.id;

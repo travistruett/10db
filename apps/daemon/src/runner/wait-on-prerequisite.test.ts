@@ -1,9 +1,9 @@
 import { TaskStatus, WorkstreamState } from '@10db/contracts';
 import {
+  findOpenByFoldKey,
   getTask,
   getWorkstream,
   insertTask,
-  listEventsAfter,
   listInbox,
   listSessions,
   setTaskStatus,
@@ -81,14 +81,19 @@ describe('a run waiting on a prerequisite', () => {
       expect(getTask(db, task.id).dependsOn).toEqual([prerequisite.id]);
       // Nothing was checked against the criteria the run never attempted.
       expect(listInbox(db, {}).filter((item) => item.kind === 'acceptance')).toEqual([]);
-      const notices = listEventsAfter(db, 0, 1000).filter((e) => e.type === 'notice.posted');
-      expect(notices.map((e) => e.data['key'])).toContain(`waits-on:${task.id}:${prerequisite.id}`);
+      // One card says what it waits on, and no run is parked behind it.
+      const foldKey = `waits-on:${task.id}:${prerequisite.id}`;
+      const card = findOpenByFoldKey(db, task.projectId, foldKey);
+      expect(card?.title).toContain(prerequisite.title);
+      expect(card?.targets).toEqual([]);
 
       engine.state.write((ctx) => {
         setTaskStatus(ctx, prerequisite.id, TaskStatus.Done);
       });
       engine.launch(workstream.id);
       await engine.runner.idle();
+
+      expect(findOpenByFoldKey(db, task.projectId, foldKey)).toBeUndefined();
 
       expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
       expect(listSessions(db, workstream.id)).toHaveLength(2);
