@@ -30,15 +30,54 @@ export const AdmissionDto = z.object({
 });
 export type AdmissionDto = z.infer<typeof AdmissionDto>;
 
-/** Settings › This Mac › Capacity: the lane cap across all projects and the free-disk floor. */
+/** The most gates Settings › Capacity, or `TENDB_GATE_SLOTS`, lets run at once. */
+export const GATE_SLOTS_MAX = 64;
+
+/**
+ * Settings › This Mac › Capacity: the lane cap across all projects, the free-disk floor and the gates
+ * at once. `GET /settings/capacity` answers the values in effect, so `gateSlots` is the limit the
+ * slots hold now, which `TENDB_GATE_SLOTS` sets until a value is saved here.
+ */
 export const CapacitySettingsDto = z.object({
   machineLaneCap: z.number().int().min(1).max(32),
   diskFloorGb: z.number().int().min(1).max(10_000),
+  gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX).default(1),
 });
 export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
 
-/** What the Capacity settings read as until the builder changes them: four lanes, and a 20 GB floor. */
+/** What the Capacity settings read as until the builder changes them: four lanes, a 20 GB floor, one gate. */
 export const DEFAULT_CAPACITY_SETTINGS: CapacitySettingsDto = {
   machineLaneCap: 4,
   diskFloorGb: 20,
+  gateSlots: 1,
 };
+
+/** This Mac's cores and memory, and the limits suggested for them (`GET /settings/capacity/machine`). */
+export const MachineFactsDto = z.object({
+  cores: z.int().positive(),
+  memoryBytes: z.number().positive(),
+  suggested: z.object({ machineLaneCap: z.int(), gateSlots: z.int() }),
+});
+export type MachineFactsDto = z.infer<typeof MachineFactsDto>;
+
+const GB = 1024 ** 3;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * The limits Capacity suggests for a Mac: a lane for every two cores and every 4 GB, between 4 and 32;
+ * a gate for every eight cores and every 8 GB, between 1 and 8. Whichever of cores and memory runs out
+ * first sets each.
+ */
+export function suggestedCapacity(
+  cores: number,
+  memoryBytes: number,
+): { machineLaneCap: number; gateSlots: number } {
+  const gb = memoryBytes / GB;
+  return {
+    machineLaneCap: clamp(Math.min(Math.floor(cores / 2), Math.floor(gb / 4)), 4, 32),
+    gateSlots: clamp(Math.min(Math.floor(cores / 8), Math.floor(gb / 8)), 1, 8),
+  };
+}
