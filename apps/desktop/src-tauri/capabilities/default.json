@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the main window. The header drags the window and the window's theme follows the app's color scheme. A click on a ready notification shows, unminimizes and focuses the window. The opener may open only GitHub pages, such as a batch's pull request, OpenAI's sign-in page, which Connect opens for a ChatGPT plan account, and Artificial Analysis's site, which the credit beside its scores links. The opener names no `http` address: the app's own open_app_page command opens loopback pages, after parsing the address, and its open_web_link command opens an `https` link from agent text after a native confirm. The dialog may open the folder panel. The app's own commands are ACL-checked (build.rs): the main window may call each of them except the preview's pick channel, which only a preview window's page calls. The host commands, which read and write a host's token, are the main window's only.",
+  "description": "Permissions for the main window. The header drags the window and the window's theme follows the app's color scheme. A click on a ready notification shows, unminimizes and focuses the window. The opener may open only GitHub pages, such as a batch's pull request, OpenAI's sign-in page, which Connect opens for a ChatGPT plan account, and Artificial Analysis's site, which the credit beside its scores links. The opener names no `http` address: the app's own open_app_page command opens loopback pages, after parsing the address, and its open_web_link command opens an `https` link from agent text after a native confirm. The dialog may open the folder panel. The app's own commands are ACL-checked (build.rs): the main window may call each of them except the preview's pick channel, which only a preview window's page calls. The host commands, which read and write a host's token, are the main window's only. Open at Login may turn the app's login item on and off and read it.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -18,6 +18,9 @@
     "allow-select-host",
     "allow-forget-host-token",
     "allow-remove-host",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
     "allow-update-tray",
     "allow-open-app-page",
     "allow-start-dictation",
