@@ -19,7 +19,8 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
   The app's is set by a one-use ticket the shell puts in the frame's first address, and lets the app's scripts
   load the app and nothing else. That first request goes on to the door, which sets the build's own sign-in
   cookies, and is made again for each new build.
-- The frame is sandboxed without `allow-top-navigation`, so the app can't replace the shell. `enter` and `notes` need the shell's exact `Origin` and a JSON content type.
+- The frame is sandboxed with scripts, same-origin, forms, modals, popups and downloads allowed and without
+  `allow-top-navigation`, so the app can't replace the shell. `enter` and `notes` need the shell's exact `Origin` and a JSON content type.
 - The link's secret is in the URL fragment of the shell's address. The shell reads and clears it; no app code
   runs on that origin.
 - **Framing is declared, never stripped silently.** A project's guest adapter says either that its guest build

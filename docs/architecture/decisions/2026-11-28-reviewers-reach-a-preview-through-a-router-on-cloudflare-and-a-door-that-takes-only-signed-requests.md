@@ -18,12 +18,14 @@ Designed, not built. The design is `docs/superpowers/specs/2026-11-28-10db-revie
   It holds no source, no 10db token and no model key, and stores no preview bytes.
 - **No tunnel protocol of 10db's own.** 10db runs a pinned `cloudflared` (a `PinnedRelease`, `--no-autoupdate`)
   as the daemon's child while a link is live. The router creates each install's tunnel and DNS name through
-  Cloudflare's API and hands the Mac the tunnel's credentials once. The Mac never holds a Cloudflare API token.
+  Cloudflare's API and hands the Mac the tunnel's credentials once. The Mac never holds a Cloudflare API token, with one
+  exception: the token the first run deploys the router with, which is removed after the deploy.
 - **`cloudflared` runs under a sandbox profile whose only local destination is the door's socket:** loopback
   TCP denied, that one Unix socket allowed, Cloudflare's edge as its only hosts. Whatever ingress Cloudflare's
   side sends it, the tunnel reaches nothing on the Mac but the door. The ingress is also written on the Mac
-  where Cloudflare allows it, as a second layer. If the R0 spike can't prove the profile with the hostile case,
-  `cloudflared` does not ship.
+  where Cloudflare allows it, as a second layer. The R0 spike must prove the profile with the hostile case at
+  two targets, a loopback port and an address on the home network. If it can't prove both, `cloudflared` does
+  not ship; with only loopback proven it is the builder's call.
 - **The router lives in a Cloudflare account of its own,** apart from the one that holds `10db.app`: a token
   that can edit tunnels can edit every tunnel in its account.
 - **The door** is its own small process on the Mac, listening on a Unix socket in `~/.10db/review-door/`, never

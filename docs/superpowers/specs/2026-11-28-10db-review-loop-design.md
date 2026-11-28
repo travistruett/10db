@@ -57,24 +57,21 @@ enough; $5 a month if not.
    reviewer-driven fix waits for Publish: your later turns on that page are built on it and wait too. Cost: Mark
    sees a turn of yours you'd have held; a per-link "hold every version" switch is small.
 2. **Sign Off doesn't publish.** A page signed off with an unpublished reviewer-driven turn lands as usual, and
-   its link stays held until you press Publish. Cost: one more click.
-3. **A fix waiting for Publish reads "Being worked on" to Mark.** Cost: he can't tell you are the wait.
-4. **Statuses are a fixed list written by code;** a reply in words is yours to type. Cost: "Not doing this one"
-   has no reason until you write one.
-5. **The first triage card has no proposed change:** the note, the crop, why it is yours, Do It and Not Doing.
-6. **Triage acts only on an open, unsigned page, between turns, and never on shared code.** Any other note
+   every link of that pass stays held until you press Publish once. Cost: one more click.
+3. **Triage acts only on an open, unsigned page, between turns, and never on shared code.** Any other note
    comes to you. Cost: more cards; the other way an agent reopens finished work or changes code other pages use.
-7. **When the page leaves its pass, the link stops following** and serves its last version until it expires.
-8. **Each new version starts with fresh data by default,** so what Mark typed into the app is gone after "New
+4. **Each new version starts with fresh data by default,** so what Mark typed into the app is gone after "New
    version" unless the project declares its data safe to share.
-9. **Triage on a project that runs on an API key or Bedrock needs a Decisions account** (its own account can be
+5. **Triage on a project that runs on an API key or Bedrock needs a Decisions account** (its own account can be
    one). Without it the link is handled by you, and the dialog says so.
-10. **Cloudflare only, in an account of its own,** apart from the one that holds `10db.app`, because a tunnel
-    token is account-wide. Self-hosting means your own Cloudflare account. Cost: about 300 lines for a Node host.
-11. **If R0 fails, nothing switches to the Fly relay by itself.** That spends money, which is your call.
-12. **R1 alone shows you nothing new** (the road: router, shell, tunnel, door), and R2 is split in two. Tonight's
-    run covers R0, R1 and R2a. The shell's four screens get a plain look in R1 and reach you as screenshots in
-    the morning, before R2b builds on them.
+6. **Cloudflare only, in an account of its own,** apart from the one that holds `10db.app`, because a tunnel
+   token is account-wide. Self-hosting means your own Cloudflare account. Cost: about 300 lines for a Node host.
+7. **If R0 fails, nothing switches to the Fly relay by itself.** That spends money, which is your call.
+8. **R1 alone shows you nothing new** (the road: router, shell, tunnel, door), and R2 is split in two. Tonight's
+   run covers R0, R1 and R2a. The shell's four screens get a plain look in R1 and reach you as screenshots in
+   the morning, before R2b builds on them.
+
+Four smaller calls are listed under §1.
 
 **Needed from you,** before tonight's run:
 
@@ -86,7 +83,8 @@ enough; $5 a month if not.
 - the account id.
 
 In the morning: close the laptop's lid with a link open, and open one in real Safari (R0's two checks that need
-hands), and look at the shell's screenshots. Before R2b: a guest mode for the first project you share, and a
+hands); look at the shell's screenshots; and make the narrow router token (tunnels and the preview zone's DNS
+only), then revoke tonight's. Before R2b: a guest mode for the first project you share, and a
 look at the Share dialog's and the Feedback card's mock-ups.
 
 ---
@@ -112,9 +110,12 @@ internet-facing check, a sandbox, worktrees, a migration or untrusted input.
 
 The first run (Claude Code sessions, not 10db lanes) covers R0, R1 and R2a.
 
-- **The hand-over** is the brief's list. The run deploys with that token. The Worker's own secret should be a
-  narrower token (tunnels and the preview zone's DNS only); until the builder makes one the run uses the
-  hand-over token, and the setup guide says to replace it.
+- **The hand-over** is the brief's list. The run deploys with that token, reads it from the Keychain only to
+  deploy, and removes it from the Mac once the builder has revoked it. It is the one exception to "the Mac
+  never holds a Cloudflare API token". The Worker's own secret should be a narrow token (tunnels and the preview
+  zone's DNS only); until the builder makes one in the morning the Worker holds the wide one, and Test shows a
+  warning for as long as it does. The setup guide has the builder make the narrow token first and never offers
+  the wide one as the Worker's secret.
 - **The stop rule.** R0 failing any of §10's unknowns 1 to 4 ends the run with a report. Nothing is built on a
   failed check, and nothing switches to the Fly relay.
 - **Waiting for hands.** Closing the lid (unknown 4's timing) and real Safari (unknown 6) need the builder. R1
@@ -148,7 +149,13 @@ Everything else in the old spec's §1 and §5 to §11 is replaced.
 | V6  | **Only the builder's own clients create, extend, publish, rebuild or revoke a link.** No lane, 10db-run session, MCP tool or router call can.                                                         | the old spec's L7, kept                                                                                                                        |
 | V7  | **A link's mode, limits and expiry live on the Mac** and are enforced there again. The router is told hashes and display names.                                                                       | V1's record                                                                                                                                    |
 
-**Smaller calls,** cheap to change:
+**Smaller calls,** cheap to change. The first four are the builder's to overrule:
+
+- A fix waiting for Publish reads "Being worked on" to Mark. Cost: he can't tell the builder is the wait.
+- Statuses are a fixed list written by code; a reply in words is the builder's to type. Cost: "Not doing this
+  one" has no reason until they write one.
+- The first triage card has no proposed change: the note, the crop, why it is the builder's, Do It and Not Doing.
+- When the page leaves its pass, the link stops following and serves its last version until it expires.
 
 - The picker tag is added to HTML by the door, not by the Worker, which streams bytes and holds no body.
 - The secret is in the URL fragment, so it is in no log, `Referer` or history sync. The link is shown once.
@@ -215,7 +222,7 @@ A small static page and script, about 450 lines, with no framework.
   post as Mark. It must share the shell's site, or Safari treats the app's own cookies as third-party and the
   app's sign-in breaks inside the frame. So both are first-level names under one registrable domain that is
   not `10db.app`.
-- **The frame is sandboxed** with `allow-scripts allow-same-origin allow-forms allow-popups allow-downloads` and
+- **The frame is sandboxed** with `allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads` and
   no `allow-top-navigation`, so the app can't replace the shell.
 - **The app gets its own cookies, through the door.** After sign-in the shell loads the frame at
   `https://app-<label>.<domain>/__10db/open?t=<ticket>`. The Worker spends the one-use ticket and forwards the
@@ -232,11 +239,15 @@ A small static page and script, about 450 lines, with no framework.
 - **It runs under a sandbox profile whose only local destination is the door's socket.** Loopback TCP is
   denied, the socket is the one entry in the profile's Unix-socket allowlist (`allowUnixSockets`,
   `sandbox/profile.ts`), and the only hosts are Cloudflare's edge. So whatever ingress Cloudflare's side sends
-  it, a tunnel can reach nothing on the Mac but the door. **The ship rule:** R0 proves this with the hostile
-  case (the ingress pointed at a loopback port from Cloudflare's side; the request must fail). If R0 can't
-  prove the profile, R1 does not ship `cloudflared` and the run stops with a report.
+  it, a tunnel can reach nothing on the Mac or its network but the door. **The ship rule:** R0 proves this with
+  the hostile case, the ingress pointed from Cloudflare's side at two targets, and both requests must fail: a
+  loopback port, and an address on the home network. If R0 can't prove both, R1 does not ship `cloudflared` and
+  the run stops with a report; with only loopback proven it is the builder's call. This is the check most likely
+  to fail: Seatbelt may not be able to deny address ranges, and `cloudflared`'s connection to the edge may not
+  pass the sandbox's proxy allowlist.
 - The router creates the tunnel and its DNS name through Cloudflare's API and hands the Mac the tunnel's
-  credentials once, at Connect This Mac. The Mac never holds a Cloudflare API token. The credentials go in the
+  credentials once, at Connect This Mac. The Mac never holds a Cloudflare API token, but for the first run's
+  deploy token, which is removed after the deploy. The credentials go in the
   login Keychain (`environment/keychain.ts`) and reach the child in its environment; `~/.cloudflared` becomes a
   protected read.
 - **Connect This Mac** (Settings › Remote Access › Review links) takes the router's address and the setup key
@@ -314,7 +325,8 @@ when triage is on; the builder can clear it). The daemon:
    `https://<label>.<domain>/#<secret>` once.
 
 Settings › Remote Access › Review links has **Test**, which runs the same check and shows the clock difference
-between the router and the Mac; over 30 s is a warning, since a signature is good for 60.
+between the router and the Mac; over 30 s is a warning, since a signature is good for 60. It also warns while
+the Worker's secret is a token wider than tunnels and the preview zone's DNS.
 
 ### 3.2 Open, select and send
 
@@ -393,6 +405,10 @@ A generation is one build of one review commit, with its own worktree, port and 
   table. Only the newest is kept. The builder's own later turns on the page stack behind it.
 - **Sign Off doesn't publish.** Signing off a page with an unpublished reviewer-driven turn lands it as usual;
   the generation built from the new tip is Held, on this link and on every other link of the pass, until Publish.
+- **One Publish covers the pass.** `published_at` is on the turn, so publishing it on one link frees every link
+  that was held only by it. Any link of the pass can publish a turn whose own link has ended.
+- **Publish never promotes a generation whose server isn't answering.** It is health-checked again first; a
+  failure answers 409 and queues a rebuild.
 - A reviewer-driven turn changes no shared area (§4.3), so no shared change ever carries its work to another
   page unseen.
 - Mark's open shell asks `GET /__10db/state` every 30 s while visible and shows "New version: Reload". Reload
@@ -410,6 +426,11 @@ A generation is one build of one review commit, with its own worktree, port and 
 | Held       | every note on its card is declined                 | still Held: the changes are in the page. The card says so, with Publish; the builder tells the page to undo them |
 | Held       | Publish, naming this generation and its turns      | Live; its notes turn `done`                                             |
 | Held       | Publish, naming an older one or other turns        | 409; the card is refreshed with what is held now                        |
+| Held       | its last unpublished turn is published on another link | promoted, after the health check                                    |
+| Held       | the daemon restarts                                | its server starts again; still Held, and still out of the door's table  |
+| Held       | its server exits                                   | restarted within the restart budget; past it, removed, and Publish rebuilds first |
+| Held       | the link ends                                      | stopped and removed; its turns stay unpublished for the pass's other links |
+| Held       | the page leaves its pass                           | stays Held; Publish still promotes it; nothing newer is built           |
 | Queued     | a shared change it needs is held open in another page's turn | waits for that turn's end                                     |
 | Live       | its server exits, or the bind check fails          | restarted at most 3 times in 10 minutes (`restart-budget.ts`), then the link is Broken |
 | Live       | the daemon restarts                                | the ledger ends the old server; it starts again; sessions still work    |
@@ -420,6 +441,7 @@ A generation is one build of one review commit, with its own worktree, port and 
 | Link                  | Event                                              | Then                                                                                                     | Mark sees                     |
 | --------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | Creating              | the router has it and generation 1 is Live         | Ready; the dialog shows the link                                                                         | (no link yet)                 |
+| Creating              | generation 1 is Held                               | the dialog shows Publish, with the turns and files; the link is shown once it is Live                    | (no link yet)                 |
 | Creating              | the router can't be reached, or generation 1 fails | Failed, with the reason; ended after 24 hours without Rebuild                                            | "Not available right now"     |
 | Ready                 | the page leaves its pass                           | Ready, not following; its row says so                                                                    | no change                     |
 | Ready                 | its generation can't be kept up                    | Broken; one notice; Rebuild                                                                              | "Not available right now"     |
@@ -720,7 +742,7 @@ projects            + the guest commands, guest_docker, guest_browser_hosts, gue
 | #   | Unknown                                                                                                                                         | Settled by                                                                                              |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | 1   | How the router creates a tunnel, its DNS name and its credentials by API; whether "Tunnels for Platforms" is generally available               | R0, on a real account                                                                                   |
-| 2   | Whether `cloudflared` serves a `unix:` origin and runs under a profile with loopback TCP denied, one Unix socket and Cloudflare's edge as its only hosts (its edge protocol may not pass a host allowlist); whether an ingress written on the Mac survives a Cloudflare-side one | R0, with the hostile case. Not proven: R1 ships no `cloudflared` and the run stops (§2.3) |
+| 2   | Whether `cloudflared` serves a `unix:` origin and runs under a profile that denies loopback TCP and the home network and allows one Unix socket and Cloudflare's edge. The check most likely to fail: Seatbelt may not deny address ranges, and the edge connection may not pass the proxy allowlist. Also whether an ingress written on the Mac survives a Cloudflare-side one | R0, with the hostile case at both targets (a loopback port, a LAN address). Not both proven: R1 ships no `cloudflared` and the run stops; loopback alone is the builder's call (§2.3) |
 | 3   | A Worker fetching the tunnel's hostname on its own zone: streaming, a 5 MB asset, server-sent events, an app's WebSocket                        | R0. If WebSockets fail, the first version has none and the shell says so                                |
 | 4   | How fast a sleeping laptop's tunnel reads as down, and what the Worker gets                                                                     | R0, with the connector stopped; closing the lid waits for the builder                                   |
 | 5   | Worker CPU on the free plan for the label and token checks, and PBKDF2's iteration cap in `workerd`                                             | R0 measures; over the limit means the $5 plan                                                           |

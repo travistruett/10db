@@ -38,11 +38,13 @@ What changes:
   card showed, and is refused when newer held work exists. There is no automatic publish. Publish is a route
   only the builder's own clients can call.
 - **Sign Off doesn't publish.** A page signed off with an unpublished reviewer-driven turn lands as usual, and
-  every link of the pass stays held until Publish.
+  every link of the pass stays held until Publish. One Publish covers the pass: a published turn frees every
+  link it held, and any link of the pass can publish a turn whose own link has ended. Publish never promotes a
+  build whose server isn't answering.
 - A turn the builder starts, by Do It on a card or by sending notes as chips from Open in Workbench, is the
   builder's own and its build goes live as any of their turns does.
-- **"Done" means served.** A note reads "Done in version n" only when a live build contains the kept commit of
-  the turn that did it, never on the agent's word alone.
+- **"Done" means served.** A note reads "Done in version n" only when a live build's last recorded turn
+  (`through_turn`) is at or past the turn that did it, never on the agent's word alone.
 - **Statuses a reviewer sees are a fixed list written by code.** A reply in words is the builder's own text,
   checked for secrets. An agent never writes to a reviewer.
 - **Shadow first.** For its first week `review_note` logs what it would do and every note goes to the builder.
