@@ -18,6 +18,7 @@ export const StallAction = {
   RetryDependency: 'Retry Dependency',
   CancelWaiting: 'Cancel Waiting Tasks',
   AbandonBatch: 'Abandon Batch',
+  KeepWaiting: 'Keep Waiting',
 } as const;
 export type StallAction = (typeof StallAction)[keyof typeof StallAction];
 
@@ -93,6 +94,8 @@ export interface Stall {
 
 export const runStallKey = (id: WorkstreamId): string => `stuck:run:${id}`;
 export const batchStallKey = (id: BatchId): string => `stuck:batch:${id}`;
+/** The app setting that holds when the builder last answered a stall's card Keep Waiting. */
+export const stallKeptKey = (stallKey: string): string => `stall_kept:${stallKey}`;
 
 const ACTIVE: ReadonlySet<string> = new Set([
   WorkstreamState.Starting,
@@ -195,7 +198,7 @@ export function findStalls(input: StallInput): Stall[] {
           since: stuck
             .map((s) => s.since)
             .reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)),
-          actions: [StallAction.CancelWaiting, StallAction.AbandonBatch],
+          actions: [StallAction.KeepWaiting, StallAction.CancelWaiting, StallAction.AbandonBatch],
           dependencyRunId: null,
           waitingRunIds: unfinished.map((m) => m.id),
         }),
@@ -217,7 +220,7 @@ export function findStalls(input: StallInput): Stall[] {
               ? 'Its copy is still being cut.'
               : 'It is still shipping.',
           since: counted(batch.updatedAt),
-          actions: [StallAction.AbandonBatch],
+          actions: [StallAction.KeepWaiting, StallAction.AbandonBatch],
           dependencyRunId: null,
           waitingRunIds: [],
         }),
