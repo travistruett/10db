@@ -573,6 +573,9 @@ export function ChatTab({
             }
           : null
       }
+      {...(offersPlan
+        ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
+        : {})}
     />
   );
 
@@ -649,9 +652,6 @@ export function ChatTab({
               </>
             }
             switcherFor={switcherFor}
-            {...(offersPlan
-              ? { plan: { open: planOpen, onToggle: togglePlan, pending: showPlan.isPending } }
-              : {})}
             projectPath={project?.repoPath ?? null}
             actions={{
               ...actions,
