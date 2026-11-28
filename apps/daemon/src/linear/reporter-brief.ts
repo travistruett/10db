@@ -15,7 +15,6 @@ import {
   deniedPermissionsForWorkstream,
   getBatch,
   getTask,
-  getWorkstream,
   listEvidence,
   listLinearPosts,
   listSkipsForWorkstream,
@@ -104,9 +103,10 @@ function cap(text: string): Capped {
 /** The task's pull request: the newest batch of its runs that has one. The guard and the brief both read it. */
 export function taskPrUrl(db: DbReader, taskId: TaskId): string | null {
   let prUrl: string | null = null;
-  for (const run of listWorkstreams(db, { projectId: getTask(db, taskId).projectId })) {
-    if (run.taskId !== taskId) continue;
-    const { batchId } = getWorkstream(db, run.id);
+  for (const { batchId } of listWorkstreams(db, {
+    projectId: getTask(db, taskId).projectId,
+    taskId,
+  })) {
     if (batchId !== null) prUrl = getBatch(db, batchId).prUrl ?? prUrl;
   }
   return prUrl;
@@ -122,11 +122,8 @@ export function readReporterFacts(
   const linked = linearLinkOf(db, taskId);
   if (linked === null) throw new ConflictError('The task is not linked to a Linear issue.');
   const { link, followUpOf } = linked;
-  const runs = listWorkstreams(db, { projectId: task.projectId }).filter(
-    (w) => w.taskId === taskId,
-  );
-  const workstreams = runs.map((run, index): WorkstreamFacts => {
-    const ws = getWorkstream(db, run.id);
+  const runs = listWorkstreams(db, { projectId: task.projectId, taskId });
+  const workstreams = runs.map((ws, index): WorkstreamFacts => {
     const rounds = reviewRounds(ws.steps);
     const report = implementationReportFor(ws.steps, ws.steps.length);
     const evidence = listEvidence(db, ws.id);

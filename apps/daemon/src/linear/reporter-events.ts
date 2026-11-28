@@ -202,9 +202,7 @@ export function linearRowOf(event: DaemonEvent, read: LinearEventRead): LinearRo
 /** The run's number among the task's runs (workstreams by creation), from 1. A Retry reuses its workstream. */
 export function attemptOf(db: DbReader, workstreamId: WorkstreamId): number {
   const row = getWorkstreamRow(db, workstreamId);
-  const runs = listWorkstreams(db, { projectId: row.projectId }).filter(
-    (w) => w.taskId === row.taskId,
-  );
+  const runs = listWorkstreams(db, { projectId: row.projectId, taskId: row.taskId });
   return Math.max(1, runs.findIndex((w) => w.id === workstreamId) + 1);
 }
 

@@ -60,7 +60,7 @@ import {
   findAccountRow,
   lanesByAccount,
   getAccountRow,
-  listModelProfiles,
+  hasModelProfiles,
   listAccountModels,
   listAccounts,
   getAppSetting,
@@ -1378,7 +1378,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     modelWait.release((id) => {
       const provider = harnessOf(getAccountRow(db, id));
-      return listModelProfiles(db).some((p) => p.provider === provider);
+      return provider !== null && hasModelProfiles(db, provider);
     });
   }
   // Sustained overload holds new lane sessions and gates and shows a status line naming what is busy.

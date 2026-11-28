@@ -155,7 +155,6 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     watchpointKeys.hits,
     queryKeys.keepAwake,
     CANDIDATES,
-    humanTouchKeys.all,
     acceptanceFiguresKeys.all,
     passKeys.live,
     folderKeys.all,
@@ -207,6 +206,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
 
 /** What to refetch for one event type, on top of its entity type's entries. */
 export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryKey[]>>> = {
+  // The Factory's waiting minutes follow a run's state changes, not the gate, wait and notice events that
+  // share its entity type.
+  'workstream.changed': [humanTouchKeys.all],
   // A session's tokens and dollars are recorded when it ends, not on its per-tool-call events.
   'session.ended': [accountKeys.usage],
   // A builder message, an agent's reply or a notice joined a task's thread (its conversation's items
