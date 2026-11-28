@@ -45,6 +45,12 @@
   writes an event closer into `detail.resolvesWhen` on insert and on a refresh, and never throws for a missing tier
   (the contract is the compiler's). A new card builder declares its tier, urgency and `closesWhen`; a notice is
   posted, never flagged.
+- The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
+  for a project whose checked runs it holds at the daily ceiling. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
+  card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
+  and a Carry On Today moves the project to the next key, so a second ceiling the same day is a second card. Carry On Today
+  writes the day's allowance and wakes the scheduler (`createAutoCeilingAnswers`); a tick on a later day withdraws an open
+  card of an earlier day (`closeEarlierDays`).
 - A notice is `postNotice(ctx, NoticeInput)` (`notice.ts`; `InboxService.notice` for a caller with no write open): a
   `notice.posted` event appended in the caller's write, with the key cut by `fitNoticeKey` (200 characters, a
   readable head and a sha256) and the line and body by `fitNotice`. A task's notice is on entity `task` (it needs a
@@ -114,6 +120,20 @@
   (`POST /activity/:seq/undo`, once per row) and Ask Me Next Time (`PUT` and `DELETE /activity/:seq/ask-next-time`):
   a project's asking rules sit in `app_settings` (`rules.asking`, read through `isRuleAsking`), and a raiser of a
   rule-decided notice checks it and raises a card instead when its rule is asking.
+- Two undos of one rule in one project inside 30 days set that rule to ask there (`RULE_UNDOS_TO_ASK`, `RULE_WINDOW_DAYS`,
+  `recordRuleMark` over the app setting `rules.record`, `packages/db/src/store/rule-record.ts`: project to rule to mark to
+  ISO times, 200 kept). `undo` records the mark in the write that marks the row undone, and the second undo switches the
+  rule and raises one card in that same write (`rule-asks-card.ts`: fold key `rule-asks:<project>:<rule>`, Keep Asking and
+  Let 10db Decide Again, `decidedByBuilder(BuilderOwns.Guardrails)`, since the rule deciding alone was a standing yes). A rule
+  already asking raises no card, and a row with no project records nothing. Let 10db Decide Again is `applyRuleAsksAnswer`,
+  called from `onFlagAnswerInWrite`: the rule decides again and its undone marks are cleared. Ask Me Next Time stays one
+  click, with no card.
+- A card a rule raised only because it asks is the rule's sent-up mark: the site sets `sentUp` on its `FlagInput`
+  (delivery cards: `Card.sentUp`), and `flagCard` records `RuleMark.SentUp` when the card is new, so a repeat that folds
+  counts once. A site that raises no card through `flagCard` records it itself (`recordRuleMark`), where asking made
+  the move the builder's: the plan gate, the plan-review route and a proposal's filing. Each site tests asking against
+  what the rule would have done (`planGate`, `planReviewRoute` with `asking: false`), so a card raised for another
+  reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it once the batch's pull request merged, or the batch is closed or abandoned.
@@ -122,5 +142,47 @@
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, on one quoted line through `visibleLine`, and the warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card, so the desktop shows the command in a block of its own and nothing in it can pass for 10db's text. The loop and pnpm cards, which show only their body in the Inbox, end with `commandParagraph(command)`: the command labelled, on one line with every hidden character shown, after 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` remembers the exact tool and command in the broker's closure, so it ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. A conversation's denial text (`chatDenialMessage`) invites another way instead of saying not to retry. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts, since the call that raised each ended with the daemon.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`): the broker stores the session's change count (`sandbox.unsandboxed.changes(toolUseId)`, from `chat/hooks.ts`, which leaves out a Codex escalation's own sandboxed attempt and also moves at the turn's end and when another chat joins) and the checkout's state (`checkoutState`: HEAD and the changed and untracked files) under the key of the call and its cwd. A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it; a waiting chat and a closed pass waiting for its merge don't count.
 - The card names the agent that asks (`sandbox.unsandboxed.agent`: "Claude says", "Codex says", and the `allow_chat` option's text). A Codex chat's sandbox escalation reaches the same `chatOnce` ask as a flagged `Bash` call (`sessions/codex-escalation.ts`).
-- The CI cap card replaces "Pull request checks failed": `stopCiFixing` (`delivery/ci-stop.ts`) withdraws the root's
-  `prCardKey.checks` card in the stop card's write, and `pr-watch` raises none while `ciStopped` is set.
+- The out-of-moves card (`out-of-moves-card.ts`) asks Spend More Attempts, Change the Task or Drop It, and has no
+  `detail.actions`. Its detail is `detail.outOfMoves` (`OutOfMovesDetail`: `kind`, `more`, `batchId`, `workstreamId`,
+  and `outside` on a gate card). The shipper raises the gate's (`shipCards.outOfMoves`, for `gateFailureAction`'s
+  `out_of_moves`); the stall sweep raises a stalled run's (`OutOfMovesKind.Stall`, `stalls/card.ts`: More and Change
+  restart the run through `Runner.restartStalled`, Drop cancels it); the runner raises a run's when its retries are used up (`flagFailed(..., outOfMoves)`), and
+  recovery when its attempts are. A run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the
+  shipper's withdrawals still find it; `createBatchCardAnswers` ignores its labels. `createOutOfMovesAnswers` acts in
+  `onFlagAnswer`: Change the Task without a note throws `InboxAnswerRefused`, so the card stays. The CI kind's
+  answers live in `delivery/ci-stop.ts` (`createCiStopAnswers`): More and Change rerun the failed jobs and lift the
+  stop, counting no fix made before the answer; Drop closes the pull request (`Gh.closePullRequest`), and a refused
+  close raises the out-of-moves card again beside a card saying why.
+- A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
+  recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
+- A lane's stray write onto a guardrail path is a flag card with `detail.guardrailDiff` and the options Keep and Revert
+  (`guardrail-card.ts`: the title, `GuardrailStrayChoice`, the options; `guardrail-diff.ts`: the capped diff).
+  `applyTrustChoice` takes Keep as it takes Keep It. Revert is `createGuardrailAnswers(...).onAnswer`, called from
+  `onFlagAnswerInWrite` in `daemon/start.ts`: it returns a job that runs once the answer commits, never inside the
+  transaction, and records what it did in the answered card's note (`updateInboxItem`) or raises the card again
+  (`changedSinceCard`, `trusted-writes.ts`) when the file changed or could not be put back. `home` is injected, the
+  builder's home by default.
+- A pull request that touches a guardrail path is held with one flag card, "A change to your `<label>` is ready"
+  (`guardrail-card.ts`: `guardrailPrTitle`, `GuardrailPrChoice` Merge and Close, `guardrailPrOptions`,
+  `GUARDRAIL_HOLD_DETAIL` holding the root batch, the diff hash and the pull request), with the capped diff in
+  `detail.guardrailDiff` (`guardrailPatchDetail`). It is raised and answered from `delivery/guardrail-hold-card.ts`;
+  `createGuardrailHoldAnswers(...).onAnswerInWrite` is called from `onFlagAnswerInWrite` in `daemon/start.ts`. A diff
+  that could not be read offers only Close, since no hash can be approved.
+- A Look card (`InboxKind.Watchpoint`) that holds a pull request carries `detail.held` and offers Merge and Send Back.
+  `onWatchpointAnswer` returns what runs after the answering write commits (`createWatchpointHoldAnswers` in
+  `daemon/start.ts`): Merge arms the pull request, Send Back closes it. Merge on a card with a holding entry that has
+  no `hash` is refused (`InboxAnswerRefused`) and the card stays open.
+- A CI stop has its card or its pending notice, never neither, and replaces "Pull request checks failed":
+  `stopCiFixing` (`delivery/ci-stop.ts`) withdraws the root's `prCardKey.checks` card in the stop's write, and
+  `pr-watch` raises none while `ciStopped` is set. A stop at the limit or on an unchanged head shows the
+  `ci-out-of-moves` notice, and `pr-watch` replaces it with the out-of-moves card in one write 30 minutes later; a
+  missing log or a refused cut raises its card at once. `clearCiStop` lifts a stop and its notice before then. The
+  `ci_out_of_moves.<root id>` setting holds the stop time, More's `ignoreFixesBefore`, Change's note (the next fix
+  task opens with it) and Drop's `dropped`, which keeps the close's "pull request closed" card away; the write that
+  records the merge or close deletes it, last. (Kept here: `delivery/AGENTS.md` is at its word budget.)
+- A lane's proposal is routed in `proposal-task.ts` (`decisions/2026-11-27-a-lanes-proposal-is-routed-by-rule.md`):
+  `planReviewRoute` turns `plan_review` on Core work into a step, `proposalFiling` lets a `prerequisite` past the size
+  rule only, and `fileProposalByItself` files a prerequisite once, matched by its first description line. Each move
+  posts a rule notice; a proposal that still cards says what it costs (`proposalCardBody`). Accepting a `plan_review`
+  card marks the lane's Plan step as the automatic route does (`acceptPlanReview`); once that step has ended the answer
+  is refused, since a yes could add nothing.

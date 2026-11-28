@@ -4,6 +4,7 @@ import { StoredWatchpointDetail } from './watchpoint-hit';
 import { StoredEvalCoverageDetail } from './eval-coverage';
 import { USAGE_HANDOFF_AT, USAGE_HANDOFF_MAX, USAGE_HANDOFF_MIN } from './accounts';
 import { AllowedCommands } from './allowed-commands';
+import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
 import { ExternalLink } from './external';
@@ -560,6 +561,12 @@ export const ProjectInput = z
     defaultRigor: z.enum(Rigor).default(Rigor.Standard),
     /** The most a task may cost, in USD, compared with a profile's AA cost per task; null for no ceiling. */
     budgetCeiling: z.number().positive().nullable().default(null),
+    /** Dollars of 10db's own work a day on a metered account before its new sessions wait. */
+    autoCeilingUsd: z.number().positive().default(AUTO_CEILING_DEFAULTS.usd),
+    /** The share of a plan's limit (0 to 1) 10db's own work may use in a day before its new sessions wait. */
+    autoCeilingShare: z.number().positive().max(1).default(AUTO_CEILING_DEFAULTS.share),
+    /** Sessions of 10db's own work a day that could not be measured before its new sessions wait. */
+    autoCeilingSessions: z.int().min(1).default(AUTO_CEILING_DEFAULTS.sessions),
     /** How finished work leaves the machine: on the checked-out branch, or as a batch's pull request. */
     delivery: z.enum(Delivery).default(Delivery.Local),
     /** The branch on `origin` a batch is cut from and its pull request targets. */
@@ -735,6 +742,9 @@ export const ProjectDto = z.object({
   humanWaitMinutes: z.int(),
   defaultRigor: z.enum(Rigor),
   budgetCeiling: z.number().nullable(),
+  autoCeilingUsd: z.number(),
+  autoCeilingShare: z.number(),
+  autoCeilingSessions: z.int(),
   delivery: z.enum(Delivery),
   baseBranch: z.string(),
   landing: z.enum(ProjectLanding),
@@ -782,6 +792,12 @@ export const ProjectDto = z.object({
    * builder keeps the stack up.
    */
   appStartCommand: z.string().nullable(),
+  /**
+   * Applies pending migrations to the project's dev database (`pnpm db:migrate`): run by 10db in the
+   * project's folder under the gate's sandbox after a landing brings migration files; null when the
+   * builder has not said how the project migrates.
+   */
+  migrateCommand: z.string().nullable(),
   /** The viewports and themes each page's pictures are taken in. */
   screens: ScreensMatrix,
   /** Page names the builder left out of a Workbench rebuild: the setup never counts them as new. */
@@ -813,6 +829,9 @@ export const ProjectPatch = z
     defaultRigor: z.enum(Rigor),
     /** The most a task may cost, in USD, compared with a profile's AA cost per task; null for no ceiling. */
     budgetCeiling: z.number().positive().nullable(),
+    autoCeilingUsd: z.number().positive(),
+    autoCeilingShare: z.number().positive().max(1),
+    autoCeilingSessions: z.int().min(1),
     delivery: z.enum(Delivery),
     baseBranch: BranchName,
     landing: z.enum(ProjectLanding),
@@ -849,6 +868,8 @@ export const ProjectPatch = z
     previewCommand: ProjectCommand.nullable(),
     /** Run once, under the gate's sandbox with Docker allowed, when the app address is down; blank or null forgets it. */
     appStartCommand: ProjectCommand.nullable(),
+    /** Run under the gate's sandbox in the project's folder after a landing brings migrations; blank or null forgets it. */
+    migrateCommand: ProjectCommand.nullable(),
     screens: ScreensMatrix,
     /** Replaces the page names left out of a rebuild. */
     leftOutPages: z.array(AreaName).max(200),

@@ -10,7 +10,6 @@ import {
   isTerminal,
   LANE_STATES,
   latestPerTask,
-  LEFT_OUT_NOTICE_KEY,
   McpToolName,
   McpToolOutputs,
   EventType,
@@ -25,6 +24,7 @@ import {
   type BatchId,
   type Notice,
   type ProjectDto,
+  type TaskDto,
   type WorkstreamDto,
   type WorkstreamId,
   type TaskId,
@@ -41,7 +41,6 @@ import {
   getTask,
   insertTask,
   getWorkstream,
-  hasToolOp,
   listBatches,
   listEvidence,
   listPermissionRules,
@@ -56,7 +55,7 @@ import {
   setWorkstreamNotice,
   transitionBatch,
   transitionWorkstream,
-  type DbReader,
+  type WriteContext,
 } from '@10db/db';
 import type { Clock } from '../clock';
 import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
@@ -69,12 +68,15 @@ import {
   type PullRequestStatus,
   type RequiredChecks,
 } from '../github';
+import type { Judge } from '../judge';
+import { askOwnershipShadow } from '../ownership';
 import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
 import { raiseGateHostCards, withdrawCard } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
 import { gateNote, type BaseUpdate, type BaseUpdates } from './base-update';
 import { BATCH_CARD_DETAIL, type KeptRevert } from './batch-card';
+import { committed, leftOut, members, replacementRefused, superseded } from './batch-members';
 import { settleBranch } from './branch-cleanup';
 import { copyIdForBatch } from './copy-id';
 import { createCopyLanding } from './copy-landing';
@@ -120,13 +122,20 @@ import {
 import { fileFlakyTests, rerunFlaky, type FlakyTest } from './flaky-tests';
 import { gateFailureAction, failureSignature } from './gate-failure-action';
 import { failureReasons, readGateFailures, touchedBy, type GateStepFailure } from './gate-failures';
-import { clearGateFix, readGateFix, recordFix } from './gate-fix';
+import { clearGateFix, grantMore, readGateFix, recordFix } from './gate-fix';
 import {
   GATE_FIX_TITLE_PREFIX,
   gateFixCriterion,
   gateFixDescription,
   gateFixTitle,
 } from './gate-fix-text';
+import { guardrailHoldCardKey, raiseGuardrailHold } from './guardrail-hold-card';
+import {
+  holdRootOf,
+  pullRequestBase,
+  readGuardrailHold,
+  type GuardrailReading,
+} from './guardrail-hold';
 import { jobKey, JobQueue } from './jobs';
 import { shipCheck, type LocalCheck } from './local-check';
 import {
@@ -153,6 +162,7 @@ import {
 } from './pr-text';
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
+import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { retireWorktree } from './worktree-cleanup';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { ensureWorktreeWhole, reopenWorktreeBatch } from './worktree-repair';
@@ -202,6 +212,11 @@ export interface ShipperDeps extends DeliveryContext {
   readonly baseUpdates: BaseUpdates;
   readonly clock: Clock;
   readonly dataDir: string;
+  /**
+   * Asks the ownership test's questions of each root batch's pull request, in shadow: nothing it answers is
+   * read to arm, hold or move a pull request. Absent, nothing is asked.
+   */
+  readonly judge?: Judge;
   /** The gate runs in the session environment, as a task's gate does. */
   sessionEnv(project: ProjectDto): Readonly<Record<string, string>>;
   identifyProcess?(pid: number): Promise<string | null>;
@@ -246,6 +261,17 @@ export interface Shipper {
   shipWithout(batchId: BatchId, workstreamId: WorkstreamId, kept?: KeptRevert): BatchDto;
   abandon(batchId: BatchId): BatchDto;
   /**
+   * The gate's out-of-moves card, Spend More Attempts: allows `more` fix tasks for the failed batch's gate
+   * (`forceInside` files them even for a failure outside the batch), then ships it again as Retry does.
+   */
+  moreFixes(batchId: BatchId, more: number, forceInside: boolean): BatchDto;
+  /**
+   * The gate's out-of-moves card, Change the Task: in one write the failed batch reopens with one fix
+   * task whose description opens with the builder's `note`, then `failure`; the fix is not counted
+   * against the batch's budget.
+   */
+  fixWithNote(batchId: BatchId, note: string, failure: string): void;
+  /**
    * The open pull request of a shipped batch that merges by itself conflicts with its base: merges the
    * base into its branch in a worktree made for it, checks the result as shipping does, pushes it onto
    * the pull request and retires the worktree. A conflict 10db can't settle, or a check that fails,
@@ -275,70 +301,15 @@ export interface Shipper {
    * that stopped (`catchUpCardWasOpen`). Does nothing when no merge is due.
    */
   retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
+  /**
+   * The builder answered Merge on a held pull request's card: reads its diff at its head now and turns
+   * auto-merge on for the root batch when the approval covers it, or raises the card again for a diff that
+   * moved. Queued in the ship queue.
+   */
+  armApproved(rootId: BatchId, prUrl: string): void;
 }
 
 type ConflictedUpdate = Extract<BaseUpdate, { readonly kind: 'conflicted' }>;
-
-/**
- * A failed member its task started over from: the task's current workstream is another, so nothing
- * can retry this one.
- */
-function superseded(db: DbReader, member: WorkstreamDto): boolean {
-  if (member.state !== WorkstreamState.Failed) return false;
-  const current = getTask(db, member.taskId).workstreamId;
-  return current !== null && current !== member.id;
-}
-
-/** Whether the attempt committed through the commit tool, so its commits may be on the batch's branch. */
-function committed(db: DbReader, member: WorkstreamDto): boolean {
-  return hasToolOp(db, member.id, McpToolName.Commit);
-}
-
-/**
- * Whether Ship without it left this run out of the batch's pull request. Only a failed run is: one
- * that ran again carries its work to the pull request whatever its notice says.
- */
-function leftOut(member: WorkstreamDto): boolean {
-  return member.state === WorkstreamState.Failed && member.notice?.key === LEFT_OUT_NOTICE_KEY;
-}
-
-/**
- * Whether the run that replaced a superseded member has not got going yet, so the attempt may still
- * be the task's only one: the replacement's batch is still being cut (the cut may be refused), or
- * its cut was refused and detached it from any batch, leaving it cancelled before it ran. In both
- * cases the builder could still want the old batch to keep the attempt.
- */
-function replacementUnsettled(db: DbReader, member: WorkstreamDto): boolean {
-  const task = getTask(db, member.taskId);
-  // A closed task will not start again, so nothing is left to wait for.
-  if (task.status === TaskStatus.Cancelled || task.workstreamId === null) return false;
-  const next = getWorkstream(db, task.workstreamId);
-  if (next.batchId === null) return next.state === WorkstreamState.Cancelled;
-  return getBatch(db, next.batchId).state === BatchState.Cutting;
-}
-/**
- * Whether a superseded member is held only because its replacement's cut was refused: the task's
- * latest run is cancelled and detached from any batch, and the task is still open to start again.
- */
-function replacementRefused(db: DbReader, member: WorkstreamDto): boolean {
-  const task = getTask(db, member.taskId);
-  if (task.status === TaskStatus.Cancelled || task.workstreamId === null) return false;
-  const next = getWorkstream(db, task.workstreamId);
-  return next.batchId === null && next.state === WorkstreamState.Cancelled;
-}
-
-/**
- * A batch's members: each task's latest workstream in it, except a superseded one that committed
- * nothing. It holds nothing the batch should wait for, so the batch ships the work of the rest. One
- * that committed stays a member: its commits are on the branch and passed no gate or review, so the
- * batch ships them only through Ship anyway, and its tasks' notice says so (`supersededNotices`).
- * One whose replacement is not yet cut stays too, until the cut has ended (`replacementUnsettled`).
- */
-function members(db: DbReader, batchId: BatchId): WorkstreamDto[] {
-  return latestPerTask(listWorkstreams(db, { batchId })).filter(
-    (m) => !superseded(db, m) || committed(db, m) || replacementUnsettled(db, m),
-  );
-}
 
 /** How many times 10db pushes again by itself after GitHub's server fails a push, before a card. */
 const PUSH_SERVER_RETRIES = 2;
@@ -690,6 +661,36 @@ export function createShipper(deps: ShipperDeps): Shipper {
     fail(batch, shipCards.baseConflict(batch, update.paths, outcome.why));
   }
 
+  /** One fix task in the batch, beside its `tasks` (`first` gives its landing), with a queued workstream. */
+  function insertFixTask(
+    w: WriteContext,
+    batch: BatchDto,
+    first: TaskDto,
+    tasks: readonly TaskDto[],
+    text: { readonly title: string; readonly description: string; readonly check: ShipCheckName },
+  ): TaskId {
+    const task = insertTask(
+      w,
+      batch.projectId,
+      {
+        title: text.title,
+        description: text.description,
+        acceptanceCriteria: [gateFixCriterion(text.check)],
+        areas: [...new Set(tasks.flatMap((t) => t.areas))],
+        landing: first.landing,
+      },
+      {
+        workspaceMode: batch.worktreePath === null ? WorkspaceMode.Shared : WorkspaceMode.Worktree,
+        reason: 'works in its batch',
+      },
+    );
+    // 10db filed this task and starts it itself: every session of it counts against the daily ceiling.
+    insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), batch.id, {
+      selfStarted: true,
+    });
+    return task.id;
+  }
+
   /**
    * The ship check failed in the batch's own change: in one write the batch goes SHIPPING → FAILED →
    * OPEN, one fix task joins it with a queued workstream, the fix is counted against the batch's
@@ -733,35 +734,23 @@ export function createShipper(deps: ShipperDeps): Shipper {
           }),
         );
         resetCopyJournal(w, batch.id);
-        const task = insertTask(
-          w,
-          batch.projectId,
-          {
-            title: gateFixTitle(check, steps, batch.title),
-            description: gateFixDescription({
-              check,
-              note,
-              steps,
-              reasons,
-              gate,
-              earlier: tasks
-                .filter((t) => t.title.startsWith(GATE_FIX_TITLE_PREFIX))
-                .map((t) => ({ title: t.title, status: t.status })),
-            }),
-            acceptanceCriteria: [gateFixCriterion(check)],
-            areas: [...new Set(tasks.flatMap((t) => t.areas))],
-            landing: first.landing,
-          },
-          {
-            workspaceMode:
-              batch.worktreePath === null ? WorkspaceMode.Shared : WorkspaceMode.Worktree,
-            reason: 'works in its batch',
-          },
-        );
-        insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), batch.id);
+        const task = insertFixTask(w, batch, first, tasks, {
+          title: gateFixTitle(check, steps, batch.title),
+          description: gateFixDescription({
+            check,
+            note,
+            steps,
+            reasons,
+            gate,
+            earlier: tasks
+              .filter((t) => t.title.startsWith(GATE_FIX_TITLE_PREFIX))
+              .map((t) => ({ title: t.title, status: t.status })),
+          }),
+          check,
+        });
         recordFix(w, batch.id, signature, deps.limits.maxFixAttempts);
         withdrawIn(w, batch.projectId, [shipFailureFoldKey(batch.id)]);
-        return { sent: task.id };
+        return { sent: task };
       });
     let outcome: ReturnType<typeof write>;
     try {
@@ -1144,6 +1133,157 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
+   * Queues the ownership test's shadow questions for a root batch's pull request, in a job of their own: the ship
+   * never waits for them, and nothing they answer is read to arm, hold or move it. The range is resolved here and
+   * read from the project's repository, since the shipped worktree may be gone when the job runs.
+   */
+  function shadowOwnership(
+    batch: BatchDto,
+    repo: string,
+    head: string | null,
+    guardrailHits: number | null,
+  ): void {
+    const judge = deps.judge;
+    if (judge === undefined || head === null) return;
+    deps.jobs.run(`ownership-shadow:${batch.id}`, async (signal) => {
+      const root = getBatch(db, holdRootOf(batch));
+      const base = await pullRequestBase(deps.git, repo, root, head);
+      if (base === null) return;
+      await askOwnershipShadow(
+        { judge, git: deps.git, state: deps.state, logger: deps.logger },
+        { root, repo, base, head, guardrailHits },
+        signal,
+      );
+    });
+  }
+
+  /**
+   * Reads whether the root's pull request is held for the builder at `head`: the path list over the
+   * pull request's whole change, never the shipping batch's own range. No judge answer is read.
+   */
+  function readHold(
+    batch: BatchDto,
+    checkout: string,
+    head: string | null,
+  ): Promise<GuardrailReading> {
+    return readGuardrailHold(
+      { git: deps.git, db },
+      { checkout, root: getBatch(db, holdRootOf(batch)), head },
+    );
+  }
+
+  /**
+   * What a read of a held pull request leaves behind: the card for the diff held now when it holds, and
+   * no card of an earlier diff when it does not.
+   */
+  function showHold(batch: BatchDto, prUrl: string, reading: GuardrailReading): void {
+    const root = getBatch(db, holdRootOf(batch));
+    if (reading.action === 'hold') raiseGuardrailHold(deps, root, prUrl, reading);
+    else withdraw(deps.state, deps.inbox, root.projectId, [guardrailHoldCardKey(root.id)]);
+  }
+
+  /**
+   * Whether anything keeps the root's pull request from being armed or merged until the builder answers: the
+   * guardrail list over its whole change, or a watchpoint set to Hold that a task of it hit and no Merge released.
+   * The one place the two meet; every site that arms, merges or pushes to a pull request reads it, and none
+   * reads either hold alone to decide. The watchpoint hold is derived from stored readings and answered cards, so
+   * a ship, a catch-up, a retry or a restart reads the same answer.
+   */
+  async function heldForBuilder(
+    batch: BatchDto,
+    checkout: string,
+    head: string | null,
+  ): Promise<{
+    guardrail: GuardrailReading;
+    watchpoints: ReturnType<typeof watchpointHoldOf>;
+    held: boolean;
+  }> {
+    const guardrail = await readHold(batch, checkout, head);
+    const watchpoints = watchpointHoldOf(db, getBatch(db, holdRootOf(batch)));
+    return { guardrail, watchpoints, held: guardrail.action === 'hold' || watchpoints.held };
+  }
+
+  /**
+   * Gives every task waiting on a watchpoint hold its open Look card with the pull request's URL, and takes the
+   * card from a task that no longer waits: held always means a card is open, a restart included.
+   */
+  function ensureHeldCard(batch: BatchDto, prUrl: string | null): void {
+    const root = getBatch(db, holdRootOf(batch));
+    deps.state.write((w) => {
+      ensureHeldCards(w, root, prUrl);
+    });
+  }
+
+  /**
+   * Turns auto-merge off before a push to a pull request that is held, every time and whatever this run
+   * remembers of arming it: a restart forgets that, and a push onto an armed pull request could merge a
+   * diff the builder has not seen. GitHub refusing stops the push.
+   */
+  async function disarmBeforePush(
+    batch: BatchDto,
+    repo: string,
+    prUrl: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    await deps.gh.prDisableAutoMerge({ repo, url: prUrl }, ghCall(deps, signal));
+    autoMergeArmed.delete(batch.id);
+    autoMergeArmed.delete(holdRootOf(batch));
+  }
+
+  /**
+   * The head GitHub has for the pull request, fetched when this checkout lacks it; the branch's own tip
+   * when GitHub names none. `open` is false for a pull request that merged or closed meanwhile.
+   */
+  async function pullRequestHeadOf(
+    batch: BatchDto,
+    repo: string,
+    prUrl: string,
+    checkout: string,
+    signal: AbortSignal,
+  ): Promise<{ readonly head: string | null; readonly open: boolean }> {
+    const status = await deps.gh.prStatus({ repo, ref: prUrl }, ghCall(deps, signal));
+    const head =
+      status?.headSha ??
+      (batch.branch === null ? null : await deps.git.branchTip(checkout, batch.branch));
+    if (head !== null && !(await deps.git.hasCommit(checkout, head)))
+      await deps.git.fetchCommit(checkout, head, networkCall(deps, signal));
+    return { head, open: status?.state === PrState.Open };
+  }
+
+  /**
+   * The builder answered Merge: reads the root's pull request at its head now and, when the approval
+   * covers that diff, turns auto-merge on as the ship would have (merging at once where it is
+   * unavailable). A head that moved holds again, with a card for the new diff.
+   */
+  function armApproved(rootId: BatchId, prUrl: string): void {
+    const root = getBatch(db, rootId);
+    const project = getProject(db, root.projectId);
+    deps.jobs.run(jobKey(root, JobQueue.Ship), async (signal) => {
+      // A function, so the check in the catch below is not narrowed away by this one.
+      const stopped = (): boolean => signal.aborted;
+      const now = getBatch(db, rootId);
+      const { repo } = now;
+      if (stopped() || repo === null) return;
+      try {
+        const { head, open } = await pullRequestHeadOf(now, repo, prUrl, project.repoPath, signal);
+        if (!open) return;
+        const { guardrail, held } = await heldForBuilder(now, project.repoPath, head);
+        showHold(now, prUrl, guardrail);
+        ensureHeldCard(now, prUrl);
+        if (held) return;
+        await turnOnAutoMerge(now, repo, prUrl, signal, shipCheck(project)?.kind === 'precheck');
+      } catch (error) {
+        if (stopped()) return;
+        deps.logger.warn(
+          { batchId: rootId, prUrl, err: detailOf(error) },
+          'approved pull request not armed',
+        );
+        tellMerge(now, mergeNotices.refused(prUrl, error));
+      }
+    });
+  }
+
+  /**
    * Has GitHub merge the batch's pull request by itself once its required checks pass, when the
    * batch asked for that. The pull request is open either way, so a repository that doesn't allow
    * auto-merge, or a refusal from GitHub, is a notice on the batch's tasks and the pull request waits for
@@ -1449,9 +1589,21 @@ export function createShipper(deps: ShipperDeps): Shipper {
           case 'fix':
             await sendToFix(batch, steps, run.gate, signature, name, cardNote(run), reran);
             return false;
-          // Out of moves raises the gate's own cards until it has a card of its own.
-          case 'legacy_card':
           case 'out_of_moves':
+            fail(
+              batch,
+              shipCards.outOfMoves(
+                batch,
+                action.reason,
+                steps,
+                readGateFix(db, batchId, deps.limits.maxFixAttempts),
+                cardNote(run),
+                name,
+                deps.limits.maxFixAttempts,
+              ),
+            );
+            return false;
+          case 'legacy_card':
             fail(
               batch,
               outside && reran
@@ -1581,12 +1733,22 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
       }
+      // Any PR for the branch, in any state, read before the push: a push never creates one, and a
+      // pull request that exists may be armed already, which a held one must not be when it is pushed to.
+      step = 'gh pr view';
+      const existing = fixPr ?? (await deps.gh.prView({ repo, ref: branch }, ghCall(deps, signal)));
+      // Whether the pull request's whole change touches a guardrail path, read for the head about to go.
+      step = 'reading the pull request for guardrail changes';
+      const head = await deps.git.branchTip(checkout, branch);
+      const { guardrail: hold, held } = await heldForBuilder(batch, checkout, head);
+      if (held && existing?.state === PrState.Open) {
+        step = 'gh pr merge --disable-auto';
+        await disarmBeforePush(batch, repo, existing.url, signal);
+      }
       // 3. Push, never forced.
       step = 'git push';
       await pushBranch(deps, batch, project, branch, signal);
-      // 4. Any PR for the branch, in any state; create one only when there is none.
-      step = 'gh pr view';
-      const existing = fixPr ?? (await deps.gh.prView({ repo, ref: branch }, ghCall(deps, signal)));
+      // 4. Create a PR only when there is none.
       step = 'gh pr create';
       // The base the branch holds now: a merge before the gate moved it.
       const base = getBatch(db, batchId).baseSha ?? baseSha;
@@ -1600,16 +1762,27 @@ export function createShipper(deps: ShipperDeps): Shipper {
       }
       // 4b. A pull request the batch wants merged by itself, unless an earlier run already closed
       // or merged it.
-      if (batch.autoMerge && (existing === null || existing.state === PrState.Open)) {
-        step = 'gh pr merge --auto';
-        await turnOnAutoMerge(
-          batch,
-          repo,
-          prUrl,
-          signal,
-          check?.kind === 'precheck',
-          fixPr !== null,
-        );
+      if (existing === null || existing.state === PrState.Open) {
+        // A pull request that touches a guardrail path is armed and merged only by the builder's answer.
+        step = 'raising the guardrail card';
+        showHold(batch, prUrl, hold);
+        ensureHeldCard(batch, prUrl);
+        // The watchpoints' hold read again: a Merge answered while this ship ran releases the pull request.
+        if (
+          batch.autoMerge &&
+          hold.action !== 'hold' &&
+          !watchpointHoldOf(db, getBatch(db, holdRootOf(batch))).held
+        ) {
+          step = 'gh pr merge --auto';
+          await turnOnAutoMerge(
+            batch,
+            repo,
+            prUrl,
+            signal,
+            check?.kind === 'precheck',
+            fixPr !== null,
+          );
+        }
       }
       // 5. Record it.
       deps.state.write((w) => {
@@ -1622,6 +1795,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
       });
       deps.logger.info({ batchId, branch, prUrl }, 'batch shipped');
       resolveShipCards(db, deps.inbox, getBatch(db, batchId));
+      // A CI fix pushes to a pull request its root already asked about.
+      if (fixPr === null && batch.ciFixOf === null)
+        shadowOwnership(batch, project.repoPath, head, hold.hits?.length ?? null);
       await afterEnd(batchId, worktreePath, signal);
     } catch (error) {
       // Shutdown: leave SHIPPING; recovery re-runs from step 0.
@@ -1710,6 +1886,21 @@ export function createShipper(deps: ShipperDeps): Shipper {
     if (batch.passId != null)
       throw new ConflictError(
         `Batch "${batch.title}" is a UI Workbench pass's; it ships when the pass closes and is abandoned with the pass`,
+      );
+  }
+
+  /** A separate copy's reopened batch would lose the landing a failure reports, so it gets no gate fix. */
+  function refuseLocalCopyFix(batch: BatchDto): void {
+    if (getLocalCopy(db, batch.id) !== null)
+      throw new ConflictError(
+        `Batch "${batch.title}" lands in a separate local copy; 10db files no gate fix for it`,
+      );
+  }
+
+  function refuseUnlessFailed(batch: BatchDto): void {
+    if (batch.state !== BatchState.Failed)
+      throw new ConflictError(
+        `Batch "${batch.title}" is ${batch.state.toLowerCase()}; only a failed batch gets more attempts`,
       );
   }
 
@@ -2519,8 +2710,29 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
       }
+      // A pull request that touches a guardrail path is never left armed under a push: auto-merge goes off
+      // first, whatever this run remembers, and a refusal from GitHub stops the push.
+      const { guardrail: hold, held } = await heldForBuilder(
+        batch,
+        main,
+        await deps.git.branchTip(main, branch),
+      );
+      if (held) {
+        try {
+          await disarmBeforePush(batch, repo, prUrl, signal);
+        } catch (error) {
+          if (stopped()) return;
+          stop({
+            kind: 'other',
+            why: `10db could not turn auto-merge off for this pull request, which is held for you, so it pushed nothing: ${detailOf(error)}`,
+          });
+          return;
+        }
+      }
       await pushBranch(deps, getBatch(db, batchId), project, branch, signal);
       pushed = true;
+      showHold(batch, prUrl, hold);
+      ensureHeldCard(batch, prUrl);
       const resolved = brought.kind === 'merged' ? (brought.resolved ?? []) : [];
       // The base update left this to the push: a merge put back renumbered nothing the batch holds.
       const renumbered = brought.kind === 'merged' ? (brought.renumbered ?? []) : [];
@@ -2544,7 +2756,8 @@ export function createShipper(deps: ShipperDeps): Shipper {
       );
       hideNotices(deps.state, batchId, [NOTICE_KEY.baseConflict]);
       withdraw(deps.state, deps.inbox, batch.projectId, [prCardKey.catchUp(batchId)]);
-      mergeAgain.add(batchId);
+      // A held pull request is not armed again: only the builder's Merge does that.
+      if (!held) mergeAgain.add(batchId);
       deps.logger.info(
         { batchId, prUrl, files: resolved.map((r) => r.path) },
         'base merged into the pull request',
@@ -2652,11 +2865,41 @@ export function createShipper(deps: ShipperDeps): Shipper {
     retrying.add(batchId);
     const project = getProject(db, batch.projectId);
     deps.jobs.run(jobKey(batch, JobQueue.Ship), async (signal) => {
+      // A function, so the check in the catch below is not narrowed away by this one.
+      const stopped = (): boolean => signal.aborted;
       try {
         const now = getBatch(db, batchId);
         const { repo, prUrl } = now;
-        if (signal.aborted || !landsItself(now) || repo === null || prUrl === null) return;
+        if (stopped() || !landsItself(now) || repo === null || prUrl === null) return;
         mergeAgain.delete(batchId);
+        // Never armed or merged here while the pull request touches a guardrail the builder has not merged.
+        let hold: Awaited<ReturnType<typeof heldForBuilder>>;
+        try {
+          const { head, open } = await pullRequestHeadOf(
+            now,
+            repo,
+            prUrl,
+            project.repoPath,
+            signal,
+          );
+          if (!open) return;
+          hold = await heldForBuilder(now, project.repoPath, head);
+        } catch (error) {
+          if (stopped()) return;
+          // Nothing says the pull request is clear of guardrails, so it is asked again once GitHub answers.
+          mergeAgain.add(batchId);
+          deps.logger.warn(
+            { batchId, prUrl, err: detailOf(error) },
+            'pull request not read for guardrail changes; merge not retried',
+          );
+          return;
+        }
+        showHold(now, prUrl, hold.guardrail);
+        ensureHeldCard(now, prUrl);
+        if (hold.held) {
+          deps.logger.info({ batchId, prUrl }, 'pull request held for you: merge not retried');
+          return;
+        }
         await turnOnAutoMerge(
           now,
           repo,
@@ -2692,6 +2935,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     restartCi,
     catchUpToBase,
     retryMerge,
+    armApproved,
     checkBatch,
     checkOpenBatches() {
       for (const batch of listBatches(db, { states: [BatchState.Open] })) checkBatch(batch.id);
@@ -2732,6 +2976,46 @@ export function createShipper(deps: ShipperDeps): Shipper {
         deps.git.operation(() => leaveOut(batchId, workstreamId, kept ?? null, signal)),
       );
       return batch;
+    },
+    moreFixes(batchId, more, forceInside) {
+      const batch = getBatch(db, batchId);
+      refusePassBatch(batch);
+      refuseLocalCopyFix(batch);
+      deps.state.write((w) => {
+        refuseUnlessFailed(getBatch(w.tx, batchId));
+        grantMore(w, batchId, more, forceInside);
+      });
+      return ship(batchId);
+    },
+    fixWithNote(batchId, note, failure) {
+      const batch = getBatch(db, batchId);
+      refusePassBatch(batch);
+      refuseLocalCopyFix(batch);
+      deps.state.write((w) => {
+        refuseUnlessFailed(getBatch(w.tx, batchId));
+        const tasks = members(w.tx, batchId).map((m) => getTask(w.tx, m.taskId));
+        const [first] = tasks;
+        if (!first) throw new ConflictError(`Batch "${batch.title}" has no task to work beside`);
+        settleLeftOutCards(
+          w,
+          transitionBatch(w, batchId, {
+            to: BatchState.Open,
+            patch: { failure: null },
+            reason: "a fix task works on the builder's note",
+          }),
+        );
+        resetCopyJournal(w, batchId);
+        // One more allowed and one more filed: the builder's fix leaves the budget as it was.
+        grantMore(w, batchId, 1, false);
+        recordFix(w, batchId, null, deps.limits.maxFixAttempts);
+        insertFixTask(w, batch, first, tasks, {
+          title: gateFixTitle('gate', [], batch.title),
+          description: `${note}\n\n${failure}`,
+          check: 'gate',
+        });
+        // The card this answers closes with the answer, so it is not withdrawn here.
+      });
+      deps.onWorkQueued();
     },
     abandon(batchId) {
       const batch = getBatch(db, batchId);

@@ -1,4 +1,5 @@
-import { Group, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { Group, Loader, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import { IconLayoutSidebarRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import classes from './session-strip.module.css';
 
@@ -13,18 +14,26 @@ export interface StripChanges {
   readonly onToggle: () => void;
 }
 
+export interface StripPlan {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  /** While Show Plan is being made. */
+  readonly pending?: boolean;
+}
+
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
 /**
  * The thin line under a session's composer: where the session works on the left, then the agent running it,
- * the context ring and what changed, which opens the Changes drawer.
+ * the context ring, the Plan toggle and what changed, which opens the Changes drawer.
  */
 export function SessionStrip({
   place,
   agent,
   context,
   changes,
+  plan,
 }: {
   /** The project and its git state, in git's words (`sessionMeta`). */
   readonly place: string;
@@ -33,6 +42,8 @@ export function SessionStrip({
   readonly context: ReactNode;
   /** Null when nothing has changed: the count shows only once there is something to open. */
   readonly changes: StripChanges | null;
+  /** The Plan panel's toggle; absent where the session can't have a plan. */
+  readonly plan?: StripPlan;
 }) {
   const { totals } = changes ?? { totals: null };
   return (
@@ -46,6 +57,24 @@ export function SessionStrip({
         </Text>
       </Tooltip>
       {context}
+      {plan === undefined ? null : (
+        <Tooltip label={plan.open ? 'Close Plan' : 'Show Plan'}>
+          <UnstyledButton
+            className={classes['toggle']}
+            aria-pressed={plan.open}
+            aria-label="Plan"
+            disabled={plan.pending === true}
+            onClick={plan.onToggle}
+          >
+            {plan.pending === true ? (
+              <Loader size={10} />
+            ) : (
+              <IconLayoutSidebarRight size={12} stroke={1.5} />
+            )}
+            Plan
+          </UnstyledButton>
+        </Tooltip>
+      )}
       {changes === null ? null : (
         <Tooltip label={`${changes.open ? 'Hide' : 'Show'} the changes · ⌘⇧D`}>
           <UnstyledButton

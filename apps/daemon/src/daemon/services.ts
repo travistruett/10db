@@ -107,6 +107,10 @@ import {
   listInbox,
   listLinearPosts,
   pageActivity,
+  clearActivityAttention,
+  readActivityAttention,
+  RULE_WINDOW_DAYS,
+  ruleStats,
   pageInbox,
   inboxCardContext,
   listModelProfiles,
@@ -151,7 +155,13 @@ import {
   writeProjectWatchpoints,
   writeYourWatchpoints,
 } from '@10db/db';
-import { MoveCause, type AccountMoves, type AccountService, type McpSignIns } from '../accounts';
+import {
+  MoveCause,
+  type AccountMoves,
+  type AccountService,
+  type AutoCeiling,
+  type McpSignIns,
+} from '../accounts';
 import type { Clock } from '../clock';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
@@ -170,6 +180,7 @@ import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted 
 import {
   createFailedRestarts,
   runSkippedCalls,
+  undoHandMadeRemoval,
   workstreamChanges,
   type BatchStarter,
   type PassOpened,
@@ -416,6 +427,8 @@ export function createServices(deps: {
   readonly cancelSignOff: (passId: PassId, taskId: TaskId) => void;
   readonly shipper: Shipper;
   readonly accounts: AccountService;
+  /** What 10db's own work counted against a project's daily ceiling today. */
+  readonly autoCeiling: Pick<AutoCeiling, 'today'>;
   readonly moves: Pick<AccountMoves, 'move'>;
   /** Where worktrees are made; a project's checkout may not overlap it. */
   readonly worktreeRoot: string;
@@ -574,6 +587,9 @@ export function createServices(deps: {
         const found = deps.state.write((ctx) => dropPair(ctx, a, b));
         if (!found) throw new ConflictError('This claim deadlock has no record any more');
       },
+      // Undo makes a removed hand-made worktree again from its branch and copies its saved files back.
+      restoreWorktree: (action) =>
+        undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
     },
   });
   /** What was found of a project's evals, with where 10db's own assessment of them stands. */
@@ -1012,9 +1028,18 @@ export function createServices(deps: {
         connectedTeams: deps.slackConnections.connectedTeams(),
       }),
     pageActivity: (query) => pageActivity(db, query),
-    undoActivity: (seq) => {
-      activityActions.undo(seq);
+    activityAttention: () => readActivityAttention(db),
+    markActivitySeen: () => {
+      deps.state.write((ctx) => {
+        clearActivityAttention(ctx);
+      });
     },
+    ruleStats(query) {
+      const now = deps.clock.now();
+      const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+      return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
+    },
+    undoActivity: (seq) => activityActions.undo(seq),
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
     },
@@ -1332,6 +1357,7 @@ export function createServices(deps: {
     connectAccount: (id) => deps.accounts.connect(id),
     cancelAccountConnect: (id) => deps.accounts.cancelConnect(id),
     accountUsage: (id, month) => deps.accounts.usage(id, month),
+    autoCeilingToday: (projectId) => deps.autoCeiling.today(projectId),
     listAccountPauses: () => deps.accounts.pauses(),
     resumeAccount: (id) => deps.accounts.resume(id),
     listRoutingRules(projectId) {

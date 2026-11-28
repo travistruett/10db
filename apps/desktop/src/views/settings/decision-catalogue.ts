@@ -95,6 +95,30 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     mode: DecisionMode.Shadow,
     note: 'Each question goes to the model with its watchpoint’s files and up to 60 000 characters of their changes. A watchpoint with a question but no lines makes no match of its own.',
   },
+  [JudgeDecision.WatchpointRead]: {
+    group: DecisionGroup.Delivery,
+    label: 'Watchpoint Read',
+    asks: 'After a gate passes: for each file set that hit a watchpoint set to Ask, do the changes meet the watchpoint’s guidance, and is the change destructive? Two yes/no questions in one call per hit.',
+    onAnswer:
+      'Logged, and kept with the task’s watchpoint reading; nothing is shown on the task, and it never changes a card, forces a review or holds anything yet.',
+    whenUnsure:
+      'The answer is logged as it came; with no answer the read is kept as a doubt, and with no Decisions account nothing is asked.',
+    fellBack: 'the hit was left unread',
+    mode: DecisionMode.Shadow,
+    note: 'Each hit goes to the model with its watchpoint’s guidance and up to 60 000 characters of its changes.',
+  },
+  [JudgeDecision.OwnershipTest]: {
+    group: DecisionGroup.Delivery,
+    label: 'Whether a Change Is Yours to Decide',
+    asks: 'After a pull request is opened: does the change do something that can’t be taken back, change what the product does or looks like beyond what the task asked, or publish or message anyone in your name? One yes/no question for each, asked together once when a batch ships its pull request.',
+    onAnswer:
+      'Logged with its three answers; nothing is shown, and it never raises a card, holds a pull request or changes what merges yet.',
+    whenUnsure:
+      'The answer is logged as it came; with no Decisions account the questions are not asked.',
+    fellBack: 'nothing was asked',
+    mode: DecisionMode.Shadow,
+    note: 'The model reads the tasks’ titles and criteria and up to 60 000 characters of the pull request’s changes. Whether a pull request touches a guardrail path is decided by 10db’s list of paths alone, never by this.',
+  },
   [JudgeDecision.TestValue]: {
     group: DecisionGroup.Delivery,
     label: 'Tests a Step Added',

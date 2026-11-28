@@ -37,6 +37,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/inbox/page' },
   // The Inbox's Activity list and a task's notices: one page of notice events. A database read.
   { route: '/activity/page' },
+  // Whether the Activity icon shows its dot: one app setting. A database read; clearing it is a separate write.
+  { route: '/activity/attention' },
   // A selected question's last messages. A database read.
   { route: '/inbox/:id/context' },
   { route: '/projects/:projectId/proposals' },
@@ -128,6 +130,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/hazard-assessment': 'No screen draws a setting.',
   '/projects/:projectId/small-proposal-limit': 'No screen draws a setting.',
   '/projects/:projectId/routing-rules': 'No screen draws a setting.',
+  '/projects/:projectId/auto-ceiling': 'No screen draws a setting.',
   '/projects/:projectId/precedents': 'No screen draws a setting.',
   '/projects/:projectId/candidates': 'No screen draws what Run next would pick.',
   '/passes/:passId': 'Only the UI Workbench draws a pass, and it is not a screen.',
@@ -173,6 +176,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/judge/calls': 'No screen draws a setting.',
   '/judge/calls/page': 'No screen draws a setting.',
   '/judge/decisions': 'No screen draws a setting.',
+  '/rules/stats': 'No screen draws a setting.',
   '/judge/models': 'No screen draws a setting.',
   '/benchmarks/status': 'No screen draws a benchmark.',
   '/benchmarks/models': 'No screen draws a benchmark.',

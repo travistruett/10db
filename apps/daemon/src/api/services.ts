@@ -70,6 +70,7 @@ import type {
   AccountSecretInput,
   AccountSignInDto,
   AccountUsageDto,
+  AutoCeilingTodayDto,
   BatchDto,
   BatchId,
   BatchStartInput,
@@ -129,12 +130,15 @@ import type {
   InboxItemId,
   InboxCardContextDto,
   InboxPageDto,
+  ActivityAttentionDto,
   ActivityPageDto,
   ActivityPageQuery,
   InboxPageQuery,
   InboxState,
   DecisionModelListDto,
   DecisionStatsListDto,
+  RuleStatsListDto,
+  RuleStatsQuery,
   JudgeCallDto,
   JudgeCallsPageDto,
   JudgeCallsPageQuery,
@@ -754,8 +758,14 @@ export interface ApiServices extends PlanRecordServices {
   pageInbox(query: InboxPageQuery): InboxPageDto;
   /** One page of notices, newest first, repeats grouped; `next` is null on the last page. */
   pageActivity(query: ActivityPageQuery): ActivityPageDto;
+  /** Whether the Activity icon shows its dot. */
+  activityAttention(): ActivityAttentionDto;
+  /** The builder opened Activity: clears the dot. */
+  markActivitySeen(): void;
+  /** What each rule decided, had undone and sent up in the last 30 days, in one project or every active one. */
+  ruleStats(query: RuleStatsQuery): RuleStatsListDto;
   /** Takes back the decision an Activity row reports, where it can be; a 404 or 409 says why not. */
-  undoActivity(seq: number): void;
+  undoActivity(seq: number): Promise<void>;
   /** Sets the row's rule to ask in its project (or back to deciding), so its next occurrence is a card. */
   askNextTime(seq: number, asking: boolean): void;
   /** The card's conversation's last messages; a `NotFoundError` for an unknown card. */
@@ -1220,6 +1230,8 @@ export interface ApiServices extends PlanRecordServices {
   cancelAccountConnect(id: AccountId): Promise<void>;
   /** A month's tokens and dollars, in total and per project; `null` is the current month. */
   accountUsage(id: AccountId, month: string | null): AccountUsageDto;
+  /** What 10db's own work for the project counted today against its ceiling, and the measure in use. */
+  autoCeilingToday(projectId: ProjectId): AutoCeilingTodayDto;
   /** The accounts paused now, with why, since when and until when. */
   listAccountPauses(): AccountPauseDto[];
   /** Lifts a refused or monthly-cap pause and answers the pauses still in force; a usage-limit pause is a conflict. */

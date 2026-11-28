@@ -1,6 +1,5 @@
 import { createEvalCandidateList } from './eval-candidate-list';
 import { applyAcceptanceAnswer } from '../acceptance';
-import { applyWatchpointAnswer } from '../watchpoints';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -89,6 +88,7 @@ import {
   createAccountPreparer,
   createAccountRuntime,
   createAccountService,
+  createAutoCeiling,
   createModelListWait,
   createListRefresh,
   createMcpSignIns,
@@ -197,6 +197,9 @@ import {
   createBatchCardAnswers,
   createBranchCardAnswers,
   createCiStopAnswers,
+  createGuardrailHoldAnswers,
+  answerWatchpointCardBeforeShipper,
+  createWatchpointHoldAnswers,
   createGhCardAnswers,
   createStartCardAnswers,
   createLostMigrationsAnswers,
@@ -215,6 +218,8 @@ import {
   createWorktreeDependencies,
   createWorktreeGenerators,
   createCopyTeardown,
+  createDevMigrate,
+  DEV_MIGRATE_TIMEOUT_MS,
   DEFAULT_DELIVERY_LIMITS,
   flagWorktreeMissing,
   flagWrongBranch,
@@ -224,6 +229,7 @@ import {
   openPass,
   readPnpmVersion,
   recoverBatches,
+  keptRoot,
   closeFinishedSkippedCards,
   resolveOverBatchCards,
   runSecondReviews,
@@ -283,6 +289,7 @@ import { readCommitted, readComposeServices } from '../folders';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
 import {
   announceCoverage,
+  applyReadAllowedAnswer,
   backgroundSubjects,
   createWatchpointCoverage,
   subscribeWatchpointCoverage,
@@ -299,12 +306,17 @@ import {
 import { createGithubServices } from './github-services';
 import {
   applyPrecedentConflictAnswer,
+  applyRuleAsksAnswer,
   applySignInSetupChoice,
   cannotSignInCard,
   CardTier,
   clearPictureSignInCard,
+  createAutoCeilingAnswers,
+  createAutoCeilingCards,
+  createGuardrailAnswers,
   createInboxService,
   createJudgeOutageCard,
+  createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
   leftWithBuilder,
@@ -470,7 +482,12 @@ import {
 import { createFolderHold } from '../folder-hold';
 import { createStatusService } from '../status';
 import { createAdmission, createQueueWaits, createScheduler, type Scheduler } from '../scheduler';
-import { createStallCardAnswers, createStallSweep } from '../stalls';
+import {
+  createStallCardAnswers,
+  createStallSweep,
+  forgetEndedRestarts,
+  type StallSweep,
+} from '../stalls';
 import {
   createDrain,
   createScriptInstaller,
@@ -1071,6 +1088,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let runner: Runner | null = null;
   let chatWorkRef: ChatWorkService | null = null;
   let scheduler: Scheduler | null = null;
+  let stallWatch: StallSweep | null = null;
   // A waiting update drains the factory: no lane, session, task gate or ship starts until it installs.
   const updateDrain = createDrain();
   // Up from the moment an install takes over until the app quits or the install fails. An install at
@@ -1091,9 +1109,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       (!runner.isRunning(id) || runner.isParked(id) || isLaneWaitingOnCard(state.db, id)),
   });
   let answerBatchCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  let answerOutOfMovesCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerStallCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerAccountCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  let answerAutoCeilingCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   let answerGitCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
+  // Made once `git` is, below the inbox service that routes the answers to it.
+  let guardrailAnswers: ReturnType<typeof createGuardrailAnswers> | null = null;
+  // Made once the shipper is, below the inbox service that routes the answers to it.
+  let guardrailHoldAnswers: ReturnType<typeof createGuardrailHoldAnswers> | null = null;
+  let watchpointHoldAnswers: ReturnType<typeof createWatchpointHoldAnswers> | null = null;
   let answerSelfUpdateCard: ((item: InboxItemDto, answer: InboxAnswer) => void) | null = null;
   // Started once recovery is through; a launch before then waits for no before picture.
   let pictures: Pictures | null = null;
@@ -1220,6 +1245,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
+      // Let It Act or Keep Asking Me on the watchpoint read's card is stored for its project in this write.
+      applyReadAllowedAnswer(ctx, item, answer);
+      // Let 10db Decide Again on a rule-asks card sets the rule back to deciding and clears its undos.
+      applyRuleAsksAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
       let after: (() => void) | undefined;
       if (
@@ -1241,10 +1270,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         else if (chatWorkRef !== null)
           after = applyChatWorkAnswer(chatWorkRef, logger, ctx, item, answer);
       }
-      if (retried === null) return after;
+      // A Revert on a guardrail stray-write card runs as a job once the answer is committed.
+      const reverting = guardrailAnswers?.onAnswer(ctx, item, answer);
+      // Merge or Close on a held pull request's card: the approval is stored in this write.
+      const holding = guardrailHoldAnswers?.onAnswerInWrite(ctx, item, answer);
+      if (retried === null && reverting === undefined && holding === undefined) return after;
       return () => {
         after?.();
-        lateLinearReporter?.wake(retried);
+        reverting?.();
+        holding?.();
+        if (retried !== null) lateLinearReporter?.wake(retried);
       };
     },
     onCheckAnswer: (ctx, item, answer) => {
@@ -1256,7 +1291,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       applyAcceptanceAnswer(ctx, item, answer);
     },
     onWatchpointAnswer: (ctx, item, answer) => {
-      applyWatchpointAnswer(ctx, item, answer);
+      // Merge or Send Back on a Look card that holds a pull request: the shipper arms it or closes it once committed.
+      if (watchpointHoldAnswers === null)
+        return answerWatchpointCardBeforeShipper(ctx, item, answer);
+      return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer);
     },
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
@@ -1265,7 +1303,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onFlagAnswer: (item, answer) => {
       runner?.retryTurn(item, answer);
       answerBatchCard?.(item, answer);
+      answerOutOfMovesCard?.(item, answer);
       answerAccountCard?.(item, answer);
+      answerAutoCeilingCard?.(item, answer);
       answerGitCard?.(item, answer);
       answerSelfUpdateCard?.(item, answer);
       answerBranchCard?.(item, answer);
@@ -1667,6 +1707,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     hold: loadGuard,
     priority: GatePriority.Advice,
   });
+  guardrailAnswers = createGuardrailAnswers({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'guardrail-revert' }),
+    home: builderHome,
+  });
   const answerGit = createGitCardAnswers(git);
   answerGitCard = (item, answer) => {
     // A re-trust reads the checkout first; a refusal it meets raises its own card.
@@ -1715,6 +1762,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     putBack: (input) =>
       putBackKeptWork({ state, git, inbox, jobs: deliveryJobs, logger, clock }, input),
     worktreeRoot,
+    keptRoot: keptRoot(),
     // Not behind the gate slots: waiting out a long gate would hold the cut. A cut whose lockfile has
     // a template clones it; the first cut of a lockfile downloads the whole tree (the run's store is
     // empty), so several such cuts at once are several downloads.
@@ -1729,6 +1777,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sessionEnv: () => launcher.projectEnv(),
       rules: (project) => listPermissionRules(state.db, project.id, null),
       checkouts: () => allCheckouts(state.db),
+    }),
+    // The builder's declared migrate command, in their own folder: the project's dev database only.
+    devMigrate: createDevMigrate({
+      gate: gateRunner,
+      clock,
+      dataDir: opts.dataDir,
+      logger: logger.child({ component: 'dev-migrate' }),
+      timeoutMs: DEV_MIGRATE_TIMEOUT_MS,
+      sessionEnv: () => launcher.projectEnv(),
+      rules: (project) => listPermissionRules(state.db, project.id, null),
+      checkouts: () => allCheckouts(state.db),
+      usesDocker: (project, command) => commandCallsDocker(git, project, command),
     }),
   };
   answerBranchCard = createBranchCardAnswers(delivery);
@@ -1761,11 +1821,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     baseUpdates,
     clock,
     dataDir: opts.dataDir,
+    judge,
     sessionEnv: () => launcher.projectEnv(),
     identifyProcess: (pid) => processes.identify(pid),
     isRunning: (id) => runner?.isRunning(id) ?? false,
     load: loadGuard,
   });
+  guardrailHoldAnswers = createGuardrailHoldAnswers(delivery, shipper);
+  watchpointHoldAnswers = createWatchpointHoldAnswers(delivery, shipper);
   // Where a project's pictures go in Slack: a pass's pull request and a finished task each post once.
   const picturePost: SlackPicturePost | null =
     slackClients === null
@@ -1844,6 +1907,37 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       scheduler?.requestTick();
     },
     shipper,
+  });
+  answerOutOfMovesCard = createOutOfMovesAnswers({
+    db,
+    moreFixes: (id, more, forceInside) => {
+      shipper.moreFixes(id, more, forceInside);
+    },
+    fixWithNote: (id, note, failure) => {
+      shipper.fixWithNote(id, note, failure);
+    },
+    abandon: (id) => {
+      shipper.abandon(id);
+    },
+    shipWithout: (id, workstreamId) => {
+      shipper.shipWithout(id, workstreamId);
+    },
+    retry: (id, note) => {
+      starter.retry(id, note);
+      scheduler?.requestTick();
+    },
+    cancel: (id) => {
+      if (!runner) throw new RunnerNotStartedError();
+      return runner.cancel(id);
+    },
+    restartStalled: (id, restartOpts) => {
+      if (!runner) throw new RunnerNotStartedError();
+      return runner.restartStalled(id, restartOpts);
+    },
+    stopHung: (id) => {
+      stallWatch?.stopHung(id);
+    },
+    log: logger,
   });
   const watcher =
     opts.watch === false
@@ -1944,6 +2038,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const raised = Math.max(toUsd, getAccountRow(state.db, id).monthlyCapUsd ?? 0);
       state.write((ctx) => patchAccount(ctx, id, { monthlyCapUsd: raised }));
       accounts.saved(id, answering);
+      scheduler?.requestTick();
+    },
+  });
+  // 10db's own work stops for the day at the project's ceiling; a Carry On Today wakes the scheduler.
+  const autoCeiling = createAutoCeiling({ state, clock });
+  const autoCeilingCards = createAutoCeilingCards({ state, inbox, ceiling: autoCeiling });
+  answerAutoCeilingCard = createAutoCeilingAnswers({
+    carryOn: (projectId, day) => {
+      autoCeiling.carryOn(projectId, day);
       scheduler?.requestTick();
     },
   });
@@ -2443,6 +2546,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     launcher,
     startGate,
     modelWait,
+    ceiling: autoCeiling,
     accounts: {
       ...accounts,
       prepare: (account, projectId) => {
@@ -2514,6 +2618,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     awaitedHolders: () => claimWaits.awaitedHolders(),
     held: () => admission.held(),
     waits: queueWaits,
+    ceiling: {
+      reached: (projectId) => autoCeiling.reached(projectId),
+      raise: (projectId, waiting) => {
+        autoCeilingCards.raise(projectId, waiting);
+      },
+      closeEarlierDays: () => {
+        autoCeilingCards.closeEarlierDays();
+      },
+    },
   });
   scheduler = createdScheduler;
   // The watchdog: one Stuck card per run or batch that stopped moving. It writes nothing else.
@@ -2526,7 +2639,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     gateTimeoutFloorMs: limits.gateTimeoutMs,
     clock,
     logger: logger.child({ component: 'stalls' }),
+    restart: (id) => createdRunner.restartStalled(id),
+    isRestarting: (id) => createdRunner.isRestarting(id),
+    isRunning: (id) => createdRunner.isRunning(id),
+    maxRecoveryAttempts: limits.maxRecoveryAttempts,
   });
+  stallWatch = stallSweep;
 
   // The changed-files check after a page's turn (Workbench spec §8.1): advice, through the shared
   // slots at advice priority. Started before recovery, which settles turns a stopped daemon
@@ -2991,6 +3109,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (to !== undefined && isTerminal(to))
       state.write((ctx) => {
         forgetEndedPairs(ctx);
+        forgetEndedRestarts(ctx);
       });
   });
   keepAwake.refresh();
@@ -3394,6 +3513,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     shipper,
     accounts: accountService,
+    autoCeiling,
     worktreeRoot,
     git,
     branchOnOrigin: (repoPath, branch) =>

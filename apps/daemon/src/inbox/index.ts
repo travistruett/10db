@@ -5,7 +5,32 @@ export {
   raiseDockerOnNote,
 } from './docker-card';
 export { createJudgeOutageCard } from './judge-outage-card';
+export {
+  AutoCeilingChoice,
+  createAutoCeilingAnswers,
+  createAutoCeilingCards,
+  type AutoCeilingCards,
+  type WaitingRun,
+} from './auto-ceiling-card';
+export { createGuardrailAnswers } from './guardrail-revert';
+export {
+  guardrailDiffOf,
+  guardrailNoDiffDetail,
+  guardrailPatchDetail,
+  type GuardrailDiff,
+} from './guardrail-diff';
+export {
+  GUARDRAIL_DIFF_DETAIL,
+  GUARDRAIL_HOLD_DETAIL,
+  GuardrailHoldDetail,
+  GuardrailPrChoice,
+  guardrailPrOptions,
+  guardrailPrTitle,
+  guardrailStrayOptions,
+  guardrailStrayTitle,
+} from './guardrail-card';
 export { createActivityActions } from './activity-actions';
+export { applyRuleAsksAnswer } from './rule-asks-card';
 export { leftWithBuilder } from './builder-card';
 export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
@@ -25,8 +50,11 @@ export { applyPrecedentConflictAnswer } from './precedent-card';
 export { createPrecedentService, type PrecedentService } from './precedent-service';
 export { createProjectMcpReader, flagMcpFailure } from './project-mcp-reader';
 export {
+  PLAN_REVIEW_WORKSTREAM_DETAIL,
+  askPlanReview,
   carriesKinds,
   fileProposalByItself,
+  planReviewRoute,
   proposalCardBody,
   proposalFiling,
   raisedAsCardLine,
@@ -59,6 +87,14 @@ export {
   TrustChoice,
 } from './trusted-writes';
 export { flagFailedRun, noteOnFailedCard, withdrawFailedCard } from './failed-card';
+export {
+  createOutOfMovesAnswers,
+  OUT_OF_MOVES_DETAIL,
+  OutOfMovesChoice,
+  OutOfMovesDetail,
+  OutOfMovesKind,
+  outOfMovesFields,
+} from './out-of-moves-card';
 export { raiseStartHoldCard, withdrawStartHoldCard } from './start-hold-card';
 export {
   BY_ANSWER,

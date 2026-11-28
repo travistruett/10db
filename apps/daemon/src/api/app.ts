@@ -46,6 +46,7 @@ import {
   InboxState,
   JudgeCallsPageQuery,
   ActivityPageQuery,
+  RuleStatsQuery,
   ActivityRowRef,
   InboxPageQuery,
   JudgeConfigPatch,
@@ -2001,6 +2002,9 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .get('/projects/:projectId/auto-ceiling', (c) =>
+      c.json(deps.services.autoCeilingToday(ProjectId.parse(c.req.param('projectId')))),
+    )
     .get('/projects/:projectId/routing-rules', (c) =>
       c.json(deps.services.listRoutingRules(ProjectId.parse(c.req.param('projectId')))),
     )
@@ -2594,8 +2598,20 @@ export function createApp(deps: ApiDeps) {
       validator('query', (query) => ActivityPageQuery.parse(query)),
       (c) => c.json(deps.services.pageActivity(c.req.valid('query'))),
     )
-    .post('/activity/:seq/undo', (c) => {
-      deps.services.undoActivity(ActivityRowRef.parse({ seq: Number(c.req.param('seq')) }).seq);
+    .get('/activity/attention', (c) => c.json(deps.services.activityAttention()))
+    .post('/activity/seen', (c) => {
+      deps.services.markActivitySeen();
+      return c.body(null, 204);
+    })
+    .get(
+      '/rules/stats',
+      validator('query', (query) => RuleStatsQuery.parse(query)),
+      (c) => c.json(deps.services.ruleStats(c.req.valid('query'))),
+    )
+    .post('/activity/:seq/undo', async (c) => {
+      await deps.services.undoActivity(
+        ActivityRowRef.parse({ seq: Number(c.req.param('seq')) }).seq,
+      );
       return c.body(null, 204);
     })
     .put('/activity/:seq/ask-next-time', (c) => {

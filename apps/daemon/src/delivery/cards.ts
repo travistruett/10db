@@ -4,6 +4,7 @@ import {
   BuilderOwns,
   CARD_OPENS,
   type CardDecision,
+  type DecisionRule,
   OPEN_INTEGRATIONS_DETAIL,
   type BatchDto,
   type BatchId,
@@ -34,10 +35,14 @@ import { batchCardFields } from './batch-card';
 import { maxCiFixes } from './ci-failure-action';
 import type { BlockedTask, UnmergedDependency } from './deps';
 import { gateTailLines, type GateStepFailure } from './gate-failures';
+import { OutOfMovesReason } from './gate-failure-action';
+import type { GateFix } from './gate-fix';
 import {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  OutOfMovesKind,
+  outOfMovesFields,
   type CardClosesWhen,
   type NoticeInput,
   type StoredTier,
@@ -55,6 +60,8 @@ export interface Card {
   readonly foldKey?: string;
   /** A repeat that folds replaces the open card's title, body, options and detail with this one's. */
   readonly refresh?: boolean;
+  /** The rule that would have decided this itself had it not been set to ask; see `FlagInput.sentUp`. */
+  readonly sentUp?: DecisionRule;
   readonly detail?: Record<string, Json>;
   /** The answers the card offers; none for a card the builder only dismisses. */
   readonly options?: readonly InboxOption[];
@@ -905,9 +912,57 @@ export const shipCards = {
     }),
   }),
   /**
-   * `note` says why the gate ran without the batch's base as origin has it, when it did. `steps` are
-   * the failing steps the gate named, each with its failing tests and log; with none, the card quotes
-   * the gate's last output. `reran` says 10db already ran this gate a second time by itself.
+   * 10db stopped working the batch's failing gate (`reason`): its fix tasks are used up, the same tests
+   * failed again after a fix, or the gate failed twice outside the batch. The card asks Spend More
+   * Attempts (up to `more` fix tasks), Change the Task or Drop It, and offers no Retry or Abandon.
+   */
+  outOfMoves: (
+    batch: BatchDto,
+    reason: OutOfMovesReason,
+    steps: readonly GateStepFailure[],
+    fix: GateFix,
+    note: string | null,
+    check: ShipCheckName,
+    more: number,
+  ): ShipFailure => {
+    const why = ((): string => {
+      switch (reason) {
+        case OutOfMovesReason.Budget:
+          return `${String(fix.count)} fix task${fix.count === 1 ? '' : 's'} did not get the ${check} green.`;
+        case OutOfMovesReason.SameFailure:
+          return 'The same tests failed again after the fix.';
+        case OutOfMovesReason.OutsideTwice:
+          return `The ${check} fails in files the batch did not change, and 10db ran it twice. Spend More Attempts starts a fix task in this batch anyway.`;
+      }
+    })();
+    const logPath = steps.find((s) => s.logPath !== null)?.logPath;
+    const fields = outOfMovesFields({
+      kind: OutOfMovesKind.Gate,
+      more,
+      batchId: batch.id,
+      workstreamId: null,
+      outside: reason === OutOfMovesReason.OutsideTwice,
+    });
+    return {
+      failure: BatchFailure.GateFailed,
+      card: shipCard(batch, {
+        title: `Out of moves: ${gateFailureWords(check, steps)} · ${batch.title}`,
+        body: [
+          why,
+          ...(note === null ? [] : [note]),
+          ...(steps.length > 0 ? [stepsText(steps)] : []),
+        ].join('\n\n'),
+        options: fields.options,
+        // No `actions`: the card's answers are its options, not the batch's Retry and Abandon.
+        detail: { ...fields.detail, ...(logPath ? { logPath } : {}) },
+      }),
+    };
+  },
+  /**
+   * The gate's card where 10db files no fix (`legacy_card`: a Workbench pass's batch, or one in a separate
+   * local copy), or where the fix task could not be filed. `note` says why the gate ran without the batch's base as origin has it, when it did.
+   * `steps` are the failing steps the gate named, each with its failing tests and log; with none, the
+   * card quotes the gate's last output. `reran` says 10db already ran this gate a second time by itself.
    */
   gateFailed: (
     batch: BatchDto,
@@ -945,7 +1000,8 @@ export const shipCards = {
   }),
   /**
    * The second run 10db made by itself failed in tests the batch didn't change too: the failure looks
-   * like the batch's surroundings, so the card offers Retry and Abandon and no fix task.
+   * like the batch's surroundings, so the card offers Retry and Abandon and no fix task. Raised only for a
+   * batch 10db files no fix for (`legacy_card`); any other batch gets `outOfMoves`.
    */
   gateFailedUnrelated: (
     batch: BatchDto,
@@ -1374,6 +1430,56 @@ export const prCards = {
       detail: { ...prDetail(root, link), [CI_RERUN_DETAIL]: { batchId: root.id } },
     };
   },
+  /**
+   * Fixing stopped at the limit or on an unchanged head, and the checks still failed half an hour on:
+   * the out-of-moves card. It asks Spend More Attempts, Change the Task or Drop It (close the pull
+   * request), and names each failing check with its link. `fixes` is how many ran.
+   */
+  ciOutOfMoves: (
+    root: BatchDto,
+    reason: CiStopped,
+    failing: readonly RequiredCheckJobDto[],
+    fixes: number,
+  ): Card => {
+    const prUrl = root.prUrl ?? '(no pull request)';
+    const link = failing[0]?.link ?? prUrl;
+    const fields = outOfMovesFields({
+      kind: OutOfMovesKind.Ci,
+      more: maxCiFixes,
+      batchId: root.id,
+      workstreamId: null,
+    });
+    return {
+      tier: CardTier.Ask,
+      urgency: Urgency.High,
+      closesWhen: {
+        by: 'withdrawn',
+        when: "the pull request's CI passes or it ends (clearCiStop)",
+      },
+      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      title: `Out of moves: CI failing on ${root.title}: ${failing.map((job) => job.name).join(', ') || 'a required check'}`,
+      body: [
+        link,
+        `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
+        CI_STOP_REASON[reason](fixes, null),
+        `Pull request: ${prUrl}`,
+      ].join('\n\n'),
+      foldKey: prCardKey.ciStopped(root.id),
+      options: fields.options,
+      detail: { ...prDetail(root, link), ...fields.detail },
+    };
+  },
+  /** Drop It asked GitHub to close the pull request, and it refused. */
+  closeFailed: (root: BatchDto, error: unknown): Card => ({
+    tier: CardTier.Ask,
+    urgency: Urgency.Normal,
+    closesWhen: BY_ANSWER,
+    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    title: `Could not close the pull request for ${root.title}`,
+    body: `GitHub did not close it: ${detailOf(error)}\n\nPull request: ${root.prUrl ?? '(none)'}\n\nClose it on GitHub, or answer the out-of-moves card again.`,
+    foldKey: `${prCardKey.ciStopped(root.id)}:close`,
+    detail: prDetail(root, root.prUrl ?? ''),
+  }),
   /**
    * GitHub keeps cancelling a required job because no hosted runner picks it up, and 10db's reruns for
    * this head are used up. `names` are the jobs, `attempts` the reruns made. One card per head.

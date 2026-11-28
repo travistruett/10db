@@ -20,6 +20,9 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   nudgePct: { label: 'Firm Reminder', section: General },
   humanWaitMinutes: { label: 'Wait for Your Answer', section: General },
   budgetCeiling: { label: 'Spending Limit per Task', section: Billing },
+  autoCeilingUsd: { label: 'Daily Ceiling, Dollars', section: Billing },
+  autoCeilingShare: { label: "Daily Ceiling, Share of the Plan's Limit", section: Billing },
+  autoCeilingSessions: { label: 'Daily Ceiling, Sessions Not Measured', section: Billing },
   delivery: { label: 'Delivery', section: General },
   baseBranch: { label: 'Base Branch', section: General },
   landing: { label: 'When Checks Pass', section: General },
@@ -39,5 +42,6 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   devLoginCommand: { label: 'Dev Login Command', section: PagesAndPictures },
   previewCommand: { label: 'Preview Command', section: PagesAndPictures },
   appStartCommand: { label: 'App Start Command', section: PagesAndPictures },
+  migrateCommand: { label: 'Migrate Command', section: PagesAndPictures },
   screens: { label: 'Screenshot Matrix', section: PagesAndPictures },
 };

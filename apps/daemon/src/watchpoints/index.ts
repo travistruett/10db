@@ -1,4 +1,12 @@
-export { announceWatchpointReading, applyWatchpointAnswer, watchpointReviewReason } from './card';
+export {
+  announceWatchpointReading,
+  applyWatchpointAnswer,
+  mergeApproval,
+  raiseLookCard,
+  watchpointReviewReason,
+  WatchpointHoldAction,
+  type HeldLanding,
+} from './card';
 export {
   touchedPrincipleWatchpoints,
   watchpointBuildBrief,
@@ -13,6 +21,9 @@ export {
 } from './hits-after';
 export { agentNotesOf, newestWatchpointRow, reviewerNotesOf, withNotes } from './notes';
 export { askWatchpointQuestions, questionDiff } from './question';
+export { holdingHits, readWatchpointHits } from './read';
+export { projectReadActs, watchpointReadRow } from './read-agreement';
+export { applyReadAllowedAnswer } from './read-disagreement-card';
 export type { QuestionCandidates } from './covers';
 export {
   coverageSubjects,
