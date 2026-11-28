@@ -121,6 +121,20 @@ export function withChoice(
 }
 
 /**
+ * The choice a pick on a row's When It Matches makes. Picking All Projects' loudness on a row that only
+ * changed its loudness here (or is off here, or follows it already) goes back to following All Projects;
+ * a copy with other changes of its own keeps them at that loudness.
+ */
+export function pickedChoice(row: ProjectRow, pick: ProjectChoice): ProjectChoice {
+  if (pick !== row.yours?.loudness) return pick;
+  if (row.entry === null || isWatchpointOff(row.entry)) return ProjectChoice.Default;
+  const sameApartFromLoudness =
+    JSON.stringify({ ...row.entry, loudness: pick }) ===
+    JSON.stringify({ ...row.yours, loudness: pick });
+  return sameApartFromLoudness ? ProjectChoice.Default : pick;
+}
+
+/**
  * Finds a watchpoint's count in a coverage query. While the query is on its way there is none (the count shows a
  * skeleton). A failed query, or an answer with no entry for the key, reads as not counted, so no skeleton waits forever.
  */
