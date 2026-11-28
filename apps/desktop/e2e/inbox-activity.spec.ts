@@ -279,8 +279,9 @@ test('a decision and its undo show in Settings › Decisions › Rules, in the p
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings/decisions?tab=rules');
-  // Exact: the sidebar's project switcher and the settings scope switch also carry "Project" in their labels.
-  await page.getByLabel('Project', { exact: true }).click();
+  // The combobox role and an exact name: the sidebar's project switcher and the settings scope switch also
+  // carry "Project" in their labels, and the select's option list is a listbox with the same label.
+  await page.getByRole('combobox', { name: 'Project', exact: true }).click();
   await page.getByRole('option', { name: PROJECT_NAME }).click();
   // One decided and one undone: the row's two counts, then nothing sent up and nothing in either week
   // but this one.
