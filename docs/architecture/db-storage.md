@@ -157,3 +157,7 @@ these stores. Add a line here when a migration adds or changes a store.
   live run). Gone with its project. `insertEvalSweep` inserts only when the project has no `running` sweep;
   `updateRunningEvalSweep` moves or ends a row only while it is `running`, so an ended sweep never changes again.
   `eval_live_runs` gains `models_json` (the models a step picked) and `sweep_id` (no foreign key).
+- Goal discussions, no migration: the app setting `goal-discussion.<planId>` holds the goal a Plan session was
+  started to discuss (`store/goal-discussion.ts`: `recordGoalDiscussion`, `discussedGoalOfPlan`, read through zod),
+  so its additions may name that goal (`decisions/2026-11-28-a-session-started-to-discuss-a-goal-may-add-tasks-under-it.md`).
+  Keys are never deleted.

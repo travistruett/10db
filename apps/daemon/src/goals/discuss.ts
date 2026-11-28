@@ -36,7 +36,9 @@ export function startGoalDiscussion(
 /** What a Discuss session is told: which goal, to read it first and to catch the builder up. */
 export function discussionBrief(title: string, goalId: GoalId): string {
   return [
-    `Let's talk about the goal “${title}” (${goalId}).`,
+    // The first line names the session, so it is the goal's title alone.
+    title,
+    `Let's talk about this goal (${goalId}).`,
     `Read it first with the get_goal tool, then tell me in a few lines where it stands. Then ask me what I want to add, change or rethink.`,
     `A new task for this goal goes in the plan as additions with goalId ${goalId}; tasks that belong to no goal stay loose tasks.`,
   ].join('\n\n');

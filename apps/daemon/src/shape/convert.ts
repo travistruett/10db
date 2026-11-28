@@ -402,12 +402,12 @@ export function convertProposals(
   // Records, questions, changes and removals are judged again as they stand now.
   for (const row of pending) {
     if (row.kind === 'task') {
-      // An addition names its goal by id. Remove Draft Goal takes that goal back and a converted
-      // goal gets a new id, so the addition has to be stated again against it, or dropped.
+      // An addition names its goal by id. Remove Draft Goal takes that goal back, and a goal made
+      // again gets a new id, so the addition has to be stated again, or dropped.
       const goalId = ShapeProposalBody.task.parse(row.body).goalId;
       if (goalId !== undefined && !world.takesAdditions(goalId))
         errors.push(
-          `${row.key} is added to goal ${goalId}, which no longer exists: state it again against the goal's current id, or drop it`,
+          `${row.key} is added to goal ${goalId}, which this conversation can no longer add to (it was removed): add it under a goal this conversation converted, make it a loose task, or drop it`,
         );
     } else if (row.kind === 'decision') {
       const record = ShapeProposalBody.decision.parse(row.body);

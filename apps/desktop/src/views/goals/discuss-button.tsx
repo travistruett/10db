@@ -46,7 +46,9 @@ export function DiscussButton({ goalId }: { readonly goalId: GoalId }) {
             </Button>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item onClick={start}>New Session About This Goal</Menu.Item>
+            <Menu.Item onClick={start} disabled={discuss.isPending}>
+              New Session About This Goal
+            </Menu.Item>
             {plannedChat !== null ? (
               <Menu.Item
                 onClick={() => {

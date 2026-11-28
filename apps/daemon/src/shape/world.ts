@@ -1,4 +1,5 @@
 import {
+  NotFoundError,
   Delivery,
   landingTarget,
   ShapeMessageAuthor,
@@ -96,8 +97,9 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
       // A discussed goal that has been removed since takes nothing.
       try {
         return getGoal(db, id).projectId === project.id;
-      } catch {
-        return false;
+      } catch (error) {
+        if (error instanceof NotFoundError) return false;
+        throw error;
       }
     },
     storedSources: new Set(proposals.map((r) => r.key)),
