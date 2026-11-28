@@ -107,8 +107,9 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     agentSkill: none,
     setAgentSkill: none,
     agentSkillInfo: none,
-    capacitySettings: () => ({ machineLaneCap: 4, diskFloorGb: 20 }),
+    capacitySettings: () => ({ machineLaneCap: 4, diskFloorGb: 20, gateSlots: 1 }),
     setCapacitySettings: none,
+    machineFacts: none,
     status: () => ({ lines: [], busy: null }),
     admission: () => ({
       holds: [],

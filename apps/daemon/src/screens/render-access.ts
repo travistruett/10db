@@ -228,6 +228,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/folder': 'Only Sessions draws who holds Your folder, in the 10db app.',
   '/settings/sessions': 'No screen draws a setting.',
   '/settings/capacity': 'No screen draws a setting.',
+  '/settings/capacity/machine': "No screen draws the Mac's cores and memory.",
   '/admission': 'No screen draws the machine-wide admission gate.',
 };
 

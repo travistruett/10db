@@ -160,6 +160,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/chat-models': 'Only Sessions draws it, in the 10db app.',
   '/settings/sessions': 'Only Settings draws it, in the 10db app.',
   '/settings/capacity': 'Only Settings draws it, in the 10db app.',
+  '/settings/capacity/machine': "This Mac's cores and memory are for the 10db app's Settings.",
   '/admission': "The machine's load, free disk and lane count are for the 10db app.",
 };
 

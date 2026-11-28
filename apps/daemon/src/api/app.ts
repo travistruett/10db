@@ -2721,6 +2721,7 @@ export function createApp(deps: ApiDeps) {
       c.json({ ...deps.services.agentSkillInfo(), appCommit: deps.commit ?? null }),
     )
     .get('/settings/capacity', (c) => c.json(deps.services.capacitySettings()))
+    .get('/settings/capacity/machine', (c) => c.json(deps.services.machineFacts()))
     .put(
       '/settings/capacity',
       validator('json', (value): CapacitySettingsDto => CapacitySettingsDto.parse(value)),

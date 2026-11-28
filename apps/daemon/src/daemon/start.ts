@@ -336,6 +336,7 @@ import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
 import { createKeepAwake, systemCaffeinate, type CaffeinateSpawner } from '../keep-awake';
 import {
   capacitySettings,
+  savedGateSlots,
   createDiskHold,
   createLaneTempDirs,
   createLoadMonitor,
@@ -1648,7 +1649,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     },
   );
-  const gateSlots = createGateSlots(limits.gateSlots);
+  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over one at a time.
+  const gateSlots = createGateSlots(savedGateSlots(state.db) ?? limits.gateSlots);
   // A suite's live arm, run only when the builder presses Run: the unslotted runner (a paid eval never
   // holds or waits for a gate slot), its processes in a ledger. What a crash left is stopped here, after
   // the ledger reap above and before any route serves.
@@ -3392,6 +3394,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keepAwake,
     agentSkill,
     admission,
+    gateSlots,
     status,
     systemCheck: () =>
       opts.systemCheck

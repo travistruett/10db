@@ -4,6 +4,7 @@ import type {
   AgentSkillInfo,
   AgentSkillStatus,
   CapacitySettingsDto,
+  MachineFactsDto,
   ChatCreateInput,
   ChatDto,
   ChatWork,
@@ -906,9 +907,15 @@ export interface ApiServices extends PlanRecordServices {
   setAgentSkill(enabled: boolean): AgentSkillStatus;
   /** The skill version this daemon ships; the route adds the build commit. */
   agentSkillInfo(): Pick<AgentSkillInfo, 'version'>;
-  /** Settings › This Mac › Capacity: the lane cap across all projects and the free-disk floor. */
+  /**
+   * Settings › This Mac › Capacity: the lane cap across all projects, the free-disk floor and the
+   * gates at once, as in effect now (`TENDB_GATE_SLOTS` sets the gates until one is saved).
+   */
   capacitySettings(): CapacitySettingsDto;
+  /** Saves them; the gate limit changes at once, without stopping a running gate. */
   setCapacitySettings(input: CapacitySettingsDto): CapacitySettingsDto;
+  /** This Mac's cores and memory, and the limits suggested for them. */
+  machineFacts(): MachineFactsDto;
   /** What holds new lanes and gates now, for Factory, and the readings behind it. */
   admission(): AdmissionDto;
   /** The holds the header's status line shows now. */
