@@ -16,11 +16,19 @@ import {
 import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { mintId } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
+import {
+  BEYOND_LOOPBACK,
+  bindCheck,
+  NO_LISTENER,
+  systemListeningSockets,
+} from '../src/review-preview/bind-check';
+import { GuestPhase, guestRun } from '../src/review-preview/guest-run';
 import {
   claimSandboxTempRoot,
   createGateSandbox,
@@ -29,6 +37,7 @@ import {
   ensurePrivateRoot,
   laneTempRoot,
   removeLaneTempDir,
+  systemProcessTable,
 } from '../src/sandbox';
 import {
   createGateRunner,
@@ -625,6 +634,130 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const refused = await run(serve, { project: { repoPath: checkout, sandboxLoopback: false } });
     expect(refused.exitCode).not.toBe(0);
     expect(await answers()).toBe(false);
+  }, 120_000);
+
+  // Value: protects=a guest start command reaches no host off the Mac, reads no .env, reaches
+  // loopback, and a wildcard listener in its tree fails the bind check; fails_when=the start is
+  // given the project's hosts, the sandbox opens a non-loopback address or .env, or the tree walk
+  // misses srt's grandchild; why_new=sandboxes; no_claim=Docker on.
+  it('runs a guest start command with no hosts and no .env, and its bind check finds a wildcard listener', async () => {
+    writeFileSync(join(checkout, '.env'), `SECRET=${token}\n`);
+    const start = (
+      command: string,
+      signal: AbortSignal,
+      port: number,
+      onSpawn?: (pid: number) => void,
+    ) =>
+      guestRun({
+        gate,
+        phase: GuestPhase.Start,
+        command,
+        worktree: checkout,
+        docker: false,
+        // The project's hosts: the build's alone, so the start must not reach this one.
+        projectRules: [{ toolName: 'SandboxNetworkAccess', pattern: '127.0.0.1' }],
+        env: env(),
+        linkId: mintId('ReviewLink'),
+        generation: 1,
+        shellOrigin: 'https://r1-guest.10db.page',
+        port,
+        logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
+        checkouts: [checkout],
+        signal,
+        ...(onSpawn === undefined ? {} : { onSpawn }),
+      });
+    try {
+      const probes: Record<string, string> = {
+        'project-host': `curl -fsS -m 10 --noproxy '' -x "$HTTP_PROXY" http://127.0.0.1:${String(webPort)}/`,
+        dotenv: 'cat .env',
+        loopback: connect(String(webPort)),
+        'app-url': `test "$TENDB_APP_URL" = 'http://127.0.0.1:${String(webPort)}'`,
+        // TEST-NET-1, which nothing routes: the sandbox refuses the connect before any packet leaves.
+        'off-mac': `node -e "require('net').connect(80, '192.0.2.1').on('connect', () => process.exit(0)).on('error', (e) => process.exit(e.code === 'EPERM' || e.code === 'EACCES' ? 1 : 0)); setTimeout(() => process.exit(0), 3000)"`,
+      };
+      const script = Object.entries(probes)
+        .map(
+          ([name, command]) =>
+            `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
+        )
+        .join('\n');
+      const probed = await start(script, new AbortController().signal, webPort);
+      expect(probed.exitCode, probed.tail).toBe(0);
+      expect(
+        Object.fromEntries(
+          [...probed.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
+        ),
+      ).toEqual({
+        'project-host': 'denied',
+        dotenv: 'denied',
+        loopback: 'ok',
+        'app-url': 'ok',
+        'off-mac': 'denied',
+      });
+
+      const deps = { table: systemProcessTable, sockets: systemListeningSockets };
+      // `ended` runs before the run is waited for: a process that left the group still holds its output.
+      const verdictOf = async (command: string, ended: () => void = () => undefined) => {
+        const free = createServer();
+        await listen(free, 0);
+        const address = free.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        await new Promise<void>((resolve) =>
+          free.close(() => {
+            resolve();
+          }),
+        );
+        const abort = new AbortController();
+        let leader = 0;
+        const since = Date.now();
+        const serving = start(command, abort.signal, port, (pid) => {
+          leader = pid;
+        });
+        try {
+          return await waitForAsync(async () => {
+            if (leader === 0) return undefined;
+            const verdict = await bindCheck(deps, { leader, port, since, docker: false });
+            return verdict.ok || verdict.why !== NO_LISTENER ? verdict : undefined;
+          }, 30_000);
+        } finally {
+          abort.abort();
+          ended();
+          await serving;
+        }
+      };
+      // Each server listens on the port the guest is given, as a guest start command does.
+      const PORT = 'Number(new URL(process.env.TENDB_APP_URL).port)';
+      const serve = (host: string): string =>
+        `exec node -e "require('net').createServer().listen(${PORT}, '${host}')"`;
+      expect(await verdictOf(serve('0.0.0.0'))).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+      expect(await verdictOf(serve('127.0.0.1'))).toEqual({ ok: true });
+      // A UDP socket on every address, beside a loopback listener.
+      writeFileSync(
+        join(checkout, 'udp.mjs'),
+        "import { createServer } from 'node:net'; import { createSocket } from 'node:dgram';\n" +
+          `createServer().listen(${PORT}, '127.0.0.1'); createSocket('udp4').bind(0, '0.0.0.0');\n`,
+      );
+      expect(await verdictOf('exec node udp.mjs')).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+      // A server that leaves the group and the tree (a new session, a second fork) is still found.
+      writeFileSync(
+        join(checkout, 'stray.mjs'),
+        "import { createServer } from 'node:net'; import { writeFileSync } from 'node:fs';\n" +
+          `createServer().listen(${PORT}, '0.0.0.0', () => writeFileSync('stray.pid', String(process.pid)));\n`,
+      );
+      const strayPid = join(checkout, 'stray.pid');
+      const endStray = (): void => {
+        if (existsSync(strayPid)) process.kill(Number(readFileSync(strayPid, 'utf8')), 'SIGKILL');
+      };
+      expect(
+        await verdictOf(
+          `perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exit 0 if fork; exec "node", "stray.mjs"'; sleep 60`,
+          endStray,
+        ),
+      ).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+    } finally {
+      for (const name of ['.env', 'udp.mjs', 'stray.mjs', 'stray.pid'])
+        rmSync(join(checkout, name), { force: true });
+    }
   }, 120_000);
 
   // srt exits 0 when its own child dies by TERM or INT: none of these may pass.
