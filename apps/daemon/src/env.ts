@@ -98,6 +98,10 @@ const DaemonEnv = z.object({
   TENDB_LIVE_CODEX: z.enum(['0', '1']).optional(),
   // Test only: runs browser.live.test.ts on the pinned Chromium, against loopback servers of its own.
   TENDB_LIVE_BROWSER: z.enum(['0', '1']).optional(),
+  // Test only: the address of a deployed review router that review-road.live.test.ts connects to, with
+  // TENDB_LIVE_REVIEW_SETUP_KEY, its setup key. The test keeps its secrets in memory, never the Keychain.
+  TENDB_LIVE_REVIEW_ROUTER: z.url().optional(),
+  TENDB_LIVE_REVIEW_SETUP_KEY: z.string().min(1).max(200).optional(),
 });
 export type DaemonEnv = z.infer<typeof DaemonEnv>;
 

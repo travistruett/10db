@@ -191,6 +191,9 @@ import {
   lsofHolderOf,
   startShareListener,
 } from '../sharing';
+import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
+import { createRouterConnection } from '../review-links';
+import { createTunnel } from '../review-tunnel';
 import {
   allCheckouts,
   createBaseUpdates,
@@ -640,6 +643,12 @@ export interface DaemonOptions {
    * The lane browser: the pinned build (the entry point), or a driver tests give. Absent, lanes get no
    * browser tools and nothing is fetched.
    */
+  /**
+   * The review road: the door, the tunnel and this Mac's connection to its review router (Settings › Remote
+   * Access › Review Links). Off unless given, so an in-process test never starts the door or reads the
+   * Keychain for it; the entry point gives it. `doorDir` is the door's folder, kept short for its socket's path.
+   */
+  readonly reviewRoad?: { readonly doorDir: string };
   readonly laneBrowser?:
     | { readonly kind: 'pinned' }
     | { readonly kind: 'given'; readonly launch: LaunchLaneDriver; readonly readers: PortReaders };
@@ -3844,6 +3853,44 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });
+  const reviewRoad = opts.reviewRoad ? makeReviewRoad(opts.reviewRoad.doorDir) : null;
+  function makeReviewRoad(doorDir: string) {
+    const roadLog = logger.child({ component: 'review-road' });
+    // The door runs under the gate's sandbox; a daemon with none (fake sessions) can't start it.
+    const launch: DoorLaunch =
+      opts.sandbox && sandboxRoots?.refusal === null && runtime
+        ? gateDoorLaunch({
+            home: homedir(),
+            dataDir: opts.dataDir,
+            loginConfigDir: launcher.loginConfigDir(),
+            loginCodexHome: launcher.loginCodexHome(),
+            ...sandboxDepsOf(sandboxRoots),
+            log: roadLog,
+            runtime,
+          })
+        : () =>
+            Promise.reject(
+              new Error('This daemon runs without the sandbox, so it starts no review door.'),
+            );
+    const keychain = opts.keychain ?? unavailableKeychain;
+    const door = createDoorHost({
+      dir: doorDir,
+      launch,
+      ledgerDir: opts.dataDir,
+      logger: roadLog,
+    });
+    // Made once: the tunnel ends what an earlier start left as it is made.
+    const tunnel = createTunnel({ dataDir: opts.dataDir, keychain, door, logger: roadLog });
+    const connection = createRouterConnection({
+      state,
+      keychain,
+      tunnel,
+      doorSocket: door.socketPath,
+      clock,
+      logger: roadLog,
+    });
+    return { tunnel, connection };
+  }
   const httpLog = logger.child({ component: 'http' });
   const lagLog = logger.child({ component: 'event-loop' });
   const stopLagMonitor = startLagMonitor({
@@ -3863,6 +3910,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
+    ...(reviewRoad ? { reviewRouter: reviewRoad.connection } : {}),
     appDir: opts.appDir ?? null,
     push: pushService,
     devices,
@@ -4102,6 +4150,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
+      // `cloudflared` first, then the door: nothing reaches the Mac from outside while the rest stops.
+      await reviewRoad?.tunnel.stop().catch((error: unknown) => {
+        logger.warn({ err: error }, 'the review road did not stop cleanly');
+      });
       // First: a check that is holding the scheduler back would otherwise start it again while the
       // rest of this shutdown runs. Its flags are set at the call; what it settles on is a stage
       // under way, killed with the gh it started, which is awaited beside the delivery jobs.
