@@ -596,7 +596,14 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await titleRow.getByRole('button', { name: 'More ways to open' }).click();
   await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
-  await expect(share.getByText(/router/i).first()).toBeVisible();
+  await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
+  // Escape closes only the limits modal drawn over the dialog.
+  await share.getByRole('button', { name: 'Ways to limit this' }).click();
+  const limits = page.getByRole('dialog', { name: /^Ways to limit what/ });
+  await expect(limits).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(limits).toHaveCount(0);
+  await expect(share).toBeVisible();
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
