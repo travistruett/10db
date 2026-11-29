@@ -20,32 +20,20 @@
   instruction still reaches it.
 - **Calls you might disagree with.** Index-mode briefs stay off until their eval runs. The sandbox
   profile's text is Core work, so it has its own follow-up. Your own setup (skills, plugins, servers,
-<<<<<<< b9098db9e288082434251df3aa292d81e32cdf54
-  claude.ai connectors) is measured, not turned off. Lanes now say `ENABLE_TOOL_SEARCH=true` themselves
-  (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway defers its tools as the plan does,
-  and run with auto memory off, as you decided (`autoMemoryEnabled: false` in the lane's settings). Your
-  `~/.claude/CLAUDE.md` `@` line stays unexpanded.
+  claude.ai connectors) all comes along unless you turn an item off. Lanes now say
+  `ENABLE_TOOL_SEARCH=true` themselves (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway
+  defers its tools as the plan does, and run with auto memory off, as you decided (`autoMemoryEnabled:
+false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpanded.
 - **Instructions read as Claude Code reads them.** A rule with `paths:` loads only in a lane whose areas
   it names, block HTML comments are dropped, and an unsandboxed lane no longer gets CLAUDE.md and the
   rules twice. The root `AGENTS.md` is 176 lines, its git-guard detail moved to `tests/repo/AGENTS.md`.
   Instructions per lane call: 8,238 tokens measured before, about 7,500 after (an estimate; see
   [Instructions per lane call](#instructions-per-lane-call)).
-||||||| 9fe4c1ab4
-  claude.ai connectors) is measured, not turned off. Lanes now say `ENABLE_TOOL_SEARCH=true` themselves
-  (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway defers its tools as the plan does,
-  and run with auto memory off, as you decided (`autoMemoryEnabled: false` in the lane's settings). Your
-  `~/.claude/CLAUDE.md` `@` line stays unexpanded.
-=======
-  claude.ai connectors) all comes along unless you turn an item off. Lanes now say
-  `ENABLE_TOOL_SEARCH=true` themselves (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway
-  defers its tools as the plan does, and run with auto memory off, as you decided (`autoMemoryEnabled:
-false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpanded.
 - **How to turn an item off.** Settings › a project › Trust has a card each for Your Skills, Your Plugins,
   Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
   Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
   Settings › Trust". Connectors exist only on Claude plan accounts, and their list shows once a Claude plan
   session has read it. The "Saving per call" column below is what each item costs a call while it is on.
->>>>>>> 8c6a568806ea1661bb52331c06d871c0298d25f0
 - **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
   Claude Code, the Claude login or `~/.claude/projects`. It fills the "Saving per call" column, the real
   skill call counts and the lane-start tables further down. Run this once on each login (the plan; Bedrock
