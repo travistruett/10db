@@ -506,16 +506,6 @@ async function main(): Promise<void> {
       ...(lanes.disallowedTools === undefined ? {} : { disallowedTools: lanes.disallowedTools }),
     };
     const sandbox = await measure(sandboxed, sandboxEnv);
-<<<<<<< 4666ff3b511d044f55331121b7dc6f7df96a767c
-    rows.push(delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandbox, builtins));
-    // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
-    const fs = lane.spec.settings.filesystem;
-    console.info(
-      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
-    );
-||||||| 706750439
-    rows.push(delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandbox, builtins));
-=======
     rows.push(
       delta(
         `Sandbox disallowed tools (${String(lanes.disallowedTools?.length ?? 0)} names)`,
@@ -524,7 +514,11 @@ async function main(): Promise<void> {
         sandboxedText,
       ),
     );
->>>>>>> 8c6a568806ea1661bb52331c06d871c0298d25f0
+    // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
+    const fs = lane.spec.settings.filesystem;
+    console.info(
+      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
+    );
 
     const harnessed: Options = { ...sandboxed, plugins: lanes.plugins ?? [] };
     const harness = await measure(harnessed, sandboxEnv);
