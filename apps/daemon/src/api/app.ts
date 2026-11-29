@@ -1378,12 +1378,15 @@ export function createApp(deps: ApiDeps) {
         } finally {
           forget();
         }
-        if (request !== null && !live()) {
-          // Handed over as the device went: the next window to ask draws it instead.
-          deps.screens.release(request.id);
-          return c.json({ error: 'unauthorized' }, 401);
+        if (ended.signal.aborted || !live()) {
+          // Handed over as the ask ended: the next window to ask draws it instead.
+          if (request !== null) deps.screens.release(request.id);
+          // Only a revoke is a 401, which the window reads as Pair Again; sharing that stopped or changed its
+          // name ends the ask as empty, and the window asks again.
+          return device !== null && !deps.devices.isActive(device)
+            ? c.json({ error: 'unauthorized' }, 401)
+            : c.body(null, 204);
         }
-        if (ended.signal.aborted) return c.json({ error: 'unauthorized' }, 401);
         if (request === null) return c.body(null, 204);
         // The render token never leaves this Mac: a frame on the share listener reads over its window's own
         // token, which the daemon holds to a screen's reads by the frame's header.
