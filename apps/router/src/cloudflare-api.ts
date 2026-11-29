@@ -10,11 +10,41 @@ const API = 'https://api.cloudflare.com/client/v4';
 
 export class CloudflareApiError extends Error {
   override readonly name = 'CloudflareApiError';
-  readonly status: number;
-  constructor(step: string, status: number, detail: string) {
-    super(`${step} answered ${String(status)}${detail === '' ? '' : `: ${detail}`}`);
+  /** The status Cloudflare answered; null when no answer came. */
+  readonly status: number | null;
+  constructor(message: string, status: number | null) {
+    super(message);
     this.status = status;
   }
+}
+
+function answered(step: string, status: number, detail: string): CloudflareApiError {
+  return new CloudflareApiError(
+    `${step} answered ${String(status)}${detail === '' ? '' : `: ${detail}`}`,
+    status,
+  );
+}
+
+/** Any failure as a `CloudflareApiError`, so every caller can report it. */
+export function asCloudflareApiError(error: unknown): CloudflareApiError {
+  if (error instanceof CloudflareApiError) return error;
+  return new CloudflareApiError(error instanceof Error ? error.message : String(error), null);
+}
+
+/** A failure whose undo failed too: it names what is left in the account for the builder to delete. */
+export function leftBehind(
+  failure: string,
+  undo: unknown,
+  made: { tunnelId: string | null; dnsRecordId: string | null },
+): CloudflareApiError {
+  const left = [
+    made.tunnelId === null ? null : `tunnel ${made.tunnelId}`,
+    made.dnsRecordId === null ? null : `DNS record ${made.dnsRecordId}`,
+  ].filter((part) => part !== null);
+  return new CloudflareApiError(
+    `${failure}; undoing it failed (${asCloudflareApiError(undo).message}), so ${left.join(' and ')} ${left.length === 1 ? 'is' : 'are'} left in the account`,
+    null,
+  );
 }
 
 const Envelope = z.object({
@@ -23,21 +53,30 @@ const Envelope = z.object({
   result: z.unknown(),
 });
 
-async function call(
+async function call<T>(
   config: RouterConfig,
   step: string,
   method: string,
   path: string,
+  result: z.ZodType<T>,
   body?: unknown,
-): Promise<unknown> {
-  const response = await fetch(`${API}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${config.cfApiToken}`,
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${config.cfApiToken}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch (error) {
+    throw new CloudflareApiError(
+      `${step} got no answer: ${asCloudflareApiError(error).message}`.slice(0, 300),
+      null,
+    );
+  }
   let envelope: z.infer<typeof Envelope> | null;
   try {
     const parsed = Envelope.safeParse(await response.json());
@@ -49,9 +88,11 @@ async function call(
     const detail = (envelope?.errors ?? [])
       .map((error) => `${String(error.code)} ${error.message}`)
       .join('; ');
-    throw new CloudflareApiError(step, response.status, detail.slice(0, 300));
+    throw answered(step, response.status, detail.slice(0, 300));
   }
-  return envelope.result;
+  const parsed = result.safeParse(envelope.result);
+  if (!parsed.success) throw answered(step, response.status, 'an answer of an unknown shape');
+  return parsed.data;
 }
 
 const Created = z.object({ id: z.string().min(1) });
@@ -74,43 +115,65 @@ export async function createInstallTunnel(
   let tunnelId: string | null = null;
   let dnsRecordId: string | null = null;
   try {
-    const tunnel = Created.parse(
-      await call(config, 'create the tunnel', 'POST', account, {
-        name: `10db-${input.install}`,
-        config_src: 'cloudflare',
-      }),
-    );
-    tunnelId = tunnel.id;
-    await call(config, 'set the ingress', 'PUT', `${account}/${tunnelId}/configurations`, {
-      config: {
-        ingress: [
-          { hostname: input.hostname, service: `unix:${input.doorSocket}`, originRequest: {} },
-          { service: 'http_status:404' },
-        ],
-      },
+    const tunnel = await call(config, 'create the tunnel', 'POST', account, Created, {
+      name: `10db-${input.install}`,
+      config_src: 'cloudflare',
     });
-    const record = Created.parse(
-      await call(config, 'add the DNS name', 'POST', `/zones/${config.zoneId}/dns_records`, {
+    tunnelId = tunnel.id;
+    await call(
+      config,
+      'set the ingress',
+      'PUT',
+      `${account}/${tunnelId}/configurations`,
+      z.unknown(),
+      {
+        config: {
+          ingress: [
+            { hostname: input.hostname, service: `unix:${input.doorSocket}`, originRequest: {} },
+            { service: 'http_status:404' },
+          ],
+        },
+      },
+    );
+    const record = await call(
+      config,
+      'add the DNS name',
+      'POST',
+      `/zones/${config.zoneId}/dns_records`,
+      Created,
+      {
         type: 'CNAME',
         name: input.hostname,
         content: `${tunnelId}.cfargotunnel.com`,
         proxied: true,
         comment: `10db review install ${input.install}`,
-      }),
+      },
     );
     dnsRecordId = record.id;
-    const token = z
-      .string()
-      .min(1)
-      .parse(await call(config, 'read the token', 'GET', `${account}/${tunnelId}/token`));
+    const token = await call(
+      config,
+      'read the token',
+      'GET',
+      `${account}/${tunnelId}/token`,
+      z.string().min(1),
+    );
     return { tunnelId, dnsRecordId, token };
   } catch (error) {
-    await deleteInstallTunnel(config, { tunnelId, dnsRecordId });
-    throw error;
+    const failure = asCloudflareApiError(error);
+    const made = { tunnelId, dnsRecordId };
+    try {
+      await deleteInstallTunnel(config, made);
+    } catch (undo) {
+      throw leftBehind(failure.message, undo, made);
+    }
+    throw failure;
   }
 }
 
-/** Deletes the DNS name and the tunnel; a part already gone, or never made, is skipped. */
+/**
+ * Deletes the DNS name and the tunnel; a part already gone, or never made, is skipped. Any other
+ * failure, no answer included, throws, so the caller keeps the ids.
+ */
 export async function deleteInstallTunnel(
   config: RouterConfig,
   made: { tunnelId: string | null; dnsRecordId: string | null },
@@ -120,7 +183,8 @@ export async function deleteInstallTunnel(
     try {
       await run();
     } catch (error) {
-      if (error instanceof CloudflareApiError && error.status !== 404) failures.push(error);
+      const failure = asCloudflareApiError(error);
+      if (failure.status !== 404) failures.push(failure);
     }
   };
   const { tunnelId, dnsRecordId } = made;
@@ -131,14 +195,17 @@ export async function deleteInstallTunnel(
         'delete the DNS name',
         'DELETE',
         `/zones/${config.zoneId}/dns_records/${dnsRecordId}`,
+        z.unknown(),
       ),
     );
   }
   if (tunnelId !== null) {
     const tunnel = `/accounts/${config.accountId}/cfd_tunnel/${tunnelId}`;
     // A tunnel with a connector still up is deleted once its connections are cleared.
-    await attempt(() => call(config, 'clear the connections', 'DELETE', `${tunnel}/connections`));
-    await attempt(() => call(config, 'delete the tunnel', 'DELETE', tunnel));
+    await attempt(() =>
+      call(config, 'clear the connections', 'DELETE', `${tunnel}/connections`, z.unknown()),
+    );
+    await attempt(() => call(config, 'delete the tunnel', 'DELETE', tunnel, z.unknown()));
   }
   const [first] = failures;
   if (first !== undefined) throw first;
@@ -155,7 +222,7 @@ export interface TokenProbe {
 export async function probeToken(config: RouterConfig): Promise<TokenProbe> {
   const reads = async (step: string, path: string) => {
     try {
-      await call(config, step, 'GET', path);
+      await call(config, step, 'GET', path, z.unknown());
       return true;
     } catch {
       return false;

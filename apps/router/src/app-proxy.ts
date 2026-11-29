@@ -18,25 +18,50 @@ const TICKET = /^[A-Za-z0-9_-]{16,128}$/;
 const DOOR_KEY_TTL_MS = 60_000;
 const doorKeys = new Map<string, { key: string; until: number }>();
 
-/** A `/__10db/` path, also when spelled with percent escapes. */
+const OWN_PATH = '/__10db';
+/** Rounds of percent-decoding before a path that still changes counts as the door's own. */
+const DECODE_ROUNDS = 4;
+/** The door's answer to a request it can't verify, the signature included. */
+const DOOR_REFUSED = 401;
+
+/**
+ * `/__10db` or a path under it in any spelling a server might read it as: percent escapes decoded,
+ * backslashes as slashes, repeated slashes collapsed, dot segments resolved, any case.
+ */
 function isOwnPath(pathname: string): boolean {
+  let path = pathname;
   try {
-    return pathname.startsWith('/__10db/') || decodeURIComponent(pathname).startsWith('/__10db/');
+    for (let round = 0; ; round += 1) {
+      const decoded = decodeURIComponent(path);
+      if (decoded === path) break;
+      if (round === DECODE_ROUNDS) return true;
+      path = decoded;
+    }
   } catch {
     return true;
   }
+  const segments: string[] = [];
+  for (const segment of path.replaceAll('\\', '/').split('/')) {
+    if (segment === '..') segments.pop();
+    else if (segment !== '' && segment !== '.') segments.push(segment);
+  }
+  const resolved = `/${segments.join('/')}`.toLowerCase();
+  return resolved === OWN_PATH || resolved.startsWith(`${OWN_PATH}/`);
 }
 
+/** The install's door key and whether it came from this isolate's cache rather than the object. */
 async function doorKeyOf(
   install: string,
   stub: DurableObjectStub<Install>,
-): Promise<string | null> {
+  fresh = false,
+): Promise<{ key: string; cached: boolean } | null> {
   const cached = doorKeys.get(install);
-  if (cached !== undefined && cached.until > Date.now()) return cached.key;
+  if (!fresh && cached !== undefined && cached.until > Date.now())
+    return { key: cached.key, cached: true };
   const key = await stub.doorKey();
   if (key === null) doorKeys.delete(install);
   else doorKeys.set(install, { key, until: Date.now() + DOOR_KEY_TTL_MS });
-  return key;
+  return key === null ? null : { key, cached: false };
 }
 
 /** The Mac's answer, streamed; the asleep page after the head limit, a 502 or a 530 (no connector). */
@@ -71,14 +96,25 @@ async function forward(input: {
   const cookies = cookiesForTheMac(request.headers);
   if (cookies !== null) headers.set('cookie', cookies);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-  const answer = await doorFetch({
-    domain: config.domain,
-    install,
-    doorKey,
-    frame: frame.data,
-    headers,
-    body: hasBody ? request.body : null,
-  });
+  const send = (key: string) =>
+    doorFetch({
+      domain: config.domain,
+      install,
+      doorKey: key,
+      frame: frame.data,
+      headers,
+      body: hasBody ? request.body : null,
+    });
+  let answer = await send(doorKey.key);
+  if (answer?.status === DOOR_REFUSED && doorKey.cached) {
+    // A refusal under a cached key may be a rotation: ask the object again rather than wait out the
+    // cache, and send once more when the key changed and there is no body already spent.
+    const current = await doorKeyOf(install, input.stub, true);
+    if (current !== null && current.key !== doorKey.key && !hasBody) {
+      await answer.body?.cancel();
+      answer = await send(current.key);
+    }
+  }
   if (answer === null || answer.status === 502 || answer.status === 530) {
     await answer?.body?.cancel();
     return asleepPage(shellOrigin, extra);

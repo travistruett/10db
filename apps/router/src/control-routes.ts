@@ -13,7 +13,14 @@ import {
   type CreateInstallAnswer,
 } from '@10db/contracts';
 import type { z } from 'zod';
-import { CloudflareApiError, createInstallTunnel, deleteInstallTunnel } from './cloudflare-api';
+import {
+  asCloudflareApiError,
+  createInstallTunnel,
+  deleteInstallTunnel,
+  leftBehind,
+  type CloudflareApiError,
+  type InstallTunnel,
+} from './cloudflare-api';
 import { sameSecret, sha256Hex } from './digests';
 import { tunnelHost } from './door-request';
 import { randomBase32 } from './encoding';
@@ -46,6 +53,25 @@ function badBody(reason: BodyRefusal): Response {
   }
 }
 
+function cloudflareFailure(error: CloudflareApiError): Response {
+  return json(502, { v: REVIEW_V, error: 'cloudflare', message: error.message });
+}
+
+/** Deletes a made tunnel after a later step failed; an undo that fails is answered with what is left. */
+async function undoTunnel(
+  config: RouterConfig,
+  tunnel: InstallTunnel,
+  failure: string,
+  answer: Response,
+): Promise<Response> {
+  try {
+    await deleteInstallTunnel(config, tunnel);
+    return answer;
+  } catch (undo) {
+    return cloudflareFailure(leftBehind(failure, undo, tunnel));
+  }
+}
+
 async function createInstall(request: Request, env: Env, config: RouterConfig): Promise<Response> {
   const key = bearer(request);
   if (key === null || !(await sameSecret(key, config.setupKey)))
@@ -54,7 +80,7 @@ async function createInstall(request: Request, env: Env, config: RouterConfig): 
   if (!body.ok) return badBody(body.reason);
   const install = ReviewInstallId.parse(randomBase32(8));
   const hostname = tunnelHost(install, config.domain);
-  let tunnel;
+  let tunnel: InstallTunnel;
   try {
     tunnel = await createInstallTunnel(config, {
       install,
@@ -62,20 +88,31 @@ async function createInstall(request: Request, env: Env, config: RouterConfig): 
       doorSocket: body.value.doorSocket,
     });
   } catch (error) {
-    if (!(error instanceof CloudflareApiError)) throw error;
-    return json(502, { v: REVIEW_V, error: 'cloudflare', message: error.message });
+    return cloudflareFailure(asCloudflareApiError(error));
   }
-  const controlToken = await mintControlToken(config.labelKey, install);
-  const created = await env.INSTALL.get(env.INSTALL.idFromName(install)).create({
-    install,
-    tokenHash: await sha256Hex(controlToken),
-    tunnelId: tunnel.tunnelId,
-    dnsRecordId: tunnel.dnsRecordId,
-    hostname,
-  });
+  // From here the tunnel exists, so every way out either records it in the object or deletes it.
+  let controlToken: string;
+  let created: boolean;
+  try {
+    controlToken = await mintControlToken(config.labelKey, install);
+    created = await env.INSTALL.get(env.INSTALL.idFromName(install)).create({
+      install,
+      tokenHash: await sha256Hex(controlToken),
+      tunnelId: tunnel.tunnelId,
+      dnsRecordId: tunnel.dnsRecordId,
+      hostname,
+    });
+  } catch (error) {
+    const failure = `recording the install failed: ${error instanceof Error ? error.message : String(error)}`;
+    return undoTunnel(config, tunnel, failure, refusal(500, 'internal'));
+  }
   if (!created) {
-    await deleteInstallTunnel(config, tunnel);
-    return refusal(409, 'install_taken');
+    return undoTunnel(
+      config,
+      tunnel,
+      `the install id ${install} is taken`,
+      refusal(409, 'install_taken'),
+    );
   }
   const answer: CreateInstallAnswer = {
     v: REVIEW_V,
