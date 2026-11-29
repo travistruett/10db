@@ -93,9 +93,11 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
       socket.end('ok');
     });
     webPort = await listen(web);
+    // A home of its own, laid out as the app's: the door's folder is a protected read there, and the
+    // builder's real toolchains are not read.
     launch = gateDoorLaunch({
-      home: homedir(),
-      dataDir: join(homedir(), 'Library', 'Application Support', '10db'),
+      home: root,
+      dataDir: join(root, 'Library', 'Application Support', '10db'),
       loginConfigDir: null,
       tmpRoot,
       filesRoot: join(root, 'r'),
@@ -114,8 +116,9 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
 
   it('binds its socket, reaches a loopback listener and reads no file outside its folder', async () => {
     // The door itself, from source under tsx, as the host starts it.
+    const dir = join(root, '.10db', 'review-door');
     const host = createDoorHost({
-      dir: join(root, 'door'),
+      dir,
       launch,
       ledgerDir: join(root, 'ledger'),
       logger: silentLogger,
@@ -128,9 +131,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
       await host.stop();
     }
 
-    // A program of its own under the same launch, as the bundle's one file runs.
-    const dir = join(root, 'probe-door');
-    mkdirSync(dir, { mode: 0o700 });
+    // A program of its own under the same launch, in the same folder, as the bundle's one file runs.
     writeFileSync(
       join(dir, 'probe.json'),
       JSON.stringify({ port: webPort, outside: join(root, 'canary') }),

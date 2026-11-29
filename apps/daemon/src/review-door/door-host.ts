@@ -3,11 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import type { Logger } from '../log';
 import { resolveReviewDoor } from '../paths';
 import { systemProcessTable } from '../sandbox';
+import { readCappedLines } from './capped-lines';
 import { DoorOutLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { TABLE_FILE, type DoorTable } from './table';
 
@@ -39,6 +39,10 @@ const TABLE_TIMEOUT_MS = 5_000;
 const KILL_AFTER_MS = 3_000;
 const POLL_MS = 50;
 const LEDGER_FILE = 'review-door.json';
+/** The longest line read from the door's stdout or stderr; a longer one is dropped unread. */
+const MAX_LINE_BYTES = 4096;
+/** At most one warning of each kind about the door's output in this long. */
+const WARN_WINDOW_MS = 10_000;
 
 /** The door's process group as started: its leader's pid and `ps`'s start time for it. */
 const LedgerRecord = z.strictObject({
@@ -109,12 +113,34 @@ interface Waiter {
   reject(error: Error): void;
 }
 
+/** One start of the door, with what its own stdout has reported. */
 interface Running {
   readonly child: ChildProcess;
   readonly pgid: number;
   readonly dispose: () => Promise<void>;
   exited: boolean;
   stopping: boolean;
+  /** The last table version written to this run; each `setTable` must name a higher one. */
+  requested: number;
+  /** The highest table version this run's stdout reported. */
+  reported: number;
+  waiters: Waiter[];
+}
+
+/** Logs `message` at most once a window, with how many were held back meanwhile. */
+function rateLimitedWarn(logger: Logger, message: string): (fields: object) => void {
+  let last = -Infinity;
+  let held = 0;
+  return (fields) => {
+    const now = Date.now();
+    if (now - last < WARN_WINDOW_MS) {
+      held += 1;
+      return;
+    }
+    last = now;
+    logger.warn({ ...fields, heldBack: held }, message);
+    held = 0;
+  };
 }
 
 /**
@@ -132,15 +158,19 @@ export function createDoorHost(deps: {
   const ledger = join(deps.ledgerDir, LEDGER_FILE);
   const mailListeners = new Set<() => void>();
   const exitListeners = new Set<() => void>();
-  let waiters: Waiter[] = [];
   let running: Running | null = null;
   let starting = false;
-  let reported = -1;
   let dropped = 0;
+  const warnDropped = rateLimitedWarn(
+    deps.logger,
+    'dropped an unreadable line from the review door',
+  );
+  const warnSays = rateLimitedWarn(deps.logger, 'the review door says');
 
-  const settle = (error: Error | null): void => {
-    const done = error === null ? waiters.filter((w) => w.version <= reported) : waiters;
-    waiters = waiters.filter((w) => !done.includes(w));
+  const settle = (run: Running, error: Error | null): void => {
+    const done =
+      error === null ? run.waiters.filter((w) => w.version <= run.reported) : run.waiters;
+    run.waiters = run.waiters.filter((w) => !done.includes(w));
     for (const waiter of done) {
       if (error === null) waiter.resolve();
       else waiter.reject(error);
@@ -201,17 +231,23 @@ export function createDoorHost(deps: {
     await rm(socketPath, { force: true });
   }
 
-  function onStdout(text: string): void {
+  const drop = (): void => {
+    dropped += 1;
+    warnDropped({ dropped });
+  };
+
+  /** A line from one run's stdout; a run that is no longer the running one is not listened to. */
+  function onStdout(run: Running, text: string): void {
+    if (running !== run) return;
     const line = parseLine(DoorOutLine, text);
     if (line === null) {
-      dropped += 1;
-      deps.logger.warn({ dropped }, 'dropped an unreadable line from the review door');
+      drop();
       return;
     }
     switch (line.kind) {
       case 'table':
-        reported = Math.max(reported, line.version);
-        settle(null);
+        run.reported = Math.max(run.reported, line.version);
+        settle(run, null);
         return;
       case 'mail':
         for (const listener of mailListeners) listener();
@@ -221,11 +257,26 @@ export function createDoorHost(deps: {
 
   function watch(run: Running): void {
     const { child } = run;
-    if (child.stdout !== null) createInterface({ input: child.stdout }).on('line', onStdout);
+    if (child.stdout !== null)
+      readCappedLines(
+        child.stdout,
+        MAX_LINE_BYTES,
+        (line) => {
+          onStdout(run, line);
+        },
+        drop,
+      );
     if (child.stderr !== null)
-      createInterface({ input: child.stderr }).on('line', (line) => {
-        deps.logger.warn({ line: line.slice(0, 500) }, 'the review door says');
-      });
+      readCappedLines(
+        child.stderr,
+        MAX_LINE_BYTES,
+        (line) => {
+          warnSays({ line: line.slice(0, 500) });
+        },
+        () => {
+          warnSays({ line: '(a line too long to read)' });
+        },
+      );
     // A write after the door went away is reported by its exit, not here.
     child.stdin?.on('error', () => undefined);
     child.once('exit', (code, signal) => {
@@ -233,7 +284,7 @@ export function createDoorHost(deps: {
       if (run.stopping) return;
       running = null;
       deps.logger.warn({ code, signal }, 'the review door exited');
-      settle(new DoorHostError('the review door exited before it served the table'));
+      settle(run, new DoorHostError('the review door exited before it served the table'));
       // srt's host is gone; nothing it started is left to hold the socket.
       signalGroup(run.pgid, 'SIGKILL');
       void run
@@ -251,7 +302,7 @@ export function createDoorHost(deps: {
     if (run === null) return;
     running = null;
     run.stopping = true;
-    settle(new DoorHostError('the review door was stopped'));
+    settle(run, new DoorHostError('the review door was stopped'));
     run.child.stdin?.end();
     await endGroup(run.pgid, () => run.exited && !groupAlive(run.pgid));
     await run.dispose();
@@ -272,7 +323,6 @@ export function createDoorHost(deps: {
         await chmod(deps.dir, 0o700);
         await endRecorded();
         await clearSocket();
-        reported = -1;
         const launched = await deps.launch({ entry: resolveReviewDoor(), dir: deps.dir });
         const { child } = launched;
         const pgid = child.pid;
@@ -286,6 +336,9 @@ export function createDoorHost(deps: {
           dispose: () => launched.dispose(),
           exited: false,
           stopping: false,
+          requested: -1,
+          reported: -1,
+          waiters: [],
         };
         running = run;
         watch(run);
@@ -305,13 +358,19 @@ export function createDoorHost(deps: {
     async setTable(table) {
       const run = running;
       if (run === null) throw new DoorHostError('the review door is not running');
+      const { version } = table;
+      // A version the run already has would be taken as reported before the door read it.
+      if (version <= run.requested)
+        throw new DoorHostError(
+          `table ${String(version)} is not newer than table ${String(run.requested)}, which the door already has`,
+        );
+      run.requested = version;
       const next = join(deps.dir, `${TABLE_FILE}.${randomBytes(6).toString('hex')}.tmp`);
       await writeFile(next, JSON.stringify(table), { mode: 0o600 });
       await rename(next, join(deps.dir, TABLE_FILE));
-      const { version } = table;
       const reportedNow = new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {
-          waiters = waiters.filter((w) => w !== waiter);
+          run.waiters = run.waiters.filter((w) => w !== waiter);
           reject(new DoorHostError(`the review door did not report table ${String(version)}`));
         }, TABLE_TIMEOUT_MS);
         const waiter: Waiter = {
@@ -325,10 +384,9 @@ export function createDoorHost(deps: {
             reject(error);
           },
         };
-        waiters.push(waiter);
+        run.waiters.push(waiter);
       });
       run.child.stdin?.write(lineOf({ kind: 'reload', version }));
-      settle(null);
       return reportedNow;
     },
     onMail(listener) {
