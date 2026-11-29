@@ -10,6 +10,7 @@
         "test/fake-srt.ts",
         "src/builder-mcp.ts",
         "src/conversation/extract-worker.ts",
+        "src/review-door/main.ts",
         "src/watchdog/worker.ts",
         "src/watchpoints/line-worker.ts"
       ],
