@@ -14,7 +14,7 @@ import {
   type Keychain,
 } from '../environment';
 import type { Logger } from '../log';
-import { rateLimitedWarn, readCappedLines, type DoorHost } from '../review-door';
+import { rateLimitedWarn, readCappedLines, type DoorHost, type DoorLink } from '../review-door';
 import { systemProcessTable } from '../sandbox';
 import { CLOUDFLARED_PIN } from './cloudflared-pin';
 import { dnsLookup, resolveEdge, type EdgeLookup } from './edge';
@@ -33,6 +33,14 @@ export interface Tunnel {
   status(): { state: ReviewTunnelState; refusal: string | null };
   /** Fetches and checks the pinned copy without starting it; Connect calls it. */
   prepare(): Promise<void>;
+  /** Where the table's links come from. `doorStarted` is true for the first table of a door's run. */
+  serve(links: (doorStarted: boolean) => readonly DoorLink[]): void;
+  /** Writes the table from the source now. Resolves once the door reports it; at once when no door runs. */
+  refresh(): Promise<void>;
+  /** `cloudflared` reached Running. */
+  onRunning(listener: () => void): () => void;
+  /** Resolves once no hold is out and the door and `cloudflared` have stopped. Closes nothing. */
+  idle(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -65,6 +73,17 @@ interface Running {
 }
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/**
+ * The words a refusal shows: a raw fs error becomes a `TunnelError` naming its code, never its path,
+ * since the refusal is served to paired devices.
+ */
+function typed(error: unknown): Error {
+  if (!(error instanceof Error)) return new TunnelError(words(error));
+  const code = 'code' in error ? error.code : undefined;
+  if (!('syscall' in error) || typeof code !== 'string') return error;
+  return new TunnelError(`a file the review road needs could not be used (${code})`);
+}
 
 /** `/usr/bin/sandbox-exec` with the profile, written beside the tunnel's other files, in its own group. */
 function sandboxLaunch(profileFile: string): TunnelLaunch {
@@ -148,6 +167,13 @@ export function createTunnel(deps: {
         { download: downloadFile, extract: extractWithTar },
         options,
       ));
+  // One at a time: Connect's `replaceRefused` would otherwise remove a copy a hold is installing.
+  let ensuring: Promise<unknown> = Promise.resolve();
+  const ensureOne = (options?: { replaceRefused?: boolean }): Promise<string> => {
+    const run = ensuring.then(() => ensure(options));
+    ensuring = run.catch(() => undefined);
+    return run;
+  };
   const lookup = deps.lookup ?? dnsLookup;
   const log = deps.logger;
   const warnSays = rateLimitedWarn(log, 'cloudflared says');
@@ -167,7 +193,11 @@ export function createTunnel(deps: {
   let running: Running | null = null;
   let timer: NodeJS.Timeout | null = null;
   let backoffMs = FIRST_BACKOFF_MS;
+  /** The only table version counter: every table the door is given is written here. */
   let tableVersion = 0;
+  let source: ((doorStarted: boolean) => readonly DoorLink[]) | null = null;
+  const runningListeners = new Set<() => void>();
+  let idleWaiters: (() => void)[] = [];
   // One step at a time, so the door is never started and stopped at once.
   let chain: Promise<void> = clearLeftovers();
 
@@ -318,8 +348,37 @@ export function createTunnel(deps: {
     await deps.door.start(Buffer.from(key, 'base64'));
     doorUp = true;
     doorStartedAt = Date.now();
+    // Every start writes the links from the source, so a restarted door serves what the last one did.
     tableVersion += 1;
-    await deps.door.setTable({ v: 1, version: tableVersion, links: [] });
+    await deps.door.setTable({ v: 1, version: tableVersion, links: [...(source?.(true) ?? [])] });
+  }
+
+  /** The table from the source, on the chain; a table the door didn't take restarts it. */
+  async function refreshTable(): Promise<void> {
+    // Read through a call: `doorUp` changes across the awaits below.
+    const doorRuns = (): boolean => doorUp;
+    if (!doorRuns() || closed) return;
+    let links: DoorLink[];
+    try {
+      links = [...(source?.(false) ?? [])];
+    } catch (error) {
+      log.warn({ err: error }, "the review door's links could not be read");
+      return;
+    }
+    tableVersion += 1;
+    try {
+      await deps.door.setTable({ v: 1, version: tableVersion, links });
+    } catch (error) {
+      // A door that went away is written the links at its next start.
+      if (!doorRuns()) return;
+      // It kept its old table: restart it, so the start writes the source. `stop` fires no `onExit`.
+      log.warn({ err: error }, 'the review door did not take its table; restarting it');
+      doorUp = false;
+      await deps.door.stop().catch((stopError: unknown) => {
+        log.warn({ err: stopError }, 'the review door did not stop cleanly');
+      });
+      await step();
+    }
   }
 
   async function startCloudflared(executable: string, mine: number): Promise<void> {
@@ -336,6 +395,7 @@ export function createTunnel(deps: {
       realpath(deps.door.socketPath),
       realpath(executable),
     ]);
+    if (!doorUp) throw new TunnelError('the review door went away while cloudflared started');
     const realToken = join(realDir, 'token');
     // Built before the token is written: a path the profile refuses leaves nothing on disk.
     const profile = cloudflaredProfile({
@@ -401,7 +461,10 @@ export function createTunnel(deps: {
       pid === undefined ? undefined : (await systemProcessTable()).find((r) => r.pid === pid);
     if (row !== undefined && running === run && !run.exited)
       await writeLedger({ pid: row.pid, startedAt: row.startedAt });
-    if (mine === epoch && running === run && !run.stopping) state = ReviewTunnelState.Running;
+    if (mine === epoch && running === run && !run.stopping) {
+      state = ReviewTunnelState.Running;
+      for (const listener of runningListeners) listener();
+    }
   }
 
   function fetchPinned(mine: number): void {
@@ -409,7 +472,7 @@ export function createTunnel(deps: {
     if (fetching) return;
     fetching = true;
     // Not on the chain: a let-go while it runs stops the door at once, and the copy is kept.
-    ensure()
+    ensureOne()
       .then(
         (path) => {
           if (mine === epoch) exe = path;
@@ -417,7 +480,7 @@ export function createTunnel(deps: {
         (error: unknown) => {
           if (mine !== epoch) return;
           state = ReviewTunnelState.Refused;
-          refusal = words(error);
+          refusal = typed(error).message;
           log.warn({ err: error }, 'the pinned cloudflared was refused');
         },
       )
@@ -430,13 +493,18 @@ export function createTunnel(deps: {
   function halt(error: unknown): void {
     halted = true;
     state = ReviewTunnelState.Stopped;
-    refusal = words(error);
+    refusal = typed(error).message;
     log.warn({ err: error }, 'the review road did not start');
   }
 
   async function step(): Promise<void> {
     if (holds === 0 || closed || halted || state === ReviewTunnelState.Refused) {
       await stopRoad();
+      if (holds === 0) {
+        const waiters = idleWaiters;
+        idleWaiters = [];
+        for (const resolve of waiters) resolve();
+      }
       return;
     }
     if (timer !== null) return;
@@ -463,6 +531,8 @@ export function createTunnel(deps: {
     try {
       await startCloudflared(exe, mine);
     } catch (error) {
+      // A door that went away meanwhile (its socket gone) is no halt: its backoff restarts both.
+      if (!doorUp) return;
       if (mine === epoch) halt(error);
       schedule();
     }
@@ -527,11 +597,11 @@ export function createTunnel(deps: {
     async prepare() {
       try {
         // Connect replaces a copy that fails its check; a hold only refuses it.
-        await ensure({ replaceRefused: true });
+        await ensureOne({ replaceRefused: true });
       } catch (error) {
         if (holds === 0 || state === ReviewTunnelState.Refused) {
           state = ReviewTunnelState.Refused;
-          refusal = words(error);
+          refusal = typed(error).message;
         }
         throw error;
       }
@@ -542,6 +612,26 @@ export function createTunnel(deps: {
         state = ReviewTunnelState.Stopped;
         if (holds > 0 && !closed) schedule();
       }
+    },
+    serve(links) {
+      source = links;
+    },
+    refresh() {
+      const run = chain.then(refreshTable);
+      chain = run.catch((error: unknown) => {
+        log.warn({ err: error }, "the review door's table was not refreshed");
+      });
+      return chain;
+    },
+    onRunning(listener) {
+      runningListeners.add(listener);
+      return () => runningListeners.delete(listener);
+    },
+    idle() {
+      return new Promise((resolve) => {
+        idleWaiters.push(resolve);
+        if (holds === 0) schedule();
+      });
     },
     async stop() {
       closed = true;
