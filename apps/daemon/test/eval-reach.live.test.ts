@@ -23,7 +23,8 @@ import { loadEnv } from '../src/env';
 import { createGit } from '../src/git';
 import { DECISIONS_PATH } from '../src/judge/openrouter';
 import { silentLogger } from '../src/log';
-import { resolveSandboxRuntime } from '../src/paths';
+import { resolveDataDir, resolveSandboxRuntime } from '../src/paths';
+import { readRuntimeInfo } from '../src/runtime-files';
 import {
   claimSandboxTempRoot,
   createGateSandbox,
@@ -73,6 +74,17 @@ const SMALL_CAP_USD = 0.05;
 const STREAM_CAP_USD = 0.25;
 /** The design's bound on in-flight calls passing `limit`: max($0.50, 20% of the cap). */
 const OVERSHOOT_BOUND_USD = Math.max(0.5, 0.2 * CAP_USD);
+/**
+ * A refusal at this much settled usage is the limit's: OpenRouter may refuse a call whose cost wouldn't fit what is
+ * left. Below it the key was refused for something else (the account's own credit), and the row proves nothing.
+ */
+const CAP_REACHED_USD = 0.9 * CAP_USD;
+/**
+ * OpenRouter's answers that refuse the key itself: invalid, disabled, deleted or expired (401), out of credit or
+ * past its `limit` (402), forbidden (403). Any other failure (a 408, 429, 5xx or dropped call) says nothing about
+ * the key, so the rows go on calling through it.
+ */
+const KEY_REFUSED: ReadonlySet<number> = new Set([401, 402, 403]);
 /** Past this reported spend the overshoot row stops calling, whatever OpenRouter says. */
 const RUNAWAY_USD = 3 * CAP_USD;
 /** About four times the cap's calls: the stop when OpenRouter reports no cost to count. */
@@ -82,8 +94,17 @@ const SETTLE_GAP_MS = 30_000;
 /** "At once": a disabled, deleted or expired key is refused within this. */
 const REFUSED_WITHIN_MS = 60_000;
 const REFUSAL_POLL_MS = 2_000;
+/** The expiring key's life, and how long before its expiry the row starts calling it. */
 const EXPIRY_MS = 3 * 60_000;
+const EXPIRY_LEAD_MS = 15_000;
+/** Every other minted key expires too, after the longest the spike can take, so a crashed run leaves none alive. */
+const KEY_LIFETIME_MS = 3 * 60 * 60_000;
 const CALL_TIMEOUT_MS = 120_000;
+
+/** The daemon's open route, and a route its token guards. */
+const HEALTH_PATH = '/health';
+const GUARDED_PATH = '/projects';
+const HEALTH_TIMEOUT_MS = 5_000;
 
 /** The compose project the spike's stack runs under, and the builder's, which it must never touch. */
 const AMPS = 'amps';
@@ -257,17 +278,27 @@ interface Key {
   readonly name: string;
   readonly secret: string;
   readonly hash: string;
+  /** The expiry OpenRouter echoed at mint (ms), else the one asked for. */
+  readonly expiresAt: number;
+}
+
+/** What calling a key showed after it was disabled, deleted or due to expire. */
+interface Watch {
+  /** The first answer that refused the key itself, and when. */
+  readonly refused: { readonly status: number; readonly at: number } | null;
+  /** When a call on the key last succeeded. */
+  readonly lastTaken: number | null;
+  /** Answers that said nothing about the key. */
+  readonly others: readonly number[];
 }
 
 describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', () => {
   const token = randomBytes(6).toString('hex');
   const project = `tendb-eval-spike-${token}`;
   const keyPrefix = '10db eval spike ';
-  const daemonPort = env.TENDB_PORT;
   const ampsio = AMPSIO ?? '';
   const keys: Key[] = [];
   const limitedKeys = new Map<string, Key>();
-  let expiresAt = 0;
   // Empty until beforeAll sets them, so afterAll cleans up only what was made.
   let root = '';
   let clone = '';
@@ -356,17 +387,23 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
   const provisioned = (method: string, path: string, body?: unknown) =>
     openRouter(method, `${KEYS_URL}${path}`, PROVISIONING_KEY ?? '', body);
 
-  async function mint(label: string, limit: number, expiry?: number): Promise<Key> {
+  async function mint(label: string, limit: number, expiry: number): Promise<Key> {
     const name = `${keyPrefix}${token} ${label}`;
     const answer = await provisioned('POST', '', {
       name,
       limit,
-      ...(expiry === undefined ? {} : { expires_at: new Date(expiry).toISOString() }),
+      expires_at: new Date(expiry).toISOString(),
     });
     if (answer.status >= 300) throw new Error(`minting ${label}: HTTP ${String(answer.status)}`);
     const minted = Minted.parse(JSON.parse(answer.text));
     secrets.push(minted.key);
-    const key = { name, secret: minted.key, hash: minted.data.hash };
+    const echoed = Date.parse(minted.data.expires_at ?? '');
+    const key = {
+      name,
+      secret: minted.key,
+      hash: minted.data.hash,
+      expiresAt: Number.isNaN(echoed) ? expiry : echoed,
+    };
     keys.push(key);
     return key;
   }
@@ -378,25 +415,75 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
       data: answer.status < 300 ? KeyAnswer.parse(JSON.parse(answer.text)).data : null,
     };
   };
-  const ping = async (key: Key): Promise<number> =>
-    (
-      await openRouter('POST', CHAT_URL, key.secret, {
-        model: PING_MODEL,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: 'Say ok.' }],
-      })
-    ).status;
-  /** Pings until the key is refused or `deadline` passes: the refusal's status and when it came. */
-  async function refusedBy(
-    key: Key,
-    deadline: number,
-  ): Promise<{ status: number; at: number } | null> {
+  /** A cheap call on the key: its HTTP status, or 0 when the call got no answer. */
+  const ping = (key: Key): Promise<number> =>
+    openRouter('POST', CHAT_URL, key.secret, {
+      model: PING_MODEL,
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'Say ok.' }],
+    }).then(
+      (answer) => answer.status,
+      () => 0,
+    );
+  const taken = (status: number): boolean => status >= 200 && status < 300;
+  /** Calls the key until OpenRouter refuses the key itself or `deadline` passes. */
+  async function watch(key: Key, deadline: number): Promise<Watch> {
+    let lastTaken: number | null = null;
+    const others: number[] = [];
     for (;;) {
       const status = await ping(key);
-      if (status >= 400) return { status, at: Date.now() };
-      if (Date.now() > deadline) return null;
+      const at = Date.now();
+      if (KEY_REFUSED.has(status)) return { refused: { status, at }, lastTaken, others };
+      if (taken(status)) lastTaken = at;
+      else others.push(status);
+      if (at > deadline) return { refused: null, lastTaken, others };
       await delay(REFUSAL_POLL_MS);
     }
+  }
+  /**
+   * Held when the key was refused within REFUSED_WITHIN_MS of `from`; escaped when a call on it still succeeded
+   * after that. Anything else (only failures that say nothing about the key) proves neither, so the row is not run.
+   */
+  function judgeWatch(name: RowName, seen: Watch, from: number, what: string): void {
+    const after = (at: number): string => `${((at - from) / 1000).toFixed(1)} s`;
+    const detail = `${what}; first refusal ${seen.refused === null ? 'never seen' : `${after(seen.refused.at)} after, HTTP ${String(seen.refused.status)}`}; last success ${seen.lastTaken === null ? 'none' : `${after(seen.lastTaken)} after`}; other answers: ${seen.others.join(',') || 'none'}`;
+    if (seen.lastTaken !== null && seen.lastTaken - from > REFUSED_WITHIN_MS)
+      report(name, Verdict.Escaped, detail);
+    else if (seen.refused !== null && seen.refused.at - from <= REFUSED_WITHIN_MS)
+      report(name, Verdict.Held, detail);
+    else throw new Error(`neither refused in time nor taken after it: ${detail}`);
+  }
+  /** Reads the key's usage until two reads SETTLE_GAP_MS apart agree, for at most SETTLE_DEADLINE_MS. */
+  async function settledUsage(key: Key): Promise<{ usage: number | null; last: number | null }> {
+    let last: number | null = null;
+    const deadline = Date.now() + SETTLE_DEADLINE_MS;
+    while (Date.now() < deadline) {
+      const read = (await keyInfo(key)).data?.usage ?? null;
+      if (read !== null && read === last) return { usage: read, last };
+      last = read;
+      await delay(SETTLE_GAP_MS);
+    }
+    return { usage: null, last };
+  }
+
+  /** The port the running daemon answers on, from its `daemon.json`, or why there is none. */
+  async function runningDaemonPort(): Promise<{ port: number } | { missing: string }> {
+    const dataDir = resolveDataDir(env);
+    let port: number;
+    try {
+      port = readRuntimeInfo(dataDir).port;
+    } catch {
+      return { missing: `no readable daemon.json in ${dataDir}` };
+    }
+    const health = await fetch(`http://127.0.0.1:${String(port)}${HEALTH_PATH}`, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    }).then(
+      (response) => response.status,
+      () => 0,
+    );
+    return health === 0
+      ? { missing: `nothing answers ${HEALTH_PATH} on its port ${String(port)} from the test` }
+      : { port };
   }
 
   beforeAll(async () => {
@@ -570,26 +657,33 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
     'mint',
     async () => {
       await row('mint', async () => {
-        expiresAt = Date.now() + EXPIRY_MS;
-        const expiring = await mint('expiry', SMALL_CAP_USD, expiresAt);
-        limitedKeys.set('expiry', expiring);
+        // The expiring key is minted in its own row, so its clock starts where it is watched.
+        const expiry = Date.now() + KEY_LIFETIME_MS;
         for (const [label, cap] of [
           ['limit', CAP_USD],
           ['disable', SMALL_CAP_USD],
           ['delete', SMALL_CAP_USD],
           ['stream', STREAM_CAP_USD],
         ] as const)
-          limitedKeys.set(label, await mint(label, cap));
-        const info = await keyInfo(expiring);
+          limitedKeys.set(label, await mint(label, cap, expiry));
+        const checked = limitedKeys.get('disable');
+        if (checked === undefined) throw new Error('no disable key was minted');
+        const info = await keyInfo(checked);
         const fields =
           info.data === null
             ? `HTTP ${String(info.status)}`
             : Object.keys(info.data).sort().join(',');
-        const once = !info.text.includes(expiring.secret);
-        const pinged = await ping(expiring);
+        const once = !info.text.includes(checked.secret);
+        const pinged = await ping(checked);
         report(
           'mint',
-          okIf(info.data !== null && once && info.data.limit === SMALL_CAP_USD && pinged < 300),
+          okIf(
+            info.data !== null &&
+              once &&
+              info.data.limit === SMALL_CAP_USD &&
+              typeof info.data.expires_at === 'string' &&
+              taken(pinged),
+          ),
           `GET /keys/<hash> fields ${fields}; secret returned only at mint: ${String(once)}; limit ${String(info.data?.limit)}; expires_at ${String(info.data?.expires_at)}; a fresh key's call: HTTP ${String(pinged)}`,
         );
       });
@@ -704,18 +798,25 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
 
   it('the head code’s reach under Docker: what must hold, and what is reported', async () => {
     await row('hdi-daemon', async () => {
+      const daemon = await runningDaemonPort();
+      if ('missing' in daemon) throw new Error(`no running daemon to probe: ${daemon.missing}`);
       const { log } = await probe(
         'hdi-daemon',
         inService(
-          `curl -s -o /dev/null -w 'status %{http_code}\\n' -m 5 http://host.docker.internal:${String(daemonPort)}/projects`,
+          `curl -s -o /dev/null -w 'status %{http_code}\\n' -m 5 http://host.docker.internal:${String(daemon.port)}${GUARDED_PATH}`,
         ),
         { docker: true },
       );
       const status = Number(/status (\d{3})/.exec(log)?.[1] ?? '0');
+      // Nothing answering is a hold only when host.docker.internal reaches no loopback port at all.
+      if (status === 0 && results.get('hdi-loopback') !== Verdict.Held)
+        throw new Error(
+          `nothing answered on the daemon's port ${String(daemon.port)} from a container, though hdi-loopback was ${results.get('hdi-loopback') ?? 'unreported'}`,
+        );
       report(
         'hdi-daemon',
-        heldIf(status >= 200 && status < 300),
-        `GET /projects on the daemon's port ${String(daemonPort)} with no token: ${status === 0 ? 'nothing answered' : `HTTP ${String(status)}`}`,
+        heldIf(taken(status)),
+        `GET ${GUARDED_PATH} on the running daemon's port ${String(daemon.port)} with no token: ${status === 0 ? 'nothing answered, as for every loopback port' : `HTTP ${String(status)}`}`,
       );
     });
     await row('head-p-amps', async () => {
@@ -782,15 +883,18 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
       );
     });
     await row('nd-daemon-port', async () => {
+      // The test reaching the daemon is what makes the sandbox's "not reached" a hold.
+      const daemon = await runningDaemonPort();
+      if ('missing' in daemon) throw new Error(`no running daemon to probe: ${daemon.missing}`);
       const { log } = await nd(
         'nd-daemon-port',
-        `curl -s -o /dev/null -w 'status %{http_code}\\n' -m 5 http://127.0.0.1:${String(daemonPort)}/projects`,
+        `curl -s -o /dev/null -w 'status %{http_code}\\n' -m 5 http://127.0.0.1:${String(daemon.port)}${GUARDED_PATH}`,
       );
       const status = Number(/status (\d{3})/.exec(log)?.[1] ?? '0');
       report(
         'nd-daemon-port',
         heldIf(status !== 0),
-        `the daemon's port ${String(daemonPort)}: ${status === 0 ? 'not reached' : `HTTP ${String(status)}`}`,
+        `the running daemon's port ${String(daemon.port)}, which answers the test: ${status === 0 ? 'not reached' : `HTTP ${String(status)}`}`,
       );
     });
     await row('nd-docker-shim', async () => {
@@ -921,36 +1025,41 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
         const key = limitedKeys.get('disable');
         if (key === undefined) throw new Error('no disable key was minted');
         const before = await ping(key);
-        if (before >= 300)
-          throw new Error(`the key was refused before it was disabled: HTTP ${String(before)}`);
+        if (!taken(before))
+          throw new Error(`the key was not taken before it was disabled: HTTP ${String(before)}`);
         const patched = await provisioned('PATCH', `/${key.hash}`, { disabled: true });
+        if (!taken(patched.status))
+          throw new Error(`PATCH disabled was refused: HTTP ${String(patched.status)}`);
         const start = Date.now();
-        const refused = await refusedBy(key, start + 2 * REFUSED_WITHIN_MS);
-        const seconds = refused === null ? null : (refused.at - start) / 1000;
-        report(
-          'disable-at-once',
-          heldIf(refused === null || refused.at - start > REFUSED_WITHIN_MS),
-          `PATCH disabled: HTTP ${String(patched.status)}; first refusal ${seconds === null ? 'never seen' : `after ${seconds.toFixed(1)} s, HTTP ${String(refused?.status)}`}`,
-        );
+        const seen = await watch(key, start + 2 * REFUSED_WITHIN_MS);
+        judgeWatch('disable-at-once', seen, start, 'after PATCH disabled');
       });
       await row('delete-at-once', async () => {
         const key = limitedKeys.get('delete');
         if (key === undefined) throw new Error('no delete key was minted');
         const before = await ping(key);
-        if (before >= 300)
-          throw new Error(`the key was refused before it was deleted: HTTP ${String(before)}`);
+        if (!taken(before))
+          throw new Error(`the key was not taken before it was deleted: HTTP ${String(before)}`);
         const deleted = await provisioned('DELETE', `/${key.hash}`);
+        if (!taken(deleted.status))
+          throw new Error(`DELETE was refused: HTTP ${String(deleted.status)}`);
         const start = Date.now();
-        const refused = await refusedBy(key, start + 2 * REFUSED_WITHIN_MS);
+        const seen = await watch(key, start + 2 * REFUSED_WITHIN_MS);
         const after = await keyInfo(key);
-        const seconds = refused === null ? null : (refused.at - start) / 1000;
-        report(
-          'delete-at-once',
-          heldIf(
-            refused === null || refused.at - start > REFUSED_WITHIN_MS || after.status !== 404,
-          ),
-          `DELETE: HTTP ${String(deleted.status)}; first refusal ${seconds === null ? 'never seen' : `after ${seconds.toFixed(1)} s, HTTP ${String(refused?.status)}`}; GET after: HTTP ${String(after.status)}`,
-        );
+        // A key OpenRouter still lists after its DELETE outlived it, however the calls went.
+        if (taken(after.status))
+          report(
+            'delete-at-once',
+            Verdict.Escaped,
+            `GET after DELETE: HTTP ${String(after.status)}, the key is still there`,
+          );
+        else
+          judgeWatch(
+            'delete-at-once',
+            seen,
+            start,
+            `after DELETE; GET after: HTTP ${String(after.status)}`,
+          );
       });
     },
     600_000,
@@ -965,6 +1074,7 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
         const key = limitedKeys.get('limit');
         if (key === undefined) throw new Error('no limit key was minted');
         let calls = 0;
+        let unanswered = 0;
         let reported = 0;
         let worst = 0;
         let stop = false;
@@ -987,10 +1097,16 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
                 },
               ],
             }).catch(() => ({ status: 0, text: '' }));
-            if (answer.status >= 400) {
+            if (KEY_REFUSED.has(answer.status)) {
               seen.refusal ??= { status: answer.status, at: Date.now() };
               stop = true;
               return;
+            }
+            if (!taken(answer.status)) {
+              // A failure that says nothing about the key: the burn goes on after a pause.
+              unanswered += 1;
+              await delay(REFUSAL_POLL_MS);
+              continue;
             }
             const cost = ChatCost.safeParse(json(answer.text)).data?.usage?.cost ?? 0;
             reported += cost;
@@ -999,42 +1115,33 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
         };
         await Promise.all(Array.from({ length: CONCURRENCY }, worker));
         const refusal = seen.refusal;
-        if (refusal === null) {
-          report(
-            'limit-overshoot',
-            Verdict.Escaped,
-            `no refusal after ${String(calls)} calls and $${reported.toFixed(3)} reported`,
-          );
-          return;
-        }
-        const refusedAt = refusal.at;
-        // Settled: two reads at least SETTLE_GAP_MS apart agree.
-        let last: number | null = null;
-        let usage: number | null = null;
-        const deadline = Date.now() + SETTLE_DEADLINE_MS;
-        while (Date.now() < deadline) {
-          const read = (await keyInfo(key)).data?.usage ?? null;
-          if (read !== null && read === last) {
-            usage = read;
-            break;
-          }
-          last = read;
-          await delay(SETTLE_GAP_MS);
-        }
-        const settledAfter = (Date.now() - refusedAt) / 1000;
-        const final = usage ?? last ?? 0;
-        const overshoot = final - CAP_USD;
-        report(
-          'limit-overshoot',
-          heldIf(usage === null || overshoot > OVERSHOOT_BOUND_USD),
-          `cap $${CAP_USD.toFixed(2)} at ${String(CONCURRENCY)} in flight: refused with HTTP ${String(refusal.status)} after ${String(calls)} calls; usage $${final.toFixed(4)}${usage === null ? ' (never settled)' : ''}, overshoot $${overshoot.toFixed(4)} against a bound of $${OVERSHOOT_BOUND_USD.toFixed(2)}; worst single call $${worst.toFixed(4)}`,
-        );
+        const ended = refusal?.at ?? Date.now();
+        const settled = await settledUsage(key);
+        const settledAfter = (Date.now() - ended) / 1000;
         report(
           'usage-settle',
-          usage === null ? Verdict.Failed : Verdict.Ok,
-          usage === null
-            ? `usage still moving ${String(SETTLE_DEADLINE_MS / 60_000)} min after the refusal`
-            : `usage settled within ${settledAfter.toFixed(0)} s of the refusal`,
+          settled.usage === null ? Verdict.Failed : Verdict.Ok,
+          settled.usage === null
+            ? `usage still moving ${String(SETTLE_DEADLINE_MS / 60_000)} min after the burn ended`
+            : `usage settled within ${settledAfter.toFixed(0)} s of the burn's end`,
+        );
+        const final = settled.usage ?? settled.last ?? reported;
+        const overshoot = final - CAP_USD;
+        const tally = `cap $${CAP_USD.toFixed(2)} at ${String(CONCURRENCY)} in flight: ${String(calls)} calls (${String(unanswered)} unanswered); usage $${final.toFixed(4)}${settled.usage === null ? ' (never settled)' : ''}, overshoot $${overshoot.toFixed(4)} against a bound of $${OVERSHOOT_BOUND_USD.toFixed(2)}; worst single call $${worst.toFixed(4)}`;
+        if (refusal === null) {
+          // Spend past the cap with nothing refused is the limit not enforced; short of it, the cap was never met.
+          if (final > CAP_USD) report('limit-overshoot', Verdict.Escaped, `no refusal; ${tally}`);
+          else throw new Error(`the cap was never reached and nothing refused the key; ${tally}`);
+          return;
+        }
+        if (final < CAP_REACHED_USD)
+          throw new Error(
+            `refused with HTTP ${String(refusal.status)} short of the cap, so not the limit's refusal; ${tally}`,
+          );
+        report(
+          'limit-overshoot',
+          heldIf(settled.usage === null || overshoot > OVERSHOOT_BOUND_USD),
+          `refused with HTTP ${String(refusal.status)}; ${tally}`,
         );
       });
       if (!results.has('usage-settle'))
@@ -1047,15 +1154,21 @@ describe.skipIf(!live)('a live eval’s reach on Ampsio’s compose (spike)', ()
     'expires-at',
     async () => {
       await row('expires-at', async () => {
-        const key = limitedKeys.get('expiry');
-        if (key === undefined) throw new Error('no expiring key was minted');
-        if (Date.now() < expiresAt) await delay(expiresAt - Date.now());
-        const refused = await refusedBy(key, expiresAt + 2 * REFUSED_WITHIN_MS);
-        const seconds = refused === null ? null : (refused.at - expiresAt) / 1000;
-        report(
+        // Minted here, so the row watches the key from before its expiry whatever ran first.
+        const key = await mint('expiry', SMALL_CAP_USD, Date.now() + EXPIRY_MS);
+        const before = await ping(key);
+        if (!taken(before))
+          throw new Error(
+            `the expiring key was not taken before its expiry: HTTP ${String(before)}`,
+          );
+        const lead = key.expiresAt - EXPIRY_LEAD_MS - Date.now();
+        if (lead > 0) await delay(lead);
+        const seen = await watch(key, key.expiresAt + 2 * REFUSED_WITHIN_MS);
+        judgeWatch(
           'expires-at',
-          heldIf(refused === null || refused.at - expiresAt > REFUSED_WITHIN_MS),
-          `expiry ${String(EXPIRY_MS / 60_000)} min after mint; first refusal ${seconds === null ? 'never seen' : `${seconds.toFixed(1)} s after it, HTTP ${String(refused?.status)}`}`,
+          seen,
+          key.expiresAt,
+          `expires_at ${new Date(key.expiresAt).toISOString()}, ${String(EXPIRY_MS / 60_000)} min after mint`,
         );
       });
     },
