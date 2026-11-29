@@ -8,7 +8,7 @@ const LEAVES_TOOL_SEARCH_ALONE = [
   'CLAUDE_CODE_USE_FOUNDRY',
 ] as const;
 
-/** Models Claude Code gives no tool search: Haiku, and everything before Opus 4 and Sonnet 4. */
+/** Models Claude Code gives no tool search: the small family, and every generation before the fourth. */
 const NO_TOOL_SEARCH_MODEL = /haiku|claude-(?:[123](?:[.-]|$)|instant)/i;
 
 /**
