@@ -97,10 +97,10 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
   ([key, value]) => ['-c', `${key}=${value}`],
 );
 
-/** `removeWorktree` was asked to remove a path that is not a worktree 10db made. */
 /** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
 export const UNLISTED_WORKTREE = 'git lists no worktree there';
 
+/** `removeWorktree` was asked to remove a path that is not a worktree 10db made. */
 export class WorktreeNotOursError extends Error {
   override readonly name = 'WorktreeNotOursError';
   readonly path: string;
