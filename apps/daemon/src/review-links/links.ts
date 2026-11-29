@@ -51,7 +51,7 @@ import {
   type ReviewLinkRow,
   type WriteContext,
 } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { timerAt, type Clock, type Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { PassWorkDeps } from '../pass';
@@ -588,10 +588,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         .filter((at) => at > now),
     );
     if (!Number.isFinite(next)) return;
-    expiryTimer = clock.setTimeout(() => {
+    // A link lasts up to 30 days, past the longest delay a timer takes.
+    expiryTimer = timerAt(clock, new Date(next), () => {
       expiryTimer = null;
       tick();
-    }, next - now);
+    });
   }
 
   function tick(): void {
