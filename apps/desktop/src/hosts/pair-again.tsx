@@ -55,7 +55,7 @@ function KeychainRefused({
   return (
     <Stack gap="md">
       <Title order={2}>{`macOS wouldn't give 10db its key for ${host.name}`}</Title>
-      <Alert color="yellow" title="The Keychain said">
+      <Alert color="yellow" title="The Keychain Said">
         {words}
       </Alert>
       <Text size="sm">
@@ -114,7 +114,7 @@ function CodeForm({ host }: { readonly host: HostRef }) {
         {`This Mac no longer holds a key for ${host.name}. On ${host.name}, open Settings › Devices and press Pair a Device, then type the code shown.`}
       </Text>
       {reason === null ? null : (
-        <Alert color="red" title="Not paired">
+        <Alert color="red" title="Not Paired">
           {reason}
         </Alert>
       )}
