@@ -47,7 +47,7 @@ beside task 1. About 230 lines. Every later card codes against what this one lan
   `store/local-copies.ts` is: insert a link with its first generation; read by id, by label, all, and those not
   Ended; set a link's state with its failure; set a generation's state, port, host, cookies and worktree; end a
   link (state, `ended_at`); mark the router told; fold and set the quota fields; insert a note if its id is new
-  (answering whether it was); count a link's Sends in the last hour and in all (distinct `send_id`); delete a
+  (answering whether it was); count a link's Sends in all (distinct `send_id`); delete a
   link's notes, generations and row. No function takes a secret.
 - **The provisional migration.** Run `pnpm --filter @10db/db generate` and commit the one file it writes with
   its journal entry and snapshot. It exists so every later card's tests have the tables. It never reaches

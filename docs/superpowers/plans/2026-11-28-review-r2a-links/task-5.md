@@ -37,7 +37,7 @@ API's `POST /links`, `PUT /links/<label>` and `POST /links/<label>/check` (the R
   PBKDF2-SHA-256 at 100,000 iterations and a fresh 16-byte salt, as `apps/router/src/digests.ts` checks it;
   `POST /links` with the names (the builder's from the owner account, the reviewer's from `name`). The answer's
   label and hostname are checked against the contract's patterns and the install's own prefix. One write,
-  which reads `disconnecting()` and counts the links again and refuses as above when either fails (the router
+  which reads `disconnecting()` and that a router is still connected, and counts the links again and refuses as above when either fails (the router
   is then told `ended`),
   stores the link (Creating, the project's commands and adapter as they are now, `quota_from` now) and
   generation 1 (Queued). The answer is 202 with the row and `https://<label>.<domain>/#<secret>`. The secret
@@ -66,14 +66,14 @@ API's `POST /links`, `PUT /links/<label>` and `POST /links/<label>/check` (the R
   `putLink({ ended: true })`, mark the router told. A 404 counts as told; a router that can't be reached
   leaves `router_told_at` null.
 - **The tick,** every minute on the injected clock, and once at `start()`: end each link past `expiresAt`;
-  call `refresh()` when a link's `quota_from` is before today's start (the fold itself is `doorLinks`'); tell the router about each Ended link it hasn't been told
+  call `refresh()` when a link's `quota_from` is before today's start (the fold itself is `doorLinks`'); tell the router about each Ended or Failed link it hasn't been told
   of; run `GuestPreview.end` for an Ended or Failed link whose generation isn't Ended. Also a timer at the nearest
   `expiresAt`, so a link leaves the table within a second of expiring.
 - **`start()`.** After `GuestPreview.resume()`: take a hold for each link with a Live generation, `refresh()`,
   and run the job again for each Creating link. `onLost` makes a Ready link Broken and a Creating one Failed,
   out of the table first.
 - **Disconnect.** `router-connection.ts` takes `endLinks?: () => Promise<void>`. In order: `disconnecting()`
-  turns true; `endLinks()`; `await tunnel.idle()`, so the road has stopped before the tunnel is deleted;
+  turns true; `endLinks()`; `await tunnel.idle()` (at most 10 s), so the road has stopped before the tunnel is deleted;
   `DELETE /install`; the Mac is cleared; `endLinks()` once more, for a link a racing Create stored;
   `disconnecting()` turns false. `endAll` ends every link on the Mac as Revoke does but tells the router
   nothing, and marks every row told, Ended ones included, so the tick has nothing to retry against a router

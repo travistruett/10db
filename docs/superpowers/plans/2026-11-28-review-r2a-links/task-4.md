@@ -8,6 +8,8 @@ beside task 3. About 200 lines.
 
 - `apps/daemon/src/review-door/`: `requests.ts`, `forward.ts`, `limits.ts`, `table.ts`, `lines.ts`, `main.ts`,
   `door-host.ts`, `door.test.ts`, `AGENTS.md`.
+- `apps/daemon/src/review-door/index.ts`: export the `DoorLink` type (task 3 adds `DoorCookies` there first;
+  merge order 3 → 4).
 - `apps/daemon/src/review-tunnel/`: `tunnel.ts`, `index.ts`, `AGENTS.md`.
 - `apps/router/src/app-proxy.ts`, `apps/router/test/router.test.ts`, `apps/router/test/standin.ts` (only if the
   road test needs it).
@@ -44,13 +46,14 @@ anything the Worker answers.
   table; with no source, the empty one. `refresh()` goes on the supervisor's chain: with the door up it bumps
   the version, calls `source(false)`, and awaits `DoorHost.setTable`; with no door it resolves at once. A
   `refresh` that fails because the door went away resolves too: the next door start writes the links. A
-  `setTable` that times out (the door kept its old table) stops the door, so its restart reads the source;
+  `setTable` that times out (the door kept its old table) stops the door, so its restart reads the source (`DoorHost.stop()` fires no `onExit`, so the tunnel sets the
+  door down and schedules a step itself);
   `refresh` resolves once that table is reported. The tunnel keeps the only version counter.
   `review-road.live.test.ts`'s cache check hands its two links to `serve` and calls `refresh` instead of
   writing a table itself; every table a test builds gains `quotaFrom`.
 - **`onRunning`** fires each time `cloudflared` reaches Running.
 - **`idle()`** resolves once no hold is out and the chain has stopped `cloudflared` and the door. It closes
-  nothing, unlike `stop()`: a later hold starts the road again. Disconnect awaits it (task 5).
+  nothing, unlike `stop()`: a later hold starts the road again. Disconnect awaits it for at most 10 s (task 5), then goes on.
 - **`ensure()` runs one at a time:** `prepare()`'s `replaceRefused` waits for a hold's fetch, and a hold's fetch
   for `prepare()`, so neither removes a copy the other is installing.
 - **A door exit during `cloudflared`'s start backs off.** A `realpath` of the socket that fails with `ENOENT`

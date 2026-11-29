@@ -374,7 +374,7 @@ One integration branch, `feat/review-loop`. Each task is a worktree off it, merg
 | `apps/daemon/test/review-road.test.ts`, `review-road-flow.ts`| 4 only                | 5 and 6 have their own files                            |
 | `apps/daemon/test/gate-sandbox.seatbelt.test.ts`             | 3 only                | the guest's cases                                       |
 | `apps/router/test/standin.ts`                                | 4 → 5                 | each only adds what its test needs                      |
-| `apps/daemon/src/review-door/index.ts` | 3 → 4 | 3 adds one export (`DoorTable`) |
+| `apps/daemon/src/review-door/index.ts` | 3 → 4 | 3 adds `DoorCookies`; 4 exports the `DoorLink` type |
 | `apps/daemon/src/preview/index.ts`, `pictures/index.ts` | 3 only | the exports it needs |
 
 1. `task-1.md` (Core, git): the review commit and a detached worktree; settles unknown 11. About 250 lines.

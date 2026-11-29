@@ -9,7 +9,7 @@ outside person drives). Track A, after tasks 1 and 2 are merged; runs beside tas
   (one command through the gate runner), `bind-check.ts` (the `lsof` parser and the check); `index.ts` and
   `AGENTS.md` (task 1 made them). No ledger of its own: `openPreviewLedger`, through `preview/index.ts`.
 - One-line exports: `restartsLeft` from `preview/index.ts`, `parseLoginUrl` from `pictures/index.ts`,
-  `DoorTable` from `review-door/index.ts`.
+  `DoorCookies` (the door's cookie rule alone: host-only cookies, at most 32) from `review-door/index.ts`.
 - `apps/daemon/src/daemon/start.ts`: make the `GuestPreview`; `resume()` after the stores are open; `stop()` at
   shutdown, before the tunnel.
 - `apps/daemon/test/gate-sandbox.seatbelt.test.ts`: the guest's cases. New test:
@@ -42,8 +42,8 @@ command, its ledger and its abort); `createNodeModulesTemplates` (`delivery/node
      with `parseLoginUrl`; the daemon fetches that path on the guest's own port, following at most 5 redirects
      that stay on that origin, and keeps each `Set-Cookie` with any `Domain` attribute removed. Those are the
      generation's `cookies`. A sign-in that fails fails the build with its reason, and so does a cookie the
-     door's table refuses: parse a one-link `DoorTable` holding them (printable, at most 4,096 characters, at
-     most 32), since one bad entry would stop every later table write.
+     door's table refuses: parse them with `DoorCookies` (printable, at most 4,096 characters, at most 32), the
+     cookie rule alone, not a made-up table, since one bad entry would stop every later table write.
   6. The outcome: the port, `host` (`127.0.0.1:<port>`) and the cookies; or the reason and the output's last
      4 KB. A failure ends the server and removes the worktree; the ref stays until `end`.
 - **While it serves.** An exit is restarted at most 3 times in 10 minutes, on a new port when the old one is
