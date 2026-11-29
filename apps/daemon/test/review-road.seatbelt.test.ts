@@ -1,15 +1,16 @@
 import { execFile, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, get } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../src/review-door';
-import { cloudflaredProfile } from '../src/review-tunnel';
+import { REVIEW_DOOR_KEY_ACCOUNT, type Keychain } from '../src/environment';
+import { cloudflaredProfile, createTunnel } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
 
 /**
@@ -148,6 +149,50 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
       await probe.dispose();
     }
   }, 60_000);
+
+  it("leaves no token on disk when cloudflared's launch throws", async () => {
+    const dataDir = join(root, 'Library', 'Application Support', '10db');
+    const keychain: Keychain = {
+      read: () => null,
+      readAsync: (account) =>
+        Promise.resolve(
+          account === REVIEW_DOOR_KEY_ACCOUNT ? randomBytes(32).toString('base64') : `t-${token}`,
+        ),
+      write: () => undefined,
+      remove: () => undefined,
+    };
+    const tunnel = createTunnel({
+      dataDir,
+      keychain,
+      door: createDoorHost({
+        dir: join(root, '.10db', 'review-door'),
+        launch,
+        ledgerDir: dataDir,
+        logger: silentLogger,
+      }),
+      logger: silentLogger,
+      launch: () => {
+        throw new Error('sandbox-exec is missing');
+      },
+      ensure: () => Promise.resolve('/usr/bin/true'),
+      lookup: () => Promise.reject(new Error('no network in tests')),
+    });
+    const letGo = tunnel.hold();
+    try {
+      await vi.waitFor(
+        () => {
+          expect(tunnel.status().refusal).toContain('sandbox-exec is missing');
+        },
+        { timeout: 30_000, interval: 50 },
+      );
+      expect(
+        readdirSync(join(dataDir, 'review-tunnel')).filter((f) => f.startsWith('token')),
+      ).toEqual([]);
+    } finally {
+      letGo();
+      await tunnel.stop();
+    }
+  }, 60_000);
 });
 
 /** What a client run under a profile got: its exit status and what it printed. */
@@ -195,8 +240,9 @@ describe.skipIf(!SEATBELT)("cloudflared's profile (Seatbelt)", () => {
     };
     const v4 = await listen(answer());
     const v6 = await listen(answer(), 0, '::1');
-    // On every address, so the Mac's own LAN address answers on 7844 too, as R0 measured it.
+    // On every IPv4 address, so the Mac's own LAN address answers on 7844 too, and on IPv6 loopback.
     await listen(answer(), 7844, '0.0.0.0');
+    await listen(answer(), 7844, '::1');
     const own = Object.values(networkInterfaces())
       .flat()
       .find((address) => address?.family === 'IPv4' && !address.internal)?.address;
@@ -221,16 +267,19 @@ describe.skipIf(!SEATBELT)("cloudflared's profile (Seatbelt)", () => {
     writeFileSync(join(root, 'open.sb'), '(version 1)\n(allow default)\n');
     expect((await dial(join(root, 'open.sb'), '127.0.0.1', '7844')).status).toBe(0);
     expect((await dial(join(root, 'open.sb'), ownAddress, '7844')).status).toBe(0);
+    expect((await dial(join(root, 'open.sb'), '::1', '7844')).status).toBe(0);
 
     for (const [host, port] of [
       ['127.0.0.1', String(v4)],
       ['::1', String(v6)],
       ['127.0.0.1', '7844'],
+      ['::1', '7844'],
       [ownAddress, '7844'],
     ] as const) {
       const got = await dial(nc, host, port);
       expect(got.status, `${host} port ${port}`).not.toBe(0);
-      expect(got.text).toContain('Operation not permitted');
+      // The connect itself was refused, not nc's exec, which prints the same words.
+      expect(got.text).toMatch(/connectx to .* failed: Operation not permitted/);
     }
     const home = await underProfile(curl, '/usr/bin/curl', [
       '-sS',
