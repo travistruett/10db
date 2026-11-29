@@ -23,8 +23,11 @@
 - A separate copy's commands carry `TENDB_COPY_ID` (`withCopyId`, `command-env.ts`): applied last to a lane's command env and `shellEnv`, a gate's env and each MCP server's env, over whatever the project's env or a server's own `env` set, and absent for a session or gate with no copy. The caller passes `copyIdForBatch` (`delivery/copy-id.ts`), which throws `CopyJournalMissingError` for a copy batch with no readable journal, so such a session or gate doesn't run. Chats, passes and the builder's own git have no batch and pass none.
 - `allowUnsandboxedCommands` is `false` in every profile but an attended chat's session (`LaneSessionInput.allowUnsandboxedCommands`, set from the shape preparer's `unsandboxedAsk`): Claude Code then lets a command ask to run outside the sandbox, and the chat's PreToolUse hook and the builder decide each one. Lanes, passes, the gate and MCP servers keep it `false`. An allowed command's environment is the session's (in auto mode with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0`, so Claude Code's own variables are visible to it), as Full access's and a terminal's are.
 - `GateRunInput.ownFolder` runs one of 10db's own programs, the review door, whose folder is the run's
-  checkout and never a project's: the folder opens for reading and writing past a protected read that is
-  or holds it (`LaneProfileInput.ownDir`: one in it is left out, one over it stays and srt's later allow
-  reopens the folder), never past a secret or a sandbox root; it is the one place besides the temp dir a
-  Unix socket may be bound; and `programReads` (node, and the bundle or the source workspace) open
-  read-only. `test/review-road.seatbelt.test.ts` holds it.
+  checkout and never a project's. The folder opens for reading and writing past a protected read that is
+  it (left out) or holds it (it stays, and srt's later allow of the folder reopens it); a protected read
+  inside the folder, a secret and a sandbox root stay closed. srt renders a deny that lies inside an
+  allowed path after every allow, so a read that holds a protected read over the folder would close the
+  folder again: `buildLaneProfile` refuses it (`ownDir`). The folder is the one place besides the temp dir
+  a Unix socket may be bound; the run reads `programReads` (node, and the bundle or what tsx needs from
+  source, never the workspace, which holds a dev daemon's data dir) and no toolchain.
+  `test/review-road.seatbelt.test.ts` holds it.

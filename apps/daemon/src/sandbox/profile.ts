@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { isEqualOrUnder } from './protected-reads';
+import { isEqualOrUnder, pathsEqual } from './protected-reads';
 
 /** Read-only system locations every toolchain needs, including the root links into `/private`. */
 export const SYSTEM_READS = [
@@ -361,22 +361,37 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   const needed = [...SYSTEM_READS, ...laneReads];
   const { ownDir } = input;
   const inOwnDir = (path: string): boolean => ownDir !== undefined && isEqualOrUnder(path, ownDir);
-  // A protected read that is the folder, or lies in it, is left out; one that holds it stays, and
-  // srt's allow of the folder, after the denies, reopens it.
-  const protectedReads = input.protectedReads.filter((path) => !inOwnDir(path));
+  // A protected read that is the folder is left out. One that holds it stays, and srt's allow of
+  // the folder, after the denies, reopens it; one inside it stays closed.
+  const protectedReads = input.protectedReads.filter(
+    (path) => ownDir === undefined || !pathsEqual(path, ownDir),
+  );
+  const overOwnDir =
+    ownDir === undefined ? [] : protectedReads.filter((path) => isEqualOrUnder(ownDir, path));
   const secrets = [...input.secretFiles, ...input.setupSecrets, ...input.toolchainSecrets];
   const denied = [...protectedReads, ...secrets];
+  const deniedInOwnDir = denied.filter((path) => !overOwnDir.includes(path));
   const own = [input.tmpDir, ...input.ownFiles];
   const inSandboxRoot = (path: string): boolean =>
     input.sandboxRoots.some((root) => isEqualOrUnder(path, root)) &&
     !own.some((mine) => isEqualOrUnder(path, mine));
   const isAllowed = (path: string): boolean =>
-    !(inOwnDir(path) ? secrets : denied).some((root) => isEqualOrUnder(path, root)) &&
+    !(inOwnDir(path) ? deniedInOwnDir : denied).some((root) => isEqualOrUnder(path, root)) &&
     !inSandboxRoot(path);
   // A built-in read is left out the same way (`/tmp` on Linux, where the roots lie under it).
   const readable = [...needed, ...input.readList]
     .filter(isAllowed)
     .filter((path) => !holdsSandboxRoot(path, input.sandboxRoots));
+  // srt renders a deny that lies inside an allowed path after every allow, so a read holding a
+  // protected read over the folder would close the folder again: the run is refused instead.
+  for (const over of overOwnDir) {
+    const holder = readable.find((path) => isEqualOrUnder(over, path));
+    if (holder !== undefined)
+      throw new SandboxProfileError(
+        'ownDir',
+        `${holder} holds ${over}, which holds ${ownDir ?? ''}: opening it would close the folder again`,
+      );
+  }
   const setupReads = input.setupReads.filter(
     (path) =>
       !secrets.some((secret) => isEqualOrUnder(path, secret)) &&

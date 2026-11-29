@@ -7,6 +7,10 @@ export {
   keychainWith,
   OPENROUTER_KEY_ACCOUNT,
   LEGACY_SLACK_BOT_ACCOUNT,
+  /** @public */
+  REVIEW_CONTROL_TOKEN_ACCOUNT,
+  REVIEW_DOOR_KEY_ACCOUNT,
+  REVIEW_TUNNEL_TOKEN_ACCOUNT,
   slackBotAccount,
   secretFingerprint,
   systemKeychain,
@@ -46,7 +50,13 @@ export {
   type ResolvedTools,
 } from './system-check';
 export { AgentTool, CODEX_VERIFIED_ON, type PinnedRelease } from './agent-pins';
-export { downloadFile, ensurePinned, extractZipWithTar, pinnedToolsRoot } from './pinned-install';
+export {
+  downloadFile,
+  ensurePinned,
+  extractWithTar,
+  extractZipWithTar,
+  pinnedToolsRoot,
+} from './pinned-install';
 export {
   AUTOUPDATE_OFF,
   AgentState,

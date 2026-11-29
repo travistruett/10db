@@ -18,20 +18,40 @@ function doorArgs(entry: string, dir: string): string[] {
   return [...loader, entry, dir];
 }
 
-/** The workspace a source entry lies in: its sources and `node_modules`, which tsx reads. */
-function workspaceOf(entry: string): string {
-  let dir = dirname(entry);
-  while (!existsSync(join(dir, 'pnpm-workspace.yaml'))) {
+/** The nearest folder at or above `from` that holds `name`, or null. */
+function folderWith(from: string, name: string): string | null {
+  let dir = from;
+  while (!existsSync(join(dir, name))) {
     const parent = dirname(dir);
-    if (parent === dir) return dirname(entry);
+    if (parent === dir) return null;
     dir = parent;
   }
   return dir;
 }
 
-/** What the door's program reads: node, and the bundle's one file or, from source, the workspace. */
+/**
+ * What tsx reads to run a source entry: the entry's folder, its package's manifest, tsconfig and
+ * `node_modules`, the workspace's, and the contracts package. Never the workspace itself: a dev
+ * daemon's data dir lies in it, and srt would close the door's folder there again.
+ */
+function sourceReads(entry: string): string[] {
+  const pkg = folderWith(dirname(entry), 'package.json') ?? dirname(entry);
+  const workspace = folderWith(pkg, 'pnpm-workspace.yaml') ?? pkg;
+  return [
+    dirname(entry),
+    join(pkg, 'package.json'),
+    join(pkg, 'tsconfig.json'),
+    join(pkg, 'node_modules'),
+    join(pkg, 'node_modules', '@10db', 'contracts'),
+    join(workspace, 'package.json'),
+    join(workspace, 'tsconfig.base.json'),
+    join(workspace, 'node_modules'),
+  ].filter((path) => existsSync(path));
+}
+
+/** What the door's program reads: node, and the bundle's one file or, from source, what tsx needs. */
 function programReads(entry: string, node: string): string[] {
-  const files = [node, entry.endsWith('.ts') ? workspaceOf(entry) : entry];
+  const files = [node, ...(entry.endsWith('.ts') ? sourceReads(entry) : [entry])];
   return [...new Set(files.flatMap((path) => [path, realpathSync(path)]))];
 }
 
