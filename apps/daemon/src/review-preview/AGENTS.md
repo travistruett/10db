@@ -1,7 +1,8 @@
 # apps/daemon/src/review-preview
 
 What a review link builds and serves on the Mac (review loop spec "3.3 Which ref a link follows", "3.4 The
-preview adapter"). Built: the review commit. Designed: the guest build (R2a's card 3).
+preview adapter", "3.5 Rebuild and generations"). Built: the review commit, the guest build and server.
+Designed: promotion, Held and Draining (R3).
 
 - `review-commit.ts` (`makeReviewCommit`, `reviewRef`): a generation's commit is what Sign Off would put on the
   pass's branch for the page now, kept by `Git.keepReview` at `refs/10db/review/<link>/<generation>`. It runs
@@ -32,5 +33,65 @@ preview adapter"). Built: the review commit. Designed: the guest build (R2a's ca
     and 14.2 s, 2.95 and 3.02 GB each, 14 s for the pair. The offline install: 2.1 s.
   - A worktree with its install: 1,485,528 KB by `du -sk`, 1,354,284 KB of it `node_modules`, which pnpm
     clones from its store on APFS, so `du` counts blocks the store shares: an upper bound.
-  - The Next app was not measured: `create-next-app` in scratch, and a clone of a Next project on this Mac,
-    were both refused by the unattended run's auto mode. Its numbers are still owed.
+  - The Next app was not measured here: `create-next-app` in scratch, and a clone of a Next project on this
+    Mac, were both refused by the unattended run's auto mode. Unknown 16 below measured a hand-made one.
+- `guest-preview.ts` (`createGuestPreview`): one build at a time on the Mac (a promise chain; one still
+  waiting answers at once when its link ends). Each step writes the generation's row first: Building with
+  the worktree path, then the review commit's detached worktree at `<worktree root>/review/<link>/<n>`
+  (whatever an earlier try left there removed first), its `node_modules` through the delivery
+  `dependencies.refresh` (the copy template's clone, else the sandboxed install; nothing seeded from Your
+  folder), `builtAt`, the port and host, the cookies. The commands, Docker and adapter are the link row's,
+  stored at Create. The build gets the project's rules; start, sign-in and teardown get none
+  (`guest-run.ts`), and each command's group goes in a ledger (`preview/preview-ledger.ts`).
+  - Healthy is the link's route answering below 500 within 60 s (`guest-http.ts`, its own probe); with
+    `framing: app`, an `X-Frame-Options` or a `frame-ancestors` that doesn't admit `https://<hostname>` fails
+    it with that reason. Then the bind check, then the sign-in: `guestLoginCommand`'s output (a 0600 log,
+    removed once read) through `parseLoginUrl`, that address fetched on the guest's own port, at most 5
+    redirects on its origin, each `Set-Cookie` kept without `Domain`, the last of each name, and checked
+    with the door's `DoorCookies` rule, since one bad entry would stop every later table write.
+  - A failure stops the server and removes the worktree, not the ref; an abort (`end`, `stop`) leaves the
+    worktree to `end` or to the next build. The caller (`review-links/`) sets the generation Live or Failed.
+  - An exit while serving is restarted within `restart-budget.ts`'s budget (each failed try counts), on the
+    last port when it is free, signing in again; a new port goes to `onMoved`. Past the budget, or on a
+    failed bind check (every 30 s on the injected clock), the server is ended, its worktree kept, and
+    `onLost` fires. A stopped server gets SIGTERM, its group's kill 3 s on, then the ledger's end.
+  - `end` aborts the running build or sign-in and waits for it, stops the server, runs
+    `guestTeardownCommand` (2 minutes; a failure is logged and passed over) while the worktree exists,
+    removes the worktree, deletes the review ref and the logs, then marks the generation Ended. Each step
+    is skipped once done, so a failed `end` is safe to repeat. `stop` aborts builds and ends every server.
+  - `resume` relies on the daemon's start having reaped every ledger an earlier daemon left (the lane
+    ledger sweep). It sets a Building generation Queued, and starts each Live generation of a Creating or
+    Ready link in its worktree again (steps 3 to 5, no build), the teardown first with Docker on; a gone
+    worktree is `onLost`. `onLost` listeners must be registered before `resume` runs.
+  - A review worktree's pin persists under `reviewWorktreePinKey(generation)` (`daemon/checkout-pins.ts`,
+    found by `findReviewGenerationByWorktree`), so the gate's `gitDirs` trusts it after a restart. The row's
+    `worktree` is a real path, written before the worktree is made and cleared after it is removed.
+  - `GUEST_DISK_FLOOR_BYTES` is 3 GiB: twice unknown 11's worktree with its install, rounded up.
+- `bind-check.ts`: `lsof -nP -iTCP -sTCP:LISTEN -iUDP -a -p <pids> -F pPn`, parsed by a pure function. **With
+  Allow loopback the gate's Seatbelt profile (srt 0.0.81) allows `network-bind` and `network-inbound` on
+  `*:*`**, and holds only outbound to loopback, so this check is the boundary that keeps a guest's
+  listener off the network, not a second one. Every socket of the server's tree (its group and its
+  descendants) must be on `127.0.0.1`, `[::1]` or `localhost`, TCP and UDP alike, and a TCP listener of the
+  tree must hold the guest's port (srt's own proxy listens in the tree too). A process that may have left
+  the tree (a new session and a second fork hand it to launchd) is one whose line up to launchd started
+  no earlier than the server; its TCP listeners are judged too, its UDP sockets not, since an app the
+  builder opens meanwhile uses them for its own traffic. The cost: a TCP listener beyond loopback of an
+  app the builder opens while a link is live breaks the link. An unreadable or failed reading fails. With
+  `guestDocker` on, only the tree is read, and it need not hold the port: it is Docker's.
+  - A process that left the group outlives the group's kill and can hold the start command's output open,
+    so its run never settles; the stop then ends what the ledger saw, which may not include it.
+- Unknown 16, `next build` in a review worktree, measured 2026-11-28 on the same Mac: a hand-made Next
+  16.3.7 app (React 19.3.1, the App Router, no `next.config`), committed, `Git.addDetachedWorktree`, its
+  packages linked from pnpm's store, then `guestRun`'s build phase under the gate's sandbox with no hosts
+  and a hand-made `.env` in the worktree.
+  - It builds (exit 0, 3.3 s) into `.next/` in the worktree, which the sandbox lets it write. The
+    worktree with `node_modules`: 335,816 KB by `du -sk`.
+  - `.env` is refused (`EPERM`); Next prints "Failed to load env from .env" and goes on. `.env.guest.example`
+    is readable: `set -a; . ./.env.guest.example; set +a; next build` put its value in the page, and the
+    `.env` value never reached it. (Creating a new `.env.production` in the worktree was allowed.)
+  - `next/font/google` fails the build: the sandbox refuses `fonts.googleapis.com` unless the project
+    allows it (the gate's blocked-host note names it), or the font is self-hosted with `next/font/local`.
+  - The `@next/swc-*` binary must be installed: without it Next fetches it from `registry.npmjs.org`,
+    which a guest build with no registry host can't reach.
+  - The workspace root: the worktree holds its own lockfile, so Next takes the worktree and warns of no
+    other. No telemetry host was refused (telemetry was off on this Mac).
