@@ -44,6 +44,14 @@ export const ListReachQuery = z.strictObject({
 });
 export type ListReachQuery = z.output<typeof ListReachQuery>;
 
+/**
+ * The query string of `GET /workstreams`. `active` picks the runs that are not finished (the default) or the
+ * run list; the run list is the window of runs of the tasks the project lists (`ListReachQuery` says how
+ * far each field reaches).
+ */
+export const WorkstreamListQuery = ListReachQuery.extend({ active: z.string().optional() });
+export type WorkstreamListQuery = z.output<typeof WorkstreamListQuery>;
+
 /** The reach a validated query string asks for. */
 export function readListReach(query: ListReachQuery): ListReach {
   return {

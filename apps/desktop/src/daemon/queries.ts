@@ -69,7 +69,11 @@ export const queryKeys = {
       ? (['batches', projectId] as const)
       : (['batches', projectId, reach] as const),
   boardColumns: (projectId: ProjectId) => ['board-columns', projectId] as const,
-  workstreams: (active: boolean) => ['workstreams', { active }] as const,
+  /** A reach beyond the default window has a key of its own, under `['workstreams']`, so a run's change patches it too. */
+  workstreams: (active: boolean, reach?: ListReach) =>
+    reach === undefined
+      ? (['workstreams', { active }] as const)
+      : (['workstreams', { active }, reach] as const),
   /**
    * One run with its steps. Its own prefix, not under `workstreams`: the run list refetches on every
    * context update of a working lane, and a run's steps do not change with it.
@@ -255,15 +259,24 @@ export function useBoardColumns(projectId: ProjectId | null) {
   });
 }
 
-export function useWorkstreams(filter: { readonly active: boolean }) {
+/**
+ * The runs that are not finished (`active`), or the run list: every run not finished, the latest run of each
+ * task the task list holds (`useTasks`) and every run of a task a `reach` names. A view that reads a task
+ * with a reach reads the runs with the same one, so a task and its run arrive together. A run's change is
+ * patched into the list (`run-live.ts`), not read again.
+ */
+export function useWorkstreams(filter: { readonly active: boolean }, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: queryKeys.workstreams(filter.active),
+    queryKey: queryKeys.workstreams(filter.active, reach),
     queryFn: async () =>
       readJson(
-        await client.workstreams.$get({ query: { active: String(filter.active) } }),
+        await client.workstreams.$get({
+          query: { active: String(filter.active), ...listReachQuery(reach) },
+        }),
         WorkstreamList,
       ),
+    placeholderData: keepPreviousData,
   });
 }
 

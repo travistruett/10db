@@ -166,7 +166,7 @@ function ProjectGoals({
   // An open goal's page shows all of its tasks, finished long ago or not, and the batches they ran in.
   const reach = goalId === undefined ? undefined : { goalId };
   const tasks = useTasks(project.id, reach);
-  const runs = useWorkstreams({ active: false });
+  const runs = useWorkstreams({ active: false }, reach);
   const batches = useBatches(project.id, reach);
   const open = useOpenGoal();
   const navigate = useNavigate();

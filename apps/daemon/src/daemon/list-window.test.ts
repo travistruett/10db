@@ -5,12 +5,15 @@ import {
   TaskStatus,
   type BatchDto,
   type BatchId,
+  WorkstreamState,
   type GoalId,
+  type ListReach,
   type TaskDto,
   type TaskId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { windowBatches, windowTasks } from './list-window';
+import { windowBatches, windowRunIds, windowTasks, type RunPlace } from './list-window';
 
 let counter = 0;
 
@@ -94,6 +97,45 @@ describe('windowBatches', () => {
     expect(ids(windowBatches(all, runs, new Set(), { history: true }))).toEqual(
       [...ids(all)].reverse(),
     );
+  });
+});
+
+describe('windowRunIds', () => {
+  it('keeps unfinished runs, a listed task’s latest run and an open task’s runs, and reaches the rest on request', () => {
+    const goalId = 'goal_0001' as GoalId;
+    let runCount = 0;
+    const run = (taskId: TaskId, state: WorkstreamState = WorkstreamState.Done): RunPlace => {
+      runCount += 1;
+      return { id: `ws_${String(runCount).padStart(4, '0')}` as WorkstreamId, taskId, state };
+    };
+    const open = task();
+    const settled = task({ settled: true, goalId });
+    const forgotten = task({ settled: true });
+    const openOld = run(open.id, WorkstreamState.Failed);
+    const openLatest = run(open.id, WorkstreamState.Done);
+    const settledOld = run(settled.id);
+    const settledLatest = run(settled.id);
+    const forgottenRun = run(forgotten.id);
+    // A removed task is not listed; Factory still shows its latest run.
+    const removedOld = run('task_9999' as TaskId, WorkstreamState.Failed);
+    const removedLatest = run('task_9999' as TaskId, WorkstreamState.Failed);
+    const runs = [
+      openOld,
+      openLatest,
+      settledOld,
+      settledLatest,
+      forgottenRun,
+      removedOld,
+      removedLatest,
+    ];
+    const listed = [open, settled, forgotten];
+    const windowed = [open, settled];
+    const ids = (reach: ListReach) => [...windowRunIds(runs, listed, windowed, reach)].sort();
+
+    expect(ids({})).toEqual([openOld.id, openLatest.id, settledLatest.id, removedLatest.id].sort());
+    expect(ids({ taskIds: [forgotten.id] })).toContain(forgottenRun.id);
+    expect(ids({ goalId })).toContain(settledOld.id);
+    expect(ids({ history: true })).toEqual(runs.map((r) => r.id).sort());
   });
 });
 

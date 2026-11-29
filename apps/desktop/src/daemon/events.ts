@@ -49,6 +49,7 @@ import {
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
+import { createRunPatcher, RUN_LISTS_KEY, runOf } from './run-live';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
@@ -71,13 +72,13 @@ const STREAM_STALE_AFTER_MS = 30_000;
 const HEAD_TIMEOUT_MS = 2_000;
 
 /** A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. */
-const WORK: readonly QueryKey[] = [
-  ['workstreams'],
+const WORK_BESIDE_RUNS: readonly QueryKey[] = [
   // A run's steps, read for its own view; the context updates of `PER_CALL_INVALIDATIONS` leave them be.
   queryKeys.runs,
   ['tasks'],
   goalKeys.all,
 ];
+const WORK: readonly QueryKey[] = [RUN_LISTS_KEY, ...WORK_BESIDE_RUNS];
 /** The batch sheet's proposal: its candidates, claims and step plans follow all of these. */
 const CANDIDATES: QueryKey = ['candidates'];
 
@@ -157,8 +158,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // Lanes changing can switch keep-awake on or off. A pass page's state is its run's, paused or resumed
   // by a usage limit with no pass event.
   // A review step's result carries its watchpoint notes, so the open For You follows the run too.
+  // The run's own row is patched into the run lists (`run-live.ts`), so none of them is read again.
   workstream: [
-    ...WORK,
+    ...WORK_BESIDE_RUNS,
     watchpointKeys.hits,
     queryKeys.keepAwake,
     CANDIDATES,
@@ -170,11 +172,12 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   ],
   // A session's span says which tasks ran that day.
   session: [...WORK, humanTouchKeys.all],
-  claim: [...WORK, CANDIDATES],
-  handoff: WORK,
+  // A claim, handoff or evidence row names its run, which is patched into the run lists (`run-live.ts`).
+  claim: [...WORK_BESIDE_RUNS, CANDIDATES],
+  handoff: WORK_BESIDE_RUNS,
   // A run's watchpoint reading is an evidence row, so its For You section follows it.
   // A covered suite's marker is one too.
-  evidence: [...WORK, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
+  evidence: [...WORK_BESIDE_RUNS, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all],
   inbox: [
@@ -306,6 +309,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     let waiting = false;
     let hiddenAt: number | null = null;
     const invalidations = createInvalidationBatch(queryClient);
+    const runPatches = createRunPatcher(queryClient, client);
 
     function receive(raw: unknown): void {
       if (typeof raw !== 'string') return;
@@ -329,6 +333,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       lastSeq.current = event.seq;
       invalidations.add(invalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
+      const run = runOf(event);
+      if (run !== null) runPatches.add(run);
       // A lane's design check, or its verdict, was kept: only that task's drawer asks again.
       if (event.type === EventType.TaskChanged && typeof event.data['designCheckId'] === 'string')
         void queryClient.invalidateQueries({
@@ -446,6 +452,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       stopped = true;
       clearTimeout(timer);
       invalidations.cancel();
+      runPatches.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onVisibility);
       window.removeEventListener('pageshow', onVisibility);
