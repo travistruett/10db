@@ -25,7 +25,7 @@ const COLUMNS = [
   'Day',
   'Permission',
   'Question',
-  'Workstream failed',
+  'Task failed',
   'Other flag',
   'Proposal',
   'Review',

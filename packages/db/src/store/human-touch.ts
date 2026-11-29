@@ -6,8 +6,8 @@ import {
   HUMAN_TOUCH_DAYS,
   InboxKind,
   InboxState,
+  isFailedRunTitle,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   WorkstreamState,
   type HumanTouchDayDto,
   type ProjectId,
@@ -86,7 +86,7 @@ function cardWorkstreams(card: CardRow): Set<WorkstreamId> {
 
 /** A flag raised for a failed workstream: the runner and recovery title it with the failure prefix. */
 function isFailureCard(card: CardRow): boolean {
-  return card.kind === InboxKind.Flag && card.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX);
+  return card.kind === InboxKind.Flag && isFailedRunTitle(card.title);
 }
 
 /**

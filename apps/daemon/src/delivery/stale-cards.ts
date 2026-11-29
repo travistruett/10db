@@ -2,10 +2,10 @@ import {
   BatchState,
   InboxKind,
   InboxState,
+  isFailedRunTitle,
   NotFoundError,
   PullRequestState,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   type BatchDto,
   type ProjectId,
   type TaskId,
@@ -125,8 +125,7 @@ export function resolveFinishedFailedCards(
 ): number {
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !item.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX))
-      continue;
+    if (item.kind !== InboxKind.Flag || !isFailedRunTitle(item.title)) continue;
     const finished = item.targets.some((t) => {
       try {
         const { taskId } = getWorkstreamRow(db, t.workstreamId);

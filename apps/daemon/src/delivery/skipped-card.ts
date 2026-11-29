@@ -4,6 +4,7 @@ import {
   ConflictError,
   InboxKind,
   InboxState,
+  isFailedRunTitle,
   NotFoundError,
   PrecedentScope,
   PrecedentState,
@@ -11,7 +12,6 @@ import {
   SkipSource,
   SkippedActionId,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   WorkstreamId,
   WorkstreamState,
   type InboxAnswer,
@@ -290,9 +290,7 @@ export async function raiseSkippedCard(
       row.state === WorkstreamState.Failed
         ? openItemsForWorkstream(ctx.tx, workstreamId).find(
             (i) =>
-              i.kind === InboxKind.Flag &&
-              i.state === InboxState.Open &&
-              i.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX),
+              i.kind === InboxKind.Flag && i.state === InboxState.Open && isFailedRunTitle(i.title),
           )
         : undefined;
     if (failed !== undefined) {

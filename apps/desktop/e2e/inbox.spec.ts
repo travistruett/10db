@@ -860,7 +860,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await rail.getByRole('button', { name: 'Host: This Mac' }).click();
     await menu.getByRole('menuitem', { name: 'mac', exact: true }).click();
     await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
-    await expect(laptop.getByRole('button', { name: 'Try Again' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
@@ -872,7 +872,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
-    await laptop.getByRole('button', { name: 'Try Again' }).click();
+    await laptop.getByRole('button', { name: 'Retry' }).click();
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
