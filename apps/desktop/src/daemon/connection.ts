@@ -119,9 +119,10 @@ async function shellConnection(): Promise<DaemonConnection> {
   // `/health` answers a revoked token with the public form, which never reads as connected, so the host is asked
   // once whether the token stands: a 401 here forgets it and reloads to Pair Again. Bounded, so a lookup on a
   // connection that hangs is given up rather than left in flight.
-  await createDaemonClient(connection).events.head.$get(undefined, {
+  const head = await createDaemonClient(connection).events.head.$get(undefined, {
     init: { signal: AbortSignal.timeout(HEAD_TIMEOUT_MS) },
   });
+  if (head.status === 401) throw new HostUnpairedError(host);
   return connection;
 }
 

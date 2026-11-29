@@ -1,5 +1,6 @@
 import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type SyntheticEvent } from 'react';
+import { useSharing } from '../daemon/sharing-queries';
 import { hostPairingFailureText, pairWithHost, parseHostAddress } from './pair-host';
 
 /** The name a failure names: the host's tailnet name once it parses, else what was typed. */
@@ -23,6 +24,7 @@ export function AddHostModal({
   const [code, setCode] = useState('');
   const [pairing, setPairing] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
+  const ownName = useSharing().data?.fqdn?.toLowerCase() ?? null;
   return (
     <Modal opened={opened} onClose={onClose} title="Add Host" centered>
       <Stack
@@ -30,6 +32,14 @@ export function AddHostModal({
         component="form"
         onSubmit={(event: SyntheticEvent) => {
           event.preventDefault();
+          const parsed = parseHostAddress(address);
+          // Showing this Mac as its own host would stop the daemon the window reaches it through.
+          if (parsed !== null && ownName !== null && new URL(parsed.url).hostname === ownName) {
+            setReason(
+              `${ownName} is this Mac. Add Host is for another Mac; this window already shows this one.`,
+            );
+            return;
+          }
           setPairing(true);
           setReason(null);
           // Success reloads the window onto the host.
@@ -44,7 +54,7 @@ export function AddHostModal({
           and the code shown, or paste its pairing link.
         </Text>
         {reason === null ? null : (
-          <Alert color="red" title="Not added">
+          <Alert color="red" title="Not Added">
             {reason}
           </Alert>
         )}

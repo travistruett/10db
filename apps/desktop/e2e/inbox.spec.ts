@@ -715,6 +715,12 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     laptopContext.setDefaultTimeout(20_000);
     const laptop = await laptopContext.newPage();
     const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
+    // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
+    await laptop.route(`${daemonUrl}/sharing`, async (route) => {
+      const response = await route.fetch({ maxRetries: 2 });
+      const body = z.looseObject({}).parse(await response.json());
+      await route.fulfill({ response, json: { ...body, fqdn: 'laptop.e2e.ts.net' } });
+    });
     // Every request and socket the window opens, with the load it came from.
     const seen: { readonly url: string; readonly load: number }[] = [];
     let loads = 0;
