@@ -15,6 +15,8 @@ export type ClaudeProfile =
   | {
       readonly kind: 'lane';
       readonly allowedTools: readonly string[];
+      /** Built-in tools the lane starts without; the sandbox's own denylist is added to them. */
+      readonly disallowedTools: readonly string[];
       /** The mode a sandboxed lane runs in, already resolved (`laneMode`); an unsandboxed one runs in default. */
       readonly permissionMode: LanePermissionMode;
       readonly pluginDir: string;
@@ -85,6 +87,9 @@ function laneOptions(
   // Inline settings outrank the user's, whose cleanupPeriodDays still reaches the session.
   const kept =
     profile.transcriptDays === undefined ? {} : { cleanupPeriodDays: profile.transcriptDays };
+  // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
+  // description is never followed; and no lane has called a bundled skill, which cost every call.
+  const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
@@ -101,12 +106,12 @@ function laneOptions(
           autoCompactEnabled: true,
           permissions: { ask: [...sandbox.askRules] },
           autoMode: profile.autoMode,
+          ...trimmed,
           ...kept,
         }
-      : { autoCompactEnabled: true, ...kept },
-    ...(sandbox
-      ? { sandbox: sandbox.settings, disallowedTools: [...sandbox.disallowedTools] }
-      : {}),
+      : { autoCompactEnabled: true, ...trimmed, ...kept },
+    ...(sandbox ? { sandbox: sandbox.settings } : {}),
+    disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
     ...(setupPrompt === null ? {} : { systemPrompt: { type: 'custom', prompt: setupPrompt } }),
     // The harness first, then the setup's: never a plugin's install path (`sandbox/setup-dir.ts`).
     plugins: [{ type: 'local', path: profile.pluginDir }, ...localPlugins(profile.setup.plugins)],

@@ -17,6 +17,7 @@ export {
 } from './expected-write';
 export { mcpGrantRules, mcpServerPattern, mcpToolGrant } from './mcp-server-rule';
 export { laneAutoMode, setLaneAutoMode } from './lane-auto-mode';
+export { laneRefusedTools, type LaneRefusedToolsInput } from './lane-refused-tools';
 export {
   approveMcpServer,
   appTrustSwitches,
