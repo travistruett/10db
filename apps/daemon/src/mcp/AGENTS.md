@@ -6,8 +6,11 @@
   with `_meta['anthropic/alwaysLoad']: false` (`ALWAYS_LOAD_META`), so Claude Code names it at the start and
   tool search loads its schema when the lane uses it. Chat, Shape and reporter tools set nothing and load
   in full. A tool every lane calls, or one it must find with no search (`write_handoff` when the context hook
-  asks), belongs in the set. Where tool search is off (`ENABLE_TOOL_SEARCH`) everything loads; Codex ignores
-  `_meta`.
+  asks), belongs in the set. A Claude lane's env sets `ENABLE_TOOL_SEARCH=true` (`laneToolSearchEnv`,
+  `sessions/lane-tool-search.ts`: Claude Code's default is on for the plan, an API key and Bedrock, but only
+  from 2.1.304 behind a gateway, and 10db pins 2.1.302), except for a model with no tool search, Foundry, the
+  experimental betas off, or a variable the builder set; where it is off everything loads. Codex ignores
+  `_meta` and loads every tool.
 - `resize_task { rigor, why, opId }` (`mcp/tools.ts`, `setAgentRigor` in `packages/db`): a plan or build session sets its own task's rigor (source `agent`, reason `why`) and the next step boundary re-plans. Refusals are results (`resized: false`, `message`), never errors: any other step, a Workbench page (`task.passId`), a rigor the builder pinned (`rigorSource` builder), and a rigor below the kinds' minimum (`refuseRigorBelowKinds`). A success is recorded under its `opId` in the same write as the rigor, so a replay answers the first result and raises nothing; the notice (`postNotice` in that same write, key `resize:<taskId>`, info, on the task, no card and no answer) is posted with it, so a replay posts none and a crash loses neither; a later resize posts another notice, and Activity groups repeats.
 
 - `wait_on_prerequisite { taskId, why, opId }` (`mcp/tools.ts`, `addPrerequisite` in `packages/db`;
