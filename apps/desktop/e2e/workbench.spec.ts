@@ -656,7 +656,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .click();
 
   // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
-  // link lands on Settings › Remote Access, where the list holds only the seeded link.
+  // link lands on Settings › Remote Access and its Links list. The seeded link is Ended and, with no router,
+  // leaves the list at the daemon's next tick, so whether its row is still there depends on the clock.
   await titleRow.getByRole('button', { name: 'More ways to open' }).click();
   await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
@@ -671,8 +672,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
-  const links = page.getByRole('group', { name: 'Links' });
-  await expect(links.getByRole('row', { name: /^Mark Settings/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Links' })).toBeVisible();
 
   // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
   await page.goto('/settings/pages-and-pictures');
