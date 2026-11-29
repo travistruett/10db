@@ -55,7 +55,7 @@ function AppIsOlder({ host, commit }: { readonly host: HostRef; readonly commit:
         {`It installs main's newest finished build and prints its commit; compare it with ${host.name}'s.`}
       </Text>
       <Text size="sm">
-        {`2. Use This Mac. This Mac's own 10db updates this app from main within minutes. Switch back to ${host.name} after.`}
+        {`2. Use This Mac. When Settings › Updates is on there, this Mac's own 10db updates this app from main within minutes; Install Now in Settings › Updates starts it at once. Switch back to ${host.name} after.`}
       </Text>
     </Stack>
   );

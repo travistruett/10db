@@ -12,7 +12,8 @@ the app, and installs nothing itself:
    installs main's newest finished build and prints its commit, which the builder compares with the host's. The
    host's commit is shown for that comparison and is never passed to the script, which takes a branch or tag.
 2. Use This Mac (`selectHost(null)`): this Mac's own daemon starts again, and its self-update brings the app up
-   to main within minutes. The builder switches back to the host after.
+   to main within minutes while Settings › Updates is on (a source run never updates itself). The builder
+   switches back to the host after.
 
 When the host is the older side, the screen says the host updates itself from main and that Install Now is in
 its Settings › Updates, with Retry and Use This Mac. The shell gets no installer of its own.
