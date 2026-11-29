@@ -128,6 +128,7 @@ When a scope is given it comes from this list; the type is always required:
 | ----------- | ----------------------------------------------------------- |
 | `daemon`    | `apps/daemon`                                               |
 | `desktop`   | `apps/desktop`, including the Tauri shell                   |
+| `router`    | `apps/router`, the review router                            |
 | `contracts` | `packages/contracts`                                        |
 | `db`        | `packages/db`                                               |
 | `harness`   | `packages/harness`                                          |

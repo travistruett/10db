@@ -1,0 +1,475 @@
+import { z } from 'zod';
+import { PagePick, PickElement, PickRect } from './page-pick';
+
+// The review loop's wire (spec docs/superpowers/specs/2026-11-28-10db-review-loop-design.md §2, §3.2, §4.5,
+// §8): the router (a Cloudflare Worker), the review shell, the door and the daemon all parse with these
+// schemas. This file imports nothing from Node, so the Worker and the shell bundle it. Every body carries
+// `v`, and a `v` other than `REVIEW_V` is refused.
+
+export const REVIEW_V = 1;
+const V = z.literal(REVIEW_V);
+
+const Timestamp = z.iso.datetime();
+const Base32 = (length: number) => new RegExp(`^[a-z2-7]{${String(length)}}$`);
+const Hex = (length: number) => new RegExp(`^[0-9a-f]{${String(length)}}$`);
+
+/** `<install, 8><link, 10><tag, 8>` in lowercase base32. */
+export const ReviewLabel = z
+  .string()
+  .regex(Base32(26), 'expected a review label')
+  .brand<'ReviewLabel'>();
+export type ReviewLabel = z.infer<typeof ReviewLabel>;
+
+export const ReviewInstallId = z
+  .string()
+  .regex(Base32(8), 'expected a review install id')
+  .brand<'ReviewInstallId'>();
+export type ReviewInstallId = z.infer<typeof ReviewInstallId>;
+
+/** A note's id, made by the router; the Mac trusts it for equality only. */
+export const ReviewNoteId = z
+  .string()
+  .regex(Base32(16), 'expected a review note id')
+  .brand<'ReviewNoteId'>();
+export type ReviewNoteId = z.infer<typeof ReviewNoteId>;
+
+/** A reviewer's session id, made by the router; it sits inside a dotted session token, so it has no dot. */
+export const ReviewSessionId = z
+  .string()
+  .regex(Base32(16), 'expected a review session id')
+  .brand<'ReviewSessionId'>();
+export type ReviewSessionId = z.infer<typeof ReviewSessionId>;
+
+/** Made by the shell, so a retried Send is stored once. */
+export const ReviewSendId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{8,64}$/, 'expected a send id')
+  .brand<'ReviewSendId'>();
+export type ReviewSendId = z.infer<typeof ReviewSendId>;
+
+const Generation = z.int().nonnegative();
+const Epoch = z.int().nonnegative();
+const Hostname = z.string().min(1).max(253);
+
+// The door's signature (§2.4)
+
+/** The label and session of a signed request that is for no link (`hello`, `mail`). */
+export const DOOR_NO_LINK = '-';
+export const DOOR_HEADER = 'x-10db-door';
+export const DOOR_SKEW_SECONDS = 60;
+/** The frame's fields the request line doesn't carry, sent beside the signature. */
+export const DOOR_FRAME_HEADERS = {
+  label: 'x-10db-label',
+  epoch: 'x-10db-epoch',
+  generation: 'x-10db-generation',
+  session: 'x-10db-session',
+} as const;
+
+const DOOR_VERSION = `v${String(REVIEW_V)}`;
+const DOOR_HEADER_PATTERN = new RegExp(`^${DOOR_VERSION},([0-9]{1,12}),([0-9a-f]{64})$`);
+
+export const DoorFrame = z.strictObject({
+  v: V,
+  /** Unix seconds. */
+  time: z.int().nonnegative(),
+  method: z.string().regex(/^[A-Z]{1,16}$/),
+  label: z.union([ReviewLabel, z.literal(DOOR_NO_LINK)]),
+  epoch: Epoch,
+  /** The request's path and query as sent, no host: visible ASCII, so no line break can enter the input. */
+  path: z
+    .string()
+    .max(8_192)
+    .regex(/^\/[\x21-\x7e]*$/),
+  generation: Generation,
+  session: z.union([ReviewSessionId, z.literal(DOOR_NO_LINK)]),
+});
+export type DoorFrame = z.infer<typeof DoorFrame>;
+
+/** The exact bytes both sides sign: the frame's fields in that order, one per line. */
+export function doorSigningInput(frame: DoorFrame): string {
+  return [
+    String(frame.v),
+    String(frame.time),
+    frame.method,
+    frame.label,
+    String(frame.epoch),
+    frame.path,
+    String(frame.generation),
+    frame.session,
+  ].join('\n');
+}
+
+/** `v1,<unix seconds>,<hex hmac>`; null for anything else. */
+export function parseDoorHeader(value: string): { time: number; mac: string } | null {
+  const match = DOOR_HEADER_PATTERN.exec(value);
+  if (match === null) return null;
+  const [, time, mac] = match;
+  if (time === undefined || mac === undefined) return null;
+  return { time: Number(time), mac };
+}
+
+export function formatDoorHeader(time: number, mac: string): string {
+  return `${DOOR_VERSION},${String(time)},${mac}`;
+}
+
+/** The door's answer to a signed `GET /__10db/hello`. */
+export const DoorHello = z.strictObject({ v: V, now: z.int().nonnegative() });
+export type DoorHello = z.infer<typeof DoorHello>;
+
+// Notes (§3.2, §4.5)
+
+export const REVIEW_NOTE_TEXT_MAX = 4_000;
+export const REVIEW_SEND_NOTES_MAX = 8;
+export const REVIEW_ROUTE_MAX = 2_048;
+/** A Send's whole body; checked on the request's bytes by the Worker and the daemon, not here. */
+export const REVIEW_SEND_BYTES_MAX = 64 * 1024;
+
+export const ReviewNoteStatus = {
+  Sent: 'sent',
+  Received: 'received',
+  Deciding: 'deciding',
+  Working: 'working',
+  Done: 'done',
+  Declined: 'declined',
+  Undelivered: 'undelivered',
+} as const;
+export type ReviewNoteStatus = (typeof ReviewNoteStatus)[keyof typeof ReviewNoteStatus];
+
+/** What the picker reports of one selection, as Pick on Page's element names it. */
+export const ReviewPick = z.strictObject({
+  selector: PickElement.shape.selector,
+  text: PickElement.shape.text,
+  tag: PickElement.shape.tag,
+  box: PickRect,
+  viewport: PagePick.shape.viewport,
+});
+export type ReviewPick = z.infer<typeof ReviewPick>;
+
+/**
+ * A path on the page itself: visible ASCII, and no leading `//` or `/\`, which a browser reads as another
+ * host.
+ */
+const Route = z
+  .string()
+  .max(REVIEW_ROUTE_MAX)
+  .regex(/^\/(?![/\\])[\x21-\x7e]*$/);
+const NoteText = z.string().min(1).max(REVIEW_NOTE_TEXT_MAX);
+const Version = z.int().positive();
+const Reply = z.string().min(1).max(REVIEW_NOTE_TEXT_MAX);
+
+export const ReviewNoteInput = z.strictObject({
+  route: Route,
+  pick: ReviewPick.nullable(),
+  text: NoteText,
+});
+export type ReviewNoteInput = z.infer<typeof ReviewNoteInput>;
+
+export const ReviewSend = z.strictObject({
+  v: V,
+  sendId: ReviewSendId,
+  notes: z.array(ReviewNoteInput).min(1).max(REVIEW_SEND_NOTES_MAX),
+  sentAt: Timestamp,
+});
+export type ReviewSend = z.infer<typeof ReviewSend>;
+
+/** A note as the router stored it and the Mac pulls it. */
+export const ReviewNote = z.strictObject({
+  v: V,
+  id: ReviewNoteId,
+  label: ReviewLabel,
+  sendId: ReviewSendId,
+  generation: Generation,
+  receivedAt: Timestamp,
+  route: Route,
+  pick: ReviewPick.nullable(),
+  text: NoteText,
+});
+export type ReviewNote = z.infer<typeof ReviewNote>;
+
+export const MailAnswer = { Applied: 'applied', Refused: 'refused' } as const;
+export type MailAnswer = (typeof MailAnswer)[keyof typeof MailAnswer];
+
+export const MailRefusal = {
+  Malformed: 'malformed',
+  UnknownLink: 'unknown_link',
+  OverLimit: 'over_limit',
+} as const;
+export type MailRefusal = (typeof MailRefusal)[keyof typeof MailRefusal];
+
+// The control API (`control.<domain>`): the daemon calls, the router answers
+
+/** `rc1.<install>.<tag>.<secret>`. */
+export const ReviewControlToken = z
+  .string()
+  .max(200)
+  .regex(/^rc1\.[a-z2-7]{8}\.[A-Za-z0-9_-]{16,64}\.[A-Za-z0-9_-]{32,128}$/);
+
+export const CreateInstallBody = z.strictObject({
+  v: V,
+  doorSocket: z.string().min(2).max(1_024).startsWith('/'),
+});
+export type CreateInstallBody = z.infer<typeof CreateInstallBody>;
+
+export const CreateInstallAnswer = z.strictObject({
+  v: V,
+  install: ReviewInstallId,
+  controlToken: ReviewControlToken,
+  domain: Hostname,
+  tunnel: z.strictObject({ id: z.uuid(), hostname: Hostname, token: z.string().min(1).max(4_096) }),
+});
+export type CreateInstallAnswer = z.infer<typeof CreateInstallAnswer>;
+
+export const PutDoorKeyBody = z.strictObject({
+  v: V,
+  /** 32 bytes, base64. */
+  key: z.string().regex(/^[A-Za-z0-9+/]{43}=$/),
+});
+export type PutDoorKeyBody = z.infer<typeof PutDoorKeyBody>;
+
+export const RouterCheckBody = z.strictObject({
+  v: V,
+  /** Run one PBKDF2 at the link's count first, to see the CPU limit. */
+  password: z.boolean(),
+});
+export type RouterCheckBody = z.infer<typeof RouterCheckBody>;
+
+export const RouterCheckAnswer = z.strictObject({
+  v: V,
+  ok: z.boolean(),
+  /** The status the signed `hello` got through the tunnel; null when none came within 4 s. */
+  status: z.int().min(100).max(599).nullable(),
+  /** Unix seconds. */
+  routerTime: z.int().nonnegative(),
+  /** The door's `now`, unix seconds; null without an answer. */
+  doorTime: z.int().nonnegative().nullable(),
+  /** What the Worker's own Cloudflare token may do. */
+  token: z.strictObject({ tunnels: z.boolean(), dns: z.boolean(), wide: z.boolean() }),
+});
+export type RouterCheckAnswer = z.infer<typeof RouterCheckAnswer>;
+
+const Sha256Hex = z.string().regex(Hex(64));
+
+export const ReviewLinkNames = z.strictObject({
+  builder: z.string().min(1).max(80),
+  reviewer: z.string().min(1).max(80),
+});
+export type ReviewLinkNames = z.infer<typeof ReviewLinkNames>;
+
+export const CreateLinkBody = z.strictObject({
+  v: V,
+  secretHash: Sha256Hex,
+  /** PBKDF2-SHA-256 at 100,000: the 32-byte hash and the 16-byte salt, in hex. */
+  password: z.strictObject({ hash: Sha256Hex, salt: z.string().regex(Hex(32)) }).nullable(),
+  expiresAt: Timestamp,
+  names: ReviewLinkNames,
+});
+export type CreateLinkBody = z.infer<typeof CreateLinkBody>;
+
+export const CreateLinkAnswer = z.strictObject({ v: V, label: ReviewLabel, hostname: Hostname });
+export type CreateLinkAnswer = z.infer<typeof CreateLinkAnswer>;
+
+export const PutLinkBody = z.strictObject({
+  v: V,
+  generation: Generation.optional(),
+  epoch: Epoch.optional(),
+  secretHash: Sha256Hex.optional(),
+  expiresAt: Timestamp.optional(),
+  ended: z.literal(true).optional(),
+});
+export type PutLinkBody = z.infer<typeof PutLinkBody>;
+
+export const ReviewSessionDto = z.strictObject({
+  id: ReviewSessionId,
+  startedAt: Timestamp,
+  lastSeenAt: Timestamp,
+});
+export type ReviewSessionDto = z.infer<typeof ReviewSessionDto>;
+
+export const LinkSessionsAnswer = z.strictObject({
+  v: V,
+  sessions: z.array(ReviewSessionDto).max(1_000),
+});
+export type LinkSessionsAnswer = z.infer<typeof LinkSessionsAnswer>;
+
+/** At most 50 Sends of 8 notes a link; one pull carries at most this many. */
+export const REVIEW_MAIL_MAX = 400;
+
+export const MailBatch = z.strictObject({ v: V, notes: z.array(ReviewNote).max(REVIEW_MAIL_MAX) });
+export type MailBatch = z.infer<typeof MailBatch>;
+
+export const MailAck = z.discriminatedUnion('answer', [
+  z.strictObject({ id: ReviewNoteId, answer: z.literal(MailAnswer.Applied) }),
+  z.strictObject({
+    id: ReviewNoteId,
+    answer: z.literal(MailAnswer.Refused),
+    reason: z.enum(MailRefusal),
+  }),
+]);
+export type MailAck = z.infer<typeof MailAck>;
+
+export const MailAckBody = z.strictObject({
+  v: V,
+  answers: z.array(MailAck).min(1).max(REVIEW_MAIL_MAX),
+});
+export type MailAckBody = z.infer<typeof MailAckBody>;
+
+export const PutNoteStatusBody = z.strictObject({
+  v: V,
+  status: z.enum(ReviewNoteStatus),
+  version: Version.optional(),
+  reply: Reply.optional(),
+});
+export type PutNoteStatusBody = z.infer<typeof PutNoteStatusBody>;
+
+// The reviewer's side (`<label>.<domain>`): the shell calls, the router answers
+
+export const ShellEnterBody = z.strictObject({
+  v: V,
+  secret: z.string().min(1).max(200),
+  password: z.string().min(1).max(200).optional(),
+});
+export type ShellEnterBody = z.infer<typeof ShellEnterBody>;
+
+export const ShellNoteDto = z.strictObject({
+  id: ReviewNoteId,
+  text: NoteText,
+  status: z.enum(ReviewNoteStatus),
+  version: Version.optional(),
+  reply: Reply.optional(),
+});
+export type ShellNoteDto = z.infer<typeof ShellNoteDto>;
+
+export const ShellState = z.strictObject({
+  v: V,
+  generation: Generation,
+  names: ReviewLinkNames,
+  notes: z.array(ShellNoteDto).max(REVIEW_MAIL_MAX),
+  ended: z.boolean(),
+});
+export type ShellState = z.infer<typeof ShellState>;
+
+const Ticket = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
+
+export const ShellEnterAnswer = z.strictObject({ v: V, ticket: Ticket, state: ShellState });
+export type ShellEnterAnswer = z.infer<typeof ShellEnterAnswer>;
+
+/** Why `POST /__10db/enter` answered 401. */
+export const ShellEnterRefusal = {
+  PasswordRequired: 'password_required',
+  WrongPassword: 'wrong_password',
+} as const;
+export type ShellEnterRefusal = (typeof ShellEnterRefusal)[keyof typeof ShellEnterRefusal];
+
+export const ShellEnterRefused = z.strictObject({ v: V, error: z.enum(ShellEnterRefusal) });
+export type ShellEnterRefused = z.infer<typeof ShellEnterRefused>;
+
+export const ShellSendAnswer = z.strictObject({
+  v: V,
+  notes: z
+    .array(z.strictObject({ id: ReviewNoteId, status: z.enum(ReviewNoteStatus) }))
+    .max(REVIEW_SEND_NOTES_MAX),
+});
+export type ShellSendAnswer = z.infer<typeof ShellSendAnswer>;
+
+export const ShellTicketBody = z.strictObject({ v: V });
+export type ShellTicketBody = z.infer<typeof ShellTicketBody>;
+
+export const ShellTicketAnswer = z.strictObject({ v: V, ticket: Ticket });
+export type ShellTicketAnswer = z.infer<typeof ShellTicketAnswer>;
+
+/** The asleep page's `postMessage` to the shell. */
+export const ShellAsleepMessage = z.strictObject({ v: V, kind: z.literal('asleep') });
+export type ShellAsleepMessage = z.infer<typeof ShellAsleepMessage>;
+
+// The Mac's own API (`/review-router`)
+
+export const ReviewRouterState = { NotConnected: 'not_connected', Connected: 'connected' } as const;
+export type ReviewRouterState = (typeof ReviewRouterState)[keyof typeof ReviewRouterState];
+
+export const ReviewTunnelState = {
+  Stopped: 'stopped',
+  Fetching: 'fetching',
+  Starting: 'starting',
+  Running: 'running',
+  Backoff: 'backoff',
+  Refused: 'refused',
+} as const;
+export type ReviewTunnelState = (typeof ReviewTunnelState)[keyof typeof ReviewTunnelState];
+
+export const ReviewRoadFailure = {
+  RouterUnreachable: 'router_unreachable',
+  Unauthorized: 'unauthorized',
+  TunnelDown: 'tunnel_down',
+  DoorRefused: 'door_refused',
+  CpuLimit: 'cpu_limit',
+} as const;
+export type ReviewRoadFailure = (typeof ReviewRoadFailure)[keyof typeof ReviewRoadFailure];
+
+export const ReviewRoadWarning = {
+  ClockSkew: 'clock_skew',
+  WideToken: 'wide_token',
+  TokenPolicy: 'token_policy',
+} as const;
+export type ReviewRoadWarning = (typeof ReviewRoadWarning)[keyof typeof ReviewRoadWarning];
+
+/** `localhost` (and its subdomains), 127.0.0.0/8 and `[::1]`, as the WHATWG URL parser writes them. */
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '[::1]' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
+/**
+ * The plan's rule for Connect's address ("Not connected | Connect; the address isn't https (or loopback
+ * http)"): `https`, or `http` on a loopback host for `wrangler dev` and the stand-in; an origin only, with no
+ * userinfo, path, query or fragment.
+ */
+function isRouterAddress(text: string): boolean {
+  if (/[?#]/.test(text)) return false;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  if (url.username !== '' || url.password !== '' || url.pathname !== '/') return false;
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+}
+
+export const ConnectReviewRouterBody = z.strictObject({
+  address: z
+    .url()
+    .max(2_048)
+    .refine(
+      isRouterAddress,
+      "Enter the router's https address with no path; http works only for a router on this Mac.",
+    ),
+  setupKey: z.string().min(1).max(200),
+});
+export type ConnectReviewRouterBody = z.infer<typeof ConnectReviewRouterBody>;
+
+export const ReviewRoadTestDto = z.strictObject({
+  ok: z.boolean(),
+  at: Timestamp,
+  failure: z.enum(ReviewRoadFailure).nullable(),
+  clockSkewSeconds: z.number().nullable(),
+  warnings: z.array(z.enum(ReviewRoadWarning)),
+  /** The account policy the Worker's token lacks, in Cloudflare's words; null when none is missing. */
+  missingPolicy: z.string().nullable(),
+});
+export type ReviewRoadTestDto = z.infer<typeof ReviewRoadTestDto>;
+
+export const ReviewRouterStatusDto = z.strictObject({
+  state: z.enum(ReviewRouterState),
+  address: z.string().nullable(),
+  install: ReviewInstallId.nullable(),
+  domain: z.string().nullable(),
+  tunnel: z.enum(ReviewTunnelState),
+  /** Why the tunnel was refused or the last Connect failed, with what to do next. */
+  refusal: z.string().nullable(),
+  lastTest: ReviewRoadTestDto.nullable(),
+});
+export type ReviewRouterStatusDto = z.infer<typeof ReviewRouterStatusDto>;
