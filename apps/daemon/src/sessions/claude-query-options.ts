@@ -101,17 +101,32 @@ function laneOptions(
     // settingSources. Compaction stays on as the emergency fallback. Claude Code reads `autoMode` only from user,
     // managed or inline settings, never the repository's, so a repository cannot loosen the classifier's rules. The
     // SDK's `settings` type has no `autoMode`; the object comes from `renderClaudeAutoMode`, which validates it.
+    // Auto memory loads whatever settingSources says, so a lane turns it off: it adds the builder's memory
+    // index to every call, and a lane's own notes belong in its task, not in a memory shared across tasks.
     settings: sandbox
       ? {
           autoCompactEnabled: true,
+          autoMemoryEnabled: false,
           permissions: { ask: [...sandbox.askRules] },
           autoMode: profile.autoMode,
           ...trimmed,
           ...kept,
         }
+<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
       : { autoCompactEnabled: true, ...trimmed, ...kept },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
+||||||| 93c8a84a8
+      : { autoCompactEnabled: true, ...kept },
+    ...(sandbox
+      ? { sandbox: sandbox.settings, disallowedTools: [...sandbox.disallowedTools] }
+      : {}),
+=======
+      : { autoCompactEnabled: true, autoMemoryEnabled: false, ...kept },
+    ...(sandbox
+      ? { sandbox: sandbox.settings, disallowedTools: [...sandbox.disallowedTools] }
+      : {}),
+>>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
     ...(setupPrompt === null ? {} : { systemPrompt: { type: 'custom', prompt: setupPrompt } }),
     // The harness first, then the setup's: never a plugin's install path (`sandbox/setup-dir.ts`).
     plugins: [{ type: 'local', path: profile.pluginDir }, ...localPlugins(profile.setup.plugins)],

@@ -20,6 +20,7 @@
   instruction still reaches it.
 - **Calls you might disagree with.** Index-mode briefs stay off until their eval runs. The sandbox
   profile's text is Core work, so it has its own follow-up. Your own setup (skills, plugins, servers,
+<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
   claude.ai connectors) is measured, not turned off.
 - **Update: lanes start without the built-ins they can't use.** Every lane now leaves out EnterPlanMode,
   ExitPlanMode, Workflow, SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is
@@ -29,17 +30,32 @@
   schema. The per-tool figures come from the next run (see "Built-in tools a lane starts without").
 - **Needed from you.** One run on your login, because a lane's sandbox can't read 10db's pinned Claude
   Code, the Claude login or `~/.claude/projects`:
+||||||| 93c8a84a8
+  claude.ai connectors) is measured, not turned off.
+- **Needed from you.** Nothing. Your session ran the script on the plan login, because a lane's sandbox
+  can't read 10db's pinned Claude Code, the Claude login or `~/.claude/projects`. To measure again:
+=======
+  claude.ai connectors) is measured, not turned off. Lanes now say `ENABLE_TOOL_SEARCH=true` themselves
+  (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway defers its tools as the plan does,
+  and run with auto memory off, as you decided (`autoMemoryEnabled: false` in the lane's settings). Your
+  `~/.claude/CLAUDE.md` `@` line stays unexpanded.
+- **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
+  Claude Code, the Claude login or `~/.claude/projects`. The tables below were measured on the plan login
+  before the split of the built-in and sandbox rows, and the lane-start tables further down wait for their
+  first run. To fill them, run this once on each login (the plan; Bedrock or an API key):
+>>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write
   ```
 
-  It replaces the tables between the markers below.
+  It replaces the tables between the markers below, and writes the lane-start table of the login it ran on.
 
 ## How the numbers are made
 
 `apps/daemon/scripts/lane-context.ts` runs one-turn SDK queries (`maxTurns: 1`, prompt "Reply with OK.",
-`ENABLE_TOOL_SEARCH=true`). Each variant adds one piece to the one before, so a piece's cost is the
+the same `ENABLE_TOOL_SEARCH` a lane gets from `laneToolSearchEnv`, and auto memory off as a lane has it).
+Each variant adds one piece to the one before, so a piece's cost is the
 difference in the first response's input tokens (input, cache creation and cache read together). After
 the first response it also calls `getContextUsage({ detail: 'full' })`, which counts each category, MCP
 tool, skill, agent and memory file with the token-count API. That gives exact counts, not character
@@ -57,6 +73,17 @@ the sandbox text it prints from the profile 10db builds. The script measures eac
 The builder's session ran the script on the plan login on 2026-11-29. The tables between the markers
 are its output, unchanged. The 10db tools loaded after the cut were `ask_human`, `commit`,
 `complete_step`, `get_context`, `record_evidence` and `write_handoff`: the six expected.
+
+**Two rows were mixed, and the script now splits them.** The table below is that earlier run's output. Its
+"Built-in tool schemas" row (15,783) is the built-in tools alone: `tools: []` against the default. Its
+"Sandbox instructions and auto mode" row (3,582) was the sandbox variant, which sets three things at once:
+the sandbox settings (the text Claude Code prints from `buildLaneProfile`'s profile), the permission mode,
+and `disallowedTools` (`LANE_DISALLOWED_TOOLS` plus a `Read(...)` rule for each denied path and secret,
+`sandbox/lane-sandbox.ts`). A disallowed tool leaves its schema out of the start, so that row was the sandbox
+text minus whatever the disallowed tools saved: the text is larger than 3,582 and the built-in tools'
+effective cost in a lane smaller than 15,783. The next run reports the sandbox text and the disallowed tools
+as two rows, and a third for auto memory, which loads whatever `settingSources` says and which every other
+row now keeps off. The figures in the table are not re-measured until that run.
 
 <!-- lane-context:begin -->
 
@@ -153,10 +180,20 @@ Measured on the login's default model,auto mode, 2026-11-29; per day at 5051 cal
 
 How to read the tables:
 
-- **The pieces add up.** Each row of the first table is the difference between two runs, so the rows
-  sum to a start: 62,005 tokens before the cut and 54,345 after. The builder's transcripts showed a first
-  call of 65-68k. The gap is probably what a real lane has and these runs don't, such as the connectors'
-  instructions and a longer brief; that is a guess.
+- **The pieces add up, but not to a real lane's first call.** Each row of the first table is the
+  difference between two runs, so the rows sum to a start: 62,005 tokens before the cut and 54,345 after.
+  Across 239 recent lane transcripts the median first call is 64k (the builder's first look was 65-68k), so
+  11-14k, now about 10k after the cut, is not in the rows. Candidates, none measured yet: the connectors' and
+  servers' instructions (about 2.8k by character count) and the agent listing (about 1.1k), which the
+  one-turn run lacks; auto memory, which those transcripts include, since Claude Code loads it whatever
+  `settingSources` says and lanes only now turn it off; and the memory files, counted in both the setup row
+  and the instructions snapshot (the script now leaves them out of the setup row). The lane-start tables
+  below close the gap: they hold a one-turn run of the whole lane (tools deferred, instructions snapshot,
+  the real brief) and set Claude Code's count of each category against the first response's input, so what
+  no category holds shows as its own row.
+- **The user-memory file is not in a lane.** Lanes pass `settingSources` `[]` or `['project']`, so
+  `~/.claude/CLAUDE.md` never loads as a memory file. 10db's reader (`session-setup/instructions.ts`) puts it
+  in the instructions snapshot with its `@` import line unexpanded (31 tokens), as the builder wants it.
 - **A deferred server costs its tool names, not its schemas.** "49,526 deferred" is what Figma's schemas
   would cost if they loaded. With tool search on they don't, and each call pays only for the list of
   names. The 10,766 for the whole setup is measured; its split per server is not.
@@ -182,6 +219,8 @@ Tokens are measured unless marked. Per day is at 5,051 lane calls, counted by `-
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------- | ---------------------- | ------------------------- |
 | Claude Code's system prompt | the SDK's custom prompt: empty for a lane with no setup (`laneOptions`)                                                                                                                                                                                 | Claude Code                            | none                                            | 787 → 787              | none                      |
 | Built-in tool schemas       | Claude Code; a lane sets no `tools` option, so every built-in loads                                                                                                                                                                                     | Claude Code                            | none                                            | 15,783 → 15,783        | none                      |
+| Sandbox `disallowedTools`   | `LANE_DISALLOWED_TOOLS` and the `Read(...)` rules `createLaneSandbox` adds (`sandbox/lane-sandbox.ts`); a disallowed tool's schema is left out. Measured with the sandbox text before; the script now reports it as its own row                         | Claude Code, from 10db's profile       | none                                            | in the 3,582 row       | none                      |
+| Auto memory                 | Claude Code loads it whatever `settingSources` says; a lane's settings set `autoMemoryEnabled: false` (`laneOptions`). The script measures it by leaving it on in one variant                                                                           | builder's setup                        | off for lanes                                   | measured next run → 0  | the whole row             |
 | `sandbox_instructions`      | Claude Code prints `buildLaneProfile`'s settings: the first 50 entries of each list, then "… and N more". Most of the text is `versionsAccess` in `sandbox/toolchain-reads.ts` (every file of every mise version under each alias) and the npmrc denies | Claude Code, from 10db's profile       | none (Core; follow-up)                          | 3,582 → 3,582          | none yet                  |
 | Harness plugin              | `packages/harness/plugin`: 5 skills, 5 personas, loaded by `resolveHarnessDir()`                                                                                                                                                                        | 10db                                   | none (small, and every lane uses it)            | 196 → 196              | none                      |
 | 10db's MCP tools            | `mcp/server.ts` `laneTools`, `TOOL_DESCRIPTIONS` (`mcp/tools.ts`), `PLAN_TOOL_DESCRIPTIONS`, `McpToolInputs` (`packages/contracts/src/mcp-tools.ts`); `buildMcpServers` in `sessions/claude-session.ts` no longer loads the whole server                | 10db                                   | 6 load; the rest wait behind tool search        | 11,565 → 4,435         | 7,130 / 36.0M             |
@@ -212,6 +251,7 @@ form and in the new one. The 10db tools' "after" figure includes the names of th
 - **The tool descriptions' and the brief's wording.** Rewording them needs the eval. Deferring tools
   needs none, because the text that loads is unchanged.
 
+<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
 ## Built-in tools a lane starts without
 
 `laneRefusedTools` (`apps/daemon/src/permissions/lane-refused-tools.ts`) names them per step, and
@@ -242,8 +282,36 @@ writes them. If a name shows "still loaded", the fallback is the SDK's `tools` o
 built-in list beside `CLAUDE_TOOLS_REVIEWED`, minus the refused names. If a role used a refused tool, it
 comes off that role's list.
 
+||||||| 93c8a84a8
+=======
+## A real lane's first call
+
+One table per login, written by `measure:lane-context --usage --write` from a one-turn run of the whole lane:
+tools deferred as a lane has them, the instructions snapshot, the real brief, auto memory off. "Not in any
+category" is the first response's input less what Claude Code's count holds, and is the part to keep under 2k.
+The deferral shows in the tool counts: the same six 10db tools loaded and the rest deferred, on every login,
+and a first call within 2k of the plan's. Until a login has been run, its block says so.
+
+Plan:
+
+<!-- lane-start:plan:begin -->
+
+Not measured yet: a lane's sandbox can't read the Claude login. Run the command in the brief on the plan login.
+
+<!-- lane-start:plan:end -->
+
+Bedrock (an API key's run is a third block, `lane-start:api-key`, added where an API-key login exists):
+
+<!-- lane-start:bedrock:begin -->
+
+Not measured yet: run the command in the brief on a Bedrock login.
+
+<!-- lane-start:bedrock:end -->
+
+>>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 ## Each provider
 
+<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
 - **Built-ins a lane starts without.** Claude plan and Claude through Bedrock or an API key: applies, the
   same set. ChatGPT/Codex plan: Codex ignores Claude's tool options, so a Codex lane keeps its whole tool
   set, read-only steps included; its sandbox and guard still refuse what they refused before. What it
@@ -253,3 +321,33 @@ comes off that role's list.
   Code loads every tool in full, as before this change, and a lane runs as it did.
 - **ChatGPT/Codex plan.** Codex ignores `_meta`, so every 10db tool loads as before. The brief's shorter
   left-out text applies to every provider.
+||||||| 93c8a84a8
+- **Claude plan.** Tool search is on, so the deferral holds: 6 of 10db's tools load and the rest wait.
+- **Claude through Bedrock or an API key.** Where tool search is on, the same. Where it is off, Claude
+  Code loads every tool in full, as before this change, and a lane runs as it did.
+- **ChatGPT/Codex plan.** Codex ignores `_meta`, so every 10db tool loads as before. The brief's shorter
+  left-out text applies to every provider.
+=======
+Claude Code's tool search decides whether a lane's MCP tools load in full or wait behind a list of names.
+From Claude Code's current docs it is on by default (`ENABLE_TOOL_SEARCH` unset counts as true) on every
+account 10db supports. It is off only for a model before Opus 4 or Sonnet 4 (Haiku included), an old
+Agent Platform model, Foundry on Azure, HIPAA, and with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`. The one
+gap is a gateway: behind `ANTHROPIC_BASE_URL` it is on by default only from Claude Code 2.1.304, and 10db
+pins 2.1.302 (`CLAUDE_CODE_VERIFIED_ON`). A lane therefore sets `ENABLE_TOOL_SEARCH=true` itself
+(`laneToolSearchEnv`, `sessions/lane-tool-search.ts`, used by `buildQueryOptions` and the measuring script)
+unless the model has no tool search, the account is Foundry, the experimental betas are off, or the builder
+set the variable (their choice stands). 10db's accounts do not set `ANTHROPIC_BASE_URL` today (it is a
+stripped billing switch), so the explicit setting costs nothing on them and covers a gateway the day one is
+added or the pin moves; the pin can drop it by moving to 2.1.304.
+
+- **Claude plan.** Tool search is on: 6 of 10db's tools load and the rest wait. Measured: first calls near
+  64k, against 250k with everything loaded.
+- **Claude through an API key or Bedrock.** The same, by default and now by the explicit setting. The
+  Bedrock lane-start table is the measurement that its first call is within 2k of the plan's. Where a model
+  has no tool search the lane runs as before this change, with every tool in full, and the note in the
+  brief names none of that: it is Claude Code's behaviour.
+- **ChatGPT/Codex plan.** Codex ignores `_meta` and has no tool deferral, so every 10db tool loads in full,
+  as before: the cut of 7,130 tokens does not reach a Codex lane. A follow-up closes that by giving Codex a
+  smaller tool set for lanes. The brief's shorter left-out text applies to every provider.
+- **Auto memory.** Claude Code only. Codex has none, so a Codex lane loads nothing of the kind.
+>>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
