@@ -1,4 +1,9 @@
-import { ScreenName, type ScreenMediaType, type ScreenRenderRequest } from '@10db/contracts';
+import {
+  ScreenName,
+  WINDOW_READS,
+  type ScreenMediaType,
+  type ScreenRenderRequest,
+} from '@10db/contracts';
 import { frameUrl } from './render-params';
 
 // Shape spec §5.5. The window draws a screen for a session in a hidden frame of itself, and either has
@@ -22,6 +27,11 @@ export interface DrawOptions {
   readonly request: ScreenRenderRequest;
   /** The daemon's address, which the frame reads its data from. */
   readonly daemon: string;
+  /**
+   * The window's own token, handed to the frame of a `WINDOW_READS` request when it asks, and only then.
+   * It never enters the frame's address.
+   */
+  readonly windowToken: string;
   /** The app's own origin: where the frame is loaded from, and the only origin it is heard from. */
   readonly origin: string;
   readonly doc: Document;
@@ -52,16 +62,27 @@ export const SCREEN_LABEL: Readonly<Record<ScreenName, string>> = {
 export const WINDOW_HIDDEN =
   "10db's window is hidden, closed or minimised, so it can't draw a screen. Ask the builder to bring 10db forward and try again.";
 
-/** What the frame's app posts to its parent when it has drawn, or cannot. */
+/**
+ * What the frame's app posts to its parent: it has drawn, or cannot, or it is drawing a `WINDOW_READS`
+ * request and needs the window's token to read.
+ */
 export type FrameMessage =
   | { readonly source: 'tendb-screen'; readonly kind: 'ready' }
+  | { readonly source: 'tendb-screen'; readonly kind: 'needs-token' }
   | { readonly source: 'tendb-screen'; readonly kind: 'refused'; readonly reason: string };
+
+/** What the window posts back to its own frame when it asks for the token. */
+export interface FrameToken {
+  readonly source: 'tendb-screen';
+  readonly kind: 'token';
+  readonly token: string;
+}
 
 function frameMessage(data: unknown): FrameMessage | null {
   if (typeof data !== 'object' || data === null) return null;
   const { source, kind, reason } = data as Record<string, unknown>;
   if (source !== 'tendb-screen') return null;
-  if (kind === 'ready') return { source, kind };
+  if (kind === 'ready' || kind === 'needs-token') return { source, kind };
   if (kind === 'refused' && typeof reason === 'string') return { source, kind, reason };
   return null;
 }
@@ -131,6 +152,17 @@ export function drawScreen(options: DrawOptions): Promise<DrawResult> {
       if (event.source !== frame.contentWindow || event.origin !== options.origin) return;
       const message = frameMessage(event.data);
       if (message === null) return;
+      if (message.kind === 'needs-token') {
+        // Only a request the daemon handed over without a render token reads over the window's own.
+        if (request.token !== WINDOW_READS) return;
+        const answer: FrameToken = {
+          source: 'tendb-screen',
+          kind: 'token',
+          token: options.windowToken,
+        };
+        frame.contentWindow?.postMessage(answer, options.origin);
+        return;
+      }
       if (message.kind === 'refused') {
         finish({ ok: false, reason: message.reason });
         return;
