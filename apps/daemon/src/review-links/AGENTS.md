@@ -34,29 +34,34 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 - `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
   `this_mac` and `device`). Create's refusals are 409s, in order: Disconnect running ("Busy"), no router, no gate
   sandbox, not a page of an open pass, no guest build or start command or no Allow loopback, the disk under
-  `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken. Then `POST /links` (a 502 leaves no row); one
+  `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken; a `stakeholderId` that names no person is a 404. Then `POST /links` (a 502 leaves no row); one
   write checks Disconnect, the connection and the cap again and stores the row, or the router is told `ended`.
   The secret (`link-secret.ts`) is answered once, in the URL's fragment, and never stored.
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
-    next `pass.turn_ended`), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
+    next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
     `refresh()`, `PUT` generation 1, the road check (1 s apart for 20 s on the clock, 60 s while it sees only
     522, a new tunnel name's answer), Ready. Any failure is Failed, cleaned up at once in order: the write,
     `refresh()`, the hold, `GuestPreview.end`, the router told. Broken (`onLost` on a Ready link, or an entry
-    the door's schema refuses) leaves the table and lets go of its hold; its worktree stays.
+    the door's schema refuses) leaves the table and lets go of its hold; after `onLost` its worktree stays, and
+    a schema refusal also ends its guest server (`GuestPreview.end`), which is still serving.
   - Revoke and expiry: Ended in one write, `refresh()`, the answer; then the hold, `GuestPreview.end` and the
-    router told (a 404 counts). Ending steps run one at a time per link. The router is marked told only once
-    every generation has ended, since retention deletes told rows.
+    router told. A 404 or 401 (its install deleted) counts as told, and so does no router connected; any other
+    failure is tried again by the tick after a wait that doubles from a minute to an hour. Ending steps run one
+    at a time per link. The router is marked told only once every generation has ended, since retention deletes
+    told rows.
   - The tick (each minute on the clock, at `start()`, and a timer at the nearest expiry): expired links end; a
     new UTC day refreshes the table; an Ended or Failed link's generations are ended and the router told.
   - `start()` runs after `GuestPreview.resume()`, whose `onLost` it registered when made: a hold for each link
-    that serves, `refresh()`, the job again for each Creating link. `stop()` aborts the jobs' waits; the
-    daemon's `GuestPreview.stop()` then aborts a running build, so the row stays Creating for the next start.
-  - `endAll` (Disconnect's) ends every link on the Mac, tells the router nothing, and marks every row told.
+    that serves, `refresh()`, the job again for each Creating link. `stop()` aborts the jobs' waits and is final:
+    a `start()` after it (a shutdown while `resume()` runs) does nothing. The daemon's `GuestPreview.stop()`
+    then aborts a running build, so the row stays Creating for the next daemon's start.
+  - `endAll` (Disconnect's) ends every link on the Mac, tells the router nothing, and marks told each row whose
+    clean-up finished; the tick cleans up the rest, then marks them told with no router to tell.
 - `door-links.ts` (`doorLinks`): the tunnel's source, `serve`d by `createReviewLinks`. One entry for each link
   that is Ready, or Creating with a Live generation, before its expiry; its shell origin is
   `reviewShellOrigin` (contracts), which the guest's environment uses too. A door start carries the door's
   count into `bytes_used`, a new UTC day clears it, in one write before the entries; each entry is parsed
-  alone as a one-link `DoorTable`, and one that fails makes its link Broken. The door's `used` lines set
+  alone as a one-link `DoorTable`, and one that fails makes its link Broken and is named to `broke`. The door's `used` lines set
   `bytes_run` when their `quotaFrom` is the row's, compared as an instant.
 - `mailbox.ts` (`createMailbox`, made in `daemon/start.ts`'s review road): pulls `GET /mail` at the door's
   `mail` line, the tunnel's `onRunning`, start and every 15 minutes, one pull at a time (a call during one owes

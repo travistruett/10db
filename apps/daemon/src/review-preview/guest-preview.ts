@@ -16,6 +16,7 @@ import {
   AppUrl,
   ReviewGenerationState,
   ReviewLinkState,
+  reviewShellOrigin,
   type PermissionRuleDto,
   type ProjectDto,
   type ReviewLinkId,
@@ -136,6 +137,8 @@ export interface GuestPreviewDeps {
    * moved and its sign-in gave new cookies, so the door's table follows it.
    */
   readonly onMoved?: (linkId: ReviewLinkId, generation: number) => void;
+  /** The connected router's address, which gives the guest's shell origin; null when unconnected. */
+  readonly routerAddress: () => string | null;
 }
 
 interface Server {
@@ -282,6 +285,14 @@ function buildProblem(result: GateResult): string | null {
 }
 
 export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
+  /** The link's shell origin as the router serves it, so a loopback router's scheme and port match. */
+  function shellOriginOf(ctx: Context): string {
+    const address = deps.routerAddress();
+    return address === null
+      ? `https://${ctx.link.hostname}`
+      : reviewShellOrigin(address, ctx.link.hostname);
+  }
+
   const log = deps.logger;
   const bindDeps = deps.bind ?? { table: systemProcessTable, sockets: systemListeningSockets };
   const generations = new Map<string, Generation>();
@@ -382,7 +393,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         env: deps.sessionEnv(),
         linkId: gen.linkId,
         generation: gen.number,
-        shellOrigin: `https://${ctx.link.hostname}`,
+        shellOrigin: shellOriginOf(ctx),
         port,
         logPath,
         checkouts: deps.checkouts(),
@@ -552,7 +563,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       env: deps.sessionEnv(),
       linkId: gen.linkId,
       generation: gen.number,
-      shellOrigin: `https://${ctx.link.hostname}`,
+      shellOrigin: shellOriginOf(ctx),
       port,
       logPath,
       checkouts: deps.checkouts(),
@@ -584,7 +595,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         port: server.port,
         route: ctx.link.route,
         framingApp: ctx.link.adapter.framing === 'app',
-        shellOrigin: `https://${ctx.link.hostname}`,
+        shellOrigin: shellOriginOf(ctx),
       });
       if (answer !== null) return answer.problem;
       if (run.exited) return 'The guest server exited before it answered.';
