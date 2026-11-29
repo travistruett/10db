@@ -37,7 +37,7 @@ function watcher(): PrWatch {
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: { dataDir: h.dataDir },
+    ciFix: true,
     endFixes: {
       cancel: (id) => {
         cancelled.push(id);
@@ -350,7 +350,7 @@ describe('a pull request that merges or closes while a fix runs', () => {
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
-      ciFix: { dataDir: h.dataDir },
+      ciFix: true,
       endFixes: {
         cancel: (id) => {
           h.running.delete(id);
