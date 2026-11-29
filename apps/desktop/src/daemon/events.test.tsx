@@ -1,6 +1,5 @@
 import { EventsHead, type DaemonEvent } from '@10db/contracts';
 import { screen, waitFor } from '@testing-library/react';
-import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, eventStream, renderWithDaemon, server } from '../test/daemon';
@@ -193,29 +192,29 @@ describe('useEventStream', () => {
     expect(listReads).toBe(2);
   });
 
-  it('names a run for a session only when it starts or ends, never per tool call', () => {
+  it('names the runs an event changes: a session only when it starts or ends, a card and a send through their targets', () => {
     const run = workstreamDto();
-    const queryClient = new QueryClient();
+    const named = (
+      type: DaemonEvent['type'],
+      entityType: DaemonEvent['entityType'],
+      data: DaemonEvent['data'],
+    ) => runsOf(daemonEvent({ type, entityType, entityId: 'x_1', data }));
     const ofSession = (type: DaemonEvent['type']) =>
-      runsOf(
-        queryClient,
-        daemonEvent({
-          type,
-          entityType: 'session',
-          entityId: 'ses_1',
-          data: { workstreamId: run.id },
-        }),
-        [],
-      );
+      named(type, 'session', { workstreamId: run.id });
     expect(ofSession('session.started')).toEqual([run.id]);
     expect(ofSession('session.ended')).toEqual([run.id]);
     expect(ofSession('session.activity')).toEqual([]);
     expect(ofSession('session.context')).toEqual([]);
+    const targets = { workstreamIds: [run.id] };
+    expect(named('inbox.opened', 'inbox', targets)).toEqual([run.id]);
+    expect(named('inbox.changed', 'inbox', targets)).toEqual([run.id]);
+    expect(named('stakeholder_send.changed', 'stakeholder_send', targets)).toEqual([run.id]);
+    expect(named('inbox.changed', 'inbox', {})).toEqual([]);
   });
 
   it('names no run list for any event: a run changes by patching its row', () => {
-    const named = [...Object.values(INVALIDATIONS), ...Object.values(EVENT_INVALIDATIONS)].flat();
-    expect(named.filter((key) => key[0] === 'workstreams')).toEqual([]);
+    const keys = [...Object.values(INVALIDATIONS), ...Object.values(EVENT_INVALIDATIONS)].flat();
+    expect(keys.filter((key) => key[0] === 'workstreams')).toEqual([]);
   });
 
   it('reads no task or goal list again for an event a session sends once per tool call', () => {

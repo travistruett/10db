@@ -750,8 +750,8 @@ export interface ApiServices extends PlanRecordServices {
   updateGoal(id: GoalId, patch: GoalPatch): GoalDto;
   /**
    * The active runs, or the run list: every run not finished, the latest run of each task the task window
-   * lists (`listTaskWindow`) and every run of the tasks `reach` names, or of all of history. No run's steps: a
-   * view that needs them reads `readWorkstream`.
+   * lists (`listTaskWindow`) and every run of the tasks `reach` names or of its goal, or all of history. No
+   * run's steps: a view that needs them reads `readWorkstream`.
    */
   listWorkstreams(filter: {
     readonly active: boolean;

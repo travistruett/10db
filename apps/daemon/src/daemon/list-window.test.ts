@@ -1,35 +1,30 @@
 import {
   BatchState,
-  BoardStatus,
   LIST_SETTLED_WINDOW,
-  TaskStatus,
+  WorkstreamState,
   type BatchDto,
   type BatchId,
-  WorkstreamState,
   type GoalId,
   type ListReach,
-  type TaskDto,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
+import type { TaskWindowPlace } from '@10db/db';
 import { describe, expect, it } from 'vitest';
-import { windowBatches, windowRunIds, windowTasks, type RunPlace } from './list-window';
+import { windowBatches, windowRunIds, windowTaskIds, type RunPlace } from './list-window';
 
 let counter = 0;
 
-function task(patch: Partial<TaskDto> & { readonly settled?: boolean } = {}): TaskDto {
+function task(patch: Partial<TaskWindowPlace> = {}): TaskWindowPlace {
   counter += 1;
-  const { settled, ...rest } = patch;
-  // A cast at the fixture: only the fields the window reads are filled.
   return {
     id: `task_${String(counter).padStart(4, '0')}` as TaskId,
-    status: settled === true ? TaskStatus.Done : TaskStatus.Open,
-    boardStatus: settled === true ? BoardStatus.Done : BoardStatus.Ready,
-    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, counter)).toISOString(),
-    dependsOn: [],
     goalId: null,
-    ...rest,
-  } as TaskDto;
+    dependsOn: [],
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, counter)).toISOString(),
+    settled: false,
+    ...patch,
+  };
 }
 
 function batch(patch: Partial<BatchDto> = {}): BatchDto {
@@ -44,12 +39,16 @@ function batch(patch: Partial<BatchDto> = {}): BatchDto {
 }
 
 const ids = (list: readonly { readonly id: string }[]) => list.map((item) => item.id);
+const kept = (tasks: readonly TaskWindowPlace[], reach: ListReach) => {
+  const keep = windowTaskIds(tasks, reach);
+  return ids(tasks.filter((t) => keep.has(t.id)));
+};
 
-describe('windowTasks', () => {
+describe('windowTaskIds', () => {
   it('keeps open tasks and the newest settled ones, and reaches older ones on request', () => {
     const open = task();
     const old = Array.from({ length: LIST_SETTLED_WINDOW + 5 }, () => task({ settled: true }));
-    expect(ids(windowTasks([open, ...old], {}))).toEqual([open.id, ...ids(old.slice(5))]);
+    expect(kept([open, ...old], {})).toEqual([open.id, ...ids(old.slice(5))]);
 
     const goalId = 'goal_0001' as GoalId;
     // The older settled tasks first, so the newest fifty are the fillers.
@@ -61,12 +60,10 @@ describe('windowTasks', () => {
     const waiting = task({ dependsOn: [dependency.id] });
     const all = [ofGoal, named, dependency, forgotten, ...fillers, waiting];
 
-    expect(ids(windowTasks(all, {}))).toEqual(
-      [...ids(fillers), waiting.id, dependency.id].sort(order(all)),
-    );
-    expect(ids(windowTasks(all, { goalId }))).toContain(ofGoal.id);
-    expect(ids(windowTasks(all, { taskIds: [named.id] }))).toContain(named.id);
-    expect(windowTasks(all, { history: true })).toEqual(all);
+    expect(kept(all, {})).toEqual([...ids(fillers), waiting.id, dependency.id].sort(order(all)));
+    expect(kept(all, { goalId })).toContain(ofGoal.id);
+    expect(kept(all, { taskIds: [named.id] })).toContain(named.id);
+    expect(kept(all, { history: true })).toEqual(ids(all));
   });
 });
 
@@ -78,11 +75,11 @@ describe('windowBatches', () => {
     const fix = batch({ ciFixOf: root.id });
     const open = batch({ state: BatchState.Open });
     const all = [shippedOld, shippedForOpenTask, root, fix, open];
-    const kept = task();
+    const keptTask = task();
     const forgotten = task({ settled: true });
     const runs = [
-      { taskId: kept.id, batchId: shippedForOpenTask.id },
-      { taskId: kept.id, batchId: fix.id },
+      { taskId: keptTask.id, batchId: shippedForOpenTask.id },
+      { taskId: keptTask.id, batchId: fix.id },
       { taskId: forgotten.id, batchId: shippedOld.id },
     ];
     const window = windowBatches(all, runs, new Set([forgotten.id]), {});
@@ -101,7 +98,7 @@ describe('windowBatches', () => {
 });
 
 describe('windowRunIds', () => {
-  it('keeps unfinished runs, a listed task’s latest run and an open task’s runs, and reaches the rest on request', () => {
+  it('keeps unfinished runs and a listed task’s latest run, and reaches a task’s earlier runs on request', () => {
     const goalId = 'goal_0001' as GoalId;
     let runCount = 0;
     const run = (taskId: TaskId, state: WorkstreamState = WorkstreamState.Done): RunPlace => {
@@ -116,9 +113,10 @@ describe('windowRunIds', () => {
     const settledOld = run(settled.id);
     const settledLatest = run(settled.id);
     const forgottenRun = run(forgotten.id);
-    // A removed task is not listed; Factory still shows its latest run.
+    // A removed task is in no list, and Factory hides its finished runs.
     const removedOld = run('task_9999' as TaskId, WorkstreamState.Failed);
     const removedLatest = run('task_9999' as TaskId, WorkstreamState.Failed);
+    const removedLive = run('task_9999' as TaskId, WorkstreamState.Running);
     const runs = [
       openOld,
       openLatest,
@@ -127,20 +125,22 @@ describe('windowRunIds', () => {
       forgottenRun,
       removedOld,
       removedLatest,
+      removedLive,
     ];
-    const listed = [open, settled, forgotten];
     const windowed = [open, settled];
-    const ids = (reach: ListReach) => [...windowRunIds(runs, listed, windowed, reach)].sort();
+    const reached = (reach: ListReach) => [...windowRunIds(runs, windowed, reach)].sort();
 
-    expect(ids({})).toEqual([openOld.id, openLatest.id, settledLatest.id, removedLatest.id].sort());
-    expect(ids({ taskIds: [forgotten.id] })).toContain(forgottenRun.id);
-    expect(ids({ goalId })).toContain(settledOld.id);
-    expect(ids({ history: true })).toEqual(runs.map((r) => r.id).sort());
+    expect(reached({})).toEqual([openLatest.id, settledLatest.id, removedLive.id].sort());
+    expect(reached({ taskIds: [open.id] })).toContain(openOld.id);
+    expect(reached({ goalId })).toContain(settledOld.id);
+    // A task the window leaves out has no run in the list, named or not: its task is not sent either.
+    expect(reached({ taskIds: [forgotten.id] })).not.toContain(forgottenRun.id);
+    expect(reached({ history: true })).toEqual(runs.map((r) => r.id).sort());
   });
 });
 
 /** Orders IDs as `all` does. */
-function order(all: readonly TaskDto[]) {
+function order(all: readonly TaskWindowPlace[]) {
   const index = new Map(all.map((t, i) => [t.id as string, i]));
   return (a: string, b: string) => (index.get(a) ?? 0) - (index.get(b) ?? 0);
 }

@@ -126,6 +126,7 @@ import {
   listProjectViews,
   listRoutingRules,
   listTasks,
+  listTaskWindowPlaces,
   listTaskThread,
   listSkipsForWorkstream,
   listWorkstreamPlaces,
@@ -166,7 +167,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
-import { windowBatches, windowRunIds, windowTasks } from './list-window';
+import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -286,10 +287,10 @@ import type { AddressProbe } from './loopback-probe';
 import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
 
-/** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
 /**
- * What the run list reads: the runs of the tasks each live project's task list sends (`windowTasks`, same
- * `reach`), so a view that reads both finds a task's run; every run on request for all of history.
+ * What the run list reads: the runs `windowRunIds` keeps of the tasks each live project's task list sends
+ * (`windowTaskIds`, same `reach`), so a view that reads both finds a task's run; every run for all of history.
+ * It reads each task's window place, not its whole row.
  */
 function runListFilter(
   db: DbReader,
@@ -297,11 +298,15 @@ function runListFilter(
   reach: ListReach,
 ): { readonly ids?: readonly WorkstreamId[] } {
   if (reach.history === true) return {};
-  const listed = [...live].map((projectId) => listTasks(db, projectId));
-  const windowed = listed.flatMap((tasks) => windowTasks(tasks, reach));
-  return { ids: [...windowRunIds(listWorkstreamPlaces(db), listed.flat(), windowed, reach)] };
+  const windowed = [...live].flatMap((projectId) => {
+    const places = listTaskWindowPlaces(db, projectId);
+    const kept = windowTaskIds(places, reach);
+    return places.filter((t) => kept.has(t.id));
+  });
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), windowed, reach)] };
 }
 
+/** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
   const account = getAccount(db, id);
   if (account.archived) throw new NotFoundError('account', id);
@@ -661,7 +666,10 @@ export function createServices(deps: {
       return project;
     },
     listTasks: (projectId) => listTasks(db, projectId),
-    listTaskWindow: (projectId, reach) => windowTasks(listTasks(db, projectId), reach),
+    listTaskWindow(projectId, reach) {
+      const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
+      return listTasks(db, projectId).filter((t) => kept.has(t.id));
+    },
     createTask: makeTask,
     async newEvalTask(projectId, request) {
       const project = getProject(db, projectId);
@@ -772,12 +780,12 @@ export function createServices(deps: {
     listBatchWindow(projectId, reach) {
       if (reach.history === true)
         return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
-      const listed = listTasks(db, projectId);
-      const inWindow = new Set(windowTasks(listed, reach).map((t) => t.id));
-      const leftOut = new Set(listed.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
+      const places = listTaskWindowPlaces(db, projectId);
+      const inWindow = windowTaskIds(places, reach);
+      const leftOut = new Set(places.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
       return windowBatches(
         listBatches(db, { projectId }),
-        listWorkstreams(db, { projectId }),
+        listWorkstreamPlaces(db, { projectId }),
         leftOut,
         reach,
       );

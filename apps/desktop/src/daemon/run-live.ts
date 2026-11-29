@@ -1,11 +1,10 @@
 import {
   EventType,
-  InboxItemId,
   isTerminal,
+  SessionActivityData,
   WorkstreamId,
   WorkstreamSummaryDto,
   type DaemonEvent,
-  type InboxItemDto,
 } from '@10db/contracts';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -20,9 +19,16 @@ const RunListKey = z
   .tuple([z.literal('workstreams'), z.looseObject({ active: z.boolean() })])
   .rest(z.unknown());
 
+/** Whether `a` lists after `b`: the store lists runs oldest first, by creation time and then ID. */
+function newer(a: WorkstreamSummaryDto, b: WorkstreamSummaryDto): boolean {
+  return a.createdAt === b.createdAt ? a.id > b.id : a.createdAt > b.createdAt;
+}
+
 /**
  * The list with `run` in it as the daemon would list it now. A run the list holds is replaced. A run that has
- * not finished joins the end, where a newer run lists; a finished one that the list lacks is outside its window
+ * not finished joins the end, where a newer run lists. A finished run the list lacks joins only when it is newer
+ * than every run the list holds: it was made after the list was read, so it is its task's latest run, which the
+ * window keeps (a run made and finished inside one patch window). Any other finished run is outside the window
  * and stays out. The list of unfinished runs also drops a run that finished.
  */
 export function mergeRun(
@@ -34,7 +40,8 @@ export function mergeRun(
   if (unfinishedOnly && isTerminal(run.state))
     return held ? runs.filter((r) => r.id !== run.id) : [...runs];
   if (held) return runs.map((r) => (r.id === run.id ? run : r));
-  return isTerminal(run.state) ? [...runs] : [...runs, run];
+  const joins = !isTerminal(run.state) || runs.every((r) => newer(run, r));
+  return joins ? [...runs, run] : [...runs];
 }
 
 /**
@@ -55,20 +62,56 @@ export function writeRun(queryClient: QueryClient, run: WorkstreamSummaryDto): v
   }
 }
 
+/** The fields of a run's row an event says outright, so they are written in place with no read. */
+export type RunFields = Partial<
+  Pick<WorkstreamSummaryDto, 'contextPct' | 'lastActivityAt' | 'taskTitle'>
+>;
+
+/** Writes `fields` into every cached run list's rows that `match`. */
+export function patchRuns(
+  queryClient: QueryClient,
+  match: (run: WorkstreamSummaryDto) => boolean,
+  fields: RunFields,
+): void {
+  queryClient.setQueriesData<WorkstreamSummaryDto[]>({ queryKey: RUN_LISTS_KEY }, (runs) =>
+    Array.isArray(runs) ? runs.map((run) => (match(run) ? { ...run, ...fields } : run)) : runs,
+  );
+}
+
+const TaskTitled = z.object({ title: z.string() });
+
+/**
+ * Writes what an event says about a run's row in place: a session's activity is the run's last activity (the
+ * daemon writes the event's time into the run in the same write), and a task's new title is its runs' title.
+ */
+export function patchRunsFrom(queryClient: QueryClient, event: DaemonEvent): void {
+  if (event.type === EventType.SessionActivity) {
+    const activity = SessionActivityData.safeParse(event.data);
+    if (activity.success)
+      patchRuns(queryClient, (run) => run.id === activity.data.workstreamId, {
+        lastActivityAt: event.at,
+      });
+    return;
+  }
+  if (event.type === EventType.TaskChanged) {
+    const titled = TaskTitled.safeParse(event.data);
+    if (titled.success)
+      patchRuns(queryClient, (run) => run.taskId === event.entityId, {
+        taskTitle: titled.data.title,
+      });
+  }
+}
+
 const RunNamed = z.object({ workstreamId: WorkstreamId });
-const SendNamed = z.object({ inboxItemId: InboxItemId });
+const RunsNamed = z.object({ workstreamIds: z.array(WorkstreamId) });
 
 /**
  * The runs an event changes the rows of, so each is read and patched into the run lists: a run's own events,
- * the claims, handoffs, evidence and sessions that name one in their data, and a send, which changes the
- * `waitingOn` of the runs its card targets (`cards` are the open cards the app holds). A send whose card is not
- * held names the runs that show a wait, the ones it could end. Events that name no run change none.
+ * the claims, handoffs, evidence and sessions that name one in their data, and a card's or a send's events,
+ * which name the runs the card targets (`workstreamIds`): a run's `waitingOn` and state follow its open cards.
+ * Events that name no run change none.
  */
-export function runsOf(
-  queryClient: QueryClient,
-  event: DaemonEvent,
-  cards: readonly InboxItemDto[],
-): WorkstreamId[] {
+export function runsOf(event: DaemonEvent): WorkstreamId[] {
   switch (event.entityType) {
     case 'workstream': {
       const id = WorkstreamId.safeParse(event.entityId);
@@ -76,7 +119,7 @@ export function runsOf(
     }
     case 'session': {
       // Only the once-per-session events: a lane's activity and context updates arrive once per tool call, and
-      // a read of the run for each would keep the daemon too busy.
+      // a read of the run for each would keep the daemon too busy; they are written in place instead.
       if (event.type !== EventType.SessionStarted && event.type !== EventType.SessionEnded)
         return [];
       const named = RunNamed.safeParse(event.data);
@@ -88,29 +131,14 @@ export function runsOf(
       const named = RunNamed.safeParse(event.data);
       return named.success ? [named.data.workstreamId] : [];
     }
+    case 'inbox':
     case 'stakeholder_send': {
-      const named = SendNamed.safeParse(event.data);
-      if (!named.success) return [];
-      const card = cards.find((c) => c.id === named.data.inboxItemId);
-      return card === undefined
-        ? runsWaitingOnSomeone(queryClient)
-        : card.targets.map((target) => target.workstreamId);
+      const named = RunsNamed.safeParse(event.data);
+      return named.success ? named.data.workstreamIds : [];
     }
     default:
       return [];
   }
-}
-
-/** The runs a cached run list shows waiting on someone outside the app. */
-function runsWaitingOnSomeone(queryClient: QueryClient): WorkstreamId[] {
-  const waiting = new Set<WorkstreamId>();
-  for (const [, runs] of queryClient.getQueriesData<WorkstreamSummaryDto[]>({
-    queryKey: RUN_LISTS_KEY,
-  })) {
-    for (const run of Array.isArray(runs) ? runs : [])
-      if (run.waitingOn !== null) waiting.add(run.id);
-  }
-  return [...waiting];
 }
 
 export interface RunPatcher {

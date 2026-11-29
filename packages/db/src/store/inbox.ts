@@ -26,6 +26,7 @@ import {
 import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
+import { cardRunIds, runIdsOf } from './card-runs';
 import { assigneesFor } from './routing-rules';
 import { sendForCard, sendsForCards } from './stakeholder-sends';
 import type { DbReader, WriteContext } from './store';
@@ -193,11 +194,16 @@ export function insertInboxItem(ctx: WriteContext, newItem: NewInboxItem): Inbox
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.inboxItems).values(row).run();
+  // A run's state and `waitingOn` follow its open cards, so the event names the runs a client patches.
   ctx.emit({
     type: EventType.InboxOpened,
     entityType: 'inbox',
     entityId: row.id,
-    data: { kind: item.kind, projectId: item.projectId },
+    data: {
+      kind: item.kind,
+      projectId: item.projectId,
+      workstreamIds: runIdsOf(item.targets),
+    },
   });
   return toInboxItemDto(ctx.tx, row);
 }
@@ -409,6 +415,8 @@ export function updateInboxItem(
 ): InboxItemDto {
   // Drizzle's `.set()` wants a mutable array, so `targets` and `options` are copied rather than spread through.
   const { targets, options, ...rest } = patch;
+  // A card moved to other runs leaves the old ones too: both are named, so a client patches each.
+  const before = targets ? cardRunIds(ctx.tx, id) : [];
   const set = {
     ...rest,
     ...(targets ? { targets: [...targets] } : {}),
@@ -426,7 +434,10 @@ export function updateInboxItem(
     type: EventType.InboxChanged,
     entityType: 'inbox',
     entityId: id,
-    data: { state: item.state },
+    data: {
+      state: item.state,
+      workstreamIds: [...new Set([...before, ...runIdsOf(item.targets)])],
+    },
   });
   return item;
 }

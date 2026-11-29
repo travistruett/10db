@@ -8,7 +8,6 @@ import {
   TaskId,
   GithubLoginEndedData,
   WorkstreamId,
-  type InboxItemDto,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
@@ -50,7 +49,7 @@ import {
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
-import { createRunPatcher, runsOf } from './run-live';
+import { createRunPatcher, patchRunsFrom, runsOf } from './run-live';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
@@ -182,7 +181,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   evidence: [...WORK, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all],
-  // A card opening or closing moves its runs through their own events, which patch the run lists.
+  // A card opening or closing names the runs it targets (`workstreamIds`), which are patched in the run lists.
   inbox: [
     queryKeys.inbox,
     queryKeys.runs,
@@ -203,7 +202,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],
   stakeholder_timers: [TIMERS_KEY],
   // A send going out or coming back changes how many questions a project has out, which its Slack Select reads.
-  // The runs its card targets show who the question is out with (`waitingOn`), so they are patched, not listed.
+  // The runs its card targets show who the question is out with (`waitingOn`): the send names them, and they are
+  // patched, not listed.
   stakeholder_send: [queryKeys.inbox, goalKeys.all, PROJECT_INTEGRATIONS_KEY],
   // The Models page lists profiles and what each account offers.
   model_profile: [CANDIDATES, modelKeys.all],
@@ -336,12 +336,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       lastSeq.current = event.seq;
       invalidations.add(invalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
-      for (const run of runsOf(
-        queryClient,
-        event,
-        queryClient.getQueryData<InboxItemDto[]>(queryKeys.inbox) ?? [],
-      ))
-        runPatches.add(run);
+      for (const run of runsOf(event)) runPatches.add(run);
+      patchRunsFrom(queryClient, event);
       // A lane's design check, or its verdict, was kept: only that task's drawer asks again.
       if (event.type === EventType.TaskChanged && typeof event.data['designCheckId'] === 'string')
         void queryClient.invalidateQueries({
