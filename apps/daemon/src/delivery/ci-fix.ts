@@ -1,4 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CiStopped,
@@ -22,6 +21,7 @@ import {
 import { GhError, GhFailure } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { ciFailureAction } from './ci-failure-action';
+import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import {
   ciFixCriterion,
   ciFixDescription,
@@ -44,17 +44,16 @@ import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
  */
 const MAX_LOGGED_JOBS = 8;
 
-/** The folder under the worktree root that holds each failing job's full log. */
-const CI_LOGS_DIR = 'ci-logs';
-
 /** A failing check named in the task without a log. */
 const other = (job: RequiredCheckJobDto): CiFixOther => ({ name: job.name, link: job.link });
 
 /**
  * Starts a fix for the root batch's pull request when `ciFailureAction` says so, with `head` the
- * commit its required checks failed on: reads the log of each failing Actions job, saves each in
- * full under the worktree root (where a lane can read it), then in one write makes the task and its fix batch, and queues the
- * cut of that batch on the pull request's own branch. Resolves whether a fix was made.
+ * commit its required checks failed on: reads the log of each failing Actions job, stages each in
+ * full under the worktree root, then in one write makes the task and its fix batch, and queues the
+ * cut of that batch on the pull request's own branch. The cut carries the staged logs into the fix
+ * batch's copy (`carryCiLogs`), where the lane reads them at the paths the task's brief names.
+ * Resolves whether a fix was made.
  *
  * Nothing starts while any failing job's run is still in progress (its log is not ready), and a job
  * whose log GitHub no longer has is skipped. When `ciFailureAction` stops, or no failing job's log can
@@ -93,11 +92,13 @@ export async function startCiFix(input: {
   const actions = required.failing.filter((job) => job.jobId !== null);
   const logged = actions.slice(0, MAX_LOGGED_JOBS);
   const call = ghCall(ctx, signal);
-  // Under the worktree root, not the data directory: a lane's sandbox can't read the data directory.
-  const dir = join(ctx.worktreeRoot, CI_LOGS_DIR);
+  // The fix batch's id and copy are known before its row, so the brief can name where a log will be.
+  const id = mintId('Batch');
+  const worktrees = madeWorktreeRoot(ctx.worktreeRoot);
+  const copyPath = worktreePathFor(worktrees, getProject(db, root.projectId), `fix-${id}`);
   const jobs: { readonly check: RequiredCheckJobDto; readonly shown: CiFixJob }[] = [];
   const unread: RequiredCheckJobDto[] = [];
-  const logs: { readonly file: string; readonly text: string }[] = [];
+  const logs: { readonly name: string; readonly text: string }[] = [];
   for (const check of logged) {
     if (check.jobId === null) continue;
     let log;
@@ -114,11 +115,16 @@ export async function startCiFix(input: {
     }
     // The run is still going: its log is not whole, so the next round reads again.
     if (log.kind === 'not_yet') return false;
-    const file = join(dir, ciFixLogName(check.name, check.jobId, head));
-    logs.push({ file, text: stripAnsi(log.log) });
+    const name = ciFixLogName(check.name, check.jobId, head);
+    logs.push({ name, text: stripAnsi(log.log) });
     jobs.push({
       check,
-      shown: { job: check.name, link: check.link, excerpt: logExcerpt(log.log), logFile: file },
+      shown: {
+        job: check.name,
+        link: check.link,
+        excerpt: logExcerpt(log.log),
+        logFile: join(copyPath, CI_LOGS_IN_COPY, name),
+      },
     });
   }
   if (signal.aborted) return false;
@@ -130,8 +136,7 @@ export async function startCiFix(input: {
     return false;
   }
 
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (const { file, text } of logs) writeFileSync(file, text, { mode: 0o600 });
+  stageCiLogs(stagedCiLogsDir(worktrees, id), logs);
 
   const fixed = new Set(jobs.map((job) => job.check));
   const others = [
@@ -144,7 +149,6 @@ export async function startCiFix(input: {
     others,
   });
   const names = jobs.map((job) => job.check.name);
-  const worktrees = madeWorktreeRoot(ctx.worktreeRoot);
 
   const made = ctx.state.write((w) => {
     // Decided again on the rows the write sees, so a repeat of this round makes nothing twice.
@@ -169,14 +173,13 @@ export async function startCiFix(input: {
       workspaceMode: 'worktree',
       ...(landing === undefined ? {} : { landing }),
     });
-    const id = mintId('Batch');
     const batch = insertBatch(w, {
       id,
       projectId: project.id,
       title: task.title,
       baseBranch: now.baseBranch,
       autoMerge: now.autoMerge,
-      worktreePath: worktreePathFor(worktrees, project, `fix-${id}`),
+      worktreePath: copyPath,
       ciFix: { of: now.id, head },
     });
     patchBatch(w, id, { branch });

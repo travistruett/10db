@@ -154,8 +154,10 @@ decision model can later take over (§9); today it is these rules:
    stops, but from the cut itself (below). See "Stopping".
 3. **Read each failing job's log**: `gh run view --job <id> -R <repo> --log-failed`, the job id taken from the
    check's link (`…/actions/runs/R/job/J`). If gh says the run is still in progress, no fix this round; the next
-   round reads again. ANSI codes are stripped; the full log goes to `<worktree root>/ci-logs/<job>-<job id>-<sha>.log` (outside the data
-   directory, which a lane's sandbox can't read) and the task carries its path and the last 40 lines, at most 8 KiB.
+   round reads again. ANSI codes are stripped; the full log is staged under `<worktree root>/ci-logs/<fix batch id>/` and the cut of the fix batch copies it
+   to `<copy>/.10db-ci-logs/<job>-<job id>-<sha>.log`, beside a `.gitignore` of `*` so it is never a change. A lane
+   reads its own copy with every tool on every provider, which it can't do with the data directory or the worktree
+   root. The task carries the copy's path and the last 40 lines, at most 8 KiB.
 4. **Make the fix, in one write**: a task "Fix CI: <job> on <pull request title>", with the failing job's name, its
    link and the excerpt in its description, acceptance criterion "<job> passes on the pull request", and the root
    batch's tasks' areas; and its fix batch, a worktree batch with `branch` = the root's branch, `base_branch` and
@@ -296,9 +298,9 @@ Red first in each task. The table-driven cases that matter most:
 
 **Security.** The pre-check runs under the gate sandbox as any gate does. A fix session is a lane in its own copy.
 The log excerpt is text a job printed: it goes into the task description inside a fenced block one backtick longer
-than the longest run in it, under a line saying it is output to read, not instructions, capped at 300 lines and
-64 KiB. Only https github.com links are kept. The full log is written by the daemon under `dataDir`, never by a
-lane. Every gh call uses the builder's own account; no token is added.
+than the longest run in it, under a line saying it is output to read, not instructions, capped at 40 lines and
+8 KiB. Only https github.com links are kept. The full log is written by the daemon, never by a lane, and sits in
+the fix batch's own copy. Every gh call uses the builder's own account; no token is added.
 
 ## 8. Calls to review
 

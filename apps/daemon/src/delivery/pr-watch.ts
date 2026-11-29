@@ -277,8 +277,8 @@ export function createPrWatch(input: {
    */
   readonly afterRound?: (signal: AbortSignal) => Promise<void>;
   /**
-   * Starts a fix when a pull request's required check fails, saving the failing job's full log
-   * where a lane can read it. Without it the watch only reads and records.
+   * Starts a fix when a pull request's required check fails, putting the failing job's full log in
+   * the fix batch's copy for its lane to read. Without it the watch only reads and records.
    */
   readonly ciFix?: true;
   /**
