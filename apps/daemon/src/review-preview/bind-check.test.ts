@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { BEYOND_LOOPBACK, bindVerdict, NO_LISTENER, UNREADABLE_SOCKETS } from './bind-check';
+
+/** `lsof -F pPn` lines: a process, then each socket's descriptor, protocol and name. */
+const proc = (pid: number): string => `p${String(pid)}\n`;
+const tcp = (name: string): string => `f12\nPTCP\nn${name}\n`;
+const udp = (name: string): string => `f13\nPUDP\nn${name}\n`;
+
+describe('bindVerdict', () => {
+  it.each<[string, string, boolean, true | string]>([
+    ['IPv4 loopback', proc(41) + tcp('127.0.0.1:3000'), false, true],
+    ['IPv6 loopback', proc(41) + tcp('[::1]:3000'), false, true],
+    [
+      'both, two processes',
+      proc(41) + tcp('127.0.0.1:3000') + proc(42) + tcp('[::1]:3001'),
+      false,
+      true,
+    ],
+    ['every IPv4 address', proc(41) + tcp('*:3000'), false, BEYOND_LOOPBACK],
+    ['a LAN address', proc(41) + tcp('192.168.1.20:3000'), false, BEYOND_LOOPBACK],
+    ['the IPv6 wildcard', proc(41) + tcp('[::]:3000'), false, BEYOND_LOOPBACK],
+    [
+      'a wildcard beside loopback',
+      proc(41) + tcp('127.0.0.1:3000') + tcp('*:3001'),
+      false,
+      BEYOND_LOOPBACK,
+    ],
+    ['nothing listening', '', false, NO_LISTENER],
+    ["not on the guest's port", proc(41) + tcp('127.0.0.1:4000'), false, NO_LISTENER],
+    ['nothing listening, Docker on', '', true, true],
+    ['a wildcard, Docker on', proc(41) + tcp('*:3000'), true, BEYOND_LOOPBACK],
+    [
+      'a UDP socket on every address',
+      proc(41) + tcp('127.0.0.1:3000') + udp('*:5353'),
+      false,
+      BEYOND_LOOPBACK,
+    ],
+    [
+      'a UDP socket on loopback, connected',
+      proc(41) + tcp('127.0.0.1:3000') + udp('127.0.0.1:6000->127.0.0.1:9'),
+      false,
+      true,
+    ],
+    [
+      'a stray on every address',
+      proc(41) + tcp('127.0.0.1:3000') + proc(77) + tcp('*:4000'),
+      false,
+      BEYOND_LOOPBACK,
+    ],
+    [
+      "a stray's UDP socket on every address",
+      proc(41) + tcp('127.0.0.1:3000') + proc(77) + udp('*:5353'),
+      false,
+      true,
+    ],
+    ['only a stray listens', proc(77) + tcp('127.0.0.1:3000'), false, NO_LISTENER],
+    [
+      'a UDP socket on the port, not a listener',
+      proc(41) + udp('127.0.0.1:3000'),
+      false,
+      NO_LISTENER,
+    ],
+    ['a name before any process', tcp('127.0.0.1:3000'), false, UNREADABLE_SOCKETS],
+    ['a name with no protocol', `${proc(41)}f12\nn127.0.0.1:3000\n`, false, UNREADABLE_SOCKETS],
+    [
+      'a field it did not ask for',
+      `${proc(41)}ctool\n${tcp('127.0.0.1:3000')}`,
+      false,
+      UNREADABLE_SOCKETS,
+    ],
+    ['a name with no port', proc(41) + tcp('127.0.0.1'), false, UNREADABLE_SOCKETS],
+    ['garbage', 'garbage', false, UNREADABLE_SOCKETS],
+  ])('%s', (_name, output, docker, expected) => {
+    // 41 and 42 are the server's tree, given port 3000; 77 is a process that may have left the tree.
+    const verdict = bindVerdict(output, { tree: new Set([41, 42]), port: 3000, docker });
+    expect(verdict.ok ? true : verdict.why).toBe(expected);
+  });
+});
