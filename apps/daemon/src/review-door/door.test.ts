@@ -5,7 +5,9 @@ import {
   createServer,
   request as httpRequest,
   type IncomingHttpHeaders,
+  type IncomingMessage,
   type Server,
+  type ServerResponse,
 } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -50,8 +52,10 @@ const plainLaunch: DoorLaunch = ({ entry, dir }) =>
 
 interface Seen {
   app: string;
+  method: string | undefined;
   url: string | undefined;
   headers: IncomingHttpHeaders;
+  body: string;
 }
 
 const listen = (server: Server): Promise<number> =>
@@ -66,6 +70,21 @@ const listen = (server: Server): Promise<number> =>
 interface Answer {
   status: number | undefined;
   body: string;
+}
+
+/** A stand-in app's answer: its name, a stream that never ends, or a status Node can't send. */
+function answerAs(app: string, request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === '/stream') {
+    response.writeHead(200, { 'Content-Type': 'text/plain' });
+    response.write('first\n');
+    return;
+  }
+  if (request.url === '/status-099') {
+    request.socket.end('HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n');
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'text/plain' });
+  response.end(app);
 }
 
 describe('the review door', () => {
@@ -110,6 +129,7 @@ describe('the review door', () => {
     key?: Buffer;
     unsigned?: boolean;
     headers?: Record<string, string>;
+    body?: string;
     onChunk?: (chunk: string) => void;
     onClose?: () => void;
   }): Promise<Answer> => {
@@ -159,7 +179,7 @@ describe('the review door', () => {
         },
       );
       outgoing.on('error', fail);
-      outgoing.end();
+      outgoing.end(input.body);
     });
   };
 
@@ -181,15 +201,14 @@ describe('the review door', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), '10db-door-')));
     apps = ['a', 'b'].map((app) =>
       createServer((request, response) => {
-        seen.push({ app, url: request.url, headers: request.headers });
-        if (request.url === '/stream') {
-          // An answer that never ends on its own.
-          response.writeHead(200, { 'Content-Type': 'text/plain' });
-          response.write('first\n');
-          return;
-        }
-        response.writeHead(200, { 'Content-Type': 'text/plain' });
-        response.end(app);
+        let body = '';
+        request.setEncoding('utf8');
+        request.on('data', (chunk: string) => (body += chunk));
+        request.once('end', () => {
+          const { method, url, headers } = request;
+          seen.push({ app, method, url, headers, body });
+          answerAs(app, request, response);
+        });
       }),
     );
     ports = await Promise.all(apps.map(listen));
@@ -227,9 +246,11 @@ describe('the review door', () => {
     expect((await send({ label: LABEL_A, time: stale })).status).toBe(401);
     expect((await send({ label: LABEL_A, key: randomBytes(32) })).status).toBe(401);
     expect(seen).toEqual([]);
+    // A status Node can't send back is a 502, and the door is still up for the next request.
+    expect((await send({ label: LABEL_A, path: '/status-099' })).status).toBe(502);
     // The same request, signed, does reach the app.
     expect(await send({ label: LABEL_A })).toEqual({ status: 200, body: 'a' });
-    expect(seen.map((s) => s.app)).toEqual(['a']);
+    expect(seen.map((s) => s.app)).toEqual(['a', 'a']);
   });
 
   it('takes a label only to its own instance, with the host pinned and the review cookies out', async () => {
@@ -241,7 +262,19 @@ describe('the review door', () => {
     };
     expect(await send({ label: LABEL_A, headers })).toEqual({ status: 200, body: 'a' });
     expect(await send({ label: LABEL_B })).toEqual({ status: 200, body: 'b' });
-    expect(seen.map((s) => s.app)).toEqual(['a', 'b']);
+    // A chunked body on a method Node doesn't frame by default stays one request's body.
+    const smuggled = 'GET /smuggled HTTP/1.1\r\nHost: elsewhere.example\r\n\r\n';
+    const chunked = { 'Transfer-Encoding': 'chunked' };
+    const deleted = { label: LABEL_A, method: 'DELETE', headers: chunked, body: smuggled };
+    expect(await send(deleted)).toEqual({ status: 200, body: 'a' });
+    // A length the request's own `Connection` names is still the length the guest gets.
+    const length = String(Buffer.byteLength(smuggled));
+    const named = { Connection: 'content-length', 'Content-Length': length };
+    const sized = { label: LABEL_A, method: 'DELETE', headers: named, body: smuggled };
+    expect(await send(sized)).toEqual({ status: 200, body: 'a' });
+    expect(seen.map((s) => s.app)).toEqual(['a', 'b', 'a', 'a']);
+    expect(seen[2]).toMatchObject({ method: 'DELETE', url: '/', body: smuggled });
+    expect(seen[3]).toMatchObject({ method: 'DELETE', url: '/', body: smuggled });
     const first = seen[0]?.headers ?? {};
     expect(first.host).toBe(`app-${LABEL_A}.10db.page`);
     expect(first.cookie).toBe('app=1');

@@ -49,17 +49,27 @@ function serve(request: IncomingMessage, response: ServerResponse): void {
     response.destroy();
     return;
   }
-  answerRequest(
-    {
-      key,
-      table,
-      limits,
-      answers,
-      mail: () => process.stdout.write(lineOf({ kind: 'mail' })),
-    },
-    request,
-    response,
-  );
+  try {
+    answerRequest(
+      {
+        key,
+        table,
+        limits,
+        answers,
+        mail: () => process.stdout.write(lineOf({ kind: 'mail' })),
+      },
+      request,
+      response,
+    );
+  } catch {
+    // One request's failure answers that request; it never takes the door down.
+    process.stderr.write('review door: a request failed\n');
+    if (response.headersSent) response.destroy();
+    else {
+      response.writeHead(502, { 'Content-Length': '0' });
+      response.end();
+    }
+  }
 }
 
 const server: Server = createServer(
