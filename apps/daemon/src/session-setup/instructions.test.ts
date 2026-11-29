@@ -6,6 +6,7 @@ import { tempDir, type TempDir } from '../../test/fixtures';
 import {
   INSTRUCTIONS_MAX_CHARS,
   INSTRUCTIONS_MAX_RULES,
+  OUT_OF_SCOPE_REASON,
   projectInstructionsLoaded,
   readInstructions,
   type Instructions,
@@ -41,7 +42,12 @@ function headings(result: Instructions): string[] {
 }
 
 function read(
-  opts: { project?: boolean; yours?: boolean; laneWritable?: string[] } = {},
+  opts: {
+    project?: boolean;
+    yours?: boolean;
+    laneWritable?: string[];
+    scope?: readonly string[] | null;
+  } = {},
 ): Instructions {
   return readInstructions({
     checkout,
@@ -49,6 +55,7 @@ function read(
     project: opts.project ?? true,
     yours: opts.yours ?? true,
     laneWritable: opts.laneWritable ?? [checkout],
+    scope: opts.scope ?? null,
   });
 }
 
@@ -213,6 +220,27 @@ describe('readInstructions', () => {
       await new Promise((resolve) => swapper.once('exit', resolve));
     }
     expect(leaked).toEqual([]);
+  });
+
+  it('a path-scoped rule loads only for a task whose areas its paths name, and block comments are stripped', () => {
+    write(join(checkout, '.claude/rules/api.md'), "---\npaths: ['src/api/**']\n---\napi rule\n");
+    write(
+      join(checkout, 'AGENTS.md'),
+      'kept\n<!-- block\nhidden -->\ninline <!-- stays --> here\n```\n<!-- fenced -->\n```\n',
+    );
+    const ui = read({ yours: false, scope: ['src/ui/**'] });
+    expect(ui.text).not.toContain('api rule');
+    expect(ui.leftOut).toEqual([{ what: '.claude/rules/api.md', why: OUT_OF_SCOPE_REASON }]);
+    expect(projectInstructionsLoaded(ui)).toBe(true);
+    for (const scope of [['src/api/**'], null]) {
+      const result = read({ yours: false, scope });
+      expect(result.text).toContain('## Project rule (.claude/rules/api.md)\n\napi rule');
+      expect(result.text).not.toContain('paths:');
+    }
+    expect(ui.text).toContain('kept');
+    expect(ui.text).not.toContain('hidden');
+    expect(ui.text).toContain('inline <!-- stays --> here');
+    expect(ui.text).toContain('<!-- fenced -->');
   });
 
   it('the builder’s file through a link to a dotfiles folder loads', () => {

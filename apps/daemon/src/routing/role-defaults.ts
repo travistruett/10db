@@ -11,13 +11,16 @@ import {
   type TierPool,
 } from './pools';
 
-/** The tier and effort each role runs on when no score can route it. */
+/**
+ * The tier and effort each role runs on when no score can route it. Medium for the work and low for QA:
+ * the rigors that need more raise it one effort (`playbook-defaults.ts`), and none reaches xhigh.
+ */
 export const ROLE_DEFAULT: Readonly<Record<StepRole, { tier: ModelTier; effort: Effort }>> = {
-  [StepRole.Plan]: { tier: ModelTier.Capable, effort: Effort.High },
-  [StepRole.PlanReview]: { tier: ModelTier.Capable, effort: Effort.High },
-  [StepRole.Implement]: { tier: ModelTier.Balanced, effort: Effort.High },
-  [StepRole.Review]: { tier: ModelTier.Capable, effort: Effort.High },
-  [StepRole.Qa]: { tier: ModelTier.Efficient, effort: Effort.Medium },
+  [StepRole.Plan]: { tier: ModelTier.Capable, effort: Effort.Medium },
+  [StepRole.PlanReview]: { tier: ModelTier.Capable, effort: Effort.Medium },
+  [StepRole.Implement]: { tier: ModelTier.Balanced, effort: Effort.Medium },
+  [StepRole.Review]: { tier: ModelTier.Capable, effort: Effort.Medium },
+  [StepRole.Qa]: { tier: ModelTier.Efficient, effort: Effort.Low },
 };
 
 export interface TierPick {

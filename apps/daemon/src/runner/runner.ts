@@ -338,6 +338,7 @@ import {
 import {
   allowedToolsFor,
   laneAutoMode,
+  laneRefusedTools,
   matchesAllowedTool,
   storableRule,
   trustSwitchesFor,
@@ -3484,11 +3485,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       sandboxTempRoots: opts.laneWritableRoots,
       systemTempRoots: SYSTEM_TEMP_ROOTS,
     }).map((root) => root.path);
+    // A path-scoped rule loads when it names the task's areas; a task with no known area gets every rule.
+    const scopeGlobs = project.areas
+      .filter((area) => task.areas.includes(area.name))
+      .flatMap((area) => area.globs);
     const setupPlan = planSessionSetup({
       home: opts.builderHome,
       checkout,
       switches,
       laneWritable: writableRoots,
+      scope: scopeGlobs.length === 0 ? null : scopeGlobs,
     });
     // The builder's own MCP servers, planned from their files, switches and approvals as the session starts.
     const yours = yourMcpForSession({
@@ -3709,6 +3715,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       step.tools,
       laneSession ? { sandboxed: { checkout } } : {},
     );
+    const disallowedTools = laneRefusedTools({
+      readOnly: step.tools === ToolAccess.ReadOnly,
+      webOn: switches.web,
+    });
     opts.logger.info(
       {
         workstreamId: id,
@@ -4399,6 +4409,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           workstreamId: id,
           sequence: session.sequence,
           allowedTools,
+          disallowedTools,
           ...(sessionPermissionMode === null ? {} : { lanePermissionMode: sessionPermissionMode }),
         },
         mcp: { url: opts.mcpUrl(), token, toolTimeoutMs: (project.humanWaitMinutes + 5) * 60_000 },

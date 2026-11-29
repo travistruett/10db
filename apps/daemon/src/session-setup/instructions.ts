@@ -1,7 +1,11 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { globsOverlap } from '@10db/contracts';
+import { z } from 'zod';
+import { readFrontmatter } from '../sandbox';
 import { readRepoConfigFile, RepoConfigFileError, REPO_CONFIG_MAX_BYTES } from '../sessions';
 import { readCheckoutFile } from './checkout-file';
+import { stripBlockComments } from './html-comments';
 import type { LeftOut } from './left-out';
 
 /** The most instruction text 10db puts in a session's system prompt; whole files past it are left out. */
@@ -22,6 +26,13 @@ const PRECEDENCE_LINE =
 const OVER_THE_CAP = 'over the size 10db puts in a system prompt';
 const YOURS = '~/.claude/CLAUDE.md';
 
+/** Why a path-scoped rule is not in a lane's prompt: Claude Code loads one only for the files it names. */
+export const OUT_OF_SCOPE_REASON =
+  "its paths: name none of this task's areas; read it before you change a file it names";
+
+/** A rule's `paths:` frontmatter, as Claude Code reads it: one glob or a list. */
+const RulePaths = z.union([z.string(), z.array(z.string())]);
+
 export interface Instructions {
   /** One text for the system prompt, or null when nothing was read. */
   readonly text: string | null;
@@ -39,6 +50,8 @@ interface InstructionsInput {
   readonly yours: boolean;
   /** Every root a lane can write; the builder's file may not lead into one. */
   readonly laneWritable: readonly string[];
+  /** The globs of the task's areas, which a path-scoped rule must name to load; null loads every rule. */
+  readonly scope: readonly string[] | null;
 }
 
 type Candidate =
@@ -84,7 +97,30 @@ function refused(source: string, why: string): Pending {
   return { source, load: () => ({ source, refused: why }) };
 }
 
-function projectSources(checkout: string): Pending[] {
+/** A rule without its frontmatter, or why it stays out: its frontmatter is unreadable or its paths miss the scope. */
+function ruleFile(checkoutReal: string, source: string, scope: readonly string[] | null): Pending {
+  const file = checkoutFile(checkoutReal, source, 'Project rule');
+  return {
+    source,
+    load: () => {
+      const candidate = file.load();
+      if (candidate === null || 'refused' in candidate) return candidate;
+      const split = readFrontmatter(candidate.content);
+      if ('refused' in split) return { source, refused: split.refused };
+      const written = split.pairs.find(([key]) => key === 'paths');
+      if (written !== undefined) {
+        const paths = RulePaths.safeParse(written[1]);
+        if (!paths.success) return { source, refused: 'its paths: frontmatter is not globs' };
+        const globs = typeof paths.data === 'string' ? [paths.data] : paths.data;
+        if (scope !== null && !globs.some((g) => scope.some((s) => globsOverlap(g, s))))
+          return { source, refused: OUT_OF_SCOPE_REASON };
+      }
+      return { ...candidate, content: split.body };
+    },
+  };
+}
+
+function projectSources(checkout: string, scope: readonly string[] | null): Pending[] {
   const checkoutReal = realOrSelf(checkout);
   const found = ['AGENTS.md', 'CLAUDE.md'].map((name) =>
     checkoutFile(checkoutReal, name, 'Project instructions'),
@@ -104,7 +140,7 @@ function projectSources(checkout: string): Pending[] {
     const source = `${rulesSource}/${name}`;
     found.push(
       index < INSTRUCTIONS_MAX_RULES
-        ? checkoutFile(checkoutReal, source, 'Project rule')
+        ? ruleFile(checkoutReal, source, scope)
         : refused(source, `past the ${String(INSTRUCTIONS_MAX_RULES)} rule files 10db reads`),
     );
   }
@@ -139,12 +175,14 @@ function yoursCandidate(home: string, laneWritable: readonly string[]): Candidat
 }
 
 /**
- * The project's and the builder's instructions as one text, in the order Claude Code would read them.
- * `@path` imports are not expanded, and a rule's `paths:` frontmatter does not filter it.
+ * The project's and the builder's instructions as one text, in the order Claude Code would read them,
+ * without block HTML comments. A rule whose `paths:` name none of the scope's globs is left out, as
+ * Claude Code loads one only for matching files; a rule's frontmatter is never inlined. `@path` imports
+ * are not expanded.
  */
 export function readInstructions(input: InstructionsInput): Instructions {
   const pending: Pending[] = [];
-  if (input.project) pending.push(...projectSources(input.checkout));
+  if (input.project) pending.push(...projectSources(input.checkout, input.scope));
   if (input.yours)
     pending.push({ source: YOURS, load: () => yoursCandidate(input.home, input.laneWritable) });
   const sections: string[] = [];
@@ -163,7 +201,8 @@ export function readInstructions(input: InstructionsInput): Instructions {
       leftOut.push({ what: candidate.source, why: candidate.refused });
       continue;
     }
-    const section = `## ${candidate.label} (${candidate.source})\n\n${candidate.content.trimEnd()}`;
+    const content = stripBlockComments(candidate.content).trim();
+    const section = `## ${candidate.label} (${candidate.source})\n\n${content}`;
     if (length + 2 + section.length > INSTRUCTIONS_MAX_CHARS) {
       full = true;
       leftOut.push({ what: candidate.source, why: OVER_THE_CAP });
@@ -179,12 +218,14 @@ export function readInstructions(input: InstructionsInput): Instructions {
 
 /**
  * Whether the project's own instructions are in the session's prompt in full, so the briefing may say so
- * instead of telling the session to read `AGENTS.md`: a project file was read and none was left out. The
- * builder's file alone is not the project's.
+ * instead of telling the session to read `AGENTS.md`: a project file was read and none was left out but a
+ * rule for paths outside the task, as Claude Code would leave it. The builder's file alone is not the
+ * project's.
  */
 export function projectInstructionsLoaded(instructions: Instructions): boolean {
   const project = (source: string): boolean => source !== YOURS;
   return (
-    instructions.sources.some(project) && !instructions.leftOut.some((item) => project(item.what))
+    instructions.sources.some(project) &&
+    !instructions.leftOut.some((item) => project(item.what) && item.why !== OUT_OF_SCOPE_REASON)
   );
 }
