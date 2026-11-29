@@ -369,6 +369,16 @@ export function hasAnsweredByFoldKey(db: DbReader, projectId: ProjectId, foldKey
   return row !== undefined;
 }
 
+/** Whether the project ever had a card with this fold key, in any state: for a card that is raised once. */
+export function hasCardByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
+  const row = db
+    .select({ id: schema.inboxItems.id })
+    .from(schema.inboxItems)
+    .where(and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey)))
+    .get();
+  return row !== undefined;
+}
+
 /**
  * The cards of the project with this fold key that the builder answered, newest first, for a
  * caller that reads what an answer covered.

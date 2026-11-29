@@ -38,11 +38,13 @@ const unproven = (criterion: string): AcceptanceDetail => ({
   criteria: [{ criterion, verdict: 'not_met', note: 'read as not met' }],
   unasked: null,
   sentBack: false,
+  reviewFollows: false,
+  tryIt: false,
 });
 
 function raise(criterion: string) {
   const ws = seedWorkstream(base);
-  const card = state.write((ctx) =>
+  const raised = state.write((ctx) =>
     raiseAcceptanceCard(ctx, {
       workstreamId: ws.workstream.id,
       projectId: ws.project.id,
@@ -52,7 +54,8 @@ function raise(criterion: string) {
       evalLines: [],
     }),
   );
-  return { ws, card };
+  if (raised === null) throw new Error('no card was raised');
+  return { ws, card: raised };
 }
 
 describe('an acceptance card', () => {

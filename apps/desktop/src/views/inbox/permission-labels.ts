@@ -97,6 +97,18 @@ function isPrincipleVerdict(label: string): label is PrincipleVerdict {
   return Object.hasOwn(PRINCIPLE_VERDICT_LABELS, label);
 }
 
+/** The acceptance card that asks the builder to try a change once it is in their hands. */
+export function isTryItCard(item: InboxItemDto): boolean {
+  return item.kind === InboxKind.Acceptance && item.detail?.['tryIt'] === true;
+}
+
+/** The try-it card's answers, in the words of a person asking for a quick test. */
+const TRY_IT_WORDS: Readonly<Record<string, string>> = {
+  [AcceptanceChoice.Accept]: 'Works',
+  [AcceptanceChoice.SendBack]: 'Still Broken',
+  [AcceptanceChoice.Drop]: 'Skip',
+};
+
 /** A proposal card about a principle: the daemon puts the principle's id in its detail. */
 export function isPrincipleCard(item: InboxItemDto): boolean {
   return item.kind === InboxKind.Proposal && typeof item.detail?.['principleId'] === 'string';
@@ -120,5 +132,6 @@ export function optionLabel(
       ? `${words} (${area})`
       : words;
   }
+  if (isTryItCard(item)) return TRY_IT_WORDS[option.label] ?? option.label;
   return ANSWER_WORDS[item.kind]?.[option.label] ?? CHOICE_WORDS[option.label] ?? option.label;
 }

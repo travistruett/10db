@@ -184,7 +184,10 @@ const KIND_TITLES: Readonly<Record<InboxKind, string>> = {
 
 /** What a new card's notification says first: what kind of card waits, so the builder can judge it unopened. */
 export function notificationTitle(item: InboxItemDto): string {
-  return mcpReview(item) ? '10db needs an MCP server approval' : KIND_TITLES[item.kind];
+  if (mcpReview(item)) return '10db needs an MCP server approval';
+  if (item.kind === InboxKind.Acceptance && item.detail?.['tryIt'] === true)
+    return '10db has a change for you to try';
+  return KIND_TITLES[item.kind];
 }
 
 /** A macOS notification for a new card, only while the window isn't focused (spec §7). */
