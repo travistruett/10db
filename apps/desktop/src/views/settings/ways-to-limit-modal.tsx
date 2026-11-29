@@ -67,7 +67,11 @@ export function WaysToLimitModal({
                         </Text>
                         <BlockCopy code={block.code} />
                       </Group>
-                      <Code block fz={12}>
+                      <Code
+                        block
+                        fz={12}
+                        style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                      >
                         {block.code}
                       </Code>
                     </Stack>
