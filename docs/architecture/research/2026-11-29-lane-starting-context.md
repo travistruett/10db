@@ -16,8 +16,10 @@
 - **Calls you might disagree with.** Index-mode briefs stay off until their eval runs. The sandbox
   profile's text is Core work, so it has its own follow-up. Your own setup (skills, plugins, servers,
   claude.ai connectors) is measured, not turned off.
-- **Needed from you.** One run of the script, on your login. A lane can't reach the API or read
-  `~/.claude/projects`:
+- **Needed from you.** One run of the script, on your login. Every token figure in this note is an
+  estimate until then. A lane tried the run and its sandbox refused it: a lane can't read 10db's pinned
+  Claude Code under `~/Library/Application Support/10db`, your Claude login or `~/.claude/projects`. The
+  script runs 10db's pinned Claude Code (or `TENDB_CLAUDE_PATH`), as the live tests do:
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --write

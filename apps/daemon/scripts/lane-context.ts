@@ -25,6 +25,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { openSandboxRoots, sandboxDepsOf } from '../src/daemon';
 import { loadEnv } from '../src/env';
+import { AgentTool, ensureAgent } from '../src/environment';
 import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
@@ -78,16 +79,25 @@ function processEnv(): Record<string, string> {
   );
 }
 
+const env = loadEnv(process.env);
+/** The Claude Code a lane runs: `TENDB_CLAUDE_PATH`, or 10db's pinned copy, fetched if need be. */
+let claudePath: Promise<string> | null = null;
+
 /** One turn on `options`; the first response's input and Claude Code's count of each category. */
 async function measure(
   options: Options,
   extraEnv: Readonly<Record<string, string>> = {},
   prompt = PROMPT,
 ): Promise<Measured> {
+  claudePath ??=
+    env.TENDB_CLAUDE_PATH === undefined
+      ? ensureAgent(AgentTool.Claude)
+      : Promise.resolve(env.TENDB_CLAUDE_PATH);
   const q = query({
     prompt,
     options: {
       ...options,
+      pathToClaudeCodeExecutable: await claudePath,
       ...(args.model === undefined ? {} : { model: args.model }),
       maxTurns: 1,
       env: { ...processEnv(), ...extraEnv, ENABLE_TOOL_SEARCH: 'true' },
@@ -283,7 +293,7 @@ function categoryLines(m: Measured): string {
 }
 
 async function main(): Promise<void> {
-  if (loadEnv(process.env).TENDB_LIVE_CLAUDE !== '1')
+  if (env.TENDB_LIVE_CLAUDE !== '1')
     throw new LaneContextError('runs real Claude sessions: set TENDB_LIVE_CLAUDE=1');
   const home = homedir();
   const rows: Row[] = [];
