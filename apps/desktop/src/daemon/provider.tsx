@@ -1,10 +1,18 @@
 import { HealthResponse, PROTOCOL_VERSION } from '@10db/contracts';
 import { Box, Center, Image, Loader, Stack, Text, Tooltip } from '@mantine/core';
-import { createContext, use, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import appIcon from '../../app-icon.svg';
 import { VersionMismatch } from '../shell/version-mismatch';
 import { createDaemonClient, readJson, type DaemonClient } from './client';
-import type { ConnectionResolver, DaemonConnection } from './connection';
+import type { ConnectionResolver, DaemonConnection, HostRef } from './connection';
 
 /** How often a connected UI checks the daemon is still there. */
 export const HEALTH_INTERVAL_MS = 5_000;
@@ -62,7 +70,12 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 export type DaemonStatus =
-  | { readonly kind: 'connecting'; readonly lastError: string | null }
+  | {
+      readonly kind: 'connecting';
+      readonly lastError: string | null;
+      /** When the first attempt failed; null until one has. */
+      readonly since: number | null;
+    }
   | {
       readonly kind: 'connected';
       readonly startedAt: string;
@@ -71,7 +84,19 @@ export type DaemonStatus =
       readonly devUiOrigin: string | null;
     }
   | { readonly kind: 'reconnecting'; readonly since: number }
-  | { readonly kind: 'mismatch'; readonly daemonVersion: number };
+  | {
+      readonly kind: 'mismatch';
+      readonly daemonVersion: number;
+      /** The Mac whose daemon answered, when it is not this one. */
+      readonly host?: HostRef;
+    };
+
+/** What a connecting screen draws from: the last failure, since when, and a way to try again at once. */
+export interface ConnectingState {
+  readonly lastError: string | null;
+  readonly since: number | null;
+  readonly retry: () => void;
+}
 
 interface DaemonValue {
   readonly client: DaemonClient;
@@ -79,7 +104,11 @@ interface DaemonValue {
 }
 
 const DaemonContext = createContext<DaemonValue | null>(null);
-const StatusContext = createContext<DaemonStatus>({ kind: 'connecting', lastError: null });
+const StatusContext = createContext<DaemonStatus>({
+  kind: 'connecting',
+  lastError: null,
+  since: null,
+});
 
 export interface DaemonProviderProps {
   readonly resolve: ConnectionResolver;
@@ -88,6 +117,8 @@ export interface DaemonProviderProps {
   readonly connectingHelp?: ReactNode;
   /** Counted from when the connecting screen shows; `CONNECTING_HELP_AFTER_MS` by default. */
   readonly connectingHelpAfterMs?: number;
+  /** Drawn in place of "Starting 10db…" until the first connection: a host's window says the host is unreachable. */
+  readonly connectingScreen?: ComponentType<ConnectingState>;
   readonly children: ReactNode;
 }
 
@@ -176,10 +207,16 @@ export function DaemonProvider({
   intervals = DEFAULT_INTERVALS,
   connectingHelp,
   connectingHelpAfterMs = CONNECTING_HELP_AFTER_MS,
+  connectingScreen: Connecting,
   children,
 }: DaemonProviderProps) {
   const [value, setValue] = useState<DaemonValue | null>(null);
-  const [status, setStatus] = useState<DaemonStatus>({ kind: 'connecting', lastError: null });
+  const [status, setStatus] = useState<DaemonStatus>({
+    kind: 'connecting',
+    lastError: null,
+    since: null,
+  });
+  const retryNow = useRef<() => void>(() => undefined);
   const { healthy: healthyMs, disconnected: disconnectedMs } = intervals;
   const deadlineMs = intervals.attemptDeadline ?? ATTEMPT_DEADLINE_MS;
 
@@ -248,7 +285,11 @@ export function DaemonProvider({
                 commit: health.commit,
                 devUiOrigin: health.devUiOrigin,
               }
-            : { kind: 'mismatch', daemonVersion: health.protocolVersion },
+            : {
+                kind: 'mismatch',
+                daemonVersion: health.protocolVersion,
+                ...(active.connection.host ? { host: active.connection.host } : {}),
+              },
         );
       } catch (error) {
         if (stopped) return;
@@ -260,6 +301,7 @@ export function DaemonProvider({
             : {
                 kind: 'connecting',
                 lastError: error instanceof Error ? error.message : String(error),
+                since: downSince,
               },
         );
       }
@@ -284,6 +326,9 @@ export function DaemonProvider({
       if (document.visibilityState !== 'visible') return;
       void tick();
     };
+    retryNow.current = () => {
+      void tick();
+    };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('pageshow', wake);
     window.addEventListener('online', wake);
@@ -303,10 +348,24 @@ export function DaemonProvider({
   if (status.kind === 'mismatch') {
     return (
       <StatusContext value={status}>
-        <VersionMismatch daemonVersion={status.daemonVersion} />
+        <VersionMismatch
+          daemonVersion={status.daemonVersion}
+          {...(status.host ? { host: status.host } : {})}
+        />
       </StatusContext>
     );
   }
+  const retry = () => {
+    retryNow.current();
+  };
+  if (value === null && Connecting !== undefined)
+    return (
+      <Connecting
+        lastError={status.kind === 'connecting' ? status.lastError : null}
+        since={status.kind === 'connecting' ? status.since : null}
+        retry={retry}
+      />
+    );
   if (value === null)
     return (
       <ConnectingScreen
