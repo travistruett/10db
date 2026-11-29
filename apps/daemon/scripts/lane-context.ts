@@ -371,6 +371,11 @@ async function main(): Promise<void> {
     };
     const sandbox = await measure(sandboxed, sandboxEnv);
     rows.push(delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandbox, builtins));
+    // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
+    const fs = lane.spec.settings.filesystem;
+    console.info(
+      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
+    );
 
     const harnessed: Options = { ...sandboxed, plugins: lanes.plugins ?? [] };
     const harness = await measure(harnessed, sandboxEnv);
