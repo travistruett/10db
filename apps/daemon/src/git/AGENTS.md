@@ -69,7 +69,8 @@
   absolute gitfile, the pin, `read-tree -m -u`) with `--detach` and no branch. Its lock reason is
   `10db rl_<link id>` (`reviewWorktreeLock`), which `lockedOwner` reads as `{ kind: 'review' }`, so
   `removeWorktree` removes it; the worktree sweep acts only on `batch` and `chat` owners and leaves it alone.
-  Its pin has no row to key it yet, so it lasts as long as the `Git`.
+  Its pin persists under `reviewWorktreePinKey(generation)` (`checkout-pin.ts`), its owner found by the
+  generation row's `worktree` (`daemon/checkout-pins.ts`), so the gate trusts it after a restart.
 - `handMadeWorktreeChanges`, `handMadeWorktreeIgnoredFiles` and `removeHandMadeWorktree` run the 10db-worktree checks of
   `lockedWorktree` and `removeWorktree` through a `WorktreeScope`: the one of `handMadeWorktreeFolders(repo)` (`<repo>-worktrees.noindex`, then the draining `<repo>-worktrees`) that holds the path, for 10db's
   root, an unlocked entry for a 10db lock, and a single `--force`. A scope is chosen inside `git.ts` and never passed

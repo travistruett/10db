@@ -2,7 +2,7 @@
 
 The review road's tunnel: the pinned `cloudflared`, its Seatbelt profile and the supervisor that runs the door,
 then `cloudflared`, while held (spec "2.3 `cloudflared`", as amended by the R1 plan). Built; `start.ts` makes one
-when the entry point gives `reviewRoad`, and Test (`review-links/`) is its one hold until R2a's links. Why the profile is shaped as it is:
+when the entry point gives `reviewRoad`, and Test and each link that serves (`review-links/`) hold it. Why the profile is shaped as it is:
 `docs/architecture/decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`.
 
 - `cloudflared-pin.ts`: `CLOUDFLARED_PIN`, 2026.11.2 for darwin-arm64, installed by `ensurePinned` into
