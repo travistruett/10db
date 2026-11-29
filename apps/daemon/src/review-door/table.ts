@@ -1,4 +1,4 @@
-import { ReviewLabel } from '@10db/contracts';
+import { LinkRoute, ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The table's file name in the door's folder; the daemon replaces it whole, by rename. */
@@ -62,12 +62,8 @@ const Generation = z.strictObject({
     .string()
     .max(260)
     .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
-  // `open` sends it as `Location`; `//host` or a backslash, which a browser reads as a slash,
-  // would leave the app's host.
-  route: z
-    .string()
-    .max(2048)
-    .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/),
+  // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
+  route: LinkRoute,
   cookies: z.array(HostOnlyCookie).max(32),
 });
 
