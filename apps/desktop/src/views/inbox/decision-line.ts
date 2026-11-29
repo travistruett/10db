@@ -6,7 +6,7 @@ import {
   ProposalKind,
   type InboxItemDto,
 } from '@10db/contracts';
-import { isPrincipleCard } from './permission-labels';
+import { isPrincipleCard, isTryItCard } from './permission-labels';
 
 /** What the card's own state adds to its line: facts the card's data alone does not hold. */
 export interface DecisionFacts {
@@ -30,6 +30,12 @@ export function acceptanceCounts(item: InboxItemDto): { unmet: number; extra: bo
 
 /** The card's header already counts what is unconfirmed, so the line says only where the work is and what the answers do. */
 function acceptanceLine(item: InboxItemDto): string {
+  if (isTryItCard(item)) {
+    const skip = item.options.some((o) => o.label === AcceptanceChoice.Drop)
+      ? ' Skip stops asking.'
+      : '';
+    return `Works keeps the change.${skip} Still Broken files a task to fix it.`;
+  }
   const shipped =
     item.detail?.['reviewFollows'] === true ? 'The work moved on to review.' : 'Already shipped.';
   const drop = item.options.some((o) => o.label === AcceptanceChoice.Drop)
