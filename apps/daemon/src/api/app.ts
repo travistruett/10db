@@ -192,6 +192,8 @@ import {
   PairRequest,
   PutSharingBody,
   type SharingStatusDto,
+  StayReachableBody,
+  type PowerFactsDto,
   DeviceId,
 } from '@10db/contracts';
 import { serveApp } from './app-static';
@@ -251,6 +253,8 @@ export interface SharingRoutes {
   set(body: PutSharingBody): Promise<SharingStatusDto>;
   requestCertificate(): Promise<SharingStatusDto>;
   connect(): Promise<SharingStatusDto>;
+  setStayReachable(body: StayReachableBody): SharingStatusDto;
+  power(): Promise<PowerFactsDto>;
 }
 
 export interface ApiDeps {
@@ -1370,6 +1374,22 @@ export function createApp(deps: ApiDeps) {
         ? c.json(await deps.remote.sharing.connect())
         : c.json({ error: 'not_implemented' }, 501);
     })
+    // Keeps the Mac awake, a setting of the Mac itself, so only the 10db window on it may change it.
+    .put(
+      '/sharing/stay-reachable',
+      validator('json', (value) => StayReachableBody.parse(value)),
+      (c) => {
+        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+        return deps.remote
+          ? c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')))
+          : c.json({ error: 'not_implemented' }, 501);
+      },
+    )
+    .get('/sharing/power', async (c) =>
+      deps.remote
+        ? c.json(await deps.remote.sharing.power())
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .get('/devices', (c) =>
       deps.remote ? c.json(deps.remote.devices.list()) : c.json({ error: 'not_implemented' }, 501),
     )

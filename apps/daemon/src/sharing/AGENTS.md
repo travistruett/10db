@@ -39,6 +39,14 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   next tick. A timeout means Tailscale waits on a sign-in; it and a non-zero exit refuse with the CLI's own words
   (`SharingRefusedError`, 409). The route runs a command on the Mac, so it takes only the window's UI token: a paired
   device passes the share listener's API row in the auth matrix and is refused in the route (403).
+- **Stay Reachable** (`sharing.stayReachable`, off until turned on) is set by `PUT /sharing/stay-reachable`, which
+  takes only the window's UI token, as `connect` does. While it and `sharing.enabled` are both on, keep-awake holds
+  `caffeinate -i` whatever its mode (`reachable` in `start.ts`); every Share, Stop and Stay Reachable change publishes
+  `sharing.changed`, and `start.ts` refreshes keep-awake on it.
+- `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
+  `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. Null means unreadable, or for restart
+  after a power failure, no `autorestart` line (a laptop). Deferred FileVault enablement reads as on. 10db never
+  runs `sudo`; Remote Access shows the `pmset` command to copy.
 - A daemon that is not sharing (no listener, not enabled) neither unserves its port on Stop or shutdown nor records an owed
   unserve: the port's mapping may be another daemon's (`notSharing` in `sharing-service.ts`). An unserve an earlier Stop
   owed is still retried by the monitor and at start.

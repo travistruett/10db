@@ -102,7 +102,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     watchpointStats: () => [],
     watchpointCoverage: () => Promise.resolve([]),
     yourWatchpointCoverage: () => Promise.resolve([]),
-    keepAwake: () => ({ mode: 'while_running', active: false }),
+    keepAwake: () => ({ mode: 'while_running', active: false, reachable: false }),
     setKeepAwake: none,
     agentSkill: none,
     setAgentSkill: none,

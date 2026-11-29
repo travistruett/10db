@@ -184,6 +184,7 @@ import {
 } from '../devices';
 import {
   createSharingService,
+  createSharingSettings,
   createTailscaleRun,
   findTailscaleCli,
   readTailnetName,
@@ -1968,11 +1969,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           clock,
           watch: opts.watch ?? systemWatch,
         });
+  const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
     state,
     spawn: opts.caffeinate ?? systemCaffeinate,
     daemonPid: process.pid,
     logger,
+    reachable: () => sharingSettings.enabled() && sharingSettings.stayReachable(),
   });
   const accountPauses = createAccountPauses({
     state,
@@ -3121,12 +3124,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const unsubscribePrWatch = subscribePrWatch(bus, prWatch);
   answerGhCard = createGhCardAnswers(prWatch);
 
-  // Lanes start and stop through workstream events; keep-awake and the watcher follow them.
+  // Lanes start and stop through workstream events; keep-awake and the watcher follow them. Keep-awake also follows
+  // `sharing.changed`, which Share, Stop and Stay Reachable each publish.
   const unsubscribeLanes = bus.subscribe((event) => {
     if (event.type === EventType.WorkstreamCreated || event.type === EventType.WorkstreamChanged) {
       keepAwake.refresh();
       watcher?.sync();
     }
+    if (event.type === EventType.SharingChanged) keepAwake.refresh();
   });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {

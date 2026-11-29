@@ -6,6 +6,7 @@ import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import type { ShareListener, ShareListenResult } from './share-listener';
 import { createCertificateProbe, type CertificateProbe } from './certificate-probe';
+import { createPowerFacts } from './power-facts';
 import { createServeControl } from './serve-control';
 import {
   describeProblem,
@@ -41,6 +42,7 @@ export function createSharingService(deps: {
   readonly mainPort: () => number;
 }): SharingService {
   const settings = createSharingSettings(deps.state);
+  const powerFacts = createPowerFacts({ clock: deps.clock });
   let self: TailscaleSelf | null = null;
   let selfError: string | null = null;
   const serveControl = createServeControl({
@@ -124,6 +126,7 @@ export function createSharingService(deps: {
       certificateError: probe?.current().error ?? null,
       pausedReason,
       portHolder,
+      stayReachable: settings.stayReachable(),
     });
   }
 
@@ -478,6 +481,12 @@ export function createSharingService(deps: {
         return compute();
       });
     },
+    setStayReachable(body) {
+      settings.setStayReachable(body.enabled);
+      publish(true);
+      return compute();
+    },
+    power: () => powerFacts.read(),
     allowlists() {
       const fqdn = self?.fqdn ?? null;
       if (listener === null || fqdn === null || compute().state !== SharingState.Ready) return null;
