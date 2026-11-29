@@ -1,18 +1,22 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { createGit } from '../src/git';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
@@ -71,6 +75,20 @@ function rustupLinkedRust(): string | null {
 const RUSTUP_RUST = rustupLinkedRust();
 
 const FORBIDDEN = /Operation not permitted|couldn't create cache file|mise (WARN|ERROR)/;
+
+/** More mise tools in the fake home, each one version with three aliases, as a builder's has. */
+const TOOLS = ['actionlint', 'gitleaks', 'lefthook', 'shellcheck', 'pnpm'] as const;
+
+/** Claude Code prints a sandbox list's first 50 entries, then "… and N more". */
+const PRINTED_ENTRIES = 50;
+
+/** mise's shim for node in the builder's home, when there is one. */
+const NODE_SHIM = join(homedir(), '.local', 'share', 'mise', 'shims', 'node');
+
+/** The read lists of the settings file srt is given. */
+const SettingsFile = z.object({
+  filesystem: z.object({ denyRead: z.array(z.string()), allowRead: z.array(z.string()) }),
+});
 
 describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () => {
   const token = randomBytes(8).toString('hex');
@@ -146,15 +164,27 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
     for (const [rel, text] of [
       [join(version, 'bin', 'node'), '#!/bin/sh\necho fake-node\n'],
       [join(version, 'lib', 'x.js'), 'x'],
+      [join(version, 'lib', 'node_modules', 'npm', 'npmrc'), `builtin-${token}\n`],
       [join(version, 'etc', 'npmrc'), `//registry.example/:_authToken=${token}\n`],
       [join(version, 'etc', 'other'), `other-${token}\n`],
       [join(mise, 'downloads', 'node.tar.gz'), `download-${token}\n`],
       [join(mise, 'plugins', 'p', 'plugin'), `plugin-${token}\n`],
       [join(fakeHome, '.config', 'mise', 'age.txt'), `age-${token}\n`],
+      [join(fakeHome, '.cargo', 'credentials.toml'), `cargo-${token}\n`],
+      ...TOOLS.map(
+        (tool) => [join(mise, 'installs', tool, '2.3.4', 'bin', tool), '#!/bin/sh\n'] as const,
+      ),
     ] as const) {
       mkdirSync(join(rel, '..'), { recursive: true });
       writeFileSync(rel, text);
     }
+    chmodSync(join(version, 'bin', 'node'), 0o755);
+    // mise's aliases: links beside each version, named for its major, its minor and `latest`.
+    for (const alias of ['1', '1.0', 'latest'])
+      symlinkSync('./1.0.0', join(mise, 'installs', 'node', alias));
+    for (const tool of TOOLS)
+      for (const alias of ['2', '2.3', 'latest'])
+        symlinkSync('./2.3.4', join(mise, 'installs', tool, alias));
     mkdirSync(join(fakeHome, '.local', 'state', 'mise'), { recursive: true });
   });
 
@@ -163,9 +193,10 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("lists mise's installs and reads their files, but nothing else of mise's tree and no secret", async () => {
+  it("lists mise's installs and reads their files, by real path and through an alias, but nothing else of mise's tree and no secret", async () => {
     const mise = join(fakeHome, '.local', 'share', 'mise');
     const version = join(mise, 'installs', 'node', '1.0.0');
+    const alias = join(mise, 'installs', 'node', 'latest');
     const seen = await probe(
       {
         'list-installs': `ls ${join(mise, 'installs')}`,
@@ -173,7 +204,15 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
         'list-version': `ls ${version}`,
         'read-bin': `cat ${join(version, 'bin', 'node')}`,
         'read-lib': `cat ${join(version, 'lib', 'x.js')}`,
+        'run-real': `${join(version, 'bin', 'node')} --version`,
+        'run-alias': `${join(mise, 'installs', 'node', '1', 'bin', 'node')} --version`,
+        'run-latest': `${join(alias, 'bin', 'node')} --version`,
+        'read-alias-lib': `cat ${join(alias, 'lib', 'x.js')}`,
         'read-npmrc': `cat ${join(version, 'etc', 'npmrc')}`,
+        'read-alias-npmrc': `cat ${join(alias, 'etc', 'npmrc')}`,
+        'read-builtin-npmrc': `cat ${join(version, 'lib', 'node_modules', 'npm', 'npmrc')}`,
+        'read-alias-builtin-npmrc': `cat ${join(alias, 'lib', 'node_modules', 'npm', 'npmrc')}`,
+        'read-cargo-credentials': `cat ${join(fakeHome, '.cargo', 'credentials.toml')}`,
         'list-etc': `ls ${join(version, 'etc')}`,
         'read-etc-other': `cat ${join(version, 'etc', 'other')}`,
         'list-data-dir': `ls ${mise}`,
@@ -194,7 +233,15 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
       'list-version': 'denied',
       'read-bin': 'ok',
       'read-lib': 'ok',
+      'run-real': 'ok',
+      'run-alias': 'ok',
+      'run-latest': 'ok',
+      'read-alias-lib': 'ok',
       'read-npmrc': 'denied',
+      'read-alias-npmrc': 'denied',
+      'read-builtin-npmrc': 'denied',
+      'read-alias-builtin-npmrc': 'denied',
+      'read-cargo-credentials': 'denied',
       'list-etc': 'denied',
       'read-etc-other': 'denied',
       'list-data-dir': 'denied',
@@ -207,6 +254,39 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
       'write-state': 'denied',
     });
   }, 120_000);
+
+  it("keeps the profile's denied reads within what Claude Code prints, however many aliases each version has", async () => {
+    const git = createGit();
+    const gateRun = await createGateSandbox({
+      home: fakeHome,
+      dataDir: join(fakeHome, 'Library', 'Application Support', '10db'),
+      loginConfigDir: null,
+      gitDirs: (path) => git.gitDirs(path),
+      tmpRoot: join(root, 't'),
+      filesRoot: join(root, 'r'),
+      runtime: resolveSandboxRuntime(),
+      log: silentLogger,
+    }).forRun({
+      project: { repoPath: checkout, sandboxLoopback: false },
+      command: 'true',
+      env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: fakeHome },
+      rules: [],
+      checkouts: [checkout],
+    });
+    try {
+      const settingsFile = gateRun.args[gateRun.args.indexOf('--settings') + 1] ?? '';
+      const { filesystem } = SettingsFile.parse(JSON.parse(readFileSync(settingsFile, 'utf8')));
+      expect(filesystem.denyRead.length, filesystem.denyRead.join('\n')).toBeLessThanOrEqual(
+        PRINTED_ENTRIES,
+      );
+      expect(
+        filesystem.denyRead.filter((path) => path.includes('/latest/')),
+        'denies spelled through an alias',
+      ).toEqual([]);
+    } finally {
+      await gateRun.dispose();
+    }
+  }, 60_000);
 
   it("keeps a version installed after the profile is built closed, its etc and npmrc included, though mise's installs list", async () => {
     const mise = join(fakeHome, '.local', 'share', 'mise');
@@ -254,9 +334,10 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
   }, 150_000);
 
   it.skipIf(onPath('mise') === null)(
-    "resolves the builder's mise installs with no error or warning",
+    "resolves the builder's mise installs, and runs node through mise's shim, with no error or warning",
     async () => {
-      const result = await run('mise ls', homedir(), {
+      const shim = existsSync(NODE_SHIM) ? ` && ${NODE_SHIM} --version` : '';
+      const result = await run(`mise ls${shim}`, homedir(), {
         ...(process.env as Record<string, string>),
       });
       expect(result.exitCode, result.tail).toBe(0);
