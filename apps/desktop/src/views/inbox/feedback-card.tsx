@@ -1,8 +1,6 @@
 import {
-  FeedbackCardDetail,
+  type FeedbackCardDetail,
   FeedbackChoice,
-  PassSignOff,
-  passHoldsTasks,
   type InboxItemDto,
   type ReviewNoteDto,
   type TaskScreenId,
@@ -12,7 +10,6 @@ import { IconLock } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useDaemon } from '../../daemon/provider';
-import { useLivePass } from '../../daemon/pass-queries';
 import {
   readCropFile,
   readReviewNotes,
@@ -28,27 +25,16 @@ import { CardSurface } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { useOpenPassWorkbench } from './pass-ready-row';
+import {
+  GONE_REASON,
+  readFeedbackDetail,
+  useFeedbackPageOpen,
+  useFeedbackSentence,
+} from './feedback-page';
 import { useCardAnswer } from './use-card-answer';
 
 // A reviewer's notes arrive as one card per link (spec "4.2 Handled by the builder"). The notes are the
 // reviewer's words, untrusted: they are drawn as plain text in a `pre-wrap` block, never as Markdown or HTML.
-
-const OPEN_SENTENCE =
-  'The page is still open in the Workbench. Send these to its agent, or make a task for later.';
-const GONE_SENTENCE = 'The page is no longer open in the Workbench. Make a task to keep these.';
-const GONE_REASON = 'The page is no longer open in the Workbench';
-
-/** The card's own fields: its detail also holds the declared decision, which this schema doesn't. */
-function readDetail(item: InboxItemDto): FeedbackCardDetail | null {
-  const own = Object.fromEntries(
-    Object.keys(FeedbackCardDetail.shape).flatMap((key) => {
-      const value = item.detail?.[key];
-      return value === undefined ? [] : [[key, value]];
-    }),
-  );
-  const parsed = FeedbackCardDetail.safeParse(own);
-  return parsed.success ? parsed.data : null;
-}
 
 function Crop({
   screenId,
@@ -174,16 +160,12 @@ export function FeedbackCard({
   framed = true,
   onAnsweredElsewhere,
 }: FeedbackCardProps) {
-  const detail = readDetail(item);
+  const detail = readFeedbackDetail(item);
   const answer = useCardAnswer(item, { onAnsweredElsewhere });
   const notes = useReviewNotes(detail?.linkId ?? null);
-  const live = useLivePass(item.projectId).data;
   const opening = useOpenInWorkbench(detail, item);
-  const pageOpen =
-    detail !== null &&
-    live != null &&
-    passHoldsTasks(live.pass.state) &&
-    live.pages.some((page) => page.taskId === detail.taskId && page.signOff === PassSignOff.None);
+  const pageOpen = useFeedbackPageOpen(item, detail);
+  const sentence = useFeedbackSentence(item);
   const reviewer = detail?.reviewer ?? 'The reviewer';
   const shown = (notes.data ?? []).filter((n) => !n.closed);
   const makeTask = {
@@ -197,7 +179,7 @@ export function FeedbackCard({
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
-        <Text size="sm">{pageOpen ? OPEN_SENTENCE : GONE_SENTENCE}</Text>
+        <Text size="sm">{sentence}</Text>
         <Stack gap="xs" aria-label="Notes">
           {shown.map((note, index) => (
             <NoteBlock key={note.id} note={note} index={index} reviewer={reviewer} />

@@ -53,7 +53,12 @@ export function QueueRow({ row, current, onSelect, menu }: QueueRowProps) {
             {row.page.label}
           </Text>
           {notes === 0 ? null : (
-            <Badge size="xs" color="grape" variant="light" style={{ flex: 'none' }}>
+            <Badge
+              size="xs"
+              color="grape"
+              variant="light"
+              style={{ flex: 'none', textTransform: 'none' }}
+            >
               {notes} {notes === 1 ? 'note' : 'notes'}
             </Badge>
           )}

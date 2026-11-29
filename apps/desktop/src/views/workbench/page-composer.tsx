@@ -69,7 +69,8 @@ export function PageComposer({
   const picks = draft.picks ?? [];
   const reviewNotes = draft.reviewNotes ?? [];
   const notesSent = useNotesSent();
-  useClosedNotesDropped(draft, onDraft);
+  const { checking } = useClosedNotesDropped(draft, onDraft);
+  const [notesFailure, setNotesFailure] = useState<string | null>(null);
   const tooLong = messageTooLong(draft);
   // A reviewer's notes, like picks, never turn Stop into Stop and Redo: only the builder's words do.
   const { phase } = pageComposerPhase(pagePhase(status), {
@@ -89,13 +90,17 @@ export function PageComposer({
   // A pick sent leaves the Preview too; one whose send failed comes back into the draft with its badge.
   // Only once the message is posted are the notes it carried told to their links.
   const settle = async (sent: Draft, go: (message: Draft) => Promise<void>) => {
+    setNotesFailure(null);
     await go(reviewNotesMessage(sent));
     void dropPreviewPicks(
       projectId,
       (sent.picks ?? []).map((p) => p.pick.id),
     );
     const carried = (sent.reviewNotes ?? []).map((n) => ({ linkId: n.note.linkId, id: n.note.id }));
-    if (carried.length > 0) void notesSent(carried);
+    if (carried.length > 0)
+      void notesSent(carried).then((told) => {
+        if (!told) setNotesFailure('Sent to the agent; Dismiss its card.');
+      });
   };
   return (
     <Composer
@@ -103,8 +108,14 @@ export function PageComposer({
       onDraft={onDraft}
       capabilities={{ images: PAGE_IMAGES }}
       phase={phase}
-      disabledReason={tooLong ? 'Too long for one message: drop some, or Make Task' : null}
-      error={error}
+      disabledReason={
+        tooLong
+          ? `Too long for one message: drop some${reviewNotes.length > 0 ? ', or Make Task' : ''}`
+          : reviewNotes.length > 0 && checking
+            ? 'Checking the notes are still open…'
+            : null
+      }
+      error={notesFailure ?? error}
       locked={disabled}
       pending={
         <>
@@ -119,6 +130,7 @@ export function PageComposer({
           />
           <ReviewNoteChips
             notes={reviewNotes}
+            route={route}
             headRef={picks.length === 0 ? picksHead : undefined}
             onRemove={(noteId) => {
               onDraft((now) => withoutReviewNote(now, noteId));

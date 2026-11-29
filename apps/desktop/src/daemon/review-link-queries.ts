@@ -187,6 +187,7 @@ export function useReviewNotes(id: ReviewLinkId | null, enabled = true) {
   return useQuery({
     queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.notes(id),
     enabled: id !== null && enabled,
+    staleTime: 0,
     queryFn: async () => (id === null ? [] : readReviewNotes(client, id)),
   });
 }
@@ -209,13 +210,15 @@ export async function readCropFile(
  */
 export function useNotesSent(): (
   notes: readonly { readonly linkId: ReviewLinkId; readonly id: ReviewNoteId }[],
-) => Promise<void> {
+) => Promise<boolean> {
   const { client } = useDaemon();
   return async (notes) => {
     const byLink = new Map<ReviewLinkId, ReviewNoteId[]>();
     for (const { linkId, id } of notes) byLink.set(linkId, [...(byLink.get(linkId) ?? []), id]);
+    let told = true;
     for (const [id, noteIds] of byLink) {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      let done = false;
+      for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
         try {
           await readJson(
             // `init.headers` would replace the client's, token included, so only the body is set.
@@ -225,11 +228,13 @@ export function useNotesSent(): (
             ),
             ReviewLinkDto,
           );
-          break;
+          done = true;
         } catch {
           // Tried once more; after that the card stays open for Dismiss.
         }
       }
+      if (!done) told = false;
     }
+    return told;
   };
 }
