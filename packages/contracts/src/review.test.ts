@@ -8,7 +8,7 @@ import {
   DoorFrame,
   PutDoorKeyBody,
   extendedExpiry,
-  type ReviewNoteDto,
+  ReviewNoteDto,
   ReviewNoteInput,
   ReviewSend,
   doorSigningInput,
@@ -165,8 +165,8 @@ describe('the door signature', () => {
 
 describe("a reviewer's words and a link's life", () => {
   it('stay inside one fence, and Extend never shortens or passes thirty days', () => {
-    const note = {
-      id: 'note_0123456789',
+    const note = ReviewNoteDto.parse({
+      id: 'abcdefgh23456723',
       linkId: mintId('ReviewLink'),
       route: '/settings',
       pick: { tag: 'button', text: 'Save ``````' },
@@ -177,7 +177,7 @@ describe("a reviewer's words and a link's life", () => {
       closed: false,
       crop: 'none',
       cropScreenId: null,
-    } as unknown as ReviewNoteDto;
+    });
     const block = reviewNotesFence('Sam', [note]).split('\n');
     const fence = block[0]?.replace('text', '') ?? '';
     expect(fence.length).toBeGreaterThan(6);
