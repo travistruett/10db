@@ -26,6 +26,9 @@ const STATUS_WORDS = {
 
 const OVER_LIMIT =
   'This link takes at most 10 Sends an hour and 50 in all. Your notes are still here.';
+const TOO_LARGE = 'These notes are too long to send together. Remove one and Send again.';
+const REFUSED = "The review router wouldn't take these notes. Your notes are still here.";
+const LEFT_BEHIND = "Sent the earlier notes. The ones still here aren't sent yet: Send again.";
 
 export interface NotesPanel {
   show(view: ShellView): void;
@@ -126,17 +129,26 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     const batch = pending;
     const answer = await send(batch);
     sending = false;
-    // The router answered: the send id is spent. Only a call that never reached it keeps it for a retry.
+    // The router answered for good: the send id is spent and the notes can be changed again. Only a call
+    // that never reached it, or met a 5xx, keeps the batch to retry under the same id.
     if (answer.kind !== 'failed' && answer.kind !== 'reload') pending = null;
     switch (answer.kind) {
-      case 'ok':
+      case 'ok': {
         drafts.splice(0, batch.texts.length);
         sent = [...sent, ...answer.value.filter((note) => !sent.some((had) => had.id === note.id))];
-        sendText.textContent = 'Sent.';
+        const left = drafts.length > 0 || box.value.trim() !== '';
+        sendText.textContent = left ? LEFT_BEHIND : 'Sent.';
         renderSent();
         break;
+      }
       case 'over_limit':
         sendText.textContent = OVER_LIMIT;
+        break;
+      case 'too_large':
+        sendText.textContent = TOO_LARGE;
+        break;
+      case 'refused':
+        sendText.textContent = REFUSED;
         break;
       case 'failed':
         sendText.textContent = "Couldn't reach the router. Your notes are still here; Send again.";
