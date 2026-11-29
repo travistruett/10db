@@ -5,6 +5,7 @@ import {
   DEFAULT_BOARD_COLUMN,
   Delivery,
   EventType,
+  GuestAdapter,
   hazardScope,
   InvalidError,
   isMetered,
@@ -100,20 +101,36 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     migrateCommand: null,
     screens: SCREENS_MATRIX_DEFAULT,
     leftOutPages: [],
+    guestBuildCommand: null,
+    guestStartCommand: null,
+    guestTeardownCommand: null,
+    guestLoginCommand: null,
+    guestDocker: false,
+    guestBrowserHosts: [],
+    guestAdapter: GuestAdapter.parse({}),
     provider: Provider.Claude,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
-  ctx.tx.insert(schema.projects).values(row).run();
+  // No adapter is stored until the project declares one, so it keeps reading the defaults.
+  ctx.tx
+    .insert(schema.projects)
+    .values({ ...row, guestAdapter: null })
+    .run();
   ctx.emit({ type: EventType.ProjectCreated, entityType: 'project', entityId: row.id });
   insertBoardColumn(ctx, row.id, { name: DEFAULT_BOARD_COLUMN });
   return row;
 }
 
+/** A project that declared no guest adapter, or one stored before a field existed, reads with the defaults. */
+export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
+  return { ...row, guestAdapter: GuestAdapter.parse(row.guestAdapter ?? {}) };
+}
+
 export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {
   const row = db.select().from(schema.projects).where(eq(schema.projects.id, id)).get();
   if (!row) throw new NotFoundError('project', id);
-  return row;
+  return toProjectDto(row);
 }
 
 /**
@@ -121,7 +138,12 @@ export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {
  * lists) reads this, so an archived project's folder stays protected.
  */
 export function listProjects(db: DbReader): ProjectDto[] {
-  return db.select().from(schema.projects).orderBy(asc(schema.projects.name)).all();
+  return db
+    .select()
+    .from(schema.projects)
+    .orderBy(asc(schema.projects.name))
+    .all()
+    .map(toProjectDto);
 }
 
 /** Projects the builder sees and 10db works on: archived ones are left out. */
@@ -131,7 +153,8 @@ export function listActiveProjects(db: DbReader): ProjectDto[] {
     .from(schema.projects)
     .where(isNull(schema.projects.archivedAt))
     .orderBy(asc(schema.projects.name))
-    .all();
+    .all()
+    .map(toProjectDto);
 }
 
 /** The condition that leaves out rows of archived projects, for a cross-project query over `projectId`. */
@@ -145,7 +168,8 @@ export function listArchivedProjects(db: DbReader): ProjectDto[] {
     .from(schema.projects)
     .where(isNotNull(schema.projects.archivedAt))
     .orderBy(asc(schema.projects.name))
-    .all();
+    .all()
+    .map(toProjectDto);
 }
 
 /** Hides the project everywhere; every row stays, and `getProject` still resolves it. */
