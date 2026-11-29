@@ -29,10 +29,15 @@ function fitReason(reason: string): string {
 /** How long to wait before asking again after the daemon could not be asked. */
 const RETRY_MS = 3_000;
 
-async function draw(request: ScreenRenderRequest, daemon: string): Promise<DrawResult> {
+async function draw(
+  request: ScreenRenderRequest,
+  daemon: string,
+  windowToken: string,
+): Promise<DrawResult> {
   return drawScreen({
     request,
     daemon,
+    windowToken,
     origin: window.location.origin,
     doc: document,
     capture: captureFrame,
@@ -77,26 +82,33 @@ const wait = (ms: number, signal: AbortSignal): Promise<void> =>
 
 export interface ScreenRenderHostProps {
   /** Draws one screen; the real one by default. */
-  readonly draw?: (request: ScreenRenderRequest, daemon: string) => Promise<DrawResult>;
+  readonly draw?: (
+    request: ScreenRenderRequest,
+    daemon: string,
+    windowToken: string,
+  ) => Promise<DrawResult>;
 }
 
 export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps) {
   const { client, connection } = useDaemon();
   const daemon = connection.url;
+  const windowToken = connection.token;
   useEffect(() => {
     const stop = new AbortController();
     void (async () => {
       while (!stop.signal.aborted) {
         try {
-          const res = await client.screens.claim.$post(undefined, {
-            init: { signal: stop.signal },
-          });
+          // Each ask says whether the window is in sight, so the daemon asks a visible window first.
+          const res = await client.screens.claim.$post(
+            { json: { visible: document.visibilityState === 'visible' } },
+            { init: { signal: stop.signal } },
+          );
           // No screen was wanted this time: ask again.
           if (res.status === 204) continue;
           const request = await readJson(res, ScreenRenderRequest);
           const result: DrawResult =
             document.visibilityState === 'visible'
-              ? await drawOne(request, daemon)
+              ? await drawOne(request, daemon, windowToken)
               : { ok: false, reason: WINDOW_HIDDEN };
           await answer(client, request, result);
         } catch {
@@ -108,6 +120,6 @@ export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps
     return () => {
       stop.abort();
     };
-  }, [client, daemon, drawOne]);
+  }, [client, daemon, windowToken, drawOne]);
   return null;
 }

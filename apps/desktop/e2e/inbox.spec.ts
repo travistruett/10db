@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
+import { openNewPlan } from './new-plan-session';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
 import { fakeTauriShell } from './tauri-window';
@@ -606,8 +607,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
   request,
   baseURL,
 }, testInfo) => {
-  // Measured on a Mac: 34 s with the phone alone, 59 s with the laptop's window; the default 120 s scaled by that.
-  test.setTimeout(210_000);
+  // Measured on a busy Mac: 168 s with the phone, the laptop's window and its host-only answers, and about 25 s
+  // more for the screen the window draws; the default 120 s scaled by that.
+  test.setTimeout(270_000);
   const fqdn = 'mac.e2e.ts.net';
   const title = 'Ship the phone Inbox?';
   // Left open: the Mac's page shows it once it has loaded, which is when "the answered card is gone" means something.
@@ -912,6 +914,40 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await laptop.goto('/settings/capacity');
     await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
     await shot('remote-capacity');
+
+    // A Plan chat on the host sees a screen the window draws. This Mac's own page goes away, as it would take
+    // the request; the window's frame opens at the host's address with no token and reads over the window's.
+    await page.goto('about:blank');
+    await openNewPlan(laptop);
+    const loadsBeforeScreen = loads;
+    await laptop.getByRole('textbox', { name: 'Message' }).fill('Please see the board at 900');
+    await laptop.keyboard.press('ControlOrMeta+Enter');
+    const caption = 'I saw the board: 1 picture.';
+    // A refusal fails with its reason, not as a timeout: the daemon answers within 20 s either way.
+    const reply = laptop
+      .getByText(caption, { exact: true })
+      .or(laptop.getByText(/^I could not see it:/));
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+    await expect(reply).toHaveText(caption, { timeout: 1_000 });
+    await expect(laptop.getByRole('img', { name: /The Board at 900×900/ })).toBeVisible();
+    const frames = seen.filter(
+      (sent) => sent.load >= loadsBeforeScreen && sent.url.includes('render=window'),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter((sent) => !sent.url.includes(encodeURIComponent(hostUrl)))).toEqual([]);
+    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
+    await shot('see-screen-from-window');
+    // Later specs open Sessions on its first session, so the chat this one made is archived.
+    const chats = z
+      .array(z.looseObject({ id: z.string(), projectId: z.string() }))
+      .parse(
+        await (
+          await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
+        ).json(),
+      );
+    for (const chat of chats.filter((c) => c.projectId === projectId))
+      await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
+    await page.goto('/settings/devices');
 
     // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
     // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.

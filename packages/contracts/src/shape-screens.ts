@@ -90,6 +90,16 @@ export const ScreenRenderRequest = z.object({
 });
 export type ScreenRenderRequest = z.infer<typeof ScreenRenderRequest>;
 
+/** What a window says with its ask. Absent reads as visible, as a window that says nothing does. */
+export const ScreenClaimInput = z.object({ visible: z.boolean() });
+export type ScreenClaimInput = z.infer<typeof ScreenClaimInput>;
+
+/** `token` of a request handed to a paired device: the frame reads over the window's own connection. */
+export const WINDOW_READS = 'window';
+
+/** On a device's request, with the value `1`: hold it to what a screen may read (`screens/render-access.ts`). */
+export const SCREEN_READ_HEADER = 'Tendb-Screen-Read';
+
 /** The body of a transcript row of kind `screen`: where the image is kept, never the image. */
 export const ScreenMessageBody = z.object({
   screen: z.enum(ScreenName),
