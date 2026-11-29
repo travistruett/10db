@@ -128,8 +128,11 @@ import {
   PassRename,
   PassTurnId,
   SmallProposalLimitDto,
+  SCREEN_READ_HEADER,
+  ScreenClaimInput,
   ScreenImageInput,
   ScreenRefusalInput,
+  WINDOW_READS,
   ShapeConvertInput,
   ShapeStartCountsQuery,
   ShapeDismissInput,
@@ -232,7 +235,12 @@ const PICTURE_HEADERS = {
 
 /** What the screen routes need from the screens module: the broker's window side and the kept pictures. */
 export interface ScreenRoutes {
-  claim(signal: AbortSignal): Promise<ScreenRenderRequest | null>;
+  claim(
+    signal: AbortSignal,
+    ask: { readonly visible: boolean },
+  ): Promise<ScreenRenderRequest | null>;
+  /** Puts a claimed request back for another window. */
+  release(id: string): boolean;
   deliver(id: string, image: ScreenImageInput): boolean;
   refuse(id: string, reason: string): boolean;
   tokenValid(token: string): boolean;
@@ -527,7 +535,7 @@ export function createApp(deps: ApiDeps) {
           ? origin
           : null;
       },
-      allowHeaders: ['Authorization', 'Content-Type', ANSWERER_HEADER],
+      allowHeaders: ['Authorization', 'Content-Type', ANSWERER_HEADER, SCREEN_READ_HEADER],
     }),
   );
   base.use('*', hostGuard(guards));
@@ -1326,12 +1334,62 @@ export function createApp(deps: ApiDeps) {
   // The chain is cut in two statements: one chain of every route is deeper than the linter's parser can read.
   const app = routes
     // Screens (§5.5): the window asks for a screen to draw, and answers with the picture or a reason.
-    // They are the UI token's alone; a render token reaches none of them.
-    .post('/screens/claim', async (c) => {
-      if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
-      const request = await deps.screens.claim(c.req.raw.signal);
-      return request === null ? c.body(null, 204) : c.json(request);
-    })
+    // A window's token reaches them: this Mac's on the main listener, a paired device's on the share one.
+    // A render token answers nothing: its reads are held to GETs.
+    .post(
+      '/screens/claim',
+      // A window that says nothing, with no body, asks as a visible one.
+      validator('json', (value): ScreenClaimInput =>
+        ScreenClaimInput.partial()
+          .transform(({ visible }) => ({ visible: visible ?? true }))
+          .parse(value),
+      ),
+      async (c) => {
+        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
+        const principal = c.var.principal;
+        const shared = listenerOf(c.env) === Listener.Share;
+        const device = shared && principal.kind === 'device' ? principal.deviceId : null;
+        // Whether the device may still be handed a screen: not revoked, and the share listener still serving.
+        const live = (): boolean =>
+          device === null || (deps.devices.isActive(device) && deps.share.allowlists() !== null);
+        // A device's ask ends when the device is revoked or sharing stops, as its sockets do, so a revoked
+        // device is never handed a request it is still waiting on. A revoke between the credential check and
+        // this registration closed no socket of this ask, so liveness is read again once it is registered.
+        const ended = new AbortController();
+        const forget =
+          device === null
+            ? () => undefined
+            : deps.sockets.add(
+                { scope: TicketScope.Full, deviceId: device, listener: Listener.Share },
+                {
+                  close: () => {
+                    ended.abort();
+                  },
+                },
+              );
+        let request: ScreenRenderRequest | null = null;
+        try {
+          if (live())
+            request = await deps.screens.claim(
+              AbortSignal.any([c.req.raw.signal, ended.signal]),
+              c.req.valid('json'),
+            );
+          else ended.abort();
+        } finally {
+          forget();
+        }
+        if (request !== null && !live()) {
+          // Handed over as the device went: the next window to ask draws it instead.
+          deps.screens.release(request.id);
+          return c.json({ error: 'unauthorized' }, 401);
+        }
+        if (ended.signal.aborted) return c.json({ error: 'unauthorized' }, 401);
+        if (request === null) return c.body(null, 204);
+        // The render token never leaves this Mac: a frame on the share listener reads over its window's own
+        // token, which the daemon holds to a screen's reads by the frame's header.
+        return c.json(shared ? { ...request, token: WINDOW_READS } : request);
+      },
+    )
     .post(
       '/screens/:requestId/image',
       validator('json', (value): ScreenImageInput => ScreenImageInput.parse(value)),

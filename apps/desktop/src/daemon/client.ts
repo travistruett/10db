@@ -1,4 +1,4 @@
-import { ANSWERER_HEADER, Answerer, refusalText } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, SCREEN_READ_HEADER, refusalText } from '@10db/contracts';
 import type { AppType } from '@10db/daemon';
 import { hc } from 'hono/client';
 import { z } from 'zod';
@@ -17,11 +17,16 @@ const readOnlyFetch: typeof fetch = (input, init) => {
 
 /**
  * What every typed client of one connection sends: its token, who it is answering for (the app is the
- * builder's own; any other API caller is recorded as an agent), and only reads for a screen's frame.
+ * builder's own; any other API caller is recorded as an agent), and only reads for a screen's frame. A
+ * frame that holds its window's own token also says so, and the daemon holds its requests to a screen's.
  */
 function clientOptions(conn: DaemonConnection) {
   return {
-    headers: { Authorization: `Bearer ${conn.token}`, [ANSWERER_HEADER]: Answerer.Builder },
+    headers: {
+      Authorization: `Bearer ${conn.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
+      ...(conn.screenRead === true ? { [SCREEN_READ_HEADER]: '1' } : {}),
+    },
     ...(conn.readOnly === true ? { fetch: readOnlyFetch } : {}),
     ...(conn.fetch !== undefined ? { fetch: conn.fetch } : {}),
   };
