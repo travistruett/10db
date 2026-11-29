@@ -2,7 +2,13 @@ import { TaskStatus, type PlanTaskRow, type ProjectId, type ShapeId } from '@10d
 import { Anchor, Group, Text } from '@mantine/core';
 import type { DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
-import { useBatches, useProjects, useTasks, useWorkstreams } from '../../../../daemon/queries';
+import {
+  useBatches,
+  useNamedReach,
+  useProjects,
+  useTasks,
+  useWorkstreams,
+} from '../../../../daemon/queries';
 import { useRunSteps } from '../../../../daemon/run-steps';
 import { saysStep } from '../../../factory/live-groups';
 import { latestRuns, taskRows } from '../../../factory/task-rows';
@@ -39,11 +45,14 @@ export function TasksTab({
 }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
   const { query, page, paging } = useRecordPage(shapeId, 'tasks', narrowing);
-  const tasks = useTasks(projectId);
+  const pageIds = (page?.rows ?? []).map((r) => r.taskId);
+  // A plan's old finished tasks are in no default list: they are named, and their batches come with them.
+  const reach = useNamedReach(projectId, pageIds);
+  const tasks = useTasks(projectId, reach);
   const workstreams = useWorkstreams({ active: false });
-  const batches = useBatches(projectId);
+  const batches = useBatches(projectId, reach);
   const project = useProjects().data?.find((p) => p.id === projectId);
-  const ids = new Set((page?.rows ?? []).map((r) => r.taskId));
+  const ids = new Set(pageIds);
   const pageRuns = (workstreams.data ?? []).filter((w) => ids.has(w.taskId));
   // A working or failed task's state says its step, which the run list leaves out.
   const runSteps = useRunSteps([...latestRuns(pageRuns).values()].filter(saysStep));

@@ -5,8 +5,8 @@ import { EffectiveRigorSource, Rigor } from './rigor';
 import { BoardStatus, TaskStatus, WorkspaceMode } from './states';
 
 /**
- * What the project's task list sends for a task. The list is read often and holds every task the project
- * ever had, so a row carries what the Board, Factory and the other lists show of a task, leaves out the
+ * What the project's task list sends for a task. The list is read often and holds the open tasks, the
+ * newest finished ones and what a `ListReach` names, so a row carries what the Board, Factory and the other lists show of a task, leaves out the
  * rest (the description, the criteria with a count in their place, the rigor's reasons, who sized it), and
  * cuts a task that is done and merged to what finding it, ordering it and linking its run need. The task's
  * own read (`GET /tasks/:taskId`) has all of it, and is what a drawer shows.

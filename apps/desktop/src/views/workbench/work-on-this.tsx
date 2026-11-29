@@ -15,7 +15,7 @@ export interface WorkOnThisProps {
  * page and its UI work is done or nearly so. The Workbench ticks those pages and links them to the goal.
  */
 export function WorkOnThis({ project, goalId }: WorkOnThisProps) {
-  const tasks = useTasks(project.id);
+  const tasks = useTasks(project.id, { goalId });
   const goalTasks = (tasks.data ?? []).filter((t) => t.goalId === goalId);
   // It waits while the project's pass holds pages; the pages a goal's commits touched are a git read,
   // asked for only once it could show.
