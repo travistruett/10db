@@ -134,6 +134,8 @@ export const EventType = {
   StatusChanged: 'status.changed',
   /** The judge's answers to the ownership test for a root batch's pull request, logged in shadow (`OwnershipShadowData`); `entityType: 'batch'`. */
   OwnershipShadow: 'ownership.shadow',
+  /** A review link, one of its generations or one of its notes changed (`ReviewLinkChangedData`); never carries the address. */
+  ReviewLinkChanged: 'review_link.changed',
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 

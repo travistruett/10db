@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ReviewGenerationState,
+  ReviewLinkExpiry,
   ReviewLinkState,
   ReviewTunnelState,
   type CreateReviewLinkAnswer,
@@ -306,13 +307,16 @@ describe('review links', () => {
   };
   const stateOf = (id: ReviewLinkId) => row(id).state;
 
-  function share(on: Mac, expiresInDays = 7): Promise<CreateReviewLinkAnswer> {
+  function share(
+    on: Mac,
+    expiresIn: ReviewLinkExpiry = ReviewLinkExpiry.Week,
+  ): Promise<CreateReviewLinkAnswer> {
     return on.links.create({
       taskId: w.settings.id,
       route: '/settings',
       name: 'Mark',
       stakeholderId: null,
-      expiresInDays,
+      expiresIn,
       password: null,
     });
   }
@@ -373,7 +377,7 @@ describe('review links', () => {
     expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
 
     // A second link expires on the Mac's clock, with no request made to end it.
-    const second = await share(on, 1);
+    const second = await share(on, ReviewLinkExpiry.Day);
     await until(
       'the second link is ready',
       () => stateOf(second.link.id) === ReviewLinkState.Ready,

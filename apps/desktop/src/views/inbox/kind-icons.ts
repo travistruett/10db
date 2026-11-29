@@ -6,6 +6,7 @@ import {
   IconEyeCheck,
   IconFlag,
   IconListDetails,
+  IconMessage2,
   IconMessageQuestion,
   IconSettings,
   IconShieldLock,
@@ -24,4 +25,5 @@ export const KIND_ICONS: Readonly<Record<InboxKind, Icon>> = {
   [InboxKind.PlaybookMoveReport]: IconSettings,
   [InboxKind.Acceptance]: IconChecklist,
   [InboxKind.Watchpoint]: IconEyeCheck,
+  [InboxKind.Feedback]: IconMessage2,
 };

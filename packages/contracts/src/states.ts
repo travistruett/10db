@@ -34,6 +34,8 @@ export const InboxKind = {
   Acceptance: 'acceptance',
   /** A change that hit a watchpoint set to ask, on a run that moved on; the builder looks and accepts it or sends it back. */
   Watchpoint: 'watchpoint',
+  /** What a reviewer's notes through a review link ask of the builder; one card a link, growing as notes come. */
+  Feedback: 'feedback',
 } as const;
 export type InboxKind = ValueOf<typeof InboxKind>;
 

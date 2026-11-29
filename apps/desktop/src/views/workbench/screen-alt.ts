@@ -7,6 +7,7 @@ const WHEN = {
   [ScreenKind.Turn]: 'after',
   [ScreenKind.After]: 'after sign-off',
   [ScreenKind.Lane]: "from the lane's browser",
+  [ScreenKind.Review]: "of a reviewer's pick",
 } as const satisfies Record<ScreenKind, string>;
 
 /**

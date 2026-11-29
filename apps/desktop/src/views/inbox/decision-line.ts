@@ -92,5 +92,7 @@ export function decisionLine(item: InboxItemDto, facts: DecisionFacts = {}): str
       return null;
     case InboxKind.PlaybookMoveReport:
       return DISMISS_LINE;
+    case InboxKind.Feedback:
+      return 'Read the notes and send them on';
   }
 }

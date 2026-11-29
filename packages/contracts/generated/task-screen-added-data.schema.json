@@ -27,7 +27,8 @@
         "before",
         "turn",
         "after",
-        "lane"
+        "lane",
+        "review"
       ]
     }
   },

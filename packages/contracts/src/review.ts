@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { PassId, PersonId, ProjectId, ReviewLinkId, TaskId } from './ids';
+import {
+  InboxItemId,
+  PassId,
+  PersonId,
+  ProjectId,
+  ReviewLinkId,
+  TaskId,
+  TaskScreenId,
+} from './ids';
 import { PagePick, PickElement, PickRect } from './page-pick';
 
 // The review loop's wire (spec docs/superpowers/specs/2026-11-28-10db-review-loop-design.md §2, §3.2, §4.5,
@@ -447,12 +455,37 @@ export const LinkRoute = z
   .max(REVIEW_ROUTE_MAX)
   .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/, 'expected a path on the page, with no // or \\');
 
+/** How long a link lasts from now, as the Share dialog offers it. */
+export const ReviewLinkExpiry = { Hour: '1h', Day: '1d', Week: '7d', Month: '30d' } as const;
+export type ReviewLinkExpiry = (typeof ReviewLinkExpiry)[keyof typeof ReviewLinkExpiry];
+
+export const REVIEW_LINK_LIFE_MAX_DAYS = 30;
+export const REVIEW_EXTEND_DAYS = 7;
+
+/** Extend's new expiry: max(expiresAt, min(now + 7 days, createdAt + 30 days)). It never shortens a link. */
+export function extendedExpiry(link: { createdAt: string; expiresAt: string }, now: Date): string {
+  const day = 24 * 60 * 60 * 1000;
+  const wanted = now.getTime() + REVIEW_EXTEND_DAYS * day;
+  const ceiling = new Date(link.createdAt).getTime() + REVIEW_LINK_LIFE_MAX_DAYS * day;
+  const current = new Date(link.expiresAt).getTime();
+  return new Date(Math.max(current, Math.min(wanted, ceiling))).toISOString();
+}
+
+/** Where a Creating link is, for the dialog's four steps. */
+export const ReviewLinkProgress = {
+  Copying: 'copying',
+  Building: 'building',
+  Starting: 'starting',
+  Checking: 'checking',
+} as const;
+export type ReviewLinkProgress = (typeof ReviewLinkProgress)[keyof typeof ReviewLinkProgress];
+
 export const CreateReviewLinkBody = z.strictObject({
   taskId: TaskId,
   route: LinkRoute,
   name: z.string().min(1).max(80),
   stakeholderId: PersonId.nullable(),
-  expiresInDays: z.int().min(1).max(7),
+  expiresIn: z.enum(ReviewLinkExpiry),
   password: z.string().min(8).max(200).nullable(),
 });
 export type CreateReviewLinkBody = z.infer<typeof CreateReviewLinkBody>;
@@ -476,8 +509,96 @@ export const ReviewLinkDto = z.strictObject({
   expiresAt: Timestamp,
   endedAt: Timestamp.nullable(),
   routerToldAt: Timestamp.nullable(),
+  /** Null unless the link is Creating. */
+  progress: z.enum(ReviewLinkProgress).nullable(),
+  /** The page's own label, or its task's title. */
+  pageLabel: z.string(),
+  openNotes: z.int().nonnegative(),
+  feedbackCardId: InboxItemId.nullable(),
 });
 export type ReviewLinkDto = z.infer<typeof ReviewLinkDto>;
+
+/** `GET /review-links/:id/url`: the link's address, which no other DTO holds. */
+export const ReviewLinkUrlDto = z.strictObject({ url: z.url().max(4_096) });
+export type ReviewLinkUrlDto = z.infer<typeof ReviewLinkUrlDto>;
+
+/** Why Share can't make a link now, in Create's order; `words` is the sentence the dialog shows. */
+export const ShareRefusalCode = {
+  Busy: 'busy',
+  NoRouter: 'no_router',
+  NoSandbox: 'no_sandbox',
+  NotInPass: 'not_in_pass',
+  NoGuestCommands: 'no_guest_commands',
+  NoLoopback: 'no_loopback',
+  Disk: 'disk',
+  ThreeLinks: 'three_links',
+} as const;
+export type ShareRefusalCode = (typeof ShareRefusalCode)[keyof typeof ShareRefusalCode];
+
+export const ShareCheckDto = z.strictObject({
+  refusal: z.strictObject({ code: z.enum(ShareRefusalCode), words: z.string() }).nullable(),
+  /** The page's link that is still Creating, which the dialog opens on. */
+  building: ReviewLinkId.nullable(),
+});
+export type ShareCheckDto = z.infer<typeof ShareCheckDto>;
+
+export const ReviewCropState = { Pending: 'pending', Taken: 'taken', None: 'none' } as const;
+export type ReviewCropState = (typeof ReviewCropState)[keyof typeof ReviewCropState];
+
+/** A note as the builder's clients see it. */
+export const ReviewNoteDto = z.strictObject({
+  id: ReviewNoteId,
+  linkId: ReviewLinkId,
+  route: Route,
+  pick: z.strictObject({ tag: z.string(), text: z.string() }).nullable(),
+  text: NoteText,
+  generation: Generation,
+  receivedAt: Timestamp,
+  late: z.boolean(),
+  closed: z.boolean(),
+  crop: z.enum(ReviewCropState),
+  cropScreenId: TaskScreenId.nullable(),
+});
+export type ReviewNoteDto = z.infer<typeof ReviewNoteDto>;
+
+export const ReviewNotesSentBody = z.strictObject({
+  noteIds: z.array(ReviewNoteId).min(1).max(REVIEW_MAIL_MAX),
+});
+export type ReviewNotesSentBody = z.infer<typeof ReviewNotesSentBody>;
+
+/** `InboxItemDto.detail` of a Feedback card. */
+export const FeedbackCardDetail = z.strictObject({
+  linkId: ReviewLinkId,
+  taskId: TaskId,
+  reviewer: z.string(),
+  pageLabel: z.string(),
+  route: LinkRoute,
+  notes: z.int().nonnegative(),
+});
+export type FeedbackCardDetail = z.infer<typeof FeedbackCardDetail>;
+
+export const FeedbackChoice = { MakeTask: 'make_task', Dismiss: 'dismiss' } as const;
+export type FeedbackChoice = (typeof FeedbackChoice)[keyof typeof FeedbackChoice];
+
+/** `review_link.changed`: a link, a generation or a note changed. Never the address. */
+export const ReviewLinkChangedData = z.object({ linkId: ReviewLinkId, projectId: ProjectId });
+export type ReviewLinkChangedData = z.infer<typeof ReviewLinkChangedData>;
+
+// The picker's channel: `postMessage` between the app's frame and the shell. Plain types, no schema: the
+// picker and the shell import types only and check each field by hand; the Worker parses the Send.
+
+/** A pick's id, made by the picker: `^[a-z0-9]{6,24}$`. */
+export type ReviewPickId = string;
+export type PickerMessage =
+  // frame to shell
+  | { v: typeof REVIEW_V; kind: 'ready'; route: string }
+  | { v: typeof REVIEW_V; kind: 'route'; route: string }
+  | { v: typeof REVIEW_V; kind: 'picked'; id: ReviewPickId; route: string; pick: ReviewPick };
+export type ShellPickerMessage =
+  // shell to frame
+  | { v: typeof REVIEW_V; kind: 'select'; on: boolean }
+  | { v: typeof REVIEW_V; kind: 'drop'; ids: ReviewPickId[] };
+export const REVIEW_PICKER_PATH = '/__10db/picker.js';
 
 /** Create's answer: the URL carries the secret, and this is its one trip out of the Mac. */
 export const CreateReviewLinkAnswer = z.strictObject({
