@@ -20,30 +20,20 @@
   instruction still reaches it.
 - **Calls you might disagree with.** Index-mode briefs stay off until their eval runs. The sandbox
   profile's text is Core work, so it has its own follow-up. Your own setup (skills, plugins, servers,
-<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
-  claude.ai connectors) is measured, not turned off.
+  claude.ai connectors) is measured, not turned off. Lanes now say `ENABLE_TOOL_SEARCH=true` themselves
+  (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway defers its tools as the plan does,
+  and run with auto memory off, as you decided (`autoMemoryEnabled: false` in the lane's settings). Your
+  `~/.claude/CLAUDE.md` `@` line stays unexpanded.
 - **Update: lanes start without the built-ins they can't use.** Every lane now leaves out EnterPlanMode,
   ExitPlanMode, Workflow, SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is
   off, and a read-only step also leaves out Edit, Write, MultiEdit and NotebookEdit. Lanes also drop
   Claude Code's bundled skills and its commit/PR guidance in Bash's description. Expected saving: about
   2.2k a call for the bundled skills, an estimated 1-2k for the git guidance, and each refused tool's
   schema. The per-tool figures come from the next run (see "Built-in tools a lane starts without").
-- **Needed from you.** One run on your login, because a lane's sandbox can't read 10db's pinned Claude
-  Code, the Claude login or `~/.claude/projects`:
-||||||| 93c8a84a8
-  claude.ai connectors) is measured, not turned off.
-- **Needed from you.** Nothing. Your session ran the script on the plan login, because a lane's sandbox
-  can't read 10db's pinned Claude Code, the Claude login or `~/.claude/projects`. To measure again:
-=======
-  claude.ai connectors) is measured, not turned off. Lanes now say `ENABLE_TOOL_SEARCH=true` themselves
-  (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway defers its tools as the plan does,
-  and run with auto memory off, as you decided (`autoMemoryEnabled: false` in the lane's settings). Your
-  `~/.claude/CLAUDE.md` `@` line stays unexpanded.
 - **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
   Claude Code, the Claude login or `~/.claude/projects`. The tables below were measured on the plan login
   before the split of the built-in and sandbox rows, and the lane-start tables further down wait for their
   first run. To fill them, run this once on each login (the plan; Bedrock or an API key):
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write
@@ -251,7 +241,6 @@ form and in the new one. The 10db tools' "after" figure includes the names of th
 - **The tool descriptions' and the brief's wording.** Rewording them needs the eval. Deferring tools
   needs none, because the text that loads is unchanged.
 
-<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
 ## Built-in tools a lane starts without
 
 `laneRefusedTools` (`apps/daemon/src/permissions/lane-refused-tools.ts`) names them per step, and
@@ -282,8 +271,6 @@ writes them. If a name shows "still loaded", the fallback is the SDK's `tools` o
 built-in list beside `CLAUDE_TOOLS_REVIEWED`, minus the refused names. If a role used a refused tool, it
 comes off that role's list.
 
-||||||| 93c8a84a8
-=======
 ## A real lane's first call
 
 One table per login, written by `measure:lane-context --usage --write` from a one-turn run of the whole lane:
@@ -308,26 +295,8 @@ Not measured yet: run the command in the brief on a Bedrock login.
 
 <!-- lane-start:bedrock:end -->
 
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 ## Each provider
 
-<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
-- **Built-ins a lane starts without.** Claude plan and Claude through Bedrock or an API key: applies, the
-  same set. ChatGPT/Codex plan: Codex ignores Claude's tool options, so a Codex lane keeps its whole tool
-  set, read-only steps included; its sandbox and guard still refuse what they refused before. What it
-  lacks is the saving, and no per-step tool limit.
-- **Claude plan.** Tool search is on, so the deferral holds: 6 of 10db's tools load and the rest wait.
-- **Claude through Bedrock or an API key.** Where tool search is on, the same. Where it is off, Claude
-  Code loads every tool in full, as before this change, and a lane runs as it did.
-- **ChatGPT/Codex plan.** Codex ignores `_meta`, so every 10db tool loads as before. The brief's shorter
-  left-out text applies to every provider.
-||||||| 93c8a84a8
-- **Claude plan.** Tool search is on, so the deferral holds: 6 of 10db's tools load and the rest wait.
-- **Claude through Bedrock or an API key.** Where tool search is on, the same. Where it is off, Claude
-  Code loads every tool in full, as before this change, and a lane runs as it did.
-- **ChatGPT/Codex plan.** Codex ignores `_meta`, so every 10db tool loads as before. The brief's shorter
-  left-out text applies to every provider.
-=======
 Claude Code's tool search decides whether a lane's MCP tools load in full or wait behind a list of names.
 From Claude Code's current docs it is on by default (`ENABLE_TOOL_SEARCH` unset counts as true) on every
 account 10db supports. It is off only for a model before Opus 4 or Sonnet 4 (Haiku included), an old
@@ -350,4 +319,7 @@ added or the pin moves; the pin can drop it by moving to 2.1.304.
   as before: the cut of 7,130 tokens does not reach a Codex lane. A follow-up closes that by giving Codex a
   smaller tool set for lanes. The brief's shorter left-out text applies to every provider.
 - **Auto memory.** Claude Code only. Codex has none, so a Codex lane loads nothing of the kind.
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
+- **Built-ins a lane starts without.** Claude plan and Claude through Bedrock or an API key: applies, the
+  same set. ChatGPT/Codex plan: Codex ignores Claude's tool options, so a Codex lane keeps its whole tool
+  set, read-only steps included; its sandbox and guard still refuse what they refused before. What it
+  lacks is the saving, and no per-step tool limit.

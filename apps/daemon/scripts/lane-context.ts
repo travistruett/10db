@@ -424,7 +424,7 @@ function medianOf(values: readonly number[]): number {
 }
 
 /**
- * The first response's tokens of each lane transcript of the last day. A Bedrock model id carries the
+ * The first response's tokens of each lane transcript of the last `--days`. A Bedrock model id carries the
  * `anthropic.` vendor prefix (`us.anthropic.claude-…`); the plan's and an API key's do not, so those two
  * are not told apart.
  */
@@ -479,7 +479,7 @@ function writeStart(full: Measured | null, calls: FirstCalls | null): void {
     ...(calls === null
       ? []
       : [
-          `| Median first call, ${String(calls.lanes)} lane transcripts of the last 24 h | ${String(calls.median)} |`,
+          `| Median first call, ${String(calls.lanes)} lane transcripts of the last ${String(days)} day(s) |${String(calls.median)} |`,
           `| Median first call, ${String(calls.bedrockLanes)} of them on Bedrock model ids | ${String(calls.bedrockMedian)} |`,
         ]),
     end,
@@ -509,12 +509,7 @@ async function main(): Promise<void> {
     throw new LaneContextError('runs real Claude sessions: set TENDB_LIVE_CLAUDE=1');
   const home = homedir();
   const rows: Row[] = [];
-<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
   const refusals: Refusal[] = [];
-  const base: Options = { settingSources: [], strictMcpConfig: true, plugins: [] };
-||||||| 93c8a84a8
-  const base: Options = { settingSources: [], strictMcpConfig: true, plugins: [] };
-=======
   // Auto memory loads whatever `settingSources` says, and a lane turns it off, so every variant does.
   const base: Options = {
     settingSources: [],
@@ -522,7 +517,6 @@ async function main(): Promise<void> {
     plugins: [],
     settings: { autoMemoryEnabled: false },
   };
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 
   const floor = await measure({ ...base, tools: [] });
   rows.push({
@@ -734,17 +728,9 @@ async function main(): Promise<void> {
     tokens: setup.input - builtins.input - memoryTokens,
   });
   const usage = args.usage ? laneUsage() : null;
-<<<<<<< deff997827ffe6bb674292f1b1449f4e651ab3ed
   const perDay = usage === null ? TRANSCRIPT_CALLS_PER_DAY : Math.round(usage.calls / days);
   writeOut(rows, refusals, setup, usage, perDay);
-||||||| 93c8a84a8
-  const perDay = usage?.calls ?? TRANSCRIPT_CALLS_PER_DAY;
-  writeOut(rows, setup, usage, perDay);
-=======
-  const perDay = usage?.calls ?? TRANSCRIPT_CALLS_PER_DAY;
-  writeOut(rows, setup, usage, perDay);
   writeStart(fullLane, args.usage ? firstCalls() : null);
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 }
 
 function setupItems(m: Measured, usage: Usage | null): string[] {
