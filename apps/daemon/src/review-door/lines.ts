@@ -19,7 +19,11 @@ export const DoorOutLine = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('table'), version: z.number().int().nonnegative() }),
   /** A signed `POST /__10db/mail` came in: the daemon pulls notes now. */
   z.strictObject({ kind: z.literal('mail') }),
-  /** The answer bytes a label has sent since its `quotaFrom`, in this run of the door. */
+  /**
+   * The answer bytes a label has sent since its `quotaFrom`, in this run of the door. A label that
+   * leaves the table and comes back in one run starts again from zero, its earlier count sent as an
+   * ended line first: the reader adds the counts, never keeps only the last.
+   */
   z.strictObject({
     kind: z.literal('used'),
     label: ReviewLabel,

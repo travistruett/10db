@@ -21,7 +21,9 @@ interface Count {
 /**
  * What each link of the table may still use: its open answers and its byte quota. The quota is
  * counted by label from the table's `quotaFrom`, and starts from zero only when a table names
- * another `quotaFrom`: a new epoch or amount keeps the count. `onCount` hears each change.
+ * another instant for it (`…00Z` and `…00.000Z` are one), or the label left the table and came
+ * back: a new epoch or amount keeps the count. `setTable` returns each count it ended, which the
+ * reader adds to the next. `onCount` hears each change.
  */
 export class LinkLimits {
   readonly #open = new Map<string, number>();
@@ -40,7 +42,8 @@ export class LinkLimits {
     for (const link of table.links) {
       kept.add(link.label);
       const count = this.#counts.get(link.label);
-      if (count?.quotaFrom === link.quotaFrom) count.granted = link.quotaBytesLeft;
+      if (count !== undefined && sameInstant(count.quotaFrom, link.quotaFrom))
+        count.granted = link.quotaBytesLeft;
       else {
         if (count !== undefined) ended.push(useOf(link.label, count));
         this.#counts.set(link.label, {
@@ -106,6 +109,8 @@ export class LinkLimits {
     };
   }
 }
+
+const sameInstant = (a: string, b: string): boolean => Date.parse(a) === Date.parse(b);
 
 function useOf(label: ReviewLabel, count: Count): LabelUse {
   return { label, quotaFrom: count.quotaFrom, bytes: count.bytes };
