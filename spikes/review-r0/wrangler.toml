@@ -1,0 +1,11 @@
+name = "r0-ci"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "INSTALL"
+class_name = "Install"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Install"]
