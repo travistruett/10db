@@ -18,6 +18,8 @@ import {
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
+  ListReachQuery,
+  readListReach,
   PrincipleEdit,
   PrincipleId,
   PrincipleWrite,
@@ -621,8 +623,18 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ProjectInput => ProjectInput.parse(value)),
       async (c) => c.json(await deps.services.createProject(c.req.valid('json')), 201),
     )
-    .get('/projects/:projectId/tasks', (c) =>
-      c.json(deps.services.listTasks(ProjectId.parse(c.req.param('projectId'))).map(toTaskRow)),
+    .get(
+      '/projects/:projectId/tasks',
+      validator('query', (value): ListReachQuery => ListReachQuery.parse(value)),
+      (c) =>
+        c.json(
+          deps.services
+            .listTaskWindow(
+              ProjectId.parse(c.req.param('projectId')),
+              readListReach(c.req.valid('query')),
+            )
+            .map(toTaskRow),
+        ),
     )
     .get('/tasks/:taskId', (c) =>
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
@@ -1492,8 +1504,16 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/mcp-servers/review', (c) =>
       c.json(deps.services.reviewProjectMcp(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/projects/:projectId/batches', (c) =>
-      c.json(deps.services.listBatches(ProjectId.parse(c.req.param('projectId')))),
+    .get(
+      '/projects/:projectId/batches',
+      validator('query', (value): ListReachQuery => ListReachQuery.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.listBatchWindow(
+            ProjectId.parse(c.req.param('projectId')),
+            readListReach(c.req.valid('query')),
+          ),
+        ),
     )
     .get('/projects/:projectId/goals', (c) =>
       c.json(deps.services.listGoals(ProjectId.parse(c.req.param('projectId')))),

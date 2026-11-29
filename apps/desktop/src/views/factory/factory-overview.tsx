@@ -22,6 +22,7 @@ import { useDaemon } from '../../daemon/provider';
 import {
   useBatchesOfProjects,
   useInbox,
+  useTask,
   useTasksOfProjects,
   useWorkstreams,
 } from '../../daemon/queries';
@@ -121,7 +122,14 @@ export function FactoryOverview({
       replace: true,
     });
   };
-  const openTask = openTaskId === undefined ? undefined : tasks.get(openTaskId);
+  // A task finished long ago is in no project's list: the drawer's task is then read by its ID.
+  const listedTask = openTaskId === undefined ? undefined : tasks.get(openTaskId);
+  const wholeTask = useTask(
+    openTaskId !== undefined && listedTask === undefined && taskLists.every((q) => q.isSuccess)
+      ? openTaskId
+      : null,
+  );
+  const openTask = listedTask ?? wholeTask.data;
   const openProject =
     openTask === undefined ? undefined : projects.find((p) => p.id === openTask.projectId);
   const openPass = (projectId: ProjectId): void => {

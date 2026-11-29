@@ -55,7 +55,6 @@ import {
   DB_MIGRATIONS_DIR,
   deleteAppSetting,
   getWorkstreamRow,
-  deleteJudgeCallsBefore,
   deleteSessionEventsEndedBefore,
   findAccountRow,
   lanesByAccount,
@@ -123,7 +122,6 @@ import {
   createCreditsWatch,
   createJudgeOutageWatch,
   type JudgeCallHealth,
-  JUDGE_LOG_RETENTION_MS,
   type JudgeService,
   type SessionAsker,
   type SessionScope,
@@ -133,6 +131,7 @@ import { checkoutState } from './checkout-state';
 import { keepSocketsAlive } from './socket-keepalive';
 import { createSizingService } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
+import { createJudgeLogRetention } from './judge-log-retention';
 import { createJudgeCredentialReader, createJudgeServices } from './judge-services';
 import {
   createLinearImport,
@@ -878,6 +877,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   migrateDatabase(db, migrationsDir);
   // Before anything parses an account: a retired kind would fail there with no hint of what to remove.
   refuseGatewayAccounts(db);
+  // Before the knowledge check below: the first run rewrites the file, which can renumber the rows the search
+  // indexes point at, and the rewrite rebuilds them. Nothing else runs or listens yet.
+  const judgeLogStore = createStore(db, () => clock.now());
+  const judgeLog = createJudgeLogRetention({
+    db,
+    write: (fn) => judgeLogStore.write(fn).value,
+    now: () => clock.now(),
+    logger: logger.child({ component: 'judge-log' }),
+  });
+  await judgeLog.run();
   // An index out of step with its table is rebuilt and logged; one that can't be rebuilt leaves search
   // off (the list route says so) and the daemon running. No card: it asks the builder nothing.
   const knowledgeIndex = repairKnowledgeIndex(db, logger.child({ component: 'knowledge' }));
@@ -1083,12 +1092,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     });
   openRouterSync?.start();
-  state.write((ctx) =>
-    deleteJudgeCallsBefore(
-      ctx,
-      new Date(clock.now().getTime() - JUDGE_LOG_RETENTION_MS).toISOString(),
-    ),
-  );
   const instanceId = randomUUID();
   const live = createLiveSessions();
   const limits: RunnerLimits = { ...DEFAULT_RUNNER_LIMITS, ...opts.limits };
@@ -4092,6 +4095,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   selfUpdate?.closeInstalled().catch((error: unknown) => {
     logger.error({ err: error }, 'could not close the failed-update cards of an update that took');
   });
+  judgeLog.start();
   createdScheduler.start();
   stallSweep.start();
   createdScheduler.requestTick();
@@ -4114,6 +4118,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
+    judgeLog.stop();
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();

@@ -2,11 +2,13 @@ import {
   BatchState,
   BoardStatus,
   Delivery,
+  LIST_SETTLED_WINDOW,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
   type BatchId,
   type GoalId,
+  type ListReach,
   type ProjectId,
   type ProjectViewDto,
   type TaskDto,
@@ -26,6 +28,7 @@ import {
   useBatches,
   useBoardColumns,
   useCloseTask,
+  useNamedReach,
   useReopenTask,
   useRetryWorkstream,
   useTasks,
@@ -164,6 +167,10 @@ interface BoardColumnsProps {
   readonly linkedId: TaskId | null;
   /** Each goal's title, for the label on its tasks' cards. */
   readonly goalTitles: ReadonlyMap<GoalId, string>;
+  /** Whether the Done column shows every finished task rather than its newest. */
+  readonly showAllDone: boolean;
+  /** Asks for the project's whole history, which the Done column then shows. */
+  readonly onShowAllDone: () => void;
 }
 
 /** The columns and their cards, with drag and drop; split out so the actions hook gets a project. */
@@ -179,6 +186,8 @@ function BoardColumns({
   onAddTask,
   linkedId,
   goalTitles,
+  showAllDone,
+  onShowAllDone,
 }: BoardColumnsProps) {
   const actions = useBoardActions(projectId);
   const evalMarkers = useEvalMarkers(projectId);
@@ -193,7 +202,6 @@ function BoardColumns({
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
   const stepCheck =
     project.gateCommand === null ? null : (project.changedCheckCommand ?? project.gateCommand);
-  const [showAllDone, setShowAllDone] = useState(false);
   const { collapsed, toggle: toggleCollapsed } = useCollapsedColumns(projectId);
   // The task whose details are open, by ID, so the drawer follows the task as the board refetches.
   // The link opens its task's drawer without a state change, so it works once the board has moved to
@@ -309,14 +317,11 @@ function BoardColumns({
                 : {})}
               footer={
                 isDone(column) && !showAllDone && column.tasks.length > DONE_LIMIT ? (
-                  <Button
-                    variant="subtle"
-                    size="xs"
-                    onClick={() => {
-                      setShowAllDone(true);
-                    }}
-                  >
-                    {`Show all ${String(column.tasks.length)}`}
+                  <Button variant="subtle" size="xs" onClick={onShowAllDone}>
+                    {/* The list holds only the newest finished tasks, so a full column may have more behind it. */}
+                    {column.tasks.length >= LIST_SETTLED_WINDOW
+                      ? 'Show all'
+                      : `Show all ${String(column.tasks.length)}`}
                   </Button>
                 ) : isReady(column) ? (
                   // Hovered, it takes a card's tone, the column's own step up.
@@ -498,12 +503,18 @@ function BoardColumns({
 
 export function BoardView() {
   const { projects, project, select } = useSelectedProject();
-  const tasks = useTasks(project?.id ?? null);
-  const columns = useBoardColumns(project?.id ?? null);
-  const workstreams = useWorkstreams({ active: false });
-  const batches = useBatches(project?.id ?? null);
   const navigate = useNavigate();
   const { task, goal: linkedGoalId, newTask } = useSearch({ from: '/board' });
+  // The project whose whole history the Done column was asked for; the list holds the newest finished
+  // tasks until then, and a task a link names, however old.
+  const [historyOf, setHistoryOf] = useState<ProjectId | null>(null);
+  const showAllDone = historyOf !== null && historyOf === project?.id;
+  const linkedReach = useNamedReach(project?.id ?? null, task === undefined ? [] : [task]);
+  const reach: ListReach | undefined = showAllDone ? { history: true } : linkedReach;
+  const tasks = useTasks(project?.id ?? null, reach);
+  const columns = useBoardColumns(project?.id ?? null);
+  const workstreams = useWorkstreams({ active: false });
+  const batches = useBatches(project?.id ?? null, reach);
   const linked = useLinkedTask(task, projects.data ?? [], project?.id ?? null, select);
   const [taskOpen, taskModal] = useDisclosure(false);
   // The title a link asked New Task to open with; the link is dropped once it has been read.
@@ -701,6 +712,10 @@ export function BoardView() {
           onAddTask={taskModal.open}
           linkedId={task ?? null}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
+          showAllDone={showAllDone}
+          onShowAllDone={() => {
+            setHistoryOf(project.id);
+          }}
         />
       ) : null}
 
