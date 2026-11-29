@@ -33,8 +33,19 @@ const versionPill = element('version', HTMLSpanElement);
 const reloadButton = element('reload', HTMLButtonElement);
 const notice = element('notice', HTMLParagraphElement);
 
-const frame = previewFrame(appOrigin);
 const panel = notesPanel(standing);
+const frame = previewFrame(appOrigin, {
+  picker: (message) => {
+    panel.fromFrame(message);
+  },
+  refused: (id) => {
+    panel.refusePick(id);
+  },
+  loaded: () => {
+    panel.frameLoaded();
+  },
+});
+panel.link(frame);
 /** The generation in the frame, and the newest the router has named. */
 let shown = 0;
 let latest = 0;

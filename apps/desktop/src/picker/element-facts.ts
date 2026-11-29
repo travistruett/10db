@@ -1,0 +1,58 @@
+// What the Preview window's picker and the reviewer's picker both read off an element. It imports nothing but
+// types, so the reviewer's build can use it without react-grab, which installs React's devtools hook on the page.
+
+import type { PickRect } from '@10db/contracts';
+
+export const rectOf = (element: Element): PickRect => {
+  const r = element.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+};
+
+export const textOf = (element: Element): string => {
+  const value = element instanceof HTMLInputElement ? element.value : '';
+  return (element.textContent || value).trim().replace(/\s+/g, ' ').slice(0, 200);
+};
+
+/** A short name for the element in the hover tag and the chip: its tag and the start of its text. */
+export function elementTitle(element: Element): string {
+  const text = textOf(element);
+  const tag = element.tagName.toLowerCase();
+  return text === '' ? tag : `${tag} “${text.length > 28 ? `${text.slice(0, 28)}…` : text}”`;
+}
+
+const SELECTOR_MAX = 500;
+
+/**
+ * A selector that finds exactly this element: an id counts only when it is the page's one, and the path climbs
+ * until `querySelector` returns the element. Null when none is found or it would not fit, never a cut one.
+ */
+export function selectorOf(element: Element): string | null {
+  const parts: string[] = [];
+  let node: Element | null = element;
+  while (node !== null && node !== document.documentElement) {
+    const id = node.id === '' ? null : `#${CSS.escape(node.id)}`;
+    if (id !== null && document.querySelectorAll(id).length === 1) parts.unshift(id);
+    else {
+      const tag = CSS.escape(node.tagName.toLowerCase());
+      const parent: Element | null = node.parentElement;
+      const current: Element = node;
+      const same =
+        parent === null
+          ? []
+          : Array.from(parent.children).filter((c) => c.tagName === current.tagName);
+      parts.unshift(
+        same.length > 1 ? `${tag}:nth-of-type(${String(same.indexOf(current) + 1)})` : tag,
+      );
+    }
+    const selector = parts.join(' > ');
+    try {
+      if (document.querySelector(selector) === element)
+        return selector.length <= SELECTOR_MAX ? selector : null;
+    } catch {
+      return null;
+    }
+    if (id !== null && parts[0] === id) return null;
+    node = node.parentElement;
+  }
+  return null;
+}
