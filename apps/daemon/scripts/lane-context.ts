@@ -30,7 +30,7 @@ import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
-import { leftOutNote, planSessionSetup } from '../src/session-setup';
+import { leftOutNote, planSessionSetup, SWITCHED_OFF_REASON } from '../src/session-setup';
 import { ClaudeAutoModeSettings, claudeQueryOptions, setupPromptText } from '../src/sessions';
 
 class LaneContextError extends Error {
@@ -247,7 +247,13 @@ function leftOutForms(brief: string): { before: string; after: string } | null {
     const at = line.indexOf(': ', 2);
     return { what: line.slice(2, at), why: line.slice(at + 2) };
   });
-  if (items.some((i) => i.what.startsWith('already loaded under the same name'))) return null;
+  if (
+    items.some(
+      (i) =>
+        i.what.startsWith('already loaded under the same name') || i.what === SWITCHED_OFF_REASON,
+    )
+  )
+    return null;
   const noteEnd = start + NOTE_HEAD.length + 1 + itemLines.join('\n').length;
   const head = brief.slice(0, start);
   const rest = brief.slice(noteEnd);

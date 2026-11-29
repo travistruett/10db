@@ -4380,6 +4380,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         projectMcpServers: { ...mcpServers.remote, ...laneSession?.mcpServers },
         yourMcpServers: yourServers,
         claudeConnectors,
+        claudeConnectorsOff: yours.connectorsOff,
         // Codex searches the web live, as Claude Code does, while the Web switch is on.
         webSearch: switches.web ? 'live' : 'disabled',
         sandbox: laneSession?.spec ?? null,
