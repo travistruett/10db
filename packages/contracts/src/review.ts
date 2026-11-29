@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PassId, PersonId, ProjectId, ReviewLinkId, TaskId } from './ids';
 import { PagePick, PickElement, PickRect } from './page-pick';
 
 // The review loop's wire (spec docs/superpowers/specs/2026-11-28-10db-review-loop-design.md §2, §3.2, §4.5,
@@ -57,6 +58,8 @@ const Hostname = z.string().min(1).max(253);
 export const DOOR_NO_LINK = '-';
 export const DOOR_HEADER = 'x-10db-door';
 export const DOOR_SKEW_SECONDS = 60;
+/** On a refusal the door itself made (value `1`); the door removes it from an app's answer. */
+export const DOOR_REFUSED_HEADER = 'x-10db-door-refused';
 /** The frame's fields the request line doesn't carry, sent beside the signature. */
 export const DOOR_FRAME_HEADERS = {
   label: 'x-10db-label',
@@ -386,6 +389,100 @@ export type ShellTicketAnswer = z.infer<typeof ShellTicketAnswer>;
 /** The asleep page's `postMessage` to the shell. */
 export const ShellAsleepMessage = z.strictObject({ v: V, kind: z.literal('asleep') });
 export type ShellAsleepMessage = z.infer<typeof ShellAsleepMessage>;
+
+// Links on the Mac (§3, §8): `/review-links` and the rows behind it
+
+export const ReviewLinkState = {
+  Creating: 'creating',
+  Ready: 'ready',
+  Failed: 'failed',
+  Broken: 'broken',
+  Ended: 'ended',
+} as const;
+export type ReviewLinkState = (typeof ReviewLinkState)[keyof typeof ReviewLinkState];
+
+export const ReviewGenerationState = {
+  Queued: 'queued',
+  Building: 'building',
+  Live: 'live',
+  Draining: 'draining',
+  Failed: 'failed',
+  Ended: 'ended',
+} as const;
+export type ReviewGenerationState =
+  (typeof ReviewGenerationState)[keyof typeof ReviewGenerationState];
+
+export const ReviewLinkMode = { Builder: 'builder', Triage: 'triage' } as const;
+export type ReviewLinkMode = (typeof ReviewLinkMode)[keyof typeof ReviewLinkMode];
+
+/**
+ * How a project's guest build is previewed (§3.4). A field it leaves out takes its default, so a project
+ * that declares nothing gets `framing: rewrite`: the door lets the shell frame the build.
+ */
+export const GuestAdapter = z.strictObject({
+  /** `app`: the build itself lets the shell's origin frame it. `rewrite`: the door sets the framing headers. */
+  framing: z.enum(['app', 'rewrite']).default('rewrite'),
+  /** `off` takes text-only notes. */
+  picker: z.enum(['inject', 'off']).default('inject'),
+  /** `refuse` answers a request with `Service-Worker: script` 404. */
+  serviceWorker: z.enum(['refuse', 'allow']).default('refuse'),
+  /** `perGeneration`: each generation's commands make their own data; `shared`: one data set serves two. */
+  data: z.enum(['perGeneration', 'shared']).default('perGeneration'),
+});
+export type GuestAdapter = z.infer<typeof GuestAdapter>;
+
+/** The variables each guest command gets, beside `TENDB_APP_URL`. */
+export const GUEST_ID_VARIABLE = 'TENDB_GUEST_ID';
+export const REVIEW_GENERATION_VARIABLE = 'TENDB_REVIEW_GENERATION';
+export const REVIEW_SHELL_ORIGIN_VARIABLE = 'TENDB_REVIEW_SHELL_ORIGIN';
+
+/**
+ * Where a link opens: the door's rule for a generation's route, which `open` sends as `Location`. No
+ * leading `//` and no backslash anywhere, which a browser reads as a slash, so it stays on the app's host.
+ */
+const LinkRoute = z
+  .string()
+  .max(REVIEW_ROUTE_MAX)
+  .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/, 'expected a path on the page, with no // or \\');
+
+export const CreateReviewLinkBody = z.strictObject({
+  taskId: TaskId,
+  route: LinkRoute,
+  name: z.string().min(1).max(80),
+  stakeholderId: PersonId.nullable(),
+  expiresInDays: z.int().min(1).max(7),
+  password: z.string().min(8).max(200).nullable(),
+});
+export type CreateReviewLinkBody = z.infer<typeof CreateReviewLinkBody>;
+
+/** A link as the builder's clients see it: never its secret, the secret's hash, or the commands it runs. */
+export const ReviewLinkDto = z.strictObject({
+  id: ReviewLinkId,
+  projectId: ProjectId,
+  passId: PassId,
+  taskId: TaskId,
+  route: LinkRoute,
+  name: z.string(),
+  label: ReviewLabel,
+  hostname: Hostname,
+  state: z.enum(ReviewLinkState),
+  failure: z.string().nullable(),
+  following: z.boolean(),
+  passwordSet: z.boolean(),
+  liveGeneration: z.int().positive().nullable(),
+  createdAt: Timestamp,
+  expiresAt: Timestamp,
+  endedAt: Timestamp.nullable(),
+  routerToldAt: Timestamp.nullable(),
+});
+export type ReviewLinkDto = z.infer<typeof ReviewLinkDto>;
+
+/** Create's answer: the URL carries the secret, and this is its one trip out of the Mac. */
+export const CreateReviewLinkAnswer = z.strictObject({
+  link: ReviewLinkDto,
+  url: z.url().max(4_096),
+});
+export type CreateReviewLinkAnswer = z.infer<typeof CreateReviewLinkAnswer>;
 
 // The Mac's own API (`/review-router`)
 

@@ -16,6 +16,7 @@ import * as schema from '../schema';
 import type { AccountRow } from './accounts';
 import { toBatchDto } from './batches';
 import { toPassDto } from './passes';
+import { toProjectDto } from './projects';
 import type { DbReader } from './store';
 import type { WorkstreamRow } from './workstreams';
 
@@ -105,7 +106,7 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
       .from(schema.projects)
       .where(inArray(schema.projects.id, queuedProjectIds))
       .all()
-      .map((project) => [project.id, project]),
+      .map((project) => [project.id, toProjectDto(project)]),
   );
   const accounts = new Map(
     db

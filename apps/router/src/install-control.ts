@@ -13,7 +13,6 @@ import {
 } from '@10db/contracts';
 import { CloudflareApiError, deleteInstallTunnel, probeToken } from './cloudflare-api';
 import { pbkdf2 } from './digests';
-import { doorHello } from './door-request';
 import { randomBytes } from './encoding';
 import { shellHost, type RouterConfig } from './env';
 import { dropSessions, endLink, linkRow, type InstallRow } from './install-store';
@@ -54,29 +53,31 @@ async function check(
   if (label !== null && link === null) return NOT_FOUND;
   // One hash at a link's count first, so a CPU limit shows to the caller as Cloudflare's error 1102.
   if (password) await pbkdf2('10db router check', randomBytes(16));
-  const doorKey = at.install.door_key;
-  const hello =
-    doorKey === null
-      ? { status: null, doorTime: null }
-      : await doorHello({
-          domain: at.config.domain,
-          install: ReviewInstallId.parse(at.install.id),
-          doorKey,
-          link:
-            label === null || link === null
-              ? null
-              : { label, epoch: link.epoch, generation: link.generation },
-        });
   const token = await probeToken(at.config);
+  // The door's half is the Worker's to fill (`withHello`): this object can't reach the tunnel.
   const checked: RouterCheckAnswer = {
     v: REVIEW_V,
-    ok: hello.status === 200 && hello.doorTime !== null,
-    status: hello.status,
+    ok: false,
+    status: null,
     routerTime: Math.floor(Date.now() / 1000),
-    doorTime: hello.doorTime,
+    doorTime: null,
     token,
   };
-  return answer(200, checked);
+  const doorKey = at.install.door_key;
+  return {
+    ...answer(200, checked),
+    hello:
+      doorKey === null
+        ? null
+        : {
+            install: ReviewInstallId.parse(at.install.id),
+            doorKey,
+            link:
+              label === null || link === null
+                ? null
+                : { label, epoch: link.epoch, generation: link.generation },
+          },
+  };
 }
 
 async function createLink(at: Controller, body: CreateLinkBody): Promise<ControlAnswer> {
