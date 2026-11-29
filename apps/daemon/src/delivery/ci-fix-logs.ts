@@ -1,4 +1,12 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { BatchId } from '@10db/contracts';
 
@@ -9,6 +17,17 @@ import type { BatchId } from '@10db/contracts';
  * logs never show as changes and never reach a commit.
  */
 export const CI_LOGS_IN_COPY = '.10db-ci-logs';
+
+/**
+ * The copy already holds something at `CI_LOGS_IN_COPY`. The copy is cut from a branch a lane wrote, so that
+ * entry may be a symlink out of the copy; the daemon, which runs outside the sandbox, never writes through it.
+ */
+export class CiLogsPathTakenError extends Error {
+  override readonly name = 'CiLogsPathTakenError';
+  constructor(path: string) {
+    super(`${path} already exists in the copy, so its CI logs were not put there`);
+  }
+}
 
 /** Where a fix batch's logs wait, outside any copy, until its worktree is cut. */
 export function stagedCiLogsDir(worktreeRoot: string, batchId: BatchId): string {
@@ -34,8 +53,13 @@ export function carryCiLogs(staged: string, copyPath: string): number {
   const names = readdirSync(staged).filter((name) => name.endsWith('.log'));
   if (names.length === 0) return 0;
   const into = join(copyPath, CI_LOGS_IN_COPY);
-  mkdirSync(into, { recursive: true });
-  writeFileSync(join(into, '.gitignore'), '*\n');
-  for (const name of names) copyFileSync(join(staged, name), join(into, name));
+  // Made here, never reused: an entry the branch brought (a symlink, a file, a folder) is refused, and every
+  // file is created new, so nothing is written through a link.
+  if (lstatSync(into, { throwIfNoEntry: false }) !== undefined)
+    throw new CiLogsPathTakenError(into);
+  mkdirSync(into, { mode: 0o700 });
+  writeFileSync(join(into, '.gitignore'), '*\n', { flag: 'wx' });
+  for (const name of names)
+    copyFileSync(join(staged, name), join(into, name), constants.COPYFILE_EXCL);
   return names.length;
 }
