@@ -1,4 +1,4 @@
-import type { Context, Env, Hono, Next } from 'hono';
+import type { Context, Env, Hono } from 'hono';
 import { routePath } from 'hono/route';
 
 /** Times a unit of the daemon's own work; the composition root hands the API the daemon's meter. */
@@ -19,15 +19,12 @@ function callerOf(request: { header: (name: string) => string | undefined }): st
   return request.header('origin') ?? request.header('user-agent')?.split(' ')[0] ?? 'unknown';
 }
 
-/** The body readers of a request: each awaits the stream, and what follows an await is the handler's own work. */
-const BODY_READERS = ['json', 'text', 'arrayBuffer', 'blob', 'formData', 'parseBody'] as const;
-
 /**
  * Times a request's handlers, not the chain's start. Hono's `cors` and `validator` await before they call
  * `next()`, so a meter that only wraps `next()` ends before any guard or handler runs; instead each
  * middleware and handler is timed for the synchronous run it gets each time Hono calls it, which includes
- * the rest of the chain it calls inside it, and a body read hands back a thenable that times the code
- * resumed after it. A wait (a long poll, a git call) is never inside a timed run, so it costs nothing.
+ * the rest of the chain it calls inside it. Work a handler does after its own await (a body read, a git call)
+ * is not timed, and a wait (a long poll) is never inside a timed run, so it costs nothing.
  *
  * Install it on a fresh app, before any route or middleware is added.
  */
@@ -65,24 +62,4 @@ export function meterRequests<E extends Env>(app: Hono<E>, meter: RequestMeter):
       });
     add(method, path, [wrapped, route]);
   };
-
-  app.use('*', (c: Context, next: Next) => {
-    for (const name of BODY_READERS) {
-      // The readers are overloaded and cached by Hono; a loose view of them lets one wrapper cover all.
-      const request = c.req as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-      const read = request[name];
-      if (read === undefined) continue;
-      request[name] = (...args) => {
-        const pending = read.apply(c.req, args);
-        return {
-          then: (onFulfilled, onRejected) =>
-            pending.then(
-              onFulfilled && ((value) => timed(c, () => onFulfilled(value))),
-              onRejected && ((reason: unknown) => timed(c, () => onRejected(reason))),
-            ),
-        } as Promise<unknown>;
-      };
-    }
-    return next();
-  });
 }

@@ -65,7 +65,7 @@ describe('requestMeter', () => {
       },
     }));
     await app.request('/inbox?state=OPEN', { headers });
-    // A body read: the validator awaits it, and the handler runs in what resumes after.
+    // The validator awaits the body before it calls the handler, which is timed in its own run.
     await app.request(`/goals/${mintId('Goal')}`, {
       method: 'PATCH',
       headers,

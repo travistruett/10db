@@ -10,7 +10,7 @@
   across awaits is not one unit: time the sync parts.
 - What is timed: HTTP requests (`api/request-meter.ts`: `meterRequests` wraps each middleware and handler in the
   router, since `cors` and `validator` await before `next()` and a meter around the chain would end inside them,
-  and times a body read's continuation; named `GET /route/:pattern?queryNames from caller`: the
+  so a handler behind a validator is timed, though work a handler does after its own await is not; named `GET /route/:pattern?queryNames from caller`: the
   query's names never its values, and the caller is `agent-skill`, the request's origin or its user agent, so a
   line says whether a read was filtered and who asked), timers (`systemClock.setTimeout`
   in `clock`, and the scheduler's tick, whose body awaits the branch reads, so its two synchronous runs are units, and the picture retry interval in `daemon/start.ts`), bus subscribers (`events/bus.ts`), the runner's
