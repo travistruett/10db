@@ -17,8 +17,7 @@ export function stripBlockComments(text: string): string {
     }
     const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
-      if (marker?.startsWith(fence) === true)
-        fence = null;
+      if (marker?.startsWith(fence) === true) fence = null;
       kept.push(line);
       continue;
     }
