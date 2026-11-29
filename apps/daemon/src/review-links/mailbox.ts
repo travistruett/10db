@@ -5,9 +5,11 @@ import {
   REVIEW_LINK_SENDS_MAX,
   REVIEW_MAIL_MAX,
   REVIEW_SEND_NOTES_MAX,
+  ReviewCropState,
   ReviewLinkState,
   ReviewNote,
   ReviewNoteId,
+  TaskScreenId,
   type MailAck,
 } from '@10db/contracts';
 import {
@@ -19,12 +21,17 @@ import {
   hasReviewNote,
   insertReviewNote,
   listReviewLinks,
+  listReviewNotes,
+  markScreensPruned,
+  setReviewNoteCrop,
 } from '@10db/db';
 import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import type { ControlClient } from './control-client';
+import type { ReviewCrops } from './crops';
+import { linkServes } from './door-links';
 import { raiseFeedbackCard, settleFeedbackCard } from './feedback-card';
 import { createRouterSettings } from './router-settings';
 
@@ -53,6 +60,7 @@ export function createMailbox(deps: {
   client: ControlClient;
   clock: Clock;
   logger: Logger;
+  crops: Pick<ReviewCrops, 'wake'>;
 }): Mailbox {
   const settings = createRouterSettings(deps.state);
   const log = deps.logger;
@@ -78,6 +86,7 @@ export function createMailbox(deps: {
       if (inSend >= REVIEW_SEND_NOTES_MAX) return refuse(MailRefusal.OverLimit);
       if (inSend === 0 && countReviewLinkSends(w.tx, link.id) >= REVIEW_LINK_SENDS_MAX)
         return refuse(MailRefusal.OverLimit);
+      const late = link.state === ReviewLinkState.Ended;
       insertReviewNote(w, {
         id,
         linkId: link.id,
@@ -87,8 +96,11 @@ export function createMailbox(deps: {
         pick: note.pick,
         text: note.text,
         receivedAt: deps.clock.now().toISOString(),
-        late: link.state === ReviewLinkState.Ended,
+        late,
       });
+      // A pick of a note that came in time, to a link that serves, is cropped once the write lands.
+      if (note.pick !== null && !late && linkServes(link))
+        setReviewNoteCrop(w, id, { state: ReviewCropState.Pending, screenId: null });
       raiseFeedbackCard(w, link);
       return { id, answer: MailAnswer.Applied };
     });
@@ -122,6 +134,7 @@ export function createMailbox(deps: {
       unreadable,
     };
     log.info({ pull, ...counts }, 'review mail pulled');
+    if (counts.applied > 0) deps.crops.wake();
     if (answers.length === 0) return false;
     try {
       await deps.client.ackMail(router.address, router.install, answers);
@@ -174,6 +187,13 @@ export function createMailbox(deps: {
         deps.state.write((w) => {
           // The notes go with the link, so the card that counts them is resolved in the same write.
           closeReviewNotes(w, link.id, 'all');
+          // The crops are the link's task's pictures; the sweep removes their files once pruned.
+          markScreensPruned(
+            w,
+            listReviewNotes(w.tx, link.id).flatMap((note) =>
+              note.cropId === null ? [] : [TaskScreenId.parse(note.cropId)],
+            ),
+          );
           settleFeedbackCard(w, link, 'The link and its notes were deleted');
           deleteReviewLink(w, link.id);
         });
