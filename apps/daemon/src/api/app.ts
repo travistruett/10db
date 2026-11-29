@@ -186,7 +186,7 @@ import {
   ConversationFilesQuery,
   SessionsSettingsDto,
   SessionsSettingsPatch,
-  CapacitySettingsDto,
+  CapacitySettingsInput,
   TicketScope,
   EventTicketDto,
   PairRequest,
@@ -2744,7 +2744,7 @@ export function createApp(deps: ApiDeps) {
     .get('/settings/capacity/machine', (c) => c.json(deps.services.machineFacts()))
     .put(
       '/settings/capacity',
-      validator('json', (value): CapacitySettingsDto => CapacitySettingsDto.parse(value)),
+      validator('json', (value): CapacitySettingsInput => CapacitySettingsInput.parse(value)),
       (c) => c.json(deps.services.setCapacitySettings(c.req.valid('json'))),
     )
     .get('/admission', (c) => c.json(deps.services.admission()))
