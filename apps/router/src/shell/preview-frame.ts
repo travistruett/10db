@@ -81,8 +81,11 @@ export function readPickerMessage(data: unknown): PickerMessage | null {
   if (message === null || field(message, 'v') !== V) return null;
   const kind = field(message, 'kind');
   const where = route(field(message, 'route'));
+  // A ready is the picker's word that it runs, whatever its route: a bad route is empty, and the shell keeps
+  // the last good one.
+  if (kind === 'ready') return { v: V, kind, route: where ?? '' };
   if (where === null) return null;
-  if (kind === 'ready' || kind === 'route') return { v: V, kind, route: where };
+  if (kind === 'route') return { v: V, kind, route: where };
   if (kind !== 'picked') return null;
   const id = field(message, 'id');
   const pick = readPick(field(message, 'pick'));

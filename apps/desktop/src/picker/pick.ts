@@ -2,8 +2,11 @@
 // hint for the agent, never trusted: it is made relative to the project here, and the shell and the UI
 // drop any path that still points outside it.
 
-import type { PagePickInput, PickRect } from '@10db/contracts';
+import type { PagePickInput } from '@10db/contracts';
 import { getElementContext, getElementSelector } from 'react-grab/primitives';
+import { elementTitle, rectOf, textOf } from './element-facts';
+
+export { elementTitle };
 
 export type { PagePickInput } from '@10db/contracts';
 export type PickElementInput = PagePickInput['elements'][number];
@@ -52,23 +55,6 @@ export function relativeSource(raw: string, repoPath: string): string | null {
     file = file.slice(1);
   }
   return file === '' ? null : file;
-}
-
-const rectOf = (element: Element): PickRect => {
-  const r = element.getBoundingClientRect();
-  return { x: r.left, y: r.top, width: r.width, height: r.height };
-};
-
-const textOf = (element: Element): string => {
-  const value = element instanceof HTMLInputElement ? element.value : '';
-  return (element.textContent || value).trim().replace(/\s+/g, ' ').slice(0, 200);
-};
-
-/** A short name for the element in the hover tag and the chip: its tag and the start of its text. */
-export function elementTitle(element: Element): string {
-  const text = textOf(element);
-  const tag = element.tagName.toLowerCase();
-  return text === '' ? tag : `${tag} “${text.length > 28 ? `${text.slice(0, 28)}…` : text}”`;
 }
 
 /** The element as a pick names it without its source, for a lookup that took too long. */

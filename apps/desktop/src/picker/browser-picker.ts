@@ -1,18 +1,31 @@
 // The picker on a reviewer's page: it only reports. The shell holds the notes and the Send; this script
 // outlines the element under the pointer while Select is on, takes a click as a pick, badges it with a
 // number and tells the shell its tag, text and box. It draws no pill, note or dictation, and builds every node
-// from `createElement` and `textContent`, so a page that requires Trusted Types leaves it working.
+// from `createElement` and `textContent`, so a page that requires Trusted Types leaves it working. It touches
+// none of the page's globals: no React hook, no patched built-ins.
+//
+// It runs as the first script in the page's head, so its capture listeners come before the page's own, and
+// it says `ready` at once. The layer is built the first time something is drawn.
 
 import type { REVIEW_ROUTE_MAX, ReviewPick } from '@10db/contracts';
-import { getElementAtPoint, isElementGrabbable } from 'react-grab/primitives';
-import { boxOf, describeNow, elementTitle } from './pick';
-import { createReportLayer, place } from './overlay';
+import { rectOf, elementTitle, selectorOf, textOf } from './element-facts';
+import { createReportLayer, place, type ReportLayer } from './overlay';
 import { shellChannel } from './shell-channel';
 
 const ROUTE_MAX: typeof REVIEW_ROUTE_MAX = 2_048;
-/** A Send holds eight notes, so a page holds no more badges than that. */
-const BADGES_MAX = 8;
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+/** Every kind of input that could act on the app while a click is being taken as a pick. */
+const SWALLOWED = [
+  'pointerdown',
+  'pointerup',
+  'mousedown',
+  'mouseup',
+  'auxclick',
+  'dblclick',
+  'contextmenu',
+  'touchstart',
+  'touchend',
+] as const;
 
 interface Badge {
   id: string;
@@ -43,17 +56,27 @@ function onRouteChange(report: () => void): void {
 export function startBrowserPicker(shellOrigin: string): void {
   const badges: Badge[] = [];
   let selecting = false;
-  const ui = createReportLayer();
-  const ours = (node: EventTarget | null) => node === ui.host;
-  const at = (x: number, y: number) =>
-    getElementAtPoint(x, y, {
-      filter: (candidate) => !ours(candidate) && isElementGrabbable(candidate),
-    });
+  /** A pick is with the shell, which will turn Select off; until it answers, clicks are taken but not picked. */
+  let waiting = false;
+  let layer: ReportLayer | null = null;
+  const ui = (): ReportLayer => (layer ??= createReportLayer());
+  /** The element under a point that isn't the layer or the page's root. */
+  const at = (x: number, y: number): Element | null =>
+    document
+      .elementsFromPoint(x, y)
+      .find(
+        (candidate) =>
+          candidate !== layer?.host &&
+          candidate !== document.documentElement &&
+          candidate !== document.body,
+      ) ?? null;
 
   const channel = shellChannel(shellOrigin, (message) => {
+    // Any answer from the shell ends the wait: Select is now what it says, or the pick was refused.
+    waiting = false;
     if (message.kind === 'select') {
       selecting = message.on;
-      if (!selecting) ui.hover.style.display = 'none';
+      if (!selecting && layer !== null) layer.hover.style.display = 'none';
     } else {
       for (const id of message.ids) removeBadge(id);
     }
@@ -67,39 +90,39 @@ export function startBrowserPicker(shellOrigin: string): void {
     badge.node.remove();
     badges.splice(index, 1);
     // Numbers follow what is left.
-    badges.forEach((each, index) => (each.node.textContent = String(index + 1)));
+    badges.forEach((each, position) => {
+      each.node.textContent = String(position + 1);
+    });
   }
 
   function placeBadges(): void {
     for (const badge of badges) {
-      const r = boxOf(badge.element);
+      const r = rectOf(badge.element);
       badge.node.style.left = `${String(r.x)}px`;
       badge.node.style.top = `${String(r.y)}px`;
     }
   }
 
   function pick(element: Element): void {
-    const info = describeNow(element);
-    const rect = boxOf(element);
-    const id = newId();
     const reply: ReviewPick = {
-      selector: info.selector,
-      text: info.text,
-      tag: info.tag,
-      box: rect,
+      selector: selectorOf(element),
+      text: textOf(element),
+      tag: element.tagName.toLowerCase().slice(0, 40),
+      box: rectOf(element),
       viewport: {
         width: window.innerWidth,
         height: window.innerHeight,
         dpr: window.devicePixelRatio || 1,
       },
     };
-    if (badges.length >= BADGES_MAX) removeBadge(badges[0]?.id ?? '');
+    const id = newId();
     const node = document.createElement('div');
     node.className = 'badge';
     node.textContent = String(badges.length + 1);
-    ui.marks.appendChild(node);
+    ui().marks.appendChild(node);
     badges.push({ id, element, node });
     placeBadges();
+    waiting = true;
     channel?.post({ v: 1, kind: 'picked', id, route: routeNow(), pick: reply });
   }
 
@@ -108,29 +131,31 @@ export function startBrowserPicker(shellOrigin: string): void {
     (event) => {
       if (!selecting) return;
       const element = at(event.clientX, event.clientY);
+      const { hover, tag } = ui();
       if (element === null) {
-        ui.hover.style.display = 'none';
+        hover.style.display = 'none';
         return;
       }
-      place(ui.hover, boxOf(element));
-      ui.hover.style.display = 'block';
-      ui.tag.textContent = elementTitle(element);
+      place(hover, rectOf(element));
+      hover.style.display = 'block';
+      tag.textContent = elementTitle(element);
     },
     true,
   );
-  // A click on the page is swallowed whole while Select is on: the page's own handlers never see it.
+  // Input on the page is swallowed whole while Select is on: the page's own handlers never see it.
   const swallow = (event: Event) => {
     if (!selecting) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  for (const name of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick'])
-    window.addEventListener(name, swallow, true);
+  for (const name of SWALLOWED)
+    window.addEventListener(name, swallow, { capture: true, passive: false });
   window.addEventListener(
     'click',
     (event) => {
       if (!selecting) return;
       swallow(event);
+      if (waiting) return;
       const element = at(event.clientX, event.clientY);
       if (element !== null) pick(element);
     },
