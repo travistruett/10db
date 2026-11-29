@@ -1016,6 +1016,45 @@ sent through the guard hook to the conversation's judge (10db's judge, or the ru
   (`decisions/2026-11-14-codex-searches-the-web-live-as-codex-and-claude-code-do.md`); it runs on OpenAI's servers,
   where 10db's judge sees no search or page URL before it is fetched.
 
+### 4.15 The review road: router, tunnel and door
+
+**Built in R1** (`decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`,
+the review loop spec §2, `docs/security.md` "Review links"). Three new daemon modules, and one part off the Mac:
+
+- **`apps/router`**, a Worker and one Durable Object per install in the builder's own Cloudflare account. The
+  host, then the label's or control token's HMAC tag, are checked before any object is touched; it signs every
+  request it sends the door and stores no preview bytes. Only the Worker fetches the tunnel's name: an object's
+  fetch comes back in through Cloudflare's front door to the router's own route.
+- **`review-door/`**, its own Node process under the gate's sandbox (srt and Seatbelt, settling spec unknown 9),
+  serving HTTP/1.1 on `~/.10db/review-door/door.sock`. It imports only `node:*`, zod and the contracts, holds no
+  daemon token and never calls the daemon; the door key reaches it on stdin. It refuses a request without a
+  valid, fresh signature and forwards only to `127.0.0.1:<port>` its table names, with `Host` pinned.
+- **`review-tunnel/`**, the pinned `cloudflared` under its own raw `sandbox-exec` profile
+  (`decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
+  the door's socket, outbound TCP 7844 to any host, every loopback address denied after it, its metrics listener's
+  local inbound, no UDP, no Mach service, no read under home but its copy, the socket and the token file. HTTP/2
+  only, to two edge addresses the daemon resolved outside the sandbox and checked against Cloudflare's published
+  ranges. The tunnel's ingress is written on Cloudflare's side only (`unix:<socket>`, then 404), so the profile,
+  not the ingress, is the boundary. The tunnel's token goes in a 0600 file passed with `--token-file`, never the
+  environment: a sandboxed command can read another process's environment (spec unknown 10, settled).
+- **`review-links/`**, Connect This Mac, Test and Disconnect. The control token, the tunnel's token and the door
+  key live in the login Keychain (service `10db`); the Mac holds no Cloudflare API token. Every call off the Mac
+  goes through `outboundFetch`.
+
+**Protected reads.** `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are protected reads of
+every sandbox (`sandbox/protected-reads.ts`); the door's own run opens its folder past the read that names it.
+
+**Routes only this Mac may call.** `POST /review-router/connect`, `POST /review-router/test` and
+`DELETE /review-router` refuse every principal but `this_mac`: a paired device's token passes the share
+listener's API row and is refused there (`api/request-path.test.ts`, row 6). `GET /review-router` reads status
+only. No MCP, builder-bridge or lane route reaches them.
+
+**Known and accepted.** Port 7844 is open to any host, so a device that listens there on any network the Mac is
+on is reachable by a tunnel repointed from Cloudflare's side; the follow-up is a forwarder outside the sandbox.
+No WebSockets through the door (`decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
+A router or Cloudflare account that is broken into can read live previews and sign requests that reach only the
+servers a live link names.
+
 ## 5. What the daemon reads, runs or sends for a lane
 
 | Surface                                                                                                                               | Worst outcome today                                                                                                                                                                                                                                                                                                                                                                                                                                          | Protection today                                                                                                                                                                                                                                                                                                                                                                                                   | Design        |
