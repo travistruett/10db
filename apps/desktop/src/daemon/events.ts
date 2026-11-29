@@ -8,7 +8,6 @@ import {
   TaskId,
   GithubLoginEndedData,
   WorkstreamId,
-  type InboxItemDto,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
