@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import {
   grantSharedHold,
+  keepCommitToolPaths,
   keepHold,
   keepTurnWork,
   startSignOff,
@@ -68,15 +69,35 @@ describe('makeReviewCommit', () => {
       w.write('src/people/page.tsx', 'people page\n');
     });
     w.h.commit('README.md', 'landed meanwhile\n');
-    w.ready(w.settings);
+    // Mid-turn, the commit tool keeps a shared change and leaves its hold open.
+    const second = w.startTurn(w.settings);
+    const granted = await grantSharedHold(w.deps, {
+      workstreamId: w.runOf(w.settings),
+      area: 'src',
+    });
+    if (!granted?.ok) throw new Error('src was not granted');
+    w.write('src/shared.ts', 'shared\nsettings\nagain\n');
+    w.write('src/settings/page.tsx', 'settings page, again\n');
+    await keepCommitToolPaths(w.deps, {
+      workstreamId: w.runOf(w.settings),
+      paths: ['src/shared.ts', 'src/settings/page.tsx'],
+      opId: 'commit-tool-1',
+      judge: () => null,
+    });
     const open = commitOf(await review(w.settings, 2));
     expect(open.keptSha).not.toBeNull();
+    expect(w.h.git$('show', `${open.sha}:src/shared.ts`)).toBe('shared\nsettings\nagain');
     expect(w.h.git$('show', `${open.sha}:src/people/page.tsx`)).toBe('people');
+    w.endTurn(second);
+    await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: second.id });
+    w.ready(w.settings);
 
     startSignOff({ ...w.deps, stopLane: stopped }, w.settings.id);
     await w.deps.jobs.idle();
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe(WorkstreamState.Done);
     expect(treeOf(open.sha)).toBe(treeOf(w.branch));
+    // A rerun of the generation, as after a restart, answers its ref with the facts it was made from.
+    expect(await review(w.settings, 2)).toEqual(open);
 
     // Signed off, the pass still open: the tip.
     const after = commitOf(await review(w.settings, 3));
