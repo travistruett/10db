@@ -18,6 +18,7 @@ import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SharingIcon } from '../../shell/sharing-indicator';
+import { AlwaysOnHostCard } from './always-on-host-card';
 import { AfterRestartCard, StayOnCard } from './host-power-cards';
 import { REMOTE_ACCESS_GUIDE, RemoteAccessGuide } from './remote-access-guide';
 import { SettingsSectionKey } from './sections';
@@ -391,7 +392,7 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
 
 /**
  * Settings › Remote Access: Tailscale's steps read live, then Share, and Stop Sharing in the header while it is on;
- * below them Open at Login, Stay Reachable and what the Mac does after a restart.
+ * below them the Always-On Host list, Open at Login, Stay Reachable and what the Mac does after a restart.
  * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own.
  */
 export function RemoteAccessSection() {
@@ -426,6 +427,7 @@ export function RemoteAccessSection() {
       {/* Set before Share too: every state but no Tailscale. */}
       {status === undefined || missing ? null : (
         <>
+          <AlwaysOnHostCard status={status} />
           <StayOnCard status={status} />
           <AfterRestartCard />
         </>
