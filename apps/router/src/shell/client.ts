@@ -1,50 +1,204 @@
-// A placeholder shell: it signs in with the link's secret (and a password when asked) and frames the app.
-// The review shell's screens replace it.
+import { notesPanel } from './notes-panel';
+import { previewFrame } from './preview-frame';
+import { enter, state, ticket, type Answer, type ShellView } from './shell-calls';
+import { element } from './shell-markup';
 
-const appOrigin =
-  document.querySelector('meta[name="tendb-app-origin"]')?.getAttribute('content') ?? '';
-const status = document.querySelector('#status');
-const form = document.querySelector<HTMLFormElement>('#password');
-const frame = document.querySelector<HTMLIFrameElement>('#app');
+// The review shell: sign in with the link's secret (and its password), then the app in a sandboxed frame
+// beside the notes panel. It asks for state every 30 s while visible, offers a new version's reload, and
+// shows the asleep screen when the router says the Mac doesn't answer. No framework, no inline script, no
+// `style=`, and nothing in `localStorage`.
+
+const POLL_MS = 30_000;
+const RELOAD = 'Reload this page to get the new version.';
+const UNREACHABLE = "Couldn't reach the review router. Reload this page to try again.";
+const OFFLINE = "Couldn't reach the review router. Trying again in 30 s.";
+
+// The secret is taken from the fragment, and the fragment cleared, before any request.
 const secret = new URLSearchParams(location.hash.slice(1)).get('s') ?? '';
 history.replaceState(null, '', location.pathname);
 
-function show(text: string): void {
-  if (status !== null) status.textContent = text;
+const appOrigin =
+  document.querySelector('meta[name="tendb-app-origin"]')?.getAttribute('content') ?? '';
+const gate = element('gate', HTMLElement);
+const gateText = element('gate-text', HTMLParagraphElement);
+const form = element('password-form', HTMLFormElement);
+const passwordBox = element('password', HTMLInputElement);
+const openButton = element('open', HTMLButtonElement);
+const review = element('review', HTMLDivElement);
+const versionPill = element('version', HTMLSpanElement);
+const reloadButton = element('reload', HTMLButtonElement);
+const notice = element('notice', HTMLParagraphElement);
+
+const frame = previewFrame(appOrigin);
+const panel = notesPanel(standing);
+/** The generation in the frame, and the newest the router has named. */
+let shown = 0;
+let latest = 0;
+let ended = false;
+let outdated = false;
+let waitTimer = 0;
+
+function showGate(text: string, password = false): void {
+  gate.hidden = false;
+  review.hidden = true;
+  gateText.textContent = text;
+  form.hidden = !password;
 }
 
-async function enter(password?: string): Promise<void> {
-  const response = await fetch('/__10db/enter', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ v: 1, secret, ...(password === undefined ? {} : { password }) }),
-  });
-  if (response.status === 401) {
-    if (form !== null) form.hidden = false;
-    show('Enter the password.');
-    return;
-  }
-  if (!response.ok) {
-    show('This link has ended.');
-    return;
-  }
-  const answer: unknown = await response.json();
-  const ticket =
-    typeof answer === 'object' && answer !== null && 'ticket' in answer
-      ? String(answer.ticket)
-      : '';
-  if (form !== null) form.hidden = true;
-  show('');
-  if (frame !== null) {
-    frame.src = `${appOrigin}/__10db/open?t=${encodeURIComponent(ticket)}`;
-    frame.hidden = false;
+function end(text: string): void {
+  ended = true;
+  frame.close();
+  showGate(text);
+}
+
+function say(text: string): void {
+  notice.textContent = outdated ? RELOAD : text;
+  notice.hidden = notice.textContent === '';
+}
+
+/** The answers that change the whole page, wherever they come from. */
+function standing(answer: Answer<unknown>): void {
+  switch (answer.kind) {
+    case 'ended':
+      end('This link has ended.');
+      break;
+    case 'signed_out':
+      end('Open the link you were sent.');
+      break;
+    case 'reload':
+      outdated = true;
+      if (review.hidden) showGate(RELOAD);
+      else say(RELOAD);
+      break;
+    case 'failed':
+    case 'over_limit':
+      if (review.hidden) showGate(UNREACHABLE);
+      else say(OFFLINE);
+      break;
+    case 'ok':
+    case 'password_required':
+    case 'wrong_password':
+      break;
   }
 }
 
-form?.addEventListener('submit', (event) => {
+function renderVersion(): void {
+  const newer = latest > shown;
+  versionPill.textContent = `Version ${String(shown)}`;
+  versionPill.hidden = newer;
+  reloadButton.hidden = !newer;
+}
+
+function apply(view: ShellView): void {
+  if (view.ended) {
+    end('This link has ended.');
+    return;
+  }
+  latest = view.generation;
+  panel.show(view);
+  frame.setBuilder(view.builder);
+  say('');
+  renderVersion();
+}
+
+function begin(view: ShellView, first: string): void {
+  gate.hidden = true;
+  review.hidden = false;
+  shown = view.generation;
+  apply(view);
+  frame.open(first);
+}
+
+/** A new ticket for the frame: a new version's reload, or a retry while the Mac is asleep. */
+async function reopen(): Promise<void> {
+  const answer = await ticket();
+  if (answer.kind !== 'ok') {
+    standing(answer);
+    return;
+  }
+  shown = latest;
+  renderVersion();
+  frame.open(answer.value);
+}
+
+async function refresh(): Promise<void> {
+  const answer = await state();
+  if (answer.kind === 'ok') apply(answer.value);
+  else standing(answer);
+}
+
+function waitToRetry(seconds: number): void {
+  window.clearInterval(waitTimer);
+  let left = seconds;
+  openButton.disabled = true;
+  const tell = () => {
+    gateText.textContent = `That password isn't right. Try again in ${String(left)} s.`;
+  };
+  tell();
+  waitTimer = window.setInterval(() => {
+    left -= 1;
+    if (left > 0) {
+      tell();
+      return;
+    }
+    window.clearInterval(waitTimer);
+    openButton.disabled = false;
+    gateText.textContent = "That password isn't right. Try again.";
+  }, 1000);
+}
+
+async function signIn(password?: string): Promise<void> {
+  const answer = await enter(secret, password);
+  switch (answer.kind) {
+    case 'ok':
+      begin(answer.value.view, answer.value.ticket);
+      break;
+    case 'password_required':
+      showGate('Enter the password to open this preview.', true);
+      passwordBox.focus();
+      break;
+    case 'wrong_password':
+      showGate('', true);
+      passwordBox.value = '';
+      waitToRetry(answer.retryAfter);
+      break;
+    case 'ended':
+    case 'signed_out':
+    case 'over_limit':
+    case 'reload':
+    case 'failed':
+      standing(answer);
+      break;
+  }
+}
+
+/** A reload of the page: the fragment is gone, so only the session cookie can sign in. */
+async function resume(): Promise<void> {
+  const answer = await state();
+  if (answer.kind !== 'ok') {
+    standing(answer);
+    return;
+  }
+  const first = await ticket();
+  if (first.kind === 'ok') begin(answer.value, first.value);
+  else standing(first);
+}
+
+form.addEventListener('submit', (event) => {
   event.preventDefault();
-  const value = new FormData(form).get('password');
-  void enter(typeof value === 'string' ? value : undefined);
+  const password = passwordBox.value;
+  if (password !== '') void signIn(password);
+});
+reloadButton.addEventListener('click', () => void reopen());
+
+window.setInterval(() => {
+  if (ended || review.hidden) return;
+  if (document.visibilityState === 'visible') void refresh();
+  if (frame.asleep) void reopen();
+}, POLL_MS);
+document.addEventListener('visibilitychange', () => {
+  if (!ended && !review.hidden && document.visibilityState === 'visible') void refresh();
 });
 
-void enter();
+if (secret === '') void resume();
+else void signIn();
