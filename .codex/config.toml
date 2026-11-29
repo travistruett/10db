@@ -20,3 +20,8 @@ args = ["-y", "@mantine/mcp-server@9.8.0"]
 # artificial-analysis`); no key is stored here. Its data stays out of the repo (AA's terms).
 [mcp_servers.artificial-analysis]
 url = "https://mcp.artificialanalysis.ai/mcp"
+
+# Cloudflare's public documentation, read-only; no credentials. The account's API server is never
+# declared here.
+[mcp_servers.cloudflare-docs]
+url = "https://docs.mcp.cloudflare.com/mcp"
