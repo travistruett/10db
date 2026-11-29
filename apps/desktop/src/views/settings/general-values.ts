@@ -5,6 +5,7 @@ import {
   AllowedCommands,
   AppUrl,
   BranchName,
+  GuestBrowserHost,
   Delivery,
   NAME_COPY_TEARDOWN,
   NAME_LANDING_BRANCH,
@@ -104,6 +105,18 @@ export interface GeneralValues {
   readonly appStartCommand: string;
   /** Applies pending migrations to the dev database after a landing brings them; '' means none. */
   readonly migrateCommand: string;
+  /** Builds a review link's copy; '' means none, and a project without it shares no link. */
+  readonly guestBuildCommand: string;
+  /** Serves a review link's build; '' means none. */
+  readonly guestStartCommand: string;
+  /** Prints a URL or path that signs the reviewer in; '' means none. */
+  readonly guestLoginCommand: string;
+  /** Cleans up what a link made, when it ends; '' means none. */
+  readonly guestTeardownCommand: string;
+  /** Lets the review commands use Docker. */
+  readonly guestDocker: boolean;
+  /** Hosts the reviewer's browser may call from the page. */
+  readonly guestBrowserHosts: readonly string[];
   /** The viewports, an emptied number being '', and the themes each page's pictures are taken in. */
   readonly screens: ScreensValues;
 }
@@ -161,6 +174,12 @@ export function generalValues(project: ProjectDto): GeneralValues {
     previewCommand: project.previewCommand ?? '',
     appStartCommand: project.appStartCommand ?? '',
     migrateCommand: project.migrateCommand ?? '',
+    guestBuildCommand: project.guestBuildCommand ?? '',
+    guestStartCommand: project.guestStartCommand ?? '',
+    guestLoginCommand: project.guestLoginCommand ?? '',
+    guestTeardownCommand: project.guestTeardownCommand ?? '',
+    guestDocker: project.guestDocker,
+    guestBrowserHosts: project.guestBrowserHosts,
     screens: project.screens,
   };
 }
@@ -278,6 +297,10 @@ export function checkGeneral(
     errors.appUrl = APP_URL_IS_DAEMON;
   const screens = checkScreens(values.screens);
   if ('error' in screens) errors.screens = screens.error;
+  const hosts = values.guestBrowserHosts.map((host) => GuestBrowserHost.safeParse(host));
+  const badHost = hosts.findIndex((host) => !host.success);
+  if (badHost >= 0)
+    errors.guestBrowserHosts = `${values.guestBrowserHosts[badHost] ?? ''} isn't a host: use a name such as api.example.com, with no scheme or path`;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const patch: { -readonly [K in keyof ProjectPatch]: ProjectPatch[K] } = {};
@@ -350,6 +373,20 @@ export function checkGeneral(
   const migrate = values.migrateCommand.trim();
   const migrateCommand = migrate === '' ? null : migrate;
   if (migrateCommand !== project.migrateCommand) patch.migrateCommand = migrateCommand;
+  const guestCommands = [
+    ['guestBuildCommand', values.guestBuildCommand],
+    ['guestStartCommand', values.guestStartCommand],
+    ['guestLoginCommand', values.guestLoginCommand],
+    ['guestTeardownCommand', values.guestTeardownCommand],
+  ] as const;
+  for (const [field, text] of guestCommands) {
+    const trimmedCommand = text.trim();
+    const command = trimmedCommand === '' ? null : trimmedCommand;
+    if (command !== project[field]) patch[field] = command;
+  }
+  if (values.guestDocker !== project.guestDocker) patch.guestDocker = values.guestDocker;
+  const guestHosts = hosts.flatMap((host) => (host.success ? [host.data] : []));
+  if (!sameCommands(guestHosts, project.guestBrowserHosts)) patch.guestBrowserHosts = guestHosts;
   if ('matrix' in screens && !sameMatrix(screens.matrix, project.screens))
     patch.screens = screens.matrix;
   return { ok: true, patch: Object.keys(patch).length > 0 ? patch : null };
