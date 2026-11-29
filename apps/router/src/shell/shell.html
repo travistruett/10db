@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="tendb-app-origin" content="%APP_ORIGIN%" />
+    <title>Review</title>
+    <link rel="stylesheet" href="/shell.css" />
+    <script src="/shell.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <p id="status">Opening…</p>
+      <form id="password" hidden>
+        <label
+          >Password <input name="password" type="password" autocomplete="current-password"
+        /></label>
+        <button type="submit">Open</button>
+      </form>
+      <iframe
+        id="app"
+        title="Preview"
+        hidden
+        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+      ></iframe>
+    </main>
+  </body>
+</html>

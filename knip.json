@@ -19,7 +19,7 @@
       "entry": ["scripts/*.ts", "e2e/*.spec.ts", "e2e/fake-tailscale.mjs", "served-public/sw.js"]
     },
     "apps/router": {
-      "ignoreDependencies": ["@10db/contracts", "zod", "esbuild", "miniflare"]
+      "entry": ["scripts/*.ts", "src/shell/client.ts"]
     },
     "packages/agent-skill": {
       "entry": ["src/main.ts"]
