@@ -78,9 +78,10 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
-- The review road is three modules: `review-door/` (a process of its own under the gate's sandbox, importing no
-  daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile) and `review-links/`
-  (Connect This Mac, Test, Disconnect). `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
+- The review road is four modules: `review-door/` (a process of its own under the gate's sandbox, importing no
+  daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile), `review-links/`
+  (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and guest
+  server). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
   protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
   `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
   (`docs/architecture/03-trust-boundaries.md` §4.15).
@@ -155,7 +156,8 @@ write a module's notes there, not here. This file keeps what crosses modules.
 - `preview/`: runs a project's preview command while a pass is open (`src/preview/AGENTS.md`)
 - `priority/`: CPU priority for lane and gate processes (`src/priority/AGENTS.md`)
 - `review-door/`: the review door, a process of its own under the gate's sandbox, and the daemon's host for it (`src/review-door/AGENTS.md`)
-- `review-links/`: this Mac's connection to its review router: Connect This Mac, Test and Disconnect (`src/review-links/AGENTS.md`)
+- `review-links/`: this Mac's connection to its review router (Connect This Mac, Test and Disconnect), its review links and their mailbox (`src/review-links/AGENTS.md`)
+- `review-preview/`: a review link's commit, its guest build and server, and the bind check (`src/review-preview/AGENTS.md`)
 - `review-tunnel/`: the pinned `cloudflared`, its own Seatbelt profile and the supervisor that runs the door, then `cloudflared`, while held (`src/review-tunnel/AGENTS.md`)
 - `routing/`: the playbook and the router that picks a model per role (pure) (`src/routing/AGENTS.md`)
 - `runner/`: runs a workstream step by step: checks, messages and launches (`src/runner/AGENTS.md`)
