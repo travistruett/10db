@@ -34,7 +34,9 @@ function OpenAtLoginRow() {
       description={
         set.isError
           ? set.error.message
-          : 'Starts 10db in the menu bar when you sign in to this Mac, with its window closed.'
+          : current.isError
+            ? "10db couldn't read this Mac's login item. Reopen Remote Access to try again."
+            : 'Starts 10db in the menu bar when you sign in to this Mac, with its window closed.'
       }
     >
       <Group justify="flex-end">
