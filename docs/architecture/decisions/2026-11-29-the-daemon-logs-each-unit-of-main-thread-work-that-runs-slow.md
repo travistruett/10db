@@ -16,7 +16,9 @@
   after an await is measured only where it is a unit of its own (a timer tick, a subscriber, an MCP call each
   start their own). The runner's `started` and `turn_complete` events await in their handlers, so they are not timed.
 - A timer or subscriber is named by the code that set it (`name file.ts:line`, two frames), because it is an inline
-  function; a request by its method and route pattern; an MCP call by its tool.
+  function; a request by its method, route pattern, query names (never values, which may be tickets) and caller (the skill,
+  the origin, or the user agent), so a `GET /inbox` line says whether it was filtered and who asked; an MCP call by
+  its tool.
 - Statements are counted by wrapping the better-sqlite3 statement methods once per process
   (`packages/db/src/query-count.ts`), so a drizzle read and a hand-prepared one both count, on any connection.
 

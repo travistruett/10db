@@ -32,11 +32,15 @@ function appWithClock(): { app: Hono; slow: string[] } {
 }
 
 describe('requestMeter', () => {
-  it('names a slow request by its method and route pattern', async () => {
+  it('names a slow request by its method, route pattern, query names and caller', async () => {
     const { app, slow } = appWithClock();
-    await app.request('/tasks/t-1?ms=400');
-    await app.request('/tasks/t-2?ms=10');
-    expect(slow).toEqual(['GET /tasks/:id']);
+    await app.request('/tasks/t-1?ms=400', { headers: { origin: 'tauri://localhost' } });
+    await app.request('/tasks/t-2?ms=400', { headers: { 'x-10db-skill-version': '3' } });
+    await app.request('/tasks/t-3?ms=10');
+    expect(slow).toEqual([
+      'GET /tasks/:id?ms from tauri://localhost',
+      'GET /tasks/:id?ms from agent-skill',
+    ]);
   });
 
   it('does not count what a request waits for after its handler yields', async () => {
