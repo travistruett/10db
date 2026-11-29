@@ -26,3 +26,8 @@ the shell's list and Keychain, and the window's store of them.
   addresses.
 - A token lives only in the Keychain, the shell's memory and the window's memory: never a file, web storage, a URL,
   a log line or an error's text.
+- Add Host (`add-host-modal.tsx`, in Settings › Devices) and Pair Again (`pair-again.tsx`) pair through
+  `pair-host.ts`: `POST /devices/pair` with no credential, then `saveHost`. `main.tsx` reads `host_state` before
+  it mounts and shows Pair Again in place of the app for an unpaired selection; with `keychainError` it offers
+  Retry (`retry: true`) and Use This Mac, no code. A host connection's fetch is `watchedHostFetch`, and
+  `/events/head` checks its token once at load.
