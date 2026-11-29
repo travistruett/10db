@@ -1424,11 +1424,13 @@ export function createApp(deps: ApiDeps) {
           ? c.json(await deps.remote.sharing.set(c.req.valid('json')))
           : c.json({ error: 'not_implemented' }, 501),
     )
-    .post('/sharing/certificate', async (c) =>
-      deps.remote
+    // Runs Tailscale's cert on the Mac, so only the 10db window may, as with connect below.
+    .post('/sharing/certificate', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.remote
         ? c.json(await deps.remote.sharing.requestCertificate())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+        : c.json({ error: 'not_implemented' }, 501);
+    })
     // Runs a command on the Mac, so only the 10db window may: a paired device's token passes the share listener's
     // API row, and is refused here.
     .post('/sharing/connect', async (c) => {

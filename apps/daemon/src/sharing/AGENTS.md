@@ -45,6 +45,7 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   `sharing.changed`, and `start.ts` refreshes keep-awake on it.
 - `PUT /sharing` (Share and Stop) takes a device's token too. A remote window hides the switch (Remote Access is
   set on the host itself), and the phone's own page calls nothing there, so the route doesn't refuse one.
+  `POST /sharing/certificate` runs `tailscale cert` on the Mac, so it refuses a device (403), as `connect` does.
 - `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
   `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. Null means unreadable, or for restart
   after a power failure, no `autorestart` line (a laptop). Deferred FileVault enablement reads as on. 10db never
