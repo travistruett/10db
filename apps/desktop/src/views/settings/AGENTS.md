@@ -54,4 +54,10 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
 - `remote-access-section.tsx` draws `GET /sharing`: no steps means no Tailscale CLI (an `EmptyState` with Get
   Tailscale and the guide, `remote-access-guide.tsx`); else the checklist, or once Ready the address. No state
   badge: the frame's icon says it. It polls every 10 s and follows `sharing.changed`.
+- `review-links-card.tsx` (Review Links, the last card on Remote Access, a `group` named for its title) draws
+  `GET /review-router`: not connected, Router Address, Setup Key (a password field) and Connect This Mac, with
+  the daemon's refusal under it (a 403 reads "Connect from the 10db window on the Mac that runs 10db."); connected,
+  the address, the install, the tunnel's `ConnectionStatus` with the refusal, Test with its result and warnings
+  in words, and Disconnect behind a `ConfirmModal`. Its queries live in the card. The e2e only shows it and a
+  refusal made before anything is sent: a real Connect would write the login Keychain.
 - `devices-section.tsx` lists `GET /devices`, revokes through a confirm and opens Pair a Device (`pair-device-modal.tsx`).
