@@ -195,6 +195,7 @@ import {
 } from '../sharing';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
 import { createRouterConnection } from '../review-links';
+import { createGuestPreview } from '../review-preview';
 import { createTunnel } from '../review-tunnel';
 import {
   allCheckouts,
@@ -3003,6 +3004,30 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         : null,
   });
   const previewNow = preview;
+  // A review link's build and server: in a worktree of its own at the review commit, under the gate's
+  // sandbox, its processes in a ledger as the preview's are. The start reaped what an earlier daemon
+  // left; resuming starts each live link's server again, in the background, so no health check holds
+  // the start.
+  const guestPreview = createGuestPreview({
+    state,
+    git,
+    gate: gateRunner,
+    dependencies: delivery.dependencies,
+    worktreeRoot,
+    dataDir: opts.dataDir,
+    clock,
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+    logger: logger.child({ component: 'guest-preview' }),
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
+  });
+  void guestPreview.resume().catch((error: unknown) => {
+    logger.error({ err: error }, 'the review links’ guest servers could not be resumed');
+  });
   // The project's own start command brings its dev stack up when a picture or the dev login finds the
   // app address down, run under the gate's sandbox with Docker allowed.
   const appStartNow = createAppStart({
@@ -4189,6 +4214,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
+      // A guest build is aborted and waited for, and every guest server ended, before the road stops.
+      await guestPreview.stop().catch((error: unknown) => {
+        logger.warn({ err: error }, 'the guest servers did not stop cleanly');
+      });
       // `cloudflared` first, then the door: nothing reaches the Mac from outside while the rest stops.
       await reviewRoad?.tunnel.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'the review road did not stop cleanly');

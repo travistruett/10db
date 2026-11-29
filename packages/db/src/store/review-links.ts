@@ -129,6 +129,18 @@ export function listUnendedReviewLinks(db: DbReader): ReviewLinkRow[] {
     .all();
 }
 
+/** The generation whose worktree is at `path`, a real path; a worktree is its generation's until the row lets it go. */
+export function findReviewGenerationByWorktree(
+  db: DbReader,
+  path: string,
+): ReviewGenerationRow | undefined {
+  return db
+    .select()
+    .from(schema.reviewGenerations)
+    .where(eq(schema.reviewGenerations.worktree, path))
+    .get();
+}
+
 export function listReviewGenerations(db: DbReader, linkId: ReviewLinkId): ReviewGenerationRow[] {
   return db
     .select()

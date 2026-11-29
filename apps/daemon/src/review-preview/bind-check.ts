@@ -4,8 +4,9 @@ import type { ProcessRow, ProcessTable } from '../sandbox';
 // Review loop spec §3.5 (Promotion) and the old spec's §5.4 (the bind check): the TCP listeners and UDP
 // sockets of the guest server's processes, read with `lsof`. One on anything but loopback ends the run,
 // and so does a reading that fails: the check fails closed. With Allow loopback the gate's Seatbelt
-// profile allows binding on every address, so this check, not the kernel, keeps a guest server off the
-// network. `sharing/lsof-holder.ts` reads one port's holder only, so this is a parser of its own.
+// profile allows binding and inbound on every address (only outbound is held to loopback), so this
+// check, not the kernel, keeps a guest server's listener off the network. `sharing/lsof-holder.ts`
+// reads one port's holder only, so this is a parser of its own.
 
 export const BEYOND_LOOPBACK = 'The guest server listened beyond this Mac.';
 export const NO_LISTENER =
@@ -35,18 +36,21 @@ const SOCKET_NAME = /^(\*|\[[0-9A-Za-z:.%]+\]|[A-Za-z0-9.-]+):(\d{1,5}|\*)(?:->\
 
 interface Socket {
   readonly pid: number;
+  /** A TCP listener; otherwise a UDP socket. */
+  readonly listener: boolean;
   readonly address: string;
   /** Null for an unbound UDP socket. */
   readonly port: number | null;
 }
 
 /**
- * The sockets in `lsof -F pn` output: a `p<pid>` line opens a process, each `f<fd>` a socket of it, and
- * `n<name>` names the socket. Anything else is unreadable.
+ * The sockets in `lsof -F pPn` output: a `p<pid>` line opens a process, each `f<fd>` a socket of it,
+ * `P<protocol>` says TCP or UDP, and `n<name>` names it. Anything else is unreadable.
  */
 function socketsIn(output: string): Socket[] {
   const sockets: Socket[] = [];
   let pid: number | null = null;
+  let protocol: string | null = null;
   for (const line of output.split('\n')) {
     if (line === '') continue;
     const field = line.slice(0, 1);
@@ -54,13 +58,23 @@ function socketsIn(output: string): Socket[] {
     if (field === 'p') {
       if (!/^[1-9]\d*$/.test(value)) throw new UnreadableSockets('a process id');
       pid = Number(value);
+      protocol = null;
     } else if (field === 'f') {
       if (pid === null) throw new UnreadableSockets('a socket before its process');
+      protocol = null;
+    } else if (field === 'P') {
+      if (value !== 'TCP' && value !== 'UDP') throw new UnreadableSockets('a protocol');
+      protocol = value;
     } else if (field === 'n') {
       const [, address, port] = SOCKET_NAME.exec(value) ?? [];
-      if (pid === null || address === undefined || port === undefined)
+      if (pid === null || protocol === null || address === undefined || port === undefined)
         throw new UnreadableSockets('a socket name');
-      sockets.push({ pid, address, port: port === '*' ? null : Number(port) });
+      sockets.push({
+        pid,
+        listener: protocol === 'TCP',
+        address,
+        port: port === '*' ? null : Number(port),
+      });
     } else {
       throw new UnreadableSockets('a field it did not ask for');
     }
@@ -79,9 +93,11 @@ export interface BindScope {
 }
 
 /**
- * Whether the sockets `lsof -F pn` printed keep the guest on this Mac: none beyond loopback, of the
- * server's tree or of a process that may have left it, and the server's port held by its tree, so the
- * address that answered is its own (the sandbox's own proxy listens in the tree too, on other ports).
+ * Whether the sockets `lsof -F pPn` printed keep the guest on this Mac: no socket of the server's tree
+ * beyond loopback, no TCP listener there of a process that may have left the tree, and the server's
+ * port held by a listener of its tree, so the address that answered is its own (the sandbox's own
+ * proxy listens in the tree too, on other ports). A stray's UDP sockets are not judged: apps the
+ * builder opens use them for their own traffic, and a sandboxed one can't answer off the Mac.
  */
 export function bindVerdict(output: string, scope: BindScope): BindVerdict {
   let sockets: Socket[];
@@ -90,11 +106,14 @@ export function bindVerdict(output: string, scope: BindScope): BindVerdict {
   } catch {
     return { ok: false, why: UNREADABLE_SOCKETS };
   }
-  if (sockets.some((socket) => !LOOPBACK.has(socket.address)))
+  const judged = sockets.filter((socket) => scope.tree.has(socket.pid) || socket.listener);
+  if (judged.some((socket) => !LOOPBACK.has(socket.address)))
     return { ok: false, why: BEYOND_LOOPBACK };
   if (
     !scope.docker &&
-    !sockets.some((socket) => scope.tree.has(socket.pid) && socket.port === scope.port)
+    !sockets.some(
+      (socket) => scope.tree.has(socket.pid) && socket.listener && socket.port === scope.port,
+    )
   )
     return { ok: false, why: NO_LISTENER };
   return { ok: true };
@@ -151,14 +170,14 @@ function straysOf(
     .map((row) => row.pid);
 }
 
-/** `lsof`'s listening TCP and its UDP sockets of these processes, as `-F pn` prints them. Rejects when it can't run. */
+/** `lsof`'s listening TCP and its UDP sockets of these processes, as `-F pPn` prints them. Rejects when it can't run. */
 export type ListeningSockets = (pids: readonly number[]) => Promise<string>;
 
 export const systemListeningSockets: ListeningSockets = (pids) =>
   new Promise((resolve, reject) => {
     execFile(
       'lsof',
-      ['-nP', '-iTCP', '-sTCP:LISTEN', '-iUDP', '-a', '-p', pids.join(','), '-F', 'pn'],
+      ['-nP', '-iTCP', '-sTCP:LISTEN', '-iUDP', '-a', '-p', pids.join(','), '-F', 'pPn'],
       { timeout: LSOF_TIMEOUT_MS, env: { PATH: process.env['PATH'] ?? '' } },
       (error, stdout) => {
         // lsof exits 1 when a process it was named has no match, printing the others: a numeric
