@@ -1119,7 +1119,8 @@ export function createServices(deps: {
     capacitySettings: () => ({ ...capacitySettings(db), gateSlots: deps.gateSlots.limit }),
     setCapacitySettings(input) {
       const saved = setCapacitySettings(deps.state, input);
-      deps.gateSlots.setLimit(saved.gateSlots);
+      // A body without the gate limit, from an app older than it, keeps the limit in effect.
+      if (input.gateSlots !== undefined) deps.gateSlots.setLimit(input.gateSlots);
       // A higher cap launches queued work at once rather than on the next tick.
       deps.scheduler.requestTick();
       return { ...saved, gateSlots: deps.gateSlots.limit };
