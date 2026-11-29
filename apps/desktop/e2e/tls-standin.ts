@@ -62,19 +62,36 @@ function portOf(address: string | { port: number } | null): number {
   return address.port;
 }
 
+/** The origin a built app's WKWebView sends, which the share listener allows for another Mac's window. */
+const APP_ORIGIN = 'tauri://localhost';
+
 export async function startTlsStandIn(target: {
   readonly fqdn: string;
   readonly sharePort: number;
   readonly login: string;
+  /**
+   * The page's own origin, when the stand-in fronts another Mac's window rather than a page the share listener
+   * served: requests go on with the app's origin, and an answer that allows it comes back allowing this one.
+   */
+  readonly windowOrigin?: string;
 }): Promise<TlsStandIn> {
   const dir = mkdtempSync(join(tmpdir(), 'tendb-e2e-tls-'));
   const host = `${target.fqdn}:${String(target.sharePort)}`;
+  const { windowOrigin } = target;
   const forwarded = (headers: IncomingHttpHeaders): IncomingHttpHeaders => ({
     ...headers,
     host,
-    ...(headers.origin === undefined ? {} : { origin: `https://${host}` }),
+    ...(windowOrigin !== undefined
+      ? { origin: APP_ORIGIN }
+      : headers.origin === undefined
+        ? {}
+        : { origin: `https://${host}` }),
     'tailscale-user-login': target.login,
   });
+  const answered = (headers: IncomingHttpHeaders): IncomingHttpHeaders =>
+    windowOrigin === undefined || headers['access-control-allow-origin'] !== APP_ORIGIN
+      ? headers
+      : { ...headers, 'access-control-allow-origin': windowOrigin };
   const server = createServer(selfSigned(dir), (req, res) => {
     const upstream = httpRequest(
       {
@@ -85,7 +102,7 @@ export async function startTlsStandIn(target: {
         headers: forwarded(req.headers),
       },
       (answer) => {
-        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        res.writeHead(answer.statusCode ?? 502, answered(answer.headers));
         answer.on('error', () => res.destroy());
         answer.pipe(res);
       },

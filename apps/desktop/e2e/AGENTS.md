@@ -31,8 +31,12 @@ cheapest rung that catches it, or into the flow it broke.
 (`tls-standin.ts`: self-signed, forwards to the share listener with the Host and Origin the daemon allows, upgrades
 included) in front of it, makes a code in Settings › Devices, and in a separate Chromium (`--host-resolver-rules`
 maps `mac.e2e.ts.net`, `ignoreHTTPSErrors`) at 412 x 915 pairs on `/app/pair#code=`, answers a card from the phone's
-Inbox, and checks the Mac's dialog closed and the card is gone. `prepare.ts` builds `dist-app/` first. It stops
-sharing and revokes the device when it ends.
+Inbox, and checks the Mac's dialog closed and the card is gone. It then ends with a second window, another Mac's
+app: its own Chromium (`--host-resolver-rules=MAP mac.e2e.ts.net:4319 127.0.0.1:<port>`) on a second stand-in
+that sends `Origin: tauri://localhost` (`windowOrigin`), with the shell's host list and token held in the spec's
+process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by name and code, checks every request
+then goes to the host and no URL or web storage holds the token, and Revoke on the main page brings up Pair Again.
+`prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
 `window-csp.spec.ts` (the window's content policy stops an outside image and any connection but loopback and a

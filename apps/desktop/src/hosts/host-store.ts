@@ -19,10 +19,7 @@ export class HostCommandError extends Error {
   override readonly name = 'HostCommandError';
 }
 
-/**
- * Only the app's shell keeps hosts; a browser build has none.
- * @public
- */
+/** Only the app's shell keeps hosts; a browser build has none. */
 export function hostsAvailable(): boolean {
   return isTauri();
 }
@@ -37,10 +34,7 @@ async function hostCommand(cmd: string, args?: Record<string, unknown>): Promise
 
 let leaving = false;
 
-/**
- * True from the start of selectHost or removeHost until the reload: the 401 watcher stands down.
- * @public
- */
+/** True from the start of selectHost or removeHost until the reload: the 401 watcher stands down. */
 export function isLeavingHost(): boolean {
   return leaving;
 }
@@ -64,28 +58,19 @@ export async function readHostState(options: { retry?: boolean } = {}): Promise<
   return HostState.parse(await hostCommand('host_state', { retry: options.retry ?? false }));
 }
 
-/**
- * Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it.
- * @public
- */
+/** Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it. */
 export async function saveHost(input: { name: string; url: string; token: string }): Promise<void> {
   await hostCommand('save_host', input);
   window.location.reload();
 }
 
-/**
- * Shows another Mac, or This Mac for null; the shell stops or starts this Mac's daemon, then the window reloads.
- * @public
- */
+/** Shows another Mac, or This Mac for null; the shell stops or starts this Mac's daemon, then the window reloads. */
 export async function selectHost(url: string | null): Promise<void> {
   await leaveWith('select_host', { url });
   window.location.reload();
 }
 
-/**
- * Deletes the host's token and keeps its entry, which then reads unpaired.
- * @public
- */
+/** Deletes the host's token and keeps its entry, which then reads unpaired. */
 export async function forgetHostToken(url: string): Promise<void> {
   await hostCommand('forget_host_token', { url });
 }
