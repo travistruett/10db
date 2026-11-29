@@ -1,11 +1,12 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Box } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { useRemoteHost } from '../../hosts/remote-host';
 import type { GuideOpener } from '../../shell/page-guide';
 import { GuideLink, PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
-import { SECTION_BYLINES } from './section-bylines';
+import { HOST_BYLINES, SECTION_BYLINES } from './section-bylines';
 import { sectionByKey, SettingsScope, type SettingsSectionKey } from './sections';
 
 /**
@@ -34,7 +35,11 @@ export function SettingsPageHeader({
   readonly actions?: ReactNode;
 }) {
   const section = sectionByKey(sectionKey);
-  const line = byline ?? SECTION_BYLINES[sectionKey];
+  const host = useRemoteHost();
+  const line =
+    byline ??
+    (host === null ? undefined : HOST_BYLINES[sectionKey]?.(host.name)) ??
+    SECTION_BYLINES[sectionKey];
   return (
     <>
       <TitleRow

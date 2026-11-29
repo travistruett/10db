@@ -6,9 +6,9 @@ import {
   type EvalMarkerDto,
   type TaskDto,
   type TaskId,
-  type WorkstreamDto,
 } from '@10db/contracts';
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
 import { IndicatorRow, type Indicator } from './indicator-row';
@@ -17,8 +17,11 @@ import { reviewSentBackLine, shippedAtLimitLine, taskState, type TaskState } fro
 
 export interface TaskCardProps {
   readonly task: TaskDto;
-  /** The task's workstream while it is active or failed, or finished work that is not shipped yet. */
-  readonly workstream: WorkstreamDto | undefined;
+  /**
+   * The task's workstream while it is active or failed, or finished work that is not shipped yet, with the
+   * steps read for it (none until they are).
+   */
+  readonly workstream: RunWithSteps | undefined;
   /** The batch the workstream ships in; it says whether finished work was shipped. */
   readonly batch?: BatchDto | undefined;
   /** Every batch of the project: a CI fix batch finds the root that holds the required checks. */
@@ -63,7 +66,7 @@ function waitsOn(task: TaskDto, peers: TaskCardProps['peers']): string[] {
 /** What the card shows besides its title, as a sentence a screen reader can speak. */
 export function cardSummary(
   task: TaskDto,
-  workstream: WorkstreamDto | undefined,
+  workstream: RunWithSteps | undefined,
   peers: TaskCardProps['peers'],
   batch?: BatchDto,
   gateCommand: string | null = null,

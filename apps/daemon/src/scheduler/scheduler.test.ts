@@ -57,7 +57,7 @@ import {
   transitionWorkstream,
   type Store,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seedSpend, tempDir, waitFor, type TempDir } from '../../test/fixtures';
 import {
   createAccountPauses,
@@ -338,6 +338,50 @@ describe('scheduler', () => {
     queue();
     expect(await scheduler({ global: 2 }).tick()).toBe(2);
     expect(launched).toHaveLength(2);
+  });
+
+  describe('reading the queue', () => {
+    /** The statements one tick runs once every run has been passed over and its wait recorded. */
+    async function steadyTickQueries(
+      s: ReturnType<typeof scheduler>,
+      addRuns: () => void,
+    ): Promise<number> {
+      addRuns();
+      await s.tick();
+      const spy = vi.spyOn(store.db.$client, 'prepare');
+      try {
+        await s.tick();
+        return spy.mock.calls.length;
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it('reads in the same number of queries whether two runs wait for a claim or ten', async () => {
+      const project = seedProject(store, { maxLanes: 16 });
+      const s = scheduler({ global: 16 }, new Set(), undefined, createQueueWaits({ state, clock }));
+      const few = await steadyTickQueries(s, () => {
+        for (let i = 0; i < 2; i++) add(project, ['api']);
+      });
+      const many = await steadyTickQueries(s, () => {
+        for (let i = 0; i < 8; i++) add(project, ['api']);
+      });
+      expect(launched).toHaveLength(1);
+      expect(many).toBe(few);
+    });
+
+    it('reads in the same number of queries whether two runs wait for a lane or ten', async () => {
+      const project = seedProject(store, { maxLanes: 16 });
+      const s = scheduler({ global: 1 }, new Set(), undefined, createQueueWaits({ state, clock }));
+      const few = await steadyTickQueries(s, () => {
+        for (let i = 0; i < 2; i++) add(project, ['api']);
+      });
+      const many = await steadyTickQueries(s, () => {
+        for (let i = 0; i < 8; i++) add(project, ['api']);
+      });
+      expect(launched).toHaveLength(1);
+      expect(many).toBe(few);
+    });
   });
 
   it('holds lanes across projects to the machine cap, read again at each tick', async () => {

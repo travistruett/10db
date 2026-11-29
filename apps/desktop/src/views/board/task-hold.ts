@@ -3,7 +3,7 @@ import {
   TaskStatus,
   WorkstreamState,
   type TaskDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 
 /** What a started task's menu and drawer offer for Hold: the action, or why it is held back. */
@@ -11,7 +11,7 @@ export type HoldOption =
   { readonly kind: 'hold' } | { readonly kind: 'refused'; readonly reason: string };
 
 /** A run set aside before it ran: it keeps its batch and worktree and takes no lane. */
-export function isHeld(workstream: Pick<WorkstreamDto, 'state'> | undefined): boolean {
+export function isHeld(workstream: Pick<WorkstreamSummaryDto, 'state'> | undefined): boolean {
   return workstream?.state === WorkstreamState.Held;
 }
 
@@ -22,7 +22,7 @@ export function isHeld(workstream: Pick<WorkstreamDto, 'state'> | undefined): bo
  */
 export function holdOption(
   task: Pick<TaskDto, 'status'>,
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
 ): HoldOption | null {
   if (!workstream || task.status !== TaskStatus.Open) return null;
   if (isTerminal(workstream.state) || isHeld(workstream)) return null;

@@ -1,5 +1,9 @@
 import { Badge, Box, HoverCard, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
+import type { HostRef } from '../daemon/connection';
 import { useDaemonStatus } from '../daemon/provider';
+import { useRemoteHost } from '../hosts/remote-host';
+import { UseThisMac } from '../hosts/use-this-mac';
 import { absoluteTime, fromNow, useNow } from './relative';
 
 /** How long the connection is lost before the pill shows, so a daemon restart doesn't flash it. */
@@ -22,20 +26,28 @@ function shortElapsed(ms: number): string {
 /**
  * The frame's one sign that the daemon is unreachable: nothing while connected or for the first few seconds of an
  * outage, then a quiet pill at the right of the title row whose hover card says what it means. The provider retries
- * every second on its own, so there is nothing for the builder to press.
+ * every second on its own; on a host the card names it and offers Use This Mac.
  */
 export function ReconnectingIndicator() {
   const status = useDaemonStatus();
+  const host = useRemoteHost();
   if (status.kind !== 'reconnecting') return null;
-  return <ReconnectingPill since={status.since} />;
+  return <ReconnectingPill since={status.since} host={host} />;
 }
 
-function ReconnectingPill({ since }: { readonly since: number }) {
+function ReconnectingPill({
+  since,
+  host,
+}: {
+  readonly since: number;
+  readonly host: HostRef | null;
+}) {
   const now = useNow(TICK_MS);
+  const [reason, setReason] = useState<string | null>(null);
   const elapsed = now - since;
   if (elapsed < SHOW_AFTER_MS) return null;
-  const label =
-    elapsed < ELAPSED_AFTER_MS ? 'Reconnecting…' : `Reconnecting · ${shortElapsed(elapsed)}`;
+  const word = host === null ? 'Reconnecting' : `Reconnecting to ${host.name}`;
+  const label = elapsed < ELAPSED_AFTER_MS ? `${word}…` : `${word} · ${shortElapsed(elapsed)}`;
   return (
     <HoverCard position="bottom-end" width={280} withArrow openDelay={150}>
       <HoverCard.Target>
@@ -66,12 +78,22 @@ function ReconnectingPill({ since }: { readonly since: number }) {
       <HoverCard.Dropdown>
         <Stack gap={4}>
           <Text size="sm" fw={500}>
-            Reconnecting to the daemon
+            {host === null ? 'Reconnecting to the daemon' : `Reconnecting to ${host.name}`}
           </Text>
           <Text size="xs" c="dimmed" title={absoluteTime(since)}>
-            Work keeps running. Lost the connection {fromNow(since, now)}. 10db tries again every
-            second on its own.
+            {host === null ? 'Work keeps running.' : `Work keeps running on ${host.name}.`} Lost the
+            connection {fromNow(since, now)}. 10db tries again every second on its own.
           </Text>
+          {host === null ? null : (
+            <>
+              <UseThisMac size="xs" onError={setReason} />
+              {reason === null ? null : (
+                <Text size="xs" c="red">
+                  {reason}
+                </Text>
+              )}
+            </>
+          )}
         </Stack>
       </HoverCard.Dropdown>
     </HoverCard>

@@ -114,6 +114,18 @@ test('routes a question to someone outside Slack from its card, and the table sh
   // with nothing paired, says so and offers pairing.
   await page.goto('/settings/remote-access');
   await expect(page.getByText('Share on your tailnet')).toBeVisible();
+  // Stay Reachable is off until turned on, is set before Share, and stays after a reload; it is turned off again,
+  // since other specs share on this daemon. A browser has no login item, so Open at Login is not offered.
+  const stayReachable = page.getByRole('switch', { name: 'Stay Reachable' });
+  await expect(stayReachable).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Open at Login' })).toHaveCount(0);
+  await expect(page.getByText('After a Restart or a Power Cut')).toBeVisible();
+  await stayReachable.click({ force: true });
+  await expect(stayReachable).toBeChecked();
+  await page.reload();
+  await expect(stayReachable).toBeChecked();
+  await stayReachable.click({ force: true });
+  await expect(stayReachable).not.toBeChecked();
   // The bar's sharing icon shows once Tailscale is there to read, and its card holds the Share switch, off. Whether
   // the switch waits on the certificate depends on whether inbox.spec asked for one first in this shard's daemon.
   await page.getByRole('button', { name: /^Remote access: (not set up|off)$/ }).click();

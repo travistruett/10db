@@ -6,6 +6,7 @@ import {
 } from '@10db/contracts';
 import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingsSectionKey } from '../settings/sections';
 import { tickedPages, type PickTicks } from './start-pass-rules';
 
@@ -66,7 +67,11 @@ export function StartLines({ ticks, start, project }: StartLinesProps) {
     const page = start.pages.find((p) => p.area === name);
     return page && page.uncommitted > 0 ? [page] : [];
   });
-  const lacks = start.lacks.map((lack) => lackLine(lack, project));
+  // A window showing another Mac has no Open in Browser, so a missing app address takes nothing from it.
+  const remote = useRemoteHost() !== null;
+  const lacks = start.lacks
+    .filter((lack) => !(remote && lack.kind === PassLackKind.NoAppUrl))
+    .map((lack) => lackLine(lack, project));
   if (dirty.length === 0 && start.otherUncommitted === 0 && lacks.length === 0) return null;
   return (
     <Stack gap={4}>

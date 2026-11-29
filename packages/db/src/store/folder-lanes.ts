@@ -8,7 +8,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, eq, exists, isNull } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
 
@@ -93,7 +93,14 @@ export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
     .from(schema.workstreams)
     .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .where(eq(schema.workstreams.projectId, projectId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        inArray(schema.workstreams.state, [...HOLDING, ...BETWEEN]),
+        // A run in a batch's worktree is not in Your folder.
+        isNull(schema.batches.worktreePath),
+      ),
+    )
     .all();
   const holdingPasses = new Map(
     db
@@ -104,7 +111,6 @@ export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
       .map((p) => [p.id, p.state]),
   );
   for (const run of runs) {
-    if (run.worktreePath !== null) continue;
     // A batch's lanes are held by the batch; a pass's pages by the pass.
     if (run.batchId !== null && inBatch.has(run.batchId)) continue;
     const pass = run.passId === null ? undefined : holdingPasses.get(run.passId);

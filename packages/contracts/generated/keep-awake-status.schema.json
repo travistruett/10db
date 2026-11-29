@@ -12,6 +12,10 @@
     },
     "active": {
       "type": "boolean"
+    },
+    "reachable": {
+      "default": false,
+      "type": "boolean"
     }
   },
   "required": [

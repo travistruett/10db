@@ -6,7 +6,7 @@ import {
   type BatchDto,
   type BatchId,
   type RequiredCheckJobDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 
@@ -63,9 +63,9 @@ const FIX_RUNNING: ReadonlySet<BatchState> = new Set([
  */
 export function withFixTaskTitles(
   batches: readonly BatchDto[],
-  workstreams: readonly WorkstreamDto[],
+  workstreams: readonly WorkstreamSummaryDto[],
 ): BatchDto[] {
-  const oldest = new Map<BatchId, WorkstreamDto>();
+  const oldest = new Map<BatchId, WorkstreamSummaryDto>();
   for (const ws of workstreams) {
     if (ws.batchId === null) continue;
     const seen = oldest.get(ws.batchId);

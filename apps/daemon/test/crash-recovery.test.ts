@@ -9,6 +9,7 @@ import {
   TaskDto,
   WorkstreamDto,
   WorkstreamState,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { createStore, DB_MIGRATIONS_DIR, migrateDatabase, openDatabase } from '@10db/db';
 import Database from 'better-sqlite3';
@@ -124,7 +125,7 @@ async function waitForProgress<T>(
  * trip it.
  */
 async function currentWorkstream(api: ReturnType<typeof apiClient>, id: string) {
-  const list = await api.get('/workstreams?active=false', z.array(WorkstreamDto));
+  const list = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
   const mine = list.find((w) => w.id === id);
   if (mine && isTerminal(mine.state) && mine.state !== WorkstreamState.Done) {
     throw new Error(`the workstream ended ${mine.state} before the wait finished`);

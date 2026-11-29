@@ -24,7 +24,16 @@ export function routingInputs(
   const provider = harnessOf(account) ?? project.provider;
   const accountModels = listAccountModels(db, account.id);
   return {
-    profiles: offeredProfiles(listModelProfiles(db), accountModels, provider),
+    // The provider's profiles, and with a model list only those it names; `offeredProfiles` still applies the
+    // list's unusable marks and efforts.
+    profiles: offeredProfiles(
+      listModelProfiles(db, {
+        provider,
+        ...(accountModels.length > 0 ? { models: accountModels.map((m) => m.model) } : {}),
+      }),
+      accountModels,
+      provider,
+    ),
     tierOverrides:
       'tierOverrides' in account.settings ? (account.settings.tierOverrides ?? {}) : {},
     accountModels,

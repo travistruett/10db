@@ -1,7 +1,10 @@
-// The desktop shell's edge, for a flow that needs what only the Tauri window has (a Preview's picks):
+import type { Page } from '@playwright/test';
+
+// The desktop shell's edge, for a flow that needs what only the Tauri window has (a Preview's picks, hosts):
 // an init script standing in for Tauri's IPC, as `@tauri-apps/api/mocks` does in unit tests. It answers
-// `daemon_connection` with the e2e daemon, so the UI still runs against the real daemon; it records
-// every command the UI sends the shell and lets the spec emit an event the shell would.
+// `host_state` with no hosts and `daemon_connection` with the e2e daemon, so the UI still runs against
+// the real daemon; it records every command the UI sends the shell and lets the spec emit an event the
+// shell would. `fakeTauriShell` answers the host commands from the spec's own process instead.
 
 /** What the stand-in records, read back by the spec. */
 export interface TauriCall {
@@ -35,8 +38,22 @@ export function fakeTauriWindow(connection: {
       convertFileSrc: (path: string) => path,
       invoke(cmd: string, args: Record<string, unknown> = {}) {
         calls.push({ cmd, args });
+        // The binding `fakeTauriShell` exposes; the names are repeated here, since this runs in the page.
+        const shell = (window as { tendbShell?: (cmd: string, args: unknown) => Promise<unknown> })
+          .tendbShell;
+        const hostCommands = [
+          'host_state',
+          'daemon_connection',
+          'save_host',
+          'select_host',
+          'forget_host_token',
+          'remove_host',
+        ];
+        if (shell !== undefined && hostCommands.includes(cmd)) return shell(cmd, args);
+        if (cmd === 'host_state')
+          return Promise.resolve({ hosts: [], selected: null, keychainError: null });
         if (cmd === 'daemon_connection')
-          return Promise.resolve({ ...connection, protocolVersion: 1, pid: 1 });
+          return Promise.resolve({ ...connection, protocolVersion: 1, pid: 1, host: null });
         if (cmd === 'plugin:event|listen') {
           listeners.push({ event: String(args['event']), id: Number(args['handler']) });
           return Promise.resolve(args['handler']);
@@ -54,4 +71,92 @@ export function fakeTauriWindow(connection: {
           callbacks.get(listener.id)?.({ event, id: listener.id, payload });
     },
   });
+}
+
+interface ShellHost {
+  readonly name: string;
+  readonly url: string;
+}
+
+/** What the fake shell holds, read back by the spec: it lives in Node and never enters the page's storage. */
+export interface FakeShellState {
+  readonly hosts: readonly ShellHost[];
+  readonly selected: string | null;
+  /** The urls the Keychain holds an item for. */
+  readonly paired: readonly string[];
+}
+
+/** A host command the fake shell refuses, as the real one answers an `Err`. */
+class ShellRefusal extends Error {
+  override readonly name = 'ShellRefusal';
+}
+
+function stringArg(args: unknown, name: string): string {
+  const value: unknown = typeof args === 'object' && args !== null ? Reflect.get(args, name) : null;
+  if (typeof value !== 'string') throw new ShellRefusal(`${name} is missing`);
+  return value;
+}
+
+/**
+ * Stands in for the shell's host list and Keychain in `page`: the list and the tokens live in this process, so they
+ * survive a reload, and the page holds a token only in memory, from `daemon_connection`. This Mac is `thisMac`.
+ */
+export async function fakeTauriShell(
+  page: Page,
+  thisMac: { readonly url: string; readonly token: string },
+): Promise<{ state: () => FakeShellState }> {
+  let hosts: ShellHost[] = [];
+  let selected: string | null = null;
+  const tokens = new Map<string, string>();
+  const answer = (cmd: string, args: unknown): unknown => {
+    switch (cmd) {
+      case 'host_state':
+        return {
+          hosts: hosts.map((host) => ({ ...host, paired: tokens.has(host.url) })),
+          selected,
+          keychainError: null,
+        };
+      case 'daemon_connection': {
+        const host = hosts.find((listed) => listed.url === selected);
+        if (host === undefined) return { ...thisMac, protocolVersion: 1, pid: 1, host: null };
+        const token = tokens.get(host.url);
+        if (token === undefined)
+          throw new ShellRefusal(`This Mac holds no token for ${host.name}: pair it again.`);
+        return { url: host.url, token, protocolVersion: null, pid: null, host };
+      }
+      case 'save_host': {
+        const url = stringArg(args, 'url');
+        hosts = [
+          ...hosts.filter((host) => host.url !== url),
+          { name: stringArg(args, 'name'), url },
+        ];
+        tokens.set(url, stringArg(args, 'token'));
+        selected = url;
+        return null;
+      }
+      case 'select_host': {
+        const url: unknown =
+          typeof args === 'object' && args !== null ? Reflect.get(args, 'url') : null;
+        selected = typeof url === 'string' ? url : null;
+        return null;
+      }
+      case 'forget_host_token':
+        tokens.delete(stringArg(args, 'url'));
+        return null;
+      case 'remove_host': {
+        const url = stringArg(args, 'url');
+        hosts = hosts.filter((host) => host.url !== url);
+        tokens.delete(url);
+        if (selected === url) selected = null;
+        return null;
+      }
+      default:
+        throw new ShellRefusal(`No host command ${cmd}`);
+    }
+  };
+  await page.exposeBinding('tendbShell', (_source, cmd: string, args: unknown) =>
+    answer(cmd, args),
+  );
+  await page.addInitScript(fakeTauriWindow, thisMac);
+  return { state: () => ({ hosts, selected, paired: [...tokens.keys()] }) };
 }

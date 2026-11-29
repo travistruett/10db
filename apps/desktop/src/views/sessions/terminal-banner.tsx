@@ -2,6 +2,7 @@ import { Box, Button, Code, Group, List, Popover, Stack, Text } from '@mantine/c
 import { IconTerminal2 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+import { useRemoteHost } from '../../hosts/remote-host';
 
 // Sessions UI spec §10.2: a chat in the builder's terminal. The banner is neutral: nothing here is wrong.
 
@@ -34,6 +35,7 @@ export function TerminalBanner({
   line,
 }: TerminalBannerProps) {
   const [asking, setAsking] = useState(false);
+  const host = useRemoteHost();
   const handBack = useRef<HTMLButtonElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   // Switching to this tab puts the focus on Hand Back, the likely next act; Tab reaches the composer.
@@ -70,6 +72,9 @@ export function TerminalBanner({
             This runs outside 10db&apos;s sandbox. 10db won&apos;t touch this session until you hand
             it back.
           </Text>
+          {host === null ? null : (
+            <Text size="sm">{`Copy Command gives it again: run it in a terminal on ${host.name}.`}</Text>
+          )}
           {notes.length === 0 ? null : (
             <List size="xs" c="dimmed" spacing={2} aria-label="What to know">
               {notes.map((note) => (

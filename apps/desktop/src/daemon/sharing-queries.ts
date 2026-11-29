@@ -1,10 +1,13 @@
 import type { PutSharingBody } from '@10db/contracts';
-import { SharingStatusDto } from '@10db/contracts';
+import { PowerFactsDto, SharingStatusDto } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
 
-export const sharingKeys = { all: ['sharing'] as const };
+export const sharingKeys = { all: ['sharing'] as const, power: ['sharing-power'] as const };
+
+/** The daemon keeps the power facts for a minute, so the page asks no more often. */
+const POWER_STALE_MS = 60_000;
 
 /** The page re-reads Tailscale this often while it is open; the daemon's `sharing.changed` event refetches sooner. */
 export const SHARING_POLL_MS = 10_000;
@@ -60,5 +63,29 @@ export function useConnectTailscale() {
     meta: { quiet: true },
     mutationFn: async () => readJson(await client.sharing.connect.$post(), SharingStatusDto),
     onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+  });
+}
+
+/** Stay Reachable: keep-awake holds this Mac awake while sharing is on. A saved setting, so the bar says Saved. */
+export function useSetStayReachable() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (enabled: boolean) =>
+      readJson(
+        await client.sharing['stay-reachable'].$put({ json: { enabled } }),
+        SharingStatusDto,
+      ),
+    onSuccess: (status) => queryClient.setQueryData(sharingKeys.all, status),
+  });
+}
+
+/** FileVault and restart after a power failure, read only while Remote Access is open. */
+export function usePowerFacts() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: sharingKeys.power,
+    queryFn: async () => readJson(await client.sharing.power.$get(), PowerFactsDto),
+    staleTime: POWER_STALE_MS,
   });
 }

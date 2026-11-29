@@ -74,3 +74,7 @@
   own it, as `couldBeOwned` would judge its card. The step end cards whatever still waits, since it reads every change
   in the checkout. A sensitive path, and a path whose card is already open, card at once. Most watcher tests pass
   `strayWaitMs: 0`, since they test what a write cards, not when.
+- **The watcher reads runs as places, not DTOs**: `listWorkstreamPlaces` (id, task status, state, batch, worktree,
+  repo path), `listRetryableFailedRuns`, `activeClaimsOf` and `listLanePermissionRules` each answer for every run in
+  one query, so a file batch and a run event make the same number of queries however many runs there are. It does
+  not call `listWorkstreams`, whose DTO costs several queries per list, or read claims or rules one run at a time.

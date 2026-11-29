@@ -934,12 +934,12 @@ function passHolds(db: DbReader, passId: PassId | null): boolean {
 }
 
 /** What a task's effective rigor reads besides the task: the kinds and its project's default. */
-interface RigorInputs {
+export interface RigorInputs {
   readonly kinds: readonly KindDto[];
   readonly projectDefault: Rigor;
 }
 
-function rigorInputs(db: DbReader, projectId: ProjectId): RigorInputs {
+export function rigorInputs(db: DbReader, projectId: ProjectId): RigorInputs {
   const row = db
     .select({ defaultRigor: schema.projects.defaultRigor })
     .from(schema.projects)
@@ -1128,62 +1128,8 @@ function projectTaskFacts(
   db: DbReader,
   projectId: ProjectId,
 ): (row: typeof schema.tasks.$inferSelect) => TaskFacts {
-  const projectTasks = db
-    .select({ id: schema.tasks.id })
-    .from(schema.tasks)
-    .where(eq(schema.tasks.projectId, projectId));
-  const edges = db
-    .select({
-      taskId: schema.taskDeps.taskId,
-      dependsOnId: schema.taskDeps.dependsOnId,
-    })
-    .from(schema.taskDeps)
-    .where(inArray(schema.taskDeps.taskId, projectTasks))
-    .orderBy(asc(schema.taskDeps.taskId), asc(schema.taskDeps.dependsOnId))
-    .all();
-  const dependsOnOf = new Map<TaskId, TaskId[]>();
-  for (const edge of edges) {
-    const list = dependsOnOf.get(edge.taskId) ?? [];
-    list.push(edge.dependsOnId);
-    dependsOnOf.set(edge.taskId, list);
-  }
-
-  // The latest run of every task of the project, the removed ones too, as the newest by creation and id.
-  const newer = alias(schema.workstreams, 'newer_workstreams');
-  const runs = db
-    .select({
-      ...latestRunColumns,
-      taskId: schema.workstreams.taskId,
-      batchId: schema.workstreams.batchId,
-      copy: schema.localCopies.batchId,
-    })
-    .from(schema.workstreams)
-    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
-    .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
-    .where(
-      and(
-        inArray(schema.workstreams.taskId, projectTasks),
-        notExists(
-          db
-            .select({ id: newer.id })
-            .from(newer)
-            .where(
-              and(
-                eq(newer.taskId, schema.workstreams.taskId),
-                or(
-                  gt(newer.createdAt, schema.workstreams.createdAt),
-                  and(
-                    eq(newer.createdAt, schema.workstreams.createdAt),
-                    gt(newer.id, schema.workstreams.id),
-                  ),
-                ),
-              ),
-            ),
-        ),
-      ),
-    )
-    .all();
-  const latestOf = new Map(runs.map((run) => [run.taskId, run]));
+  const dependsOnOf = projectDependencies(db, projectId);
+  const latestOf = projectLatestRuns(db, projectId);
 
   const passStates = new Map(
     db
@@ -1229,6 +1175,129 @@ function projectTaskFacts(
       inPass: passState !== undefined && passHoldsTasks(passState),
     };
   };
+}
+
+/** The tasks of the project, the removed ones too, as a subquery. */
+function projectTaskIds(db: DbReader, projectId: ProjectId) {
+  return db
+    .select({ id: schema.tasks.id })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.projectId, projectId));
+}
+
+/** What each task of the project waits on, read in one query. */
+function projectDependencies(db: DbReader, projectId: ProjectId): Map<TaskId, TaskId[]> {
+  const edges = db
+    .select({
+      taskId: schema.taskDeps.taskId,
+      dependsOnId: schema.taskDeps.dependsOnId,
+    })
+    .from(schema.taskDeps)
+    .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId)))
+    .orderBy(asc(schema.taskDeps.taskId), asc(schema.taskDeps.dependsOnId))
+    .all();
+  const dependsOnOf = new Map<TaskId, TaskId[]>();
+  for (const edge of edges) {
+    const list = dependsOnOf.get(edge.taskId) ?? [];
+    list.push(edge.dependsOnId);
+    dependsOnOf.set(edge.taskId, list);
+  }
+  return dependsOnOf;
+}
+
+/** The latest run of every task of the project, the removed ones too, as the newest by creation and id. */
+function projectLatestRuns(db: DbReader, projectId: ProjectId) {
+  const newer = alias(schema.workstreams, 'newer_workstreams');
+  const runs = db
+    .select({
+      ...latestRunColumns,
+      taskId: schema.workstreams.taskId,
+      batchId: schema.workstreams.batchId,
+      copy: schema.localCopies.batchId,
+    })
+    .from(schema.workstreams)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
+    .where(
+      and(
+        inArray(schema.workstreams.taskId, projectTaskIds(db, projectId)),
+        notExists(
+          db
+            .select({ id: newer.id })
+            .from(newer)
+            .where(
+              and(
+                eq(newer.taskId, schema.workstreams.taskId),
+                or(
+                  gt(newer.createdAt, schema.workstreams.createdAt),
+                  and(
+                    eq(newer.createdAt, schema.workstreams.createdAt),
+                    gt(newer.id, schema.workstreams.id),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
+    .all();
+  return new Map(runs.map((run) => [run.taskId, run]));
+}
+
+/** What a list's window reads of a task: whether it is settled, its goal, what it waits on and its age. */
+export interface TaskWindowPlace {
+  readonly id: TaskId;
+  readonly goalId: GoalId | null;
+  readonly dependsOn: readonly TaskId[];
+  readonly updatedAt: string;
+  /** Done and merged: the task list sends it as a settled row, and only the newest of those by default. */
+  readonly settled: boolean;
+}
+
+/**
+ * The project's listed tasks (not removed, in board order) as a list's window reads them, without building
+ * each task's whole row: the tasks, their dependency edges and their latest runs with their batches, in three
+ * queries however many tasks there are.
+ */
+export function listTaskWindowPlaces(db: DbReader, projectId: ProjectId): TaskWindowPlace[] {
+  const rows = db
+    .select({
+      id: schema.tasks.id,
+      status: schema.tasks.status,
+      goalId: schema.tasks.goalId,
+      updatedAt: schema.tasks.updatedAt,
+    })
+    .from(schema.tasks)
+    .where(
+      and(eq(schema.tasks.projectId, projectId), ne(schema.tasks.status, TaskStatus.Cancelled)),
+    )
+    .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
+    .all();
+  const dependsOnOf = projectDependencies(db, projectId);
+  const latestOf = projectLatestRuns(db, projectId);
+  return rows.map((row) => {
+    const latest = latestOf.get(row.id);
+    // For a Done task the board status reads only its latest run's batch and pull request: whether its
+    // dependencies are done and whether a pass holds it do not count.
+    const settled =
+      row.status === TaskStatus.Done &&
+      deriveBoardStatus({
+        taskStatus: row.status,
+        depsDone: true,
+        workstreamState: latest?.state ?? null,
+        batchState: latest?.batchState ?? null,
+        pullRequest: latest
+          ? { url: latest.prUrl, state: latest.prState, ciStopped: latest.ciStopped }
+          : null,
+      }) === BoardStatus.Done;
+    return {
+      id: row.id,
+      goalId: row.goalId,
+      dependsOn: dependsOnOf.get(row.id) ?? [],
+      updatedAt: row.updatedAt,
+      settled,
+    };
+  });
 }
 
 /**
@@ -1692,7 +1761,13 @@ export function patchTask(
     })
     .where(eq(schema.tasks.id, id))
     .run();
-  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
+  // A rename names the new title, so a client writes it into the task's run rows without reading them.
+  ctx.emit({
+    type: EventType.TaskChanged,
+    entityType: 'task',
+    entityId: id,
+    ...(fields.title === undefined ? {} : { data: { title: fields.title } }),
+  });
   return getTask(ctx.tx, id);
 }
 
