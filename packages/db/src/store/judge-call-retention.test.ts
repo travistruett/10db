@@ -61,21 +61,35 @@ describe('clearJudgeCallInputsBefore', () => {
     const young = logCall('2026-11-20T00:00:00.000Z');
     const before = rowOf(old);
 
-    const cleared = store.write((ctx) => clearJudgeCallInputsBefore(ctx, CUTOFF, 100)).value;
+    const { cleared } = store.write((ctx) => clearJudgeCallInputsBefore(ctx, CUTOFF, 100)).value;
 
     expect(cleared).toBe(1);
     expect(rowOf(old)).toEqual({ ...before, state: JUDGE_INPUT_CLEARED });
     expect(rowOf(young)?.state).toBe(STATE);
   });
 
-  it('clears at most the batch, and a call already cleared is not counted again', () => {
+  it('clears at most the batch, counts a cleared call once, and walks on from where the run got to', () => {
     logCall('2026-11-02T00:00:00.000Z');
     logCall('2026-11-03T00:00:00.000Z');
     logCall('2026-11-04T00:00:00.000Z');
 
-    const run = () => store.write((ctx) => clearJudgeCallInputsBefore(ctx, CUTOFF, 2)).value;
+    let after: string | null = null;
+    const run = () => {
+      const progress = store.write((ctx) =>
+        clearJudgeCallInputsBefore(ctx, CUTOFF, 2, after),
+      ).value;
+      after = progress.after;
+      return progress.cleared;
+    };
 
-    expect([run(), run(), run()]).toEqual([2, 1, 0]);
+    expect(run()).toBe(2);
+    expect(after).toBe('2026-11-03T00:00:00.000Z');
+    // An older uncleared call that appears mid-run is behind the walk: a batch that revisited the rows
+    // already passed would clear it, and would pay for every cleared row on the way.
+    const behind = logCall('2026-11-01T00:00:00.000Z');
+    expect([run(), run()]).toEqual([1, 0]);
+    expect(rowOf(behind)?.state).toBe(STATE);
+    expect(after).toBe('2026-11-04T00:00:00.000Z');
   });
 
   it('leaves every reader of the stored input with a call it skips, not one it fails on', () => {

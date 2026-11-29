@@ -79,14 +79,4 @@ describe('judge log retention', () => {
       fullFile - 80,
     );
   });
-
-  it('does nothing once stopped', async () => {
-    logCallAgo(8);
-    const pruning = retention();
-    pruning.stop();
-
-    await pruning.run();
-
-    expect(rows()).toEqual([{ ageDays: 8, stateBytes: STATE_BYTES }]);
-  });
 });

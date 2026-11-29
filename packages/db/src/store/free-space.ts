@@ -24,6 +24,8 @@ export function enableIncrementalVacuum(db: TendbDatabase): boolean {
     return false;
   client.pragma(`auto_vacuum = ${String(AUTO_VACUUM_INCREMENTAL)}`);
   client.exec('VACUUM');
+  // The rewrite goes through the log; fold it back so the file's WAL does not stay as large as the database.
+  client.pragma('wal_checkpoint(TRUNCATE)');
   for (const index of Object.values(KnowledgeIndex)) rebuildKnowledgeIndex(db, index);
   return true;
 }

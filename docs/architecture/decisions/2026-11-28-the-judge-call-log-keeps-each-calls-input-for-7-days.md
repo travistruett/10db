@@ -25,8 +25,11 @@ leaves it out. `GET /judge/calls` never carried `state`.
 ## Why
 
 `judge_calls` was 117 MB of a 270 MB database, 95 MB of it `state` (task text and a capped diff), and rows were
-pruned only at start-up and after 30 days. Nothing reads an old call's input: the log's statistics, the Decisions
-page and the precedents read the answer, outcome, cost and times.
+pruned only at start-up and after 30 days. The log's statistics and the Decisions page read the answer, outcome,
+cost and times, never the input. A few readers do use the input of an older call and degrade without failing: the
+precedent candidates (`trust/precedent-candidates.ts`, a 14-day window) show no examples for a call older than
+7 days, and `lastAllowedByPrecedent` and the precedent card (`inbox/precedent-card.ts`) show it as
+"(unreadable)". Those readers are left as they are.
 
 Turned down:
 

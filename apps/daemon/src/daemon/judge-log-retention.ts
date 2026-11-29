@@ -40,12 +40,15 @@ export interface JudgeLogRetention {
  * pages they free are handed back to the file in short steps too, so the database file shrinks.
  *
  * The first run also puts the file in incremental-vacuum mode, which rewrites it once; it runs before the
- * daemon listens, after the inputs are cleared so the rewrite copies less.
+ * daemon listens, after the inputs are cleared so the rewrite copies less. A rewrite that failed is not
+ * retried by a later run, which only hands back free pages in short steps.
  */
 export function createJudgeLogRetention(deps: JudgeLogRetentionDeps): JudgeLogRetention {
   const abort = new AbortController();
   let running: Promise<void> | null = null;
   let timer: NodeJS.Timeout | null = null;
+  // Only the first run may rewrite the file: a later one would hold the live daemon for the whole rewrite.
+  let mayRewrite = true;
   const yieldThread = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
   /** Repeats `step` until a batch comes back short, so each write stays small. */
@@ -65,14 +68,20 @@ export function createJudgeLogRetention(deps: JudgeLogRetentionDeps): JudgeLogRe
     const now = deps.now().getTime();
     const clearBefore = new Date(now - JUDGE_INPUT_RETENTION_MS).toISOString();
     const deleteBefore = new Date(now - JUDGE_LOG_RETENTION_MS).toISOString();
-    const cleared = await inBatches(() =>
-      deps.write((ctx) => clearJudgeCallInputsBefore(ctx, clearBefore, JUDGE_PRUNE_BATCH)),
-    );
+    let after: string | null = null;
+    const cleared = await inBatches(() => {
+      const progress = deps.write((ctx) =>
+        clearJudgeCallInputsBefore(ctx, clearBefore, JUDGE_PRUNE_BATCH, after),
+      );
+      after = progress.after;
+      return progress.cleared;
+    });
     const deleted = await inBatches(() =>
       deps.write((ctx) => deleteJudgeCallsBefore(ctx, deleteBefore, JUDGE_PRUNE_BATCH)),
     );
     let rewrote = false;
-    if (!abort.signal.aborted) rewrote = enableIncrementalVacuum(deps.db);
+    if (mayRewrite && !abort.signal.aborted) rewrote = enableIncrementalVacuum(deps.db);
+    mayRewrite = false;
     const freeBefore = freePageCount(deps.db);
     while (!abort.signal.aborted && reclaimFreePages(deps.db, JUDGE_RECLAIM_PAGES) > 0)
       await yieldThread();
