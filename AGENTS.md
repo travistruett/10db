@@ -132,45 +132,13 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   fix the cause and rerun the same command; the paths are still staged. Agents never use
   `--no-verify`, `LEFTHOOK=0`, `LEFTHOOK_EXCLUDE` or `core.hooksPath`.
 - `commit --amend`, `stash`, `reset --hard/--keep/--merge`, rebases, `clean -f`, `checkout -- .`,
-  `branch -D`, force pushes and pushes to `main` ask first. One exception, in the Claude guard
-  and inside a worktree in `10db-worktrees.noindex/` (or the older `10db-worktrees/`) only: discarding named tracked files
-  (`git checkout -- <file>`, `git restore <file>`) doesn't ask. It holds only where git runs: the
-  command's cwd, or the directory that plain `cd <dir> &&` segments right before the git call lead
-  to. `git -C <worktree>`, a `cd` joined by `;` or `||`, a `cd` the guard can't read or that
-  CDPATH may redirect (a relative name without `./` or `../`), another command in the line, or any
-  other way of pointing git elsewhere turns it off. Directories, globs, `.`, untracked paths and
-  every `stash` still ask.
-  A second exception, in the Claude guard, anywhere: a lone `git branch -D <branch>...` doesn't ask
-  when each local branch's pull request has merged on GitHub (checked with `gh pr list`) and the
-  branch tip is that pull request's head commit, so deleting it loses nothing. PRs are
-  squash-merged, so `-d` refuses a merged branch. A branch with commits added after its pull
-  request's head, an open or closed pull request, none, or a state the guard can't confirm (no
-  network, no `gh`) still asks. The guard asks GitHub only for a deletion that would otherwise ask
-  (never for `-d`), and all its lookups for one command wait at most 20 s together; a branch not
-  confirmed by then counts as unconfirmed. Codex has no such check; its rule always prompts.
-  A bare `git push` is judged in the directory the command runs in: the Claude guard follows a
-  `cd` (and `git -C`) earlier in the same command line, so `cd ../10db-worktrees.noindex/x && git push`
-  on a feature branch doesn't ask, while a `cd` to a checkout on main, or to a path it can't read
-  (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, a
-  relative name without `./` or `../`, which CDPATH may redirect, or zsh's stack entries `+N` and
-  `-N`),
-  still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This
-  is separate from the discard exception above, which follows only `cd <dir> &&` and never `-C`.
-  Inside a subagent (the hook input carries `agent_id`), where nobody can answer, every ask in the
-  Claude guard is a deny instead. Its reason keeps the rule, names a way that needs no approval
-  where there is one, and otherwise says to stop and report the command as blocked; the main
-  session still asks. Codex's rules can't tell a subagent apart and keep prompting.
-  While the builder is away the main session gets the same denies: `~/.10db/away` exists and was
-  touched within a day (`touch ~/.10db/away` when the builder says they are going, `rm` it when
-  they are back; it lapses on its own after a day). A deny then says to skip the command, note it
-  for the builder and carry on. The file only turns asks into denies, so an agent may write it.
-  Commands that ask stop an unattended session for hours: run a push as its own command
-  (`cd <worktree> && git push`), never after `;` or a pipe, and leave merged branches undeleted.
+  `branch -D`, force pushes and pushes to `main` ask first. Commands that ask stop an unattended
+  session for hours: run a push as its own command (`cd <worktree> && git push`), never after `;`
+  or a pipe, and leave merged branches undeleted.
 - `.claude/hooks/git-guard.mjs` (Claude Code) and `.codex/rules/default.rules` (Codex) enforce
-  these rules. The Claude guard fails open; only `TENDB_GIT_GUARD=off` in the environment
-  Claude Code starts with disables it. It also asks before `gh pr merge --admin`, `gh api` writes
-  to rulesets, environments, secrets or the repository's own settings, and `make github-settings`
-  (or running `scripts/github-settings.mjs` directly).
+  these rules. Its exceptions (discarding named files in a hand-made worktree, a lone `branch -D`
+  of a merged branch), how it judges a bare push, its denies in a subagent or while
+  `~/.10db/away` is set, its other asks and its off switch are in `tests/repo/AGENTS.md`.
 - Contributor rules (setup, commits and scopes, squash merges, signing, AI-assisted work) are in
   `CONTRIBUTING.md`; vulnerability reports follow `SECURITY.md`. Branch and tag rules live in
   `.github/rulesets/` and repo settings in `.github/repo-settings.json`; `make github-settings`
