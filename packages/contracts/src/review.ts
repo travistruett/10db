@@ -455,7 +455,15 @@ export const ConnectReviewRouterBody = z.strictObject({
     )
     // The URL parser forgives spaces, a missing `//` and a `/..` path; what is kept is the origin alone.
     .transform((text) => new URL(text).origin),
-  setupKey: z.string().min(1).max(200),
+  setupKey: z
+    .string()
+    .min(1)
+    .max(200)
+    // It goes in a header; a header's error would quote it.
+    .regex(
+      /^[\x21-\x7e]+$/,
+      "Copy the setup key again from the deploy's output: it has no spaces.",
+    ),
 });
 export type ConnectReviewRouterBody = z.infer<typeof ConnectReviewRouterBody>;
 

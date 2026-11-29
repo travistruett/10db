@@ -215,6 +215,19 @@ export async function roadFlow(
   ).rejects.toMatchObject({ name: 'RouterRefusedError' });
   expect(keychain.accounts()).toEqual([]);
   expect(connection.status().state).toBe(ReviewRouterState.NotConnected);
+  // A key no header can carry is refused without its words: the refusal is served to paired devices.
+  const unsendable = `abc\n${world.setupKey}`;
+  const refused: unknown = await connection
+    .connect({ address: world.address, setupKey: unsendable })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+  expect(String(refused instanceof Error ? refused.message : refused)).not.toContain(
+    world.setupKey,
+  );
+  expect(connection.status().refusal ?? '').not.toContain(world.setupKey);
+  expect(keychain.accounts()).toEqual([]);
 
   // Connect, then Test: ok, and the Keychain holds exactly the three secrets.
   const connected = await connection.connect({ address: world.address, setupKey: world.setupKey });
