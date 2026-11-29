@@ -83,6 +83,7 @@ beforeEach(() => {
       url: PHONE,
       portHolder: null,
       steps: [],
+      stayReachable: false,
     }),
     tailnetName: (ip) => {
       nameLookups.push(ip);

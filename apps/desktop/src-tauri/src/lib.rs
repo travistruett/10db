@@ -210,6 +210,13 @@ async fn open_app_page(app: tauri::AppHandle, url: String) -> Result<(), String>
         .map_err(|error| error.to_string())
 }
 
+/// The argument the login item launches the app with; such a launch leaves the window hidden.
+const AT_LOGIN_ARG: &str = "--at-login";
+
+fn launched_at_login() -> bool {
+    std::env::args().skip(1).any(|arg| arg == AT_LOGIN_ARG)
+}
+
 fn external_daemon() -> bool {
     std::env::var("TENDB_EXTERNAL_DAEMON").is_ok_and(|value| value == "1")
 }
@@ -230,6 +237,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // The native folder panel, for choosing a project's checkout.
         .plugin(tauri_plugin_dialog::init())
+        // Open at Login: a LaunchAgent the window turns on or off, only in the installed app.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent)
+                .arg(AT_LOGIN_ARG)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             daemon_connection,
             host_state,
@@ -270,6 +284,13 @@ pub fn run() {
                 &app.config().identifier,
             ))));
             app.manage(preview::Previews::default());
+            // At login 10db starts in the menu bar; the window opens from the tray or the Dock.
+            if launched_at_login()
+                && let Some(window) = app.get_webview_window("main")
+                && let Err(error) = window.hide()
+            {
+                eprintln!("10db: could not hide the window at login: {error}");
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -213,7 +213,7 @@ import { RigorFiguresDto, RigorFiguresRowDto } from './rigor-figures';
 import { HandoffInput } from './handoff';
 import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
-import { PutSharingBody, SharingStatusDto } from './sharing';
+import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
 import { EventTicketDto } from './stream-ticket';
 import {
   DecisionDto,
@@ -403,6 +403,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pair-response': PairResponse,
   'sharing-status-dto': SharingStatusDto,
   'put-sharing-body': PutSharingBody,
+  'stay-reachable-body': StayReachableBody,
+  'power-facts-dto': PowerFactsDto,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,

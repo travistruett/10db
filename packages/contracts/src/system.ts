@@ -188,7 +188,12 @@ export const McpServerName = z
 export const SetRepoMcpVerdict = z.object({ configHash: ConfigHash, verdict: z.enum(McpVerdict) });
 export type SetRepoMcpVerdict = z.infer<typeof SetRepoMcpVerdict>;
 
-export const KeepAwakeStatus = z.object({ mode: z.enum(KeepAwakeMode), active: z.boolean() });
+export const KeepAwakeStatus = z.object({
+  mode: z.enum(KeepAwakeMode),
+  active: z.boolean(),
+  /** Held because Stay Reachable is on while sharing, whatever the mode. */
+  reachable: z.boolean().default(false),
+});
 export type KeepAwakeStatus = z.infer<typeof KeepAwakeStatus>;
 
 /** Whether lanes decide routine permissions with Claude Code's auto mode; read when each session starts. */
