@@ -10,9 +10,10 @@ import {
 } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
-import { E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
+import { fakeTauriShell } from './tauri-window';
 import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
@@ -603,7 +604,10 @@ async function stopSharing(request: APIRequestContext): Promise<void> {
 test("a card is answered from a phone paired from the bar's Remote access card", async ({
   page,
   request,
+  baseURL,
 }) => {
+  // Measured on a Mac: 34 s with the phone alone, 59 s with the laptop's window; the default 120 s scaled by that.
+  test.setTimeout(210_000);
   const fqdn = 'mac.e2e.ts.net';
   const title = 'Ship the phone Inbox?';
   // Left open: the Mac's page shows it once it has loaded, which is when "the answered card is gone" means something.
@@ -612,7 +616,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
   seedQuestion(stays);
 
   let standIn: TlsStandIn | undefined;
+  let laptopStandIn: TlsStandIn | undefined;
   let browser: Browser | undefined;
+  let laptopBrowser: Browser | undefined;
   try {
     // Sharing on, as the Remote Access page does: the name's certificate asked for, then Share.
     const sharePort = await freeLoopbackPort();
@@ -685,11 +691,124 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await page.goto(inboxUrl('&kind=question'));
     await expect(page.getByText(stays).first()).toBeVisible();
     await expect(page.getByText(title)).toHaveCount(0);
+
+    // Another Mac's window adds this one as its host, in its own Chromium with the shell's host commands answered
+    // from here. It types this Mac's name on 4319, which the resolver rule sends to a stand-in carrying the app's
+    // origin, so nothing needs to bind 4319.
+    const appOrigin = new URL(baseURL ?? '').origin;
+    laptopStandIn = await startTlsStandIn({
+      fqdn,
+      sharePort,
+      login: 'e2e@example.com',
+      windowOrigin: appOrigin,
+    });
+    laptopBrowser = await chromium.launch({
+      args: [`--host-resolver-rules=MAP ${fqdn}:4319 127.0.0.1:${String(laptopStandIn.port)}`],
+    });
+    const laptopContext = await laptopBrowser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1280, height: 900 },
+      ignoreHTTPSErrors: true,
+      colorScheme: 'dark',
+      reducedMotion: 'reduce',
+    });
+    laptopContext.setDefaultTimeout(20_000);
+    const laptop = await laptopContext.newPage();
+    const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
+    // Every request and socket the window opens, with the load it came from.
+    const seen: { readonly url: string; readonly load: number }[] = [];
+    let loads = 0;
+    laptop.on('framenavigated', (frame) => {
+      if (frame === laptop.mainFrame()) loads += 1;
+    });
+    laptop.on('request', (sent) => seen.push({ url: sent.url(), load: loads }));
+    laptop.on('websocket', (socket) => seen.push({ url: socket.url(), load: loads }));
+    const hostUrl = `https://${fqdn}:4319`;
+    const daemonHost = new URL(daemonUrl).host;
+    const onThisMac = (url: string) => new URL(url).host === daemonHost;
+    const onHost = (url: string) => new URL(url).host === `${fqdn}:4319`;
+
+    const deviceIds = async () =>
+      DeviceIds.parse(
+        await (await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 })).json(),
+      ).map((device) => device.id);
+    const devicesBefore = await deviceIds();
+
+    // This Mac makes a code; the window, on its own Mac, opens Add Host.
+    await page.goto('/settings/devices');
+    await page.getByRole('button', { name: 'Pair a Device' }).click();
+    const pairDialog = page.getByRole('dialog', { name: 'Pair a Device' });
+    const hostCode = (
+      (await pairDialog.getByLabel(/^Pairing code /).getAttribute('aria-label')) ?? ''
+    )
+      .replace(/^Pairing code /, '')
+      .replace(' ', '');
+    expect(hostCode).toMatch(/^[0-9A-Z]{8}$/);
+    await laptop.goto('/settings/devices');
+    await laptop.getByRole('button', { name: 'Add Host' }).click();
+    const addHost = laptop.getByRole('dialog', { name: 'Add Host' });
+    await addHost.getByLabel('Host Name').fill(fqdn);
+    expect(seen.some((sent) => onThisMac(sent.url))).toBe(true);
+    expect(seen.filter((sent) => onHost(sent.url))).toEqual([]);
+    // A wrong code keeps the form, says why and saves nothing.
+    await addHost.getByLabel('Code').fill(hostCode === '00000000' ? '11111111' : '00000000');
+    await addHost.getByRole('button', { name: 'Add Host' }).click();
+    await expect(
+      addHost.getByText(`That code didn't work. Make a new one on ${fqdn}.`),
+    ).toBeVisible();
+    expect(shell.state().hosts).toEqual([]);
+    // The right one saves the host and reloads onto it.
+    const loadsBeforePairing = loads;
+    await addHost.getByLabel('Code').fill(hostCode);
+    await addHost.getByRole('button', { name: 'Add Host' }).click();
+    await expect.poll(() => shell.state().selected).toBe(hostUrl);
+    await expect.poll(() => loads).toBeGreaterThan(loadsBeforePairing);
+    await expect(laptop.getByRole('heading', { name: 'Devices' })).toBeVisible();
+    await laptop.goto(inboxUrl('&kind=question'));
+    await expect(laptop.getByText(stays).first()).toBeVisible();
+    // Since the reload, every API request and the stream go to the host, and none to this Mac's own daemon.
+    const sinceHost = () => seen.filter((sent) => sent.load > loadsBeforePairing);
+    await expect
+      .poll(() => sinceHost().some((sent) => sent.url.startsWith(`wss://${fqdn}:4319/events`)))
+      .toBe(true);
+    expect(sinceHost().some((sent) => sent.url.startsWith(`${hostUrl}/inbox`))).toBe(true);
+    expect(sinceHost().filter((sent) => onThisMac(sent.url))).toEqual([]);
+    // The token stays in the shell's keeping and the page's memory: never in an address or the page's storage.
+    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
+    const stored = await laptop.evaluate(() =>
+      [localStorage, sessionStorage]
+        .flatMap((storage) =>
+          Array.from({ length: storage.length }, (_, index) => {
+            const key = storage.key(index) ?? '';
+            return `${key}=${storage.getItem(key) ?? ''}`;
+          }),
+        )
+        .join('\n'),
+    );
+    expect(stored).not.toContain('tdb_');
+    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
+    // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.
+    await expect(pairDialog).toBeHidden();
+    const devicesAfter = await deviceIds();
+    const added = devicesAfter.filter((id) => !devicesBefore.includes(id));
+    expect(added).toHaveLength(1);
+    const macRow = page.locator('tbody tr').nth(devicesAfter.indexOf(added[0] ?? ''));
+    await expect(macRow).toContainText('macOS');
+    await macRow.getByRole('button', { name: /^Revoke / }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+    await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toBeVisible();
+    await expect(laptop.getByLabel('Code')).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
+    expect(shell.state()).toMatchObject({ selected: hostUrl, paired: [] });
+    expect(shell.state().hosts.map((host) => host.url)).toEqual([hostUrl]);
+
     // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
     await standIn.close();
     standIn = undefined;
     await expect(mobile.getByText("Can't reach your Mac")).toBeVisible({ timeout: 30_000 });
   } finally {
+    await laptopBrowser?.close();
+    await laptopStandIn?.close();
     await browser?.close();
     await standIn?.close();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
