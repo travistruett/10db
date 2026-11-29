@@ -16,19 +16,25 @@ make one yet. Why the profile is shaped as it is:
   Never restore `file-read*` or drop the loopback deny. `test/review-road.seatbelt.test.ts` holds it against
   the kernel with `/usr/bin/nc` and `/usr/bin/curl` (node lives under home, which the profile can't read).
 - `edge.ts`: `resolveEdge` resolves both regions with `node:dns` (IPv4) outside the sandbox and keeps one
-  address of each that is on Cloudflare's published lists; otherwise R0's two.
+  address of each that is on Cloudflare's published lists; otherwise that region's fallback.
 - `tunnel.ts`: `createTunnel`. One step at a time on a promise chain, so the door is never started and stopped
   at once; the pinned fetch runs off the chain, so a let-go stops the door while a download finishes and keeps
   its copy. The first hold starts the door with the Keychain's `review-door-key` (base64) and writes it an
   empty table with a rising version, then fetches, then starts `cloudflared`; the last let-go ends
   `cloudflared` (SIGTERM, SIGKILL after 3 s), then the door. A `cloudflared` exit backs off 1 s doubling to
   60 s (reset after a run of 60 s or a new first hold); a door exit ends `cloudflared` and restarts both after
-  the same backoff. A door that won't start, or a missing secret, stops the road with the reason in `refusal`
-  until the next hold; a refused copy is `refused` until the next hold or `prepare()`.
+  the same backoff, which starts over when the door had stayed up 60 s. A door that won't start, a launch
+  that throws, or a missing secret, stops the road with the reason in `refusal` until the next hold (any
+  hold, not only the first) or `prepare()`; a refused copy is `refused` until the same. `prepare()` (Connect)
+  runs `ensurePinned` with `replaceRefused`, so a bad copy is replaced; a hold only refuses it. The data
+  dir, door socket and executable go into the profile as real paths: Seatbelt matches resolved paths.
+  `cloudflared`'s lines are read 4 KB at most (`readCappedLines`), and its `ERR` lines warned at most once
+  per 10 s (`rateLimitedWarn`), both from `review-door`'s entry.
 - Files, in `<dataDir>/review-tunnel` (0700, inside the data dir, a protected read of every sandbox): the
   profile, `token` (0600) while `cloudflared` runs, `cloudflared.json` (pid and `ps` start time) and `home/`,
-  the empty HOME. At construction the tunnel removes `token` and ends a recorded `cloudflared` that still has
-  its start time; every hold waits behind that.
+  the empty HOME. The profile is built before the token is written, and the token (with any `token.*.tmp`)
+  is removed when the launch throws, on every stop, and at construction, which also ends a recorded
+  `cloudflared` that still has its start time; every hold waits behind that.
 - **Spec unknown 10, settled: a sandboxed command reads another process's environment.** `ps -Eww -p <pid>`
   can't run under the gate's sandbox (`/bin/ps` is setuid: "Operation not permitted"), but
   `sysctl({CTL_KERN, KERN_PROCARGS2, pid})` from `/usr/bin/python3 -I` with ctypes printed a node process's
