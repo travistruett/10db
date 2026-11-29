@@ -106,6 +106,7 @@ export function RenderLayout() {
         panelHost: panelSection === null ? null : panelHost,
         drawerHost: null,
         panelShown: panelSection !== null,
+        panelOverContent: false,
         showPanel: () => undefined,
         closeSheet: () => undefined,
         registerPanel,
