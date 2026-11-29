@@ -2,10 +2,34 @@
 
 The review router: a Cloudflare Worker and one SQLite-backed Durable Object per install (`Install`), the only
 part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`
-§2.1 and §2.2.
+§2.1, §2.2, §3.2, §4.1, §4.6 and §5. Built: the control API, the reviewer's side and the stand-in.
 
-- It parses every body, the door's signature and the shell's calls with `@10db/contracts`'s `review.ts`, the
-  schemas the door and the daemon use too. It imports nothing from Node.
+- **The order of checks is the security** (`worker.ts`): the host by name (`hosts.ts`), then the label's tag or
+  the control token's (`label.ts`, HMAC under `LABEL_KEY`), and only then a Durable Object. Every other host,
+  the tunnel's own `t-<install>` included, gets "This link has ended" with no object touched and no fetch made.
+  A control token's tag is 16 base32 characters, a label's 8: the contract's token pattern takes 16 to 64.
+- **The object is asked only to** enter, refresh a token, take a Send, answer state, mint and spend a ticket,
+  hand the Worker the door key, and serve the control calls. Its tables are in `install-store.ts`; times are
+  unix milliseconds. Control answers cross the RPC as JSON text (`control-answer.ts`): an RPC type of `unknown`
+  is `never`.
+- **Enter** compares the secret's SHA-256 in constant time first; only a right secret reaches PBKDF2 at 100,000
+  (`decisions/2026-11-28-a-links-password-is-checked-at-100000-pbkdf2-iterations-on-the-free-plan.md`). It runs
+  inside `blockConcurrencyWhile`, so a wrong password's wait (1, 2, 4 … at most 30 s) can't be raced past.
+- **The proxy** (`app-proxy.ts`) checks the session token with no storage read; an expired one goes to the
+  object to be refreshed for the live generation. It takes out every `x-10db-*` header and the router's own
+  cookies, signs, and fetches `https://t-<install>.<domain>` with `cache: 'no-store'` (`door-request.ts`, which
+  every fetch of the tunnel goes through). Only the head is timed (4 s); a timeout, 502 or 530 is the asleep
+  page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host. The door
+  key is kept per isolate for 60 s, so a rotation lands within a minute.
+- **Origins** come only from `DOMAIN`, `CONTROL_HOST`, `PUBLIC_SCHEME` and `PUBLIC_PORT` (`env.ts`); an empty
+  variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
+  answers the reload page (409).
+- **The shell's files** are the module `10db:shell-assets`, declared in `src/shell-assets.d.ts` and built from
+  `src/shell/` by `scripts/build-shell.ts` (into `dist/shell/assets.js`, which `wrangler.jsonc`'s alias names,
+  or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own
+  tsconfig with the DOM.
+- **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
+  each undone on a failure. Shapes are from Cloudflare's docs, not memory.
 - `wrangler.jsonc` has no route, no Custom Domain and no `global_fetch_strictly_public` flag. The deploy
   script adds the one route, `*.<DOMAIN>/*`, and fills the empty variables; the four secrets (`LABEL_KEY`,
   `SESSION_KEY`, `SETUP_KEY`, `CF_API_TOKEN`) are set with `wrangler secret`, never in a file. The
@@ -13,6 +37,10 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
 - `wrangler`, `miniflare` and `workerd` are pinned together: `miniflare` at the version this `wrangler`
   depends on, so one `workerd` runs in `wrangler dev` and in the tests. `workerd`'s install script is allowed
   in `pnpm-workspace.yaml`.
-- Tests run the Worker under miniflare and never reach Cloudflare: the Cloudflare API is an injected fetch.
-- Built: a Worker that answers "This link has ended" (410) to every request, and an empty `Install`. The
-  control API and the reviewer's side are designed (spec §2.1, §2.2).
+- **The stand-in** (`test/standin.ts`, run by `pnpm --filter @10db/router standin`, which prints one JSON line
+  with `url` and `setupKey`): the bundled Worker under Miniflare (`convertV4MiniflareOptions`) on a loopback
+  port, `DOMAIN=review.localhost`, Cloudflare's API from memory (`test/cloudflare-standin.ts`, recording each
+  ingress) and a tunnel fetch sent to the ingress's Unix socket over HTTP/1.1, or to a handler the test passes.
+  Nothing in `src/` knows about it. `test/` and `scripts/` run on Node and import with `.ts` extensions.
+- `test/router.test.ts` is the router's permissions test (spec §9). It reads Miniflare's persistence folder to
+  see that a bad tag makes no object. There is no streaming test: the road test and the live check run it.

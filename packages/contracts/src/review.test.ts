@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ConnectReviewRouterBody,
+  CreateInstallBody,
   DoorFrame,
   PutDoorKeyBody,
   ReviewNoteInput,
@@ -74,6 +75,29 @@ describe('a router address', () => {
     ])
       expect(address(refused)).toBe(false);
   });
+
+  it('is read as its origin', () => {
+    for (const text of [
+      ' https://control.10db.page ',
+      'https://control.10db.page\n',
+      'https:control.10db.page',
+      'https://control.10db.page/..',
+      'HTTPS://Control.10db.page',
+    ])
+      expect(ConnectReviewRouterBody.parse({ address: text, setupKey: 'k' }).address).toBe(
+        'https://control.10db.page',
+      );
+  });
+});
+
+describe("the door's socket", () => {
+  it('is an absolute path of visible ASCII, at most 100 characters', () => {
+    const socket = (doorSocket: string) =>
+      CreateInstallBody.safeParse({ v: 1, doorSocket }).success;
+    expect(socket(`/${'a'.repeat(99)}`)).toBe(true);
+    for (const refused of [`/${'a'.repeat(100)}`, '/a\nb', '/a\u0000b', '/a b', 'a/b'])
+      expect(socket(refused)).toBe(false);
+  });
 });
 
 describe('an unknown v', () => {
@@ -92,6 +116,12 @@ describe('the door signature', () => {
     expect(doorSigningInput(DoorFrame.parse(frame))).toBe(
       `1\n1764331200\nGET\n${LABEL}\n3\n/assets/app.js?x=1&y=2\n2\n${SESSION}`,
     );
+  });
+
+  it('refuses a frame that would sign another number of lines', () => {
+    const parsed = DoorFrame.parse(frame);
+    expect(() => doorSigningInput({ ...parsed, path: '/a\n9\nx' })).toThrow();
+    expect(() => doorSigningInput({ ...parsed, method: 'GET\nX' })).toThrow();
   });
 
   it('reads only v1,<digits>,<64 hex>', () => {
