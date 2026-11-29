@@ -18,16 +18,25 @@ export function refusesServiceWorker(headers: IncomingHttpHeaders, link: DoorLin
   return typeof value === 'string' && value.trim().toLowerCase() === 'script';
 }
 
-/** A CSP with its `frame-ancestors` directive, if it has one, naming only `origin`. */
-function reframed(policy: string, origin: string): { policy: string; had: boolean } {
+/**
+ * A CSP value with every `frame-ancestors` directive naming only `origin`. One value may hold
+ * several policies joined by commas; each is rewritten.
+ */
+function reframed(value: string, origin: string): { policy: string; had: boolean } {
   let had = false;
-  const directives = policy.split(';').map((directive) => {
-    const name = directive.trim().split(/\s+/)[0]?.toLowerCase();
-    if (name !== 'frame-ancestors') return directive;
-    had = true;
-    return ` frame-ancestors ${origin}`;
-  });
-  return { policy: directives.join(';').trim(), had };
+  const policies = value.split(',').map((policy) =>
+    policy
+      .split(';')
+      .map((directive) => {
+        const name = directive.trim().split(/\s+/)[0]?.toLowerCase();
+        if (name !== 'frame-ancestors') return directive;
+        had = true;
+        return ` frame-ancestors ${origin}`;
+      })
+      .join(';')
+      .trim(),
+  );
+  return { policy: policies.join(', '), had };
 }
 
 /**
