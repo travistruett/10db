@@ -163,6 +163,7 @@ describe('review links', () => {
       dir: join(root, 'door'),
       launch: plainDoorLaunch,
       ledgerDir: join(root, 'ledger'),
+      pickerFile: null,
       logger: silentLogger,
     });
     const tunnel = createTunnel({

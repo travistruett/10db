@@ -26,6 +26,8 @@ export interface DoorState {
   readonly answers: Set<OpenAnswer>;
   /** A signed `POST /__10db/mail` came in. */
   mail(): void;
+  /** The picker's file from the door's folder, read once per run; null when the folder has none. */
+  picker(): Buffer | null;
 }
 
 const OWN_PREFIX = '/__10db/';
@@ -115,7 +117,7 @@ const isNoLink = (frame: DoorFrame): boolean =>
   frame.generation === 0 &&
   frame.session === DOOR_NO_LINK;
 
-/** `GET hello`, `POST mail` and `GET open`; anything else under `/__10db/` is not found. */
+/** `GET hello`, `POST mail`, `GET open` and `GET picker.js`; anything else under `/__10db/` is not found. */
 function ownPath(
   state: DoorState,
   id: string,
@@ -162,6 +164,35 @@ function ownPath(
     for (const cookie of check.generation.cookies) headers.push('Set-Cookie', cookie);
     response.writeHead(302, headers);
     response.end();
+    return;
+  }
+  if (path === '/__10db/picker.js' && frame.method === 'GET') {
+    const check = linkOf(state.table, frame, true);
+    if (!check.ok || check.generation === null) {
+      refuse(response, id, 401, `picker: ${check.ok ? 'no generation' : check.reason}`);
+      return;
+    }
+    const file = state.picker();
+    if (file === null) {
+      refuse(response, id, 404, 'no picker file');
+      return;
+    }
+    const prefix = `const __tendbReview = ${JSON.stringify({ v: REVIEW_V, shellOrigin: check.link.shellOrigin })};\n`;
+    const body = Buffer.concat([Buffer.from(prefix), file]);
+    if (!state.limits.spend(check.link, body.length)) {
+      refuse(response, id, 429, 'the byte quota is used');
+      return;
+    }
+    response.writeHead(200, [
+      ...fixed(),
+      'Content-Type',
+      'text/javascript; charset=utf-8',
+      'Cache-Control',
+      'no-store',
+      'Content-Length',
+      String(body.length),
+    ]);
+    response.end(body);
     return;
   }
   refuse(response, id, 404, 'an own path it does not serve');
