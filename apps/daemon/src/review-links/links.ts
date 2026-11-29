@@ -149,6 +149,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   const life = { stopped: true };
   let tickTimer: Timer | null = null;
   let expiryTimer: Timer | null = null;
+  let quotaRefresh: Promise<void> | null = null;
 
   const row = (id: ReviewLinkId): ReviewLinkRow | null => getReviewLink(state.db, id);
 
@@ -477,15 +478,18 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     expiryTimer?.cancel();
     expiryTimer = null;
     if (life.stopped) return;
-    const next = Math.min(...listUnendedReviewLinks(state.db).map((l) => Date.parse(l.expiresAt)));
-    if (!Number.isFinite(next)) return;
-    expiryTimer = clock.setTimeout(
-      () => {
-        expiryTimer = null;
-        tick();
-      },
-      Math.max(0, next - clock.now().getTime()),
+    // A link already past its expiry is being ended by the tick that saw it; only later ones are waited for.
+    const now = clock.now().getTime();
+    const next = Math.min(
+      ...listUnendedReviewLinks(state.db)
+        .map((l) => Date.parse(l.expiresAt))
+        .filter((at) => at > now),
     );
+    if (!Number.isFinite(next)) return;
+    expiryTimer = clock.setTimeout(() => {
+      expiryTimer = null;
+      tick();
+    }, next - now);
   }
 
   function tick(): void {
@@ -497,8 +501,14 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         void endOne(link.id).catch((error: unknown) => {
           log.warn({ linkId: link.id, err: error }, 'an expired review link was not ended');
         });
-    if (unended.some((l) => linkServes(l) && Date.parse(l.quotaFrom) < dayStart(now)))
-      void tunnel.refresh();
+    // One refresh at a time: its source begins the new day's count, so another meanwhile would add nothing.
+    if (
+      quotaRefresh === null &&
+      unended.some((l) => linkServes(l) && Date.parse(l.quotaFrom) < dayStart(now))
+    )
+      quotaRefresh = tunnel.refresh().finally(() => {
+        quotaRefresh = null;
+      });
     for (const link of listReviewLinks(state.db, null)) {
       if (!settled(link) || chains.has(link.id)) continue;
       if (cleanedUp(link.id) && link.routerToldAt !== null) continue;
