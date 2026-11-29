@@ -5,6 +5,7 @@ export {
   forgetEndedPairs,
   queuedBehind,
   queuingPairs,
+  queuingPairsReader,
   recordBreak,
   takenFrom,
   turnOver,

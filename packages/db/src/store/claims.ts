@@ -127,8 +127,41 @@ export function claimConflict(
   db: DbReader,
   input: ClaimAsk,
 ): Extract<AcquireResult, { ok: false }>['conflict'] | null {
+  return claimConflictIn((scope, request) => activeHolder(db, scope, request), input);
+}
+
+/** Who holds the claim `request` names within `scope`, if anyone. */
+export type ClaimHolderLookup = (
+  scope: ProjectId | BatchId,
+  request: ClaimRequest,
+) => Pick<ClaimRow, 'workstreamId'> | undefined;
+
+/**
+ * Every unreleased claim, read in one query, as a lookup: for a caller that asks about the claims of
+ * many runs at once and would otherwise read once per run and claim. It answers as the table stood
+ * when it was made.
+ */
+export function activeClaimLookup(db: DbReader): ClaimHolderLookup {
+  const key = (scope: string, kind: ClaimKind, name: string): string =>
+    `${scope}\u0000${kind}\u0000${name}`;
+  const held = new Map(
+    db
+      .select()
+      .from(schema.claims)
+      .where(isNull(schema.claims.releasedAt))
+      .all()
+      .map((row) => [key(row.scope, row.kind, row.name), row]),
+  );
+  return (scope, request) => held.get(key(scope, request.kind, request.name));
+}
+
+/** `claimConflict` over a lookup that was already made. */
+export function claimConflictIn(
+  holderOf: ClaimHolderLookup,
+  input: ClaimAsk,
+): Extract<AcquireResult, { ok: false }>['conflict'] | null {
   for (const request of uniqueRequests(input.requests)) {
-    const holder = activeHolder(db, scopeOf(request, input), request);
+    const holder = holderOf(scopeOf(request, input), request);
     if (holder && holder.workstreamId !== input.workstreamId)
       return { kind: request.kind, name: request.name, heldBy: holder.workstreamId };
   }

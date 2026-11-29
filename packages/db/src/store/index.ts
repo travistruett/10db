@@ -87,6 +87,7 @@ export * from './task-sizing';
 export * from './tool-ops';
 export * from './usage';
 export * from './workstreams';
+export * from './queued-runs';
 export { createTestStore, seedAccount, seedProject, TEST_ACCOUNT_EMAIL } from './test-support';
 export * from './settings';
 export * from './stock-hazards';
