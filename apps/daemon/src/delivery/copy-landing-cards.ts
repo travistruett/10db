@@ -76,7 +76,7 @@ function waitCard(
   detail: readonly string[],
   edits?: FolderEdits,
 ): Card {
-  const title = `Batch "${batch.title}" is waiting to land in your folder`;
+  const title = `"${batch.title}" is waiting to land in your folder`;
   const common = {
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
@@ -324,7 +324,7 @@ function failure(
   return {
     failure: code,
     card: {
-      title: `Batch "${batch.title}" not shipped: ${title}`,
+      title: `"${batch.title}" didn't ship: ${title}`,
       body,
       foldKey: shipFailureFoldKey(batch.id),
       tier: CardTier.Ask,
@@ -342,29 +342,29 @@ export const copyLandingCards = {
       batch,
       BatchFailure.LockfileInCopy,
       "a separate copy doesn't land dependency changes",
-      `The copy changed files of the project's dependencies, which the landing doesn't carry into your folder:\n${lines(paths)}\n\nMove the task out of a separate copy, or take those changes out of it, then retry.`,
+      `The copy changed files of the project's dependencies, which the landing doesn't carry into your folder:\n${lines(paths)}\n\nMove the task out of a separate copy, or take those changes out of it, then try again.`,
     ),
   gateChangedCopy: (batch: BatchDto, paths: readonly string[], head: string | null): ShipFailure =>
     failure(
       batch,
       BatchFailure.GateChangedCopy,
       'the gate changed the copy',
-      `The gate passed, but the copy is not what it checked: ${head === null ? 'its head moved' : 'its files changed'}.${paths.length > 0 ? `\n${lines(paths)}` : ''}\n\nA gate that writes into the copy's tracked files can't be trusted to land them. Fix what the gate writes, then retry.`,
+      `The gate passed, but the copy is not what it checked: ${head === null ? 'its head moved' : 'its files changed'}.${paths.length > 0 ? `\n${lines(paths)}` : ''}\n\nA gate that writes into the copy's tracked files can't be trusted to land them. Fix what the gate writes, then try again.`,
     ),
   gitFilters: (batch: BatchDto, paths: readonly string[]): ShipFailure =>
     failure(
       batch,
       BatchFailure.GitFilters,
       "git filters 10db won't run",
-      `The landing would write paths whose git filters 10db never runs in your folder:\n${lines(paths)}\n\nTake those paths out of the change, then retry.`,
+      `The landing would write paths whose git filters 10db never runs in your folder:\n${lines(paths)}\n\nTake those paths out of the change, then try again.`,
     ),
-  /** The journal is kept at promoting: Retry classifies the folder again, and Abandon is refused. */
+  /** The journal is kept at promoting: Try Again (stored Retry) classifies the folder again, and Give Up is refused. */
   interruptedLanding: (batch: BatchDto, paths: readonly string[], refs: string): ShipFailure =>
     failure(
       batch,
       BatchFailure.InterruptedLanding,
       'a landing was interrupted in your folder',
-      `10db was writing ${batch.baseBranch} into your folder when something stopped it, and your folder is not in a state 10db can finish or undo by itself. Nothing in it was touched afterward; the copy still has the work.\n${paths.length > 0 ? `\nPaths:\n${lines(paths)}\n` : ''}\nRefs: ${refs}\n\nPut your folder in a clean state on ${batch.baseBranch} (or finish the move yourself), then press Retry.`,
+      `10db was writing ${batch.baseBranch} into your folder when something stopped it, and your folder is not in a state 10db can finish or undo by itself. Nothing in it was touched afterward; the copy still has the work.\n${paths.length > 0 ? `\nPaths:\n${lines(paths)}\n` : ''}\nRefs: ${refs}\n\nPut your folder in a clean state on ${batch.baseBranch} (or finish the move yourself), then press Try Again.`,
       ['retry'],
     ),
 };

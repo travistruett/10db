@@ -547,7 +547,7 @@ describe('Retry of a FAILED worktree batch', () => {
     const card = h.only(h.cards());
     expect(card.title).toContain(`${wt} is in the way`);
     expect(card.body).toContain('git lists no worktree there');
-    expect(card.body).toContain('answer Retry');
+    expect(card.body).toContain('press Try Again');
     expect(readFileSync(join(wt, 'mine.txt'), 'utf8')).toBe('the builder put this here\n');
     expect(h.gh.prCreates()).toEqual([]);
   });
@@ -927,7 +927,7 @@ describe('a finished worktree with git-ignored files', () => {
             )
             .toEqual(
               to === 'ABANDONED' && (tracked ?? []).length === 0
-                ? [`Batch "${batch.title}" abandoned: ${batch.branch ?? ''} deleted`]
+                ? [`"${batch.title}" given up: ${batch.branch ?? ''} deleted`]
                 : [],
             );
           continue;
@@ -1037,9 +1037,7 @@ describe('a finished worktree with git-ignored files', () => {
           name,
         )
         .toEqual(
-          to === 'ABANDONED'
-            ? [`Batch "${batch.title}" abandoned: ${batch.branch ?? ''} deleted`]
-            : [],
+          to === 'ABANDONED' ? [`"${batch.title}" given up: ${batch.branch ?? ''} deleted`] : [],
         );
     }
   });

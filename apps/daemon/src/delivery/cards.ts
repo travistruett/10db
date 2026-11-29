@@ -171,7 +171,7 @@ export function worktreeOffer(
   });
   const abandon: InboxOption = {
     label: WorktreeChoice.Abandon,
-    description: 'Give up the batch and its tasks stop; the branch is offered for deletion',
+    description: 'Give up this work and its tasks stop; the branch is offered for deletion',
   };
   const options = ((): InboxOption[] => {
     switch (offer.kind) {
@@ -179,7 +179,7 @@ export function worktreeOffer(
         return [
           {
             label: WorktreeChoice.Retry,
-            description: 'Make the worktree whole again from the batch branch and reopen the batch',
+            description: 'Make the worktree whole again from its branch and reopen the work',
           },
           abandon,
         ];
@@ -232,7 +232,7 @@ export function worktreeOffer(
         return [
           {
             label: CheckoutChoice.SwitchBack,
-            description: "Switch the checkout to the batch's branch, once nothing is in the way",
+            description: "Switch the checkout to this work's branch, once nothing is in the way",
           },
         ];
       case 'checkout':
@@ -287,7 +287,7 @@ export function detailOf(error: unknown): string {
   return String(error);
 }
 
-const NOT_STARTED = 'Batch not started';
+const NOT_STARTED = 'Not started';
 
 /** The detail of a card that tells the builder to sign in to GitHub: the desktop offers Open Integrations. */
 const OPEN_GITHUB_CARD: Record<string, Json> = { [OPEN_INTEGRATIONS_DETAIL]: 'github' };
@@ -318,7 +318,7 @@ function ghCard(prefix: string, error: unknown, then: string): CardText | null {
 export const startCards = {
   lanesRunning: (project: ProjectDto, lanes: number): CardText => ({
     title: `${NOT_STARTED}: work is still running in ${project.name}`,
-    body: `10db switches branches only when no lane runs in Your folder (${project.repoPath}); lanes in separate copies don't block it. ${String(lanes)} lane(s) run in Your folder now. Let them finish, or cancel them in the Factory view, then start again.`,
+    body: `10db switches branches only when no task is running in Your folder (${project.repoPath}); tasks in separate copies don't block it. ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running in Your folder now. Let ${lanes === 1 ? 'it' : 'them'} finish, or cancel ${lanes === 1 ? 'it' : 'them'} in the Factory view, then start again.`,
   }),
   dirtyCheckout: (project: ProjectDto, paths: readonly string[]): CardText => ({
     title: `${NOT_STARTED}: the checkout has uncommitted changes`,
@@ -375,17 +375,17 @@ export const startCards = {
     body: 'Nothing was pushed. Fix the cause, then start again.',
   }),
   notJoined: (batch: BatchDto, error: unknown): CardText => ({
-    title: `Not added to batch "${batch.title}": ${detailOf(error)}`,
-    body: 'Start the task again once the batch is open, or after it ships.',
+    title: `Couldn't add to "${batch.title}": ${detailOf(error)}`,
+    body: 'Start the task again once that work is open for more tasks, or after it ships.',
     detail: { batchId: batch.id },
   }),
   joinInterrupted: (batch: BatchDto): CardText => ({
-    title: `Not added to batch "${batch.title}": 10db stopped first`,
-    body: 'The daemon shut down before these tasks joined the batch. Start them again.',
+    title: `Couldn't add to "${batch.title}": 10db stopped first`,
+    body: '10db shut down before these tasks were added. Start them again.',
     detail: { batchId: batch.id },
   }),
   cutInterrupted: (batch: BatchDto): CardText => ({
-    title: `Batch not started: 10db stopped while cutting the branch for "${batch.title}"`,
+    title: `"${batch.title}" didn't start: 10db stopped while cutting its branch`,
     body: 'Nothing was pushed, and its tasks did not start. Start them again.',
     detail: { batchId: batch.id },
   }),
@@ -418,8 +418,8 @@ export const worktreeCards = {
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-          title: `Batch "${batch.title}" waits: its worktree ${path} is missing`,
-          body: `Nothing in the batch starts without its worktree. Abandon the batch here, or restart 10db, which fails the batch so Retry can make the worktree again from ${branch}.`,
+          title: `"${batch.title}" is waiting: its worktree ${path} is missing`,
+          body: `Nothing here starts without its worktree. Press Give Up, or restart 10db, which marks the work failed so Try Again can make the worktree again from ${branch}.`,
           foldKey: `worktree-missing:${batch.id}`,
           ...worktreeOffer({ kind: 'abandon', batchId: batch.id }, detail),
         };
@@ -429,8 +429,8 @@ export const worktreeCards = {
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-          title: `Batch "${batch.title}" failed: its worktree ${path} is missing`,
-          body: `10db restarted and found no worktree at ${path}, so nothing in the batch runs. Retry makes it again from ${branch}; Abandon batch gives the batch up.`,
+          title: `"${batch.title}" failed: its worktree ${path} is missing`,
+          body: `10db restarted and found no worktree at ${path}, so nothing here runs. Try Again makes it again from ${branch}; Give Up drops the work.`,
           ...worktreeOffer({ kind: 'batch', batchId: batch.id }, detail),
         };
     }
@@ -447,7 +447,7 @@ export const worktreeCards = {
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: "the batch's worktree is removed (worktree-cleanup)" },
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
-    title: `Batch "${batch.title}" abandoned: uncommitted changes kept in ${path}`,
+    title: `"${batch.title}" given up: uncommitted changes kept in ${path}`,
     body: `10db never throws away uncommitted work, so it kept the worktree with these changes:\n${listPaths(paths)}${alsoIgnored(ignored)}\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.batchChanges(batch.id),
     ...worktreeOffer({ kind: 'kept', batchId: batch.id }, { batchId: batch.id }),
@@ -473,8 +473,8 @@ export const worktreeCards = {
         : `10db kept the worktree of "${batch.title}": it holds git-ignored files`,
     body: `${
       paths === null
-        ? `The batch is finished, but 10db couldn't read its worktree ${path}, so it may hold files you need, and kept it.`
-        : `The batch is finished, but its worktree ${path} holds git-ignored files 10db didn't put there, such as a hand-made .env, so 10db kept it:\n${listPaths(paths)}`
+        ? `The work is finished, but 10db couldn't read its worktree ${path}, so it may hold files you need, and kept it.`
+        : `The work is finished, but its worktree ${path} holds git-ignored files 10db didn't put there, such as a hand-made .env, so 10db kept it:\n${listPaths(paths)}`
     }\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.${
       batch.branch === null
         ? ''
@@ -501,7 +501,7 @@ export const worktreeCards = {
       paths === null
         ? `10db kept ${path}: it can't be read`
         : `10db kept ${path}: it has uncommitted changes`,
-    body: `No batch uses this worktree any more, but ${
+    body: `Nothing uses this worktree any more, but ${
       paths === null
         ? "10db couldn't read it, so it may hold uncommitted work"
         : `it holds uncommitted changes:\n${listPaths(paths)}${alsoIgnored(ignored)}`
@@ -516,7 +516,7 @@ export const worktreeCards = {
     closesWhen: { by: 'withdrawn', when: 'the orphan worktree is removed (worktree-sweep)' },
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
     title: `10db kept ${path}: it holds git-ignored files`,
-    body: `No batch uses this worktree any more, but it holds git-ignored files 10db didn't put there, such as a hand-made .env:\n${listPaths(paths)}\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
+    body: `Nothing uses this worktree any more, but it holds git-ignored files 10db didn't put there, such as a hand-made .env:\n${listPaths(paths)}\n\nCopy what you need, then answer Remove worktree, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanIgnored(path),
     ...worktreeOffer({ kind: 'orphan', path }),
   }),
@@ -526,7 +526,7 @@ export const worktreeCards = {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
     title: `10db left ${path} in place`,
-    body: `The worktree path of batch "${batch.title}" holds a directory git doesn't list as a worktree, so 10db didn't remove it and no longer treats it as the batch's. Look inside first. Delete directory deletes it and everything in it; Keep leaves it for you.`,
+    body: `The worktree folder for "${batch.title}" holds a directory git doesn't list as a worktree, so 10db didn't remove it and no longer treats it as that work's. Look inside first. Delete directory deletes it and everything in it; Keep leaves it for you.`,
     foldKey: keptWorktreeKey.stray(path),
     ...worktreeOffer({ kind: 'stray', path }, { batchId: batch.id }),
   }),
@@ -553,15 +553,15 @@ export const worktreeCards = {
     key: keptWorktreeKey.removeFailed(path),
     tone: 'warning',
     line: `10db removed nothing at ${path}`,
-    body: `You answered Remove worktree, but 10db checked again and ${why}, so it is no longer a worktree no batch uses. Nothing was removed.`,
+    body: `You answered Remove worktree, but 10db checked again and ${why}, so it is no longer a worktree nothing uses. Nothing was removed.`,
   }),
   inTheWay: (batch: BatchDto, path: string, reason: string): Card => ({
     tier: CardTier.Ask,
     urgency: Urgency.High,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Batch "${batch.title}" not retried: ${path} is in the way`,
-    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before a retry, and won't remove what is at ${path}: ${reason}. Look inside; if nothing there is needed, delete it, then answer Retry (Abandon batch gives the batch up).`,
+    title: `"${batch.title}" wasn't tried again: ${path} is in the way`,
+    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before trying again, and won't remove what is at ${path}: ${reason}. Look inside; if nothing there is needed, delete it, then press Try Again (Give Up drops the work).`,
     foldKey: `worktree-in-the-way:${batch.id}`,
     ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
   }),
@@ -570,8 +570,8 @@ export const worktreeCards = {
     urgency: Urgency.High,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Batch "${batch.title}" not reopened: ${detailOf(error)}`,
-    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before the batch reopens, and couldn't. Fix the cause, then answer Retry (Abandon batch gives the batch up).`,
+    title: `"${batch.title}" wasn't reopened: ${detailOf(error)}`,
+    body: `10db makes the worktree whole on ${batch.branch ?? '(not cut)'} before the work reopens, and couldn't. Fix the cause, then press Try Again (Give Up drops the work).`,
     ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
   }),
   notWhole: (
@@ -586,8 +586,8 @@ export const worktreeCards = {
       urgency: Urgency.High,
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.YourHands),
-      title: `Batch "${batch.title}" not retried: its worktree is on ${found ?? 'a detached HEAD'}, with uncommitted changes`,
-      body: `10db makes the worktree whole on ${branch} before a retry and won't throw away changes. Commit or discard these in ${path}, or run git switch ${shellWord(branch)} there, then answer Retry (Abandon batch gives the batch up):\n${listPaths(paths)}`,
+      title: `"${batch.title}" wasn't tried again: its worktree is on ${found ?? 'a detached HEAD'}, with uncommitted changes`,
+      body: `10db makes the worktree whole on ${branch} before trying again and won't throw away changes. Commit or discard these in ${path}, or run git switch ${shellWord(branch)} there, then press Try Again (Give Up drops the work):\n${listPaths(paths)}`,
       ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
     };
   },
@@ -630,7 +630,7 @@ export function lostMigrationsOffer(batch: BatchDto): Pick<Card, 'options' | 'de
       {
         label: LostChoice.Clear,
         description:
-          "Remove the notice, so gates and a ship no longer stop on it. Only after you checked that the batch's journal holds every migration the base merge lost",
+          "Remove the notice, so gates and a ship no longer stop on it. Only after you checked that this work's journal holds every migration the base merge lost",
       },
     ],
     detail: { batchId: batch.id, [LOST_MIGRATIONS_DETAIL]: { batchId: batch.id } },
@@ -639,7 +639,7 @@ export function lostMigrationsOffer(batch: BatchDto): Pick<Card, 'options' | 'de
 
 /** What the builder checks before answering `LostChoice.Clear`, in words. */
 export const CHECK_THE_JOURNAL =
-  "To check: list the migrations the batch added (`git diff --name-only <base>...<branch>` on the package's drizzle directory, and the commits the notice names), and confirm each one's name is in the journal at the branch's HEAD, under a number after the base's, with its SQL intact. A migration still missing is re-created on the branch (generate --name <name>, or --custom --name <name> with the SQL copied back byte for byte) before the notice is cleared.";
+  "To check: list the migrations this work added (`git diff --name-only <base>...<branch>` on the package's drizzle directory, and the commits the notice names), and confirm each one's name is in the journal at the branch's HEAD, under a number after the base's, with its SQL intact. A migration still missing is re-created on the branch (generate --name <name>, or --custom --name <name> with the SQL copied back byte for byte) before the notice is cleared.";
 
 /** What delivery asks of the builder about a worktree batch's lost migrations. */
 export const baseCards = {
@@ -652,8 +652,8 @@ export const baseCards = {
     urgency: Urgency.High,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
-    title: `Batch "${batch.title}": a merge of ${batch.baseBranch} lost migrations 10db can no longer list`,
-    body: `A merge of ${batch.baseBranch} lost migrations of this batch's, and the list of them could not be read from the batch's lost-migrations notice. 10db cannot tell whether the journal holds them, so no gate passes and nothing ships while the notice stands, and 10db never reads an unreadable list as all carried.\n\n${CHECK_THE_JOURNAL}\n\nThe batch's worktree is ${worktree}. Once the journal holds them all, answer "${LostChoice.Clear}" here: the next gate then runs, and a retry of a failed ship can pass. Abandoning the batch also ends it.`,
+    title: `"${batch.title}": a merge of ${batch.baseBranch} lost migrations 10db can no longer list`,
+    body: `A merge of ${batch.baseBranch} lost migrations of this work's, and the list of them could not be read from its lost-migrations notice. 10db cannot tell whether the journal holds them, so no gate passes and nothing ships while the notice stands, and 10db never reads an unreadable list as all carried.\n\n${CHECK_THE_JOURNAL}\n\nThe worktree is ${worktree}. Once the journal holds them all, answer "${LostChoice.Clear}" here: the next gate then runs, and trying a failed ship again can pass. Giving up the work also ends it.`,
     foldKey: baseRegenerateKey(batch.id),
     refresh: true,
     ...lostMigrationsOffer(batch),
@@ -743,7 +743,7 @@ export function wrongBranchCard(
 ): Card {
   const on = current ?? 'a detached HEAD';
   const branch = batch.branch ?? '(not cut)';
-  const where = `checkout is on ${on}, the batch branch is ${branch}`;
+  const where = `checkout is on ${on}, the work's branch is ${branch}`;
   const detail = { batchId: batch.id };
   const ready: CardClosesWhen = {
     by: 'event',
@@ -758,8 +758,8 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Batch "${batch.title}" waits: ${where}`,
-        body: `Nothing in the batch starts until the checkout is back on its branch. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, or abandon the batch in a task's drawer on the Board.${reason}`,
+        title: `"${batch.title}" is waiting: ${where}`,
+        body: `Nothing here starts until the checkout is back on its branch. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, or give up the work in a task's drawer on the Board.${reason}`,
         foldKey: `batch-branch:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -769,8 +769,8 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: ready,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Batch "${batch.title}" failed: ${where}`,
-        body: `10db restarted with the checkout off the batch branch, so nothing in the batch runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, then press Retry in a task's drawer on the Board; or abandon the batch there.${reason}`,
+        title: `"${batch.title}" failed: ${where}`,
+        body: `10db restarted with the checkout off the work's branch, so nothing here runs. Answer Switch Back, or run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board; or give up the work there.${reason}`,
         foldKey: `batch-branch-failed:${batch.id}:${on}`,
         ...worktreeOffer({ kind: 'branch', batchId: batch.id }, detail),
       };
@@ -780,8 +780,8 @@ export function wrongBranchCard(
         urgency: Urgency.High,
         closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Batch "${batch.title}" not shipped: ${where}`,
-        body: `10db ships only from the batch branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}, then press Retry in a task's drawer on the Board.`,
+        title: `"${batch.title}" didn't ship: ${where}`,
+        body: `10db ships only from the work's branch, and pushed nothing. Run git switch ${shellWord(branch)} in ${repoPath}, then press Try Again in a task's drawer on the Board.`,
         foldKey: shipFailureFoldKey(batch.id),
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
@@ -793,14 +793,14 @@ export function wrongBranchCard(
         // forTasks sets the closer
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Not added to batch "${batch.title}": ${where}`,
+        title: `Couldn't add to "${batch.title}": ${where}`,
         body: `Start the task again once the checkout is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
         detail,
       };
   }
 }
 
-const notShipped = (batch: BatchDto): string => `Batch "${batch.title}" not shipped`;
+const notShipped = (batch: BatchDto): string => `"${batch.title}" didn't ship`;
 
 /** "0.3 s" or "45 s" under a minute, "30 min" from one, so a short timeout never reads "0 min". */
 export function duration(ms: number): string {
@@ -817,7 +817,7 @@ export type ShipCheckName = 'gate' | 'pre-check';
  */
 export const preCheckOnlyKey = (batchId: BatchId): string => `pre-check-only:${batchId}`;
 
-const RETRY = "Press Retry in a task's drawer on the Board to ship again; nothing was merged.";
+const RETRY = "Press Try Again in a task's drawer on the Board to ship again; nothing was merged.";
 
 /** Checks that read a pull request's title, commits or labels and run no tests. */
 const NO_TEST_CHECK = /^(?:pr[-_ ]?title|semantic[-_ ]?pr|commitlint|labeler|license|cla)\b/i;
@@ -836,7 +836,7 @@ function gateFailureWords(check: ShipCheckName, steps: readonly GateStepFailure[
 const MAX_LISTED_TESTS = 5;
 
 export const RERAN =
-  "Every failing test was in a file the batch didn't change and had passed in its tasks' own gates, so 10db ran the gate again by itself";
+  "Every failing test was in a file this work didn't change and had passed in its tasks' own gates, so 10db ran the gate again by itself";
 
 /** " in test, lint", naming the failing steps after a gate card's title; empty when the gate named none. */
 export function inSteps(steps: readonly GateStepFailure[]): string {
@@ -919,7 +919,7 @@ export const shipCards = {
     failure: BatchFailure.DirtyCheckout,
     card: shipCard(batch, {
       title: `${notShipped(batch)}: the checkout has uncommitted changes`,
-      body: `10db ships only a clean branch. Commit these with a fix task in the batch, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then retry:\n${listPaths(paths)}\n\n${RETRY}`,
+      body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}\n\n${RETRY}`,
       detail: answers(batch),
     }),
   }),
@@ -927,6 +927,7 @@ export const shipCards = {
    * 10db stopped working the batch's failing gate (`reason`): its fix tasks are used up, the same tests
    * failed again after a fix, or the gate failed twice outside the batch. The card asks Spend More
    * Attempts (up to `more` fix tasks), Change the Task or Drop It, and offers no Retry or Abandon.
+   * Its words say Keep Trying and Give Up, which the desktop shows for those answers.
    */
   outOfMoves: (
     batch: BatchDto,
@@ -944,7 +945,7 @@ export const shipCards = {
         case OutOfMovesReason.SameFailure:
           return 'The same tests failed again after the fix.';
         case OutOfMovesReason.OutsideTwice:
-          return `The ${check} fails in files the batch did not change, and 10db ran it twice. Spend More Attempts starts a fix task in this batch anyway.`;
+          return `The ${check} fails in files this work did not change, and 10db ran it twice. Keep Trying starts a fix task anyway.`;
       }
     })();
     const logPath = steps.find((s) => s.logPath !== null)?.logPath;
@@ -992,7 +993,7 @@ export const shipCards = {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
         title: `Didn't ship: ${gateFailureWords(check, steps)} · ${batch.title}`,
-        body: `${note === null ? '' : `${note}\n\n`}${reran ? `${RERAN}, and it failed again.\n\n` : ''}${what}\n\nStart a fix task in the batch (it reopens the batch), or ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)}`,
+        body: `${note === null ? '' : `${note}\n\n`}${reran ? `${RERAN}, and it failed again.\n\n` : ''}${what}\n\nStart a fix task on this work (it reopens it), or ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)}`,
         detail: stepsDetail(batch, steps),
       }),
     };
@@ -1006,7 +1007,7 @@ export const shipCards = {
     failure: BatchFailure.GateFailed,
     card: shipCard(batch, {
       title: `${notShipped(batch)}: conflict markers from the merge of ${batch.baseBranch} are still in the branch`,
-      body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task in the batch to resolve them (it reopens the batch), or resolve them by hand in the batch's worktree and commit, then press Retry in a task's drawer on the Board to ship again.`,
+      body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
       detail: answers(batch),
     }),
   }),
@@ -1022,8 +1023,8 @@ export const shipCards = {
   ): ShipFailure => ({
     failure: BatchFailure.GateFailed,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: the gate failed twice, in tests the batch didn't change`,
-      body: `${note === null ? '' : `${note}\n\n`}This failure looks unrelated to the batch's work. ${RERAN}, and it failed again in tests the batch didn't change, so a flaky test, the base branch or this machine is the likelier cause. 10db started no fix session.\n\n${stepsText(steps)}\n\nPress Retry to run the gate and ship again, or Abandon to give up the batch; both are here and in a task's drawer on the Board. Nothing was merged.`,
+      title: `${notShipped(batch)}: the gate failed twice, in tests it didn't change`,
+      body: `${note === null ? '' : `${note}\n\n`}This failure looks unrelated to this work. ${RERAN}, and it failed again in tests this work didn't change, so a flaky test, the base branch or this machine is the likelier cause. 10db started no fix session.\n\n${stepsText(steps)}\n\nPress Try Again to run the gate and ship again, or Give Up to drop the work; both are here and in a task's drawer on the Board. Nothing was merged.`,
       detail: stepsDetail(batch, steps),
     }),
   }),
@@ -1049,7 +1050,7 @@ export const shipCards = {
     failure: BatchFailure.BaseConflict,
     card: shipCard(batch, {
       title: `${notShipped(batch)}: it conflicts with ${batch.baseBranch}`,
-      body: `10db merged origin/${batch.baseBranch} into the branch and git left conflict markers in:\n${listPaths(paths)}\n\nNo session could resolve them, because ${why}. No gate ran and nothing was pushed. Resolve the markers in the batch's worktree, commit, then retry.\n\n${RETRY}`,
+      body: `10db merged origin/${batch.baseBranch} into the branch and git left conflict markers in:\n${listPaths(paths)}\n\nNo session could resolve them, because ${why}. No gate ran and nothing was pushed. Resolve the markers in its worktree, commit, then try again.\n\n${RETRY}`,
       detail: { batchId: batch.id },
     }),
   }),
@@ -1064,11 +1065,11 @@ export const shipCards = {
   ): ShipFailure => ({
     failure: BatchFailure.BaseConflict,
     card: shipCard(batch, {
-      title: `${notShipped(batch)}: merging ${batch.baseBranch} lost a migration of the batch's`,
+      title: `${notShipped(batch)}: merging ${batch.baseBranch} lost one of its migrations`,
       body:
         unreadable === true
-          ? `${note}\n\nNo gate ran and nothing was pushed. A Retry would stop here again until the notice is cleared.\n\n${CHECK_THE_JOURNAL}\n\nOnce the journal holds them all, answer "${LostChoice.Clear}" on this card and ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)} Abandon gives the batch up instead.`
-          : `${note}\n\nNo gate ran and nothing was pushed. Re-create the migration on the batch's branch and commit it.\n\n${RETRY}`,
+          ? `${note}\n\nNo gate ran and nothing was pushed. Trying again would stop here again until the notice is cleared.\n\n${CHECK_THE_JOURNAL}\n\nOnce the journal holds them all, answer "${LostChoice.Clear}" on this card and ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)} Give Up drops the work instead.`
+          : `${note}\n\nNo gate ran and nothing was pushed. Re-create the migration on its branch and commit it.\n\n${RETRY}`,
       detail:
         unreadable === true
           ? { ...lostMigrationsOffer(batch).detail, ...answers(batch) }
@@ -1087,7 +1088,7 @@ export const shipCards = {
       title: `${notShipped(batch)}: the install in its copy is broken`,
       // With no trustworthy pnpm a Retry meets the same refusal: it removes and installs nothing.
       // The daemon captures the login PATH once, at startup, so a PATH change needs a restart.
-      body: `${note}\n\nNo gate ran and nothing was pushed. This is the copy's packages, not the batch's code. ${noPnpm ? "Fix pnpm on the login shell's PATH first (a real program outside the project's checkouts, not a script or a version manager's shim): until then a Retry meets the same refusal and nothing changes. If you change PATH, restart 10db so it reads the new one, then Retry; a program replaced in a directory already on PATH needs only the Retry." : "Retry removes the copy's node_modules and installs again from the lockfile before the gate runs."}\n\n${RETRY}`,
+      body: `${note}\n\nNo gate ran and nothing was pushed. This is the copy's packages, not this work's code. ${noPnpm ? "Fix pnpm on the login shell's PATH first (a real program outside the project's checkouts, not a script or a version manager's shim): until then Try Again meets the same refusal and nothing changes. If you change PATH, restart 10db so it reads the new one, then press Try Again; a program replaced in a directory already on PATH needs only Try Again." : "Try Again removes the copy's node_modules and installs again from the lockfile before the gate runs."}\n\n${RETRY}`,
       detail: answers(batch),
     }),
   }),
@@ -1173,7 +1174,7 @@ function ended(batch: BatchDto): string {
     case BatchState.Closed:
       return 'closed with nothing to push';
     case BatchState.Abandoned:
-      return 'was abandoned';
+      return 'was given up';
     // Only a finished batch's checkout is switched back.
     case BatchState.Cutting:
     case BatchState.Open:
@@ -1229,7 +1230,7 @@ export const checkoutCards = {
       batch,
       place,
       'it has uncommitted changes',
-      `Batch "${batch.title}" ${ended(batch)}. 10db switches your checkout back to ${placeName(place)} when a batch ends, but only when nothing in it is uncommitted, and these files have changes:\n${listPaths(paths)}\n\nCommit, stash or discard them, then answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
+      `"${batch.title}" ${ended(batch)}. 10db switches your checkout back to ${placeName(place)} when work ends, but only when nothing in it is uncommitted, and these files have changes:\n${listPaths(paths)}\n\nCommit, stash or discard them, then answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
     ),
   ignored: (
     batch: BatchDto,
@@ -1241,21 +1242,21 @@ export const checkoutCards = {
       batch,
       place,
       `ignored files are where ${placeName(place)} has files`,
-      `Batch "${batch.title}" ${ended(batch)}. Switching your checkout back to ${placeName(place)} would overwrite or delete these git-ignored files, which git treats as disposable:\n${listPaths(paths)}\n\nMove what you need out of the way, then answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
+      `"${batch.title}" ${ended(batch)}. Switching your checkout back to ${placeName(place)} would overwrite or delete these git-ignored files, which git treats as disposable:\n${listPaths(paths)}\n\nMove what you need out of the way, then answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
     ),
   checkedOut: (batch: BatchDto, place: CheckoutPlace, path: string): Card =>
     leftCard(
       batch,
       place,
       `${placeName(place)} is checked out in another worktree`,
-      `Batch "${batch.title}" ${ended(batch)}. 10db switches your checkout back to ${placeName(place)} when a batch ends, but ${placeName(place)} is checked out in the worktree at ${path}, and git checks a branch out in one worktree at a time. Switch that worktree to another branch or remove it, then answer Switch back.`,
+      `"${batch.title}" ${ended(batch)}. 10db switches your checkout back to ${placeName(place)} when work ends, but ${placeName(place)} is checked out in the worktree at ${path}, and git checks a branch out in one worktree at a time. Switch that worktree to another branch or remove it, then answer Switch back.`,
     ),
   gone: (batch: BatchDto, project: Checkout, place: CheckoutPlace): Card =>
     leftCard(
       batch,
       place,
       `${placeName(place)} no longer exists`,
-      `Batch "${batch.title}" ${ended(batch)}. 10db switches your checkout back to where it was when the batch started, ${placeName(place)}, which is gone now. Switch to the base branch ${batch.baseBranch} here, or switch ${project.repoPath} to the branch you want yourself with git switch.`,
+      `"${batch.title}" ${ended(batch)}. 10db switches your checkout back to where it was when the work started, ${placeName(place)}, which is gone now. Switch to the base branch ${batch.baseBranch} here, or switch ${project.repoPath} to the branch you want yourself with git switch.`,
       batch.baseBranch,
     ),
   lanesRunning: (batch: BatchDto, project: Checkout, place: CheckoutPlace, lanes: number): Card =>
@@ -1263,14 +1264,14 @@ export const checkoutCards = {
       batch,
       place,
       `work is running in ${project.name}`,
-      `Batch "${batch.title}" ${ended(batch)}. 10db switches branches only when no lane runs in Your folder (${project.repoPath}); lanes in separate copies don't block it. ${String(lanes)} lane(s) run in Your folder now. Once they finish, answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
+      `"${batch.title}" ${ended(batch)}. 10db switches branches only when no task is running in Your folder (${project.repoPath}); tasks in separate copies don't block it. ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running in Your folder now. Once ${lanes === 1 ? 'it finishes' : 'they finish'}, answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
     ),
   failed: (batch: BatchDto, project: Checkout, place: CheckoutPlace, error: unknown): Card =>
     leftCard(
       batch,
       place,
       `10db could not switch it back to ${placeName(place)}`,
-      `Batch "${batch.title}" ${ended(batch)}. ${detailOf(error)}\n\nOnce that is fixed, answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
+      `"${batch.title}" ${ended(batch)}. ${detailOf(error)}\n\nOnce that is fixed, answer Switch back, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
     ),
 };
 
@@ -1359,7 +1360,7 @@ export const prCards = {
           },
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
           title: `Pull request for "${batch.title}" conflicts with ${base}`,
-          body: `${prUrl}\n\n${base} changed these files in ways that conflict with the batch's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
+          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
           detail: prDetail(batch, prUrl),
@@ -1374,7 +1375,7 @@ export const prCards = {
           },
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
           title: `Pull request for "${batch.title}" not updated: the ${stop.name} failed after merging ${base}`,
-          body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into the batch's branch, and the ${stop.name} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
+          body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and the ${stop.name} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
           detail: prDetail(batch, prUrl),
@@ -1426,7 +1427,7 @@ export const prCards = {
         `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
         CI_STOP_REASON[reason](fixes, note),
         `Pull request: ${prUrl}`,
-        `${rerun ? 'Retry reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
+        `${rerun ? 'Try Again reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
       ].join('\n\n'),
       foldKey: prCardKey.ciStopped(root.id),
       ...(rerun
@@ -1606,7 +1607,7 @@ export const prCards = {
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OneWayDoor),
       title: `Pull request closed without merging: "${batch.title}"`,
-      body: `${prUrl}\n\nThe batch's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nOn the Board, reopen a task to run it again, or close it if you don't want the work. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
+      body: `${prUrl}\n\nThe work's tasks are in Blocked on the Board, because their code is not on ${batch.baseBranch}.${keeps}\n\nOn the Board, reopen a task to run it again, or close it if you don't want the work. To land the existing work instead, reopen the pull request on GitHub and merge it there; 10db doesn't follow a reopened pull request, so close the tasks once it merges.`,
       foldKey: prCardKey.closed(batch.id),
       ...offer,
       detail: { ...prDetail(batch, prUrl), ...offer.detail },
@@ -1695,7 +1696,7 @@ export const branchCards = {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
     title: `Delete ${batch.branch ?? 'the branch'}? It holds ${commitsOf(commits)}`,
-    body: `Batch "${batch.title}" was abandoned, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits)} beyond ${batch.baseBranch}. 10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
+    body: `"${batch.title}" was given up, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits)} beyond ${batch.baseBranch}. 10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
     foldKey: branchCardKey.offer(batch.id),
     ...branchOffer(batch),
   }),
@@ -1708,8 +1709,8 @@ export const branchCards = {
     taskId: null,
     key: branchCardKey.deleted(batch.id),
     tone: 'info',
-    line: `Batch "${batch.title}" abandoned: ${batch.branch ?? 'its branch'} deleted`,
-    body: `The branch ${batch.branch ?? '(none)'} held no commits beyond ${batch.baseBranch}, so 10db deleted it${withWorktree ? " along with the batch's worktree" : ''}. Nothing was lost.`,
+    line: `"${batch.title}" given up: ${batch.branch ?? 'its branch'} deleted`,
+    body: `The branch ${batch.branch ?? '(none)'} held no commits beyond ${batch.baseBranch}, so 10db deleted it${withWorktree ? ' along with its worktree' : ''}. Nothing was lost.`,
   }),
   /** A Delete Branch answer git can't carry out while the branch is checked out. */
   checkedOut: (batch: BatchDto, path: string): Card => ({
@@ -1888,7 +1889,7 @@ export const leftOutCards = {
   ): Card => {
     const text = {
       title: `${leftOutSubject(attempt)}: ${why}`,
-      body: `Ship without it did not begin on ${leftOutNames(attempt)}: ${why}.\n\n${answerable ? `${leftOutBranch(attempt)} When that is settled, ${leftOutAgain(attempt)}` : attempt.revert ? `This answer changed nothing, and Ship without it no longer applies to this batch. The revert commit ${attempt.revert.slice(0, 9)} an earlier answer made stays on the branch.` : 'Ship without it changed nothing, and no longer applies to this batch.'}`,
+      body: `Ship without it did not begin on ${leftOutNames(attempt)}: ${why}.\n\n${answerable ? `${leftOutBranch(attempt)} When that is settled, ${leftOutAgain(attempt)}` : attempt.revert ? `This answer changed nothing, and Ship without it no longer applies to this work. The revert commit ${attempt.revert.slice(0, 9)} an earlier answer made stays on the branch.` : 'Ship without it changed nothing, and no longer applies to this work.'}`,
     };
     return answerable
       ? leftOutCard(batch, attempt, text)
@@ -1931,7 +1932,7 @@ export const leftOutCards = {
     const branch = batch.branch ?? 'the branch';
     const names = leftOutNames(attempt);
     const answerable = state === null || state === BatchState.Open || state === BatchState.Failed;
-    const lead = `Ship without it reverted the commits of ${names} on the batch's branch (revert commit ${revert.slice(0, 9)}), and then could not finish:\n\n${why.slice(0, 1500)}\n\n`;
+    const lead = `Ship without it reverted the commits of ${names} on the work's branch (revert commit ${revert.slice(0, 9)}), and then could not finish:\n\n${why.slice(0, 1500)}\n\n`;
     // The batch is over (abandoned, shipped or closed) when this is raised, so no later event closes the
     // card: the builder does.
     const dismissOnly = {
@@ -1947,18 +1948,18 @@ export const leftOutCards = {
         batch,
         { ...attempt, revert },
         {
-          title: `${names}: the revert is on the branch, but the batch did not move`,
-          body: `${lead}The revert stays on ${branch}, and nothing was shipped. ${names} ${one ? 'is' : 'are'} still failed here, and ${its} drawer does not yet say the work was left out. When that is settled, answer Ship without it again on this card: 10db leaves out the commits this revert covers, so it reverts nothing more of them, writes the notices and moves the batch on to ship. Ship anyway also ships the branch without ${its} changes, but leaves the revert unexplained in the drawer and the pull request.`,
+          title: `${names}: the revert is on the branch, but the work did not move on`,
+          body: `${lead}The revert stays on ${branch}, and nothing was shipped. ${names} ${one ? 'is' : 'are'} still failed here, and ${its} drawer does not yet say the work was left out. When that is settled, answer Ship without it again on this card: 10db leaves out the commits this revert covers, so it reverts nothing more of them, writes the notices and moves the work on to ship. Ship anyway also ships the branch without ${its} changes, but leaves the revert unexplained in the drawer and the pull request.`,
         },
       );
     const title = `${names}: the revert is on the branch`;
     if (state === BatchState.Abandoned)
       return {
         title,
-        body: `${lead}The batch was abandoned, so nothing will ship. The revert stays on ${branch}, with the branch's other commits.`,
+        body: `${lead}The work was given up, so nothing will ship. The revert stays on ${branch}, with the branch's other commits.`,
         ...dismissOnly,
       };
-    const body = `${lead}The batch is ${state.toLowerCase()}, so it went or goes on without ${its} changes: the revert is in the branch. The notices on ${names} were not written, so ${its} drawer does not say the work was left out. There is nothing to answer here.`;
+    const body = `${lead}The work is ${state.toLowerCase()}, so it went or goes on without ${its} changes: the revert is in the branch. The notices on ${names} were not written, so ${its} drawer does not say the work was left out. There is nothing to answer here.`;
     // A batch that shipped already will not ship again, so nothing would close the card.
     if (state === BatchState.Shipped || state === BatchState.Closed)
       return { title, body, ...dismissOnly };
@@ -1987,24 +1988,24 @@ export const leftOutCards = {
   conflict: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
     leftOutCard(batch, attempt, {
       title: `${leftOutSubject(attempt)}: reverting ${attempt.titles.length === 1 ? 'its' : 'their'} commits conflicts`,
-      body: `Ship without it reverts a failed task's commits on the batch's branch before shipping, and later commits changed these files in ways that conflict with that:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Resolve it on the branch (revert the commits by hand, or start a fix task in the batch), then ${leftOutAgain(attempt)}`,
+      body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and later commits changed these files in ways that conflict with that:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Resolve it on the branch (revert the commits by hand, or start a fix task on this work), then ${leftOutAgain(attempt)}`,
     }),
   /** A commit being undone resolved the conflict markers of a merge of the base, now in `paths`. */
   markers: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
     leftOutCard(batch, attempt, {
       title: `${leftOutSubject(attempt)}: ${attempt.titles.length === 1 ? 'its' : 'their'} commits resolved conflict markers`,
-      body: `Ship without it reverts a failed task's commits on the batch's branch before shipping, and one of them resolved the conflict markers a merge of ${batch.baseBranch} left in these files, so undoing it would put the markers back:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} ${attempt.revert ? 'Resolve' : 'Retry the task, or resolve'} the conflict on the branch without its commits (start a fix task in the batch), then ${leftOutAgain(attempt)}`,
+      body: `Ship without it reverts a failed task's commits on the work's branch before shipping, and one of them resolved the conflict markers a merge of ${batch.baseBranch} left in these files, so undoing it would put the markers back:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} ${attempt.revert ? 'Resolve' : 'Retry the task, or resolve'} the conflict on the branch without its commits (start a fix task on this work), then ${leftOutAgain(attempt)}`,
     }),
   /** Something else stopped the revert: `why` is git's or 10db's own words. */
   failed: (batch: BatchDto, attempt: LeftOutAttempt, why: string): Card =>
     leftOutCard(batch, attempt, {
       title: `${leftOutSubject(attempt)}: ${why.split('\n')[0]?.slice(0, 200) ?? why}`,
-      body: `Ship without it could not ${attempt.revert ? 'finish leaving out' : 'revert the commits of'} ${leftOutNames(attempt)} on the batch's branch:\n\n${why.slice(0, 1500)}\n\n${leftOutBranch(attempt)} Fix what it names, then ${leftOutAgain(attempt)}`,
+      body: `Ship without it could not ${attempt.revert ? 'finish leaving out' : 'revert the commits of'} ${leftOutNames(attempt)} on the work's branch:\n\n${why.slice(0, 1500)}\n\n${leftOutBranch(attempt)} Fix what it names, then ${leftOutAgain(attempt)}`,
     }),
   /** Uncommitted changes are in `paths`, which the revert writes. */
   blocked: (batch: BatchDto, attempt: LeftOutAttempt, paths: readonly string[]): Card =>
     leftOutCard(batch, attempt, {
       title: `${leftOutSubject(attempt)}: uncommitted changes are in the way`,
-      body: `Ship without it reverts a failed task's commits on the batch's branch, which writes these files, and they have uncommitted changes:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Commit or discard the changes, then ${leftOutAgain(attempt)}`,
+      body: `Ship without it reverts a failed task's commits on the work's branch, which writes these files, and they have uncommitted changes:\n${listPaths(paths)}\n\n${leftOutBranch(attempt)} Commit or discard the changes, then ${leftOutAgain(attempt)}`,
     }),
 };

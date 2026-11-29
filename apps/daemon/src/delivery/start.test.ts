@@ -385,7 +385,7 @@ describe('joining a batch', () => {
     await h.jobs.idle();
     expect(tasksIn(batch)).not.toContain(beta.id);
     const card = h.only(h.cards());
-    expect(card.title).toContain(`checkout is on main, the batch branch is ${batch.branch ?? ''}`);
+    expect(card.title).toContain(`checkout is on main, the work's branch is ${batch.branch ?? ''}`);
     expect(card.body).toContain(
       `Start the task again once the checkout is on ${batch.branch ?? ''}`,
     );
@@ -399,7 +399,7 @@ describe('joining a batch', () => {
     await h.jobs.stop();
     expect(tasksIn(batch)).not.toContain(gamma.id);
     const stopped = h.only(h.cards().filter((c) => c.title.includes('10db stopped first')));
-    expect(stopped.title).toBe('Not added to batch "Greetings": 10db stopped first');
+    expect(stopped.title).toBe('Couldn\'t add to "Greetings": 10db stopped first');
     expect(stopped.detail).toMatchObject({ batchId: batch.id, taskIds: [gamma.id] });
   });
 

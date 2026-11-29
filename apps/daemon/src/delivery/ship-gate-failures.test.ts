@@ -249,7 +249,7 @@ describe('a shipping gate that fails only in tests the batch could not have caus
     const card = h.only(h.cards());
     expect(card.title).toBe('Out of moves: 1 test fails in test · Greetings');
     expect(card.body).toMatch(
-      /^The gate fails in files the batch did not change, and 10db ran it twice\./,
+      /^The gate fails in files this work did not change, and 10db ran it twice\./,
     );
     expect(card.body).toContain('- src/ui/other.test.ts > flakes');
     expect(card.options.map((o) => o.label)).toEqual([

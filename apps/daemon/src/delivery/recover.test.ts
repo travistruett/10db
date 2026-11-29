@@ -109,7 +109,7 @@ describe('recoverBatches', () => {
     expect(report.deleted).toHaveLength(1);
     expect(listBatches(h.store.db)).toEqual([]);
     expect(h.only(h.cards()).title).toBe(
-      'Batch not started: 10db stopped while cutting the branch for "Greetings"',
+      '"Greetings" didn\'t start: 10db stopped while cutting its branch',
     );
     expect(h.git$('branch', '--list', leftover)).toContain(leftover);
     const next = await openBatch();
@@ -184,7 +184,7 @@ describe('recoverBatches', () => {
     await recover();
     await h.jobs.idle();
     expect(listBatches(h.store.db)).toEqual([]);
-    expect(h.only(h.cards()).title).toContain('Batch not started');
+    expect(h.only(h.cards()).title).toContain('Not started');
     expect(h.only(h.cards()).title).not.toContain('10db stopped');
     expect(listWorkstreams(h.store.db, {})).toMatchObject([
       { taskId: task.id, state: 'CANCELLED', batchId: null },
@@ -199,9 +199,7 @@ describe('recoverBatches', () => {
     h.git$('switch', '-q', '-c', batchBranchName(cutting.title, cutting.id));
     await recover();
     const card = h.only(h.cards());
-    expect(card.title).toBe(
-      'Batch not started: 10db stopped while cutting the branch for "Greetings"',
-    );
+    expect(card.title).toBe('"Greetings" didn\'t start: 10db stopped while cutting its branch');
     // Cancelled with the row, so the task can be started again.
     expect(listWorkstreams(h.store.db, {})).toMatchObject([
       { taskId: task.id, state: 'CANCELLED', batchId: null },
@@ -227,7 +225,7 @@ describe('recoverBatches', () => {
       failure: 'wrong_branch',
     });
     expect(h.only(h.cards()).title).toContain(
-      `failed: checkout is on main, the batch branch is ${batch.branch ?? ''}`,
+      `failed: checkout is on main, the work's branch is ${batch.branch ?? ''}`,
     );
     const launched: string[] = [];
     const scheduler = createScheduler({

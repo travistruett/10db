@@ -232,8 +232,8 @@ describe('shipping', () => {
     expect(card.title).toContain('the install in its copy is broken');
     expect(card.title).not.toContain('the gate failed');
     expect(card.body).toContain('.: tsx');
-    expect(card.body).toContain('Retry');
-    expect(card.body).toContain('Retry removes the copy');
+    expect(card.body).toContain('Try Again');
+    expect(card.body).toContain('Try Again removes the copy');
   });
 
   it('offers clearing the notice, or Abandon, when the list of lost migrations could not be read', async () => {
@@ -469,7 +469,7 @@ describe('shipping', () => {
         x.git$('switch', '-q', 'main');
       },
       failure: 'wrong_branch',
-      title: 'checkout is on main, the batch branch is',
+      title: "checkout is on main, the work's branch is",
     },
     {
       name: 'a gate that times out',
@@ -673,7 +673,7 @@ describe('the push', () => {
       const ended = await finishAll(batch);
       expect(ended).toMatchObject({ state: 'FAILED', failure: 'network' });
       const card = h.only(h.cards());
-      expect(card.title).toBe('Batch "Greetings" not shipped: git push ran past 1.0 s');
+      expect(card.title).toBe('"Greetings" didn\'t ship: git push ran past 1.0 s');
       expect(card.body).toContain('git push was still running after 1.0 s');
       const child = await ssh.childPid();
       await waitFor(() => !alive(child), 2_000);

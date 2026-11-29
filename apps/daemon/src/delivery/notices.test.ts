@@ -10,7 +10,7 @@ describe('the renumbered migrations notice', () => {
     const again = migrationNotices.renumbered(first, [{ from: '0042_x', to: '0044_x' }]);
 
     expect(lines(again)).toEqual([{ from: '0042_x', to: '0044_x' }]);
-    expect(again.line).toContain('1 of this batch');
+    expect(again.line).toContain('1 of this work');
     expect(again.body).toContain('0042_x → 0044_x');
     expect(again.body).not.toContain('0043_x');
   });

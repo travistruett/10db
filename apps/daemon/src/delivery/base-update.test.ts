@@ -929,7 +929,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         expect(run.ran).toBe(0);
         expect(state(path).status).toBe('');
         const card = regenerateNotice(batch.id);
-        expect(card.line).toBe(`Batch "Alpha": 10db couldn't regenerate files after merging main`);
+        expect(card.line).toBe(`"Alpha": 10db couldn't regenerate files after merging main`);
         expect(card.body).toContain('a commit 10db did not make');
       });
 
@@ -984,7 +984,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       expect(update.kind).toBe('uncarried');
       expect(update.kind === 'uncarried' && update.note).toContain(`${DB}/`);
       const card = regenerateNotice(batch.id);
-      expect(card.line).toBe(`Batch "Alpha": 10db couldn't regenerate files after merging main`);
+      expect(card.line).toBe(`"Alpha": 10db couldn't regenerate files after merging main`);
       expect(card.body).toContain(`- ${DB}/`);
       expect(card.body).toContain('exit 1');
       expect(card.body).toContain('/logs/generate.log');
@@ -1206,7 +1206,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         `${DB}/ (taken from origin/main`,
       );
       const card = regenerateNotice(batch.id);
-      expect(card.line).toBe(`Batch "Alpha": 10db couldn't regenerate files after merging main`);
+      expect(card.line).toBe(`"Alpha": 10db couldn't regenerate files after merging main`);
       expect(card.body).toContain(
         `regenerating changed nothing in ${DB}/, so the batch's own changes there are gone from it`,
       );
@@ -1749,7 +1749,7 @@ describe("bringing a queued batch's copy up to its base when a lane launches", (
     expect(h.only(getBatch(h.store.db, batch.id).notices)).toMatchObject({
       key: 'base-fetch',
       tone: 'warning',
-      line: "Couldn't fetch main: this lane started on the copy as it is",
+      line: "Couldn't fetch main: this task started on the copy as it is",
     });
     expect(h.cards()).toEqual([]);
     await createBaseUpdates(h.ctx).atLaunch(batch.id, signal);
@@ -1769,7 +1769,7 @@ describe("bringing a queued batch's copy up to its base when a lane launches", (
     expect(notice).toMatchObject({
       key: 'base-uncommitted',
       tone: 'warning',
-      line: 'Uncommitted changes in README.md: this lane started without main’s newer commits',
+      line: 'Uncommitted changes in README.md: this task started without main’s newer commits',
     });
     expect(notice.body).toContain('README.md');
     expect(notice.body).toContain('without the newer commits');

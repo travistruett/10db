@@ -137,7 +137,7 @@ export const uncarriedIn = (notice: Notice | undefined): UncarriedMigration[] | 
  * could clear the notice, so its steps wouldn't either.
  */
 const UNREADABLE_LOST =
-  "A merge of the base lost migrations of this batch's, and the list of them could not be read from the batch's lost-migrations notice, so 10db cannot tell whether the journal holds them. The notice's text may be cut short and may miss migrations lost since, so it is not the whole list. Re-creating migrations won't clear this notice, so don't: no gate passes and nothing ships while it stands. Only the builder ends it, by checking the journal and clearing the notice on the card 10db raised, or by abandoning the batch.";
+  "A merge of the base lost migrations of this work's, and the list of them could not be read from its lost-migrations notice, so 10db cannot tell whether the journal holds them. The notice's text may be cut short and may miss migrations lost since, so it is not the whole list. Re-creating migrations won't clear this notice, so don't: no gate passes and nothing ships while it stands. Only the builder ends it, by checking the journal and clearing the notice on the card 10db raised, or by giving up the work.";
 
 /** What the lost-migrations `notice` tells a lane or the builder: its text, while its list reads. */
 export const uncarriedSaid = (notice: Notice): string =>
@@ -159,8 +159,8 @@ export const migrationNotices = {
     return {
       key: NOTICE_KEY.migrationsUncarried,
       tone: 'warning',
-      line: `${String(lost.length)} of this batch's migrations ${one ? 'was' : 'were'} lost merging the base: ${lost.map((m) => m.tag).join(', ')}`,
-      body: `10db merged the base into this batch's branch, and both had added migrations, but it could not re-create these after the base's:\n${lost.map((m) => `- ${m.tag} (its file is in ${m.at})`).join('\n')}\n\nNo gate passes and nothing ships until the journal holds ${one ? 'it' : 'them all'}. The lane takes the migrations hazard, then re-creates ${one ? 'it' : 'each'} after the base's, in this order and under the same name: the package's generate with --name <name>, or for a hand-written one with --custom --name <name> and its SQL copied back byte for byte from the commit named.`,
+      line: `${String(lost.length)} of this work's migrations ${one ? 'was' : 'were'} lost merging the base: ${lost.map((m) => m.tag).join(', ')}`,
+      body: `10db merged the base into this work's branch, and both had added migrations, but it could not re-create these after the base's:\n${lost.map((m) => `- ${m.tag} (its file is in ${m.at})`).join('\n')}\n\nNo gate passes and nothing ships until the journal holds ${one ? 'it' : 'them all'}. The task takes the migrations hazard, then re-creates ${one ? 'it' : 'each'} after the base's, in this order and under the same name: the package's generate with --name <name>, or for a hand-written one with --custom --name <name> and its SQL copied back byte for byte from the commit named.`,
       record: JSON.stringify(lost),
     };
   },
@@ -183,8 +183,8 @@ export const migrationNotices = {
     return {
       key: NOTICE_KEY.migrationsRenumbered,
       tone: 'info',
-      line: `${String(all.length)} of this batch's migrations ${all.length === 1 ? 'was' : 'were'} renumbered after the base's`,
-      body: `10db merged the base into this batch's branch, and both had added migrations, so it re-created the batch's after the base's. These changed number:\n${renumberedLines(all)}\n\nDocs that name a renumbered migration are the lane's to fix: 10db changed only the migrations directory, so any doc, comment or test that names an old tag must be made to say the new one.`,
+      line: `${String(all.length)} of this work's migrations ${all.length === 1 ? 'was' : 'were'} renumbered after the base's`,
+      body: `10db merged the base into this work's branch, and both had added migrations, so it re-created this work's after the base's. These changed number:\n${renumberedLines(all)}\n\nDocs that name a renumbered migration are the task's to fix: 10db changed only the migrations directory, so any doc, comment or test that names an old tag must be made to say the new one.`,
       record: JSON.stringify(all),
     };
   },
@@ -217,7 +217,7 @@ export const supersededNotices = {
       key: NOTICE_KEY.supersededAttempt,
       tone: 'warning',
       line: `${named} started over; ${one ? 'its' : 'their'} failed attempt${one ? '' : 's'}' commits are still on this branch`,
-      body: `${named} failed in this batch and ${one ? 'was' : 'were'} started over in a new run, which does the work again from ${batch.baseBranch}. Nothing will run the failed attempt${one ? '' : 's'} again, but the commits ${one ? 'it' : 'they'} made are still on ${batch.branch ?? "the batch's branch"}, and no gate or review passed them. So this batch doesn't ship by itself.\n\nShip anyway puts those commits in the pull request with the other tasks' work, and the new run may then conflict with them or repeat them. To keep them out, revert them on the branch first, then Ship anyway, or abandon the batch.`,
+      body: `${named} failed here and ${one ? 'was' : 'were'} started over in a new run, which does the work again from ${batch.baseBranch}. Nothing will run the failed attempt${one ? '' : 's'} again, but the commits ${one ? 'it' : 'they'} made are still on ${batch.branch ?? 'the branch'}, and no gate or review passed them. So this work doesn't ship by itself.\n\nShip anyway puts those commits in the pull request with the other tasks' work, and the new run may then conflict with them or repeat them. To keep them out, revert them on the branch first, then Ship anyway, or give up the work.`,
     };
   },
   /**
@@ -230,8 +230,8 @@ export const supersededNotices = {
     return {
       key: NOTICE_KEY.supersededAttempt,
       tone: 'warning',
-      line: `${named} failed here and ${one ? 'its' : 'their'} start over was refused: this batch is waiting`,
-      body: `${named} failed in this batch and ${one ? 'was' : 'were'} started over, but that new start was refused, so nothing is running ${one ? 'it' : 'them'} now. This batch keeps the failed attempt${one ? '' : 's'} so ${one ? 'it' : 'they'} can still be retried, and doesn't ship by itself.\n\nStart ${one ? 'the task' : 'the tasks'} again to retry, or Ship anyway to ship the other tasks' work without ${one ? 'it' : 'them'}. Closing ${one ? 'the task' : 'the tasks'} lets the batch ship the rest by itself.`,
+      line: `${named} failed here and ${one ? 'its' : 'their'} start over was refused: this work is waiting`,
+      body: `${named} failed here and ${one ? 'was' : 'were'} started over, but that new start was refused, so nothing is running ${one ? 'it' : 'them'} now. This work keeps the failed attempt${one ? '' : 's'} so ${one ? 'it' : 'they'} can still be tried again, and doesn't ship by itself.\n\nStart ${one ? 'the task' : 'the tasks'} again to try again, or Ship anyway to ship the other tasks' work without ${one ? 'it' : 'them'}. Closing ${one ? 'the task' : 'the tasks'} lets the rest ship by itself.`,
     };
   },
 };
@@ -246,7 +246,7 @@ export const leftOutNotices = {
     key: LEFT_OUT_NOTICE_KEY,
     tone: 'info',
     line: `Left out of the pull request: ${count === 1 ? 'its commit was' : `its ${String(count)} commits were`} reverted`,
-    body: `This run failed, and you chose Ship without it. 10db reverted ${count === 1 ? 'its commit' : `its ${String(count)} commits`} on the batch's branch in one commit (${revert.slice(0, 9)}) before the batch shipped, so the pull request has none of this task's changes and all of the finished tasks'.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. A Retry keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
+    body: `This run failed, and you chose Ship without it. 10db reverted ${count === 1 ? 'its commit' : `its ${String(count)} commits`} on the branch in one commit (${revert.slice(0, 9)}) before the work shipped, so the pull request has none of this task's changes and all of the finished tasks'.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. Trying the task again keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
   }),
   /**
    * The run's record names `revert`, which is still on the branch, but no revert on the branch lists
@@ -258,14 +258,14 @@ export const leftOutNotices = {
     key: LEFT_OUT_NOTICE_KEY,
     tone: 'info',
     line: 'Left out of the pull request: its commits were already reverted',
-    body: `This run failed, and you chose Ship without it. Its commits on the batch's branch were reverted by an earlier answer (${revert.slice(0, 9)}) and none has been added since, so 10db reverted nothing more, and the pull request has none of this task's changes.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. A Retry keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
+    body: `This run failed, and you chose Ship without it. Its commits on the branch were reverted by an earlier answer (${revert.slice(0, 9)}) and none has been added since, so 10db reverted nothing more, and the pull request has none of this task's changes.\n\nTo bring the work back, start the task again; it runs from the base, not from the reverted commits. Trying the task again keeps the revert on the branch and tells the session so; the task is in the pull request only if the retried run commits again.\n\n${revertCommitLine(revert)}`,
   }),
   /** It had no commit on the branch, so the pull request already lacked its work. */
   nothingToRevert: (): Notice => ({
     key: LEFT_OUT_NOTICE_KEY,
     tone: 'info',
     line: 'Left out of the pull request: it had no commits to revert',
-    body: "This run failed, and you chose Ship without it. It had no commits on the batch's branch that were still there, so 10db reverted nothing, and the pull request has none of this task's changes.\n\nTo run the task again, start it again.",
+    body: "This run failed, and you chose Ship without it. It had no commits on the branch that were still there, so 10db reverted nothing, and the pull request has none of this task's changes.\n\nTo run the task again, start it again.",
   }),
 };
 
@@ -298,8 +298,8 @@ export const seedNotices = {
     return {
       key: NOTICE_KEY.seedSkipped,
       tone: 'warning',
-      line: `This copy has no ${named}: Your folder had a batch open when it was made`,
-      body: `A new copy usually gets a clone of Your folder's ignored ${dirs.length === 1 ? 'directory' : 'directories'} ${named}. A task in Your folder was unfinished when this copy was made, and a lane there can write those directories, so 10db cloned nothing into the copy. 10db can only rebuild node_modules, and only in a pnpm project, so ${named} ${dirs.length === 1 ? 'is' : 'are'} missing from the copy, and its gate may fail on that.\n\nTo get them, abandon this batch and start the task again once Your folder's batch has shipped or been abandoned, or make them in the copy yourself.`,
+      line: `This copy has no ${named}: Your folder had unfinished work when it was made`,
+      body: `A new copy usually gets a clone of Your folder's ignored ${dirs.length === 1 ? 'directory' : 'directories'} ${named}. A task in Your folder was unfinished when this copy was made, and a task there can write those directories, so 10db cloned nothing into the copy. 10db can only rebuild node_modules, and only in a pnpm project, so ${named} ${dirs.length === 1 ? 'is' : 'are'} missing from the copy, and its gate may fail on that.\n\nTo get them, give up this work and start the task again once the work in Your folder has shipped or been given up, or make them in the copy yourself.`,
     };
   },
   /**
@@ -321,7 +321,7 @@ export const seedNotices = {
     const cause = UNBUILT_CAUSE[why];
     const otherwise =
       why === 'seed_skipped'
-        ? ", or abandon this batch and start the task again once Your folder's batch has shipped or been abandoned"
+        ? ', or give up this work and start the task again once the work in Your folder has shipped or been given up'
         : '';
     return {
       key: NOTICE_KEY.scriptsSkipped,
@@ -339,20 +339,20 @@ export const landingNotices = {
     key: NOTICE_KEY.landingShipped,
     tone: 'info',
     line: `Part of ${landing}, which has already shipped`,
-    body: `This task belongs to the landing ${landing}, whose pull request (batch "${shipped}") has already shipped, so it can't join it. It makes a new batch and its own pull request, with its own CI run.`,
+    body: `This task belongs to the landing ${landing}, whose pull request ("${shipped}") has already shipped, so it can't join it. It makes a new pull request of its own, with its own CI run.`,
   }),
   behind: (branch: string, base: string, missing: number): Notice => ({
     key: NOTICE_KEY.landingBehind,
     tone: 'warning',
     line: `${branch} lacks ${String(missing)} commit${missing === 1 ? '' : 's'} ${base} has`,
-    body: `This work lands in ${branch}, and is built from it, but origin/${branch} doesn't hold ${String(missing)} commit${missing === 1 ? '' : 's'} that origin/${base} has, so the batch lacks any fix made there. Work landed in ${branch} also won't reach ${base} unless ${branch} is merged into it.\n\nIf ${branch} is no longer in use, change where this task lands to the base and start it again. Otherwise merge ${base} into ${branch} on origin first.`,
+    body: `This work lands in ${branch}, and is built from it, but origin/${branch} doesn't hold ${String(missing)} commit${missing === 1 ? '' : 's'} that origin/${base} has, so this work lacks any fix made there. Work landed in ${branch} also won't reach ${base} unless ${branch} is merged into it.\n\nIf ${branch} is no longer in use, change where this task lands to the base and start it again. Otherwise merge ${base} into ${branch} on origin first.`,
   }),
   /** The branch is not the project's default, and no other task under way or unfinished batch lands in it. */
   unused: (branch: string, base: string): Notice => ({
     key: NOTICE_KEY.landingUnused,
     tone: 'warning',
     line: `Nothing else under way lands in ${branch}`,
-    body: `This work lands in ${branch}, which isn't ${base}, the project's base branch, and no other task under way or unfinished batch lands in it. Tasks only filed against it, not started, don't count. A branch kept for a run of work is often retired once its last piece merges, and work landed in a retired branch never reaches ${base}.\n\nIf ${branch} is still in use, carry on. If it is retired, change where this task lands to the base and start it again.`,
+    body: `This work lands in ${branch}, which isn't ${base}, the project's base branch, and no other task under way or unfinished work lands in it. Tasks only filed against it, not started, don't count. A branch kept for a run of work is often retired once its last piece merges, and work landed in a retired branch never reaches ${base}.\n\nIf ${branch} is still in use, carry on. If it is retired, change where this task lands to the base and start it again.`,
   }),
 };
 
@@ -391,7 +391,7 @@ function regenerateSteps(batch: BatchDto, worktree: string, taken: readonly Take
     )
     .join('\n');
   const restores = dirs.map((d) => worktreeRestoreCommand(worktree, base, d)).join(', then ');
-  return `${each}\n\nMigrations are numbered in order, and ${named} is generated, so it is never merged by hand: the batch's migration has to be generated again on top of ${base}. In the worktree:\n1. ${worktreeMergeCommand(worktree, base)}, which stops at the conflict.\n2. ${restores}, which takes ${base}'s migrations whole and drops the batch's own.\n3. Run drizzle-kit generate the way the project does, in the package that holds ${named}, so the batch's schema change becomes the migration after ${base}'s latest.\n4. Resolve any other file listed above, then git add and git commit, with hooks off as in step 1.\n\nUntil then the gates test the branch without ${base}'s newer commits. The next gate tests the result, and this notice goes once the branch holds ${base}.`;
+  return `${each}\n\nMigrations are numbered in order, and ${named} is generated, so it is never merged by hand: this work's migration has to be generated again on top of ${base}. In the worktree:\n1. ${worktreeMergeCommand(worktree, base)}, which stops at the conflict.\n2. ${restores}, which takes ${base}'s migrations whole and drops this work's own.\n3. Run drizzle-kit generate the way the project does, in the package that holds ${named}, so this work's schema change becomes the migration after ${base}'s latest.\n4. Resolve any other file listed above, then git add and git commit, with hooks off as in step 1.\n\nUntil then the gates test the branch without ${base}'s newer commits. The next gate tests the result, and this notice goes once the branch holds ${base}.`;
 }
 
 /** A few paths for a card's one line. */
@@ -417,8 +417,8 @@ export const baseNotices = {
   ): Notice => ({
     key: NOTICE_KEY.baseRegenerate,
     tone: 'warning',
-    line: `Batch "${batch.title}": 10db couldn't regenerate files after merging ${batch.baseBranch}`,
-    body: `10db merged ${batch.baseBranch} into the batch's branch. Both sides changed generated files, which are regenerated from their sources and never merged by hand, so 10db took ${batch.baseBranch}'s version of these directories to regenerate them:\n${listPaths(dirs)}\n\nBut ${problem.why}.${problem.restored ? ` 10db removed what the failed run wrote there, so they hold ${batch.baseBranch}'s version as the merge left them.` : ''}\n\nRegenerate them in the worktree ${worktree} (each package's generate script) and commit the result. Until then the gates see generated files that may not match the sources${problem.logPath === null ? '' : `. The log: ${problem.logPath}`}.`,
+    line: `"${batch.title}": 10db couldn't regenerate files after merging ${batch.baseBranch}`,
+    body: `10db merged ${batch.baseBranch} into its branch. Both sides changed generated files, which are regenerated from their sources and never merged by hand, so 10db took ${batch.baseBranch}'s version of these directories to regenerate them:\n${listPaths(dirs)}\n\nBut ${problem.why}.${problem.restored ? ` 10db removed what the failed run wrote there, so they hold ${batch.baseBranch}'s version as the merge left them.` : ''}\n\nRegenerate them in the worktree ${worktree} (each package's generate script) and commit the result. Until then the gates see generated files that may not match the sources${problem.logPath === null ? '' : `. The log: ${problem.logPath}`}.`,
   }),
   /**
    * `worktree` is the batch's worktree, where the builder can merge by hand. A conflict that renumbers
@@ -432,7 +432,7 @@ export const baseNotices = {
   ): Notice => {
     const taken = context.taken ?? [];
     const reasons = context.reasons ?? new Map<string, string>();
-    const conflicting = `${batch.baseBranch} on origin changed these files in ways that conflict with the batch's own changes, and 10db couldn't settle them itself:\n${listPaths(paths.map((p) => (reasons.has(p) ? `${p}: ${reasons.get(p) ?? ''}` : p)))}`;
+    const conflicting = `${batch.baseBranch} on origin changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(paths.map((p) => (reasons.has(p) ? `${p}: ${reasons.get(p) ?? ''}` : p)))}`;
     const held = migrationsHeld(batch, context, 'the conflict is resolved');
     return {
       key: NOTICE_KEY.baseConflict,
@@ -444,7 +444,7 @@ export const baseNotices = {
       body:
         taken.length > 0
           ? `${conflicting}${held}\n\n${regenerateSteps(batch, worktree, taken)}`
-          : `${conflicting}${held}\n\nBefore each gate 10db merges ${batch.baseBranch} into the batch's branch, so the gate tests what the pull request would merge. It settles a conflict by itself when both sides only added lines at the same place, and regenerates the generated directories it knows the generator of; anything else needs a choice. A lane commits only its own files and never records a merge, so it can't make it. Until the conflict is resolved, the gates test the branch without ${batch.baseBranch}'s newer commits, so a failure they fix still shows.\n\nOnce the pull request is open, resolve it there (GitHub's Update branch, then Resolve conflicts). Or merge it yourself in the worktree: ${worktreeMergeCommand(worktree, batch.baseBranch)}. That command turns the repository's hooks off, because lanes write in the worktree, so the hook config there is theirs to choose. The next gate tests the result, and this notice goes once the branch holds ${batch.baseBranch}.`,
+          : `${conflicting}${held}\n\nBefore each gate 10db merges ${batch.baseBranch} into its branch, so the gate tests what the pull request would merge. It settles a conflict by itself when both sides only added lines at the same place, and regenerates the generated directories it knows the generator of; anything else needs a choice. A task commits only its own files and never records a merge, so it can't make it. Until the conflict is resolved, the gates test the branch without ${batch.baseBranch}'s newer commits, so a failure they fix still shows.\n\nOnce the pull request is open, resolve it there (GitHub's Update branch, then Resolve conflicts). Or merge it yourself in the worktree: ${worktreeMergeCommand(worktree, batch.baseBranch)}. That command turns the repository's hooks off, because tasks write in the worktree, so the hook config there is theirs to choose. The next gate tests the result, and this notice goes once the branch holds ${batch.baseBranch}.`,
     };
   },
   /**
@@ -457,7 +457,7 @@ export const baseNotices = {
     key: NOTICE_KEY.baseConflict,
     tone: 'info',
     line: `Resolving conflicts with ${batch.baseBranch}: ${shortPaths(paths)}`,
-    body: `${batch.baseBranch} on origin changed these files in ways that overlap the batch's own changes. 10db merged ${batch.baseBranch} into the batch's branch and left git's conflict markers in them for a session to resolve:\n${listPaths(paths)}\n\nThe session keeps both sides' work and commits the resolution; no gate runs on the branch until the markers are gone, so a gate never tests a branch without ${batch.baseBranch}'s newer commits. The builder is asked only if a resolution would change what either side does. This notice goes once the markers are resolved.`,
+    body: `${batch.baseBranch} on origin changed these files in ways that overlap this work's own changes. 10db merged ${batch.baseBranch} into its branch and left git's conflict markers in them for a session to resolve:\n${listPaths(paths)}\n\nThe session keeps both sides' work and commits the resolution; no gate runs on the branch until the markers are gone, so a gate never tests a branch without ${batch.baseBranch}'s newer commits. The builder is asked only if a resolution would change what either side does. This notice goes once the markers are resolved.`,
   }),
   /**
    * The batch shipped with its branch still in conflict with its base, and the worktree that held the
@@ -467,7 +467,7 @@ export const baseNotices = {
     key: NOTICE_KEY.baseConflict,
     tone: 'warning',
     line: `Pull request conflicts with ${batch.baseBranch}`,
-    body: `${batch.baseBranch} on origin changed files in ways that conflict with the batch's own changes, and the batch shipped anyway: the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} can't merge until the conflict is resolved.\n\nResolve it on GitHub (Update branch, then Resolve conflicts). 10db never resolves a conflict in a pull request.`,
+    body: `${batch.baseBranch} on origin changed files in ways that conflict with this work's own changes, and the work shipped anyway: the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} can't merge until the conflict is resolved.\n\nResolve it on GitHub (Update branch, then Resolve conflicts). 10db never resolves a conflict in a pull request.`,
   }),
   /**
    * A lane launched on the batch's copy as it is, because the base could not be fetched: anything
@@ -476,8 +476,8 @@ export const baseNotices = {
   fetchFailed: (batch: BatchDto, error: unknown): Notice => ({
     key: NOTICE_KEY.baseFetch,
     tone: 'warning',
-    line: `Couldn't fetch ${batch.baseBranch}: this lane started on the copy as it is`,
-    body: `10db brings ${batch.baseBranch} into a batch's copy when a lane launches, so the lane sees what merged while it waited. It couldn't fetch ${batch.baseBranch} from origin (${detailOf(error)}), so this lane started on the copy as it is, without any commits that merged into ${batch.baseBranch} since the copy was cut.\n\nThe next launch or gate fetches again, and this notice goes once a fetch works.`,
+    line: `Couldn't fetch ${batch.baseBranch}: this task started on the copy as it is`,
+    body: `10db brings ${batch.baseBranch} into a copy when a task launches, so the task sees what merged while it waited. It couldn't fetch ${batch.baseBranch} from origin (${detailOf(error)}), so this task started on the copy as it is, without any commits that merged into ${batch.baseBranch} since the copy was cut.\n\nThe next launch or gate fetches again, and this notice goes once a fetch works.`,
   }),
   /**
    * A lane launched on the batch's copy without the base's newer commits, because uncommitted changes
@@ -487,8 +487,8 @@ export const baseNotices = {
   uncommitted: (batch: BatchDto, paths: readonly string[]): Notice => ({
     key: NOTICE_KEY.baseUncommitted,
     tone: 'warning',
-    line: `Uncommitted changes in ${shortPaths(paths)}: this lane started without ${batch.baseBranch}’s newer commits`,
-    body: `10db brings ${batch.baseBranch} into a batch's copy when a lane launches, so the lane sees what merged while it waited. Uncommitted changes, most likely another task's of this batch that is still working, are in files ${batch.baseBranch} has changed:\n${listPaths(paths)}\n\n10db never overwrites them, so it didn't merge ${batch.baseBranch}, and this lane started without the newer commits on ${batch.baseBranch}. It may build on code that has since changed there.\n\nThe next launch or gate tries again once those changes are committed, and this notice goes once the branch holds ${batch.baseBranch}.`,
+    line: `Uncommitted changes in ${shortPaths(paths)}: this task started without ${batch.baseBranch}’s newer commits`,
+    body: `10db brings ${batch.baseBranch} into a copy when a task launches, so the task sees what merged while it waited. Uncommitted changes, most likely another task's of this work that is still going, are in files ${batch.baseBranch} has changed:\n${listPaths(paths)}\n\n10db never overwrites them, so it didn't merge ${batch.baseBranch}, and this task started without the newer commits on ${batch.baseBranch}. It may build on code that has since changed there.\n\nThe next launch or gate tries again once those changes are committed, and this notice goes once the branch holds ${batch.baseBranch}.`,
   }),
   /** `worktree` is the batch's worktree, which holds `paths`. */
   kept: (
@@ -500,7 +500,7 @@ export const baseNotices = {
     key: NOTICE_KEY.baseKept,
     tone: 'warning',
     line: `Can't take ${batch.baseBranch}: files git doesn't track are in the way (${shortPaths(paths)})`,
-    body: `${batch.baseBranch} on origin adds files where the batch's worktree ${worktree} holds files git doesn't track, most likely ignored ones such as a hand-made .env or a build directory:\n${listPaths(paths)}${migrationsHeld(batch, context, 'they are out of the way')}\n\n10db never overwrites or deletes them, so it didn't merge ${batch.baseBranch}, and the gates test the branch without its newer commits. A fix session is told to leave them. If you don't need them, move or delete them; otherwise leave the merge to the pull request. The next gate tries again, and this notice goes once the branch holds ${batch.baseBranch}.`,
+    body: `${batch.baseBranch} on origin adds files where the worktree ${worktree} holds files git doesn't track, most likely ignored ones such as a hand-made .env or a build directory:\n${listPaths(paths)}${migrationsHeld(batch, context, 'they are out of the way')}\n\n10db never overwrites or deletes them, so it didn't merge ${batch.baseBranch}, and the gates test the branch without its newer commits. A fix session is told to leave them. If you don't need them, move or delete them; otherwise leave the merge to the pull request. The next gate tries again, and this notice goes once the branch holds ${batch.baseBranch}.`,
   }),
 };
 
@@ -533,7 +533,7 @@ export const gateNotices = {
     key: NOTICE_KEY.gateRerun,
     tone: 'info',
     line: 'The gate passed when 10db ran it again',
-    body: `The shipping gate's first run failed${inSteps(steps)}. ${RERAN}, and it passed, so the batch went on to ship. These tests may be flaky:\n${testLines(steps)}`,
+    body: `The shipping gate's first run failed${inSteps(steps)}. ${RERAN}, and it passed, so the work went on to ship. These tests may be flaky:\n${testLines(steps)}`,
   }),
   /** The failing test files passed when 10db ran just them again, and the batch went on to ship. */
   flakyPassed: (tests: readonly FlakyTest[]): Notice => ({
@@ -567,7 +567,7 @@ export const ciNotices = {
     key: NOTICE_KEY.ciOutOfMoves,
     tone: 'warning',
     line: `CI still fails after ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'}; 10db asks you in ${String(afterMinutes)} minutes`,
-    body: `10db made ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'} for ${batch.prUrl ?? 'the pull request'} and its required checks still fail, so it starts no more. In ${String(afterMinutes)} minutes it asks you whether to spend more attempts, change the task, or close the pull request. If the checks pass or run again before then (a rerun, or a commit someone pushed), it asks nothing.`,
+    body: `10db made ${String(fixes)} ${fixes === 1 ? 'fix' : 'fixes'} for ${batch.prUrl ?? 'the pull request'} and its required checks still fail, so it starts no more. In ${String(afterMinutes)} minutes it asks you whether to keep trying, change the task, or give up and close the pull request. If the checks pass or run again before then (a rerun, or a commit someone pushed), it asks nothing.`,
   }),
 };
 
@@ -989,7 +989,7 @@ export const updateNotices = {
       key: NOTICE_KEY.update,
       tone: 'info',
       line: `10db merged ${base} into the pull request to start its checks`,
-      body: `The head of the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} had no run of the checks ${base} requires, minutes after it was pushed, so it would have waited for them for ever. 10db merged ${base} into the batch's branch, checked the result as it checks a batch before it ships, and pushed it, so GitHub starts its workflows on the new head.${settled}\n\nIf the checks still do not start, 10db says so on this task.`,
+      body: `The head of the pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} had no run of the checks ${base} requires, minutes after it was pushed, so it would have waited for them for ever. 10db merged ${base} into its branch, checked the result as it checks work before it ships, and pushed it, so GitHub starts its workflows on the new head.${settled}\n\nIf the checks still do not start, 10db says so on this task.`,
     };
   },
   /** 10db merged the base into a pull request whose failing checks were the base's, once the base passed them. */
@@ -1006,7 +1006,7 @@ export const updateNotices = {
       key: NOTICE_KEY.update,
       tone: 'info',
       line: `10db merged ${base} into the pull request, which failed checks ${base} failed too`,
-      body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} failed required checks that ${base} failed as well, so 10db started no fix. ${base} passes them again, so 10db merged ${base} into the batch's branch, checked the result as it checks a batch before it ships, and pushed it: its checks now run on a head that holds the fix.${settled}`,
+      body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} failed required checks that ${base} failed as well, so 10db started no fix. ${base} passes them again, so 10db merged ${base} into its branch, checked the result as it checks work before it ships, and pushed it: its checks now run on a head that holds the fix.${settled}`,
     };
   },
   /** `resolved` are the conflicts 10db settled in the merge, by path and how. */
@@ -1026,7 +1026,7 @@ export const updateNotices = {
         resolved.length === 0
           ? `10db merged ${base} into the pull request`
           : `10db merged ${base} into the pull request, resolving ${shortPaths(resolved.map((r) => r.path))}`,
-      body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} conflicted with ${base}. 10db merged ${base} into the batch's branch, checked the result as it checks a batch before it ships, and pushed it onto the pull request.\n\n${files}\n\nThe merge commit lists them. The pull request merges once GitHub has checked the new head.`,
+      body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} conflicted with ${base}. 10db merged ${base} into its branch, checked the result as it checks work before it ships, and pushed it onto the pull request.\n\n${files}\n\nThe merge commit lists them. The pull request merges once GitHub has checked the new head.`,
     };
   },
 };
@@ -1056,7 +1056,7 @@ export const mergeNotices = {
     key: NOTICE_KEY.merge,
     tone: 'warning',
     line: `Pull request waits for you to merge it: ${batch.baseBranch} has no required checks and only the pre-check ran`,
-    body: `Batch "${batch.title}" was checked on the Mac by the project's pre-check, which stands in for the gate only where ${batch.baseBranch} has required checks on GitHub. It has none, so nothing but the pre-check would have checked this work, and 10db did not merge it.\n\nThe pull request is open and waits for you to merge it: ${prUrl}\n\nReview and merge it yourself, add required checks to ${batch.baseBranch}, or clear the project's pre-check in Settings › General to run the full gate again.`,
+    body: `"${batch.title}" was checked on the Mac by the project's pre-check, which stands in for the gate only where ${batch.baseBranch} has required checks on GitHub. It has none, so nothing but the pre-check would have checked this work, and 10db did not merge it.\n\nThe pull request is open and waits for you to merge it: ${prUrl}\n\nReview and merge it yourself, add required checks to ${batch.baseBranch}, or clear the project's pre-check in Settings › General to run the full gate again.`,
   }),
   /** GitHub turned this one pull request down, or gh could not ask. */
   refused: (prUrl: string, error: unknown): Notice => ({
