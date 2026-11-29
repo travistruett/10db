@@ -21,8 +21,10 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
 - **The proxy** (`app-proxy.ts`) checks the session token with no storage read; an expired one goes to the
   object to be refreshed for the live generation. It takes out every `x-10db-*` header and the router's own
   cookies, signs, and fetches `https://t-<install>.<domain>` with `cache: 'no-store'` (`door-request.ts`, which
-  every fetch of the tunnel goes through). Only the head is timed (4 s); a timeout, 502 or 530 is the asleep
-  page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host, in any
+  every fetch of the tunnel goes through); only the Worker calls it. A Durable Object's fetch of the tunnel's name
+  comes back in through the front door to the router's own route and gets "This link has ended" (seen live), so
+  the object hands the check's `hello` back to the Worker (`ControlAnswer.hello`) and the shell's Send leaves the
+  mail hint to the Worker. Only the head is timed (4 s); a timeout, 502 or 530 is the asleep page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host, in any
   spelling: the guard decodes escapes, collapses slashes, resolves dot segments and ignores case. The door
   key is kept per isolate for 60 s; a 401 under a cached key asks the object again and, when the key changed
   and the request has no body, sends once more, so a rotation doesn't wait out the cache.
