@@ -214,6 +214,13 @@ import { HandoffInput } from './handoff';
 import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
 import { PutSharingBody, SharingStatusDto } from './sharing';
+import {
+  ConnectReviewRouterBody,
+  ReviewNote,
+  ReviewRoadTestDto,
+  ReviewRouterStatusDto,
+  ReviewSend,
+} from './review';
 import { EventTicketDto } from './stream-ticket';
 import {
   DecisionDto,
@@ -403,6 +410,11 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pair-response': PairResponse,
   'sharing-status-dto': SharingStatusDto,
   'put-sharing-body': PutSharingBody,
+  'review-router-status-dto': ReviewRouterStatusDto,
+  'review-road-test-dto': ReviewRoadTestDto,
+  'connect-review-router-body': ConnectReviewRouterBody,
+  'review-send': ReviewSend,
+  'review-note': ReviewNote,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,

@@ -49,6 +49,7 @@ export * from './inbox-rows';
 export { DevUiConnectionDto, HealthPublicResponse, HealthResponse } from './health';
 export * from './devices';
 export * from './sharing';
+export * from './review';
 export * from './stream-ticket';
 export * from './ids';
 export * from './github';
