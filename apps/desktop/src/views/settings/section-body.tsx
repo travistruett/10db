@@ -12,6 +12,7 @@ import { AppearanceSection } from './appearance-section';
 import { KeepAwakeSection } from './keep-awake-section';
 import { LanePermissionsSection } from './lane-permissions-section';
 import { DevicesSection } from './devices-section';
+import { HostSection } from './host-section';
 import { RemoteAccessSection } from './remote-access-section';
 import { PeopleSection } from './people/people-section';
 import { ProjectSharing } from './sharing-section';
@@ -154,6 +155,8 @@ export function SectionBody({
           <PlannedRemainder section={section} />
         </>
       );
+    case SettingsSectionKey.Host:
+      return <HostSection />;
     case SettingsSectionKey.ProjectTrust:
       return project ? (
         <ProjectTrustSection key={project.id} project={project} />

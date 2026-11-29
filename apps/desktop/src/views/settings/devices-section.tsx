@@ -1,11 +1,9 @@
 import { DevicePlatform, SharingState, type DeviceDto } from '@10db/contracts';
-import { Alert, Button, Group, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Stack, Table, Text } from '@mantine/core';
 import { IconDevices } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useDevices, useRevokeDevice } from '../../daemon/device-queries';
-import { AddHostModal } from '../../hosts/add-host-modal';
-import { hostsAvailable } from '../../hosts/host-store';
 import { useSharing } from '../../daemon/sharing-queries';
 import { PairDeviceModal } from './pair-device-modal';
 import { ConfirmModal } from '../../shell/confirm-modal';
@@ -40,7 +38,6 @@ export function DevicesSection() {
   const revoke = useRevokeDevice();
   const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const [pairing, setPairing] = useState(false);
-  const [adding, setAdding] = useState(false);
   const ready = useSharing().data?.state === SharingState.Ready;
   const rows = devices.data ?? [];
   return (
@@ -48,33 +45,15 @@ export function DevicesSection() {
       <SettingsPageHeader
         sectionKey={SettingsSectionKey.Devices}
         actions={
-          <Group gap="sm">
-            {hostsAvailable() ? (
-              <Button
-                variant="default"
-                onClick={() => {
-                  setAdding(true);
-                }}
-              >
-                Add Host
-              </Button>
-            ) : null}
-            <Button
-              disabled={!ready}
-              onClick={() => {
-                setPairing(true);
-              }}
-            >
-              {ready ? 'Pair a Device' : 'Finish Remote Access first'}
-            </Button>
-          </Group>
+          <Button
+            disabled={!ready}
+            onClick={() => {
+              setPairing(true);
+            }}
+          >
+            {ready ? 'Pair a Device' : 'Finish Remote Access first'}
+          </Button>
         }
-      />
-      <AddHostModal
-        opened={adding}
-        onClose={() => {
-          setAdding(false);
-        }}
       />
       <PairDeviceModal
         opened={pairing}

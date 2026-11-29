@@ -12,28 +12,9 @@ import {
 import { useState, type SyntheticEvent } from 'react';
 import type { HostRef } from '../daemon/connection';
 import { cssVariablesResolver, theme } from '../theme';
-import { readHostState, selectHost } from './host-store';
+import { readHostState } from './host-store';
 import { hostPairingFailureText, pairWithHost } from './pair-host';
-
-/** Use This Mac: the window goes back to this Mac's own daemon, and the host's entry stays for later. */
-function UseThisMac({ onError }: { readonly onError: (reason: string) => void }) {
-  const [leaving, setLeaving] = useState(false);
-  return (
-    <Button
-      variant="default"
-      loading={leaving}
-      onClick={() => {
-        setLeaving(true);
-        selectHost(null).catch((error: unknown) => {
-          setLeaving(false);
-          onError(error instanceof Error ? error.message : String(error));
-        });
-      }}
-    >
-      Use This Mac
-    </Button>
-  );
-}
+import { UseThisMac } from './use-this-mac';
 
 /**
  * The Keychain refused the host's item (locked, denied). The item may be fine once it unlocks, and pairing again
