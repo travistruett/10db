@@ -76,10 +76,9 @@ export function credentialMiddleware(deps: CredentialDeps): MiddlewareHandler<Ap
       const id = bearer.startsWith(DEVICE_PREFIX) ? deps.devices.authenticate(bearer) : null;
       if (id === null) return UNKNOWN;
       // A frame drawing a screen holds its window's full token and marks its requests, so the daemon holds
-      // them as it holds a render token's: a screen's reads, and no stream ticket. The mark only narrows.
-      const screenRead =
-        c.req.header(SCREEN_READ_HEADER) === '1' &&
-        (route === RouteClass.Api || route === RouteClass.Ticket);
+      // them as it holds a render token's on every route: a screen's reads, no claim, answer or stream
+      // ticket. The mark only narrows.
+      const screenRead = c.req.header(SCREEN_READ_HEADER) === '1';
       return {
         credential: Credential.Device,
         principal: screenRead ? { kind: 'render' } : { kind: 'device', deviceId: id },

@@ -1344,13 +1344,36 @@ export function createApp(deps: ApiDeps) {
       ),
       async (c) => {
         if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
-        const request = await deps.screens.claim(c.req.raw.signal, c.req.valid('json'));
+        const principal = c.var.principal;
+        const shared = listenerOf(c.env) === Listener.Share;
+        // A device's ask ends when the device is revoked or sharing stops, as its sockets do, so a revoked
+        // device is never handed a request it is still waiting on.
+        const ended = new AbortController();
+        const forget =
+          shared && principal.kind === 'device'
+            ? deps.sockets.add(
+                { scope: TicketScope.Full, deviceId: principal.deviceId, listener: Listener.Share },
+                {
+                  close: () => {
+                    ended.abort();
+                  },
+                },
+              )
+            : () => undefined;
+        let request: ScreenRenderRequest | null;
+        try {
+          request = await deps.screens.claim(
+            AbortSignal.any([c.req.raw.signal, ended.signal]),
+            c.req.valid('json'),
+          );
+        } finally {
+          forget();
+        }
+        if (ended.signal.aborted) return c.json({ error: 'unauthorized' }, 401);
         if (request === null) return c.body(null, 204);
-        // The render token never leaves this Mac: a device's frame reads over its window's own token,
-        // which the daemon holds to a screen's reads by the frame's header.
-        return c.json(
-          c.var.principal.kind === 'device' ? { ...request, token: WINDOW_READS } : request,
-        );
+        // The render token never leaves this Mac: a frame on the share listener reads over its window's own
+        // token, which the daemon holds to a screen's reads by the frame's header.
+        return c.json(shared ? { ...request, token: WINDOW_READS } : request);
       },
     )
     .post(
