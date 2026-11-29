@@ -38,6 +38,9 @@ const frame = previewFrame(appOrigin, {
   picker: (message) => {
     panel.fromFrame(message);
   },
+  refused: (id) => {
+    panel.refusePick(id);
+  },
   loaded: () => {
     panel.frameLoaded();
   },

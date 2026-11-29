@@ -93,9 +93,20 @@ export function readPickerMessage(data: unknown): PickerMessage | null {
   return { v: V, kind, id, route: where, pick };
 }
 
+/** The id of a `picked` message whose other fields failed, so the page's badge can be dropped. */
+function refusedPickId(data: unknown): string | null {
+  const message = objectOf(data);
+  if (message === null || field(message, 'v') !== V || field(message, 'kind') !== 'picked')
+    return null;
+  const id = field(message, 'id');
+  return typeof id === 'string' && PICK_ID.test(id) ? id : null;
+}
+
 export interface FrameEvents {
   /** A checked message from the app's picker. */
   picker(message: PickerMessage): void;
+  /** A pick the shell passes over for a field that failed its check: its id, so the badge can be dropped. */
+  refused(id: string): void;
   /** The frame finished loading a document. */
   loaded(): void;
 }
@@ -132,6 +143,10 @@ export function previewFrame(appOrigin: string, events: FrameEvents): PreviewFra
     }
     const picked = readPickerMessage(event.data);
     if (picked !== null) events.picker(picked);
+    else {
+      const id = refusedPickId(event.data);
+      if (id !== null) events.refused(id);
+    }
   });
 
   frame.addEventListener('load', () => {

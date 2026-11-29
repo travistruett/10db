@@ -20,21 +20,39 @@ export function elementTitle(element: Element): string {
   return text === '' ? tag : `${tag} “${text.length > 28 ? `${text.slice(0, 28)}…` : text}”`;
 }
 
-/** A selector for the element: its id when it has one, else tags and positions up from the nearest id. */
-export function selectorOf(element: Element): string {
+const SELECTOR_MAX = 500;
+
+/**
+ * A selector that finds exactly this element: an id counts only when it is the page's one, and the path climbs
+ * until `querySelector` returns the element. Null when none is found or it would not fit, never a cut one.
+ */
+export function selectorOf(element: Element): string | null {
   const parts: string[] = [];
   let node: Element | null = element;
-  for (let depth = 0; node !== null && node !== document.documentElement && depth < 8; depth += 1) {
-    if (node.id !== '') {
-      parts.unshift(`#${CSS.escape(node.id)}`);
-      break;
+  while (node !== null && node !== document.documentElement) {
+    const id = node.id === '' ? null : `#${CSS.escape(node.id)}`;
+    if (id !== null && document.querySelectorAll(id).length === 1) parts.unshift(id);
+    else {
+      const tag = CSS.escape(node.tagName.toLowerCase());
+      const parent: Element | null = node.parentElement;
+      const current: Element = node;
+      const same =
+        parent === null
+          ? []
+          : Array.from(parent.children).filter((c) => c.tagName === current.tagName);
+      parts.unshift(
+        same.length > 1 ? `${tag}:nth-of-type(${String(same.indexOf(current) + 1)})` : tag,
+      );
     }
-    const tag = node.tagName.toLowerCase();
-    const parent: Element | null = node.parentElement;
-    const same =
-      parent === null ? [] : Array.from(parent.children).filter((c) => c.tagName === node?.tagName);
-    parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${String(same.indexOf(node) + 1)})` : tag);
-    node = parent;
+    const selector = parts.join(' > ');
+    try {
+      if (document.querySelector(selector) === element)
+        return selector.length <= SELECTOR_MAX ? selector : null;
+    } catch {
+      return null;
+    }
+    if (id !== null && parts[0] === id) return null;
+    node = node.parentElement;
   }
-  return parts.join(' > ').slice(0, 500);
+  return null;
 }
