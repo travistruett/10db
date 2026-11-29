@@ -24,6 +24,7 @@ import { silentLogger } from '../log';
 import { precedentCandidates, precedentFor } from '../trust';
 import { precedentFoldKey, refreshPrecedentCard } from './precedent-card';
 import { createPrecedentService } from './precedent-service';
+import { createInboxService } from './service';
 
 let close: () => void;
 let store: Store;
@@ -187,6 +188,35 @@ describe('standing approvals proposed on one card', () => {
     );
     expect(listPrecedents(store.db, project.id).map((r) => r.state)).toEqual(['active', 'active']);
     expect(listTrustGrants(store.db, project.id)).toEqual([]);
+  });
+
+  it('stays dismissed over a restart until a new skip of the kind arrives', async () => {
+    const { project, runs, state, clock, service } = setup();
+    const [a, b] = runs;
+    if (a === undefined || b === undefined) throw new Error('two runs');
+    for (const n of ['one', 'two']) skip(a, 'make t', `make t ${n}`);
+    skip(b, 'make t', 'make t three');
+    await service.refresh(project.id);
+    const first = openCard(project.id);
+    if (first === undefined) throw new Error('the card is raised');
+
+    clock.advance(60_000);
+    const inbox = createInboxService({ state, onParkedAnswer: () => undefined });
+    inbox.answer(first.id, { choice: 'dismissed' });
+    expect(openCard(project.id)).toBeUndefined();
+
+    // The start-up sweep sees the same skips and raises nothing.
+    clock.advance(60_000);
+    await service.refresh(project.id);
+    expect(openCard(project.id)).toBeUndefined();
+
+    // A skip after the dismissal raises the card again.
+    clock.advance(60_000);
+    skip(a, 'make t', 'make t four');
+    await service.refresh(project.id);
+    const again = openCard(project.id);
+    expect(again?.id).not.toBe(first.id);
+    expect(again?.title).toContain('4 skips');
   });
 
   it('offers no key the store would refuse, and a default kind that always fits', async () => {

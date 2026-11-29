@@ -54,7 +54,14 @@ export function claimScopeOf(
   ws: { readonly batchId: BatchId | null },
 ): BatchId | undefined {
   if (ws.batchId === null) return undefined;
-  return getBatch(db, ws.batchId).worktreePath !== null ? ws.batchId : undefined;
+  return claimScopeOfBatch(getBatch(db, ws.batchId));
+}
+
+/** `claimScopeOf` for a run whose batch is already read. */
+export function claimScopeOfBatch(
+  batch: Pick<BatchDto, 'id' | 'worktreePath'> | null,
+): BatchId | undefined {
+  return batch !== null && batch.worktreePath !== null ? batch.id : undefined;
 }
 
 /** Where a batch's work, gate and checks run: its worktree while it has one, else its project's checkout. */

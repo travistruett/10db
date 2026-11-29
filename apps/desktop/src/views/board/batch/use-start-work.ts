@@ -112,13 +112,8 @@ export function useStartWork(projectId: ProjectId) {
  * started, not awaited: a promise `onSettled` returns would hold Start's spinner until every list is read again.
  */
 function refetchAfterStart(queryClient: QueryClient): void {
-  for (const queryKey of [
-    queryKeys.projects,
-    ['batches'],
-    ['tasks'],
-    ['workstreams'],
-    ['candidates'],
-  ]) {
+  // The runs a start makes arrive with their own events, which patch the run lists.
+  for (const queryKey of [queryKeys.projects, ['batches'], ['tasks'], ['candidates']]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }

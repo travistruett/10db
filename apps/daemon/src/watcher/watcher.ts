@@ -12,7 +12,6 @@ import {
   WorkstreamId,
   WorkstreamState,
   TaskStatus,
-  type TaskId,
   BatchId,
   BuilderOwns,
   CardDecider,
@@ -31,7 +30,7 @@ import {
   getBatch,
   getInboxItem,
   getProject,
-  getTask,
+  activeClaimsOf,
   findOpenByFoldKey,
   getWorkstream,
   getWorkstreamRow,
@@ -42,12 +41,14 @@ import {
   listPassDirt,
   listSharedChanges,
   listPassTasks,
-  listPermissionRules,
+  listLanePermissionRules,
   listActiveProjects,
   listWorkstreamCommitShas,
   latestHandoff,
   listSkipsForWorkstream,
-  listWorkstreams,
+  listRetryableFailedRuns,
+  listWorkstreamPlaces,
+  type WorkstreamPlace,
   setAppSetting,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -296,6 +297,21 @@ export function createWatcher(deps: {
   function worktreeBatchOf(ws: { readonly batchId: BatchId | null }): BatchId | null {
     if (ws.batchId === null) return null;
     return getBatch(db, ws.batchId).worktreePath === null ? null : ws.batchId;
+  }
+
+  /** `worktreeBatchOf` for a run read with its place, which already holds its batch's worktree. */
+  function placeBatchOf(ws: WorkstreamPlace): BatchId | null {
+    return ws.batchId !== null && ws.worktreePath !== null ? ws.batchId : null;
+  }
+
+  /** The checkout a run works in, as `checkoutOf` finds it, from its place. */
+  function placeRootOf(ws: WorkstreamPlace): string {
+    return ws.batchId !== null && ws.worktreePath !== null ? ws.worktreePath : ws.repoPath;
+  }
+
+  /** The ids of every unfinished run. */
+  function activeIds(): Set<WorkstreamId> {
+    return new Set(listWorkstreamPlaces(db, { states: ACTIVE_STATES }).map((ws) => ws.id));
   }
 
   function unwatch(root: string): void {
@@ -669,8 +685,8 @@ export function createWatcher(deps: {
    * update stands for when it failed.
    */
   function retryableFailedRuns(project: ProjectDto, batchId: BatchId | null): EndedRun[] {
-    return listWorkstreams(db, { states: [WorkstreamState.Failed], projectId: project.id })
-      .filter((ws) => worktreeBatchOf(ws) === batchId && isTasksRun(ws.taskId, ws.id))
+    return listRetryableFailedRuns(db, project.id)
+      .filter((ws) => placeBatchOf(ws) === batchId)
       .map((ws) => {
         const handoff = latestHandoff(db, ws.id)?.content;
         return {
@@ -686,16 +702,6 @@ export function createWatcher(deps: {
           ],
         };
       });
-  }
-
-  /** Whether the task is open and `run` is its current run. */
-  function isTasksRun(taskId: TaskId, run: WorkstreamId): boolean {
-    try {
-      const task = getTask(db, taskId);
-      return task.status === TaskStatus.Open && task.workstreamId === run;
-    } catch {
-      return false;
-    }
   }
 
   /**
@@ -725,7 +731,12 @@ export function createWatcher(deps: {
     const pass = findOpenPass(db, project.id);
     if (!pass) return null;
     const recent = new Date(deps.state.now()).getTime() - batchMs - TURN_END_SLACK_MS;
-    return listPassTasks(db, pass.id).flatMap((task) => {
+    const tasks = listPassTasks(db, pass.id);
+    const held = activeClaimsOf(
+      db,
+      tasks.flatMap((task) => (task.workstreamId === null ? [] : [task.workstreamId])),
+    );
+    return tasks.flatMap((task) => {
       if (task.workstreamId === null) return [];
       const ws = getWorkstreamRow(db, task.workstreamId);
       const latest = latestPassTurn(db, task.id);
@@ -739,7 +750,7 @@ export function createWatcher(deps: {
             ws.state === WorkstreamState.HandingOff ||
             (ws.id === ending && latest !== undefined && endedAt === null) ||
             (endedAt !== null && new Date(endedAt).getTime() >= recent),
-          claims: activeClaims(db, ws.id).map((c) => ({ kind: c.kind, name: c.name })),
+          claims: (held.get(ws.id) ?? []).map((c) => ({ kind: c.kind, name: c.name })),
         },
       ];
     });
@@ -806,21 +817,24 @@ export function createWatcher(deps: {
     alsoHeldBy: WorkstreamId | null,
   ): { strays: string[]; candidates: WorkstreamId[] } {
     const isPerCopy = perCopyClaims(project);
-    const inScope = (ws: { readonly batchId: BatchId | null }) => worktreeBatchOf(ws) === batchId;
-    const holders = listWorkstreams(db, { states: claimStates, projectId: project.id });
+    const inScope = (ws: WorkstreamPlace) => placeBatchOf(ws) === batchId;
+    // Every state asked for here is an active one, so one read of the active runs answers both lists.
+    const places = listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId: project.id });
+    const holders = places.filter((ws) => claimStates.includes(ws.state));
     const ids = holders.map((ws) => ws.id);
     const areaHolders = new Set(holders.filter(inScope).map((ws) => ws.id));
     if (alsoHeldBy) {
       areaHolders.add(alsoHeldBy);
       if (!ids.includes(alsoHeldBy)) ids.push(alsoHeldBy);
     }
+    const held = activeClaimsOf(db, ids);
     const claims = ids.flatMap((id) =>
-      activeClaims(db, id)
+      (held.get(id) ?? [])
         .filter((c) => !isPerCopy(c) || areaHolders.has(id))
         .map((c) => ({ kind: c.kind, name: c.name })),
     );
-    const candidates = listWorkstreams(db, { states: WATCHED_STATES, projectId: project.id })
-      .filter(inScope)
+    const candidates = places
+      .filter((ws) => WATCHED_STATES.includes(ws.state) && inScope(ws))
       .map((ws) => ws.id);
     return { strays: findStrays(paths, project, claims), candidates };
   }
@@ -834,15 +848,17 @@ export function createWatcher(deps: {
   ): void {
     if (paths.length === 0) return;
     const isPerCopy = perCopyClaims(project);
-    const holders: ClaimHolder[] = listWorkstreams(db, {
-      states: ACTIVE_STATES,
-      projectId: project.id,
-    }).map((ws) => ({
+    const places = listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId: project.id });
+    const held = activeClaimsOf(
+      db,
+      places.map((ws) => ws.id),
+    );
+    const holders: ClaimHolder[] = places.map((ws) => ({
       id: ws.id,
       // A lane in another checkout holds its claims but isn't writing here, so a write into them is foreign.
-      running: LANE_STATES.includes(ws.state) && worktreeBatchOf(ws) === batchId,
-      claims: activeClaims(db, ws.id)
-        .filter((c) => !isPerCopy(c) || worktreeBatchOf(ws) === batchId)
+      running: LANE_STATES.includes(ws.state) && placeBatchOf(ws) === batchId,
+      claims: (held.get(ws.id) ?? [])
+        .filter((c) => !isPerCopy(c) || placeBatchOf(ws) === batchId)
         .map((c) => ({ kind: c.kind, name: c.name })),
     }));
     const untrusted = new Set(withoutTrusted(project, site, paths));
@@ -1003,7 +1019,7 @@ export function createWatcher(deps: {
    */
   function forgetEndedLanes(): void {
     if (excusedWrites.size === 0) return;
-    const active = new Set(listWorkstreams(db, { states: ACTIVE_STATES }).map((ws) => ws.id));
+    const active = activeIds();
     let forgot = false;
     for (const [key, write] of excusedWrites) {
       if (active.has(write.workstreamId)) continue;
@@ -1066,7 +1082,9 @@ export function createWatcher(deps: {
         cards: cardsOf,
         standing: [
           ...cardsOf.filter(({ a }) => a.standing),
-          ...named(scope.flatMap((id) => ruleAllowances(listPermissionRules(db, projectId, id)))),
+          ...(scope.length === 0
+            ? []
+            : named(ruleAllowances(listLanePermissionRules(db, projectId, scope)))),
         ],
       };
     };
@@ -1083,7 +1101,7 @@ export function createWatcher(deps: {
     // decision below uses a list made before one.
     const relist = (): void => {
       forgetEndedLanes();
-      const active = new Set(listWorkstreams(db, { states: ACTIVE_STATES }).map((ws) => ws.id));
+      const active = activeIds();
       ({ cards, standing } = allowancesOf(lanes.filter((l) => active.has(l))));
     };
     // Reading a file to stamp it costs its whole content, so only a path a card or an excused write names
@@ -1277,14 +1295,6 @@ export function createWatcher(deps: {
     }
   }
 
-  function taskIsOpen(taskId: TaskId): boolean {
-    try {
-      return getTask(db, taskId).status === TaskStatus.Open;
-    } catch {
-      return false;
-    }
-  }
-
   /** Whether any workstream a stray card names, or any of its project's when it names none, is unfinished. */
   function couldBeOwned(item: InboxItemDto): boolean {
     const candidates = item.detail?.['candidates'];
@@ -1298,21 +1308,13 @@ export function createWatcher(deps: {
 
   /** Whether any of `named`, or any of the project's workstreams when it names none, is unfinished. */
   function anyCouldOwn(projectId: ProjectId, named: ReadonlySet<WorkstreamId>): boolean {
-    const lanes =
-      named.size > 0
-        ? [...named].flatMap((id) => {
-            try {
-              return [getWorkstreamRow(db, id)];
-            } catch {
-              return [];
-            }
-          })
-        : listWorkstreams(db, { projectId });
+    // A named run that is gone is simply not read.
+    const lanes = listWorkstreamPlaces(db, named.size > 0 ? { ids: [...named] } : { projectId });
     // A failed run of a task still open can be retried, so it could still own the write.
     return lanes.some(
       (lane) =>
         !isTerminal(lane.state) ||
-        (lane.state === WorkstreamState.Failed && taskIsOpen(lane.taskId)),
+        (lane.state === WorkstreamState.Failed && lane.taskStatus === TaskStatus.Open),
     );
   }
 
@@ -1706,10 +1708,10 @@ export function createWatcher(deps: {
       if (stopped) return;
       forgetEndedLanes();
       const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
-      for (const ws of listWorkstreams(db, { states: WATCHED_STATES })) {
-        const root = checkoutOf(db, ws);
+      for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
+        const root = placeRootOf(ws);
         if (!wanted.has(root))
-          wanted.set(root, { projectId: ws.projectId, batchId: worktreeBatchOf(ws) });
+          wanted.set(root, { projectId: ws.projectId, batchId: placeBatchOf(ws) });
       }
       for (const root of [...watched.keys()]) if (!wanted.has(root)) unwatch(root);
       for (const [root, { projectId, batchId }] of wanted) {
@@ -1783,7 +1785,7 @@ export function createWatcher(deps: {
       // path another lane's excused write names is read (a huge file nobody excused costs nothing). These
       // reads run together as one round within the stamp time budget, after allowedWrites' two, so this step
       // end makes at most three rounds and waits at most three budgets (90 s) for its reads.
-      const others = listWorkstreams(db, { states: WATCHED_STATES, projectId: ws.projectId })
+      const others = listWorkstreamPlaces(db, { states: WATCHED_STATES, projectId: ws.projectId })
         .map((other) => other.id)
         .filter((id) => id !== workstreamId);
       const undecided = written.filter((rel) => !allowed.has(rel));

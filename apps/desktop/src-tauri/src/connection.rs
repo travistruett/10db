@@ -1,4 +1,5 @@
-//! Where the UI finds the daemon: the `daemon.json` and `ui-token` files it writes at start.
+//! Where the UI finds the daemon: on This Mac, the `daemon.json` and `ui-token` files it writes at
+//! start; on a host, its url and the token the Keychain keeps for it.
 
 use std::fmt;
 use std::fs;
@@ -6,6 +7,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+use crate::hosts::Host;
 
 /// The file in the data directory where the daemon announces its pid and port.
 const RUNTIME_INFO_FILE: &str = "daemon.json";
@@ -16,8 +19,13 @@ const RUNTIME_INFO_FILE: &str = "daemon.json";
 pub struct DaemonConnection {
     pub url: String,
     pub token: String,
-    pub protocol_version: u32,
-    pub pid: u32,
+    /// This Mac's daemon only: read from its `daemon.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol_version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// The Mac the window shows when it is not this one; `null` on This Mac.
+    pub host: Option<Host>,
 }
 
 /// The fields of `daemon.json` the shell uses; the daemon may add more.
@@ -90,8 +98,9 @@ pub fn read_connection(dir: &Path) -> Result<DaemonConnection, ConnectionError> 
     Ok(DaemonConnection {
         url: format!("http://127.0.0.1:{}", info.port),
         token: token.to_owned(),
-        protocol_version: info.protocol_version,
-        pid: info.pid,
+        protocol_version: Some(info.protocol_version),
+        pid: Some(info.pid),
+        host: None,
     })
 }
 
@@ -132,8 +141,9 @@ mod tests {
             Ok(DaemonConnection {
                 url: "http://127.0.0.1:51234".to_owned(),
                 token: "tok-123".to_owned(),
-                protocol_version: 1,
-                pid: 4242,
+                protocol_version: Some(1),
+                pid: Some(4242),
+                host: None,
             })
         );
     }
@@ -191,13 +201,14 @@ mod tests {
         let conn = DaemonConnection {
             url: "u".to_owned(),
             token: "t".to_owned(),
-            protocol_version: 1,
-            pid: 7,
+            protocol_version: Some(1),
+            pid: Some(7),
+            host: None,
         };
         let json = serde_json::to_string(&conn).expect("serialize");
         assert_eq!(
             json,
-            r#"{"url":"u","token":"t","protocolVersion":1,"pid":7}"#
+            r#"{"url":"u","token":"t","protocolVersion":1,"pid":7,"host":null}"#
         );
     }
 }

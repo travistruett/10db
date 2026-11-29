@@ -1,6 +1,6 @@
-import type { WorkstreamDto } from '@10db/contracts';
 import { Box, Group, HoverCard, Stack, Text } from '@mantine/core';
 import { useCloseTask, useRetryWorkstream } from '../../daemon/queries';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { failureLine } from '../board/task-state';
 import { FailureActions } from './failure-actions';
 import { StatusDot } from './status-dot';
@@ -15,7 +15,7 @@ export function FailureDot({
   canRetry,
   canClose,
 }: {
-  readonly run: WorkstreamDto;
+  readonly run: RunWithSteps;
   readonly canRetry: boolean;
   readonly canClose: boolean;
 }) {

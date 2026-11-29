@@ -16,17 +16,35 @@ import type { DbReader } from './store';
 
 const events = schema.events;
 
+/**
+ * `type = 'notice.posted'` as a literal, the WHERE of the partial `events_notice_idx`. With the literal
+ * SQLite matches the index when it prepares the statement; a bound value matches only through a
+ * re-prepare once the value is bound. The value is a contracts constant, never input.
+ */
+export const isPostedNotice: SQL = sql`${events.type} = ${sql.raw(`'${EventType.NoticePosted}'`)}`;
+
+/**
+ * `type = 'notice.posted'` in a form SQLite can't match to `events_notice_idx`'s WHERE, for a read that
+ * seeks `events_entity_idx` by entity: the cast still lets the type be that index's third column. A
+ * bound value alone is matched once bound, and with no table statistics a read of several ids would
+ * then walk every notice in the log instead of seeking each id.
+ */
+const isPostedNoticeByEntity: SQL = sql`${events.type} = cast(${EventType.NoticePosted} as text)`;
+
 /** `%`, `_` and `\` in a search are literal, under `ESCAPE '\'`. */
 function likePattern(q: string): string {
   return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
 function filterOf(q: ActivityPageQuery): SQL[] {
-  const where: SQL[] = [eq(events.type, EventType.NoticePosted)];
+  const where: SQL[] = [];
+  // A task's or project's page seeks its own entities; walking every notice newest first would be
+  // slowest for the quietest project. Only the all-projects page walks `events_notice_idx`.
   if (q.task !== undefined) {
-    where.push(eq(events.entityType, 'task'), eq(events.entityId, q.task));
+    where.push(isPostedNoticeByEntity, eq(events.entityType, 'task'), eq(events.entityId, q.task));
   } else if (q.project !== undefined) {
     where.push(
+      isPostedNoticeByEntity,
       sql`((${events.entityType} = 'project' AND ${events.entityId} = ${q.project})
         OR (${events.entityType} = 'task' AND ${events.entityId} IN
           (SELECT ${schema.tasks.id} FROM ${schema.tasks} WHERE ${schema.tasks.projectId} = ${q.project})))`,
@@ -34,6 +52,7 @@ function filterOf(q: ActivityPageQuery): SQL[] {
   } else {
     // The all-projects list leaves out an archived project's notices and its tasks'.
     where.push(
+      isPostedNotice,
       sql`NOT ((${events.entityType} = 'project' AND ${events.entityId} IN
           (SELECT ${schema.projects.id} FROM ${schema.projects} WHERE ${schema.projects.archivedAt} IS NOT NULL))
         OR (${events.entityType} = 'task' AND ${events.entityId} IN
@@ -135,7 +154,7 @@ export function noticesByKey(
       and(
         eq(events.entityType, 'task'),
         inArray(events.entityId, [...taskIds]),
-        eq(events.type, EventType.NoticePosted),
+        isPostedNoticeByEntity,
         sql`json_extract(${events.data}, '$.key') = ${key}`,
       ),
     )
@@ -158,7 +177,7 @@ export function hasNoticeKey(db: DbReader, projectId: ProjectId, key: string): b
         and(
           eq(events.entityType, 'project'),
           eq(events.entityId, projectId),
-          eq(events.type, EventType.NoticePosted),
+          isPostedNoticeByEntity,
           sql`json_extract(${events.data}, '$.key') = ${key}`,
         ),
       )

@@ -4,7 +4,7 @@ import {
   type AdmissionDto,
   type AdmissionHoldDto,
 } from '@10db/contracts';
-import { countLanes, listWorkstreams, type DbReader } from '@10db/db';
+import { countLanes, countWorkstreams, type DbReader } from '@10db/db';
 import {
   CLEAR_MARGIN_BYTES,
   gigabytes,
@@ -82,7 +82,7 @@ export function createAdmission(opts: AdmissionOptions): Admission {
       const reading = opts.disk.reading();
       const cap = opts.laneCap();
       const running = countLanes(opts.db).global;
-      const queued = listWorkstreams(opts.db, { states: [WorkstreamState.Queued] }).length;
+      const queued = countWorkstreams(opts.db, [WorkstreamState.Queued]);
       return {
         holds: admissionHolds({
           overload: opts.load.episode(),

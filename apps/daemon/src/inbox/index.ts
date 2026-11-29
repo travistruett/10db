@@ -36,6 +36,7 @@ export { leftWithBuilder } from './builder-card';
 export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
+export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
   applySignInSetupChoice,
   cannotSignInCard,

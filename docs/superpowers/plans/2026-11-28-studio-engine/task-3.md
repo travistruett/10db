@@ -126,4 +126,4 @@ export function useRemoteHost(): HostRef | null;
 | This Mac | Add Host pairs | item written, entry saved, sidecar stopped, entry selected, window reloads onto the host |
 | host, connected | any request answers 401 | item deleted, reload, Pair Again; the entry and name stay |
 | host, connected | the stream closes 4401 | the next request's 401 does the same |
-| host | pair again with the same url | the new item replaces the old; the old device is deleted on the host once the new one holds |
+| host | pair again with the same url | the new item replaces the old; Pair Again holds no old token to delete (the host revoked it, or the item is gone); re-pairing a paired host from Add Host leaves the old device listed (follow-up) |

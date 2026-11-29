@@ -32,6 +32,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/conversations/:conversationId/items' },
   { route: '/conversations/:conversationId/live' },
   { route: '/workstreams' },
+  // One run with its steps: what the run list leaves out, read as the list was before.
+  { route: '/workstreams/:id' },
   { route: '/inbox' },
   // The Inbox panel's rows and counts for Open, Waiting and Resolved: one page of rows. A database read.
   { route: '/inbox/page' },
@@ -88,6 +90,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     'What a lane skipped holds the commands it tried, which only the builder reads; no screen draws them.',
   '/health': 'Open to every caller; it needs no token.',
   '/sharing': "Sharing's status names the tailnet name and the host's login, kept to the 10db app.",
+  '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/review-router':
     "The review router's status names the router and the tunnel's hostname, kept to the 10db app.",
   '/devices': 'The paired devices are kept to the 10db app.',
@@ -230,6 +233,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/folder': 'Only Sessions draws who holds Your folder, in the 10db app.',
   '/settings/sessions': 'No screen draws a setting.',
   '/settings/capacity': 'No screen draws a setting.',
+  '/settings/capacity/machine': "No screen draws the Mac's cores and memory.",
   '/admission': 'No screen draws the machine-wide admission gate.',
 };
 

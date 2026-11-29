@@ -3,29 +3,228 @@
 mod app_page;
 mod connection;
 mod dictation;
+mod host_tokens;
+mod hosts;
 mod pick_rules;
 mod preview;
 mod sign_in_state;
 mod snapshot;
+mod startup_status;
 mod supervisor;
 mod tray;
 mod web_link;
 
-use tauri::{Manager, RunEvent, State, WindowEvent};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 use connection::DaemonConnection;
+use host_tokens::{HostState, HostTokens, LoginKeychain};
+use hosts::{HostError, HostList, sidecar_wanted};
+use startup_status::StartupStatus;
 use supervisor::Supervisor;
 use tray::{TrayCounts, TrayItems};
 
-/// The sidecar supervisor; `None` when a development daemon runs outside the app.
-struct Sidecar(Option<Supervisor>);
+/// This Mac's daemon and what starting it again needs. The slot is `None` while a host is selected,
+/// and always with `TENDB_EXTERNAL_DAEMON=1`, when a development daemon runs outside the app.
+struct Sidecar {
+    slot: Mutex<Option<Supervisor>>,
+    /// Held for the whole of a switch, so two never interleave their stops, starts and writes.
+    switching: Mutex<()>,
+    resource_dir: PathBuf,
+    data_dir: PathBuf,
+    external: bool,
+}
 
-/// Where the UI connects: the port and token the running daemon announced. Async so the file
-/// reads run off the main thread.
+impl Sidecar {
+    fn slot(&self) -> MutexGuard<'_, Option<Supervisor>> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The stop Quit makes: it waits up to the supervisor's stop timeout.
+    fn stop(&self) {
+        let supervisor = self.slot().take();
+        if let Some(supervisor) = supervisor {
+            supervisor.stop();
+        }
+    }
+
+    /// Starts or stops this Mac's daemon to match the selection on disk.
+    fn reconcile(&self) {
+        let selected = HostList::read(&self.data_dir).selected;
+        if sidecar_wanted(self.external, selected.as_deref()) {
+            let mut slot = self.slot();
+            if slot.is_none() {
+                *slot = Some(Supervisor::start(
+                    self.resource_dir.clone(),
+                    self.data_dir.clone(),
+                ));
+            }
+        } else {
+            self.stop();
+        }
+    }
+}
+
+/// Runs `work` on a blocking thread: a Keychain read may wait on its prompt, and a sidecar stop up to 30 s.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Runs one switch of host. It ends, failed or not, by matching the sidecar to the selection on disk,
+/// so a failure after the stop never leaves This Mac with no daemon. It returns once that has ended.
+async fn switch(
+    app: AppHandle,
+    step: impl FnOnce(&Sidecar, &HostTokens) -> Result<(), HostError> + Send + 'static,
+) -> Result<(), String> {
+    blocking(move || {
+        let sidecar = app.state::<Sidecar>();
+        let _switching = sidecar
+            .switching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let result = step(&sidecar, &app.state::<HostTokens>());
+        sidecar.reconcile();
+        result.map_err(|error| error.to_string())
+    })
+    .await
+}
+
+/// Where the UI connects. On This Mac, the port and token the running daemon announced; with a host
+/// selected, its url and the token the Keychain keeps for it, and no `daemon.json` is read.
 #[tauri::command]
-async fn daemon_connection() -> Result<DaemonConnection, String> {
-    connection::read_connection(&connection::data_dir()).map_err(|error| error.to_string())
+async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
+    blocking(move || {
+        let dir = app.state::<Sidecar>().data_dir.clone();
+        let list = HostList::read(&dir);
+        let Some(host) = list
+            .selected
+            .and_then(|url| list.hosts.into_iter().find(|host| host.url == url))
+        else {
+            return connection::read_connection(&dir).map_err(|error| error.to_string());
+        };
+        match app.state::<HostTokens>().token(&host.url) {
+            Ok(Some(token)) => Ok(DaemonConnection {
+                url: host.url.clone(),
+                token,
+                protocol_version: None,
+                pid: None,
+                host: Some(host),
+            }),
+            Ok(None) => Err(format!(
+                "This Mac holds no token for {}: pair it again.",
+                host.name
+            )),
+            Err(error) => Err(error.to_string()),
+        }
+    })
+    .await
+}
+
+/// The hosts, which one the window shows and whether each is paired. Never fails: a Keychain refusal
+/// is answered in `keychainError` and kept until the window asks again with `retry`.
+#[tauri::command]
+async fn host_state(app: AppHandle, retry: Option<bool>) -> Result<HostState, String> {
+    blocking(move || {
+        let dir = app.state::<Sidecar>().data_dir.clone();
+        Ok(app
+            .state::<HostTokens>()
+            .state(&dir, retry.unwrap_or(false)))
+    })
+    .await
+}
+
+/// Keeps a newly paired host's token, lists the host, stops this Mac's daemon, then selects it.
+#[tauri::command]
+async fn save_host(app: AppHandle, name: String, url: String, token: String) -> Result<(), String> {
+    switch(app, move |sidecar, tokens| {
+        tokens.save_host(&sidecar.data_dir, &name, &url, &token, || sidecar.stop())
+    })
+    .await
+}
+
+/// A host: stops this Mac's daemon, then writes the selection. `None`: writes it, then starts the daemon.
+#[tauri::command]
+async fn select_host(app: AppHandle, url: Option<String>) -> Result<(), String> {
+    switch(app, move |sidecar, _| {
+        let mut list = HostList::read(&sidecar.data_dir);
+        list.select(url.as_deref())?;
+        if url.is_some() {
+            sidecar.stop();
+        }
+        list.write(&sidecar.data_dir)
+    })
+    .await
+}
+
+/// Deletes a host's Keychain item and keeps its entry, which then reads unpaired.
+#[tauri::command]
+async fn forget_host_token(app: AppHandle, url: String) -> Result<(), String> {
+    blocking(move || {
+        app.state::<HostTokens>()
+            .forget(&url)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+/// Deletes a host's entry and its item; the selected one falls back to This Mac, whose daemon starts.
+#[tauri::command]
+async fn remove_host(app: AppHandle, url: String) -> Result<(), String> {
+    switch(app, move |sidecar, tokens| {
+        tokens.remove_host(&sidecar.data_dir, &url)
+    })
+    .await
+}
+
+/// How the daemon's start is going, for the window's startup screen. A development daemon that runs
+/// outside the app, or a host the window shows, has no start for the shell to report.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn startup_status(sidecar: State<'_, Sidecar>) -> StartupStatus {
+    let supervisor = sidecar.slot().clone();
+    supervisor.as_ref().map_or_else(
+        || StartupStatus {
+            daemon_started_at: None,
+            steps: Vec::new(),
+            exit: None,
+            updating_to: None,
+        },
+        Supervisor::startup_status,
+    )
+}
+
+/// Opens the sidecar's log in the default app, from the startup screen's Open Log.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn open_sidecar_log(app: tauri::AppHandle, sidecar: State<'_, Sidecar>) -> Result<(), String> {
+    let supervisor = sidecar
+        .slot()
+        .clone()
+        .ok_or_else(|| "This window runs against a daemon the shell did not start.".to_owned())?;
+    let log = supervisor.sidecar_log();
+    app.opener()
+        .open_path(log.to_string_lossy(), None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+/// Starts the daemon again after the supervisor gave up on it, from the startup screen's Try Again.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn retry_daemon_start(sidecar: State<'_, Sidecar>) {
+    let supervisor = sidecar.slot().clone();
+    if let Some(supervisor) = supervisor {
+        supervisor.retry();
+    }
 }
 
 /// The UI reports lanes, open cards and keep-awake; the tray shows them.
@@ -59,6 +258,13 @@ async fn open_app_page(app: tauri::AppHandle, url: String) -> Result<(), String>
         .map_err(|error| error.to_string())
 }
 
+/// The argument the login item launches the app with; such a launch leaves the window hidden.
+const AT_LOGIN_ARG: &str = "--at-login";
+
+fn launched_at_login() -> bool {
+    std::env::args().skip(1).any(|arg| arg == AT_LOGIN_ARG)
+}
+
 fn external_daemon() -> bool {
     std::env::var("TENDB_EXTERNAL_DAEMON").is_ok_and(|value| value == "1")
 }
@@ -79,8 +285,23 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // The native folder panel, for choosing a project's checkout.
         .plugin(tauri_plugin_dialog::init())
+        // Open at Login: a LaunchAgent the window turns on or off, only in the installed app.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent)
+                .arg(AT_LOGIN_ARG)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             daemon_connection,
+            host_state,
+            save_host,
+            select_host,
+            forget_host_token,
+            remove_host,
+            startup_status,
+            open_sidecar_log,
+            retry_daemon_start,
             update_tray,
             open_app_page,
             dictation::start_dictation,
@@ -97,16 +318,30 @@ pub fn run() {
         .setup(|app| {
             let items = tray::build(app.handle())?;
             app.manage(items);
-            let supervisor = if external_daemon() {
-                None
-            } else {
-                Some(Supervisor::start(
-                    app.path().resource_dir()?,
-                    connection::data_dir(),
-                ))
-            };
-            app.manage(Sidecar(supervisor));
+            let resource_dir = app.path().resource_dir()?;
+            let data_dir = connection::data_dir();
+            let external = external_daemon();
+            let selected = HostList::read(&data_dir).selected;
+            let supervisor = sidecar_wanted(external, selected.as_deref())
+                .then(|| Supervisor::start(resource_dir.clone(), data_dir.clone()));
+            app.manage(Sidecar {
+                slot: Mutex::new(supervisor),
+                switching: Mutex::new(()),
+                resource_dir,
+                data_dir,
+                external,
+            });
+            app.manage(HostTokens::new(Box::new(LoginKeychain::new(
+                &app.config().identifier,
+            ))));
             app.manage(preview::Previews::default());
+            // At login 10db starts in the menu bar; the window opens from the tray or the Dock.
+            if launched_at_login()
+                && let Some(window) = app.get_webview_window("main")
+                && let Err(error) = window.hide()
+            {
+                eprintln!("10db: could not hide the window at login: {error}");
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -131,11 +366,7 @@ pub fn run() {
     app.run(|handle, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => tray::show_main_window(handle),
-        RunEvent::Exit => {
-            if let Some(supervisor) = &handle.state::<Sidecar>().0 {
-                supervisor.stop();
-            }
-        }
+        RunEvent::Exit => handle.state::<Sidecar>().stop(),
         _ => {}
     });
 }

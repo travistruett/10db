@@ -46,13 +46,22 @@ only process that writes the database.
 - `board_columns` holds the builder's human columns; `tasks.board_column_id` set means parked (never started: `insertWorkstream` refuses it), null means planned. `moveTask` refuses to park a task that a started dependent waits on.
 - `cancelTask` removes a task that never started (status `cancelled`, row kept, decision `2026-10-28-remove-unstarted-task.md`); `listTasks` leaves cancelled tasks out, so a reader of the project's tasks never sees one. `listTasks` reads in a fixed number of queries however many tasks the project has (the dependency edges, every task's latest run with its batch and local copy, and the passes are each read once for the whole project, `projectTaskFacts`), where `getTask` reads one task with its own few; the two build the same DTO from `toTaskDto`, and `list-tasks.test.ts` holds them equal. A task whose only run is `HELD` is removed too, and `cancelTask` cancels that run in the same write.
 - `listWorkstreams` reads in a fixed number of queries however many runs there are (the rows with their task titles, the session counts, the revert evidence and the cards out with people are each read once for the list, `readWorkstreams`), and `getWorkstream` is the same reader for one id, so the two cannot drift; `list-workstreams.test.ts` holds them equal. The batched reads take the list's filter as a subquery, never a bound list of ids, so no list meets SQLite's variable limit.
+- Every list of inbox cards (`listInbox` and the other readers in `store/inbox.ts`, the Open and the other pages) builds its DTOs with `toInboxItemDtos`, which reads all the cards' sends and their people at once (`sendsForCards`, in chunks of 500 ids); `toInboxItemDto` for one card is the same read for one id (`sendForCard`). A new list must not call `toInboxItemDto` per row: that was one read per card. `inbox-list.test.ts` holds the count fixed.
+- `queryCount` (`src/query-count.ts`, set up once by `openDatabase`) is the number of statements this process has run, on any connection, counted by wrapping better-sqlite3's statement methods. The daemon reads it before and after a unit of work (`apps/daemon/src/slow-work`); a test reads it to hold a read's statement count.
 - `retireTaskUnconditionally` retires a task and never refuses, for an Abandon, which must finish: status `cancelled`, parked column cleared, Shape questions detached as every retire does, and its `task_deps` edges deleted both ways. An Abandon calls it for each task the pass made (`tasks.made_by_pass_id`, read by `madeByPass`). `removeTaskFromBoard` (the Board's Remove and the builder's `remove_task`) is `cancelTask` that also takes a task with nothing left in it (every run `CANCELLED`, no pass, no saved work), keeping every other refusal: a task not open, an open dependent, a batch being cut.
 - `pageActivity` (`src/store/activity.ts`, `decisions/2026-11-17-every-card-has-a-tier.md`) reads `notice.posted`
   rows of `events` newest first by keyset on `seq`, in chunks, and `groupNotices` folds repeats. A task's notice is
   read by `events_entity_idx`; a project's adds its tasks' through `tasks.project_id`. `hasNoticeKey` reads one
-  project's notices for a key. No index was added: medians of 20 on 250,000 events, in ms, dense (10,000 notices) and
-  sparse (20): first page 2.21 and 24.76, middle page 1.13 and 4.16, one project 4.01 and 0.17, one task 0.19 and
-  0.07. A read past 50 ms would need an index, which is a migration.
+  project's notices for a key. The all-projects page and `ruleStats` (`store/rule-record.ts`) walk the partial
+  index `events_notice_idx` (`events(type, seq) WHERE type = 'notice.posted'`, migration 0127,
+  `decisions/2026-11-28-activity-and-rule-stats-read-notices-through-a-partial-index.md`), and only through the
+  literal term `isPostedNotice`. Every read by entity (a task's or project's page, `noticesByKey`,
+  `hasNoticeKey`) states the type as `isPostedNoticeByEntity`, a cast SQLite can't match to the index's WHERE, and
+  stays on `events_entity_idx`. A bare bound `eq(events.type, 'notice.posted')` is matched to the partial index once
+  bound, and then a read of several ids or a quiet project's page walks every notice in the log instead.
+  Medians of 20 on 250,000 synthetic events with 888 notices, before and after, in ms: first page 3.06 and 0.63,
+  `ruleStats` 20.6 and 0.91; with 10,497 notices `ruleStats` is 24.6 and 15.3, since it reads every notice, not
+  only the window's.
 - A project patch with `areaSplits` (`store/projects.ts`) splits an area in the same write as the new area list:
   it is refused while a claim names the split area, and every open task that names it names each of its parts
   instead, written to `tasks.areas` directly (not through `patchTask`, whose guards would refuse a superset that

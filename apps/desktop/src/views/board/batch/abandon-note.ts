@@ -4,7 +4,7 @@ import {
   latestPerTask,
   WorkstreamState,
   type BatchDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 
 export interface AbandonNote {
@@ -15,7 +15,7 @@ export interface AbandonNote {
 }
 
 /** A run the daemon's abandon refuses to cut short: it holds a lane, is taken over, or waits in a live session. */
-function isLive(w: WorkstreamDto): boolean {
+function isLive(w: WorkstreamSummaryDto): boolean {
   return (
     LANE_STATES.includes(w.state) ||
     w.state === WorkstreamState.TakenOver ||
@@ -32,7 +32,10 @@ function names(titles: readonly string[]): string {
  * What Abandon does to a batch: its separate copy goes, the branch goes too when nothing is
  * committed on it (and stays otherwise), and every unfinished task on it is cancelled.
  */
-export function abandonNote(batch: BatchDto, workstreams: readonly WorkstreamDto[]): AbandonNote {
+export function abandonNote(
+  batch: BatchDto,
+  workstreams: readonly WorkstreamSummaryDto[],
+): AbandonNote {
   const runs = workstreams.filter((w) => w.batchId === batch.id);
   const live = latestPerTask(runs.filter(isLive)).map((w) => w.taskTitle);
   const unfinished = latestPerTask(runs).filter((w) => !isTerminal(w.state)).length;

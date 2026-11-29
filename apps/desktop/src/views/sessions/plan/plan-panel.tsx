@@ -8,7 +8,7 @@ import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Tooltip } from '@m
 import { IconArrowBackUp, IconArrowsMaximize, IconFileExport } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useTasks } from '../../../daemon/queries';
+import { useNamedReach, useTasks } from '../../../daemon/queries';
 import { useShapeView } from '../../../daemon/shape-queries';
 import { MenuHint } from './menu-hint';
 import { ExportButton } from './record/export-button';
@@ -117,7 +117,8 @@ function PlanItems({
   const accept = view.lastAccept;
   // Whether a task of the Accept has a run, from the tasks the Board reads. The daemon refuses on its own,
   // so this is only the hint that disables the item.
-  const tasks = useTasks(view.shape.projectId).data;
+  const reach = useNamedReach(view.shape.projectId, accept === null ? [] : accept.taskIds);
+  const tasks = useTasks(view.shape.projectId, reach).data;
   const started =
     accept === null
       ? undefined

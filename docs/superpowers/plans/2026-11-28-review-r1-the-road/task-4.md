@@ -81,7 +81,7 @@ The index is the source; these are copied from it word for word.
 ```ts
 // table.ts: read from disk, so parsed with zod
 export const DoorTable: z.ZodType<DoorTable>; // { v, version, links: DoorLink[] }
-// DoorLink: { label, epoch, expiresAt, quotaBytesLeft, adapter: { framing, serviceWorker },
+// DoorLink: { label, epoch, expiresAt, quotaBytesLeft, shellOrigin, adapter: { framing, serviceWorker },
 //             generations: [{ number, state: 'live' | 'draining', port, host, route, cookies: string[] }] }
 ```
 

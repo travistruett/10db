@@ -1,4 +1,10 @@
-import { DomainError, type PutSharingBody, type SharingStatusDto } from '@10db/contracts';
+import {
+  DomainError,
+  type PowerFactsDto,
+  type PutSharingBody,
+  type SharingStatusDto,
+  type StayReachableBody,
+} from '@10db/contracts';
 import type { ListenerAllowlists } from '../listeners';
 
 export interface SharingService {
@@ -10,6 +16,10 @@ export interface SharingService {
   requestCertificate(): Promise<SharingStatusDto>;
   /** Turn on Tailscale: runs `tailscale up`, then reads the status again. Throws `SharingRefusedError` with the CLI's words. */
   connect(): Promise<SharingStatusDto>;
+  /** Stay Reachable on or off; publishes `sharing.changed`, which keep-awake follows. */
+  setStayReachable(body: StayReachableBody): SharingStatusDto;
+  /** FileVault and restart after a power failure, read on request and kept for a minute. */
+  power(): Promise<PowerFactsDto>;
   /** For the share listener; null until sharing is Ready with a known name. */
   allowlists(): ListenerAllowlists | null;
   hostLogin(): string | null;

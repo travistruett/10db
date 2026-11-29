@@ -7,6 +7,20 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { fullListReaderBlocks, fullListReaderPaths } from './scripts/eslint-full-list-readers.mjs';
+
+/** Daemon modules (src/<module>/) import each other only through index.ts. */
+const daemonModuleImportPatterns = [
+  {
+    regex: '^@10db/[^/]+/.+',
+    message: 'Import a workspace package through its entry point only.',
+  },
+  // `(?!\\.\\.)` lets tests reach `../../test/fixtures`; only sibling modules are restricted.
+  {
+    regex: '^\\.\\./(?!\\.\\.)[^/]+/.+',
+    message: 'Import another daemon module through its index.ts only.',
+  },
+];
 
 /**
  * The daemon's watchdog ends a daemon whose main thread is quiet too long
@@ -225,24 +239,12 @@ export default defineConfig(
     // Daemon modules (src/<module>/) import each other only through index.ts.
     files: ['apps/daemon/src/*/**/*.ts'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: '^@10db/[^/]+/.+',
-              message: 'Import a workspace package through its entry point only.',
-            },
-            // `(?!\\.\\.)` lets tests reach `../../test/fixtures`; only sibling modules are restricted.
-            {
-              regex: '^\\.\\./(?!\\.\\.)[^/]+/.+',
-              message: 'Import another daemon module through its index.ts only.',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: daemonModuleImportPatterns }],
     },
   },
+  // Engine code reads narrow queries, never the readers that build a whole DTO per row
+  // (scripts/eslint-full-list-readers.mjs). These blocks repeat the module patterns above.
+  ...fullListReaderBlocks(daemonModuleImportPatterns),
   {
     files: ['apps/daemon/src/*.ts'],
     rules: {
@@ -259,6 +261,7 @@ export default defineConfig(
               message: 'Import a daemon module through its index.ts only.',
             },
           ],
+          paths: fullListReaderPaths,
         },
       ],
     },

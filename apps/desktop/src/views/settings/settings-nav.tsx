@@ -11,6 +11,7 @@ import {
   IconCoin,
   IconCpu,
   IconDevices,
+  IconDeviceDesktop,
   IconDownload,
   IconGauge,
   IconKey,
@@ -29,6 +30,7 @@ import {
   IconUserPlus,
   IconUsers,
 } from '@tabler/icons-react';
+import { hostsAvailable } from '../../hosts/host-store';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useId } from 'react';
@@ -60,6 +62,7 @@ const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = 
   [SettingsSectionKey.People]: IconUserPlus,
   [SettingsSectionKey.RemoteAccess]: SharingIcon,
   [SettingsSectionKey.Devices]: IconDevices,
+  [SettingsSectionKey.Host]: IconDeviceDesktop,
   [SettingsSectionKey.KeepAwake]: IconCoffee,
   [SettingsSectionKey.Capacity]: IconGauge,
   [SettingsSectionKey.Appearance]: IconPalette,
@@ -92,6 +95,8 @@ function subheadRuns(scope: SettingsScope): readonly {
   const runs: { subhead: string | null; sections: SettingsSection[] }[] = [];
   for (const s of SETTINGS_SECTIONS) {
     if (s.scope !== scope || !s.built) continue;
+    // Only the app's shell keeps hosts; a browser build has none to show.
+    if (s.key === SettingsSectionKey.Host && !hostsAvailable()) continue;
     const last = runs.at(-1);
     if (last?.subhead === s.subhead) last.sections.push(s);
     else runs.push({ subhead: s.subhead, sections: [s] });

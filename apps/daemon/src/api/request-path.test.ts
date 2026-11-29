@@ -1,8 +1,11 @@
 import {
   PROTOCOL_VERSION,
   PairingCodeDto,
+  SCREEN_READ_HEADER,
+  ScreenRenderRequest,
   SharingState,
   TicketScope,
+  WINDOW_READS,
   mintId,
   type DeviceId,
 } from '@10db/contracts';
@@ -24,6 +27,7 @@ import {
 } from '../devices';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
+import { createScreenBroker, renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
@@ -54,6 +58,9 @@ let sockets: SocketRegistry;
 let pair: () => Promise<{ deviceId: DeviceId; token: string }>;
 let app: ReturnType<typeof createApp>;
 let makeApp: (upgrade: typeof noUpgrade) => ReturnType<typeof createApp>;
+let broker: ReturnType<typeof createScreenBroker>;
+/** How many claims have reached the broker. */
+let claims = 0;
 
 const call = (listener: Listener, path: string, init?: RequestInit) =>
   app.request(path, init, listener === Listener.Share ? { listener } : undefined);
@@ -61,6 +68,8 @@ const call = (listener: Listener, path: string, init?: RequestInit) =>
 beforeEach(() => {
   listCalls = 0;
   nameLookups = [];
+  broker = createScreenBroker({ claimWaitMs: 500, renderTimeoutMs: 1000 });
+  claims = 0;
   const clock = new ManualClock();
   const made = createTestStore();
   close = made.close;
@@ -83,6 +92,7 @@ beforeEach(() => {
       url: PHONE,
       portHolder: null,
       steps: [],
+      stayReachable: false,
     }),
     tailnetName: (ip) => {
       nameLookups.push(ip);
@@ -105,11 +115,15 @@ beforeEach(() => {
       token: UI,
       devUi: { token: DEV_UI, mayRead: () => false },
       screens: {
-        claim: () => Promise.resolve(null),
+        claim: (signal, ask) => {
+          claims += 1;
+          return broker.claim(signal, ask);
+        },
+        release: (id) => broker.release(id),
         deliver: () => false,
         refuse: () => false,
-        tokenValid: (token) => token === RENDER,
-        mayRead: () => false,
+        tokenValid: (token) => token === RENDER || broker.tokenValid(token),
+        mayRead: renderMayRead,
         image: () => null,
       },
       services: stubServices(),
@@ -264,6 +278,15 @@ const rows = (): Row[] => [
       }),
   })),
   {
+    row: '6 share: a device token may not get a certificate, which runs tailscale cert on the Mac',
+    status: 403,
+    run: async () =>
+      call(Listener.Share, '/sharing/certificate', {
+        method: 'POST',
+        headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
+      }),
+  },
+  {
     row: '1 main: the UI token reaches Turn on Tailscale (no CLI here, so the service refuses)',
     status: 409,
     run: () =>
@@ -298,15 +321,6 @@ const rows = (): Row[] => [
         headers: { ...shareHost, ...bearer((await pair()).token) },
       }),
   })),
-  {
-    row: '11 share: /screens/claim is not routed',
-    status: 404,
-    run: async () =>
-      call(Listener.Share, '/screens/claim', {
-        method: 'POST',
-        headers: { ...shareHost, ...bearer((await pair()).token) },
-      }),
-  },
   {
     row: "12 share: a Tailscale-User-Login that isn't the host's",
     status: 403,
@@ -436,6 +450,64 @@ describe('the request path through both listeners', () => {
     const res = await row.run();
     expect(res.status).toBe(row.status);
     if (row.body !== undefined) expect(await res.json()).toEqual(row.body);
+  });
+
+  it('lets a paired device draw screens, its frame held to a screen’s reads, and nothing else', async () => {
+    const device = await pair();
+    const as = (token: string, method: string, path: string, more: Record<string, string> = {}) =>
+      call(Listener.Share, path, { method, headers: { ...shareHost, ...bearer(token), ...more } });
+    const screenRead = { [SCREEN_READ_HEADER]: '1' };
+    const spec = {
+      shapeId: mintId('Shape'),
+      projectId: mintId('Project'),
+      screen: 'board',
+      width: 1200,
+      height: 900,
+    } as const;
+    const asking = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(1);
+    void broker.request(spec);
+    const claimed = await asking;
+    expect(claimed.status).toBe(200);
+    // The render token stays in the daemon: the frame reads over the window's own connection.
+    expect(ScreenRenderRequest.parse(await claimed.json()).token).toBe(WINDOW_READS);
+
+    const routes = [
+      ['GET', '/projects'],
+      ['POST', '/screens/claim'],
+      ['POST', '/screens/req-1/refuse'],
+      ['POST', '/events/ticket'],
+      ['GET', '/events/stream'],
+      ['GET', '/app/x'],
+    ] as const;
+    for (const [method, path] of routes) {
+      expect((await as(RENDER, method, path)).status, `${method} ${path}`).toBe(401);
+      expect((await as(RENDER, method, path, screenRead)).status, `${method} ${path}`).toBe(401);
+    }
+
+    expect((await as(device.token, 'POST', '/screens/claim', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'GET', '/projects', screenRead)).status).toBe(200);
+    expect((await as(device.token, 'POST', '/projects', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'GET', '/sharing', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'POST', '/events/ticket', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'GET', '/sharing')).status).toBe(200);
+
+    // Sharing's sockets closing (its name changed) ends a waiting claim as empty: only a revoke is a 401.
+    const beforeClose = claims;
+    const closedClaim = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(beforeClose + 1);
+    sockets.closeListener(Listener.Share);
+    expect((await closedClaim).status).toBe(204);
+
+    // A claim already waiting when its device is revoked is never handed the next request.
+    const before = claims;
+    const waitingClaim = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(before + 1);
+    devices.revoke(device.deviceId);
+    void broker.request(spec);
+    expect((await waitingClaim).status).toBe(401);
+    expect((await as(device.token, 'POST', '/screens/claim')).status).toBe(401);
+    expect((await as(device.token, 'POST', '/screens/req-1/refuse')).status).toBe(401);
   });
 
   it('works out the share allowlists once per request, and again for the next', async () => {

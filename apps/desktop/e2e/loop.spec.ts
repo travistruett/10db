@@ -10,6 +10,7 @@ import { test } from './routed-test';
 
 const Runs = z.array(z.object({ id: z.string(), taskTitle: z.string() }));
 const Changes = z.object({ commits: z.array(z.string()) });
+const Capacity = z.object({ gateSlots: z.number() });
 const YourWatchpoints = z.array(z.looseObject({ key: z.string(), loudness: z.string() }));
 const ProjectEntries = z.object({
   entries: z.array(z.looseObject({ key: z.string(), off: z.literal(true).optional() })),
@@ -785,6 +786,28 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByRole('option', { name: /Router C/ })).toBeEnabled();
   await page.keyboard.press('Escape');
   await chooseScope(page, 'All Projects');
+
+  // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.
+  // The specs after this one share the daemon, so it goes back to one gate.
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('link', { name: 'Capacity', exact: true })
+    .click();
+  await expect(page.getByText(/^\d+ cores · \d+ GB$/)).toBeVisible();
+  await expect(page.getByText(/^Suggested for this Mac: \d+$/)).toHaveCount(2);
+  const gatesAtOnce = page.getByRole('textbox', { name: 'Gates at Once' });
+  await expect(gatesAtOnce).toHaveValue('1');
+  const savedGates = async (): Promise<number> =>
+    Capacity.parse(
+      await (await request.get(`${daemonUrl}/settings/capacity`, { headers: authHeader })).json(),
+    ).gateSlots;
+  await gatesAtOnce.fill('2');
+  await gatesAtOnce.blur();
+  await expect.poll(savedGates).toBe(2);
+  await page.screenshot({ path: resolve(E2E_DIR, 'capacity-gates.png') });
+  await gatesAtOnce.fill('1');
+  await gatesAtOnce.blur();
+  await expect.poll(savedGates).toBe(1);
 
   await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.

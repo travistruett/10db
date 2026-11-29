@@ -203,6 +203,17 @@ export function queuingPairs(db: DbReader, yielder: WorkstreamId): readonly Dead
   return readPairs(db).filter((pair) => pair.queued?.yielder === yielder);
 }
 
+/**
+ * `queuingPairs` for many yielders from one read of the records: the answer is as the records stood when
+ * this was called.
+ */
+export function queuingPairsReader(
+  db: DbReader,
+): (yielder: WorkstreamId) => readonly DeadlockPair[] {
+  const pairs = readPairs(db);
+  return (yielder) => pairs.filter((pair) => pair.queued?.yielder === yielder);
+}
+
 /** Adds `claim` to the pair's contested claims, counting no break. Nothing when the pair has no record. */
 export function addContested(
   w: WriteContext,

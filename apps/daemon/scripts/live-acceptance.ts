@@ -22,6 +22,7 @@ import {
   ProjectDto,
   TaskDto,
   WorkstreamDto,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { withoutGitRepoEnv } from '../src/git';
@@ -446,7 +447,7 @@ async function main(): Promise<void> {
     }
     if (daemon?.pid !== undefined) envKeys ??= serverEnvKeys(daemon.pid);
     await answerOpenCards(seen);
-    const all = await api(z.array(WorkstreamDto), '/workstreams?active=false');
+    const all = await api(z.array(WorkstreamSummaryDto), '/workstreams?active=false');
     if (isAborting()) break;
     if (
       !killed &&

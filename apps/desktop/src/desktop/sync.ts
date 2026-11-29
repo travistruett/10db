@@ -60,6 +60,17 @@ const INBOX_READ_ATTEMPTS = 3;
 const BUSY_STATES: readonly WorkstreamState[] = [...LANE_STATES, WorkstreamState.WaitingHuman];
 
 /**
+ * How many tasks are running here: the count the menu bar shows, and what stops when this Mac's daemon does.
+ * Null until the workstreams are read, or when the read failed.
+ */
+export function useBusyLaneCount(): number | null {
+  return (
+    useWorkstreams({ active: true }).data?.filter((w) => BUSY_STATES.includes(w.state)).length ??
+    null
+  );
+}
+
+/**
  * The one event stream, the menu-bar counts, new-card notifications and the native window's theme.
  * Mounted once by AppLayout.
  */
@@ -68,8 +79,7 @@ export function useDesktopSync(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { select } = useSelectedProject();
-  const lanes =
-    useWorkstreams({ active: true }).data?.filter((w) => BUSY_STATES.includes(w.state)).length ?? 0;
+  const lanes = useBusyLaneCount() ?? 0;
   const inbox = useOpenInboxCount();
   const keepAwake = useKeepAwake().data?.active ?? false;
 

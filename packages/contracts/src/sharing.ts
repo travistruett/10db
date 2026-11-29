@@ -59,6 +59,8 @@ export const SharingStatusDto = z.object({
   portHolder: z.string().nullable(),
   /** In `SharingStep` order; empty while the CLI isn't found. */
   steps: z.array(SharingStepDto),
+  /** `sharing.stayReachable`: keep-awake holds the Mac awake while sharing is enabled. */
+  stayReachable: z.boolean().default(false),
 });
 export type SharingStatusDto = z.infer<typeof SharingStatusDto>;
 
@@ -67,3 +69,14 @@ export const PutSharingBody = z.object({
   port: z.int().min(1024).max(65535).optional(),
 });
 export type PutSharingBody = z.infer<typeof PutSharingBody>;
+
+/** `PUT /sharing/stay-reachable`, from the window on this Mac only. */
+export const StayReachableBody = z.object({ enabled: z.boolean() });
+export type StayReachableBody = z.infer<typeof StayReachableBody>;
+
+/** `GET /sharing/power`: what this Mac does after a restart. Null: unreadable, or no such setting. */
+export const PowerFactsDto = z.object({
+  fileVault: z.boolean().nullable(),
+  restartsAfterPowerFailure: z.boolean().nullable(),
+});
+export type PowerFactsDto = z.infer<typeof PowerFactsDto>;
