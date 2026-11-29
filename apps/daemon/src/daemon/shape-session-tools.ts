@@ -195,6 +195,7 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
       checkout: project.repoPath,
       switches: trustSwitchesFor(state.db, project.id, warnInvalidTrust(logger)),
       laneWritable: writableRoots,
+      scope: null,
     });
     const instructions = setupPlan.instructions.text;
     // The builder's own servers, planned as the session is prepared; Claude and Codex chats and Plan get the same.

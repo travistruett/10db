@@ -24,18 +24,31 @@
   `ENABLE_TOOL_SEARCH=true` themselves (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway
   defers its tools as the plan does, and run with auto memory off, as you decided (`autoMemoryEnabled:
 false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpanded.
+- **Instructions read as Claude Code reads them.** A rule with `paths:` loads only in a lane whose areas
+  it names, block HTML comments are dropped, and an unsandboxed lane no longer gets CLAUDE.md and the
+  rules twice. The root `AGENTS.md` is 176 lines, its git-guard detail moved to `tests/repo/AGENTS.md`.
+  Instructions per lane call: 8,238 tokens measured before, about 7,500 after (an estimate; see
+  [Instructions per lane call](#instructions-per-lane-call)).
 - **How to turn an item off.** Settings › a project › Trust has a card each for Your Skills, Your Plugins,
   Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
   Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
   Settings › Trust". Connectors exist only on Claude plan accounts, and their list shows once a Claude plan
   session has read it. The "Saving per call" column below is what each item costs a call while it is on.
+- **Update: lanes start without the built-ins they can't use.** Every lane now leaves out Workflow,
+  SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is off, and a read-only step
+  also leaves out Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode and ExitPlanMode. Lanes also drop
+  Claude Code's bundled skills and its commit/PR guidance in Bash's description. Saving: 2,210 a call for
+  the bundled skills (measured), and by character count about 1.8k for Workflow and ListAgents, about 0.4k
+  more on a read-only step for Edit and Write, and about 0.1k for the git guidance, not the 1-2k first
+  guessed. Not yet measured: the token count of each tool and last week's calls by role, which need your
+  login (see "Built-in tools a lane starts without").
 - **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
   Claude Code, the Claude login or `~/.claude/projects`. It fills the "Saving per call" column, the real
   skill call counts and the lane-start tables further down. Run this once on each login (the plan; Bedrock
   or an API key):
 
   ```sh
-  TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --write
+  TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write
   ```
 
   It replaces the tables between the markers below, and writes the lane-start table of the login it ran on.
@@ -229,6 +242,34 @@ instructions and no agents, so they keep the task's character counts and stay ou
 The brief measured is the newest lane's brief in the transcripts, with its left-out text in the old
 form and in the new one. The 10db tools' "after" figure includes the names of the deferred tools.
 
+## Instructions per lane call
+
+The `prompt_snapshot` row: `readInstructions` over this repo with the default switches, then
+`setupPromptText`.
+
+| When   | Tokens per call | How                                                                 |
+| ------ | --------------: | ------------------------------------------------------------------- |
+| Before |           8,238 | measured (`measure:lane-context`, the plan login)                   |
+| After  |     about 7,500 | estimate: the root `AGENTS.md` fell from 16,927 to 13,968 bytes, /4 |
+
+- **Where the cut comes from.** Only `AGENTS.md`: its git-guard detail (the discard and `branch -D`
+  exceptions, how a bare push is judged, the subagent and away denies, the guard's other asks and its
+  off switch) moved verbatim to `tests/repo/AGENTS.md`, which 10db's reader does not inline and Codex
+  loads only for work under `tests/repo`. This repo's two rules have no `paths:` and no file has a block
+  comment, so those two changes cut nothing here; they cut a project whose rules are path-scoped.
+- **The estimate is replaced by the next run.** A lane can't read the Claude login, so the after
+  figure is bytes / 4. The builder's next `measure:lane-context --usage --write` measures it.
+- **An unsandboxed lane loaded the rules twice.** It passes `settingSources: ['project']`, so Claude Code
+  loaded CLAUDE.md and `.claude/rules` itself, on top of 10db's inlined text and even with the Project
+  instructions switch off. Here that was the two rules, 5,522 bytes (about 1,400 tokens) more per call.
+  A lane's env now sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`; a sandboxed lane loads no settings and was
+  never affected.
+- **The `@` import stays unexpanded.** The builder's `~/.claude/CLAUDE.md` is one `@` line naming their
+  agent-os `AGENTS.md` (about 2,500 tokens). 10db's reader does not expand imports, so a lane gets the
+  pointer only. Expanding it adds those tokens to every call, so it is the builder's call.
+- **Codex** reads the same filtered text through `codexDeveloperInstructions`, and loads no `AGENTS.md`
+  of its own in an untrusted lane, so it gets the same cut.
+
 ## What is not cut, and why
 
 - **The sandbox text.** It lists the profile 10db builds, and changing the profile is Core work with
@@ -241,6 +282,82 @@ form and in the new one. The 10db tools' "after" figure includes the names of th
   switches each one off for a project (see the brief).
 - **The tool descriptions' and the brief's wording.** Rewording them needs the eval. Deferring tools
   needs none, because the text that loads is unchanged.
+
+## Built-in tools a lane starts without
+
+`laneRefusedTools` (`apps/daemon/src/permissions/lane-refused-tools.ts`) names them per step, and
+`laneOptions` passes them as the SDK's `disallowedTools`, which its docs say removes a tool "from the
+model's context", together with the sandbox's own list (`LANE_DISALLOWED_TOOLS`). It is a denylist, so a
+tool a later Claude Code adds still reaches lanes; `guard/reviewed-tools.ts` makes each bump review it.
+
+| Left out                                       | When                  | Why                                                                      |
+| ---------------------------------------------- | --------------------- | ------------------------------------------------------------------------ |
+| Workflow, SendMessage, ListAgents              | every step            | the guard always asks about them (`guard/reviewed-tools.ts`)             |
+| WebSearch, WebFetch                            | the Web switch is off | the guard sends every web call to the broker then (`pre-tool-use.ts`)    |
+| Edit, Write, MultiEdit, NotebookEdit           | read-only steps       | the step changes no file, and the guard refuses each (`judge.ts`)        |
+| EnterPlanMode, ExitPlanMode                    | read-only steps       | the guard refuses both there; a plan goes through `complete_step`        |
+| bundled skills (`disableBundledSkills: true`)  | every step            | about 2.2k a call; none of 124 Skill calls in 237 lane sessions used one |
+| git guidance (`includeGitInstructions: false`) | every step            | lanes commit only through 10db's `commit` tool                           |
+
+Never left out: ToolSearch (without it every MCP tool loads up front, far more than this saves), Skill,
+Agent, Bash, Read, Grep, Glob, Monitor and the Task tools. No harness skill names a left-out tool, and the
+repository tracks no notebooks.
+
+### What a lane shows from inside (before)
+
+The lane that made this change ran on the installed daemon, so it is a "before" lane: sandboxed, Claude
+Code 2.1.302, tool search on. Its own tool list is the request it was sent. Tokens here are characters
+divided by four, an estimate, except the bundled skills.
+
+| Built-in or setting                                               | In the lane's request before        | Saving a call when left out |
+| ----------------------------------------------------------------- | ----------------------------------- | --------------------------: |
+| Workflow                                                          | full schema, about 6,200 characters |                 about 1,550 |
+| ListAgents                                                        | full schema, about 900 characters   |                   about 225 |
+| Edit (read-only steps)                                            | full schema, about 1,050 characters |                   about 260 |
+| Write (read-only steps)                                           | full schema, about 650 characters   |                   about 160 |
+| SendMessage, NotebookEdit, EnterPlanMode, ExitPlanMode, WebSearch | deferred: a name each               |                  a few each |
+| WebFetch, MultiEdit                                               | not in this Claude Code's lane list |                           0 |
+| bundled skills (14 in the listing)                                | listed                              |            2,210 (measured) |
+| git guidance in Bash's description                                | about 450 characters                |                   about 110 |
+
+So an edit step saves about 4.1k a call and a read-only step about 4.5k, most of it the bundled skills and
+Workflow. The git guidance is far below the 1-2k first guessed: with a custom system prompt Bash carries
+only a short Git section.
+
+**A disallowed name removes the schema.** The same lane was started with the sandbox's own
+`disallowedTools` (`LANE_DISALLOWED_TOOLS`: EnterWorktree, ExitWorktree, CronCreate, CronDelete, CronList,
+ScheduleWakeup, RemoteTrigger, PushNotification). None of the eight is in its loaded tools or in its list
+of deferred names, while built-ins nothing disallowed (Monitor, the Task tools, NotebookEdit) are in the
+deferred list. That is one lane's own request on the pinned Claude Code, with tool search on, and it
+matches the SDK's doc. It is not yet the script's count on the new names.
+
+### No lane loses a tool it could use unasked
+
+A name is on a step's list only where the guard (`judgePreToolUse`) never answers `allow` for it: on a
+read-only step it refuses the write tools, the plan-mode tools, Workflow, SendMessage and ListAgents; on
+an edit step it sends Workflow, SendMessage and ListAgents to a card; with Web off it sends the web tools
+to a card. A test in `guard/pre-tool-use.test.ts` holds this for every step, Web setting and judge, so the
+list can't grow past what the guard already stops.
+
+That test moved EnterPlanMode and ExitPlanMode: the guard leaves them to the classifier on an edit step, so
+an implementer could have called them, and they stay there. They are deferred, so they cost only their
+names.
+
+What the test can't show is a card the builder approved: a Workflow, SendMessage or ListAgents call, or a
+web call with Web off, that ran last week because the builder said yes to that one call. An unattended lane
+has nobody to say yes, so there it never ran.
+
+### Still to measure, on the builder's login
+
+The script measures each name and setting on its own against the sandboxed lane, then the read-only
+refused set with both settings ("refused set (after)"). For each refused name it checks Claude Code's own
+listing (`systemTools` and `deferredBuiltinTools` from `getContextUsage`) and writes "schema removed" or
+"still loaded". With `--usage --days 7` it counts each built-in a lane called, by the role in its brief,
+not counting calls the guard refused, and names any refused tool a role still used. The lane's sandbox
+refused the run (it can't read 10db's pinned Claude Code, the login or `~/.claude/projects`), so the
+exact token counts and the calls-by-role table are not in this note yet. If a name shows "still loaded",
+the fallback is the SDK's `tools` option built from a pinned built-in list beside `CLAUDE_TOOLS_REVIEWED`,
+minus the refused names. If a role used a refused tool, it comes off that role's list.
 
 ## A real lane's first call
 
@@ -290,3 +407,7 @@ added or the pin moves; the pin can drop it by moving to 2.1.304.
   as before: the cut of 7,130 tokens does not reach a Codex lane. A follow-up closes that by giving Codex a
   smaller tool set for lanes. The brief's shorter left-out text applies to every provider.
 - **Auto memory.** Claude Code only. Codex has none, so a Codex lane loads nothing of the kind.
+- **Built-ins a lane starts without.** Claude plan and Claude through Bedrock or an API key: applies, the
+  same set. ChatGPT/Codex plan: Codex ignores Claude's tool options, so a Codex lane keeps its whole tool
+  set, read-only steps included; its sandbox and guard still refuse what they refused before. What it
+  lacks is the saving, and no per-step tool limit.

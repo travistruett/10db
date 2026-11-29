@@ -286,6 +286,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
     {
       kind: 'lane',
       allowedTools: spec.profile.allowedTools,
+      disallowedTools: spec.profile.disallowedTools ?? [],
       permissionMode: laneMode(spec, deps),
       pluginDir: deps.pluginDir,
       autoMode: renderClaudeAutoMode(spec.policy),

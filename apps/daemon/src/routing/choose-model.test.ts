@@ -70,7 +70,7 @@ describe('chooseModel: a setting the account cannot honour', () => {
     { name: 'a requirement', over: { requirements: [ghost] } },
   ])('takes the role’s tier choice when $name names a model the account lacks', ({ over }) => {
     const choice = take(over);
-    expect(label(choice.profile ?? failed())).toBe('mid@high');
+    expect(label(choice.profile ?? failed())).toBe('mid@medium');
     expect(choice.setting).toEqual(ghost);
     expect(choice.reason).toContain('ghost is not offered by this account, so the balanced tier');
   });
@@ -89,7 +89,7 @@ describe('chooseModel: a setting the account cannot honour', () => {
   it('does not hold a retry on a cell’s model the account lacks', () => {
     const choice = take({ requirements: [ghost], pinned: true });
     expect(choice.pinned).toBe(false);
-    expect(label(choice.profile ?? failed())).toBe('mid@high');
+    expect(label(choice.profile ?? failed())).toBe('mid@medium');
   });
 
   it('takes the tier’s choice for a model its maker has retired', () => {
@@ -98,7 +98,7 @@ describe('chooseModel: a setting the account cannot honour', () => {
       def: { role: 'implement', need: 40 },
       task: task({ modelSetting: { kind: 'model', model: 'mid' } }),
     });
-    expect(label(choice.profile ?? failed())).toBe('big@high');
+    expect(label(choice.profile ?? failed())).toBe('big@medium');
     expect(choice.reason).toContain('mid is not offered by this account');
   });
 
@@ -128,7 +128,7 @@ describe('chooseModel: unknown models', () => {
   it('honours one the builder names, while the account offers it', () => {
     expect(
       pick({ profiles, task: task({ modelSetting: { kind: 'model', model: 'house' } }) }),
-    ).toBe('house@high');
+    ).toBe('house@medium');
   });
 });
 
@@ -139,31 +139,31 @@ describe('chooseModel: a tier and the top of it', () => {
       name: 'a tier runs its cheapest model',
       setting: { kind: 'tier', tier: 'capable' },
       role: 'implement',
-      want: 'big@high',
+      want: 'big@medium',
     },
     {
       name: 'a tier runs the role’s effort',
       setting: { kind: 'tier', tier: 'efficient' },
       role: 'qa',
-      want: 'small@medium',
+      want: 'small@low',
     },
     {
       name: 'top of tier runs the dearest model of the role’s tier',
       setting: { kind: 'top_of_tier' },
       role: 'plan',
-      want: 'peak@high',
+      want: 'peak@medium',
     },
     {
       name: 'top of tier with one model in the tier',
       setting: { kind: 'top_of_tier' },
       role: 'implement',
-      want: 'mid@high',
+      want: 'mid@medium',
     },
     {
       name: 'top of tier on QA',
       setting: { kind: 'top_of_tier' },
       role: 'qa',
-      want: 'small@medium',
+      want: 'small@low',
     },
   ] as const)('$name', ({ setting, role, want }) => {
     expect(
@@ -234,7 +234,7 @@ describe('chooseModel: a tier and the top of it', () => {
         requirements: [{ kind: 'tier', tier: 'efficient' }],
       }),
     );
-    expect(label(choice.profile ?? failed())).toBe('mid@medium');
+    expect(label(choice.profile ?? failed())).toBe('mid@low');
     expect(choice.reason).toContain('no efficient model is offered, so the balanced tier');
   });
 });
@@ -243,11 +243,15 @@ describe('chooseModel: a role with no setting and no score', () => {
   const some = (...models: NonNullable<Parameters<typeof unscoredCatalogue>[1]>[number][]) =>
     unscoredCatalogue({}, models);
   it.each([
-    { name: 'plan on the cheapest strongest model', role: 'plan', want: 'big@high' },
-    { name: 'plan review on the cheapest strongest model', role: 'plan_review', want: 'big@high' },
-    { name: 'review on the cheapest strongest model', role: 'review', want: 'big@high' },
-    { name: 'implement on the balanced', role: 'implement', want: 'mid@high' },
-    { name: 'QA on the fast', role: 'qa', want: 'small@medium' },
+    { name: 'plan on the cheapest strongest model', role: 'plan', want: 'big@medium' },
+    {
+      name: 'plan review on the cheapest strongest model',
+      role: 'plan_review',
+      want: 'big@medium',
+    },
+    { name: 'review on the cheapest strongest model', role: 'review', want: 'big@medium' },
+    { name: 'implement on the balanced', role: 'implement', want: 'mid@medium' },
+    { name: 'QA on the fast', role: 'qa', want: 'small@low' },
   ] as const)('runs $name', ({ role, want }) => {
     expect(
       pick({ profiles: [...unscoredCatalogue(), ...peakRows()], def: { role, need: 40 } }),
@@ -259,46 +263,46 @@ describe('chooseModel: a role with no setting and no score', () => {
       name: 'the strongest is the strongest the account offers',
       role: 'review',
       models: ['small', 'mid'],
-      want: 'mid@high',
+      want: 'mid@medium',
     },
     {
       name: 'fast rises to the next model when none is fast',
       role: 'qa',
       models: ['mid', 'big'],
-      want: 'mid@medium',
+      want: 'mid@low',
     },
     {
       name: 'balanced prefers the stronger neighbour',
       role: 'implement',
       models: ['small', 'big'],
-      want: 'big@high',
+      want: 'big@medium',
     },
     {
       name: 'plan runs on the one model offered',
       role: 'plan',
       models: ['small'],
-      want: 'small@high',
+      want: 'small@medium',
     },
     {
       name: 'QA runs on the one model offered',
       role: 'qa',
       models: ['small'],
-      want: 'small@medium',
+      want: 'small@low',
     },
   ] as const)('$name', ({ role, models, want }) => {
     expect(pick({ profiles: some(...models), def: { role, need: 40 } })).toBe(want);
   });
 
   it('takes the nearest effort a model offers, the higher on a tie', () => {
-    const profiles = unscoredCatalogue().filter((p) => label(p) !== 'mid@high');
-    expect(pick({ profiles })).toBe('mid@xhigh');
+    const profiles = unscoredCatalogue().filter((p) => label(p) !== 'mid@medium');
+    expect(pick({ profiles })).toBe('mid@high');
   });
 
   it('leaves out a model switched off for routing', () => {
     const off = unscoredCatalogue({}, ['small', 'mid', 'big']).map((p) =>
       p.model === 'big' ? { ...p, enabled: false } : p,
     );
-    expect(pick({ profiles: off, def: { role: 'review', need: 48 } })).toBe('mid@high');
+    expect(pick({ profiles: off, def: { role: 'review', need: 48 } })).toBe('mid@medium');
   });
 
   it.each([
@@ -352,7 +356,7 @@ describe('chooseModel: the account’s tier override', () => {
     const choice = chooseModel(
       input({ profiles, def: { role: 'review', need: 48 }, tierOverrides: { capable: 'peak' } }),
     );
-    expect(label(choice.profile ?? failed())).toBe('peak@high');
+    expect(label(choice.profile ?? failed())).toBe('peak@medium');
     expect(choice.reason).toContain("the account's capable model");
   });
 
@@ -364,7 +368,7 @@ describe('chooseModel: the account’s tier override', () => {
         tierOverrides: overrides,
         requirements: [{ kind: 'tier', tier: 'balanced' }],
       }),
-    ).toBe('big@high');
+    ).toBe('big@medium');
     expect(
       pick({
         profiles,
@@ -372,14 +376,14 @@ describe('chooseModel: the account’s tier override', () => {
         tierOverrides: { capable: 'big' },
         requirements: [{ kind: 'top_of_tier' }],
       }),
-    ).toBe('peak@high');
+    ).toBe('peak@medium');
     expect(
       pick({
         profiles,
         tierOverrides: overrides,
         requirements: [{ kind: 'model', model: 'small' }],
       }),
-    ).toBe('small@high');
+    ).toBe('small@medium');
   });
 
   it('launches the model it names when no profile describes it', () => {
@@ -398,7 +402,7 @@ describe('chooseModel: the account’s tier override', () => {
         def: { role: 'review', need: 48 },
         tierOverrides: { capable: 'big' },
       }),
-    ).toBe('peak@high');
+    ).toBe('peak@medium');
   });
 });
 
@@ -613,7 +617,7 @@ describe('chooseModel: the strongest requirement decides', () => {
         { kind: 'tier', tier: 'balanced' },
         { kind: 'tier', tier: 'capable' },
       ],
-      want: 'big@high',
+      want: 'big@medium',
     },
     {
       name: 'unscored, at one rung the dearer model wins',
@@ -622,7 +626,7 @@ describe('chooseModel: the strongest requirement decides', () => {
         { kind: 'tier', tier: 'capable' },
         { kind: 'top_of_tier', tier: 'capable' },
       ],
-      want: 'peak@high',
+      want: 'peak@medium',
     },
     {
       name: 'unscored, one model against its tier by the higher rung',
@@ -631,7 +635,7 @@ describe('chooseModel: the strongest requirement decides', () => {
         { kind: 'model', model: 'small' },
         { kind: 'tier', tier: 'balanced' },
       ],
-      want: 'mid@high',
+      want: 'mid@medium',
     },
   ] as const)('$name', ({ profiles: offered, requirements, want }) => {
     expect(
@@ -718,7 +722,7 @@ describe('chooseModel: a fixed effort', () => {
 
   it('falls back to the effort of the rung', () => {
     const at = (effort: Effort) => ({ tier: 'balanced', top: false, effort }) as const;
-    expect(pick({ profiles: unscoredCatalogue() })).toBe('mid@high');
+    expect(pick({ profiles: unscoredCatalogue() })).toBe('mid@medium');
     expect(pick({ profiles: unscoredCatalogue(), fallback: at('low') })).toBe('mid@low');
     expect(pick({ profiles: unscoredCatalogue(), fallback: at('xhigh') })).toBe('mid@xhigh');
   });
@@ -742,10 +746,15 @@ describe('chooseModel: a fixed effort', () => {
 });
 
 describe('chooseModel: no model reaches the need', () => {
-  it('takes the strongest offered and says that none reached it', () => {
+  it('takes the strongest offered below xhigh and says that none reached it', () => {
     const choice = chooseModel(input({ def: { role: 'implement', need: 90 } }));
-    expect(label(choice.profile ?? failed())).toBe('big@max');
+    expect(label(choice.profile ?? failed())).toBe('big@high');
     expect(choice.reason).toContain('none reaches 90 intelligence, so the highest scoring');
+  });
+
+  it('reaches xhigh or max only where an effort is fixed', () => {
+    expect(pick({ def: { role: 'implement', need: 54 } })).toBe('big@high');
+    expect(pick({ def: { role: 'implement', need: 54 }, effort: 'max' })).toBe('big@max');
   });
 });
 
@@ -755,17 +764,17 @@ describe('chooseModel: the top of a named tier', () => {
     {
       name: 'a named Capable stays in Capable',
       setting: { kind: 'top_of_tier', tier: 'capable' },
-      want: 'peak@high',
+      want: 'peak@medium',
     },
     {
       name: 'a named Frontier is Frontier’s model',
       setting: { kind: 'top_of_tier', tier: 'frontier' },
-      want: 'apex@high',
+      want: 'apex@medium',
     },
     {
       name: 'no tier takes the dearest of the capable span',
       setting: { kind: 'top_of_tier' },
-      want: 'apex@high',
+      want: 'apex@medium',
     },
   ] as const)('$name', ({ setting, want }) => {
     expect(

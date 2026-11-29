@@ -13,6 +13,7 @@
   each generated type is assignable to its schema's input, and each fixture passes the generated schema
   and the runtime one. A Codex pin bump fails `drift` until `generate:codex` is run and the folder
   committed.
+- A lane's refused built-ins (`LaneProfile.disallowedTools`, from `laneRefusedTools` in `permissions/lane-refused-tools.ts`) are Claude-only: `laneOptions` passes them as `disallowedTools` with the sandbox's list, and sets `includeGitInstructions: false` and `disableBundledSkills: true` (`decisions/2026-11-29-lanes-start-without-the-tools-and-skills-they-cannot-use.md`). Codex ignores them, so a Codex lane keeps its whole tool set. A name is refused on a step only where the guard never allows it on its own word; `guard/pre-tool-use.test.ts` fails when the list grows past that.
 - Only `sessions/claude-*.ts` import `@anthropic-ai/claude-agent-sdk`, and only `claude-adapter.ts` imports it at runtime (the others import types).
   `claude-session.ts` is the one Claude session core, with a lane and an explore (Plan) profile and the retry loop over
   its starts; `claude-query-options.ts` holds every SDK option that depends on the profile and the sandbox;
