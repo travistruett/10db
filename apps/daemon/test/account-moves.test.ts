@@ -4,7 +4,7 @@ import {
   InboxItemDto,
   ProjectDto,
   TaskDto,
-  WorkstreamDto,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { listSessions } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -76,7 +76,7 @@ async function runOnFallback(book: FakeScriptBook) {
   });
   await api.post(`/tasks/${task.id}/start`, z.unknown());
   const done = await waitForAsync(async () =>
-    (await api.get('/workstreams?active=false', z.array(WorkstreamDto))).find(
+    (await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto))).find(
       (w) => w.taskId === task.id && w.state === 'DONE',
     ),
   );

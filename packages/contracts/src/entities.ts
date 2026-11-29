@@ -1206,6 +1206,14 @@ export const WorkstreamDto = z.object({
 });
 export type WorkstreamDto = z.infer<typeof WorkstreamDto>;
 
+/**
+ * A run as the run list holds it: everything but its steps. The steps carry each step's result and report,
+ * most of a run's bytes, so a list of every run reads without them; a view that says something from the steps
+ * reads the one run (`GET /workstreams/:id`).
+ */
+export const WorkstreamSummaryDto = WorkstreamDto.omit({ steps: true });
+export type WorkstreamSummaryDto = z.infer<typeof WorkstreamSummaryDto>;
+
 /** The longest answer label a card shows; the label is its button, and the description says the rest. */
 export const INBOX_OPTION_LABEL_MAX = 80;
 

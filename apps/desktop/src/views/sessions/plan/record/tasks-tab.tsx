@@ -3,7 +3,9 @@ import { Anchor, Group, Text } from '@mantine/core';
 import type { DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { useBatches, useProjects, useTasks, useWorkstreams } from '../../../../daemon/queries';
-import { taskRows } from '../../../factory/task-rows';
+import { useRunSteps } from '../../../../daemon/run-steps';
+import { saysStep } from '../../../factory/live-groups';
+import { latestRuns, taskRows } from '../../../factory/task-rows';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
 import { SearchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
@@ -42,10 +44,14 @@ export function TasksTab({
   const batches = useBatches(projectId);
   const project = useProjects().data?.find((p) => p.id === projectId);
   const ids = new Set((page?.rows ?? []).map((r) => r.taskId));
+  const pageRuns = (workstreams.data ?? []).filter((w) => ids.has(w.taskId));
+  // A working or failed task's state says its step, which the run list leaves out.
+  const runSteps = useRunSteps([...latestRuns(pageRuns).values()].filter(saysStep));
   const states = new Map(
     taskRows({
       tasks: (tasks.data ?? []).filter((t) => ids.has(t.id)),
-      workstreams: (workstreams.data ?? []).filter((w) => ids.has(w.taskId)),
+      workstreams: pageRuns,
+      steps: runSteps,
       batches: batches.data ?? [],
       nextTaskId: null,
       gateCommand: project?.gateCommand ?? null,

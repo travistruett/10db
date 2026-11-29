@@ -1,5 +1,7 @@
 # apps/desktop/src/views/factory
 
+- The run list (`useWorkstreams`, `GET /workstreams`) carries no steps. A line that says something from a run's steps (a step name, a failed step, a failure reason) reads the single run: `saysStep` (`live-groups.ts`) picks the runs worth a read (working or failed), `useRunSteps` (`daemon/run-steps.ts`) reads them one `GET /workstreams/:id` each, and `withSteps` joins them back. Until a run's steps arrive its line degrades (Building, Failed, a generic Retry line) rather than waiting. The Board's cards and drawer, Goals and the plan record's tasks tab follow the same rule; the Inbox's View Task reads its card's one run with `useWorkstream`.
+
 - In the title row, before the update pill, `admission-note.tsx` says why new lanes and gates wait on this Mac, as a pill in the update pill's style that shifts no content: it names the first hold from `GET /admission` (`daemon/admission-queries.ts`, read every 30 s since a hold changes with no event) as Mac Busy, Disk Low (yellow) or Lanes Full (gray, since a full cap is the factory working), and its `HoverCard` gives every hold's line in the daemon's words and order (load, disk, lane cap). Nothing shows while nothing holds.
 
 - Factory's header holds Live | Metrics, the Activity button, the Project filter and one filled button, New Plan (starts a New Plan session, as the Sessions panel's menu does). Adopt a Plan… has no UI any more; `POST /projects/:id/goals/adopt` stays for briefs made elsewhere.

@@ -11,7 +11,7 @@ import {
   type ProjectViewDto,
   type TaskDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import { Alert, Button, Group, Menu, Select, Stack, Text } from '@mantine/core';
@@ -31,6 +31,7 @@ import {
   useTasks,
   useWorkstreams,
 } from '../../daemon/queries';
+import { useRunSteps, withSteps } from '../../daemon/run-steps';
 import { CreateButton } from '../../shell/create-button';
 import { PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
@@ -97,10 +98,10 @@ const UNSHIPPED_BATCH_STATES: readonly BatchState[] = [BatchState.Shipping, Batc
 /** The workstream a card says something about: a live or failed one, or finished work that is not shipped. */
 function cardWorkstream(
   task: TaskDto,
-  ws: WorkstreamDto | undefined,
+  ws: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
   batches: readonly BatchDto[],
-): WorkstreamDto | undefined {
+): WorkstreamSummaryDto | undefined {
   if (!ws) return undefined;
   if (SHOWN_STATES.includes(ws.state)) return ws;
   // A reopened task is open again; its finished run and that run's pull request are history.
@@ -118,7 +119,7 @@ function cardWorkstream(
  */
 function closedPullRequestAwaits(
   task: TaskDto,
-  ws: WorkstreamDto | undefined,
+  ws: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): boolean {
   if (!pullRequestClosed(batch)) return false;
@@ -146,10 +147,10 @@ const isReady = (column: LayoutColumn) =>
 interface BoardColumnsProps {
   readonly projectId: ProjectId;
   readonly layout: readonly LayoutColumn[];
-  readonly workstreamById: ReadonlyMap<WorkstreamId, WorkstreamDto>;
+  readonly workstreamById: ReadonlyMap<WorkstreamId, WorkstreamSummaryDto>;
   readonly batchById: ReadonlyMap<BatchId, BatchDto>;
   /** Every workstream, for the drawer's batch actions. */
-  readonly workstreams: readonly WorkstreamDto[];
+  readonly workstreams: readonly WorkstreamSummaryDto[];
   readonly project: ProjectViewDto;
   readonly peers: ReadonlyMap<
     TaskId,
@@ -188,7 +189,7 @@ function BoardColumns({
   const navigate = useNavigate();
   const guard = useUnsavedGuard();
   // The run the builder is being asked to confirm cancelling, from a card's menu or the drawer.
-  const [cancelling, setCancelling] = useState<WorkstreamDto | null>(null);
+  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
   const stepCheck =
     project.gateCommand === null ? null : (project.changedCheckCommand ?? project.gateCommand);
@@ -202,7 +203,7 @@ function BoardColumns({
   const setOpenId = (id: TaskId | null) => {
     setChoice({ id });
   };
-  const batchOf = (ws: WorkstreamDto | undefined) =>
+  const batchOf = (ws: WorkstreamSummaryDto | undefined) =>
     ws?.batchId ? batchById.get(ws.batchId) : undefined;
   const runOf = (task: TaskDto) => {
     const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;
@@ -212,6 +213,21 @@ function BoardColumns({
   // A CI fix batch finds the root that holds the pull request's required checks among all of them.
   // The CI line names a fix by its task's title (CI-decides spec §5), so a fix batch carries that.
   const allBatches = withFixTaskTitles([...batchById.values()], workstreams);
+  // The steps a card's lines are said from are in the run, which the run list leaves out: read for the cards
+  // that say something about their run.
+  const cardRuns = layout
+    .flatMap((c) => c.tasks)
+    .flatMap((task) => {
+      const { workstream: ws, batch } = runOf(task);
+      const run = cardWorkstream(task, ws, batch, allBatches);
+      return run === undefined ? [] : [run];
+    });
+  const runSteps = useRunSteps(cardRuns);
+  const cardRunOf = (task: TaskDto) => {
+    const { workstream: ws, batch } = runOf(task);
+    const run = cardWorkstream(task, ws, batch, allBatches);
+    return run === undefined ? undefined : withSteps(run, runSteps);
+  };
   // Local delivery has no pull request to place.
   const pullRequests = project.delivery === Delivery.PullRequest;
   const landingOf = (task: TaskDto, batch: BatchDto | undefined): string | undefined =>
@@ -320,7 +336,7 @@ function BoardColumns({
             return (
               <TaskCard
                 task={task}
-                workstream={cardWorkstream(task, ws, batch, allBatches)}
+                workstream={cardRunOf(task)}
                 batch={batch}
                 batches={allBatches}
                 gateCommand={stepCheck}
@@ -344,7 +360,7 @@ function BoardColumns({
             const { workstream: ws, batch } = runOf(task);
             return cardSummary(
               task,
-              cardWorkstream(task, ws, batch, allBatches),
+              cardRunOf(task),
               peers,
               batch,
               stepCheck,

@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { DaemonEvent, EventTicketDto, ProjectDto, TaskDto, WorkstreamDto } from '@10db/contracts';
+import {
+  DaemonEvent,
+  EventTicketDto,
+  ProjectDto,
+  TaskDto,
+  WorkstreamDto,
+  WorkstreamSummaryDto,
+} from '@10db/contracts';
 import { listEvidence, listInbox, listSessions, listSkipsForWorkstream } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -153,7 +160,7 @@ describe('§1.3 with the fake adapter', () => {
     for (const t of [alpha, beta, gamma]) await api.post(`/tasks/${t.id}/start`, WorkstreamDto);
 
     const all = await waitForAsync(async () => {
-      const list = await api.get('/workstreams?active=false', z.array(WorkstreamDto));
+      const list = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
       return list.length === 3 && list.every((w) => w.state === 'DONE') ? list : undefined;
     }, 30_000);
 

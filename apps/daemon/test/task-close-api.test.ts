@@ -6,6 +6,7 @@ import {
   TaskStatus,
   WorkstreamDto,
   WorkstreamState,
+  WorkstreamSummaryDto,
   type WorkstreamId,
   type WorkstreamState as State,
 } from '@10db/contracts';
@@ -52,6 +53,13 @@ async function send(path: string) {
     body: '{}',
   });
   return { status: res.status, body: z.unknown().parse(await res.json()) };
+}
+
+async function rawGet(path: string): Promise<unknown> {
+  const res = await fetch(`${daemon.url}${path}`, {
+    headers: { Authorization: `Bearer ${daemon.token}` },
+  });
+  return z.unknown().parse(await res.json());
 }
 
 async function seedProject() {
@@ -101,8 +109,16 @@ describe('POST /tasks/:id/close', () => {
     expect(res.status).toBe(200);
     expect(TaskDto.parse(res.body)).toMatchObject({ id: stale.id, status: TaskStatus.Cancelled });
     expect((await tasksOf(project.id)).map((t) => t.id)).toEqual([keep.id]);
-    const history = await api().get('/workstreams?active=false', z.array(WorkstreamDto));
+    const history = await api().get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
     expect(history.map((w) => [w.id, w.state])).toEqual([[wsId, WorkstreamState.Failed]]);
+    // The list carries no step rows; the run's own read does.
+    const rows = z
+      .array(z.record(z.string(), z.unknown()))
+      .parse(await rawGet('/workstreams?active=false'));
+    expect(rows.every((row) => !('steps' in row))).toBe(true);
+    expect(WorkstreamDto.parse(await rawGet(`/workstreams/${wsId}`)).steps.length).toBeGreaterThan(
+      0,
+    );
     const changed = (await eventsAfter(head.seq)).filter((e) => e.entityId === stale.id);
     expect(changed).toEqual([
       expect.objectContaining({

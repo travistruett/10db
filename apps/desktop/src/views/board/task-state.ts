@@ -19,9 +19,10 @@ import {
   type ShippedAtLimit,
   type Notice,
   type TaskDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { joinNames } from '../inbox/route-line';
 import { canClose, canRetry } from '../factory/workstream-state';
 import { FAILURE_LABELS } from './batch-labels';
@@ -159,7 +160,7 @@ function whatRetryDoes(
  * only what happened and never promises a Retry.
  */
 export function failureLine(
-  workstream: Pick<WorkstreamDto, 'steps' | 'stepIndex'> & {
+  workstream: Pick<RunWithSteps, 'steps' | 'stepIndex'> & {
     readonly failureKind: string | null;
     readonly notice?: Notice | null;
     readonly revertTold?: boolean;
@@ -185,7 +186,7 @@ export function passTurnFailureLine(failureKind: string | null): string {
   return `${happened} ${RETRY_TURN_LINE}`;
 }
 
-function building(workstream: WorkstreamDto): string {
+function building(workstream: RunWithSteps): string {
   const total = workstream.steps.length;
   return total > 0
     ? `Building · step ${String(workstream.stepIndex + 1)} of ${String(total)}`
@@ -259,7 +260,7 @@ export type RetryTask = Pick<
  */
 function batchAllowsRetry(
   task: Pick<TaskDto, 'workspaceMode'> | undefined,
-  workstream: WorkstreamDto,
+  workstream: WorkstreamSummaryDto,
   batch: BatchDto | undefined,
 ): boolean {
   if (!batch) return workstream.batchId === null;
@@ -277,7 +278,7 @@ function batchAllowsRetry(
  */
 export function canRetryRun(
   task: RetryTask,
-  workstream: WorkstreamDto,
+  workstream: WorkstreamSummaryDto,
   batch: BatchDto | undefined,
 ): boolean {
   return (
@@ -296,7 +297,7 @@ export function canRetryRun(
  */
 export function canStartOver(
   task: Pick<TaskDto, 'boardColumnId'>,
-  workstream: WorkstreamDto,
+  workstream: WorkstreamSummaryDto,
   batch: BatchDto | undefined,
 ): boolean {
   return (
@@ -310,14 +311,17 @@ export function canStartOver(
  * Whether a failed run's task can be closed. One shipped anyway is judged by its pull request, as
  * the daemon does: refused while it is open or merged, allowed once it closed without merging.
  */
-export function canCloseRun(workstream: WorkstreamDto, batch: BatchDto | undefined): boolean {
+export function canCloseRun(
+  workstream: WorkstreamSummaryDto,
+  batch: BatchDto | undefined,
+): boolean {
   if (!canClose(workstream.state)) return false;
   return batch?.state !== BatchState.Shipped || !batch.prUrl || pullRequestClosed(batch);
 }
 
 /** A failed run shipped anyway whose pull request closed without merging: Start runs it afresh. */
 export function shippedAnywayAndClosed(
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): boolean {
   return workstream?.state === S.Failed && pullRequestClosed(batch);
@@ -336,7 +340,9 @@ const SENT_BACK_LABEL: Readonly<Record<StepRole, string>> = {
  * written (a step stored without them counts against the limit gate failures share); null when none did, or a
  * retry has started the count over.
  */
-export function reviewSentBackLine(workstream: WorkstreamDto | undefined): string | null {
+export function reviewSentBackLine(
+  workstream: Pick<RunWithSteps, 'steps'> | undefined,
+): string | null {
   const lines = (workstream?.steps ?? []).flatMap((step) =>
     step.sentBack > 0
       ? [
@@ -352,12 +358,16 @@ export function reviewSentBackLine(workstream: WorkstreamDto | undefined): strin
  * step order: one per step that rejected past the limit (a review, then the QA after it). Empty
  * otherwise.
  */
-export function shippedAtLimit(workstream: WorkstreamDto | undefined): ShippedAtLimit[] {
+export function shippedAtLimit(
+  workstream: Pick<RunWithSteps, 'steps'> | undefined,
+): ShippedAtLimit[] {
   return (workstream?.steps ?? []).flatMap((s) => (s.shippedAtLimit ? [s.shippedAtLimit] : []));
 }
 
 /** The sentence a card and the drawer say of work that shipped when its review rounds ran out; null when it did not. */
-export function shippedAtLimitLine(workstream: WorkstreamDto | undefined): string | null {
+export function shippedAtLimitLine(
+  workstream: Pick<RunWithSteps, 'steps'> | undefined,
+): string | null {
   const shipped = shippedAtLimit(workstream);
   if (shipped.length === 0) return null;
   const titles = shipped.map((s) => s.followUpTitle).join('; ');
@@ -393,7 +403,7 @@ function batchStands(batch: BatchDto): boolean {
  * batch shipped without keeps the notice that it was left out of the pull request.
  */
 export function taskNotices(
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): Notice[] {
   if (!workstream) return [];
@@ -419,7 +429,7 @@ export function taskNotices(
  * The card's state line does not use it.
  */
 export function taskHistory(
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): Notice[] {
   if (!workstream || !batch) return [];
@@ -440,7 +450,7 @@ const CALM: ReadonlySet<MantineColor> = new Set(['blue', 'gray', 'green']);
  * (without it only the batch is).
  */
 export function taskState(
-  workstream: WorkstreamDto | undefined,
+  workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
   gateCommand: string | null,
   place?: number,
@@ -470,7 +480,7 @@ export const PASS_PAGE_QUEUED = {
 } as const;
 
 function stateOf(
-  workstream: WorkstreamDto | undefined,
+  workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
   gateCommand: string | null,
   place?: number,
