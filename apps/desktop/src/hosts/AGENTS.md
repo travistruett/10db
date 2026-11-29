@@ -1,16 +1,18 @@
 # apps/desktop/src/hosts
 
-The Macs this window may show besides this one (remote host spec, slice 4). Built: the shell's side and the
-window's store; nothing in the window offers a host yet.
+The Macs this window may show besides this one (`docs/superpowers/specs/2026-11-25-10db-remote-host-design.md`):
+the shell's list and Keychain, and the window's store of them.
 
 - The shell owns the list: `window-hosts.json` in the data directory (`src-tauri/src/hosts.rs`), never in the
   daemon's database, and it names no token. A host's id is its url, `https://<name>.ts.net:4319`; `host_url`
   refuses any other scheme, name, port, path or user, as the window's policy does.
 - A host's token is a generic password in the login Keychain (`src-tauri/src/host_tokens.rs`), service
   `<bundle identifier>.hosts`, account the url, so the dev shell and the installed app never share items. The
-  shell reads it once per launch and keeps it in memory; a refusal (locked, denied) is answered as
-  `keychainError` in `host_state`, the host reads unpaired and nothing is deleted. An unsigned dev build is a new
-  app to the Keychain at each rebuild, so macOS asks again for every item.
+  shell asks whether an item exists from its attributes alone, which shows no dialog, and reads the secret
+  only for the selected host, once per launch. A refusal (locked, denied) is kept until
+  `readHostState({ retry: true })`, so a denied dialog never comes back by itself: `host_state` answers it as
+  `keychainError`, the host reads unpaired and nothing is deleted. An unsigned dev build is a new
+  app to the Keychain at each rebuild, so macOS asks again before it hands over the selected host's secret.
 - `host-store.ts` is the only module that invokes the host commands. A switch (`selectHost`, `removeHost` of the
   selected host, `saveHost`) reloads the window once the shell returns: to a host the shell stops this Mac's
   daemon before it writes the selection; to This Mac it writes it, then starts the daemon. Every switch ends with

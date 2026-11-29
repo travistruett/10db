@@ -12,6 +12,7 @@ import {
   useSetCapacitySettings,
 } from '../../daemon/capacity-queries';
 import { useProjects } from '../../daemon/queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const MACHINE_LABEL = 'Tasks at Once on This Mac';
@@ -69,12 +70,15 @@ function SavedNumberInput({
 /** The value suggested for this Mac under a limit, with Use when the limit differs from it. */
 function Suggestion({
   label,
+  mac,
   suggested,
   value,
   disabled,
   onUse,
 }: {
   readonly label: string;
+  /** "this Mac", or the host's name in a window that shows another Mac. */
+  readonly mac: string;
   readonly suggested: number;
   readonly value: number;
   readonly disabled: boolean;
@@ -83,7 +87,7 @@ function Suggestion({
   return (
     <Group gap="xs" wrap="nowrap">
       <Text size="sm" c="dimmed">
-        Suggested for this Mac: {String(suggested)}
+        Suggested for {mac}: {String(suggested)}
       </Text>
       {suggested === value ? null : (
         <Button
@@ -131,6 +135,8 @@ function CapList({
 export function CapacitySection() {
   const capacity = useCapacitySettings();
   const machine = useMachineFacts();
+  // The facts and suggestions are the daemon's Mac: in a remote window, the host's.
+  const host = useRemoteHost();
   const suggested = machine.data?.suggested;
   const factsLine = machine.data
     ? `${String(machine.data.cores)} cores · ${String(Math.round(machine.data.memoryBytes / GIB))} GB`
@@ -150,7 +156,7 @@ export function CapacitySection() {
     .map((a) => ({ id: a.id, name: a.label, cap: a.laneCap }));
   return (
     <Stack gap="xl">
-      <SettingsCard title="This Mac" description={factsLine}>
+      <SettingsCard title={host?.name ?? 'This Mac'} description={factsLine}>
         <SettingRow
           label={MACHINE_LABEL}
           description={`Across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.machineLaneCap)}; applies from the next task start.`}
@@ -159,6 +165,7 @@ export function CapacitySection() {
                 below: (
                   <Suggestion
                     label={MACHINE_LABEL}
+                    mac={host?.name ?? 'this Mac'}
                     suggested={suggested.machineLaneCap}
                     value={current.machineLaneCap}
                     disabled={!loaded}
@@ -190,6 +197,7 @@ export function CapacitySection() {
                 below: (
                   <Suggestion
                     label={GATES_LABEL}
+                    mac={host?.name ?? 'this Mac'}
                     suggested={suggested.gateSlots}
                     value={current.gateSlots}
                     disabled={!loaded}
