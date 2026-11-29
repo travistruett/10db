@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  DomainError,
   EventType,
   NotFoundError,
   PassState,
@@ -10,6 +11,7 @@ import {
   UpstreamError,
   type CreateReviewLinkAnswer,
   type CreateReviewLinkBody,
+  type DaemonEvent,
   type PassId,
   type ProjectDto,
   type ProjectId,
@@ -17,10 +19,12 @@ import {
   type ReviewLinkDto,
   type ReviewLinkId,
   type RouterCheckAnswer,
+  type TaskId,
 } from '@10db/contracts';
 import {
   endReviewLink,
   getAccount,
+  getPerson,
   getProject,
   getReviewLink,
   getReviewLinkByLabel,
@@ -44,7 +48,7 @@ import type { PassWorkDeps } from '../pass';
 import type { DoorHost } from '../review-door';
 import { GUEST_DISK_FLOOR_BYTES, makeReviewCommit, type GuestPreview } from '../review-preview';
 import type { Tunnel } from '../review-tunnel';
-import { RouterLinkGoneError, type ControlClient } from './control-client';
+import { RouterLinkGoneError, RouterRefusedError, type ControlClient } from './control-client';
 import { dayStart, doorLinks, linkServes } from './door-links';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
@@ -98,9 +102,17 @@ const FRESH_TUNNEL_WAIT_MS = 60_000;
 const FRESH_TUNNEL_STATUS = 522;
 const PROBE_GAP_MS = 1_000;
 const DAY_MS = 86_400_000;
+/** A pass's events that may end a page's wait on another page's turn, besides a change of its state. */
+const PASS_MOVES: ReadonlySet<string> = new Set([
+  EventType.PassTurnEnded,
+  EventType.PassClosed,
+  EventType.PassSettled,
+]);
+/** The longest wait between tries at telling the router a link ended; each failed try doubles it. */
+const TELL_BACKOFF_MAX_MS = 3_600_000;
 /** The output kept in a failure's words. */
 const FAILURE_TAIL_CHARS = 2_000;
-/** The only generation a link has until R3's Rebuild. */
+/** The only generation a link has until a link can be rebuilt. */
 const FIRST = 1;
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -146,12 +158,16 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   const aborts = new Map<ReviewLinkId, AbortController>();
   /** Each link's ending and clean-up steps, one at a time in arrival order. */
   const chains = new Map<ReviewLinkId, Promise<void>>();
-  const life = { stopped: true };
+  /** `stopped` between `stop()` and `start()`; `over` once `stop()` ran, after which nothing starts. */
+  const life = { stopped: true, over: false };
+  /** Each link the router could not be told of: its failed tries and the earliest next one. */
+  const owed = new Map<ReviewLinkId, { tries: number; next: number }>();
   let tickTimer: Timer | null = null;
   let expiryTimer: Timer | null = null;
   let quotaRefresh: Promise<void> | null = null;
 
   const row = (id: ReviewLinkId): ReviewLinkRow | null => getReviewLink(state.db, id);
+  const halted = (): boolean => life.stopped;
 
   function serial<T>(id: ReviewLinkId, run: () => Promise<T>): Promise<T> {
     const before = chains.get(id) ?? Promise.resolve();
@@ -204,20 +220,38 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   const cleanedUp = (id: ReviewLinkId): boolean =>
     listReviewGenerations(state.db, id).every((g) => g.state === ReviewGenerationState.Ended);
 
-  /** `PUT /links/<label>` with `ended`, once the clean-up has run; a 404 counts as told. */
+  /**
+   * `PUT /links/<label>` with `ended`, once the clean-up has run. A 404 (no such link) or 401 (its install
+   * is gone) counts as told, as does no router: there is nothing left to tell. Other failures are tried
+   * again, each wait twice the last.
+   */
   async function tellEnded(id: ReviewLinkId): Promise<void> {
     const link = row(id);
     if (link?.routerToldAt !== null || !settled(link) || !cleanedUp(id)) return;
+    const now = clock.now().getTime();
+    const before = owed.get(id);
+    if (before !== undefined && before.next > now) return;
     const current = settings.read();
-    if (current === null) return;
-    try {
-      await client.putLink(current.address, current.install, link.label, { ended: true });
-    } catch (error) {
-      if (!(error instanceof RouterLinkGoneError)) {
-        log.warn({ linkId: id, err: error }, 'the router was not told a review link ended');
-        return;
+    if (current !== null) {
+      try {
+        await client.putLink(current.address, current.install, link.label, { ended: true });
+      } catch (error) {
+        const gone =
+          error instanceof RouterLinkGoneError ||
+          (error instanceof RouterRefusedError && error.status === 401);
+        if (!gone) {
+          const tries = (before?.tries ?? 0) + 1;
+          const wait = Math.min(TICK_MS * 2 ** (tries - 1), TELL_BACKOFF_MAX_MS);
+          owed.set(id, { tries, next: now + wait });
+          log.warn(
+            { linkId: id, err: error, tries },
+            'the router was not told a review link ended; telling it later',
+          );
+          return;
+        }
       }
     }
+    owed.delete(id);
     state.write((ctx) => markReviewLinkRouterTold(ctx, id));
   }
 
@@ -255,7 +289,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     });
   }
 
-  /** Broken: out of the table and its hold let go; its worktree stays for R3's Rebuild. */
+  /** Broken: out of the table and its hold let go; its worktree stays until a link can be rebuilt. */
   function breakLink(id: ReviewLinkId, why: string): Promise<void> {
     return serial(id, async () => {
       const link = row(id);
@@ -285,12 +319,27 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     });
   }
 
-  /** Resolves at the next end of a turn in the pass, or when `signal` aborts. */
-  function turnEnds(passId: string): { next(signal: AbortSignal): Promise<void>; stop(): void } {
+  /**
+   * Whether `event` may let a page waiting on another page's turn go on: a turn ended, the pass moved on,
+   * or the page left it.
+   */
+  function movesWait(event: DaemonEvent, passId: PassId, taskId: TaskId): boolean {
+    if (event.type === EventType.TaskChanged)
+      return event.entityId === taskId && event.data['leftPassId'] === passId;
+    if (event.entityId !== passId) return false;
+    if (event.type === EventType.PassChanged) return 'state' in event.data;
+    return PASS_MOVES.has(event.type);
+  }
+
+  /** Resolves at the next event that may end the wait (`movesWait`), or when `signal` aborts. */
+  function waitEnds(
+    passId: PassId,
+    taskId: TaskId,
+  ): { next(signal: AbortSignal): Promise<void>; stop(): void } {
     let ended = false;
     let wake: (() => void) | null = null;
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (event.type !== EventType.PassTurnEnded || event.entityId !== passId) return;
+      if (!movesWait(event, passId, taskId)) return;
       ended = true;
       wake?.();
     });
@@ -332,7 +381,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const generation = listReviewGenerations(state.db, id).find((g) => g.number === FIRST);
       if (generation?.state === ReviewGenerationState.Live) return true;
       // Subscribed before the commit is made, so a turn that ends while it is made is not missed.
-      const turns = turnEnds(link.passId);
+      const turns = waitEnds(link.passId, link.taskId);
       try {
         const made = await makeReviewCommit(deps.work, {
           linkId: id,
@@ -548,10 +597,17 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   });
 
   tunnel.serve((doorStarted) => {
-    const entries = doorLinks(state, clock.now(), doorStarted);
-    // A link the source just made Broken lets go of the road, outside the tunnel's own step.
+    const broken: ReviewLinkId[] = [];
+    const entries = doorLinks(state, clock.now(), doorStarted, (id) => broken.push(id));
+    // A link the source just made Broken lets go of the road and ends its guest server, outside the
+    // tunnel's own step.
     queueMicrotask(() => {
-      for (const id of [...holds.keys()]) if (row(id)?.state === ReviewLinkState.Broken) letGo(id);
+      for (const id of broken) {
+        letGo(id);
+        void serial(id, () => endGenerations(id)).catch((error: unknown) => {
+          log.warn({ linkId: id, err: error }, 'a broken review link’s guest server did not end');
+        });
+      }
     });
     return entries;
   });
@@ -591,6 +647,17 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         `This Mac has ${(free / 1e9).toFixed(1)} GB free, under the ${(GUEST_DISK_FLOOR_BYTES / 1e9).toFixed(1)} GB a guest build needs. Free some space, then share again.`,
       );
     if (listUnendedReviewLinks(state.db).filter(counts).length >= LINK_CAP) throw capReached();
+    if (body.stakeholderId !== null) {
+      try {
+        getPerson(state.db, body.stakeholderId);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+        throw new DomainError(
+          'not_found',
+          "That stakeholder isn't on your team any more. Pick another, or share without one.",
+        );
+      }
+    }
     return { current, project, passId: pass.id };
   }
 
@@ -698,16 +765,23 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           }),
         ),
       );
-      // The router is going: nothing is owed to it, so the tick has nothing to retry.
+      // The router is going: nothing is owed to it. A row whose clean-up failed stays untold, so the tick
+      // cleans it up again before retention may delete it.
       state.write((ctx) => {
         for (const link of listReviewLinks(ctx.tx, null))
-          if (link.routerToldAt === null) markReviewLinkRouterTold(ctx, link.id);
+          if (link.routerToldAt === null && settled(link) && cleanedUp(link.id)) {
+            owed.delete(link.id);
+            markReviewLinkRouterTold(ctx, link.id);
+          }
       });
     },
     async start() {
+      if (life.over) return;
       life.stopped = false;
       for (const link of listUnendedReviewLinks(state.db)) if (linkServes(link)) hold(link.id);
       await tunnel.refresh();
+      // `stop()` may have run during the refresh.
+      if (halted()) return;
       for (const link of listUnendedReviewLinks(state.db))
         if (link.state === ReviewLinkState.Creating) startJob(link.id);
       tick();
@@ -715,6 +789,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     },
     stop() {
       life.stopped = true;
+      life.over = true;
       tickTimer?.cancel();
       tickTimer = null;
       expiryTimer?.cancel();

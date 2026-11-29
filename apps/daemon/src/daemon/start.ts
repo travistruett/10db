@@ -199,6 +199,7 @@ import {
   createMailbox,
   createReviewLinks,
   createRouterConnection,
+  createRouterSettings,
   type ReviewLinks,
 } from '../review-links';
 import { createGuestPreview } from '../review-preview';
@@ -3908,6 +3909,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         : null,
     // Each restart signs in again, so the door's table takes the new port and cookies.
     onMoved: () => void reviewRoad?.tunnel.refresh(),
+    routerAddress: () => createRouterSettings(state).read()?.address ?? null,
   });
   const reviewRoad = opts.reviewRoad ? makeReviewRoad(opts.reviewRoad.doorDir) : null;
   function makeReviewRoad(doorDir: string) {
