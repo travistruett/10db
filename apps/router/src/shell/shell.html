@@ -49,6 +49,21 @@
         <p id="notice" class="notice" role="status" hidden></p>
         <section class="compose">
           <label for="note-text">Write a note</label>
+          <button id="select" type="button" class="toggle" aria-pressed="false" disabled>
+            Select on Page
+          </button>
+          <p id="select-text" class="quiet" hidden></p>
+          <div id="pick-chip" class="pick-chip" hidden>
+            <span id="pick-chip-text"></span>
+            <button
+              id="pick-chip-remove"
+              type="button"
+              class="quiet-button"
+              aria-label="Remove the selection"
+            >
+              ×
+            </button>
+          </div>
           <textarea id="note-text" rows="4"></textarea>
           <button id="add-note" type="button">Add Note</button>
           <ol id="drafts" class="notes"></ol>
