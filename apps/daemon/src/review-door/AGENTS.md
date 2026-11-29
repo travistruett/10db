@@ -28,6 +28,15 @@ answers 401 to every request until it checks signatures.
 - `door-launch.ts` (`gateDoorLaunch`) runs the door under the gate's sandbox (srt and Seatbelt), which
   settled spec unknown 9: `forRun` with the folder as the checkout, `sandboxLoopback`, no rules, no
   checkouts, an empty env and `GateRunInput.ownFolder`, which opens the folder past the protected read
-  that names it, lets a socket be bound there and reads node and the door's program. Nothing else
-  outside the folder and the run's temp dir is readable but the system reads.
-  `test/review-road.seatbelt.test.ts` holds it against the kernel.
+  that names it, lets a socket be bound there and reads node and the door's program: the bundle's one
+  file, or from source the entry's folder, its package's manifest, tsconfig and `node_modules`, the
+  workspace's, and the contracts package, never the workspace root (a dev daemon's data dir is in it).
+  The run reads no toolchain; outside the folder and its temp dir it reads only those and the system
+  reads. `test/review-road.seatbelt.test.ts` holds it against the kernel, in the app's layout.
+- Node's `headersTimeout` starts with a request's first byte, so `main.ts` also closes a socket that has
+  sent no request 10 s after it connected; `connectionsCheckingInterval` is 1 s, so the limit holds to
+  about a second, and a kept-alive socket with no next request closes after 5 s.
+- The host reads the door's stdout and stderr in lines of at most 4 KB (`capped-lines.ts`), and warns
+  about them at most once per 10 s per kind. Each run has its own reported version and waiters, and a
+  line from a run that is no longer the running one is ignored. `setTable` needs a version above the
+  last one it gave that run.
