@@ -17,34 +17,36 @@ to you. Spend stays under a daily eval allowance per project ($5, Settings › B
 skipped, not waited for: the task goes on with "Eval not run: today's allowance is spent · Run", and one Inbox item
 a day says how many were skipped.
 
-**What the Ampsio document-facts task will show.** Nothing until two things land: slices 0–4 here, and a small
-Ampsio task that gives its calibration eval a report 10db can read (§9). Then, with 24 passages and no repeats, the
-honest answer is usually "**No drop seen · can only see drops of ~25 points**", and **Worse** only if extraction
-collapses. A held-out line appears once that Ampsio task adds passages the lane never sees.
+**What the Ampsio document-facts task will show.** Today, nothing: it needs slices 0–4 here and a small Ampsio
+task that gives its calibration eval a report 10db can read (§9). After that, a task that changes document-facts
+extraction gets one line on its card, most often:
+
+> Document facts · **No drop seen** · 24 cases · can only see ~25 pts · $0.31 (the cost is an example)
+
+That is the honest answer for 24 passages run once each: the eval can't tell a small regression from noise, and
+says so instead of saying Holds. It says **Worse** only if extraction collapses. A second, held-out line appears
+once the Ampsio task adds passages the lane never sees. To see smaller drops Ampsio needs more passages or repeats.
 
 **What could go wrong, and how we'd know.**
-- *A key leaks.* Agent-written code runs with a paid key. On OpenRouter 10db mints a key for each eval, capped at
-  that eval's money and revoked when it ends, so a leaked key is worth at most the cap for an hour or two. Your own
-  key in `.env` never enters an automatic eval.
-- *Money runs away.* OpenRouter enforces the cap; calls already in flight when it is hit can pass it a little (the
-  spike measures how much). What was actually spent is read back and counted.
-- *The lane games the eval.* The grader and the cases come from the base commit, and the cases that clear a task
-  are held out where the lane can't read them. A clearing verdict is evidence, not proof: product code runs in the
-  grader's process.
-- *Noise reads as a verdict.* Small suites only see big drops, and say so instead of saying Holds.
+- *A key leaks.* On OpenRouter 10db mints a key for each eval, capped at that eval's money and revoked when it
+  ends, so a leaked key is worth at most the cap for an hour or two. Your own `.env` key never enters one.
+- *Money runs away.* OpenRouter enforces the cap; calls in flight when it is hit can pass it a little (the spike
+  measures how much). What was actually spent is read back and counted against the day.
+- *The lane games the eval.* The grader and cases come from the base commit, and the cases that clear a task are
+  held out of the lane's reach. A clearing verdict is still evidence, not proof.
 
-**Calls you might disagree with.**
-1. **On by default, $5 a day per project.** *Cost if wrong:* up to $5 a day you didn't expect.
-2. **Skip, never wait,** when the allowance is spent. *Cost if wrong:* a change reaches acceptance without live
-   evidence on a busy day; Run is one click.
-3. **OpenRouter first.** Direct Anthropic, OpenAI and Bedrock suites stay a click until a later slice; their row
-   says what they lack.
-4. **Held-out cases live untracked** in your checkout, like `.env`. A suite without them says the lane saw every
-   case.
-5. **Worse holds delivery** like a failing gate; after two fix rounds you decide.
-
-**What's needed from you.** An OpenRouter provisioning key once, for the spike (slice 0) and then Settings › Billing.
-And the Builder's cut at the end.
+**What you need to decide.**
+1. **The cut** (the table at the end): slices 0–4 and the Ampsio task are marked needed; replay, direct Anthropic
+   and OpenAI keys, and Bedrock are marked later. Say if any should move.
+2. **Whether to give 10db an OpenRouter provisioning key**, once, in Settings › Billing. Nothing runs by itself
+   without it; the spike (slice 0) is the first use.
+3. **Five calls made for you, which stand unless you say otherwise:**
+   - On by default at $5 a day per project. *If wrong:* up to $5 a day you didn't expect.
+   - Skip, never wait, when the allowance is spent. *If wrong:* a change reaches acceptance without live
+     evidence on a busy day; Run is one click.
+   - OpenRouter first; direct Anthropic, OpenAI and Bedrock suites stay a click and say what they lack.
+   - Held-out cases live untracked in your checkout, like `.env`.
+   - Worse holds delivery like a failing gate; after two fix rounds you decide.
 
 ---
 
