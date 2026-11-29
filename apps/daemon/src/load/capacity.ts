@@ -1,6 +1,7 @@
 import { availableParallelism, totalmem } from 'node:os';
 import {
   CapacitySettingsDto,
+  type CapacitySettingsInput,
   DEFAULT_CAPACITY_SETTINGS,
   GATE_SLOTS_MAX,
   suggestedCapacity,
@@ -32,12 +33,21 @@ export function savedGateSlots(db: DbReader): number | undefined {
   return parsed.success ? parsed.data.gateSlots : undefined;
 }
 
+/**
+ * Saves the setting. A body without `gateSlots` (from an app older than it) keeps the saved limit,
+ * or still none, so `TENDB_GATE_SLOTS` goes on setting it.
+ */
 export function setCapacitySettings(
   state: StateStore,
-  input: CapacitySettingsDto,
+  input: CapacitySettingsInput,
 ): CapacitySettingsDto {
+  const gateSlots = input.gateSlots ?? savedGateSlots(state.db);
   state.write((ctx) => {
-    setAppSetting(ctx, KEY, { ...input });
+    setAppSetting(ctx, KEY, {
+      machineLaneCap: input.machineLaneCap,
+      diskFloorGb: input.diskFloorGb,
+      ...(gateSlots === undefined ? {} : { gateSlots }),
+    });
   });
   return capacitySettings(state.db);
 }

@@ -45,6 +45,15 @@ export const CapacitySettingsDto = z.object({
 });
 export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
 
+/**
+ * `PUT /settings/capacity`'s body. An app older than Gates at Once sends no `gateSlots`, and the
+ * limit in effect stays, rather than reading as the default of 1 and cutting the host's gates.
+ */
+export const CapacitySettingsInput = CapacitySettingsDto.extend({
+  gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX).optional(),
+});
+export type CapacitySettingsInput = z.infer<typeof CapacitySettingsInput>;
+
 /** What the Capacity settings read as until the builder changes them: four lanes, a 20 GB floor, one gate. */
 export const DEFAULT_CAPACITY_SETTINGS: CapacitySettingsDto = {
   machineLaneCap: 4,
