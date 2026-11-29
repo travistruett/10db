@@ -39,4 +39,4 @@ the shell's list and Keychain, and the window's store of them.
 - For a paired host `main.tsx` gives the provider `connectingScreen`: `host-unreachable.tsx` says "Connecting to
   <name>…", then from the first failed attempt that it is unreachable, for how long, Details, Retry and Use This
   Mac (`use-this-mac.tsx`), never "Starting 10db…". Reconnecting names the host and offers Use This Mac; a
-  protocol mismatch says which side is older and offers it too.
+  protocol mismatch says which side is older, the host's commit and how to update (`make install-app`, or Use This Mac, whose daemon updates the app; a host that is older updates itself, with Retry), and offers Use This Mac too.
