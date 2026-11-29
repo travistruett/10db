@@ -110,6 +110,15 @@ export function hostOnly(setCookie: string): string {
     .join(';');
 }
 
+/** The URL, or null for one that can't be parsed. */
+function urlOf(text: string, base?: URL): URL | null {
+  try {
+    return new URL(text, base);
+  } catch {
+    return null;
+  }
+}
+
 export type SignInCookies =
   | { readonly ok: true; readonly cookies: readonly string[] }
   | { readonly ok: false; readonly why: string };
@@ -122,7 +131,9 @@ export type SignInCookies =
 export async function signInCookies(port: number, address: string): Promise<SignInCookies> {
   const origin = `http://127.0.0.1:${String(port)}`;
   const kept = new Map<string, string>();
-  let url = new URL(address);
+  let url = urlOf(address);
+  if (url === null)
+    return { ok: false, why: "The guest sign-in printed an address that can't be read." };
   for (let hop = 0; ; hop += 1) {
     const jar = [...kept.values()].map((value) => value.split(';')[0] ?? '').join('; ');
     const answer = await get(port, `${url.pathname}${url.search}`, jar === '' ? null : jar);
@@ -133,7 +144,10 @@ export async function signInCookies(port: number, address: string): Promise<Sign
     }
     const location = answer.headers.location;
     if (REDIRECTS.has(answer.status) && location !== undefined) {
-      const next = new URL(location, url);
+      const next = urlOf(location, url);
+      // Its words only: the address may carry a sign-in token.
+      if (next === null)
+        return { ok: false, why: "The guest sign-in redirected to an address that can't be read." };
       // A redirect off the guest's origin is where the sign-in ends: the daemon follows nothing else.
       if (next.origin !== origin) break;
       if (hop >= MAX_REDIRECTS)
