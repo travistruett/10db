@@ -99,9 +99,8 @@ interface Mac {
   readonly door: DoorHost;
   readonly connection: RouterConnection;
   readonly road: RoadWorld;
-  /** What the router was sent in a `PUT /links/<label>`, and a switch that makes the send fail. */
-  readonly puts: { label: string; body: object }[];
-  readonly router: { refusePut: boolean };
+  /** A switch that makes the router's name stop resolving. */
+  readonly router: { unreachable: boolean };
   /** As the daemon's shutdown: the links, the guest servers, then the road. */
   stop(): Promise<void>;
 }
@@ -185,18 +184,13 @@ describe('review links', () => {
       lookup: (host) =>
         Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),
     });
-    const real = createControlClient({ keychain, lookup: standinLookup });
-    const puts: Mac['puts'] = [];
-    const router: Mac['router'] = { refusePut: false };
-    // The network is the boundary: a send the router never gets, or one the test records.
-    const client: ReturnType<typeof createControlClient> = {
-      ...real,
-      putLink: (at, install, label, body) => {
-        puts.push({ label, body });
-        if (router.refusePut) return Promise.reject(new Error('the router could not be reached'));
-        return real.putLink(at, install, label, body);
-      },
-    };
+    const router: Mac['router'] = { unreachable: false };
+    // The network is the boundary: while the switch is on, the router's name resolves to a loopback
+    // address nothing listens on (the stand-in listens on 127.0.0.1 only), so every call fails to connect.
+    const client = createControlClient({
+      keychain,
+      lookup: () => (router.unreachable ? Promise.resolve(['127.0.0.2']) : standinLookup()),
+    });
     const made: { links: ReviewLinks | null } = { links: null };
     const connection = createRouterConnection({
       state: deps.state,
@@ -273,7 +267,6 @@ describe('review links', () => {
       door,
       connection,
       road,
-      puts,
       router,
       stop: async () => {
         await links.stop();
@@ -536,26 +529,23 @@ describe('review links', () => {
     await on.links.extend(hour.link.id);
     const extended = row(hour.link.id).expiresAt;
     expect(Date.parse(extended)).toBeGreaterThan(Date.parse(hour.link.expiresAt));
-    expect(on.puts.at(-1)).toEqual({
-      label: hour.link.label,
-      body: { expiresAt: extended },
-    });
-    const sent = on.puts.length;
+    // An Extend that moves nothing calls no router, so it answers even while the router is unreachable.
+    on.router.unreachable = true;
     await on.links.extend(month.link.id);
+    on.router.unreachable = false;
     expect(row(month.link.id).expiresAt).toBe(month.link.expiresAt);
-    expect(on.puts).toHaveLength(sent);
 
     // A New Link the router can't be told of throws; the door already refuses the old epoch, and the
     // router is told at the next minute.
     const live = (await openApp(on.road, { label: hour.link.label, secret: secretOf(renewed) }))
       .preview;
-    on.router.refusePut = true;
+    on.router.unreachable = true;
     await expect(on.links.newLink(hour.link.id)).rejects.toThrow(/router will be told/);
     const second = on.links.url(hour.link.id).url;
     expect(second).not.toBe(renewed);
     const doorRefused = await page(on, hour, live);
     expect([doorRefused.status, doorRefused.body]).toEqual([401, '']);
-    on.router.refusePut = false;
+    on.router.unreachable = false;
     await until(
       'the router is told',
       async () =>

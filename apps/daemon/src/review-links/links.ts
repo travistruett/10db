@@ -150,7 +150,11 @@ const FAILURE_TAIL_CHARS = 2_000;
 /** The only generation a link has until a link can be rebuilt. */
 const FIRST = 1;
 
-/** The router doesn't hold the link (404), or its install is gone (401): nothing is left to tell. */
+/**
+ * The router doesn't hold the link (404), or its install is gone (401): nothing is left to tell. A 401 ends
+ * the link on purpose: a changed control token goes through Disconnect and Connect, which end every link
+ * anyway.
+ */
 const routerForgot = (error: unknown): boolean =>
   error instanceof RouterLinkGoneError ||
   (error instanceof RouterRefusedError && error.status === 401);
@@ -764,9 +768,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         await endNow(id);
         throw new ConflictError('The router no longer holds this link, so it has ended.');
       }
-      if (error instanceof RouterRefusedError) throw error;
       pushOwed.add(id);
-      log.warn({ linkId: id, err: error }, 'the router was not told a review link changed');
+      if (error instanceof RouterRefusedError) throw error;
       throw new RouterUnreachableError(OWED_WORDS);
     }
   }
@@ -784,7 +787,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const before = changeable(id);
       const changed = state.write((ctx) => {
         const fresh = getReviewLink(ctx.tx, id);
-        if (fresh === null || settled(fresh)) throw ended();
+        // A link past its expiry is the tick's to end: a change in the gap must not bring it back.
+        if (
+          fresh === null ||
+          settled(fresh) ||
+          Date.parse(fresh.expiresAt) <= clock.now().getTime()
+        )
+          throw ended();
         return write(ctx, fresh);
       });
       if (changed === null) return toReviewLinkDto(state.db, before);
