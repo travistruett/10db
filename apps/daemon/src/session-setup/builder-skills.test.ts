@@ -43,17 +43,21 @@ describe('findBuilderSkills', () => {
     });
   });
 
-  it('a skill turned off keeps its name, so a ~/.agents skill of that name does not load instead', () => {
-    skill(join(home, '.claude/skills/review'));
-    // The setup dir links skills by name as the file system folds it, so `Review` is the same skill.
-    skill(join(home, '.agents/skills/Review'));
-    const kept = skill(join(home, '.agents/skills/kept'));
-    expect(findBuilderSkills(home, (name) => name !== 'review')).toEqual({
-      folders: [{ name: 'kept', path: kept, skillFile: join(kept, 'SKILL.md') }],
-      leftOut: [
-        { what: '~/.claude/skills/review', why: SWITCHED_OFF_REASON },
-        { what: '~/.agents/skills/Review', why: SWITCHED_OFF_REASON },
-      ],
-    });
-  });
+  // Names fold only where the file system folds them (macOS); CI's Linux keeps `Review` and `review` apart.
+  it.runIf(process.platform === 'darwin')(
+    'a skill turned off keeps its name, so a ~/.agents skill of that name does not load instead',
+    () => {
+      skill(join(home, '.claude/skills/review'));
+      // The setup dir links skills by name as the file system folds it, so `Review` is the same skill.
+      skill(join(home, '.agents/skills/Review'));
+      const kept = skill(join(home, '.agents/skills/kept'));
+      expect(findBuilderSkills(home, (name) => name !== 'review')).toEqual({
+        folders: [{ name: 'kept', path: kept, skillFile: join(kept, 'SKILL.md') }],
+        leftOut: [
+          { what: '~/.claude/skills/review', why: SWITCHED_OFF_REASON },
+          { what: '~/.agents/skills/Review', why: SWITCHED_OFF_REASON },
+        ],
+      });
+    },
+  );
 });
