@@ -462,6 +462,13 @@ describe('the request path through both listeners', () => {
     expect((await as(device.token, 'POST', '/events/ticket', screenRead)).status).toBe(403);
     expect((await as(device.token, 'GET', '/sharing')).status).toBe(200);
 
+    // Sharing's sockets closing (its name changed) ends a waiting claim as empty: only a revoke is a 401.
+    const beforeClose = claims;
+    const closedClaim = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(beforeClose + 1);
+    sockets.closeListener(Listener.Share);
+    expect((await closedClaim).status).toBe(204);
+
     // A claim already waiting when its device is revoked is never handed the next request.
     const before = claims;
     const waitingClaim = as(device.token, 'POST', '/screens/claim');

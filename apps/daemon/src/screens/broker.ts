@@ -217,6 +217,7 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
       const entry = open.get(id);
       if (entry === undefined) return false;
       entry.claimed = Claimed.No;
+      startGrace(entry);
       hand();
       return true;
     },
