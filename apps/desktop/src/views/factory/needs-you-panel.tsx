@@ -44,6 +44,7 @@ const KIND_LABELS: Readonly<Record<InboxKind, string>> = {
   [InboxKind.PlaybookMoveReport]: 'Report',
   [InboxKind.Acceptance]: 'Acceptance',
   [InboxKind.Watchpoint]: 'Look',
+  [InboxKind.Feedback]: 'Feedback',
 };
 
 /** A question or a plan to approve reads yellow; any other kind of card is gray. */

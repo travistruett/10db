@@ -16,7 +16,14 @@ type ValueOf<T> = T[keyof T];
  * When a picture was taken: before the task's first edit, after a turn of a pass task, once done, or
  * by a lane's own browser while it worked.
  */
-export const ScreenKind = { Before: 'before', Turn: 'turn', After: 'after', Lane: 'lane' } as const;
+export const ScreenKind = {
+  Before: 'before',
+  Turn: 'turn',
+  After: 'after',
+  Lane: 'lane',
+  /** A reviewer's element, taken by the Mac. */
+  Review: 'review',
+} as const;
 export type ScreenKind = ValueOf<typeof ScreenKind>;
 
 /** The color scheme the page is shown in; `default` emulates none, so the app's own default shows. */

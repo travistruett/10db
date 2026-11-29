@@ -64,6 +64,7 @@ export const KIND_LABELS: Readonly<Record<InboxKind, string>> = {
   [InboxKind.PlaybookMoveReport]: 'Settings Moved',
   [InboxKind.Acceptance]: 'Acceptance',
   [InboxKind.Watchpoint]: 'Look',
+  [InboxKind.Feedback]: 'Feedback',
 };
 
 /** An answer card's stored choices, by kind, in the words the builder reads on its buttons and in its history. */

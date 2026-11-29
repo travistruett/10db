@@ -95,7 +95,8 @@
         "folder_hold.changed",
         "notice.posted",
         "status.changed",
-        "ownership.shadow"
+        "ownership.shadow",
+        "review_link.changed"
       ]
     },
     "entityType": {

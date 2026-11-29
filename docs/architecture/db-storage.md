@@ -184,6 +184,12 @@ these stores. Add a line here when a migration adds or changes a store.
   they wrote. `insertReviewLink` refuses a label already stored (`ConflictError`). `toReviewLinkDto` is the one
   way a row leaves the store for a client, without the secret's hash, the commands or the quota. `removePerson`
   clears `stakeholder_id` on the person's links.
+  `review_links.url` holds the link's address (it carries the secret); it is null once the link Ended or Failed, and
+  only `GET /review-links/:id/url` and Create's answer send it out. `review_notes.crop_state` (`pending`, `taken`,
+  `none`) says whether the Mac owes a picture of the note's element; `crop_id` names the picture once taken. Every
+  write to a link, generation or note emits `review_link.changed` from the store function (never the address);
+  `toReviewLinkDto(db, row)` reads `progress`, `pageLabel`, `openNotes` and `feedbackCardId` for the clients. The
+  provisional migration 0129 adds both columns; the real one is generated last on the R2b branch.
 - `projects` gains the guest settings: `guest_build_command`, `guest_start_command`, `guest_teardown_command`,
   `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
   project declares one; `toProjectDto` reads null, a field left out or a value no longer allowed as the

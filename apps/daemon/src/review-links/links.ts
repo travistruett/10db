@@ -6,6 +6,7 @@ import {
   PassState,
   ReviewGenerationState,
   ReviewLabel,
+  ReviewLinkExpiry,
   ReviewLinkState,
   reviewShellOrigin,
   UpstreamError,
@@ -102,6 +103,13 @@ const FRESH_TUNNEL_WAIT_MS = 60_000;
 const FRESH_TUNNEL_STATUS = 522;
 const PROBE_GAP_MS = 1_000;
 const DAY_MS = 86_400_000;
+/** How long each `expiresIn` choice lasts. */
+const EXPIRY_MS: Record<ReviewLinkExpiry, number> = {
+  [ReviewLinkExpiry.Hour]: 3_600_000,
+  [ReviewLinkExpiry.Day]: DAY_MS,
+  [ReviewLinkExpiry.Week]: 7 * DAY_MS,
+  [ReviewLinkExpiry.Month]: 30 * DAY_MS,
+};
 /** A pass's events that may end a page's wait on another page's turn, besides a change of its state. */
 const PASS_MOVES: ReadonlySet<string> = new Set([
   EventType.PassTurnEnded,
@@ -679,7 +687,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const { current, project, passId } = refusals(body);
       const secret = newLinkSecret();
       const password = body.password === null ? null : await hashLinkPassword(body.password);
-      const expiresAt = new Date(clock.now().getTime() + body.expiresInDays * DAY_MS).toISOString();
+      const expiresAt = new Date(clock.now().getTime() + EXPIRY_MS[body.expiresIn]).toISOString();
       const made = await client.createLink(current.address, current.install, {
         secretHash: secret.hash,
         password,
@@ -696,6 +704,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (label.success) await abandon(current, label.data);
         throw new UpstreamError("The router answered with a link that isn't this Mac's.");
       }
+      const url = `${reviewShellOrigin(current.address, made.hostname)}/#${secret.secret}`;
       let stored: ReviewLinkRow;
       try {
         stored = state.write((ctx) => {
@@ -726,6 +735,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
             },
             adapter: project.guestAdapter,
             expiresAt,
+            url,
           }).link;
         });
       } catch (error) {
@@ -736,20 +746,20 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       startJob(stored.id);
       armExpiry();
       return {
-        link: toReviewLinkDto(stored),
-        url: `${reviewShellOrigin(current.address, made.hostname)}/#${secret.secret}`,
+        link: toReviewLinkDto(state.db, stored),
+        url,
       };
     },
     list(projectId) {
-      return listReviewLinks(state.db, projectId).map(toReviewLinkDto);
+      return listReviewLinks(state.db, projectId).map((link) => toReviewLinkDto(state.db, link));
     },
     get(id) {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
-      return toReviewLinkDto(link);
+      return toReviewLinkDto(state.db, link);
     },
     async revoke(id) {
-      return toReviewLinkDto(await endOne(id));
+      return toReviewLinkDto(state.db, await endOne(id));
     },
     async endAll() {
       const ended = state.write((ctx) =>

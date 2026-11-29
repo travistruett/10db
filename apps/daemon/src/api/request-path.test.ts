@@ -185,7 +185,7 @@ const reviewLinkInit = (
           route: '/',
           name: 'Mark',
           stakeholderId: null,
-          expiresInDays: 1,
+          expiresIn: '1d',
           password: null,
         }),
       }
