@@ -76,7 +76,7 @@ function toPullRequestStatus(row: BatchRow): PullRequestStatusDto | null {
 }
 
 /** The gate pid and the checkout's return place stay internal: only delivery reads them. */
-function toBatchDto(row: BatchRow): BatchDto {
+export function toBatchDto(row: BatchRow): BatchDto {
   return {
     id: row.id,
     projectId: row.projectId,
