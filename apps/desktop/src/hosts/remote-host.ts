@@ -16,10 +16,7 @@ export function remoteHost(): HostRef | null {
   return current;
 }
 
-/**
- * The Mac this window shows when it is not this one.
- * @public
- */
+/** The Mac this window shows when it is not this one. */
 export function useRemoteHost(): HostRef | null {
   return useDaemon().connection.host ?? null;
 }
