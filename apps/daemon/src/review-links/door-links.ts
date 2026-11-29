@@ -1,0 +1,115 @@
+import {
+  ReviewGenerationState,
+  ReviewLinkState,
+  reviewShellOrigin,
+  type ReviewLinkId,
+} from '@10db/contracts';
+import {
+  foldReviewLinkQuota,
+  listReviewGenerations,
+  listUnendedReviewLinks,
+  restartReviewLinkQuota,
+  setReviewLinkState,
+  type ReviewLinkRow,
+} from '@10db/db';
+import type { StateStore } from '../events';
+import { DoorTable, type DoorLink } from '../review-door';
+import { createRouterSettings } from './router-settings';
+
+// The tunnel's source (spec "3.6 Link states"): the door's table entry of every link that serves. The Mac
+// believes its own rows: the entry is built from them alone, and a link past its expiry is never listed.
+
+/** A link's answer bytes a day. */
+const LINK_QUOTA_BYTES = 2_000_000_000;
+
+/** Whether the link has a generation to serve: Ready, or Creating once its generation is Live. */
+export function linkServes(link: ReviewLinkRow): boolean {
+  return (
+    link.state === ReviewLinkState.Ready ||
+    (link.state === ReviewLinkState.Creating && link.liveGeneration !== null)
+  );
+}
+
+/** The start of `now`'s day, UTC, in epoch ms. */
+export function dayStart(now: Date): number {
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+}
+
+function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): DoorLink | null {
+  const generation = listReviewGenerations(state.db, link.id).find(
+    (row) => row.number === link.liveGeneration && row.state === ReviewGenerationState.Live,
+  );
+  if (generation === undefined || generation.port === null || generation.host === null) return null;
+  return {
+    label: link.label,
+    epoch: link.epoch,
+    expiresAt: link.expiresAt,
+    quotaBytesLeft: Math.max(0, LINK_QUOTA_BYTES - link.bytesUsed),
+    quotaFrom: link.quotaFrom,
+    shellOrigin,
+    adapter: { framing: link.adapter.framing, serviceWorker: link.adapter.serviceWorker },
+    generations: [
+      {
+        number: generation.number,
+        state: 'live',
+        port: generation.port,
+        host: generation.host,
+        route: link.route,
+        cookies: generation.cookies,
+      },
+    ],
+  };
+}
+
+/**
+ * One entry for each link that serves and hasn't expired. With `doorStarted`, or on a link whose count
+ * began before today (UTC), one write first begins a new count: a door start carries what the door
+ * counted into `bytes_used`, a new day clears it. An entry the door's schema refuses is left out and its
+ * link made Broken and named to `broke`, so one bad entry never blocks the table.
+ */
+export function doorLinks(
+  state: StateStore,
+  now: Date,
+  doorStarted: boolean,
+  broke: (id: ReviewLinkId) => void,
+): readonly DoorLink[] {
+  const settings = createRouterSettings(state).read();
+  if (settings === null) return [];
+  const at = now.getTime();
+  const today = dayStart(now);
+  const serving = (): ReviewLinkRow[] =>
+    listUnendedReviewLinks(state.db).filter(
+      (link) => linkServes(link) && Date.parse(link.expiresAt) > at,
+    );
+  const stale = serving().filter((link) => doorStarted || Date.parse(link.quotaFrom) < today);
+  if (stale.length > 0) {
+    const quotaFrom = now.toISOString();
+    state.write((ctx) => {
+      for (const link of stale) {
+        if (Date.parse(link.quotaFrom) < today) restartReviewLinkQuota(ctx, link.id, quotaFrom);
+        else foldReviewLinkQuota(ctx, link.id, quotaFrom);
+      }
+    });
+  }
+  const entries: DoorLink[] = [];
+  for (const link of serving()) {
+    const entry = entryOf(link, reviewShellOrigin(settings.address, link.hostname), state);
+    if (entry === null) continue;
+    const parsed = DoorTable.safeParse({ v: 1, version: 0, links: [entry] });
+    if (parsed.success) {
+      entries.push(entry);
+      continue;
+    }
+    const issue = parsed.error.issues[0];
+    const where =
+      issue === undefined ? '' : ` (${issue.path.slice(2).join('.')}: ${issue.message})`;
+    const wrote = state.write((ctx) =>
+      setReviewLinkState(ctx, link.id, {
+        state: ReviewLinkState.Broken,
+        failure: `The link's entry in the door's table was refused${where}.`,
+      }),
+    );
+    if (wrote) broke(link.id);
+  }
+  return entries;
+}

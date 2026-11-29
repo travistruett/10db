@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { DaemonEnv } from '../env';
 import { outboundFetch } from '../outbound';
 import { slackApiAt } from '../slack';
@@ -24,6 +26,7 @@ export type EnvDaemonOptions = Pick<
   | 'pictures'
   | 'laneBrowser'
   | 'laneBrief'
+  | 'reviewRoad'
   | 'fetch'
 >;
 
@@ -73,5 +76,13 @@ export function daemonOptionsFromEnv(env: DaemonEnv): EnvDaemonOptions {
     pictures: { kind: 'pinned' },
     ...(env.TENDB_LANE_BROWSER === 'off' ? {} : { laneBrowser: { kind: 'pinned' } }),
     ...(env.TENDB_LANE_BRIEF === undefined ? {} : { laneBrief: env.TENDB_LANE_BRIEF }),
+    // Beside a data dir the environment names; else in `~/.10db`, since the app's data dir is too long a
+    // path for the door's socket.
+    reviewRoad: {
+      doorDir:
+        env.TENDB_DATA_DIR === undefined
+          ? join(homedir(), '.10db', 'review-door')
+          : join(env.TENDB_DATA_DIR, 'review-door'),
+    },
   };
 }

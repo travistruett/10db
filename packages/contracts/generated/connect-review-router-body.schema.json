@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "address": {
+      "type": "string",
+      "maxLength": 2048,
+      "format": "uri"
+    },
+    "setupKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[\\x21-\\x7e]+$"
+    }
+  },
+  "required": [
+    "address",
+    "setupKey"
+  ],
+  "additionalProperties": false
+}

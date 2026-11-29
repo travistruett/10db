@@ -32,6 +32,9 @@ const DESKTOP_PREFIXES = [
   'apps/daemon/src/guard/',
   'apps/daemon/src/keep-awake/',
   'apps/daemon/src/verify/',
+  // review-road.seatbelt runs the review door and the tunnel under their sandboxes.
+  'apps/daemon/src/review-door/',
+  'apps/daemon/src/review-tunnel/',
   // install-app.sh and installed-app.sh, which the self-update test runs.
   'scripts/release/',
 ];

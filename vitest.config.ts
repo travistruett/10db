@@ -33,6 +33,7 @@ export default defineConfig({
       'apps/desktop',
       'apps/desktop/e2e',
       'apps/desktop/scripts',
+      'apps/router',
     ],
   },
 });

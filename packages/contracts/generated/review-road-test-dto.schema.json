@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "router_unreachable",
+            "unauthorized",
+            "tunnel_down",
+            "door_refused",
+            "cpu_limit"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "clockSkewSeconds": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "clock_skew",
+          "wide_token",
+          "token_policy"
+        ]
+      }
+    },
+    "missingPolicy": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "ok",
+    "at",
+    "failure",
+    "clockSkewSeconds",
+    "warnings",
+    "missingPolicy"
+  ],
+  "additionalProperties": false
+}

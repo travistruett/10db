@@ -3,6 +3,7 @@ export {
   CheckoutPin,
   memoryPinStore,
   projectPinKey,
+  reviewWorktreePinKey,
   worktreePinKey,
   type PinStore,
 } from './checkout-pin';
@@ -19,6 +20,7 @@ export {
   createGit,
   KeptRefMovedError,
   PassFolderOffBranchError,
+  UNLISTED_WORKTREE,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,
@@ -33,6 +35,7 @@ export {
   BASE_TRAILER,
   OVER_BUDGET_REFUSAL,
   type SurveyTexts,
+  type KeepReviewInput,
   type KeptCommit,
   type LandedPaths,
   type PassDirtRecord,
@@ -56,6 +59,7 @@ export { GitVersionError, resolveGit } from './version';
 export {
   lockedOwner,
   parseWorktreeList,
+  reviewWorktreeLock,
   WORKTREE_LOCK_PREFIX,
   type WorktreeEntry,
   type WorktreeOwner,

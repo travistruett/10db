@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { isEqualOrUnder } from './protected-reads';
+import { isEqualOrUnder, pathsEqual } from './protected-reads';
 
 /** Read-only system locations every toolchain needs, including the root links into `/private`. */
 export const SYSTEM_READS = [
@@ -216,6 +216,12 @@ export interface LaneProfileInput {
   deniedEnvNames: readonly string[];
   /** Mach services the profile opens beyond FSEvents; none for a lane's own commands. */
   machLookups?: readonly string[];
+  /**
+   * The folder of a 10db program the profile runs (the review door's): readable and writable past
+   * a protected read that is or holds it, never past a secret file or a sandbox root, and the one
+   * place besides the temp dir where a Unix socket may be bound. No lane or project run has one.
+   */
+  ownDir?: string;
 }
 
 /** A path and, when it differs and exists, its real path, so a link and its target compare alike. */
@@ -353,23 +359,39 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   refuseToolchainSecretsOverNeeds(input.toolchainSecrets, laneReads);
   refuseWritesOverSandboxRoots([checkout, ...input.extraWrites], input.sandboxRoots);
   const needed = [...SYSTEM_READS, ...laneReads];
-  const denied = [
-    ...input.protectedReads,
-    ...input.secretFiles,
-    ...input.setupSecrets,
-    ...input.toolchainSecrets,
-  ];
+  const { ownDir } = input;
+  const inOwnDir = (path: string): boolean => ownDir !== undefined && isEqualOrUnder(path, ownDir);
+  // A protected read that is the folder is left out. One that holds it stays, and srt's allow of
+  // the folder, after the denies, reopens it; one inside it stays closed.
+  const protectedReads = input.protectedReads.filter(
+    (path) => ownDir === undefined || !pathsEqual(path, ownDir),
+  );
+  const overOwnDir =
+    ownDir === undefined ? [] : protectedReads.filter((path) => isEqualOrUnder(ownDir, path));
+  const secrets = [...input.secretFiles, ...input.setupSecrets, ...input.toolchainSecrets];
+  const denied = [...protectedReads, ...secrets];
+  const deniedInOwnDir = denied.filter((path) => !overOwnDir.includes(path));
   const own = [input.tmpDir, ...input.ownFiles];
   const inSandboxRoot = (path: string): boolean =>
     input.sandboxRoots.some((root) => isEqualOrUnder(path, root)) &&
     !own.some((mine) => isEqualOrUnder(path, mine));
   const isAllowed = (path: string): boolean =>
-    !denied.some((root) => isEqualOrUnder(path, root)) && !inSandboxRoot(path);
+    !(inOwnDir(path) ? deniedInOwnDir : denied).some((root) => isEqualOrUnder(path, root)) &&
+    !inSandboxRoot(path);
   // A built-in read is left out the same way (`/tmp` on Linux, where the roots lie under it).
   const readable = [...needed, ...input.readList]
     .filter(isAllowed)
     .filter((path) => !holdsSandboxRoot(path, input.sandboxRoots));
-  const secrets = [...input.secretFiles, ...input.setupSecrets, ...input.toolchainSecrets];
+  // srt renders a deny that lies inside an allowed path after every allow, so a read holding a
+  // protected read over the folder would close the folder again: the run is refused instead.
+  for (const over of overOwnDir) {
+    const holder = readable.find((path) => isEqualOrUnder(over, path));
+    if (holder !== undefined)
+      throw new SandboxProfileError(
+        'ownDir',
+        `${holder} holds ${over}, which holds ${ownDir ?? ''}: opening it would close the folder again`,
+      );
+  }
   const setupReads = input.setupReads.filter(
     (path) =>
       !secrets.some((secret) => isEqualOrUnder(path, secret)) &&
@@ -392,7 +414,7 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
     filesystem: {
       denyRead: [
         '/',
-        ...input.protectedReads,
+        ...protectedReads,
         ...input.sandboxRoots,
         ...input.secretFiles,
         ...input.setupSecrets,
@@ -406,7 +428,11 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
       allowedDomains: [...input.allowedDomains],
       ...(input.loopback ? { allowLocalBinding: true } : {}),
       allowMachLookup: ['com.apple.FSEvents', ...(input.machLookups ?? [])],
-      allowUnixSockets: [input.tmpDir, ...(input.dockerSockets ?? [])],
+      allowUnixSockets: [
+        input.tmpDir,
+        ...(ownDir === undefined ? [] : [ownDir]),
+        ...(input.dockerSockets ?? []),
+      ],
     },
     credentials: {
       envVars: input.deniedEnvNames.map((name) => ({ name, mode: 'deny' as const })),

@@ -358,6 +358,100 @@
         }
       ]
     },
+    "guestBuildCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "guestStartCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "guestTeardownCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "guestLoginCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "guestDocker": {
+      "type": "boolean"
+    },
+    "guestBrowserHosts": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 260,
+        "pattern": "^(\\[[0-9a-fA-F:]+\\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$"
+      }
+    },
+    "guestAdapter": {
+      "type": "object",
+      "properties": {
+        "framing": {
+          "default": "rewrite",
+          "type": "string",
+          "enum": [
+            "app",
+            "rewrite"
+          ]
+        },
+        "picker": {
+          "default": "inject",
+          "type": "string",
+          "enum": [
+            "inject",
+            "off"
+          ]
+        },
+        "serviceWorker": {
+          "default": "refuse",
+          "type": "string",
+          "enum": [
+            "refuse",
+            "allow"
+          ]
+        },
+        "data": {
+          "default": "perGeneration",
+          "type": "string",
+          "enum": [
+            "perGeneration",
+            "shared"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "screens": {
       "type": "object",
       "properties": {

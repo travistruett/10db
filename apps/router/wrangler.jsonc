@@ -1,0 +1,27 @@
+// The review router: one Worker and one SQLite-backed Durable Object per install. The deploy script fills
+// the empty variables and adds the one route, `*.<DOMAIN>/*`; this file has no route and no Custom Domain.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "10db-review-router",
+  "main": "src/worker.ts",
+  // 2024-11-11 or later: before it, `cache: 'no-store'` on a fetch throws.
+  "compatibility_date": "2026-11-27",
+  "workers_dev": false,
+  // The review shell's files, built by `node scripts/build-shell.ts` before a deploy.
+  "alias": { "10db:shell-assets": "./dist/shell/assets.js" },
+  "durable_objects": {
+    "bindings": [{ "name": "INSTALL", "class_name": "Install" }],
+  },
+  "migrations": [{ "tag": "install", "new_sqlite_classes": ["Install"] }],
+  // Secrets, set by the deploy script and never here: LABEL_KEY, SESSION_KEY, SETUP_KEY, CF_API_TOKEN.
+  "vars": {
+    "DOMAIN": "",
+    "CF_ACCOUNT_ID": "",
+    "CF_ZONE_ID": "",
+    // Empty means `control.<DOMAIN>`.
+    "CONTROL_HOST": "",
+    "PUBLIC_SCHEME": "https",
+    // Empty means the scheme's own port.
+    "PUBLIC_PORT": "",
+  },
+}
