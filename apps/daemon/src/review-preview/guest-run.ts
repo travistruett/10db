@@ -10,8 +10,8 @@ import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import type { GateResult, GateRunner } from '../verify';
 
 // How a guest command runs (`2026-11-27-10db-review-links-design.md` §5.4): the unslotted gate runner,
-// as the preview's command runs, in the generation's worktree. The build gets the project's rules, so its hosts; the start,
-// sign-in and teardown get none. Docker follows the link's `guestDocker` alone: no project id is
+// as the preview's command runs, in the generation's worktree. The build gets the project's rules, so
+// its hosts; the start, sign-in and teardown get none. Docker follows the link's `guestDocker` alone: no project id is
 // passed, so the gate's automatic Docker never turns on. The gate's sandbox reads no `.env*` and
 // passes no secret-named variable.
 

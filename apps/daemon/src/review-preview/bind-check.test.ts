@@ -6,6 +6,7 @@ import {
   holdersVerdict,
   NO_HOLDER,
   NO_LISTENER,
+  strayLine,
   UNREADABLE_SOCKETS,
 } from './bind-check';
 
@@ -158,5 +159,42 @@ describe('bindCheck', () => {
       pid: 77,
       why: "The guest server listened beyond this Mac: /opt/escape/node (pid 77) listened on *:4000. It may still be listening: 10db ends only the guest server's own processes.",
     });
+  });
+
+  it("spares what launchd started at login for a generation made before the boot, not a guest's escapee", async () => {
+    const madeAt = Date.parse('2026-11-28T18:00:00Z');
+    const bootedAt = Date.parse('2026-11-29T08:00:00Z');
+    const launchedAt = bootedAt + 60_000;
+    const at = (ms: number): string => new Date(ms).toString();
+    const table = [
+      { pid: 41, ppid: 1, pgid: 41, startedAt: at(launchedAt + 2_000) },
+      // Started by launchd at login, after the row was made and before the daemon launched the server.
+      { pid: 300, ppid: 1, pgid: 300, startedAt: at(bootedAt + 20_000), comm: 'rapportd' },
+      { pid: 301, ppid: 1, pgid: 301, startedAt: at(bootedAt + 25_000), comm: 'ControlCenter' },
+      // Left the tree of the server an earlier daemon of this boot launched.
+      { pid: 77, ppid: 1, pgid: 77, startedAt: at(launchedAt + 30_000) },
+    ];
+    const sockets: Record<number, string> = {
+      41: proc(41) + tcp('127.0.0.1:3000'),
+      77: proc(77) + tcp('*:4000'),
+      300: proc(300) + tcp('*:65247'),
+      301: proc(301) + tcp('*:5000') + tcp('*:7000'),
+    };
+    const check = (rows: typeof table, since: number) =>
+      bindCheck(
+        {
+          table: () => Promise.resolve(rows),
+          sockets: (pids) => Promise.resolve(pids.map((pid) => sockets[pid] ?? '').join('')),
+          programOf: () => Promise.resolve(null),
+        },
+        { leader: 41, port: 3000, since, docker: false },
+      );
+
+    const line = strayLine({ madeAt, bootedAt, kept: null, launchedAt });
+    expect(await check(table.slice(0, 3), line)).toEqual({ ok: true });
+
+    // A later daemon in the same boot keeps that line, so the escapee is still judged.
+    const kept = strayLine({ madeAt, bootedAt, kept: line, launchedAt: launchedAt + 600_000 });
+    expect(await check(table, kept)).toMatchObject({ ok: false, pid: 77 });
   });
 });
