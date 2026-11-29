@@ -703,6 +703,19 @@ export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
   return port === daemonPort;
 }
 
+/**
+ * A host the reviewer's browser may call, with an optional port, as the door's table writes a host. It goes
+ * into a policy header, so nothing else parses: no scheme, path, space, comma or semicolon.
+ */
+const GuestBrowserHost = z
+  .string()
+  .trim()
+  .max(260)
+  .regex(
+    /^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/,
+    'expected a host, such as api.example.com',
+  );
+
 /** A command the builder types for the project, such as its dev login; a blank one is no command. */
 const ProjectCommand = z
   .string()
@@ -895,7 +908,7 @@ export const ProjectPatch = z
     guestLoginCommand: ProjectCommand.nullable(),
     guestDocker: z.boolean(),
     /** Replaces the hosts the reviewer's browser may call. */
-    guestBrowserHosts: z.array(z.string().trim().min(1).max(253)).max(100),
+    guestBrowserHosts: z.array(GuestBrowserHost).max(100),
     /** Replaces the adapter; a field left out takes its default. */
     guestAdapter: GuestAdapter,
     screens: ScreensMatrix,
