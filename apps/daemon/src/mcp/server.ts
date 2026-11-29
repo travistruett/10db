@@ -63,8 +63,26 @@ interface RegisteredTool {
   readonly name: string;
   readonly description: string;
   readonly schema: z.ZodType;
+  /** False to leave the tool's schema behind Claude Code's tool search; unset loads it, as the server does. */
+  readonly alwaysLoad?: boolean;
   run(input: unknown): Promise<unknown>;
 }
+
+/** The tool `_meta` key Claude Code reads to load a tool up front or defer it behind tool search. */
+export const ALWAYS_LOAD_META = 'anthropic/alwaysLoad';
+
+/**
+ * The lane tools whose schemas load at the start. Every lane calls them, and write_handoff must be at hand
+ * when the context hook asks for it; the rest are named in the start and loaded by tool search when used.
+ */
+export const ALWAYS_LOADED_LANE_TOOLS: ReadonlySet<string> = new Set([
+  McpToolName.GetContext,
+  McpToolName.CompleteStep,
+  McpToolName.WriteHandoff,
+  McpToolName.Commit,
+  McpToolName.AskHuman,
+  McpToolName.RecordEvidence,
+]);
 
 function laneTools(
   deps: McpDeps,
@@ -118,7 +136,7 @@ function laneTools(
     }))
       tools.push(tool);
   }
-  return tools;
+  return tools.map((tool) => ({ ...tool, alwaysLoad: ALWAYS_LOADED_LANE_TOOLS.has(tool.name) }));
 }
 
 /** The chat a conversation's session belongs to. */
@@ -234,7 +252,11 @@ export function createMcpHandler(deps: McpDeps): (req: Request) => Promise<Respo
     for (const tool of tools) {
       server.registerTool(
         tool.name,
-        { description: tool.description, inputSchema: tool.schema },
+        {
+          description: tool.description,
+          inputSchema: tool.schema,
+          ...(tool.alwaysLoad === false ? { _meta: { [ALWAYS_LOAD_META]: false } } : {}),
+        },
         async (args: unknown) => {
           try {
             const output = await measureWork(WorkKind.Mcp, `mcp ${tool.name}`, () =>

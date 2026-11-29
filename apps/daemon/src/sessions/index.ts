@@ -6,6 +6,8 @@ export { fullAccessSettings } from './full-access';
 export { claudeTakeoverMcp, codexTakeoverServers } from './takeover-servers';
 export { tomlString } from './codex-takeover';
 export { setupPromptText } from './setup-prompt';
+export { claudeQueryOptions } from './claude-query-options';
+export { ClaudeAutoModeSettings } from './claude-auto-mode';
 export { codexTakeoverNotes } from './codex-takeover';
 export { capabilitiesOf, claudeCapabilities, codexCapabilities } from './capabilities';
 export { CODEX_NO_QUESTIONS, createCodexAdapter } from './codex-adapter';
