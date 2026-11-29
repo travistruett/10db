@@ -163,7 +163,7 @@ export function StartupScreen({
         </Stack>
       ) : null}
       {helpDue && lastError !== null && phase !== StartupPhase.CantStart ? (
-        <Box maw={420} px="md">
+        <Box maw={420} w="100%" px="md">
           {help}
         </Box>
       ) : null}
