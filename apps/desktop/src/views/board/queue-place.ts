@@ -3,7 +3,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type BatchId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
   type WorkstreamId,
 } from '@10db/contracts';
 
@@ -12,10 +12,10 @@ import {
  * pass's page is not in the line: it runs when the builder writes to it in the UI Workbench.
  */
 export function queuePlaces(
-  workstreams: readonly WorkstreamDto[],
+  workstreams: readonly WorkstreamSummaryDto[],
   batchById: ReadonlyMap<BatchId, Pick<BatchDto, 'passId'>>,
 ): Map<WorkstreamId, number> {
-  const passPage = (w: WorkstreamDto) =>
+  const passPage = (w: WorkstreamSummaryDto) =>
     w.batchId !== null && batchById.get(w.batchId)?.passId != null;
   const line = workstreams
     .filter((w) => w.state === WorkstreamState.Queued && !passPage(w))

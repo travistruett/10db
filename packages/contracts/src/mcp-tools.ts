@@ -79,6 +79,7 @@ export const McpToolName = {
   ReportPages: 'report_pages',
   ReportBlocked: 'report_blocked',
   ResizeTask: 'resize_task',
+  WaitOnPrerequisite: 'wait_on_prerequisite',
 } as const;
 export type McpToolName = (typeof McpToolName)[keyof typeof McpToolName];
 
@@ -283,7 +284,7 @@ export const McpToolInputs = {
       .boolean()
       .optional()
       .describe(
-        "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once, whatever its size, unless a kind or risk needs a card.",
+        "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once, whatever its size, unless a kind or risk needs a card. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       ),
     costs: z
       .string()
@@ -375,6 +376,17 @@ export const McpToolInputs = {
       .min(1)
       .max(300)
       .describe('One or two sentences on why, which the builder reads.'),
+  }),
+  wait_on_prerequisite: z.object({
+    opId: OpId,
+    taskId: TaskId.describe(
+      'The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project.',
+    ),
+    why: z
+      .string()
+      .min(1)
+      .max(300)
+      .describe('One or two sentences on what your task needs from it, which the builder reads.'),
   }),
   report_pages: z.object({
     opId: OpId,
@@ -525,6 +537,11 @@ export const McpToolOutputs = {
   resize_task: z.object({
     /** False when the call was refused; `message` says why, or what the task now runs at. */
     resized: z.boolean(),
+    message: z.string(),
+  }),
+  wait_on_prerequisite: z.object({
+    /** False when the call was refused or nothing is left to wait for; `message` says why and what to do. */
+    waiting: z.boolean(),
     message: z.string(),
   }),
   report_pages: z.object({

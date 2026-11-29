@@ -18,6 +18,7 @@ import {
   PersonDto,
   TaskDto,
   WorkstreamDto,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -331,7 +332,7 @@ describe('holding a queued task in worktree mode', () => {
     });
     const queued = await waitForAsync(async () => {
       const batches = await api.get(`/projects/${project.id}/batches`, z.array(BatchDto));
-      const runs = await api.get('/workstreams', z.array(WorkstreamDto));
+      const runs = await api.get('/workstreams', z.array(WorkstreamSummaryDto));
       const waiting = runs.filter((w) => w.state === 'QUEUED');
       return batches.length === 2 &&
         batches.every((b) => b.state === 'OPEN') &&

@@ -32,6 +32,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/conversations/:conversationId/items' },
   { route: '/conversations/:conversationId/live' },
   { route: '/workstreams' },
+  // One run with its steps: what the run list leaves out, read as the list was before.
+  { route: '/workstreams/:id' },
   { route: '/inbox' },
   // The Inbox panel's rows and counts for Open, Waiting and Resolved: one page of rows. A database read.
   { route: '/inbox/page' },

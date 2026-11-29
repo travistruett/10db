@@ -7,13 +7,16 @@ tokens; the app still uses the main listener.
 - Daemon calls go through `src/daemon/client.ts` (Hono typed client over `AppType`). Never
   hand-write a fetch to the daemon. Parse every response with its `@10db/contracts` schema via `readJson`.
 - The UI gets its daemon connection from `DaemonProvider` (Tauri `daemon_connection`, which answers this Mac's
-  daemon or the selected host, `src/hosts/AGENTS.md`; or `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it also polls `/health` and owns the connecting,
-  reconnecting and version-mismatch states. A page coming back (`visibilitychange` to visible, `pageshow`, `online`,
+  daemon or the selected host, `src/hosts/AGENTS.md`; or `VITE_DAEMON_URL`/`VITE_DAEMON_TOKEN` in the browser); it
+  also polls `/health` and owns the connecting (the startup screen, `src/startup/AGENTS.md`), reconnecting and
+  version-mismatch states. A page coming back (`visibilitychange` to visible, `pageshow`, `online`,
   `focus`) asks at once rather than waiting on a timer the browser held, one attempt at a time. Use `useDaemon()`
   and the hooks in `src/daemon/queries.ts`.
 - One event stream (`useEventStream`) invalidates queries by entity type (`INVALIDATIONS`). Don't poll lists. An
   event sent once per tool call (`session.activity`, `session.context`) names only what it changes
-  (`PER_CALL_INVALIDATIONS`), never a task or goal list: the daemon builds those on its main thread. A page
+  (`PER_CALL_INVALIDATIONS`), never a task or goal list: the daemon builds those on its main thread. An event's
+  invalidations are held for a fixed window (`invalidation-batch.ts`, 750 ms) and merged, so a burst reads each list
+  once; a builder's own action shows at once because its mutation invalidates itself, not through the stream. A page
   coming back opens it at once instead of waiting out a retry, and one hidden 30 s or more gets a new socket, since
   one that died while a phone slept says nothing until TCP gives up.
 - A mutation's `onSuccess`/`onSettled` starts its invalidations with `void` and returns nothing: TanStack Query
@@ -102,6 +105,7 @@ tokens; the app still uses the main listener.
 Each view's notes are in its own `src/views/<view>/AGENTS.md` (and a module's in `src/<module>/AGENTS.md`).
 Read the ones for what you touch, and write a view's notes there, not here. This file keeps what crosses views.
 
+- `startup/`: the startup screen until the daemon first answers: the mark filling, the boot steps (`src/startup/AGENTS.md`)
 - `conversation/`: the conversation kit: markdown, the windowed list, tool call cards (`src/conversation/AGENTS.md`)
 - `screens/`: screens for Plan's `see_screen` (`src/screens/AGENTS.md`)
 - `served/`: the phone's app, a second build of this UI the daemon serves on the share listener (`src/served/AGENTS.md`)

@@ -104,6 +104,7 @@ export {
   allCheckouts,
   checkoutOf,
   claimScopeOf,
+  claimScopeOfBatch,
   lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';

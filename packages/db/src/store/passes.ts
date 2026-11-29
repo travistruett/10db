@@ -39,7 +39,7 @@ import { getTask, getTasks } from './tasks';
 
 type PassRow = typeof schema.passes.$inferSelect;
 
-function toPassDto(row: PassRow): PassDto {
+export function toPassDto(row: PassRow): PassDto {
   // The batch is written in the pass's own insert, so a committed row always names one.
   if (row.batchId === null) throw new NotFoundError('batch of pass', row.id);
   return {

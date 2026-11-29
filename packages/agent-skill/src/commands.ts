@@ -1,5 +1,12 @@
 import { matchesGlob, resolve } from 'node:path';
-import { BatchId, KnowledgeItemKind, Rigor, TaskId } from '@10db/contracts';
+import {
+  BatchId,
+  KnowledgeItemKind,
+  listReachSearch,
+  Rigor,
+  TaskId,
+  type ListReach,
+} from '@10db/contracts';
 import { z } from 'zod';
 import {
   AccountView,
@@ -16,6 +23,7 @@ import {
   SavedAccount,
   SavedHazards,
   StartedView,
+  TaskOwnerView,
   TaskView,
 } from './api-views';
 import type { Api } from './connection';
@@ -82,19 +90,35 @@ async function call<S extends z.ZodType>(
 }
 
 const projectsOf = (deps: CommandDeps) => get(deps, '/projects', z.array(ProjectView));
-const tasksOf = (deps: CommandDeps, projectId: string) =>
-  get(deps, `/projects/${projectId}/tasks`, z.array(TaskView));
+/**
+ * The project's open tasks and its newest finished ones, plus the tasks `reach` names: a task finished long
+ * ago is in no default list.
+ */
+const tasksOf = (deps: CommandDeps, projectId: string, reach?: ListReach) =>
+  get(deps, `/projects/${projectId}/tasks${listReachSearch(reach)}`, z.array(TaskView));
 
-/** The project whose task list holds the task, with the task. A task row names no project, so the list it came from does. */
+/** The task IDs a draft's `dependsOn` names, as far as they are task IDs. */
+function dependsOnOf(draft: unknown): TaskId[] {
+  const named = z.object({ dependsOn: z.array(z.string()) }).safeParse(draft);
+  if (!named.success) return [];
+  return named.data.dependsOn.flatMap((id) => {
+    const parsed = TaskId.safeParse(id);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+/** The task and its project, read by the task's ID; null when no task has it. */
 async function findTask(
   deps: CommandDeps,
   id: string,
-): Promise<{ projectId: string; task: TaskView } | null> {
-  for (const p of await projectsOf(deps)) {
-    const task = (await tasksOf(deps, p.id)).find((t) => t.id === id);
-    if (task) return { projectId: p.id, task };
+): Promise<{ projectId: string; task: TaskOwnerView } | null> {
+  try {
+    const task = await get(deps, `/tasks/${id}`, TaskOwnerView);
+    return { projectId: task.projectId, task };
+  } catch (error) {
+    if (error instanceof TendbError && error.status === 404) return null;
+    throw error;
   }
-  return null;
 }
 
 const kindsOf = (deps: CommandDeps) => get(deps, '/kinds', z.array(KindView));
@@ -312,7 +336,12 @@ const create: Command = async (args, deps) => {
   if (!id || !file) throw new TendbError('usage: create <projectId> <draft.json> [--dry-run]');
   const draft = readJson(deps, file);
   const p = await projectById(deps, id);
-  const found = draftProblems(draft, p, await tasksOf(deps, id), await kindsOf(deps));
+  const found = draftProblems(
+    draft,
+    p,
+    await tasksOf(deps, id, { taskIds: dependsOnOf(draft) }),
+    await kindsOf(deps),
+  );
   if (found.length > 0) {
     throw new TendbError(`The draft doesn't fit 10db's New Task rules:\n- ${found.join('\n- ')}`);
   }

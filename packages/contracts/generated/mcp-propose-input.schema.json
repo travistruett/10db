@@ -49,7 +49,7 @@
       "type": "boolean"
     },
     "prerequisite": {
-      "description": "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once, whatever its size, unless a kind or risk needs a card.",
+      "description": "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once, whatever its size, unless a kind or risk needs a card. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       "type": "boolean"
     },
     "costs": {

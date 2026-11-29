@@ -934,12 +934,12 @@ function passHolds(db: DbReader, passId: PassId | null): boolean {
 }
 
 /** What a task's effective rigor reads besides the task: the kinds and its project's default. */
-interface RigorInputs {
+export interface RigorInputs {
   readonly kinds: readonly KindDto[];
   readonly projectDefault: Rigor;
 }
 
-function rigorInputs(db: DbReader, projectId: ProjectId): RigorInputs {
+export function rigorInputs(db: DbReader, projectId: ProjectId): RigorInputs {
   const row = db
     .select({ defaultRigor: schema.projects.defaultRigor })
     .from(schema.projects)

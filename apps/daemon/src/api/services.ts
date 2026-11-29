@@ -1,5 +1,6 @@
 import type {
   AdmissionDto,
+  ListReach,
   StatusDto,
   AgentSkillInfo,
   AgentSkillStatus,
@@ -293,6 +294,7 @@ import type {
   SkippedActionDto,
   WorkstreamDto,
   WorkstreamId,
+  WorkstreamSummaryDto,
   DecisionEdit,
   DecisionItem,
   DecisionWrite,
@@ -424,6 +426,11 @@ export interface ApiServices extends PlanRecordServices {
   createProject(input: ProjectInput): Promise<ProjectDto>;
   /** Every task of the project, whole; the project's list route sends each as the row `toTaskRow` makes. */
   listTasks(projectId: ProjectId): TaskDto[];
+  /**
+   * The tasks the project's list route sends: every open task and the newest finished ones, plus what
+   * `reach` names (a goal's tasks, tasks by ID, or all of history).
+   */
+  listTaskWindow(projectId: ProjectId, reach: ListReach): TaskDto[];
   /** One task, whole: its description, criteria and the reasons for its rigor. NotFoundError for an unknown task. */
   getTask(taskId: TaskId): TaskDto;
   /**
@@ -464,8 +471,12 @@ export interface ApiServices extends PlanRecordServices {
    * the project's open or failed batch), one per dependency group in worktree mode.
    */
   startBatch(projectId: ProjectId, input: BatchStartInput): BatchDto[];
-  /** Every batch of the project, newest first: a finished task's pull request can sit in an old batch. */
-  listBatches(projectId: ProjectId): BatchDto[];
+  /**
+   * The batches the project's list route sends, newest first: the unfinished ones and those the window's
+   * tasks (`listTaskWindow`, same `reach`) ran in. A finished task's pull request can sit in an old
+   * batch, which `reach` brings with its task.
+   */
+  listBatchWindow(projectId: ProjectId, reach: ListReach): BatchDto[];
   /**
    * Opens a Workbench pass on the project's folder and writes each page's first message: the one
    * given, else the task's description when it has one. Refused (409) for whatever the open itself
@@ -739,7 +750,17 @@ export interface ApiServices extends PlanRecordServices {
   getGoal(id: GoalId): GoalDto;
   /** Edit Goal: changes the goal's words and its unproven criteria; NotFoundError or InvalidError (400) says why not. */
   updateGoal(id: GoalId, patch: GoalPatch): GoalDto;
-  listWorkstreams(filter: { readonly active: boolean }): WorkstreamDto[];
+  /**
+   * The active runs, or the run list: every run not finished, the latest run of each task the task window
+   * lists (`listTaskWindow`) and every run of the tasks `reach` names, or of all of history. No run's steps: a
+   * view that needs them reads `readWorkstream`.
+   */
+  listWorkstreams(filter: {
+    readonly active: boolean;
+    readonly reach: ListReach;
+  }): WorkstreamSummaryDto[];
+  /** One run with its steps. Throws NotFoundError for an unknown run. */
+  readWorkstream(id: WorkstreamId): WorkstreamDto;
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;
   retryWorkstream(id: WorkstreamId, note?: string): WorkstreamDto;
   /** The diff, commits and file counts of the workstream's work in its checkout, for the builder's check. */

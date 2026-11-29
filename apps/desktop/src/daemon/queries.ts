@@ -19,6 +19,8 @@ import {
   TaskStartResult,
   WorkstreamChangesDto,
   WorkstreamDto,
+  WorkstreamSummaryDto,
+  listReachQuery,
   type BatchId,
   type BoardColumnDelete,
   type BoardColumnId,
@@ -29,6 +31,7 @@ import {
   type InboxItemId,
   type InboxPageQuery,
   type KeepAwakeMode,
+  type ListReach,
   type ProjectId,
   type ProjectInput,
   type ProjectPatch,
@@ -52,16 +55,32 @@ import { z } from 'zod';
 import { useRenderMode } from '../screens/render-context';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
+import { writeRun } from './run-live';
 
 /** Query keys; events invalidate by prefix (`['tasks']` covers every project's task list). */
 export const queryKeys = {
   projects: ['projects'],
   /** The Workbench setup read for a project (`useWorkbenchSetup`). */
   workbenchSetup: (projectId: ProjectId) => ['workbench-setup', projectId] as const,
-  tasks: (projectId: ProjectId) => ['tasks', projectId] as const,
-  batches: (projectId: ProjectId) => ['batches', projectId] as const,
+  /** A reach beyond the default window has a key of its own, under the project's, so events refresh it too. */
+  tasks: (projectId: ProjectId, reach?: ListReach) =>
+    reach === undefined ? (['tasks', projectId] as const) : (['tasks', projectId, reach] as const),
+  batches: (projectId: ProjectId, reach?: ListReach) =>
+    reach === undefined
+      ? (['batches', projectId] as const)
+      : (['batches', projectId, reach] as const),
   boardColumns: (projectId: ProjectId) => ['board-columns', projectId] as const,
-  workstreams: (active: boolean) => ['workstreams', { active }] as const,
+  /** A reach beyond the default window has a key of its own, under `['workstreams']`, so a run's change patches it too. */
+  workstreams: (active: boolean, reach?: ListReach) =>
+    reach === undefined
+      ? (['workstreams', { active }] as const)
+      : (['workstreams', { active }, reach] as const),
+  /**
+   * One run with its steps. Its own prefix, not under `workstreams`: the run list refetches on every
+   * context update of a working lane, and a run's steps do not change with it.
+   */
+  runs: ['runs'],
+  run: (id: WorkstreamId | undefined) => ['runs', id] as const,
   inbox: ['inbox'],
   // Under `inbox`, so the events that refresh the open cards refresh the pages too.
   inboxPage: (query: InboxPageRead) => ['inbox', 'page', query] as const,
@@ -79,7 +98,7 @@ const ProjectList = z.array(ProjectViewDto);
 type ProjectList = z.infer<typeof ProjectList>;
 const TaskRowList = z.array(TaskRowDto);
 const BatchList = z.array(BatchDto);
-export const WorkstreamList = z.array(WorkstreamDto);
+export const WorkstreamList = z.array(WorkstreamSummaryDto);
 const BoardColumnList = z.array(BoardColumnDto);
 type BoardColumnList = z.infer<typeof BoardColumnList>;
 const InboxList = z.array(InboxItemDto);
@@ -101,25 +120,60 @@ export function useProjects() {
 }
 
 /** The project's task list as its rows say it; a task's description and criteria are in `useTask`. */
-async function readTaskList(client: DaemonClient, projectId: ProjectId): Promise<TaskDto[]> {
+async function readTaskList(
+  client: DaemonClient,
+  projectId: ProjectId,
+  reach?: ListReach,
+): Promise<TaskDto[]> {
   const rows = await readJson(
-    await client.projects[':projectId'].tasks.$get({ param: { projectId } }),
+    await client.projects[':projectId'].tasks.$get({
+      param: { projectId },
+      query: listReachQuery(reach),
+    }),
     TaskRowList,
   );
   return rows.map((row) => fromTaskRow(projectId, row));
 }
 
 /**
- * The project's tasks. Each carries what the Board and the lists show; its `description`, `acceptanceCriteria`
+ * The project's open tasks and its newest finished ones, plus what `reach` names: a goal's tasks, tasks by
+ * ID (a view that looks a task up by ID names it, since an older finished task isn't in the default list)
+ * or all of history. Each carries what the Board and the lists show; its `description`, `acceptanceCriteria`
  * and the reasons for its rigor are empty here, and `useTask` reads them.
  */
-export function useTasks(projectId: ProjectId | null) {
+export function useTasks(projectId: ProjectId | null, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? queryKeys.tasks(projectId) : ['tasks', 'none'],
-    queryFn: async () => (projectId ? readTaskList(client, projectId) : []),
+    queryKey: projectId ? queryKeys.tasks(projectId, reach) : ['tasks', 'none'],
+    queryFn: async () => (projectId ? readTaskList(client, projectId, reach) : []),
     enabled: projectId !== null,
+    placeholderData: keepWithinProject(projectId),
   });
+}
+
+/**
+ * The reach a view passes to `useTasks` and `useBatches` to find tasks it knows by ID: none while the
+ * project's list already has them all, so the view shares that list, and otherwise the ones it lacks,
+ * which are tasks finished long ago.
+ */
+export function useNamedReach(
+  projectId: ProjectId | null,
+  ids: readonly TaskId[],
+): ListReach | undefined {
+  const listed = useTasks(projectId);
+  if (listed.data === undefined || ids.length === 0) return undefined;
+  const have = new Set(listed.data.map((t) => t.id));
+  const missing = ids.filter((id) => !have.has(id));
+  return missing.length === 0 ? undefined : { taskIds: missing };
+}
+
+/**
+ * While a wider reach loads, a project's list keeps showing what it had; another project's list never
+ * stands in for it.
+ */
+function keepWithinProject<T>(projectId: ProjectId | null) {
+  return (previous: T | undefined, previousQuery: { readonly queryKey: QueryKey } | undefined) =>
+    previousQuery?.queryKey[1] === projectId ? previous : undefined;
 }
 
 /**
@@ -160,26 +214,34 @@ export function useBatchesOfProjects(projectIds: readonly ProjectId[]) {
       queryKey: queryKeys.batches(projectId),
       queryFn: async () =>
         readJson(
-          await client.projects[':projectId'].batches.$get({ param: { projectId } }),
+          await client.projects[':projectId'].batches.$get({ param: { projectId }, query: {} }),
           BatchList,
         ),
     })),
   });
 }
 
-/** Every batch of the project, newest first; the board lists them and finds each shipped pull request. */
-export function useBatches(projectId: ProjectId | null) {
+/**
+ * The project's unfinished batches and those its listed tasks ran in, newest first; the board finds each
+ * task's pull request among them. A view that asks `useTasks` for a `reach` asks here for the same one, so
+ * a task and its batch arrive together.
+ */
+export function useBatches(projectId: ProjectId | null, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? queryKeys.batches(projectId) : ['batches', 'none'],
+    queryKey: projectId ? queryKeys.batches(projectId, reach) : ['batches', 'none'],
     queryFn: async () =>
       projectId
         ? readJson(
-            await client.projects[':projectId'].batches.$get({ param: { projectId } }),
+            await client.projects[':projectId'].batches.$get({
+              param: { projectId },
+              query: listReachQuery(reach),
+            }),
             BatchList,
           )
         : [],
     enabled: projectId !== null,
+    placeholderData: keepWithinProject(projectId),
   });
 }
 
@@ -198,15 +260,45 @@ export function useBoardColumns(projectId: ProjectId | null) {
   });
 }
 
-export function useWorkstreams(filter: { readonly active: boolean }) {
+/**
+ * The runs that are not finished (`active`), or the run list: every run not finished, the latest run of each
+ * task the task list holds (`useTasks`) and every run of a task a `reach` names. A view that reads a task
+ * with a reach reads the runs with the same one, so a task and its run arrive together. A run's change is
+ * patched into the list (`run-live.ts`), not read again.
+ */
+export function useWorkstreams(filter: { readonly active: boolean }, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: queryKeys.workstreams(filter.active),
+    queryKey: queryKeys.workstreams(filter.active, reach),
     queryFn: async () =>
       readJson(
-        await client.workstreams.$get({ query: { active: String(filter.active) } }),
+        await client.workstreams.$get({
+          query: { active: String(filter.active), ...listReachQuery(reach) },
+        }),
         WorkstreamList,
       ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * One run with its steps: the plan, review rounds and results the run list leaves out. A view that says
+ * something from a run's steps reads it here; undefined reads nothing.
+ */
+export function useWorkstream(id: WorkstreamId | undefined) {
+  const { client } = useDaemon();
+  return useQuery(workstreamQuery(client, id));
+}
+
+/** The read of one run, shared by `useWorkstream` and the views that read the steps of many runs. */
+export function workstreamQuery(client: DaemonClient, id: WorkstreamId | undefined) {
+  return queryOptions({
+    queryKey: queryKeys.run(id),
+    queryFn:
+      id === undefined
+        ? skipToken
+        : async () =>
+            readJson(await client.workstreams[':id'].$get({ param: { id } }), WorkstreamDto),
   });
 }
 
@@ -361,13 +453,9 @@ function refetchInBackground(queryClient: QueryClient, keys: readonly QueryKey[]
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
 }
 
-/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once. */
+/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once and no list is read again. */
 function writeWorkstream(queryClient: QueryClient, saved: WorkstreamDto): void {
-  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
-    Array.isArray(runs)
-      ? runs.map((run) => (run.id === saved.id ? { ...run, ...saved } : run))
-      : runs,
-  );
+  writeRun(queryClient, WorkstreamSummaryDto.parse(saved));
 }
 
 /** Writes the context a run has used into every cached run list. */
@@ -429,10 +517,17 @@ export function useCreateTask(projectId: ProjectId) {
 const START_VIEWS: readonly QueryKey[] = [
   queryKeys.inbox,
   ['tasks'],
-  ['workstreams'],
   queryKeys.projects,
   ['batches'],
 ];
+
+/**
+ * A start answers the run it made, which joins the run lists; one that joined a batch answers the batch, and
+ * its runs arrive with their own events.
+ */
+function writeStarted(queryClient: QueryClient, started: TaskStartResult): void {
+  if ('taskId' in started) writeWorkstream(queryClient, started);
+}
 
 export function useStartTask() {
   const { client } = useDaemon();
@@ -440,7 +535,8 @@ export function useStartTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].start.$post({ param: { taskId } }), TaskStartResult),
-    onSuccess: () => {
+    onSuccess: (started) => {
+      writeStarted(queryClient, started);
       refetchInBackground(queryClient, START_VIEWS);
     },
   });
@@ -464,7 +560,8 @@ export function useStartTaskOver() {
         ),
         TaskStartResult,
       ),
-    onSuccess: () => {
+    onSuccess: (started) => {
+      writeStarted(queryClient, started);
       refetchInBackground(queryClient, START_VIEWS);
     },
   });
@@ -480,19 +577,15 @@ export function useRunNext() {
         await client.tasks[':taskId']['run-next'].$post({ param: { taskId } }),
         RunNextResult,
       ),
-    onSuccess: () => {
-      refetchInBackground(queryClient, [['tasks'], ['workstreams']]);
+    onSuccess: (result) => {
+      writeWorkstream(queryClient, result.workstream);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }
 
 /** A hold or a removal changes the task's run, its column and, for a removed run, its batch. */
-const TASK_VIEWS: readonly QueryKey[] = [
-  ['tasks'],
-  ['workstreams'],
-  queryKeys.projects,
-  ['batches'],
-];
+const TASK_VIEWS: readonly QueryKey[] = [['tasks'], queryKeys.projects, ['batches']];
 
 /** Sets a started task that has not run aside (`POST /tasks/:taskId/hold`): its run leaves the queue and keeps its worktree. */
 export function useHoldTask() {
@@ -550,13 +643,8 @@ export function useReopenTask() {
   });
 }
 
-/** A batch action changes the project's strip, its workstreams and its tasks' columns. */
-const BATCH_VIEWS: readonly QueryKey[] = [
-  queryKeys.projects,
-  ['batches'],
-  ['workstreams'],
-  ['tasks'],
-];
+/** A batch action changes the project's strip and its tasks' columns; its runs follow with their own events. */
+const BATCH_VIEWS: readonly QueryKey[] = [queryKeys.projects, ['batches'], ['tasks']];
 
 export function useShipBatch() {
   const { client } = useDaemon();
@@ -592,7 +680,7 @@ export function useCancelWorkstream() {
       readJson(await client.workstreams[':id'].cancel.$post({ param: { id } }), WorkstreamDto),
     onSuccess: (saved) => {
       writeWorkstream(queryClient, saved);
-      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }
@@ -611,7 +699,7 @@ export function useRetryWorkstream() {
       ),
     onSuccess: (saved) => {
       writeWorkstream(queryClient, saved);
-      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }
@@ -632,7 +720,7 @@ export function useAnswerInbox() {
         InboxItemDto,
       ),
     onSuccess: () => {
-      refetchInBackground(queryClient, [queryKeys.inbox, ['workstreams']]);
+      refetchInBackground(queryClient, [queryKeys.inbox]);
     },
   });
 }

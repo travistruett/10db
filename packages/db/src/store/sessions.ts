@@ -188,11 +188,12 @@ export function markSessionStarted(
     .set({ providerSessionId, pid, pidStart, updatedAt: ctx.now })
     .where(eq(schema.sessions.id, id))
     .run();
+  // A lane's session names its run, so a client patches the run's row (its session count) from the event.
   ctx.emit({
     type: EventType.SessionStarted,
     entityType: 'session',
     entityId: id,
-    data: { providerSessionId },
+    data: { providerSessionId, workstreamId: getSession(ctx.tx, id).workstreamId },
   });
 }
 
@@ -264,7 +265,7 @@ export function endSession(ctx: WriteContext, id: SessionId, exitReason: string)
       type: EventType.SessionEnded,
       entityType: 'session',
       entityId: id,
-      data: { exitReason },
+      data: { exitReason, workstreamId: getSession(ctx.tx, id).workstreamId },
     });
 }
 

@@ -5,6 +5,5 @@
   `p99Ms`, `maxMs`) only when the window's p99 is over 50 ms or its max over 250 ms: a freeze of seconds is one sample among
   thousands, so it shows in the max, not the p99. A quiet minute writes nothing.
 - The sampler's 10 ms interval is taken off every value, so an idle loop reads 0.
-- A request over 250 ms writes `slow request` (`component: 'http'`, route pattern, method, status, ms, the
-  response's declared length or null) from `api/slow-requests.ts`. It never reads or copies a body to size it. Its
-  time ends when the response is built, so a stream's body is not counted.
+- It reports a freeze whatever caused it; `../slow-work/AGENTS.md` names the unit of work (a request, timer tick,
+  subscriber, session event or MCP call) that held the thread, with its query count.

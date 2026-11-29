@@ -16,6 +16,7 @@ import {
   CatalogueAttempt,
   type AccountDto,
   type AccountId,
+  type ListReach,
   type CatalogueStatusDto,
   type BatchId,
   ConflictError,
@@ -50,6 +51,7 @@ import {
   TaskMessageKind,
   type TaskLanding,
   type WorkstreamId,
+  WorkstreamSummaryDto,
   type FigmaSignInsDto,
   type LinearSignInsDto,
   effectiveWatchpoints,
@@ -126,6 +128,7 @@ import {
   listTasks,
   listTaskThread,
   listSkipsForWorkstream,
+  listWorkstreamPlaces,
   listWorkstreams,
   moveTask,
   openPassTurn,
@@ -163,6 +166,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
+import { windowBatches, windowRunIds, windowTasks } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -284,6 +288,21 @@ import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
 
 /** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
+/**
+ * What the run list reads: the runs of the tasks each live project's task list sends (`windowTasks`, same
+ * `reach`), so a view that reads both finds a task's run; every run on request for all of history.
+ */
+function runListFilter(
+  db: DbReader,
+  live: ReadonlySet<ProjectId>,
+  reach: ListReach,
+): { readonly ids?: readonly WorkstreamId[] } {
+  if (reach.history === true) return {};
+  const listed = [...live].map((projectId) => listTasks(db, projectId));
+  const windowed = listed.flatMap((tasks) => windowTasks(tasks, reach));
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), listed.flat(), windowed, reach)] };
+}
+
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
   const account = getAccount(db, id);
   if (account.archived) throw new NotFoundError('account', id);
@@ -645,6 +664,7 @@ export function createServices(deps: {
       return project;
     },
     listTasks: (projectId) => listTasks(db, projectId),
+    listTaskWindow: (projectId, reach) => windowTasks(listTasks(db, projectId), reach),
     createTask: makeTask,
     async newEvalTask(projectId, request) {
       const project = getProject(db, projectId);
@@ -752,7 +772,19 @@ export function createServices(deps: {
       return deps.starter.startBatch(projectId, input);
     },
     // The store lists oldest first; the API answers newest first.
-    listBatches: (projectId) => listBatches(db, { projectId }).reverse(),
+    listBatchWindow(projectId, reach) {
+      if (reach.history === true)
+        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
+      const listed = listTasks(db, projectId);
+      const inWindow = new Set(windowTasks(listed, reach).map((t) => t.id));
+      const leftOut = new Set(listed.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
+      return windowBatches(
+        listBatches(db, { projectId }),
+        listWorkstreams(db, { projectId }),
+        leftOut,
+        reach,
+      );
+    },
     openPass(projectId, input) {
       refuseArchived(db, projectId);
       return openWhenBusy(deps.openWhenBusy, {
@@ -981,12 +1013,18 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active }) {
+    listWorkstreams({ active, reach }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
-      return listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
-        .filter((w) => live.has(w.projectId))
-        .map((w) => ({ ...w, wait: deps.waits.get(w.id) ?? null }));
+      return (
+        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
+          .filter((w) => live.has(w.projectId))
+          // The summary schema drops the step rows: the list stays small and a run's own read carries them.
+          .map((run) =>
+            WorkstreamSummaryDto.parse({ ...run, wait: deps.waits.get(run.id) ?? null }),
+          )
+      );
     },
+    readWorkstream: (id) => ({ ...getWorkstream(db, id), wait: deps.waits.get(id) ?? null }),
     async cancelWorkstream(id) {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);

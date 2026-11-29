@@ -1,4 +1,10 @@
-import { ProjectDto, TaskDto, WorkstreamDto, isModelTier } from '@10db/contracts';
+import {
+  ProjectDto,
+  TaskDto,
+  WorkstreamDto,
+  WorkstreamSummaryDto,
+  isModelTier,
+} from '@10db/contracts';
 import { listModelProfiles } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
@@ -77,7 +83,7 @@ describe('a daemon started with the catalogue fetch off and a snapshot', () => {
     await api.post(`/tasks/${task.id}/start`, WorkstreamDto);
 
     const done = await waitForAsync(async () => {
-      const all = await api.get('/workstreams?active=false', WorkstreamDto.array());
+      const all = await api.get('/workstreams?active=false', WorkstreamSummaryDto.array());
       return all.find((w) => w.taskId === task.id && w.state === 'DONE');
     }, 30_000);
 

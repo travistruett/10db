@@ -5,7 +5,7 @@ import {
   type ProjectId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -50,6 +50,28 @@ export function listPermissionRules(
         workstreamId === null
           ? projectWide
           : or(projectWide, eq(schema.permissionRules.workstreamId, workstreamId)),
+      ),
+    )
+    .orderBy(asc(schema.permissionRules.createdAt), asc(schema.permissionRules.id))
+    .all();
+}
+
+/** The project's own rules and those of each of the workstreams, in one query. */
+export function listLanePermissionRules(
+  db: DbReader,
+  projectId: ProjectId,
+  workstreamIds: readonly WorkstreamId[],
+): PermissionRuleDto[] {
+  const projectWide = isNull(schema.permissionRules.workstreamId);
+  return db
+    .select()
+    .from(schema.permissionRules)
+    .where(
+      and(
+        eq(schema.permissionRules.projectId, projectId),
+        workstreamIds.length === 0
+          ? projectWide
+          : or(projectWide, inArray(schema.permissionRules.workstreamId, [...workstreamIds])),
       ),
     )
     .orderBy(asc(schema.permissionRules.createdAt), asc(schema.permissionRules.id))

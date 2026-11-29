@@ -8,6 +8,7 @@ import {
   TaskId,
   GithubLoginEndedData,
   WorkstreamId,
+  type InboxItemDto,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
@@ -18,6 +19,7 @@ import { useDaemon } from './provider';
 import { accountKeys, accountLoginKey } from './account-queries';
 import { activityKeys } from './activity-queries';
 import { applyInboxEvent } from './inbox-live';
+import { createInvalidationBatch } from './invalidation-batch';
 import { capacityKey } from './capacity-queries';
 import { chatKeys } from './chat-queries';
 import { chatWorkKeys } from './chat-work-queries';
@@ -48,6 +50,7 @@ import {
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
+import { createRunPatcher, runsOf } from './run-live';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
@@ -69,8 +72,17 @@ const STREAM_STALE_AFTER_MS = 30_000;
 /** How long the head fetch may take before the stream retries. */
 const HEAD_TIMEOUT_MS = 2_000;
 
-/** A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. */
-const WORK: readonly QueryKey[] = [['workstreams'], ['tasks'], goalKeys.all];
+/**
+ * A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. The run
+ * lists are not here: an event that changes a run's row names the run, which is read and patched into every
+ * list (`run-live.ts`), so no list is read whole.
+ */
+const WORK: readonly QueryKey[] = [
+  // A run's steps, read for its own view; the context updates of `PER_CALL_INVALIDATIONS` leave them be.
+  queryKeys.runs,
+  ['tasks'],
+  goalKeys.all,
+];
 /** The batch sheet's proposal: its candidates, claims and step plans follow all of these. */
 const CANDIDATES: QueryKey = ['candidates'];
 
@@ -156,7 +168,6 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     watchpointKeys.hits,
     queryKeys.keepAwake,
     CANDIDATES,
-    humanTouchKeys.all,
     acceptanceFiguresKeys.all,
     passKeys.live,
     folderKeys.all,
@@ -172,9 +183,10 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   evidence: [...WORK, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all],
+  // A card opening or closing moves its runs through their own events, which patch the run lists.
   inbox: [
     queryKeys.inbox,
-    ['workstreams'],
+    queryKeys.runs,
     goalKeys.all,
     humanTouchKeys.all,
     cardTypesKeys.all,
@@ -192,7 +204,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],
   stakeholder_timers: [TIMERS_KEY],
   // A send going out or coming back changes how many questions a project has out, which its Slack Select reads.
-  stakeholder_send: [queryKeys.inbox, ['workstreams'], goalKeys.all, PROJECT_INTEGRATIONS_KEY],
+  // The runs its card targets show who the question is out with (`waitingOn`), so they are patched, not listed.
+  stakeholder_send: [queryKeys.inbox, goalKeys.all, PROJECT_INTEGRATIONS_KEY],
   // The Models page lists profiles and what each account offers.
   model_profile: [CANDIDATES, modelKeys.all],
   account_models: [modelKeys.all],
@@ -208,6 +221,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
 
 /** What to refetch for one event type, on top of its entity type's entries. */
 export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly QueryKey[]>>> = {
+  // The Factory's waiting minutes follow a run's state changes, not the gate, wait and notice events that
+  // share its entity type.
+  'workstream.changed': [humanTouchKeys.all],
   // A session's tokens and dollars are recorded when it ends, not on its per-tool-call events.
   'session.ended': [accountKeys.usage],
   // A builder message, an agent's reply or a notice joined a task's thread (its conversation's items
@@ -275,7 +291,8 @@ export function subscribeToEvents(listener: (event: DaemonEvent) => void): () =>
  * One live event stream. A fresh UI starts at the daemon's head; afterwards it resumes from the
  * last seq it saw, across drops and across a daemon restart on a new port, so nothing is applied
  * twice. A cursor far behind is started at the head instead (the daemon's `REPLAY_LIMIT`); every query is
- * refetched at each open, so only listeners miss those. Each event refetches the queries it touches.
+ * refetched at each open, so only listeners miss those. The queries an event touches are refetched at the end
+ * of a short window shared by every event in it (`invalidation-batch.ts`), so a burst reads each list once.
  */
 export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
   const { client, connection } = useDaemon();
@@ -295,6 +312,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     let attempt = 0;
     let waiting = false;
     let hiddenAt: number | null = null;
+    const invalidations = createInvalidationBatch(queryClient);
+    const runPatches = createRunPatcher(queryClient, client);
 
     function receive(raw: unknown): void {
       if (typeof raw !== 'string') return;
@@ -316,9 +335,14 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       // The daemon sends each seq once; a resend at a reconnect seam is ignored.
       if (lastSeq.current !== null && event.seq <= lastSeq.current) return;
       lastSeq.current = event.seq;
-      for (const queryKey of invalidationsFor(event))
-        void queryClient.invalidateQueries({ queryKey });
+      invalidations.add(invalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
+      for (const run of runsOf(
+        queryClient,
+        event,
+        queryClient.getQueryData<InboxItemDto[]>(queryKeys.inbox) ?? [],
+      ))
+        runPatches.add(run);
       // A lane's design check, or its verdict, was kept: only that task's drawer asks again.
       if (event.type === EventType.TaskChanged && typeof event.data['designCheckId'] === 'string')
         void queryClient.invalidateQueries({
@@ -435,6 +459,8 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      invalidations.cancel();
+      runPatches.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onVisibility);
       window.removeEventListener('pageshow', onVisibility);

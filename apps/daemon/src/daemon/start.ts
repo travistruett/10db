@@ -55,12 +55,11 @@ import {
   DB_MIGRATIONS_DIR,
   deleteAppSetting,
   getWorkstreamRow,
-  deleteJudgeCallsBefore,
   deleteSessionEventsEndedBefore,
   findAccountRow,
   lanesByAccount,
   getAccountRow,
-  listModelProfiles,
+  hasModelProfiles,
   listAccountModels,
   listAccounts,
   getAppSetting,
@@ -74,6 +73,7 @@ import {
   migrateDatabase,
   openDatabase,
   patchAccount,
+  queryCount,
   refuseGatewayAccounts,
   seedDefaultAccount,
   setAppSetting,
@@ -123,7 +123,6 @@ import {
   createCreditsWatch,
   createJudgeOutageWatch,
   type JudgeCallHealth,
-  JUDGE_LOG_RETENTION_MS,
   type JudgeService,
   type SessionAsker,
   type SessionScope,
@@ -133,6 +132,7 @@ import { checkoutState } from './checkout-state';
 import { keepSocketsAlive } from './socket-keepalive';
 import { createSizingService } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
+import { createJudgeLogRetention } from './judge-log-retention';
 import { createJudgeCredentialReader, createJudgeServices } from './judge-services';
 import {
   createLinearImport,
@@ -176,6 +176,7 @@ import {
 } from '../backups';
 import { systemClock, type Clock } from '../clock';
 import { startLagMonitor } from '../loop-lag';
+import { createWorkMeter, installWorkMeter, meteredCallback, WorkKind } from '../slow-work';
 import {
   createDeviceService,
   createPairingCodes,
@@ -548,6 +549,7 @@ import {
   refusedTrustCheckouts,
 } from './git-refusal';
 import { acquireInstanceLock } from './instance-lock';
+import { startBootSteps } from './boot-steps';
 import { takeFrozenKill } from './frozen-kill';
 import { devUiToken, removeRuntimeFiles, writeRuntimeFiles } from '../runtime-files';
 import { createAnswerWriter } from './answer-writer-launch';
@@ -833,6 +835,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const clock = opts.clock ?? systemClock;
   const startedAt = clock.now();
   mkdirSync(join(opts.dataDir, 'logs'), { recursive: true });
+  // The desktop shell shows these on its startup screen while the API is not up yet.
+  const bootSteps = startBootSteps(opts.dataDir, () => clock.now().getTime());
+  bootSteps.reached('Taking the data folder');
   // On the system clock, not the injected one: the waits here are for another process.
   const lock = await acquireInstanceLock(opts.dataDir);
   const logPath = join(opts.dataDir, 'logs', 'daemon.log');
@@ -851,6 +856,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger.warn({ err: error }, 'could not empty the connector probe folder');
   });
 
+  bootSteps.reached('Opening the database');
   const db = openDatabase(
     join(opts.dataDir, '10db.sqlite'),
     opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {},
@@ -858,6 +864,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const migrationsDir = opts.migrationsDir ?? DB_MIGRATIONS_DIR;
   const backupsDir = join(opts.dataDir, 'backups');
   if (hasPendingMigrations(db, migrationsDir)) {
+    bootSteps.reached('Backing up and updating the database');
     const { removed, failed } = await backupBeforeMigrating(
       db,
       backupsDir,
@@ -874,6 +881,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   migrateDatabase(db, migrationsDir);
   // Before anything parses an account: a retired kind would fail there with no hint of what to remove.
   refuseGatewayAccounts(db);
+  // Before the knowledge check below: the first run rewrites the file, which can renumber the rows the search
+  // indexes point at, and the rewrite rebuilds them. Nothing else runs or listens yet.
+  const judgeLogStore = createStore(db, () => clock.now());
+  const judgeLog = createJudgeLogRetention({
+    db,
+    write: (fn) => judgeLogStore.write(fn).value,
+    now: () => clock.now(),
+    logger: logger.child({ component: 'judge-log' }),
+  });
+  await judgeLog.run();
   // An index out of step with its table is rebuilt and logged; one that can't be rebuilt leaves search
   // off (the list route says so) and the daemon running. No card: it asks the builder nothing.
   const knowledgeIndex = repairKnowledgeIndex(db, logger.child({ component: 'knowledge' }));
@@ -1079,12 +1096,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     });
   openRouterSync?.start();
-  state.write((ctx) =>
-    deleteJudgeCallsBefore(
-      ctx,
-      new Date(clock.now().getTime() - JUDGE_LOG_RETENTION_MS).toISOString(),
-    ),
-  );
   const instanceId = randomUUID();
   const live = createLiveSessions();
   const limits: RunnerLimits = { ...DEFAULT_RUNNER_LIMITS, ...opts.limits };
@@ -1380,7 +1391,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     modelWait.release((id) => {
       const provider = harnessOf(getAccountRow(db, id));
-      return listModelProfiles(db).some((p) => p.provider === provider);
+      return provider !== null && hasModelProfiles(db, provider);
     });
   }
   // Sustained overload holds new lane sessions and gates and shows a status line naming what is busy.
@@ -2702,6 +2713,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       'the app killed the previous daemon as frozen or stuck starting; runs are not charged for the restart',
     );
   }
+  bootSteps.reached('Recovering interrupted work');
   await recoverOnStartup({
     state,
     inbox,
@@ -3044,9 +3056,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A task finished just before the daemon stopped, and a post Slack refused, are announced again.
   picturePost?.catchUp(clock.now().getTime() - MISSED_AFTER_MS);
   void picturePost?.retryTasks();
-  const pictureRetries = setInterval(() => {
-    void picturePost?.retryTasks();
-  }, SLACK_PICTURE_RETRY_MS);
+  const pictureRetries = setInterval(
+    meteredCallback(WorkKind.Timer, () => {
+      void picturePost?.retryTasks();
+    }),
+    SLACK_PICTURE_RETRY_MS,
+  );
   pictureRetries.unref();
   // A separate copy's landing that waits is looked at every minute on the injected clock: the folder
   // watcher reports writes, not HEAD or ref moves, so the timer is the one contract.
@@ -3599,7 +3614,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       startFollowUps();
   });
   startFollowUps();
-  startSignInSetup = (taskId) => {
+  /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
+  const startOnItsOwn = (taskId: TaskId, what: string): void => {
     try {
       const task = getTask(db, taskId);
       if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
@@ -3609,9 +3625,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // The task stays on the board, where the builder can start it.
       logger.warn(
         { taskId, err: error instanceof Error ? error.message : String(error) },
-        'could not start the sign-in setup task',
+        `could not start the ${what}`,
       );
     }
+  };
+  startSignInSetup = (taskId) => {
+    startOnItsOwn(taskId, 'sign-in setup task');
   };
   const build = opts.build ?? null;
   let selfUpdate: SelfUpdate | null = null;
@@ -3852,7 +3871,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });
-  const httpLog = logger.child({ component: 'http' });
+  const slowWorkLog = logger.child({ component: 'slow-work' });
+  const workMeter = createWorkMeter({
+    now: () => performance.now(),
+    queries: queryCount,
+    report: (work) => {
+      slowWorkLog.warn(work, 'slow work');
+    },
+  });
+  const stopWorkMeter = installWorkMeter(workMeter);
   const lagLog = logger.child({ component: 'event-loop' });
   const stopLagMonitor = startLagMonitor({
     clock,
@@ -3861,11 +3888,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
   });
   const app = createApp({
-    slowRequests: {
-      now: () => performance.now(),
-      report: (request) => {
-        httpLog.warn(request, 'slow request');
-      },
+    requestMeter: {
+      measure: (unit, run) => workMeter.measure(WorkKind.Http, unit, run),
     },
     commit: build?.commit ?? null,
     listenPort: () => listenPort,
@@ -3930,6 +3954,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         createdRunner.deliverMessage(taskId, messageId, { redo: false }),
       migrationsBase,
       dependencyChanges,
+      startPrerequisite: (taskId) => {
+        startOnItsOwn(taskId, 'prerequisite of a waiting task');
+      },
       shapeTools: shape.toolsFor,
       pictures: picturesNow,
       signInSetup: {
@@ -4017,6 +4044,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
   mcpUrl = `${url}/mcp`;
+  bootSteps.reached('Opening the API');
   writeRuntimeFiles(
     opts.dataDir,
     {
@@ -4086,6 +4114,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   selfUpdate?.closeInstalled().catch((error: unknown) => {
     logger.error({ err: error }, 'could not close the failed-update cards of an update that took');
   });
+  judgeLog.start();
   createdScheduler.start();
   stallSweep.start();
   createdScheduler.requestTick();
@@ -4108,6 +4137,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
+    judgeLog.stop();
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
@@ -4226,6 +4256,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeSettled();
       stopPushSender();
       stopLagMonitor();
+      stopWorkMeter();
       unsubscribeSkipped();
       await Promise.all(skippedRaises);
       state.write((ctx) => {

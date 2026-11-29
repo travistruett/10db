@@ -18,6 +18,9 @@ import {
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
+  ListReachQuery,
+  readListReach,
+  WorkstreamListQuery,
   PrincipleEdit,
   PrincipleId,
   PrincipleWrite,
@@ -224,7 +227,7 @@ import {
 } from './request-guards';
 import type { ListenerAllowlists } from '../listeners';
 import { streamEvents } from './stream';
-import { slowRequestLog, type SlowRequestLog } from './slow-requests';
+import { meterRequests, type RequestMeter } from './request-meter';
 
 /** A kept picture never changes. */
 const PICTURE_HEADERS = {
@@ -289,8 +292,8 @@ export interface ApiDeps {
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
-  /** Where a request over 250 ms is reported; absent, none is. */
-  readonly slowRequests?: SlowRequestLog;
+  /** Times each request's synchronous part as a unit of the daemon's work; absent, none is. */
+  readonly requestMeter?: RequestMeter;
   /** The commit the app was built from, for `/health`; null or absent for a run from source. */
   readonly commit?: string | null;
   /**
@@ -522,7 +525,7 @@ export function createApp(deps: ApiDeps) {
   // The guards are statements, not links of the route chain below, so that chain stays shallow.
   const base = new Hono<ApiEnv>();
   // First, so a refusal by a guard below is timed like any other answer.
-  if (deps.slowRequests) base.use('*', slowRequestLog(deps.slowRequests));
+  if (deps.requestMeter) meterRequests(base, deps.requestMeter);
   base.use(
     '*',
     cors({
@@ -633,8 +636,18 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ProjectInput => ProjectInput.parse(value)),
       async (c) => c.json(await deps.services.createProject(c.req.valid('json')), 201),
     )
-    .get('/projects/:projectId/tasks', (c) =>
-      c.json(deps.services.listTasks(ProjectId.parse(c.req.param('projectId'))).map(toTaskRow)),
+    .get(
+      '/projects/:projectId/tasks',
+      validator('query', (value): ListReachQuery => ListReachQuery.parse(value)),
+      (c) =>
+        c.json(
+          deps.services
+            .listTaskWindow(
+              ProjectId.parse(c.req.param('projectId')),
+              readListReach(c.req.valid('query')),
+            )
+            .map(toTaskRow),
+        ),
     )
     .get('/tasks/:taskId', (c) =>
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
@@ -1580,8 +1593,16 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/mcp-servers/review', (c) =>
       c.json(deps.services.reviewProjectMcp(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/projects/:projectId/batches', (c) =>
-      c.json(deps.services.listBatches(ProjectId.parse(c.req.param('projectId')))),
+    .get(
+      '/projects/:projectId/batches',
+      validator('query', (value): ListReachQuery => ListReachQuery.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.listBatchWindow(
+            ProjectId.parse(c.req.param('projectId')),
+            readListReach(c.req.valid('query')),
+          ),
+        ),
     )
     .get('/projects/:projectId/goals', (c) =>
       c.json(deps.services.listGoals(ProjectId.parse(c.req.param('projectId')))),
@@ -2597,11 +2618,19 @@ export function createApp(deps: ApiDeps) {
     )
     .get(
       '/workstreams',
-      validator('query', (query): { active?: string } =>
-        typeof query['active'] === 'string' ? { active: query['active'] } : {},
-      ),
-      (c) =>
-        c.json(deps.services.listWorkstreams({ active: c.req.valid('query').active !== 'false' })),
+      validator('query', (value): WorkstreamListQuery => WorkstreamListQuery.parse(value)),
+      (c) => {
+        const query = c.req.valid('query');
+        return c.json(
+          deps.services.listWorkstreams({
+            active: query.active !== 'false',
+            reach: readListReach(query),
+          }),
+        );
+      },
+    )
+    .get('/workstreams/:id', (c) =>
+      c.json(deps.services.readWorkstream(WorkstreamId.parse(c.req.param('id')))),
     )
     .post('/workstreams/:id/cancel', async (c) =>
       c.json(await deps.services.cancelWorkstream(WorkstreamId.parse(c.req.param('id')))),
