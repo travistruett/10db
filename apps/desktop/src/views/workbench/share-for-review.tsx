@@ -20,7 +20,12 @@ export function ShareForReview({
   const check = useShareCheck(target.taskId);
   // The link this dialog made or follows; 'form' is Try Again after a failure.
   const [own, setOwn] = useState<ReviewLinkId | 'form' | null>(null);
-  const followed = own === 'form' ? null : (own ?? check.data?.building ?? null);
+  // The page's building link, kept once seen: it stops being the page's building link when it turns Ready, and
+  // the dialog must stay on it then.
+  const [building, setBuilding] = useState<ReviewLinkId | null>(null);
+  const current = check.data?.building ?? null;
+  if (current !== null && building !== current) setBuilding(current);
+  const followed = own === 'form' ? null : (own ?? building);
   const found = useReviewLink(followed);
   const link = followed === null ? null : (found.data ?? null);
   return (
