@@ -22,6 +22,9 @@ The app writes `~/Library/Application Support/10db/daemon.json` (port) and `ui-t
 token) when its daemon starts. `tendb.mjs` reads both, uses the token only in the `Authorization`
 header and never prints it. It calls `GET /projects`, `GET /kinds`, `GET /accounts`, `GET /projects/:id/tasks`,
 `POST /projects/:id/tasks`, `PATCH /tasks/:id`, `POST /tasks/:id/remove` and `POST /tasks/:id/start`.
+A project's task list holds its open tasks and its newest finished ones; a command that needs an older
+finished task names it (`?taskIds=` for a draft's `dependsOn`, `?goalId=` for a goal's tasks) or reads it
+by its ID (`GET /tasks/:id`, which `move` and `join` use to find a task's project).
 
 A project matches the session when the session's repo, or the main checkout behind a git worktree,
 is the project's `repoPath`.
