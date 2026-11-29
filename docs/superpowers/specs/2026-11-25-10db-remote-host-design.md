@@ -218,14 +218,16 @@ the credential, which sets a **principal** on the context (`thisMac`, `devUi`, `
 | Dev-UI token                 | its reads, as today; a `devUi` ticket                                               | 401                                                               |
 | Render token                 | its reads, as today; no ticket (off the stream, as today)                           | 401                                                               |
 | MCP session token            | `/mcp` only                                                                         | 401; `/mcp` and `/builder/mcp` are not routed here (404)          |
-| Device token                 | 401                                                                                 | everything the UI token reaches but `/mcp`, `/builder/mcp` and `/screens/claim`; a `full` ticket |
+| Device token                 | 401                                                                                 | everything the UI token reaches but `/mcp` and `/builder/mcp`; a `full` ticket; with the screen header, a screen's reads and no ticket |
 | Ticket on `/events/stream`   | the socket, with the ticket's scope                                                 | the socket, device tickets only                                   |
 | Revoked device, bad token    | 401                                                                                 | 401, the same body for an unknown id, a revoked device and a mismatch |
 
 - **Device tokens work only on the share listener.** A device is by definition elsewhere; refusing it on the main
   listener keeps that listener's matrix as it is today.
-- `/builder/mcp` stays UI-token only. `/screens/claim` stays local: only windows on the host draw screens for
-  `see_screen`, so render tokens never cross the network.
+- `/builder/mcp` stays UI-token only. A paired device's window may claim and draw screens for `see_screen`, a
+  visible window before a hidden one; a device's claim carries `token: 'window'`, so the render token never leaves
+  the daemon, and the frame reads over the window's device token with `Tendb-Screen-Read: 1`, which holds those
+  requests to a screen's reads (`decisions/2026-11-28-a-paired-devices-visible-window-draws-screens.md`).
 - **`/app/*`** is a route class of its own: static files, no credential, share listener only, `GET` and `HEAD`
   only, never falling through to an API route. In slice 1 it answers 404; slice 2 fills it.
 - The matrix is a pure table in contracts or `api/`, read by the middleware; one table test walks every row and
@@ -261,7 +263,8 @@ the credential, which sets a **principal** on the context (`thisMac`, `devUi`, `
 ### 5.3 Tickets
 
 - `POST /events/ticket` with a credential answers `{ ticket, expiresAt }`: 24 random bytes, 30 s, single use, held
-  in memory, bound to the principal and its scope (`full` or `dev_ui`; a render token gets none).
+  in memory, bound to the principal and its scope (`full` or `dev_ui`; a render token gets none, nor a device
+  request with the screen header).
 - The stream's handshake spends the ticket and registers the socket under its principal. The stream's own `full`
   check (who hears live frames) reads the ticket's scope instead of re-reading `?token=`.
 - The desktop app and the dev UI (`apps/desktop/src/daemon/events.ts`) fetch a ticket before each socket open.
