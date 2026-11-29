@@ -18,6 +18,13 @@ import { SESSION_TOKEN_SECONDS, mintSessionToken, type SessionClaims } from './s
 const TICKET_MS = 60_000;
 const WRONG_PASSWORD_WAIT_MAX_SECONDS = 30;
 
+/**
+ * What a link's secret can add, so a leaked link can't grow the object without bound: past either cap
+ * the least recently used row goes. Evicting rather than refusing keeps a reviewer who signs in again
+ * from being locked out by their own old sessions.
+ */
+const REVIEWER_CAPS = { liveSessionsPerLink: 20, unspentTicketsPerSession: 8 } as const;
+
 export type Standing<T> = { kind: 'ok'; value: T } | { kind: 'ended' } | { kind: 'signed_out' };
 
 export type EnterResult =
@@ -52,13 +59,24 @@ async function tokenFor(
     epoch: link.epoch,
     session,
     generation: link.generation,
-    expiresAt: Math.floor(at.now / 1000) + SESSION_TOKEN_SECONDS,
+    expiresAt: Math.min(
+      Math.floor(at.now / 1000) + SESSION_TOKEN_SECONDS,
+      Math.floor(link.expires_at / 1000),
+    ),
   };
   return { token: await mintSessionToken(at.sessionKey, claims), claims };
 }
 
 async function mintTicket(at: Reviewer, label: ReviewLabel, session: string): Promise<string> {
   const ticket = randomToken();
+  at.sql.exec(
+    `DELETE FROM tickets WHERE session = ? AND hash NOT IN (
+       SELECT hash FROM tickets WHERE session = ? AND expires_at > ? ORDER BY expires_at DESC LIMIT ?)`,
+    session,
+    session,
+    at.now,
+    REVIEWER_CAPS.unspentTicketsPerSession - 1,
+  );
   at.sql.exec(
     'INSERT INTO tickets (hash, label, session, expires_at) VALUES (?, ?, ?, ?)',
     await sha256Hex(ticket),
@@ -131,6 +149,18 @@ export async function enter(
     at.sql.exec('UPDATE links SET wrong_count = 0, retry_at = 0 WHERE label = ?', label);
   }
   const session = ReviewSessionId.parse(randomBase32(16));
+  at.sql.exec(
+    `DELETE FROM sessions WHERE label = ? AND id NOT IN (
+       SELECT id FROM sessions WHERE label = ? ORDER BY last_seen_at DESC, started_at DESC LIMIT ?)`,
+    label,
+    label,
+    REVIEWER_CAPS.liveSessionsPerLink - 1,
+  );
+  at.sql.exec(
+    'DELETE FROM tickets WHERE label = ? AND session NOT IN (SELECT id FROM sessions WHERE label = ?)',
+    label,
+    label,
+  );
   at.sql.exec(
     'INSERT INTO sessions (id, label, epoch, started_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
     session,
