@@ -27,4 +27,27 @@ describe('lint rules fire', () => {
   it('reports deep imports into a workspace package', async () => {
     expect(await ruleIdsFor('deep-import.ts')).toContain('no-restricted-imports');
   });
+
+  describe('full-list readers', () => {
+    const source =
+      "import { listWorkstreams } from '@10db/db';\nexport const read = listWorkstreams;\n";
+
+    // The text is linted as if it were the named file, which must exist for the type-aware parser.
+    async function messagesFor(file: string): Promise<string[]> {
+      const [result] = await eslint.lintText(source, { filePath: resolve(repoRoot, file) });
+      return (result?.messages ?? [])
+        .filter((m) => m.ruleId === 'no-restricted-imports')
+        .map((m) => m.message);
+    }
+
+    it('keeps engine code from importing one and names the narrow query', async () => {
+      const [message] = await messagesFor('apps/daemon/src/scheduler/queue-waits.ts');
+      expect(message).toContain('listWorkstreamPlaces');
+    });
+
+    it('lets the API list routes and tests import one', async () => {
+      expect(await messagesFor('apps/daemon/src/daemon/services.ts')).toEqual([]);
+      expect(await messagesFor('apps/daemon/src/scheduler/scheduler.test.ts')).toEqual([]);
+    });
+  });
 });
