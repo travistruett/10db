@@ -1,4 +1,9 @@
-import { SharingState, type SharingStatusDto } from '@10db/contracts';
+import {
+  GithubState,
+  SharingState,
+  type GithubStatusDto,
+  type SharingStatusDto,
+} from '@10db/contracts';
 import { Anchor, Box, Group, Stack, Text } from '@mantine/core';
 import { IconCheck, IconQuestionMark, IconX } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
@@ -84,6 +89,36 @@ const unread = (title: string, reading: boolean, fix?: HostRow['fix']): HostRow 
   ...(fix === undefined ? {} : { fix }),
 });
 
+const GITHUB = 'GitHub signed in';
+
+/** An unreachable GitHub is unread, never signed out (`GithubState`). */
+function githubRowOf(status: GithubStatusDto, fix: NonNullable<HostRow['fix']>): HostRow {
+  switch (status.state) {
+    case GithubState.SignedIn:
+      return {
+        title: GITHUB,
+        check: Check.Pass,
+        line: `Signed in as ${status.login ?? 'GitHub'}.`,
+      };
+    case GithubState.SignedOut:
+      return {
+        title: GITHUB,
+        check: Check.Fail,
+        line: 'Pull requests and CI checks need gh signed in on this Mac.',
+        fix,
+      };
+    case GithubState.NotInstalled:
+      return {
+        title: GITHUB,
+        check: Check.Fail,
+        line: "gh isn't installed on this Mac; pull requests and CI checks need it.",
+        fix,
+      };
+    case GithubState.Unreachable:
+      return unread(GITHUB, false, fix);
+  }
+}
+
 function useHostRows(status: SharingStatusDto): HostRow[] {
   const login = useOpenAtLogin();
   const power = usePowerFacts();
@@ -96,7 +131,11 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
 
   const shared: HostRow =
     status.state === SharingState.Ready
-      ? { title: 'Shared on your tailnet', check: Check.Pass, line: status.url ?? '' }
+      ? {
+          title: 'Shared on your tailnet',
+          check: Check.Pass,
+          line: status.url ?? 'Ready: your devices can reach this Mac.',
+        }
       : {
           title: 'Shared on your tailnet',
           check: Check.Fail,
@@ -137,18 +176,7 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
   const githubRow: HostRow =
     github.data === undefined
       ? unread('GitHub signed in', github.isPending, integrations)
-      : github.data.state === 'signed_in'
-        ? {
-            title: 'GitHub signed in',
-            check: Check.Pass,
-            line: `Signed in as ${github.data.login ?? 'GitHub'}.`,
-          }
-        : {
-            title: 'GitHub signed in',
-            check: Check.Fail,
-            line: 'Pull requests and CI checks need gh signed in on this Mac.',
-            fix: integrations,
-          };
+      : githubRowOf(github.data, integrations);
 
   const ready = accounts.data?.filter((a) => accountStatus(a) === AccountStatus.Ready).length;
   const account: HostRow =
