@@ -21,11 +21,12 @@ Worker signed. R2a puts links on it.
 
 **What could go wrong, and how we'd know.**
 
-- _R1's Worker can't reach the tunnel's name where R0's could._ R0 proved the fetch from a Worker on a
-  one-host route (5 MB, a stream and server-sent events arrive whole). R1's Worker is on a wildcard route that
-  also covers the tunnel's name; Cloudflare's docs say a Worker's fetch of its own zone goes to the origin and
-  skips Workers. Task 8's live road check runs the real code and shows it either way; the fix is written on
-  the card.
+- _One link is served another link's files from Cloudflare's cache._ Every link of a Mac is fetched under one
+  tunnel name, so the Worker's fetch never uses the cache; task 8's live check fetches one cacheable path through
+  two links and must get each link's own bytes.
+- _The Worker's wildcard route and the tunnel's name._ Settled: R0 proved the fetch through the tunnel, and that
+  no route may carve the tunnel's name out (a `t-*` pattern is refused, and a no-Worker route let an outside
+  request reach the door). R1 has the one route; the live check runs it.
 - _The tunnel reaches something on the Mac._ The Seatbelt test (macOS CI job) starts a listener on a loopback port
   and fails if a process under `cloudflared`'s profile connects to it.
 - _The door forwards a request the Worker didn't sign._ The door's test sends unsigned, stale and wrongly signed
@@ -52,10 +53,10 @@ rest are this plan's.
 6. **The sandbox is the boundary, not the tunnel's configuration:** whoever can write the tunnel's ingress can
    repoint `cloudflared`, and only the profile stops it. Cost: a claim narrowed, nothing built.
 7. **The shell's four screens get a plain, working look.** Cost: restyling 450 lines before R2b.
-8. **The e2e the spec asked for can't run, so a daemon test replaces it.** The e2e daemon's token is the dev
-   UI's, its Keychain is the real one (none on CI's Linux), and Linux has no Seatbelt. The e2e only shows the card
-   and that Connect is refused outside the 10db window. Cost: the Settings card's happy path is checked by the
-   live check and by you, not in CI.
+8. **The e2e the spec asked for can't run, so a daemon test replaces it.** In the e2e a Connect would really
+   call out and write the login Keychain (the real one on a Mac, none on CI's Linux), and Linux has no Seatbelt.
+   The e2e shows the card and a refusal made before anything is sent. Cost: the card's happy path is checked by
+   one click-through after the deploy and by you, not in CI.
 9. **Connect, Test and Disconnect work only in the 10db window on the Mac itself:** not a paired phone, not a
    laptop window onto a Studio, not the dev UI. Connecting hands a router the means to reach this Mac's previews.
    Cost: a Studio is connected at the Studio.
@@ -107,11 +108,17 @@ The rest is for agents.
   `https://t-<install>.<domain>`.
 - **New packages are pinned exactly, in `apps/router` only,** the newest release older than a day
   (`minimumReleaseAge` in `pnpm-workspace.yaml` refuses a younger one). The daemon gains no dependency.
-- **Cloudflare facts come from the `cloudflare-docs` MCP server or R0's report,** never from memory. Nothing is
+- **Cloudflare facts come from the `cloudflare-docs` MCP server, Cloudflare's docs site when the server isn't
+  there, or R0's report,** never from memory. Nothing is
   created on the real account before task 8.
-- **The Worker runs on a route, never a Custom Domain, and never sets `global_fetch_strictly_public`.** Only
-  then does its fetch of the tunnel's name, on its own zone, go to the origin (the tunnel) and skip the
-  Worker's own wildcard route (Cloudflare's compatibility-flags page).
+- **The Worker has one route, `*.<domain>/*`,** never a Custom Domain, never `global_fetch_strictly_public`,
+  and never a route that carves a name out: R0 found `t-*.<domain>/*` refused (400, code 10022) and an exact
+  no-Worker route letting an outside request reach the door past the router. Its fetch of the tunnel's name, on
+  its own zone, goes to the origin and skips its own route (Cloudflare's compatibility-flags page). The router's
+  narrow token needs no Workers Routes permission.
+- **The tunnel fetch never uses Cloudflare's cache:** `cache: 'no-store'` on every fetch of the tunnel's name,
+  with a compatibility date of 2024-11-11 or later (before it the option throws). The label, epoch and generation
+  ride in headers, outside any cache key.
 - **A new GET route is classified in the same change** in `apps/daemon/src/screens/render-access.ts` and
   `dev-ui-access.ts`. **A contracts change runs `pnpm --filter @10db/contracts generate`** and commits what it
   writes.
@@ -210,7 +217,7 @@ R1's daemon calls only the first four. The rest are built and tested in the rout
 |                      | `POST /__10db/notes`                   | a `ReviewSend` → `{ v, notes: [{ id, status }] }`                                   |
 |                      | `POST /__10db/ticket`                  | `{ v }` → `{ v, ticket }`, one use, for the frame's `open`                          |
 | `app-<label>.<domain>` | `GET /__10db/open?t=<ticket>`        | spends the ticket, forwards signed, adds `__Host-tendb-preview` to the door's redirect |
-|                      | anything else                          | the session token checked with no storage read, signed, streamed; the asleep page after 4 s, a 502 or a 530 |
+|                      | anything else                          | the session token checked with no storage read, signed, fetched with `cache: 'no-store'`, streamed; the asleep page after 4 s, a 502 or a 530. No `/__10db/*` path but `open` is forwarded (404) |
 | `t-<install>.<domain>`, any other host | anything             | "This link has ended"; no Durable Object, no fetch                                  |
 
 The three `POST`s need the shell's exact `Origin` and `Content-Type: application/json`. The session token is
@@ -218,7 +225,10 @@ The three `POST`s need the shell's exact `Origin` and `Content-Type: application
 served on the app's host and tells the shell with `postMessage({ v, kind: 'asleep' })`.
 
 **Worker bindings:** secrets `LABEL_KEY`, `SESSION_KEY`, `SETUP_KEY`, `CF_API_TOKEN`; variables `DOMAIN`,
-`CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CONTROL_HOST` (default `control.<DOMAIN>`; the stand-in sets its loopback address);
+`CF_ACCOUNT_ID`, `CF_ZONE_ID`, `CONTROL_HOST` (default `control.<DOMAIN>`), `PUBLIC_SCHEME` (default `https`) and
+`PUBLIC_PORT` (default none), which every origin the Worker builds or checks uses; the stand-in sets the last
+three to its loopback address, `http` and its port, with `DOMAIN=review.localhost` so the shell and the app stay
+one site;
 one SQLite-backed Durable Object class, `Install`, named by the install id.
 
 ### The door (`apps/daemon/src/review-door/`, tasks 1 and 4)
@@ -235,36 +245,57 @@ export interface DoorHost {
   start(key: Buffer): Promise<void>; // the key goes to the door's stdin
   /** Writes the table by rename, tells the door, and resolves once the door reports that version. */
   setTable(table: DoorTable): Promise<void>;
-  onMail(listener: () => void): () => void;
+    onMail(listener: () => void): () => void;
+  /** The door went away without `stop`. */
+  onExit(listener: () => void): () => void;
   stop(): Promise<void>;
 }
+/** Starts the door's entry in its own process group; `dispose` removes what the launch made. */
+export type DoorLaunch = (run: { entry: string; dir: string }) => Promise<{
+  child: ChildProcess; dispose(): Promise<void>;
+}>;
 export function createDoorHost(deps: {
   dir: string; launch: DoorLaunch; ledgerDir: string; logger: Logger;
 }): DoorHost;
 ```
 
+The door exits when its stdin closes, so a daemon that dies takes it along. The host records and ends the
+process group, not one pid: under the gate's sandbox the spawned pid is srt's host and the door is its
+grandchild.
+
 The door reads `{"kind":"key",…}` then `{"kind":"reload","version":n}` lines on stdin and writes
 `{"kind":"table","version":n}` and `{"kind":"mail"}` lines on stdout. Signed paths of its own: `GET /__10db/hello`
-(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `hello` and `mail` carry `DOOR_NO_LINK`, epoch 0,
-generation 0.
+(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `hello` and `mail` are refused unless they carry
+`DOOR_NO_LINK`, epoch 0 and generation 0, so no link's session can send them.
 
 ### The tunnel (`apps/daemon/src/review-tunnel/`, task 5)
 
 ```ts
 export const CLOUDFLARED_PIN: PinnedRelease; // cloudflared-pin.ts
 /** The Seatbelt profile's text. */
-export function cloudflaredProfile(input: { doorSocket: string; executable: string }): string;
-/** Two edge addresses, one a region, resolved by the daemon and checked against the published ranges. */
-export function resolveEdge(lookup?: EdgeLookup): Promise<readonly [string, string]>;
+export function cloudflaredProfile(input: {
+  doorSocket: string; executable: string; tokenFile?: string;
+}): string;
+/** A name's IPv4 addresses. */
+export type EdgeLookup = (host: string) => Promise<readonly string[]>;
+/** Two edge addresses, one a region, checked against the published lists; R0's two when a lookup fails. */
+export function resolveEdge(lookup: EdgeLookup): Promise<readonly [string, string]>;
+export type TunnelLaunch = (run: {
+  executable: string; args: readonly string[]; env: Readonly<Record<string, string>>; profile: string;
+}) => ChildProcess;
 export interface Tunnel {
   /** Runs the door and `cloudflared` while at least one hold is out; the returned function lets go. */
   hold(): () => void;
-  status(): { state: ReviewTunnelState; refusal: string | null };
+    status(): { state: ReviewTunnelState; refusal: string | null };
+  /** Fetches and checks the pinned copy without starting it; Connect calls it. */
+  prepare(): Promise<void>;
   stop(): Promise<void>;
 }
 export function createTunnel(deps: {
   dataDir: string; keychain: Keychain; door: DoorHost; logger: Logger;
-  launch?: TunnelLaunch; // production default: /usr/bin/sandbox-exec with cloudflaredProfile
+    launch?: TunnelLaunch; // production default: /usr/bin/sandbox-exec with the profile
+  ensure?: () => Promise<string>; // production default: ensurePinned(CLOUDFLARED_PIN)
+  lookup?: EdgeLookup; // production default: node:dns, IPv4
 }): Tunnel;
 ```
 
@@ -279,9 +310,11 @@ export interface RouterConnection {
 }
 ```
 
-Routes: `GET /review-router`; `POST /review-router/connect`, `POST /review-router/test`, `DELETE /review-router`
-(the three answer 403 `macOnly` unless `c.var.principal.kind === 'this_mac'`, as `/sharing/connect` does).
-Keychain accounts: `review-control-token`, `review-tunnel-token`, `review-door-key`.
+Routes: `GET /review-router` (kept from the dev UI's and a render's tokens, as `/sharing` is: it names the
+router and the tunnel); `POST /review-router/connect`, `POST /review-router/test`, `DELETE /review-router` (the
+three answer 403 `macOnly` unless `c.var.principal.kind === 'this_mac'`, as `/sharing/connect` does). Keychain
+accounts, constants in `environment/keychain.ts` added by task 5: `review-control-token`, `review-tunnel-token`,
+`review-door-key`.
 
 ## State tables (design, not a test list)
 
@@ -294,6 +327,9 @@ Keychain accounts: `review-control-token`, `review-tunnel-token`, `review-door-k
 | Not connected | Connect; the router answers                        | the three secrets are written, the door key is sent, the settings saved: Connected        |
 | Not connected | a Keychain write or the door key's send fails      | `DELETE /install`, every item written is removed, the error is shown; Not connected       |
 | Connected     | Connect                                            | 409 "Disconnect first"                                                                    |
+| any           | Connect, Test or Disconnect while one of them runs | 409 "Busy": they run one at a time                                                        |
+| Not connected | the daemon dies between `POST /installs` and the settings save | the next start finds Keychain items with no settings, or an install the Mac never stored: it removes the items; the tunnel, DNS name and install stay at Cloudflare, and the guide says how to delete them |
+| Not connected | the undo's `DELETE /install` fails too             | the Mac is cleared anyway; the error names the install left at the router                 |
 | Connected     | Test                                               | holds the road, waits up to 20 s for one signed `hello`, lets go; the result is kept in memory |
 | Connected     | Disconnect; the router answers                     | road stopped, Keychain items and settings removed: Not connected                          |
 | Connected     | Disconnect; the router can't be reached            | the same on the Mac; the answer says the tunnel is still in Cloudflare and how to delete it |
@@ -307,6 +343,9 @@ Keychain accounts: `review-control-token`, `review-tunnel-token`, `review-door-k
 | Running  | `cloudflared` exits                           | Backoff: 1 s, doubling to 60 s, while held                                      |
 | Running  | the door exits                                | `cloudflared` is stopped, the door restarted, then `cloudflared`                |
 | Running  | the last hold is let go                       | `cloudflared` gets SIGTERM, then the door; Stopped                              |
+| Fetching, Starting, Backoff | the last hold is let go    | the backoff timer is cancelled and a started process ended; a download runs on and its copy is kept; Stopped |
+| Stopped  | the door fails to start, or its table never reports | the hold's Test answers `tunnel_down` with the door's reason; nothing is retried until the next hold |
+| Backoff  | the door exits                                | as Running: the door is restarted before `cloudflared` is tried again           |
 | any      | the daemon starts and a recorded pid is alive | that process is ended before anything starts                                    |
 | any      | the daemon stops                              | both are ended; the tunnel's token is in no file                                |
 

@@ -32,13 +32,18 @@ them in the index. **Calls:** task 2's schemas, `doorSigningInput`, `formatDoorH
 - **Order of checks, which is the security.** Host → label tag (or control token tag) → then, and only then, a
   Durable Object. On the shell's `POST`s: exact `Origin`, JSON content type, at most 64 KB, zod. In `enter`: the
   secret's SHA-256 compared in constant time first; only a right secret reaches PBKDF2 (WebCrypto `deriveBits`,
-  SHA-256, 100,000, the link's salt). A wrong password answers 401 with a growing `Retry-After`, at most 30 s
-  for the link, never a lockout.
+  SHA-256, 100,000, the link's salt). A wrong password answers 401 with a growing `Retry-After`, at most 30 s for the link, never a lockout. The wait is enforced, not advice: until it has passed the object answers 401 without hashing anything.
 - **The object is asked only to** enter, refresh a token, take a Send, answer state, mint and spend a ticket,
   and serve the control calls. The app's proxy checks the token's HMAC and expiry with no storage read. An
   expired token whose session the object still holds is refreshed for the live generation and the cookie reset.
-- **The proxy.** Removes any `x-10db-*` header the browser sent, sets `DOOR_HEADER` and the four
-  `DOOR_FRAME_HEADERS`, fetches the tunnel's name, streams the answer. The 4 s limit is on the response head only: clear the timer when the head arrives, so a long stream
+- **The proxy.** Removes any `x-10db-*` header the browser sent, sets `DOOR_HEADER` and the four `DOOR_FRAME_HEADERS`, fetches the tunnel's name with `cache: 'no-store'`, streams
+  the answer. **Why `no-store`:** every link of an install shares the tunnel's name and the label rides in
+  headers, so a cached file could be served to another link, or after a new version, past the door's checks.
+  Cloudflare's docs (the `cache_option_enabled` flag, on by default from 2024-11-11): with `no-store` the
+  runtime neither looks in the cache nor stores the answer. `cf.cacheTtl` is not the way: it sets a time to
+  live and doesn't bypass. Every fetch in `door-request.ts` sets it, `hello` and `mail` too. No `/__10db/*`
+  path but `open` is forwarded from the app's host: the rest answer 404, so a reviewer's session can't send
+  `mail` or `hello`. The 4 s limit is on the response head only: clear the timer when the head arrives, so a long stream
   isn't cut. A timeout, a 502 or a 530 answers the asleep page (R0 item 9). The Worker fetches no other host.
 - **`open`.** Spends the one-use ticket (60 s), forwards the signed `GET /__10db/open` to the door, and adds
   `__Host-tendb-preview` (`HttpOnly; Secure; SameSite=Strict; Path=/`) to the door's redirect.
@@ -61,7 +66,9 @@ them in the index. **Calls:** task 2's schemas, `doorSigningInput`, `formatDoorH
 - **The stand-in** (`test/standin.ts`). Bundles the Worker with esbuild, starts Miniflare with generated secrets,
   and gives it an `outboundService` that answers Cloudflare's API from memory (it records the ingress) and sends
   a fetch of the tunnel's name to the Unix socket the ingress named, or to a handler the test passes. It is test
-  code; nothing in `src/` knows about it. `CONTROL_HOST` is the one variable it sets differently from production.
+  code; nothing in `src/` knows about it. It sets `CONTROL_HOST`, `PUBLIC_SCHEME`, `PUBLIC_PORT` and `DOMAIN=review.localhost` (index, "Worker bindings");
+  every origin the Worker builds or checks (the `Origin` check, `frame-src`, the frame's `src`, the cookies'
+  host) comes from those, never from a literal `https://`.
 
 **State-table rows:** none of the index's (they are the Mac's). The link states the router holds are spec §3.6's
 "Mark sees" column: live, ended, and the sign-in page after End Session or a new epoch.

@@ -36,12 +36,14 @@ bodies (the two tables in the index) are schemas in the same file, each a `z.str
 - **Limits live in the schemas:** a note's text 1 to 4,000 characters, 8 notes a Send, a route 1 to 2,048, a pick
   as Pick on Page's selection (selector, text, tag, box, viewport; reuse `page-pick.ts`'s shapes, don't copy
   them). The 64 KB limit is on the request's bytes and is the Worker's and the daemon's to check.
-- **The scaffold.** `wrangler` and `miniflare` are dev dependencies of `apps/router`, pinned exactly: the newest
+- **The scaffold.** Dependencies of `apps/router`: `@10db/contracts` (workspace) and `zod` (the repo's version);
+  dev dependencies `wrangler`, `miniflare`, `@cloudflare/workers-types`, `esbuild`, `typescript` and `vitest`
+  (the last three at the repo's versions). The new ones are pinned exactly: the newest
   release whose whole install is older than a day (R0 ran `wrangler` 4.169.0 with `workerd` 1.20261127.1;
   `minimumReleaseAge` may refuse it tonight, so take the one before). `workerd` has an install script: add it to
   `allowBuilds` in `pnpm-workspace.yaml` with a one-line reason, or `strictDepBuilds` fails the install.
   `wrangler.jsonc` declares the Durable Object class `Install` with `new_sqlite_classes`, the variables the index
-  lists, no route (task 8's deploy adds them), no Custom Domain and no `global_fetch_strictly_public` flag (index,
+  lists, no route (task 8's deploy adds them), no Custom Domain, no `global_fetch_strictly_public` flag and a compatibility date of 2024-11-11 or later (index,
   Global Constraints). Scripts: `typecheck`, `lint`, `test`, as the other packages
   name them, so `make precheck` and `check-changed` pick the package up; run `make precheck` to prove it.
 - `workerd` runs in both CI environments (R0, unknown 8), so the package's tests run in the shards with no change

@@ -19,7 +19,8 @@ R1's own code, fixed on this card or reported with its cause.
   it only in the environment of the `wrangler` child and of its own API calls. It is never printed, written or
   kept. This script is the only code in the repo that reads a Cloudflare API token.
 - Makes the two DNS records the Worker's hosts need when they are missing: `*` and `control`, proxied, pointing
-  nowhere (`AAAA 100::`). Deploys with the route `*.<domain>/*` on the zone. Check both against the
+  nowhere (`AAAA 100::`). Deploys with the one route `*.<domain>/*` on the zone, and
+  no other: never a route that carves the tunnel's name out (index, Global Constraints). Check both against the
   `cloudflare-docs` MCP server.
 - Sets `LABEL_KEY`, `SESSION_KEY` and `SETUP_KEY` only when the Worker has none (`wrangler secret list`), each 32
   random bytes, and prints the setup key once. `--rotate <name>` replaces one.
@@ -30,17 +31,20 @@ R1's own code, fixed on this card or reported with its cause.
 **The live road check.** After the deploy:
 
 1. `TENDB_LIVE_REVIEW_ROUTER=https://control.<domain> TENDB_LIVE_REVIEW_SETUP_KEY=<key> pnpm --filter
-   @10db/daemon exec vitest run test/review-road.live.test.ts` (task 7's). It connects, starts the pinned
-   `cloudflared` under its profile, runs Test and disconnects, which deletes the tunnel.
+   @10db/daemon exec vitest run test/review-road.live.test.ts` (task 7's). It connects, starts the pinned `cloudflared` under its profile, runs Test, fetches one cacheable path through two links and gets each
+   link's own bytes, and disconnects, which deletes the tunnel.
 2. Check Cloudflare is clean: no tunnel and no `t-*` record left. The Worker and its two records stay; they are
    the product.
+3. **One click-through of the real card,** in the 10db Dev window on this checkout (the `10db-dev-window`
+   skill): Connect This Mac with the address and setup key, Test, then Disconnect, with a screenshot of the
+   connected card and of Test's result. It writes and removes the three items in the login Keychain, which is
+   the feature. If the window can't be driven or a step is denied, say so; the builder does it in the morning.
 
 | If                                                                                   | Then                                                                                     |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | the Keychain read, the deploy or a live call is denied by the permission system      | stop; report the command as blocked. A denial is final                                   |
 | the Worker upload answers 403 again (R0's was cleared before this run) | stop; report the error's text and which account policy it names. Commit the script, the guide and the docs first |
 | Test fails with `tunnel_down` and `cloudflared`'s log names a denied operation       | add the one allow the log names to `cloudflaredProfile`, rerun the Seatbelt test, try once more. Never `file-read*` on the home folder, never without the loopback deny |
-| the Worker's fetch of `t-<install>.<domain>` comes back as the Worker's own page (its wildcard route took the fetch; R0's Worker was on a one-host route, so this is new) | check `wrangler.jsonc` sets no `global_fetch_strictly_public` and the Worker has no Custom Domain. If it still happens, have `POST /installs` make a route for `t-<install>.<domain>/*` with no Worker; that needs Workers Routes Edit in the router's token, so change the guide's narrow token to match and say so in the report |
 | it passes                                                                            | go on to the docs |
 
 **The guide** (`docs/review-router-setup.md`), in the builder's order:
@@ -51,14 +55,18 @@ R1's own code, fixed on this card or reported with its cause.
    (Account resources → the account); a zone-scoped policy silently leaves them out (R0 item 11). DNS and
    Workers Routes are zone permissions;
 4. the narrow token for the Worker: Cloudflare Tunnel Edit on the account and DNS Edit on the preview zone,
-   and nothing else. It must not hold Account API Tokens Write, which the deploy token was given during R0 and
+   and nothing else: no Workers Routes, no Workers Scripts. It must not hold Account API Tokens Write, which the deploy token was given during R0 and
    no part of 10db needs. It is made first and stored under
    `router-token`. The wide one is never offered as the Worker's secret;
 5. the deploy, the setup key it prints, Connect This Mac, Test, and what each of Test's warnings means;
 6. the free plan: 100,000 requests a day. A password check takes 17 to 21 ms of CPU against a 10 ms limit;
    Cloudflare answered every one in R0, and if it stops, sign-ins with a password fail with error 1102, Test
    says so, and the $5 plan removes the limit;
-7. rotation: each of the four secrets alone; Disconnect.
+7. rotation, as R1 offers it: Disconnect then Connect This Mac makes a new control token, tunnel token and door
+   key at once. `deploy.ts --rotate SESSION_KEY` signs every reviewer out; `--rotate SETUP_KEY` prints a new
+   one; `--rotate LABEL_KEY` ends every link and every Mac's connection, and the script says so before it does
+   it. Rotating the door key alone (Rotate Door Key) is not built: a follow-up;
+8. cleaning up by hand: how to delete a tunnel and its `t-` record that a failed Connect left in Cloudflare.
 
 **The docs.**
 
@@ -79,8 +87,8 @@ R1's own code, fixed on this card or reported with its cause.
 **State-table rows:** none. **Tests:** none added; the live test is task 7's.
 
 **Report.** Besides the usual: the live check's result line by line, what is left on the
-Cloudflare account, and the follow-ups for the coordinator (the forwarder for port 7844; a loopback port for
-the door so WebSockets work; a sandbox for the door if task 1 fell back to a plain child).
+Cloudflare account, and the follow-ups for the coordinator (the forwarder for port 7844; a loopback port for the door so WebSockets work; Rotate Door Key; a sandbox for
+the door if task 1 fell back to a plain child).
 
 **Spec:** "R0 and the first unattended run" (the hand-over, the stop rule); "2.3 `cloudflared`" (a dedicated
 account); "9. Tests and docs" (R1's docs); "10. Unknowns" (rows 3 and 5, as R0 settled them).

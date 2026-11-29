@@ -19,7 +19,8 @@ a reviewer's browser: the Worker validates, and the shell checks `v` and treats 
   Every node is constructed and filled with `textContent`. Nothing is written to `localStorage`.
 - The secret is read from the fragment and the fragment cleared (`history.replaceState`) before any request.
 - The frame is `sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"`,
-  with no `allow-top-navigation`. Its `src` is always `https://app-<label>.<domain>/__10db/open?t=<ticket>`.
+  with no `allow-top-navigation`. Its `src` is always `<the app's origin>/__10db/open?t=<ticket>` (in production
+  `https://app-<label>.<domain>`).
 - A `message` event counts only when its `source` is the frame's window and its `origin` the app's. In R1 the
   one message is `{ v, kind: 'asleep' }`; the picker's messages are R2b's.
 - An answer with an unknown `v` shows "Reload this page to get the new version."
@@ -44,9 +45,11 @@ a reviewer's browser: the Worker validates, and the shell checks `v` and treats 
 
 **Run it before it is reviewed.** Start the stand-in (`node apps/router/scripts/standin.ts`) with a tunnel handler
 that serves one static page as the app, make an install and a link through the control API, and open the link in
-a browser. With `DOMAIN` set to `localhost` the hosts are `<label>.localhost:<port>` and
-`app-<label>.localhost:<port>`, which Chromium resolves to loopback and treats as secure, so the `__Host-`
-cookies set; if they don't, run Miniflare with `https: true` and ignore the certificate. Click through all four
+a browser. The stand-in's `DOMAIN` is `review.localhost`, so the hosts are `<label>.review.localhost:<port>` and
+`app-<label>.review.localhost:<port>`: one site, as in production (`<label>.localhost` and `app-<label>.localhost`
+would be two sites, and the `SameSite=Strict` cookie wouldn't flow). Chromium resolves them to loopback and
+treats them as secure over `http`, so the `__Host-` cookies set. The shell never writes `https://` or a host
+itself: the Worker gives it the app's origin (in `state`, or a `data-` attribute of the page). Click through all four
 screens: enter with and without a password, add and send a note, raise the generation with
 `PUT /links/<label>`, and make the tunnel handler answer 502 for the asleep screen.
 
