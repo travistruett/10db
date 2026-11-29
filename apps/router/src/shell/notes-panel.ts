@@ -1,18 +1,25 @@
-import type { ReviewNoteStatus } from '@10db/contracts';
+import type {
+  PickerMessage,
+  ReviewNoteStatus,
+  ReviewPick,
+  ShellPickerMessage,
+} from '@10db/contracts';
 import { element } from './shell-markup';
 import {
   NOTE_TEXT_MAX,
   SEND_NOTES_MAX,
   send,
   type Answer,
+  type DraftNote,
   type PendingSend,
   type SentNote,
   type ShellView,
 } from './shell-calls';
 
 // The side panel: the notes being written, Send, and each sent note with its status in the reviewer's
-// words and the builder's reply under it. Notes being written live only in memory, through a new version
-// and the Mac asleep.
+// words and the builder's reply under it. Notes being written, and the elements they were picked from, live
+// only in memory, through a new version and the Mac asleep. The picker in the app's frame is told, by
+// `postMessage`, when Select is on and which picks to drop; what it reports back was checked before it got here.
 
 const STATUS_WORDS = {
   sent: () => 'Sent',
@@ -28,10 +35,31 @@ const OVER_LIMIT =
   'This link takes at most 10 Sends an hour and 50 in all. Your notes are still here.';
 const TOO_LARGE = 'These notes are too long to send together. Remove one and Send again.';
 const REFUSED = "The review router wouldn't take these notes. Your notes are still here.";
+const FULL = `A Send holds at most ${String(SEND_NOTES_MAX)} notes. Send these first.`;
+const NO_PICKER = "Selecting isn't available on this page. Write what you mean.";
+const NEEDS_WORDS = 'Write what should change before adding it.';
+/** How long a loaded page has to say `ready` before the toggle gives up. */
+const READY_WITHIN_MS = 3_000;
 const LEFT_BEHIND = "Sent the earlier notes. The ones still here aren't sent yet: Send again.";
+
+/** What the panel needs of the frame: a way to talk to its picker. */
+export interface PickerLink {
+  post(message: ShellPickerMessage): void;
+}
 
 export interface NotesPanel {
   show(view: ShellView): void;
+  link(frame: PickerLink): void;
+  /** A message from the app's picker, its fields already checked. */
+  fromFrame(message: PickerMessage): void;
+  /** The frame loaded a document. */
+  frameLoaded(): void;
+}
+
+/** The pick as a reviewer reads it: its tag and the start of its text. */
+function pickTitle(pick: ReviewPick): string {
+  const words = pick.text.length > 40 ? `${pick.text.slice(0, 40)}…` : pick.text;
+  return words === '' ? pick.tag : `${pick.tag} “${words}”`;
 }
 
 /** `standing` takes the answers that end the panel's use: ended, signed out, or a new version. */
@@ -44,25 +72,69 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   const sentList = element('sent', HTMLOListElement);
   const sentEmpty = element('sent-empty', HTMLParagraphElement);
 
-  const drafts: string[] = [];
+  const select = element('select', HTMLButtonElement);
+  const selectText = element('select-text', HTMLParagraphElement);
+  const chip = element('pick-chip', HTMLDivElement);
+  const chipText = element('pick-chip-text', HTMLSpanElement);
+  const chipRemove = element('pick-chip-remove', HTMLButtonElement);
+
+  const drafts: DraftNote[] = [];
+  /** The pick above the note box, not yet added as a note. */
+  let half: { id: string; route: string; pick: ReviewPick } | null = null;
+  let selecting = false;
+  let available = false;
+  let gaveUp = false;
+  let readyAt = Number.NEGATIVE_INFINITY;
+  let readyTimer = 0;
+  /** The frame's current route; a words-only note carries it. */
+  let route = '/';
+  let picker: PickerLink | null = null;
   let pending: PendingSend | null = null;
   let sending = false;
   let builder = '';
   let sent: SentNote[] = [];
   box.maxLength = NOTE_TEXT_MAX;
 
+  function renderPicker(): void {
+    select.disabled = !available;
+    select.setAttribute('aria-pressed', String(selecting && available));
+    select.classList.toggle('on', selecting && available);
+    selectText.hidden = !gaveUp || available;
+    selectText.textContent = NO_PICKER;
+    chip.hidden = half === null;
+    chipText.textContent = half === null ? '' : pickTitle(half.pick);
+  }
+
+  function drop(ids: (string | null)[]): void {
+    const real = ids.filter((id) => id !== null);
+    if (real.length > 0) picker?.post({ v: 1, kind: 'drop', ids: real });
+  }
+
+  function setSelecting(on: boolean): void {
+    selecting = on;
+    picker?.post({ v: 1, kind: 'select', on });
+    renderPicker();
+  }
+
   function renderDrafts(): void {
     draftList.replaceChildren(
       ...drafts.map((draft, index) => {
         const item = document.createElement('li');
         const words = document.createElement('p');
-        words.textContent = draft;
+        words.textContent = draft.text;
+        if (draft.pick !== null) {
+          const where = document.createElement('p');
+          where.className = 'pick-line';
+          where.textContent = pickTitle(draft.pick);
+          item.append(where);
+        }
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'quiet-button';
         remove.textContent = 'Remove';
-        remove.disabled = pending !== null && index < pending.texts.length;
+        remove.disabled = pending !== null && index < pending.notes.length;
         remove.addEventListener('click', () => {
+          drop([draft.pickId]);
           drafts.splice(index, 1);
           renderDrafts();
         });
@@ -97,15 +169,32 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   }
 
   function addDraft(): boolean {
-    const draft = box.value.trim().slice(0, NOTE_TEXT_MAX);
-    if (draft === '') return false;
+    const words = box.value.trim().slice(0, NOTE_TEXT_MAX);
     if (drafts.length >= SEND_NOTES_MAX) {
-      sendText.textContent = `A Send holds at most ${String(SEND_NOTES_MAX)} notes. Send these first.`;
+      sendText.textContent = FULL;
+      // A refused pick leaves no badge behind.
+      if (half !== null) {
+        drop([half.id]);
+        half = null;
+        renderPicker();
+      }
       return false;
     }
-    drafts.push(draft);
+    if (words === '') {
+      if (half !== null) sendText.textContent = NEEDS_WORDS;
+      return false;
+    }
+    // A pick keeps its own route; words alone carry the frame's current one.
+    drafts.push({
+      text: words,
+      route: half?.route ?? route,
+      pick: half?.pick ?? null,
+      pickId: half?.id ?? null,
+    });
+    half = null;
     box.value = '';
     sendText.textContent = '';
+    renderPicker();
     renderDrafts();
     return true;
   }
@@ -119,7 +208,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
       }
       pending = {
         sendId: crypto.randomUUID(),
-        texts: [...drafts],
+        notes: [...drafts],
         sentAt: new Date().toISOString(),
       };
     }
@@ -134,7 +223,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     if (answer.kind !== 'failed' && answer.kind !== 'reload') pending = null;
     switch (answer.kind) {
       case 'ok': {
-        drafts.splice(0, batch.texts.length);
+        drafts.splice(0, batch.notes.length);
+        drop(batch.notes.map((note) => note.pickId));
         sent = [...sent, ...answer.value.filter((note) => !sent.some((had) => had.id === note.id))];
         const left = drafts.length > 0 || box.value.trim() !== '';
         sendText.textContent = left ? LEFT_BEHIND : 'Sent.';
@@ -164,10 +254,63 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     renderDrafts();
   }
 
+  select.addEventListener('click', () => {
+    setSelecting(!selecting);
+  });
+  chipRemove.addEventListener('click', () => {
+    if (half === null) return;
+    drop([half.id]);
+    half = null;
+    renderPicker();
+  });
   add.addEventListener('click', addDraft);
   sendButton.addEventListener('click', () => void sendDrafts());
 
+  renderPicker();
+
   return {
+    link(frame) {
+      picker = frame;
+    },
+    frameLoaded() {
+      const loadedAt = performance.now();
+      window.clearTimeout(readyTimer);
+      // A `ready` can arrive just before the load event, so one from the last few seconds counts.
+      readyTimer = window.setTimeout(() => {
+        if (readyAt >= loadedAt - READY_WITHIN_MS) return;
+        available = false;
+        gaveUp = true;
+        renderPicker();
+      }, READY_WITHIN_MS);
+    },
+    fromFrame(message) {
+      switch (message.kind) {
+        case 'ready':
+          readyAt = performance.now();
+          available = true;
+          gaveUp = false;
+          route = message.route;
+          // A new page, or a reload, picks up where Select stood.
+          picker?.post({ v: 1, kind: 'select', on: selecting });
+          renderPicker();
+          break;
+        case 'route':
+          route = message.route;
+          break;
+        case 'picked':
+          if (!selecting) break;
+          if (drafts.length >= SEND_NOTES_MAX) {
+            sendText.textContent = FULL;
+            drop([message.id]);
+            break;
+          }
+          if (half !== null) drop([half.id]);
+          half = { id: message.id, route: message.route, pick: message.pick };
+          sendText.textContent = '';
+          setSelecting(false);
+          break;
+      }
+    },
     show(view) {
       builder = view.builder;
       sent = view.notes;

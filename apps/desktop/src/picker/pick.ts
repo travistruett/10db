@@ -116,3 +116,11 @@ function safeSelector(element: Element): string {
 
 /** The element's box now, for a pick whose page has scrolled since. */
 export const boxOf = rectOf;
+
+/** The rendering engine the page runs in, from the browser's own name for itself. */
+export function engineOf(): string {
+  const agent = navigator.userAgent;
+  if (agent.includes('Firefox/')) return 'Gecko';
+  if (/Chrome\/|Chromium\/|Edg\//.test(agent)) return 'Blink';
+  return agent.includes('AppleWebKit/') ? 'WebKit' : 'unknown';
+}
