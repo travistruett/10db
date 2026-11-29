@@ -1,4 +1,10 @@
-import { DOOR_REFUSED_HEADER, DoorFrame, REVIEW_V, type ReviewLabel } from '@10db/contracts';
+import {
+  DOOR_REFUSED_HEADER,
+  DoorFrame,
+  REVIEW_V,
+  type REVIEW_PICKER_PATH,
+  type ReviewLabel,
+} from '@10db/contracts';
 import { PREVIEW_COOKIE, cookiesForTheMac, sessionCookie } from './cookies';
 import { doorFetch } from './door-request';
 import { originOf, shellHost, type Env, type RouterConfig } from './env';
@@ -11,7 +17,8 @@ import type { SessionClaims } from './session-token';
 
 // `app-<label>.<domain>`, the app in the shell's frame. `open` spends a ticket; every other request is
 // checked by its session token with no storage read, signed and streamed from the Mac. No `/__10db/*` path
-// but `open` is forwarded, so a reviewer's session can't send the door's own `mail` or `hello`.
+// but `open` and the picker's script is forwarded, so a reviewer's session can't send the door's own `mail`
+// or `hello`.
 
 const TICKET = /^[A-Za-z0-9_-]{16,128}$/;
 /** How long an isolate keeps an install's door key before asking its object again, so a rotation lands. */
@@ -19,6 +26,8 @@ const DOOR_KEY_TTL_MS = 60_000;
 const doorKeys = new Map<string, { key: string; until: number }>();
 
 const OWN_PATH = '/__10db';
+/** The one door path a session may fetch besides `open`: the picker's script, spelled exactly so. */
+const PICKER_PATH: typeof REVIEW_PICKER_PATH = '/__10db/picker.js';
 /** Rounds of percent-decoding before a path that still changes counts as the door's own. */
 const DECODE_ROUNDS = 4;
 /** The door's answer to a request it can't verify, the signature included, when it carries its mark. */
@@ -155,7 +164,8 @@ export async function appProxy(
       setCookie: sessionCookie(PREVIEW_COOKIE, spent.token),
     });
   }
-  if (isOwnPath(url.pathname)) return refusal(404, 'not_found');
+  const picker = url.pathname === PICKER_PATH && request.method === 'GET';
+  if (!picker && isOwnPath(url.pathname)) return refusal(404, 'not_found');
   const session = await cookieSession({
     headers: request.headers,
     cookie: PREVIEW_COOKIE,
@@ -169,7 +179,7 @@ export async function appProxy(
     config,
     stub,
     claims: session.claims,
-    path: `${url.pathname}${url.search}`,
+    path: picker ? PICKER_PATH : `${url.pathname}${url.search}`,
     setCookie: session.setCookie,
   });
 }
