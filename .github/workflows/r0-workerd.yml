@@ -1,0 +1,39 @@
+# R0 spike only (never merges): does workerd run on CI's runner and in the e2e step's Playwright image?
+name: r0-workerd
+
+on:
+  push:
+    branches: [spike/review-r0]
+
+permissions:
+  contents: read
+
+jobs:
+  workerd:
+    name: workerd-${{ matrix.where }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - where: ubuntu-24.04
+            image: ''
+          - where: playwright-image
+            image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: spikes/review-r0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: node --version && uname -a && (ldd --version | head -1 || true)
+      - run: npx --yes wrangler@4.169.0 dev --port 8787 --ip 127.0.0.1 > dev.log 2>&1 &
+      - run: |
+          for i in $(seq 1 90); do
+            if out=$(curl -fsS http://127.0.0.1:8787/); then echo "$out"; curl -fsS http://127.0.0.1:8787/; exit 0; fi
+            sleep 1
+          done
+          cat dev.log; exit 1
+      - if: always()
+        run: cat dev.log
