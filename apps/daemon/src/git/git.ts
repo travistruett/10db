@@ -319,6 +319,9 @@ type CommitsReverted =
 /** Where `mergedCommit` keeps the commits it makes reachable. */
 const KEPT_REF_PREFIX = 'refs/10db/';
 
+/** Where `keepReview` keeps a review link's commits. */
+const REVIEW_REF_PREFIX = 'refs/10db/review/';
+
 export interface MergedCommitInput {
   readonly repo: string;
   readonly ours: string;
@@ -431,6 +434,17 @@ export interface KeepWorkInput {
   readonly message: string;
   /** Names the work (`10db-turn: <turn id>`), so a rerun finds the commit it made. */
   readonly trailer: { readonly key: string; readonly value: string };
+}
+
+export interface KeepReviewInput {
+  readonly repo: string;
+  /** The pass's branch: its tip is the commit's parent and its base tree. HEAD may be anywhere. */
+  readonly branch: string;
+  /** `refs/10db/review/<link>/<generation>`: created by compare-and-swap from nothing, never moved. */
+  readonly ref: string;
+  /** Laid on the tip's tree in order: each of `paths` as commit `from` holds it, gone where it lacks it. */
+  readonly layers: readonly { readonly from: string; readonly paths: readonly string[] }[];
+  readonly message: string;
 }
 
 /** A path as a commit or the folder holds it: the blob of its content, or null where it is not there. */
@@ -859,6 +873,11 @@ export interface Git extends ChatGit {
    */
   keepWork(input: KeepWorkInput): Promise<KeptCommit>;
   /**
+   * An unsigned commit, never pushed, under the repo lock, through a private index. A ref that exists is
+   * answered as it is. No file, index, HEAD or branch is touched.
+   */
+  keepReview(input: KeepReviewInput): Promise<{ sha: string; base: string }>;
+  /**
    * Lines added and removed in each of `pages` between commit `tip` and the folder, sorted by path;
    * a file the same in both is left out. Read through a private index: nothing is written.
    */
@@ -1059,6 +1078,16 @@ export interface Git extends ChatGit {
    * The main checkout's HEAD, index and files are not touched. On failure nothing is left behind.
    */
   addWorktree(input: AddWorktreeInput): Promise<string>;
+  /**
+   * A worktree at `commit` with a detached HEAD, under 10db's worktree root, filled as `addWorktree` fills
+   * one (no checkout, no hook, no filter, pinned); removed by `removeWorktree`.
+   */
+  addDetachedWorktree(input: {
+    repo: string;
+    path: string;
+    commit: string;
+    lockReason: string;
+  }): Promise<string>;
   /**
    * Makes local branch `branch` point at commit `to`, which the object store must hold: made when
    * there is none, moved when `to` descends from the tip, 'unchanged' when it is there already. Never
@@ -2927,6 +2956,54 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
+  async function keepReview(input: KeepReviewInput): Promise<{ sha: string; base: string }> {
+    if (!input.ref.startsWith(REVIEW_REF_PREFIX))
+      throw new InvalidError(`${input.ref} is not under ${REVIEW_REF_PREFIX}`);
+    const layers = input.layers.map((layer) => ({
+      from: layer.from,
+      paths: [...new Set(layer.paths.map(checkPathName))].sort(),
+    }));
+    return withRepoLock(realpathSync(input.repo), async () => {
+      const c = await pinned(input.repo);
+      const tip = await revParse(c, `refs/heads/${input.branch}^{commit}`);
+      if (tip === null) throw new InvalidError(`Branch ${input.branch} does not exist`);
+      const answer = async (sha: string) => ({
+        sha,
+        base: (await revParse(c, `${sha}^1^{commit}`)) ?? tip,
+      });
+      const held = await revParse(c, `${input.ref}^{commit}`);
+      if (held !== null) return answer(held);
+      // Only objects are read: the folder's files, its index and HEAD play no part.
+      const tree = await withPrivateIndex(c, tip, async (env) => {
+        for (const layer of layers) await takeInto(c, env, layer.from, layer.paths);
+        return (await git(c, ['write-tree'], { env })).trim();
+      });
+      // Never pushed, so never signed.
+      const sha = (
+        await git(c, ['commit-tree', '--no-gpg-sign', tree, '-p', tip], {
+          input: `${input.message.trimEnd()}\n`,
+        })
+      ).trim();
+      try {
+        await git(c, [
+          'update-ref',
+          '--no-deref',
+          '-m',
+          '10db: review commit',
+          input.ref,
+          sha,
+          '0'.repeat(sha.length),
+        ]);
+      } catch (error) {
+        if (!(error instanceof GitError)) throw error;
+        const found = await revParse(c, `${input.ref}^{commit}`);
+        if (found === null) throw error;
+        return answer(found);
+      }
+      return { sha, base: tip };
+    });
+  }
+
   /**
    * Puts each of `paths` into a private index as the folder holds it, git's ignore rules aside: a
    * regular file or a link is hashed, anything else, or nothing, leaves no entry, as does a path
@@ -4234,20 +4311,115 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function addWorktree(input: AddWorktreeInput): Promise<string> {
+  /**
+   * The checks on a new 10db worktree's path, under the repo lock: nothing is there yet, it lies under the
+   * worktree root (checked before its parent is made, so none outside is), and Spotlight is kept out.
+   * Answers the path with its parent read through links.
+   */
+  function newWorktreeTarget(path: string): string {
     const root = opts.worktreeRoot;
     if (!root) throw new InvalidError('No worktree root is configured');
+    if (existsAsEntry(path)) throw new InvalidError(`${path} already exists`);
+    if (!equalOrUnder(realisticPath(dirname(path)), realisticPath(root)))
+      throw new InvalidError(`${path} is not under 10db's worktree root`);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const target = join(realpathSync(dirname(path)), basename(path));
+    if (!surelyInside(dirname(target), root))
+      throw new InvalidError(`${target} is not under 10db's worktree root`);
+    keepSpotlightOut(root);
+    return target;
+  }
+
+  /**
+   * Adds a locked worktree at `target` on `commitish` (a branch, or a commit with `detach`), pins
+   * it and fills it with `read-tree -m -u`, so no hook or filter of the repository runs. Resolves
+   * with its HEAD; on failure the entry, its directory and its pin are gone.
+   */
+  async function addFilledWorktree(
+    main: Pinned,
+    target: string,
+    lockReason: string,
+    commitish: string,
+    detach: boolean,
+  ): Promise<string> {
+    let added = false;
+    try {
+      // No checkout: no file is written and no post-checkout hook runs; read-tree fills it. The
+      // gitfile must be absolute, which a builder's `worktree.useRelativePaths=true` would undo.
+      await git(
+        main,
+        [
+          'worktree',
+          'add',
+          '--no-checkout',
+          ...(detach ? ['--detach'] : []),
+          '--lock',
+          '--reason',
+          lockReason,
+          '--',
+          target,
+          commitish,
+        ],
+        { config: ['-c', 'worktree.useRelativePaths=false'] },
+      );
+      added = true;
+      const gitDir = readGitfile(target);
+      if (!surelyInside(gitDir, join(main.dirs.commonDir, 'worktrees')))
+        throw new InvalidError(
+          `git put ${target}'s git dir at ${gitDir}, outside the repository's worktrees`,
+        );
+      // The one call made before the worktree is pinned: it names the git dir it just read.
+      const commonDir = realpathSync(
+        (
+          await runGit(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+            bin,
+            env: {
+              GIT_DIR: gitDir,
+              GIT_WORK_TREE: target,
+              GIT_ATTR_SOURCE: await emptyTree(main),
+            },
+            config: [...NO_ATTRIBUTES],
+          })
+        ).trim(),
+      );
+      const dirs = { gitDir, commonDir };
+      const mainDirs = { gitDir: main.dirs.commonDir, commonDir: main.dirs.commonDir };
+      if (checkoutIdentity({ gitDir: commonDir, commonDir }) !== checkoutIdentity(mainDirs))
+        throw new InvalidError(`${target} does not share ${main.real}'s repository`);
+      const pin: CheckoutPin = {
+        ...dirs,
+        id: checkoutIdentity(dirs),
+        fetchUrl: main.pin.fetchUrl,
+        pushUrl: main.pin.pushUrl,
+      };
+      pins.set(target, pin);
+      const wt: Pinned = {
+        real: target,
+        dirs,
+        pin,
+        env: { GIT_DIR: gitDir, GIT_WORK_TREE: target },
+      };
+      await git(wt, ['read-tree', '-m', '-u', 'HEAD']);
+      const head = await revParse(wt, 'HEAD^{commit}');
+      if (head === null) throw new InvalidError(`${target} has no HEAD commit`);
+      return head;
+    } catch (error) {
+      if (added) {
+        await git(main, ['worktree', 'remove', '--force', '--force', '--', target]).catch(
+          () => undefined,
+        );
+        // A whole checkout of the project: the event loop never waits on its removal.
+        await rm(target, { recursive: true, force: true });
+      }
+      pins.delete(target);
+      throw error;
+    }
+  }
+
+  async function addWorktree(input: AddWorktreeInput): Promise<string> {
     return withRepoLock(realpathSync(input.repo), async () => {
       const main = await pinned(input.repo);
-      if (existsAsEntry(input.path)) throw new InvalidError(`${input.path} already exists`);
-      // Checked before anything is created, so a parent outside the root is never made.
-      if (!equalOrUnder(realisticPath(dirname(input.path)), realisticPath(root)))
-        throw new InvalidError(`${input.path} is not under 10db's worktree root`);
-      mkdirSync(dirname(input.path), { recursive: true, mode: 0o700 });
-      const target = join(realpathSync(dirname(input.path)), basename(input.path));
-      if (!surelyInside(dirname(target), root))
-        throw new InvalidError(`${target} is not under 10db's worktree root`);
-      keepSpotlightOut(root);
+      const target = newWorktreeTarget(input.path);
       const ref = `refs/heads/${input.branch}`;
       let made: string | null = null;
       if (input.startPoint !== null) {
@@ -4266,79 +4438,28 @@ export function createGit(opts: GitOptions = {}): Git {
       } else if ((await revParse(main, `${ref}^{commit}`)) === null) {
         throw new InvalidError(`Branch ${input.branch} does not exist`);
       }
-      let added = false;
       try {
-        // No checkout: no file is written and no post-checkout hook runs; read-tree fills it. The
-        // gitfile must be absolute, which a builder's `worktree.useRelativePaths=true` would undo.
-        await git(
-          main,
-          [
-            'worktree',
-            'add',
-            '--no-checkout',
-            '--lock',
-            '--reason',
-            input.lockReason,
-            '--',
-            target,
-            input.branch,
-          ],
-          { config: ['-c', 'worktree.useRelativePaths=false'] },
-        );
-        added = true;
-        const gitDir = readGitfile(target);
-        if (!surelyInside(gitDir, join(main.dirs.commonDir, 'worktrees')))
-          throw new InvalidError(
-            `git put ${target}'s git dir at ${gitDir}, outside the repository's worktrees`,
-          );
-        // The one call made before the worktree is pinned: it names the git dir it just read.
-        const commonDir = realpathSync(
-          (
-            await runGit(target, ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-              bin,
-              env: {
-                GIT_DIR: gitDir,
-                GIT_WORK_TREE: target,
-                GIT_ATTR_SOURCE: await emptyTree(main),
-              },
-              config: [...NO_ATTRIBUTES],
-            })
-          ).trim(),
-        );
-        const dirs = { gitDir, commonDir };
-        const mainDirs = { gitDir: main.dirs.commonDir, commonDir: main.dirs.commonDir };
-        if (checkoutIdentity({ gitDir: commonDir, commonDir }) !== checkoutIdentity(mainDirs))
-          throw new InvalidError(`${target} does not share ${input.repo}'s repository`);
-        const pin: CheckoutPin = {
-          ...dirs,
-          id: checkoutIdentity(dirs),
-          fetchUrl: main.pin.fetchUrl,
-          pushUrl: main.pin.pushUrl,
-        };
-        pins.set(target, pin);
-        const wt: Pinned = {
-          real: target,
-          dirs,
-          pin,
-          env: { GIT_DIR: gitDir, GIT_WORK_TREE: target },
-        };
-        await git(wt, ['read-tree', '-m', '-u', 'HEAD']);
-        const head = await revParse(wt, 'HEAD^{commit}');
-        if (head === null) throw new InvalidError(`${target} has no HEAD commit`);
-        return head;
+        return await addFilledWorktree(main, target, input.lockReason, input.branch, false);
       } catch (error) {
-        // Leave nothing behind: the entry, its directory, its pin and a branch this call made.
-        if (added) {
-          await git(main, ['worktree', 'remove', '--force', '--force', '--', target]).catch(
-            () => undefined,
-          );
-          // A whole checkout of the project: the event loop never waits on its removal.
-          await rm(target, { recursive: true, force: true });
-        }
-        pins.delete(target);
+        // Leave nothing behind: a branch this call made goes too.
         if (made !== null) await git(main, ['update-ref', '-d', ref, made]).catch(() => undefined);
         throw error;
       }
+    });
+  }
+
+  async function addDetachedWorktree(input: {
+    repo: string;
+    path: string;
+    commit: string;
+    lockReason: string;
+  }): Promise<string> {
+    return withRepoLock(realpathSync(input.repo), async () => {
+      const main = await pinned(input.repo);
+      const target = newWorktreeTarget(input.path);
+      const sha = await revParse(main, `${input.commit}^{commit}`);
+      if (sha === null) throw new InvalidError(`${input.commit} names no commit`);
+      return addFilledWorktree(main, target, input.lockReason, sha, true);
     });
   }
 
@@ -5244,6 +5365,7 @@ export function createGit(opts: GitOptions = {}): Git {
     undoPassBranch,
     passDirtRecords,
     keepWork,
+    keepReview,
     pageChanges,
     hashOnDisk,
     restoreFiles,
@@ -5389,6 +5511,7 @@ export function createGit(opts: GitOptions = {}): Git {
       moveCheckedOutBranch,
     }),
     addWorktree,
+    addDetachedWorktree,
     fastForwardBranch,
     rewindBranch,
     moveBranchCas,
