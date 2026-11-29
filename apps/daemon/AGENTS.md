@@ -149,6 +149,7 @@ write a module's notes there, not here. This file keeps what crosses modules.
 - `preview/`: runs a project's preview command while a pass is open (`src/preview/AGENTS.md`)
 - `priority/`: CPU priority for lane and gate processes (`src/priority/AGENTS.md`)
 - `review-door/`: the review door, a process of its own under the gate's sandbox, and the daemon's host for it (`src/review-door/AGENTS.md`)
+- `review-links/`: this Mac's connection to its review router: Connect This Mac, Test and Disconnect (`src/review-links/AGENTS.md`)
 - `review-tunnel/`: the pinned `cloudflared`, its own Seatbelt profile and the supervisor that runs the door, then `cloudflared`, while held (`src/review-tunnel/AGENTS.md`)
 - `routing/`: the playbook and the router that picks a model per role (pure) (`src/routing/AGENTS.md`)
 - `runner/`: runs a workstream step by step: checks, messages and launches (`src/runner/AGENTS.md`)
