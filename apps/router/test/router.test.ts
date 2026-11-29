@@ -172,9 +172,17 @@ describe('the router', () => {
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual({ v: 1, error: 'wrong_password' });
     expect(wrong.headers.get('retry-after')).toBe('1');
+    // The wait is enforced: the right password inside it is refused without being hashed.
+    const early = await shellPost(
+      label,
+      '/__10db/enter',
+      { v: 1, secret, password: 'correct horse' },
+      shellOrigin(label),
+    );
+    expect([early.status, early.headers.get('retry-after')]).toEqual([401, '1']);
   });
 
-  it("refuses enter and notes from any origin but the shell's own", async () => {
+  it("refuses enter and notes from any origin but the shell's own, and the door's paths on the app's host", async () => {
     const token = await connect();
     const { label, secret } = await newLink(token);
     for (const origin of [appOrigin(label), 'http://evil.example', null]) {
@@ -192,6 +200,19 @@ describe('the router', () => {
       expect(sent.status).toBe(403);
     }
     expect(await mail(token)).toEqual([]);
+    const preview = cookie.replace(/^[^=]+=/, '__Host-tendb-preview=');
+    for (const path of [
+      '//__10db/mail',
+      '/x/..//__10db/mail',
+      '/__10DB/mail',
+      '/__10db',
+      '/%5F_10db/hello',
+    ]) {
+      const own = await standin.fetch(`${appOrigin(label)}${path}`, {
+        headers: { cookie: preview },
+      });
+      expect([path, own.status]).toEqual([path, 404]);
+    }
   });
 
   it('stores a repeated sendId once', async () => {
@@ -208,7 +229,7 @@ describe('the router', () => {
     expect((await mail(token)).map((note) => note.id)).toEqual(ids);
   });
 
-  it('keeps offering the unanswered notes of a revoked link', async () => {
+  it('keeps offering the unanswered notes of a revoked link until the install is deleted', async () => {
     const token = await connect();
     const { label, secret } = await newLink(token);
     const cookie = await signIn(label, secret);
@@ -225,6 +246,10 @@ describe('the router', () => {
     );
     expect((await shellState(label, cookie)).status).toBe(410);
     expect((await mail(token)).map((note) => note.id)).toEqual(ids);
+    expect((await control(token, 'DELETE', '/install')).status).toBe(204);
+    const entered = await shellPost(label, '/__10db/enter', { v: 1, secret }, shellOrigin(label));
+    const pulled = await control(token, 'GET', '/mail');
+    expect([entered.status, pulled.status]).toEqual([410, 401]);
   });
 
   it('marks a refused note undelivered and never offers it again', async () => {
