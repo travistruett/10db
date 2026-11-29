@@ -1,7 +1,7 @@
 import {
+  Effort,
   isPickableModel,
   type AccountModelDto,
-  type Effort,
   type ModelProfileDto,
   type ModelSetting,
   ModelTier,
@@ -150,9 +150,16 @@ export function chooseModel(input: ChooseInput): ModelChoice {
             source: null,
           };
 
-  /** Each model of the profiles at the fixed effort, or the nearest one it offers. */
+  /**
+   * Each model of the profiles at the fixed effort, or the nearest one it offers. With no effort fixed, the
+   * profiles up to high: only a fixed effort or an escalation reaches xhigh or max, and a pool with nothing
+   * lower keeps them so the step is never refused.
+   */
   const atFixed = (profiles: readonly ModelProfileDto[]): readonly ModelProfileDto[] => {
-    if (fixed === null) return profiles;
+    if (fixed === null) {
+      const ordinary = profiles.filter((p) => effortLevel(p.effort) <= effortLevel(Effort.High));
+      return ordinary.length > 0 ? ordinary : profiles;
+    }
     const models = [...new Set(profiles.map((p) => p.model))];
     return models.flatMap((m) => atEffort(m, fixed, profiles) ?? []);
   };
