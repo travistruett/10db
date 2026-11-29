@@ -285,6 +285,7 @@ export function createTrustServices(deps: {
       checkout: project.repoPath,
       switches,
       laneWritable: writableRoots().map((root) => root.path),
+      scope: null,
     });
     const judged =
       deps.laneSandbox === null

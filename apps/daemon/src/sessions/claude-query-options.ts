@@ -57,7 +57,7 @@ export type ClaudeProfileOptions = Pick<
   | 'includePartialMessages'
   | 'enableFileCheckpointing'
 > & {
-  /** Merged over the session env, before AUTOUPDATE_OFF: the sandbox's env and the scrub switch; {} unsandboxed. */
+  /** Merged over the session env, before AUTOUPDATE_OFF: the sandbox's env and the scrub switch, and a lane's `LANE_ENV`. */
   readonly sandboxEnv: Readonly<Record<string, string>>;
 };
 
@@ -88,6 +88,8 @@ function laneOptions(
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
+    // 'project' would also load CLAUDE.md and .claude/rules, which the setup prompt already holds as the Trust
+    // switches allow; the lane env turns Claude Code's own loading off (`LANE_ENV`).
     settingSources: sandbox ? [] : ['project'],
     // Claude Code reads no MCP config itself. No `mcpServers` here either: the SDK would put them on claude's
     // command line, readable by any local account. They arrive over the control channel (setMcpServers).
@@ -119,9 +121,17 @@ function laneOptions(
     permissionMode: sandbox ? profile.permissionMode : 'default',
     // The partial frames carry the text and reasoning deltas the session reports as they arrive.
     includePartialMessages: true,
-    sandboxEnv: sandbox ? sandboxEnv(sandbox, profile.permissionMode) : {},
+    sandboxEnv: sandbox
+      ? { ...sandboxEnv(sandbox, profile.permissionMode), ...LANE_ENV }
+      : { ...LANE_ENV },
   };
 }
+
+/**
+ * A lane's instructions come only from 10db's reader, which honours the Trust switches, path-scoped rules and
+ * the size cap; Claude Code loading CLAUDE.md and the rules itself would send them twice, or past a switch.
+ */
+const LANE_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' } as const;
 
 /**
  * Plan's options (Shape spec §5.2): no settings file and never the harness (its skills and personas are

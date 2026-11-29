@@ -24,6 +24,8 @@ interface PlanArgs {
   readonly switches: TrustSwitches;
   /** Every root a lane can write. */
   readonly laneWritable: readonly string[];
+  /** The globs of the task's areas, which a path-scoped rule must name to load; null loads every rule. */
+  readonly scope: readonly string[] | null;
 }
 
 function pluginsToLoad(
@@ -54,6 +56,7 @@ export function planSessionSetup(args: PlanArgs): SessionSetupPlan {
     project: switches.projectInstructions,
     yours: switches.yourInstructions,
     laneWritable: args.laneWritable,
+    scope: args.scope,
   });
   const leftOut: LeftOut[] = [
     ...leftOutFrom(
