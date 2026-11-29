@@ -35,7 +35,9 @@ Task 7 waits for it. About 400 lines.
   `Cookie` (the app's own cookies stay). No redirect is followed: a 3xx goes back as it is.
 - **The door's own paths,** after the signature: `GET /__10db/hello` → `{ v, now }`; `POST /__10db/mail` → one
   `{"kind":"mail"}` line on stdout, 204; `GET /__10db/open` → a 302 to the generation's `route` with its
-  `cookies` as `Set-Cookie` lines (host-only, as given). `hello` and `mail` are refused unless the frame's label is `DOOR_NO_LINK`, with epoch 0 and generation 0.
+  `cookies` as `Set-Cookie` lines (host-only, as given). `mail` is refused unless the
+  frame's label is `DOOR_NO_LINK`, with epoch 0 and generation 0; `hello` takes `DOOR_NO_LINK` or a label in the
+  table at its epoch, since a link's check is signed for its label (spec §3.1, step 5).
   The test starts the door as `process.execPath --import tsx` (task 1's note).
 - **The adapter, on answers.** `framing: rewrite` replaces `X-Frame-Options` and the `frame-ancestors` directive
   with the shell's origin; `framing: app` touches neither. A request with `Service-Worker: script` gets 404
@@ -85,5 +87,7 @@ export const DoorTable: z.ZodType<DoorTable>; // { v, version, links: DoorLink[]
 
 The door reads `{"kind":"key",…}` then `{"kind":"reload","version":n}` lines on stdin and writes
 `{"kind":"table","version":n}` and `{"kind":"mail"}` lines on stdout. Signed paths of its own: `GET /__10db/hello`
-(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `hello` and `mail` are refused unless they carry
-`DOOR_NO_LINK`, epoch 0 and generation 0, so no link's session can send them.
+(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `mail` is refused unless it carries
+`DOOR_NO_LINK`, epoch 0 and generation 0. `hello` takes `DOOR_NO_LINK` (the install's check) or a label in the
+table at its epoch (a link's check). The Worker's 404 on the app's host keeps a reviewer's session from sending
+either.

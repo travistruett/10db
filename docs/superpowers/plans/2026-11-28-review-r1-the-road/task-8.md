@@ -37,15 +37,17 @@ R1's own code, fixed on this card or reported with its cause.
    the product.
 3. **One click-through of the real card,** in the 10db Dev window on this checkout (the `10db-dev-window`
    skill): Connect This Mac with the address and setup key, Test, then Disconnect, with a screenshot of the
-   connected card and of Test's result. It writes and removes the three items in the login Keychain, which is
-   the feature. If the window can't be driven or a step is denied, say so; the builder does it in the morning.
+   connected card and of Test's result. It writes and removes the three items in the login Keychain, which is the feature. The Dev window shares that
+   Keychain with the installed app: harmless tonight, because the app isn't connected, and the reason never to
+   run this on a Mac whose app is. If the window can't be driven or a step is denied, say so; the builder does it in the morning.
 
 | If                                                                                   | Then                                                                                     |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | the Keychain read, the deploy or a live call is denied by the permission system      | stop; report the command as blocked. A denial is final                                   |
 | the Worker upload answers 403 again (R0's was cleared before this run) | stop; report the error's text and which account policy it names. Commit the script, the guide and the docs first |
 | Test fails with `tunnel_down` and `cloudflared`'s log names a denied operation       | add the one allow the log names to `cloudflaredProfile`, rerun the Seatbelt test, try once more. Never `file-read*` on the home folder, never without the loopback deny |
-| it passes                                                                            | go on to the docs |
+| the cache check fails: a link gets another link's bytes, or an app counts fewer than two requests | **stop and report**, with the answers' headers (`cf-cache-status`, `age`, `cache-control`) and the docs' caveat that `no-store` is described for origins not hosted by Cloudflare. Never add a Cache Rule or any other zone setting to get past it |
+| it passes | go on to the docs |
 
 **The guide** (`docs/review-router-setup.md`), in the builder's order:
 
