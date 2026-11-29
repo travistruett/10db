@@ -3,6 +3,7 @@ export {
   CheckoutPin,
   memoryPinStore,
   projectPinKey,
+  reviewWorktreePinKey,
   worktreePinKey,
   type PinStore,
 } from './checkout-pin';

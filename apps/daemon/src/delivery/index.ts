@@ -21,6 +21,7 @@ export { retireWorktree } from './worktree-cleanup';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
+export { pnpmPackageDirs } from './install-health';
 export { cutChatWorktree } from './chat-worktree-cut';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
