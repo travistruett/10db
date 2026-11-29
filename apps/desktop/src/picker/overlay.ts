@@ -22,6 +22,7 @@ const STYLE = `
 .badge { position: fixed; transform: translate(-50%,-50%); min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
   background: #f275be; color: #103c48; font: 600 11px/20px -apple-system, system-ui, sans-serif; text-align: center;
   box-shadow: 0 1px 4px rgba(0,0,0,.35); pointer-events: auto; cursor: pointer; }
+.report .badge { pointer-events: none; cursor: default; }
 .badge.flash { animation: flash .9s ease 2; }
 @keyframes flash { 50% { transform: translate(-50%,-50%) scale(1.5); } }
 .marquee { position: fixed; border: 1.5px dashed #f275be; background: rgba(242,117,190,.07); display: none; }
@@ -242,7 +243,7 @@ export function createReportLayer(): ReportLayer {
   const host = document.createElement('tendb-picker');
   const root = host.attachShadow({ mode: 'closed' });
   adoptStyle(root);
-  const layer = el('div', 'layer', root);
+  const layer = el('div', 'layer report', root);
   const hover = el('div', 'hover', layer);
   const tag = el('div', 'tag', hover);
   const marks = el('div', '', layer);

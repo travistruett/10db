@@ -84,7 +84,8 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
   let selecting = false;
   let available = false;
   let gaveUp = false;
-  let readyAt = Number.NEGATIVE_INFINITY;
+  /** A `ready` has come since the frame's last load event: this document has a picker. */
+  let readySinceLoad = false;
   let readyTimer = 0;
   /** The frame's current route; a words-only note carries it. */
   let route = '/';
@@ -168,12 +169,12 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     );
   }
 
-  function addDraft(): boolean {
+  function addDraft(fromSend = false): boolean {
     const words = box.value.trim().slice(0, NOTE_TEXT_MAX);
     if (drafts.length >= SEND_NOTES_MAX) {
       sendText.textContent = FULL;
-      // A refused pick leaves no badge behind.
-      if (half !== null) {
+      // A refused pick leaves no badge behind; a Send keeps it for after.
+      if (half !== null && !fromSend) {
         drop([half.id]);
         half = null;
         renderPicker();
@@ -201,7 +202,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
 
   async function sendDrafts(): Promise<void> {
     if (pending === null) {
-      addDraft();
+      addDraft(true);
       if (drafts.length === 0) {
         sendText.textContent = 'Write a note first.';
         return;
@@ -263,7 +264,7 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     half = null;
     renderPicker();
   });
-  add.addEventListener('click', addDraft);
+  add.addEventListener('click', () => addDraft());
   sendButton.addEventListener('click', () => void sendDrafts());
 
   renderPicker();
@@ -273,12 +274,18 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
       picker = frame;
     },
     frameLoaded() {
-      const loadedAt = performance.now();
+      // The picker says `ready` as its script runs, normally before the load event: a ready since the last
+      // load belongs to this document. With none, Select is off and disabled at once, whatever the last page
+      // had, and the line shows if none comes within a moment; a later ready brings the toggle back.
+      const had = readySinceLoad;
+      readySinceLoad = false;
       window.clearTimeout(readyTimer);
-      // A `ready` can arrive just before the load event, so one from the last few seconds counts.
+      if (had) return;
+      available = false;
+      gaveUp = false;
+      renderPicker();
       readyTimer = window.setTimeout(() => {
-        if (readyAt >= loadedAt - READY_WITHIN_MS) return;
-        available = false;
+        if (readySinceLoad) return;
         gaveUp = true;
         renderPicker();
       }, READY_WITHIN_MS);
@@ -286,10 +293,11 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
     fromFrame(message) {
       switch (message.kind) {
         case 'ready':
-          readyAt = performance.now();
+          readySinceLoad = true;
+          window.clearTimeout(readyTimer);
           available = true;
           gaveUp = false;
-          route = message.route;
+          if (message.route !== '') route = message.route;
           // A new page, or a reload, picks up where Select stood.
           picker?.post({ v: 1, kind: 'select', on: selecting });
           renderPicker();
