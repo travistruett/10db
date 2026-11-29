@@ -265,8 +265,10 @@ grandchild.
 
 The door reads `{"kind":"key",…}` then `{"kind":"reload","version":n}` lines on stdin and writes
 `{"kind":"table","version":n}` and `{"kind":"mail"}` lines on stdout. Signed paths of its own: `GET /__10db/hello`
-(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `hello` and `mail` are refused unless they carry
-`DOOR_NO_LINK`, epoch 0 and generation 0, so no link's session can send them.
+(→ `{ v, now }`), `POST /__10db/mail`, `GET /__10db/open`. `mail` is refused unless it carries
+`DOOR_NO_LINK`, epoch 0 and generation 0. `hello` takes `DOOR_NO_LINK` (the install's check) or a label in the
+table at its epoch (a link's check). The Worker's 404 on the app's host keeps a reviewer's session from sending
+either.
 
 ### The tunnel (`apps/daemon/src/review-tunnel/`, task 5)
 
@@ -324,11 +326,11 @@ accounts, constants in `environment/keychain.ts` added by task 5: `review-contro
 | ------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Not connected | Connect; the router refuses the setup key          | 409 with the router's words; nothing stored                                               |
 | Not connected | Connect; the address isn't `https` (or loopback `http`) | 400; nothing sent                                                                    |
-| Not connected | Connect; the router answers                        | the three secrets are written, the door key is sent, the settings saved: Connected        |
+| Not connected | Connect; the address is good                       | `cloudflared` is fetched and checked first, before anything is made at Cloudflare; then the install is made, the three secrets written, the door key sent, the settings saved: Connected |
 | Not connected | a Keychain write or the door key's send fails      | `DELETE /install`, every item written is removed, the error is shown; Not connected       |
 | Connected     | Connect                                            | 409 "Disconnect first"                                                                    |
 | any           | Connect, Test or Disconnect while one of them runs | 409 "Busy": they run one at a time                                                        |
-| Not connected | the daemon dies between `POST /installs` and the settings save | the next start finds Keychain items with no settings, or an install the Mac never stored: it removes the items; the tunnel, DNS name and install stay at Cloudflare, and the guide says how to delete them |
+| Not connected | the daemon dies between `POST /installs` and the settings save | nothing is done at the next start: the Keychain is shared by every daemon on the Mac, so a start never reads or removes these items. The next Connect overwrites them; the tunnel left at Cloudflare is the guide's clean-up by hand |
 | Not connected | the undo's `DELETE /install` fails too             | the Mac is cleared anyway; the error names the install left at the router                 |
 | Connected     | Test                                               | holds the road, waits up to 20 s for one signed `hello`, lets go; the result is kept in memory |
 | Connected     | Disconnect; the router answers                     | road stopped, Keychain items and settings removed: Not connected                          |
