@@ -1,25 +1,38 @@
 import { execFile } from 'node:child_process';
 import type { ProcessRow, ProcessTable } from '../sandbox';
 
-// Review loop spec §3.5 (Promotion) and the old spec's §5.4 (the bind check): the TCP listeners and UDP
-// sockets of the guest server's processes, read with `lsof`. One on anything but loopback ends the run,
-// and so does a reading that fails: the check fails closed. With Allow loopback the gate's Seatbelt
-// profile allows binding and inbound on every address (only outbound is held to loopback), so this
-// check, not the kernel, keeps a guest server's listener off the network. `sharing/lsof-holder.ts`
-// reads one port's holder only, so this is a parser of its own.
+// Review loop spec §3.5 (Promotion) and the bind check of `2026-11-27-10db-review-links-design.md` §5.4:
+// the TCP listeners and UDP sockets of the guest server's processes, read with `lsof`. One on anything but
+// loopback ends the run, and so does a reading that fails: the check fails closed. With Allow loopback the
+// gate's Seatbelt profile allows binding and inbound on every address (only outbound is held to
+// loopback), so the kernel doesn't keep a guest's listener off the network: this check does, for a
+// server that isn't working to evade it. `sharing/lsof-holder.ts` reads one port's holder only, so this
+// is a parser of its own.
 
-export const BEYOND_LOOPBACK = 'The guest server listened beyond this Mac.';
+export const BEYOND_LOOPBACK = 'The guest server listened beyond this Mac:';
 export const NO_LISTENER =
   "The guest server doesn't listen on the port it was given: the address answering isn't its own.";
+export const NO_HOLDER =
+  "Nothing listens on the guest's port, so the address answering can't be read.";
 export const UNREADABLE_SOCKETS = "The guest server's listening sockets could not be read.";
+
+/** Said of a listener 10db didn't start in the server's own group, which stopping the server leaves. */
+const STILL_LISTENING =
+  "It may still be listening: 10db ends only the guest server's own processes.";
 
 /** The addresses a guest server may listen on. `localhost` appears only if `lsof` ever resolves names. */
 const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
+/**
+ * Apple's own programs, under System Integrity Protection: nothing a guest runs can write there, so one
+ * of these born since the generation began is the Mac's, not an escaped guest process.
+ */
+const SYSTEM_PROGRAMS = ['/System/Library/', '/usr/libexec/'] as const;
+
 /** How long one reading may take: `lsof` can block on a mount nothing answers. */
 const LSOF_TIMEOUT_MS = 10_000;
 
-/** `ps` reads start times to the second, so a process started in the server's first second counts as after it. */
+/** `ps` reads start times to the second, so a process started in the generation's first second counts as after it. */
 const START_RESOLUTION_MS = 1_000;
 
 export type BindVerdict = { readonly ok: true } | { readonly ok: false; readonly why: string };
@@ -32,7 +45,7 @@ class UnreadableSockets extends Error {
  * A socket's name: `<address>:<port>`, the address bare (IPv4, `*`, a name) or bracketed (IPv6), and
  * for a connected UDP socket `->` and its peer. An unbound UDP socket's port is `*`.
  */
-const SOCKET_NAME = /^(\*|\[[0-9A-Za-z:.%]+\]|[A-Za-z0-9.-]+):(\d{1,5}|\*)(?:->\S+)?$/;
+const SOCKET_NAME = /^(\*|\[[0-9A-Za-z:.%]+\]|[A-Za-z0-9.-]+):(\d{1,5}|\*)(->\S+)?$/;
 
 interface Socket {
   readonly pid: number;
@@ -41,6 +54,8 @@ interface Socket {
   readonly address: string;
   /** Null for an unbound UDP socket. */
   readonly port: number | null;
+  /** A UDP socket with a peer, which takes datagrams from that peer alone. */
+  readonly connected: boolean;
 }
 
 /**
@@ -66,7 +81,7 @@ function socketsIn(output: string): Socket[] {
       if (value !== 'TCP' && value !== 'UDP') throw new UnreadableSockets('a protocol');
       protocol = value;
     } else if (field === 'n') {
-      const [, address, port] = SOCKET_NAME.exec(value) ?? [];
+      const [, address, port, peer] = SOCKET_NAME.exec(value) ?? [];
       if (pid === null || protocol === null || address === undefined || port === undefined)
         throw new UnreadableSockets('a socket name');
       sockets.push({
@@ -74,12 +89,24 @@ function socketsIn(output: string): Socket[] {
         listener: protocol === 'TCP',
         address,
         port: port === '*' ? null : Number(port),
+        connected: peer !== undefined,
       });
     } else {
       throw new UnreadableSockets('a field it did not ask for');
     }
   }
   return sockets;
+}
+
+/** Whether a socket takes connections or datagrams from anyone: a TCP listener, or a bound, unconnected UDP socket. */
+const receives = (socket: Socket): boolean =>
+  socket.listener || (socket.port !== null && !socket.connected);
+
+/** The reason a socket breaks the link: the program and pid that listened, and where. */
+function beyond(socket: Socket, programs: ReadonlyMap<number, string>, left: boolean): string {
+  const program = programs.get(socket.pid) ?? 'a process';
+  const where = `${socket.address}:${socket.port === null ? '*' : String(socket.port)}`;
+  return `${BEYOND_LOOPBACK} ${program} (pid ${String(socket.pid)}) listened on ${where}.${left ? ` ${STILL_LISTENING}` : ''}`;
 }
 
 /** What a reading is judged against. */
@@ -90,14 +117,17 @@ export interface BindScope {
   readonly port: number;
   /** With Docker on the port is a container's, held by Docker, so the tree need not hold it. */
   readonly docker: boolean;
+  /** Each process's program, to name in a reason. */
+  readonly programs?: ReadonlyMap<number, string>;
 }
 
 /**
  * Whether the sockets `lsof -F pPn` printed keep the guest on this Mac: no socket of the server's tree
- * beyond loopback, no TCP listener there of a process that may have left the tree, and the server's
- * port held by a listener of its tree, so the address that answered is its own (the sandbox's own
- * proxy listens in the tree too, on other ports). A stray's UDP sockets are not judged: apps the
- * builder opens use them for their own traffic, and a sandboxed one can't answer off the Mac.
+ * that receives from anyone beyond loopback, no TCP listener there of a process that may have left the
+ * tree, and the server's port held by a listener of its tree, so the address that answered is its own
+ * (the sandbox's own proxy listens in the tree too, on other ports). A stray's UDP sockets are not
+ * judged: apps the builder opens use them for their own traffic, and a sandboxed one can't answer off
+ * the Mac. Nor is a UDP socket with no port or with a peer: neither takes a datagram from the network.
  */
 export function bindVerdict(output: string, scope: BindScope): BindVerdict {
   let sockets: Socket[];
@@ -106,9 +136,13 @@ export function bindVerdict(output: string, scope: BindScope): BindVerdict {
   } catch {
     return { ok: false, why: UNREADABLE_SOCKETS };
   }
-  const judged = sockets.filter((socket) => scope.tree.has(socket.pid) || socket.listener);
-  if (judged.some((socket) => !LOOPBACK.has(socket.address)))
-    return { ok: false, why: BEYOND_LOOPBACK };
+  const programs = scope.programs ?? new Map<number, string>();
+  for (const socket of sockets) {
+    const inTree = scope.tree.has(socket.pid);
+    const judged = inTree ? receives(socket) : socket.listener;
+    if (judged && !LOOPBACK.has(socket.address))
+      return { ok: false, why: beyond(socket, programs, !inTree) };
+  }
   if (
     !scope.docker &&
     !sockets.some(
@@ -117,6 +151,27 @@ export function bindVerdict(output: string, scope: BindScope): BindVerdict {
   )
     return { ok: false, why: NO_LISTENER };
   return { ok: true };
+}
+
+/**
+ * With Docker on, whoever holds the guest's port on the Mac, from `lsof -nP -iTCP:<port> -sTCP:LISTEN
+ * -F pPn`: a container's port is held by Docker's own process (Docker Desktop, Colima or OrbStack), so
+ * every holder must listen on loopback alone. None at all fails closed.
+ */
+export function holdersVerdict(
+  output: string,
+  programs: ReadonlyMap<number, string> = new Map(),
+): BindVerdict {
+  let sockets: Socket[];
+  try {
+    sockets = socketsIn(output);
+  } catch {
+    return { ok: false, why: UNREADABLE_SOCKETS };
+  }
+  const listeners = sockets.filter((socket) => socket.listener);
+  if (listeners.length === 0) return { ok: false, why: NO_HOLDER };
+  const wide = listeners.find((socket) => !LOOPBACK.has(socket.address));
+  return wide === undefined ? { ok: true } : { ok: false, why: beyond(wide, programs, true) };
 }
 
 /** The processes the server's group leader started: its descendants and every process left in its group. */
@@ -139,9 +194,10 @@ function treeOf(table: readonly ProcessRow[], leader: number): Set<number> {
 /**
  * Processes that may have left the tree: a process that starts a session of its own and forks again is
  * handed to launchd, so its line no longer leads to the leader. Every process whose line up to launchd
- * started no earlier than the server is one. A start time `ps` printed unreadably counts as after it.
- * This takes in an app the builder opens meanwhile too: what it costs is a link ended for a listener
- * that wasn't the guest's, never a guest's listener let by.
+ * started no earlier than the generation began is one, but Apple's own programs. A start time `ps`
+ * printed unreadably counts as after it. This takes in an app the builder opens meanwhile too: what it
+ * costs is a link ended for a listener that wasn't the guest's, named in the reason, never a guest's
+ * listener let by.
  */
 function straysOf(
   table: readonly ProcessRow[],
@@ -165,23 +221,29 @@ function straysOf(
     known.set(pid, result);
     return result;
   };
+  const apple = (row: ProcessRow): boolean =>
+    row.comm !== undefined && SYSTEM_PROGRAMS.some((root) => row.comm?.startsWith(root) === true);
   return table
-    .filter((row) => !tree.has(row.pid) && bornSince(row.pid, new Set()))
+    .filter((row) => !tree.has(row.pid) && !apple(row) && bornSince(row.pid, new Set()))
     .map((row) => row.pid);
 }
 
 /** `lsof`'s listening TCP and its UDP sockets of these processes, as `-F pPn` prints them. Rejects when it can't run. */
 export type ListeningSockets = (pids: readonly number[]) => Promise<string>;
 
-export const systemListeningSockets: ListeningSockets = (pids) =>
-  new Promise((resolve, reject) => {
+/** `lsof`'s listeners on one TCP port, across the Mac, as `-F pPn` prints them. Rejects when it can't run. */
+export type PortHolders = (port: number) => Promise<string>;
+
+function lsof(args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
     execFile(
       'lsof',
-      ['-nP', '-iTCP', '-sTCP:LISTEN', '-iUDP', '-a', '-p', pids.join(','), '-F', 'pPn'],
+      [...args, '-F', 'pPn'],
       { timeout: LSOF_TIMEOUT_MS, env: { PATH: process.env['PATH'] ?? '' } },
       (error, stdout) => {
-        // lsof exits 1 when a process it was named has no match, printing the others: a numeric
-        // code means it ran. A kill (the timeout) or a spawn failure means it did not.
+        // lsof exits 1 when a process it was named has no match, printing the others, and when
+        // nothing matches at all: a numeric code means it ran. A kill (the timeout) or a spawn
+        // failure means it did not.
         if (error !== null && (error.killed || typeof error.code !== 'number')) {
           reject(new UnreadableSockets(error.killed ? 'lsof timed out' : 'lsof could not run'));
           return;
@@ -190,10 +252,19 @@ export const systemListeningSockets: ListeningSockets = (pids) =>
       },
     );
   });
+}
+
+export const systemListeningSockets: ListeningSockets = (pids) =>
+  lsof(['-nP', '-iTCP', '-sTCP:LISTEN', '-iUDP', '-a', '-p', pids.join(',')]);
+
+export const systemPortHolders: PortHolders = (port) =>
+  lsof(['-nP', `-iTCP:${String(port)}`, '-sTCP:LISTEN']);
 
 export interface BindCheckDeps {
   readonly table: ProcessTable;
   readonly sockets: ListeningSockets;
+  /** Read with Docker on; the Mac's by default. */
+  readonly portHolders?: PortHolders;
 }
 
 export interface BindCheckInput {
@@ -201,9 +272,12 @@ export interface BindCheckInput {
   readonly leader: number;
   /** The loopback port the server was given. */
   readonly port: number;
-  /** When the server was started, epoch ms. */
+  /**
+   * When the generation began, epoch ms, kept across its restarts: a process born since may be one
+   * that left the tree, during the build as much as the server's run.
+   */
   readonly since: number;
-  /** With Docker on only the server's own tree is read: a container's listener is Docker's. */
+  /** With Docker on the port's holders across the Mac are read too, and the tree need not hold it. */
   readonly docker: boolean;
 }
 
@@ -211,13 +285,19 @@ export interface BindCheckInput {
 export async function bindCheck(deps: BindCheckDeps, input: BindCheckInput): Promise<BindVerdict> {
   try {
     const table = await deps.table();
+    const programs = new Map(
+      table.flatMap((row) => (row.comm === undefined ? [] : [[row.pid, row.comm] as const])),
+    );
     const tree = treeOf(table, input.leader);
-    const strays = input.docker ? [] : straysOf(table, tree, input.since);
-    return bindVerdict(await deps.sockets([...tree, ...strays]), {
+    const strays = straysOf(table, tree, input.since);
+    const verdict = bindVerdict(await deps.sockets([...tree, ...strays]), {
       tree,
       port: input.port,
       docker: input.docker,
+      programs,
     });
+    if (!verdict.ok || !input.docker) return verdict;
+    return holdersVerdict(await (deps.portHolders ?? systemPortHolders)(input.port), programs);
   } catch {
     return { ok: false, why: UNREADABLE_SOCKETS };
   }

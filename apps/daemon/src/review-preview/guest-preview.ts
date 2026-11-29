@@ -1,5 +1,14 @@
-import { mkdirSync, openSync, closeSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { open as openFile, rm } from 'node:fs/promises';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import {
@@ -17,12 +26,19 @@ import {
   listUnendedReviewLinks,
   setReviewGeneration,
   type ReviewGenerationPatch,
+  type ReviewGenerationRow,
   type ReviewLinkRow,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import { pnpmPackageDirs, type DeliveryContext } from '../delivery';
 import type { StateStore } from '../events';
-import { existsAsEntry, reviewWorktreeLock, type Git } from '../git';
+import {
+  existsAsEntry,
+  reviewWorktreeLock,
+  UNLISTED_WORKTREE,
+  WorktreeNotOursError,
+  type Git,
+} from '../git';
 import type { Logger } from '../log';
 import { loginOutputTail, parseLoginUrl } from '../pictures';
 import {
@@ -35,11 +51,11 @@ import { systemProcessTable } from '../sandbox';
 import type { GateResult, GateRunner } from '../verify';
 import { bindCheck, systemListeningSockets, type BindCheckDeps } from './bind-check';
 import { routeHealth, signInCookies } from './guest-http';
-import { GuestPhase, guestRun } from './guest-run';
+import { GuestPhase, guestRun, logTail } from './guest-run';
 import { reviewRef } from './review-commit';
 
-// Review loop spec §2.5 (`review-preview/`), §3.5 (Budget, Promotion) and the old spec's §5.4: a
-// generation's worktree at its review commit, its build, and its server on a loopback port, under the
+// Review loop spec §2.5 (`review-preview/`), §3.5 (Budget, Promotion) and
+// `2026-11-27-10db-review-links-design.md` §5.4: a generation's worktree at its review commit, its build, and its server on a loopback port, under the
 // gate's sandbox through `guest-run.ts`. One build runs at a time on the Mac. A server that exits is
 // started again within `preview/restart-budget.ts`'s budget; past it, or once the bind check fails,
 // the generation is lost and its link (`review-links/`) breaks it.
@@ -85,8 +101,6 @@ const TERM_GRACE_MS = 3_000;
 const KILL_WAIT_MS = 10_000;
 /** The pause before a server that exited is started again. */
 const RESTART_AFTER_MS = 2_000;
-/** The output a failure keeps. */
-const TAIL_BYTES = 4096;
 
 export interface GuestPreviewDeps {
   readonly state: StateStore;
@@ -109,7 +123,10 @@ export interface GuestPreviewDeps {
   readonly ledgers: PreviewLedgers | null;
   /** The bind check's readings; the machine's by default. */
   readonly bind?: BindCheckDeps;
-  /** Told when a restarted server serves on another port, so the door's table follows it. */
+  /**
+   * Told each time a server serves again after a restart or the daemon's start: its port may have
+   * moved and its sign-in gave new cookies, so the door's table follows it.
+   */
   readonly onMoved?: (linkId: ReviewLinkId, generation: number) => void;
 }
 
@@ -121,8 +138,6 @@ interface Server {
   readonly done: Promise<GateResult | null>;
   readonly ledger: PreviewLedger | null;
   readonly logPath: string;
-  /** Epoch ms of the start, for the bind check. */
-  readonly since: number;
   leader: number | null;
   /** Set when 10db stops it, so its exit is no crash. */
   stopping: boolean;
@@ -140,6 +155,8 @@ interface Generation {
   /** True once its server has served: an exit is then restarted. */
   serving: boolean;
   exits: number[];
+  /** When the generation began (its row was made), epoch ms: the bind check's line for strays. */
+  since: number | null;
   bindTimer: Timer | null;
   ending: Promise<void> | null;
 }
@@ -147,6 +164,13 @@ interface Generation {
 interface Context {
   readonly link: ReviewLinkRow;
   readonly project: ProjectDto;
+}
+
+/** What a server that serves answers with. */
+interface Served {
+  readonly port: number;
+  readonly host: string;
+  readonly cookies: readonly string[];
 }
 
 /** A failure; `aborted` marks one an `end` or `stop` caused, which leaves its worktree to them. */
@@ -174,22 +198,12 @@ const outcomeOf = (failure: Failure): GuestOutcome => ({
 const keyOf = (linkId: ReviewLinkId, generation: number): string =>
   `${linkId}/${String(generation)}`;
 
-/** The last 4 KB of a command's log; empty when it can't be read. */
-async function logTail(path: string): Promise<string> {
-  try {
-    const file = await openFile(path, 'r');
-    try {
-      const { size } = await file.stat();
-      const length = Math.min(size, TAIL_BYTES);
-      const buffer = Buffer.alloc(length);
-      await file.read(buffer, 0, length, size - length);
-      return buffer.toString('utf8');
-    } finally {
-      await file.close();
-    }
-  } catch {
-    return '';
-  }
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** No loopback port could be bound. */
+class NoFreePortError extends Error {
+  override readonly name = 'NoFreePortError';
 }
 
 /** A loopback port nothing listens on: `preferred` when it is free. */
@@ -214,7 +228,7 @@ function freePort(preferred: number | null): Promise<number> {
       if (again !== null) return again;
     }
     const port = await tryPort(0);
-    if (port === null) throw new Error('No loopback port is free');
+    if (port === null) throw new NoFreePortError('No loopback port is free');
     return port;
   })();
 }
@@ -260,6 +274,9 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
   const life = { stopping: false };
   /** Read through a call, so a check after an await sees what `stop` set meanwhile. */
   const stopped = (): boolean => life.stopping;
+  /** Settles once a links module listens for lost generations, and once the daemon stops. */
+  const listening = Promise.withResolvers<undefined>();
+  const stopping = Promise.withResolvers<undefined>();
 
   function generationOf(linkId: ReviewLinkId, number: number): Generation {
     const key = keyOf(linkId, number);
@@ -274,6 +291,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       server: null,
       serving: false,
       exits: [],
+      since: null,
       bindTimer: null,
       ending: null,
     };
@@ -352,6 +370,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         onSpawn: (pid) => {
           void ledger?.track(pid);
         },
+        endStuck: () => ledger?.end() ?? Promise.resolve(),
       });
     } finally {
       await ledger?.end();
@@ -398,12 +417,43 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     }
   }
 
-  /** The generation stops serving: its server is ended and its worktree kept, for its link to decide. */
+  /**
+   * The generation stops serving: its server is ended and its worktree kept, for its link to decide.
+   * With Docker on the teardown runs too: a container outlives the group and would keep the port.
+   */
   async function lose(gen: Generation, why: string): Promise<void> {
     gen.serving = false;
     cancelBindCheck(gen);
-    await stopServer(gen);
+    try {
+      await stopServer(gen);
+      const ctx = contextOf(gen.linkId);
+      const worktree = rowOf(gen)?.worktree ?? null;
+      const teardown = ctx?.link.commands.teardown ?? null;
+      if (ctx?.link.commands.docker === true && teardown !== null && worktree !== null)
+        await runTeardown(gen, ctx, teardown, worktree);
+    } catch (error) {
+      log.warn(
+        { linkId: gen.linkId, generation: gen.number, err: error },
+        'a lost guest left work',
+      );
+    }
     emitLost(gen.linkId, gen.number, why);
+  }
+
+  function rowOf(gen: Generation): ReviewGenerationRow | undefined {
+    return listReviewGenerations(deps.state.db, gen.linkId).find(
+      (candidate) => candidate.number === gen.number,
+    );
+  }
+
+  /** When the generation began, read once from its row and kept across restarts and the daemon's start. */
+  function sinceOf(gen: Generation): number {
+    if (gen.since === null) {
+      const made = Date.parse(rowOf(gen)?.createdAt ?? '');
+      // A row with no readable time: the earliest the daemon knows of it, now.
+      gen.since = Number.isNaN(made) ? Date.now() : made;
+    }
+    return gen.since;
   }
 
   function armBindCheck(gen: Generation): void {
@@ -418,7 +468,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         const verdict = await bindCheck(bindDeps, {
           leader,
           port: server.port,
-          since: server.since,
+          since: sinceOf(gen),
           docker: ctx?.link.commands.docker ?? false,
         });
         if (gen.server !== server || gen.ending !== null || stopped()) return;
@@ -443,7 +493,6 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       done,
       ledger,
       logPath,
-      since: Date.now(),
       leader: null,
       stopping: false,
     };
@@ -478,6 +527,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
         server.leader = pid;
         void ledger?.track(pid);
       },
+      endStuck: () => ledger?.end() ?? Promise.resolve(),
     }).then(finish, (error: unknown) => {
       log.error(
         { linkId: gen.linkId, generation: gen.number, err: error },
@@ -571,7 +621,25 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     ctx: Context,
     worktree: string,
     lastPort: number | null,
-  ): Promise<Step<{ port: number; host: string; cookies: readonly string[] }>> {
+  ): Promise<Step<Served>> {
+    try {
+      return await serveSteps(gen, ctx, worktree, lastPort);
+    } catch (error) {
+      log.warn(
+        { linkId: gen.linkId, generation: gen.number, err: error },
+        'the guest server failed',
+      );
+      await stopServer(gen).catch(() => undefined);
+      return failed(`The guest server could not be started: ${messageOf(error)}`);
+    }
+  }
+
+  async function serveSteps(
+    gen: Generation,
+    ctx: Context,
+    worktree: string,
+    lastPort: number | null,
+  ): Promise<Step<Served>> {
     if (gen.abort.signal.aborted || stopped()) return STOPPED;
     const port = await freePort(lastPort);
     const host = `127.0.0.1:${String(port)}`;
@@ -579,7 +647,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     mkdirSync(logDir(gen), { recursive: true, mode: 0o700 });
     const server = launch(gen, ctx, worktree, port);
     const fail = async (step: Failure): Promise<Failure> => {
-      const tail = step.tail === '' ? await logTail(server.logPath) : step.tail;
+      const tail = step.tail === '' ? logTail(server.logPath) : step.tail;
       await stopServer(gen);
       return { ...step, tail };
     };
@@ -590,7 +658,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     const verdict = await bindCheck(bindDeps, {
       leader: server.leader,
       port,
-      since: server.since,
+      since: sinceOf(gen),
       docker: ctx.link.commands.docker,
     });
     if (!verdict.ok) return fail(failed(verdict.why));
@@ -604,6 +672,15 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
 
   /** An exit while serving: started again within the budget, each failed try an exit of its own. */
   async function restart(gen: Generation, firstWhy: string): Promise<void> {
+    try {
+      await restartSteps(gen, firstWhy);
+    } catch (error) {
+      log.warn({ linkId: gen.linkId, generation: gen.number, err: error }, 'no guest restart');
+      await lose(gen, `The guest server could not be started again: ${messageOf(error)}`);
+    }
+  }
+
+  async function restartSteps(gen: Generation, firstWhy: string): Promise<void> {
     let why = firstWhy;
     for (;;) {
       if (gen.ending !== null || stopped()) return;
@@ -615,9 +692,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       }
       await realTimer(RESTART_AFTER_MS);
       const ctx = contextOf(gen.linkId);
-      const row = listReviewGenerations(deps.state.db, gen.linkId).find(
-        (candidate) => candidate.number === gen.number,
-      );
+      const row = rowOf(gen);
       if (ctx === null || row === undefined || row.worktree === null) {
         await lose(gen, 'The guest worktree is gone.');
         return;
@@ -625,7 +700,8 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       gen.serving = false;
       const served = await serve(gen, ctx, row.worktree, row.port);
       if (served.ok) {
-        if (served.value.port !== row.port) deps.onMoved?.(gen.linkId, gen.number);
+        // Every restart signs in again: the door's table needs its cookies, and its port when it moved.
+        deps.onMoved?.(gen.linkId, gen.number);
         log.info({ linkId: gen.linkId, generation: gen.number }, 'the guest server was restarted');
         return;
       }
@@ -640,6 +716,8 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       await deps.git.removeWorktree(ctx.project.repoPath, path);
     } catch (error) {
       // A folder git lists no worktree for is what a daemon that died while adding one left: ours alone.
+      // Any other refusal stands.
+      if (!(error instanceof WorktreeNotOursError && error.why === UNLISTED_WORKTREE)) throw error;
       if (!existsAsEntry(path)) throw error;
       await rm(path, { recursive: true, force: true });
     }
@@ -655,9 +733,7 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     const signal = gen.abort.signal;
     if (!write(gen, { state: ReviewGenerationState.Building, reviewSha, worktree }))
       return outcomeOf(failed('The link has ended.'));
-    const steps = async (): Promise<
-      Step<{ port: number; host: string; cookies: readonly string[] }>
-    > => {
+    const steps = async (): Promise<Step<Served>> => {
       try {
         await removeWorktree(ctx, worktree);
         await deps.git.addDetachedWorktree({
@@ -706,7 +782,16 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
       if (!write(gen, { builtAt: deps.state.now() })) return failed('The link has ended.');
       return serve(gen, ctx, worktree, null);
     };
-    const result = await steps();
+    let result: Step<Served>;
+    try {
+      result = await steps();
+    } catch (error) {
+      log.warn(
+        { linkId: gen.linkId, generation: gen.number, err: error },
+        'the guest build failed',
+      );
+      result = failed(`The guest build could not run: ${messageOf(error)}`);
+    }
     if (result.ok) return { ok: true, ...result.value };
     // A stop or an end leaves the worktree to the end, or to the next build at the daemon's start.
     if (result.aborted !== true) {
@@ -783,10 +868,53 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     }
   }
 
+  /** One generation at the daemon's start: Building is Queued again; a Live one's server starts again. */
+  async function resumeOne(link: ReviewLinkRow, row: ReviewGenerationRow): Promise<void> {
+    const gen = generationOf(link.id, row.number);
+    if (row.state === ReviewGenerationState.Building) {
+      write(gen, { state: ReviewGenerationState.Queued, port: null, host: null, cookies: [] });
+      return;
+    }
+    if (row.state !== ReviewGenerationState.Live) return;
+    if (link.state !== ReviewLinkState.Creating && link.state !== ReviewLinkState.Ready) return;
+    const ctx = contextOf(link.id);
+    if (ctx === null || row.worktree === null || !existsAsEntry(row.worktree)) {
+      emitLost(link.id, row.number, 'The guest worktree is gone.');
+      return;
+    }
+    // A container outlives its group: the teardown drops it before the server starts again.
+    if (link.commands.docker && link.commands.teardown !== null)
+      await runTeardown(gen, ctx, link.commands.teardown, row.worktree);
+    const served = await serve(gen, ctx, row.worktree, row.port);
+    if (!served.ok) {
+      if (served.aborted !== true) emitLost(link.id, row.number, served.reason);
+      return;
+    }
+    // It signed in again: the door's table needs its cookies, and its port when it moved.
+    deps.onMoved?.(link.id, row.number);
+  }
+
+  /** Removes the sign-in logs a stopped daemon left: they hold sign-in tokens. */
+  function sweepLoginLogs(): void {
+    const root = join(deps.dataDir, 'review-preview');
+    if (!existsSync(root)) return;
+    for (const link of readdirSync(root, { withFileTypes: true })) {
+      if (!link.isDirectory()) continue;
+      for (const number of readdirSync(join(root, link.name), { withFileTypes: true })) {
+        if (!number.isDirectory()) continue;
+        const dir = join(root, link.name, number.name);
+        for (const name of readdirSync(dir))
+          if (/^login-\d+\.log$/.test(name)) rmSync(join(dir, name), { force: true });
+      }
+    }
+  }
+
   return {
     build(input) {
       const gen = generationOf(input.linkId, input.generation);
       if (gen.ending !== null || stopped()) return Promise.resolve(outcomeOf(STOPPED));
+      // Each build waits its own turn: until it comes, an end needn't wait for it.
+      gen.started = false;
       const run = queue
         .then(() => buildSteps(gen, input.reviewSha))
         .catch((error: unknown): GuestOutcome => {
@@ -830,47 +958,36 @@ export function createGuestPreview(deps: GuestPreviewDeps): GuestPreview {
     },
     onLost(listener) {
       listeners.add(listener);
+      listening.resolve(undefined);
       return () => {
         listeners.delete(listener);
       };
     },
     async resume() {
       // The daemon's start has already reaped every ledger an earlier daemon left (the lane ledger
-      // sweep), so no old server or command runs; what remains is the rows.
+      // sweep), so no old server or command runs; what remains is the rows and the sign-in logs.
+      sweepLoginLogs();
+      // A lost generation is told to the links, so nothing is resumed before they listen.
+      await Promise.race([listening.promise, stopping.promise]);
       for (const link of listUnendedReviewLinks(deps.state.db)) {
         for (const row of listReviewGenerations(deps.state.db, link.id)) {
-          const gen = generationOf(link.id, row.number);
-          if (row.state === ReviewGenerationState.Building) {
-            write(gen, {
-              state: ReviewGenerationState.Queued,
-              port: null,
-              host: null,
-              cookies: [],
-            });
-            continue;
+          if (stopped()) return;
+          try {
+            await resumeOne(link, row);
+          } catch (error) {
+            log.warn({ linkId: link.id, generation: row.number, err: error }, 'no guest resume');
+            emitLost(
+              link.id,
+              row.number,
+              `The guest server could not start again: ${messageOf(error)}`,
+            );
           }
-          if (row.state !== ReviewGenerationState.Live) continue;
-          if (link.state !== ReviewLinkState.Creating && link.state !== ReviewLinkState.Ready)
-            continue;
-          const ctx = contextOf(link.id);
-          if (ctx === null || row.worktree === null || !existsAsEntry(row.worktree)) {
-            emitLost(link.id, row.number, 'The guest worktree is gone.');
-            continue;
-          }
-          // A container outlives its group: the teardown drops it before the server starts again.
-          if (link.commands.docker && link.commands.teardown !== null)
-            await runTeardown(gen, ctx, link.commands.teardown, row.worktree);
-          const served = await serve(gen, ctx, row.worktree, row.port);
-          if (!served.ok) {
-            if (served.aborted !== true) emitLost(link.id, row.number, served.reason);
-            continue;
-          }
-          if (served.value.port !== row.port) deps.onMoved?.(link.id, row.number);
         }
       }
     },
     async stop() {
       life.stopping = true;
+      stopping.resolve(undefined);
       const all = [...generations.values()];
       for (const gen of all) {
         gen.abort.abort();
