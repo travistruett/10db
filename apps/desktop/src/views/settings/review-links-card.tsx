@@ -272,7 +272,11 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
   );
 }
 
-/** Settings › Remote Access › Review Links: Connect This Mac, then Test and Disconnect. */
+/**
+ * Settings › Remote Access › Review Links: Connect This Mac, then Test and Disconnect. The three writes are
+ * the 10db window's alone, so a 403 says where to connect from. The e2e shows only a refusal made before
+ * anything is sent: a real Connect would write the login Keychain.
+ */
 export function ReviewLinksCard() {
   const router = useReviewRouter();
   const status = router.data;
