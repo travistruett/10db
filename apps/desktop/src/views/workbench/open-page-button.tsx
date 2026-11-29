@@ -1,8 +1,11 @@
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconChevronDown, IconExternalLink } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingsSectionKey } from '../settings/sections';
+import { MenuAction } from './menu-action';
+import { ShareForReview } from './share-for-review';
 import {
   OpenFailure,
   type OpenPageControl,
@@ -15,16 +18,43 @@ const MARK_UP = 'Mark Up Page';
  * Mark Up Page, a split button whose menu also holds Open in Browser and Copy Link (Pick on Page spec §2);
  * where there is no Preview, Open in Browser, which reads Copy Link once the page has been opened in
  * this pass. A refusal is said by `OpenPageRefusal`. A window showing another Mac has neither: the page's
- * app runs on that Mac, so a line says to open it there.
+ * app runs on that Mac, so a line says to open it there. Share for Review… ends the menu, and stands as a
+ * button wherever there is no menu: it makes the link on the Mac the window is showing.
  */
 export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
-  const { preview } = control;
+  const { preview, share } = control;
   const host = useRemoteHost();
+  const [sharing, setSharing] = useState(false);
+  const shareDialog =
+    sharing && share !== null ? (
+      <ShareForReview
+        target={share}
+        onClose={() => {
+          setSharing(false);
+        }}
+      />
+    ) : null;
+  const shareButton =
+    share === null ? null : (
+      <Button
+        variant="default"
+        size="xs"
+        onClick={() => {
+          setSharing(true);
+        }}
+      >
+        Share for Review…
+      </Button>
+    );
   if (host !== null)
     return (
-      <Text size="sm" c="dimmed">
-        {`This page runs on ${host.name}. Open it there.`}
-      </Text>
+      <Group gap="xs" wrap="nowrap">
+        <Text size="sm" c="dimmed">
+          {`This page runs on ${host.name}. Open it there.`}
+        </Text>
+        {shareButton}
+        {shareDialog}
+      </Group>
     );
   if (preview !== null)
     return (
@@ -39,7 +69,7 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
         >
           {MARK_UP}
         </Button>
-        <Menu position="bottom-end" width={260}>
+        <Menu position="bottom-end" width={300}>
           <Menu.Target>
             <Button
               variant="default"
@@ -62,20 +92,37 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
             </Menu.Item>
             <Menu.Item onClick={() => void control.launch()}>Open in Browser</Menu.Item>
             <Menu.Item onClick={() => void control.copy()}>Copy Link</Menu.Item>
+            {share === null ? null : (
+              <>
+                <Menu.Divider />
+                <MenuAction
+                  label="Share for Review…"
+                  byline="One link for someone without 10db: they click the page and send notes."
+                  onClick={() => {
+                    setSharing(true);
+                  }}
+                />
+              </>
+            )}
           </Menu.Dropdown>
         </Menu>
+        {shareDialog}
       </Group>
     );
   return (
-    <Button
-      variant="default"
-      size="xs"
-      onClick={() => {
-        void control.act();
-      }}
-    >
-      {control.opened ? 'Copy Link' : 'Open in Browser'}
-    </Button>
+    <Group gap="xs" wrap="nowrap">
+      <Button
+        variant="default"
+        size="xs"
+        onClick={() => {
+          void control.act();
+        }}
+      >
+        {control.opened ? 'Copy Link' : 'Open in Browser'}
+      </Button>
+      {shareButton}
+      {shareDialog}
+    </Group>
   );
 }
 

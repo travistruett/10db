@@ -532,6 +532,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     'A 10db window',
   );
   await expect(page.getByRole('menuitem', { name: 'Open in Browser' })).toBeVisible();
+  // Share for Review ends the menu, after a divider.
+  const items = page.getByRole('menuitem');
+  await expect(items.last()).toHaveAccessibleName('Share for Review…');
   await page.keyboard.press('Escape');
 
   const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
@@ -588,7 +591,38 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
       { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_e2e'], notice: null } },
     ]);
 
+  // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
+  // link lands on Settings › Remote Access, where the list of links is empty.
+  await titleRow.getByRole('button', { name: 'More ways to open' }).click();
+  await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
+  const share = page.getByRole('dialog', { name: 'Share for Review' });
+  await expect(share.getByText(/router/i).first()).toBeVisible();
+  await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
+  await share.getByRole('link', { name: 'Settings › Remote Access' }).click();
+  await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
+  const links = page.getByRole('group', { name: 'Links' });
+  await expect(links.getByText('No links yet.')).toBeVisible();
+
+  // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
+  await page.goto('/settings/pages-and-pictures');
+  await expect(page.getByText('Review Builds', { exact: true })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Build Command', exact: true })
+    .fill('pnpm install && pnpm build');
+  await page
+    .getByRole('textbox', { name: 'Start Command', exact: true })
+    .fill('pnpm preview --port $PORT');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Build Command', exact: true })).toHaveValue(
+    'pnpm install && pnpm build',
+  );
+  await expect(page.getByRole('textbox', { name: 'Start Command', exact: true })).toHaveValue(
+    'pnpm preview --port $PORT',
+  );
+
   // Later specs read Factory across projects, so nothing of this pass is left running.
+  await page.goto('/workbench');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
   await page
