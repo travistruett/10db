@@ -19,10 +19,8 @@
         "properties": {
           "route": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 2048,
-            "format": "starts_with",
-            "pattern": "^\\/.*"
+            "pattern": "^\\/(?![/\\\\])[\\x21-\\x7e]*$"
           },
           "pick": {
             "anyOf": [

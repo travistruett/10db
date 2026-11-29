@@ -145,7 +145,14 @@ export const ReviewPick = z.strictObject({
 });
 export type ReviewPick = z.infer<typeof ReviewPick>;
 
-const Route = z.string().min(1).max(REVIEW_ROUTE_MAX).startsWith('/');
+/**
+ * A path on the page itself: visible ASCII, and no leading `//` or `/\`, which a browser reads as another
+ * host.
+ */
+const Route = z
+  .string()
+  .max(REVIEW_ROUTE_MAX)
+  .regex(/^\/(?![/\\])[\x21-\x7e]*$/);
 const NoteText = z.string().min(1).max(REVIEW_NOTE_TEXT_MAX);
 const Version = z.int().positive();
 const Reply = z.string().min(1).max(REVIEW_NOTE_TEXT_MAX);
@@ -405,8 +412,41 @@ export const ReviewRoadWarning = {
 } as const;
 export type ReviewRoadWarning = (typeof ReviewRoadWarning)[keyof typeof ReviewRoadWarning];
 
+/** `localhost` (and its subdomains), 127.0.0.0/8 and `[::1]`, as the WHATWG URL parser writes them. */
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '[::1]' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)
+  );
+}
+
+/**
+ * The plan's rule for Connect's address ("Not connected | Connect; the address isn't https (or loopback
+ * http)"): `https`, or `http` on a loopback host for `wrangler dev` and the stand-in; an origin only, with no
+ * userinfo, path, query or fragment.
+ */
+function isRouterAddress(text: string): boolean {
+  if (/[?#]/.test(text)) return false;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return false;
+  }
+  if (url.username !== '' || url.password !== '' || url.pathname !== '/') return false;
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+}
+
 export const ConnectReviewRouterBody = z.strictObject({
-  address: z.url(),
+  address: z
+    .url()
+    .max(2_048)
+    .refine(
+      isRouterAddress,
+      "Enter the router's https address with no path; http works only for a router on this Mac.",
+    ),
   setupKey: z.string().min(1).max(200),
 });
 export type ConnectReviewRouterBody = z.infer<typeof ConnectReviewRouterBody>;
