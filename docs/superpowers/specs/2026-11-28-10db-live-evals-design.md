@@ -96,12 +96,13 @@ flowchart TD
   gets one eval of the run's head. The run's next step waits for every eval of that head, in **Evaluating**, with
   the suite and its spend so far.
 - **Ready for auto:** live settings, a `liveCommand`, `timeoutMinutes` ≤ 60, `live.keys` naming an OpenRouter key,
-  a non-empty `live.harnessPaths`, an OpenRouter provisioning key in Keychain, and Docker on for a Docker suite.
+  a non-empty `live.harnessPaths`, a `live.since` on the base branch (§4), an OpenRouter provisioning key in
+  Keychain, and Docker on for a Docker suite.
   The row names what's missing.
 - **Where it runs.** No lane slot: the unslotted gate runner, as Run is today. One live run per project at a time
   (`busy`), shared with sweeps and the builder's Run; evals queue in the scheduler's order.
 - **Modes per suite:** `auto` (default once ready), `click` (Run only, today's behavior), `off`. The project switch
-  "Run live evals by themselves" (Settings › Billing, on by default) turns every suite to click.
+  "Run live evals by themselves" (Settings › Billing, on by default), turned off, turns every suite to click.
 - **The builder's Run is never counted or held** (the daily ceiling's rule), and stays today's run on the builder's
   checkout with its env files.
 
@@ -114,7 +115,8 @@ flowchart TD
   overshoot (§10). An eval counts on the local day it started.
 - **Estimate.** `estimateRunCost` (built) scales the newest reference run's cost by price, times the arms to run (two
   when base isn't cached). **Cap** = min(estimate × 1.5, left today), set as the minted key's `limit`.
-- **No reference, or an unknown estimate:** cap = min($1, left today).
+- **No reference, or an unknown estimate:** cap = min($1, left today); with under $0.10 left it is skipped as
+  spent, not started to hit its cap.
 - **Doesn't fit → skipped, never waits** (`decisions/2026-11-28-an-eval-that-doesnt-fit-todays-allowance-is-skipped.md`):
   - estimate over what's left: "Eval not run: today's allowance is spent · Run";
   - estimate over the whole allowance: "Eval not run: costs about $X, over the allowance · Run".
@@ -131,7 +133,8 @@ flowchart TD
   from the key. (f) Reference with an unknown estimate: the $1 rule.
 - **Settling.** When an eval ends the key is disabled, then a sweep reads its usage until two reads 5 minutes apart
   agree (at most 1 hour; after that the limit stays the spend), records it and deletes the key. The sweep also lists
-  keys named `10db eval *` and deletes any with no live row (a crash between mint and row write, or no expiry).
+  keys named `10db eval <install id> *` and deletes any of this install's with no live row (a crash between mint
+  and row write, or no expiry); another install on the same provisioning key is left alone.
 
 ## 3. Keys
 
@@ -140,9 +143,11 @@ flowchart TD
 - The manifest gains `live.keys`, each `{ env, provider: 'openrouter' }`: the env var the suite's command reads its
   key from. `env` must match `SECRET_LOOKING_ENV_NAME` (contracts), so every env dump and log 10db writes masks it.
 - At the eval's start the daemon, outside every sandbox, mints a key with OpenRouter's provisioning API: name
-  `10db eval <eval id>`, `limit` = the cap, an expiry of start + 2 × `timeoutMinutes` + 15 minutes. It writes the
-  key's hash, limit and expiry to the eval's row, then passes the key to both arms as `env`. The value is never
-  stored; it is scrubbed from the eval's stored output.
+  `10db eval <install id> <eval id>`, `limit` = the cap, an expiry of start + 2 × `timeoutMinutes` + 15 minutes
+  (the arms run one after the other; a retry mints its own key). It writes the key's hash, limit and expiry to the
+  eval's row, then passes the key to both arms as `env`: a new input of the gate runner that only the eval path
+  sets, under the suite's `live.keys[].env` name only, never on a command line. The value is never stored; it is
+  scrubbed from the eval's stored output.
 - The provisioning key is a Keychain item set in Settings › Billing, read only by the daemon. A lane or eval never
   sees it. The builder's `.env` key never enters an automatic eval.
 - Restart, Stop and every other end disable then delete the key by the hash on the row (§8).
@@ -165,6 +170,18 @@ proxy (later)". Slice 6's eval proxy (its own Core design) must:
 ## 4. Base and head
 
 - **Base** = merge-base(head, the base branch's tip) at the eval's start, fixed for that eval.
+- **Base must hold the run path the manifest names.** The manifest is read as it stands now, the harness from base,
+  and base can be any age: an old base's `liveCommand` may still be the one that execs into the builder's stack on
+  the builder's key (§9). So the suite's live settings record `live.since`: the HEAD the assessor read when
+  `liveCommand`, `live.keys` or `harnessPaths` last changed, taken only when that commit is on the base branch
+  (until then the row says "the run path isn't on the base branch yet" and the suite isn't ready; an assessment on
+  the base branch sets it when the stored one isn't there). It is set anew when the builder confirms the live
+  settings after a change under `harnessPaths` on the base branch, and a suite never turns ready from an assessor's
+  proposal alone. A paired eval runs only
+  when `live.since` is an ancestor of base. Otherwise it is skipped before any command runs, and before the
+  allowance is checked: "Eval not run: this branch is older than the eval's run path · merge the base branch first". That
+  line carries no Run, and Run Paired Eval (§2) is refused the same way from any line; the Evals page's Run on the
+  builder's own checkout (§1) is unchanged.
 - **Both arms run in throwaway detached worktrees** in the eval's own temp dir under `laneTempRoot()`, removed after,
   never the lane's copy: code under test can't write into the copy, and reports land outside it.
   - Base arm: base's tree.
@@ -223,13 +240,15 @@ suite. One look per eval; added trials wait for slice 5 (at most 3 looks at α =
   under `evals/` would break a lane's `grep -r evals/`. The Codex lane's deny list
   (`sessions/codex-lane-permissions.ts`) takes them from `denyRead` like any other protected read.
 - The daemon copies them (realpath, regular, untracked) into each arm's worktree and names them to the runner by
-  `live.holdoutEnv`.
+  `live.holdoutEnv`. Base's harness flags each practice case in its report; with `live.holdout` set, a case without
+  the flag is treated as held-out, so its output never reaches a lane.
 - **What a lane gets on Worse:** practice cases' failures, assertions and outputs; held-out only as counts ("held-out:
   3 of 24 worse"). Never the key, never held-out content. At most two fix rounds (`feedback`, counted as send-backs
   inside the run); then the acceptance card carries the verdict.
 - **Onboarding** writes new held-out cases; a tracked set (Ampsio's `HOLDOUT`) is in git history and becomes practice.
-- **Residual:** product code in the eval reads the held-out copy and could send it out over Docker's open egress. A
-  lane can't read it back through 10db, but deliberate smuggling isn't stopped.
+- **Residual:** deliberate smuggling isn't stopped. Product code in the eval reads the held-out copy and could send
+  it out over Docker's open egress or copy it into a practice case's output, which the lane's digest carries; and a
+  lane on a project with Docker on can bind-mount the folder, as it can `.env`.
 
 ## 7. What the builder sees
 
@@ -256,6 +275,7 @@ Evals are rows (`eval_live_evals`: queued, running, settling, ended), so the que
 | Minted key refused (401) mid-run | Aborted, Can't tell; Inbox item | Yes, for that suite |
 | Mint fails | Skipped, "not run: couldn't make an eval key"; Inbox item | Yes, for that suite |
 | Estimate doesn't fit | Skipped (§2) | Yes, for that suite |
+| Base older than `live.since` (§4) | Skipped before any command runs, checked before the allowance; Run Paired Eval is refused the same way; the day's Inbox item names why | Yes, for that suite |
 | Behind a sweep or the builder's Run (`busy`) | Queued up to 30 minutes, then skipped, "not run: the project was busy" | After 30 minutes at most |
 | The builder's Run during an automatic eval | Refused `busy`, naming the task, with **Stop That Eval** | — |
 | 429s or 5xx | Counted unanswered; over 10% is Can't tell, never Worse | — |
@@ -305,7 +325,9 @@ On Docker Desktop with Ampsio's compose and a real provisioning key:
 - a System One call on the minted key;
 - `COMPOSE_PROJECT_NAME` wins over `name: amps`; `docker compose -p <name> down` works without the compose files;
 - teardown never touches `amps`; a head edit adding `-p amps` or `name:` in a harness or compose file is replaced by
-  base, and the `.name` check refuses one that slips through.
+  base, and the `.name` check refuses one that slips through;
+- whether today's `make eval`, run under `COMPOSE_PROJECT_NAME=tendb-eval-x`, reaches `amps`: the case `live.since`
+  (§4) keeps from ever running, measured so the risk is known.
 
 If in-flight calls pass `limit` by more than max($0.50, 20% of the cap) at Ampsio's concurrency, automatic evals
 stop here and stay a click. Otherwise the measured overshoot is added to each unsettled key in "spent today" (§2).
