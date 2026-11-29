@@ -31,19 +31,13 @@ import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '.
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
 import { leftOutNote, planSessionSetup } from '../src/session-setup';
-<<<<<<< 55324bd9b8e74fb4369750058845f4169539e1c6
-import { ClaudeAutoModeSettings, claudeQueryOptions, setupPromptText } from '../src/sessions';
-import { laneTranscripts, linesOf, textOf } from './lane-transcripts';
-||||||| 93c8a84a8
-import { ClaudeAutoModeSettings, claudeQueryOptions, setupPromptText } from '../src/sessions';
-=======
 import {
   ClaudeAutoModeSettings,
   claudeQueryOptions,
   laneToolSearchEnv,
   setupPromptText,
 } from '../src/sessions';
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
+import { laneTranscripts, linesOf, textOf } from './lane-transcripts';
 
 class LaneContextError extends Error {
   override readonly name = 'LaneContextError';
@@ -172,140 +166,6 @@ async function serveLaneTools(defer: boolean): Promise<{ url: string; close: () 
   });
 }
 
-<<<<<<< 55324bd9b8e74fb4369750058845f4169539e1c6
-||||||| 93c8a84a8
-const TranscriptLine = z.looseObject({
-  type: z.string(),
-  timestamp: z.string().optional(),
-  message: z
-    .looseObject({
-      id: z.string().optional(),
-      content: z.union([
-        z.string(),
-        z.array(
-          z.looseObject({
-            type: z.string(),
-            text: z.string().optional(),
-            name: z.string().optional(),
-            input: z.unknown().optional(),
-          }),
-        ),
-      ]),
-    })
-    .optional(),
-});
-type TranscriptLine = z.infer<typeof TranscriptLine>;
-
-/** The last day's lane transcripts, newest first: a lane's worktree lives under `~/.10db/worktrees`. */
-function laneTranscripts(): string[] {
-  const root = join(homedir(), '.claude', 'projects');
-  const since = Date.now() - DAY_MS;
-  return readdirSync(root)
-    .filter((slug) => slug.includes('10db-worktrees'))
-    .flatMap((slug) =>
-      readdirSync(join(root, slug))
-        .filter((f) => f.endsWith('.jsonl'))
-        .map((f) => join(root, slug, f)),
-    )
-    .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
-    .filter((t) => t.mtime >= since)
-    .sort((a, b) => b.mtime - a.mtime)
-    .map((t) => t.path);
-}
-
-function linesOf(path: string): TranscriptLine[] {
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      if (line.trim() === '') return [];
-      try {
-        const parsed = TranscriptLine.safeParse(JSON.parse(line));
-        return parsed.success ? [parsed.data] : [];
-      } catch {
-        return [];
-      }
-    });
-}
-
-function textOf(line: TranscriptLine): string | null {
-  const content = line.message?.content;
-  if (content === undefined) return null;
-  if (typeof content === 'string') return content;
-  const texts = content.flatMap((b) => (b.type === 'text' && b.text ? [b.text] : []));
-  return texts.length > 0 ? texts.join('\n') : null;
-}
-
-=======
-const TranscriptLine = z.looseObject({
-  type: z.string(),
-  timestamp: z.string().optional(),
-  message: z
-    .looseObject({
-      id: z.string().optional(),
-      model: z.string().optional(),
-      usage: z
-        .looseObject({
-          input_tokens: z.number().optional(),
-          cache_creation_input_tokens: z.number().optional(),
-          cache_read_input_tokens: z.number().optional(),
-        })
-        .optional(),
-      content: z.union([
-        z.string(),
-        z.array(
-          z.looseObject({
-            type: z.string(),
-            text: z.string().optional(),
-            name: z.string().optional(),
-            input: z.unknown().optional(),
-          }),
-        ),
-      ]),
-    })
-    .optional(),
-});
-type TranscriptLine = z.infer<typeof TranscriptLine>;
-
-/** The last day's lane transcripts, newest first: a lane's worktree lives under `~/.10db/worktrees`. */
-function laneTranscripts(): string[] {
-  const root = join(homedir(), '.claude', 'projects');
-  const since = Date.now() - DAY_MS;
-  return readdirSync(root)
-    .filter((slug) => slug.includes('10db-worktrees'))
-    .flatMap((slug) =>
-      readdirSync(join(root, slug))
-        .filter((f) => f.endsWith('.jsonl'))
-        .map((f) => join(root, slug, f)),
-    )
-    .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
-    .filter((t) => t.mtime >= since)
-    .sort((a, b) => b.mtime - a.mtime)
-    .map((t) => t.path);
-}
-
-function linesOf(path: string): TranscriptLine[] {
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      if (line.trim() === '') return [];
-      try {
-        const parsed = TranscriptLine.safeParse(JSON.parse(line));
-        return parsed.success ? [parsed.data] : [];
-      } catch {
-        return [];
-      }
-    });
-}
-
-function textOf(line: TranscriptLine): string | null {
-  const content = line.message?.content;
-  if (content === undefined) return null;
-  if (typeof content === 'string') return content;
-  const texts = content.flatMap((b) => (b.type === 'text' && b.text ? [b.text] : []));
-  return texts.length > 0 ? texts.join('\n') : null;
-}
-
->>>>>>> 34cd86cb1594fd80daadc18f1a662c5e8c9772cc
 /** The newest lane's brief: its transcript's first user prompt. */
 function newestBrief(): string {
   for (const { path } of laneTranscripts(1)) {
@@ -410,7 +270,7 @@ function medianOf(values: readonly number[]): number {
 function firstCalls(): FirstCalls {
   const all: number[] = [];
   const bedrock: number[] = [];
-  for (const path of laneTranscripts()) {
+  for (const { path } of laneTranscripts(1)) {
     const first = linesOf(path).find(
       (l) => l.type === 'assistant' && l.message?.usage !== undefined,
     );

@@ -15,6 +15,14 @@ export const TranscriptLine = z.looseObject({
   message: z
     .looseObject({
       id: z.string().optional(),
+      model: z.string().optional(),
+      usage: z
+        .looseObject({
+          input_tokens: z.number().optional(),
+          cache_creation_input_tokens: z.number().optional(),
+          cache_read_input_tokens: z.number().optional(),
+        })
+        .optional(),
       content: z.union([
         z.string(),
         z.array(
