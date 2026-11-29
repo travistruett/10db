@@ -272,7 +272,9 @@ export function buildMcpServers(
       url: spec.mcp.url,
       headers: { Authorization: `Bearer ${spec.mcp.token}` },
       timeout: spec.mcp.toolTimeoutMs,
-      // Deferred behind tool search, the agent might not see write_handoff when it needs it.
+      // Loads every tool up front and waits for the server before the first turn, so the tools a lane always
+      // calls (write_handoff among them, needed the moment the context hook asks) are there from the start. A
+      // lane's other tools list `_meta` alwaysLoad false (`mcp/server.ts`), so tool search loads them when used.
       alwaysLoad: true,
     },
   };
