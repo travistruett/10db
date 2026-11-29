@@ -49,7 +49,7 @@ export function TasksTab({
   // A plan's old finished tasks are in no default list: they are named, and their batches come with them.
   const reach = useNamedReach(projectId, pageIds);
   const tasks = useTasks(projectId, reach);
-  const workstreams = useWorkstreams({ active: false });
+  const workstreams = useWorkstreams({ active: false }, reach);
   const batches = useBatches(projectId, reach);
   const project = useProjects().data?.find((p) => p.id === projectId);
   const ids = new Set(pageIds);

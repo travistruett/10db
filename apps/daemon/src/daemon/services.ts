@@ -16,6 +16,7 @@ import {
   CatalogueAttempt,
   type AccountDto,
   type AccountId,
+  type ListReach,
   type CatalogueStatusDto,
   type BatchId,
   ConflictError,
@@ -125,8 +126,10 @@ import {
   listProjectViews,
   listRoutingRules,
   listTasks,
+  listTaskWindowPlaces,
   listTaskThread,
   listSkipsForWorkstream,
+  listWorkstreamPlaces,
   listWorkstreams,
   moveTask,
   openPassTurn,
@@ -164,7 +167,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
-import { windowBatches, windowTasks } from './list-window';
+import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -283,6 +286,25 @@ import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
+
+/**
+ * What the run list reads: the runs `windowRunIds` keeps of the tasks each live project's task list sends
+ * (`windowTaskIds`, same `reach`), so a view that reads both finds a task's run; every run for all of history.
+ * It reads each task's window place, not its whole row.
+ */
+function runListFilter(
+  db: DbReader,
+  live: ReadonlySet<ProjectId>,
+  reach: ListReach,
+): { readonly ids?: readonly WorkstreamId[] } {
+  if (reach.history === true) return {};
+  const windowed = [...live].flatMap((projectId) => {
+    const places = listTaskWindowPlaces(db, projectId);
+    const kept = windowTaskIds(places, reach);
+    return places.filter((t) => kept.has(t.id));
+  });
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), windowed, reach)] };
+}
 
 /** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
@@ -644,7 +666,10 @@ export function createServices(deps: {
       return project;
     },
     listTasks: (projectId) => listTasks(db, projectId),
-    listTaskWindow: (projectId, reach) => windowTasks(listTasks(db, projectId), reach),
+    listTaskWindow(projectId, reach) {
+      const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
+      return listTasks(db, projectId).filter((t) => kept.has(t.id));
+    },
     createTask: makeTask,
     async newEvalTask(projectId, request) {
       const project = getProject(db, projectId);
@@ -755,12 +780,12 @@ export function createServices(deps: {
     listBatchWindow(projectId, reach) {
       if (reach.history === true)
         return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
-      const listed = listTasks(db, projectId);
-      const inWindow = new Set(windowTasks(listed, reach).map((t) => t.id));
-      const leftOut = new Set(listed.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
+      const places = listTaskWindowPlaces(db, projectId);
+      const inWindow = windowTaskIds(places, reach);
+      const leftOut = new Set(places.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
       return windowBatches(
         listBatches(db, { projectId }),
-        listWorkstreams(db, { projectId }),
+        listWorkstreamPlaces(db, { projectId }),
         leftOut,
         reach,
       );
@@ -993,10 +1018,10 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active }) {
+    listWorkstreams({ active, reach }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
       return (
-        listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
+        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
           .filter((w) => live.has(w.projectId))
           // The summary schema drops the step rows: the list stays small and a run's own read carries them.
           .map((run) =>

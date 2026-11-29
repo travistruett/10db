@@ -748,8 +748,15 @@ export interface ApiServices extends PlanRecordServices {
   getGoal(id: GoalId): GoalDto;
   /** Edit Goal: changes the goal's words and its unproven criteria; NotFoundError or InvalidError (400) says why not. */
   updateGoal(id: GoalId, patch: GoalPatch): GoalDto;
-  /** Every run, or the active ones, without their steps: a view that needs a run's steps reads `readWorkstream`. */
-  listWorkstreams(filter: { readonly active: boolean }): WorkstreamSummaryDto[];
+  /**
+   * The active runs, or the run list: every run not finished, the latest run of each task the task window
+   * lists (`listTaskWindow`) and every run of the tasks `reach` names or of its goal, or all of history. No
+   * run's steps: a view that needs them reads `readWorkstream`.
+   */
+  listWorkstreams(filter: {
+    readonly active: boolean;
+    readonly reach: ListReach;
+  }): WorkstreamSummaryDto[];
   /** One run with its steps. Throws NotFoundError for an unknown run. */
   readWorkstream(id: WorkstreamId): WorkstreamDto;
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;

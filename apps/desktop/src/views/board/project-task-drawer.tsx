@@ -48,7 +48,8 @@ export function ProjectTaskDrawer({
   const reach = useNamedReach(project.id, [taskId]);
   const tasks = useTasks(project.id, reach).data ?? [];
   const columns = useBoardColumns(project.id).data ?? [];
-  const workstreams = useWorkstreams({ active: false }).data ?? [];
+  // The drawer lists the task's earlier runs too, which the run list keeps only for the latest run.
+  const workstreams = useWorkstreams({ active: false }, { taskIds: [taskId] }).data ?? [];
   const batchList = useBatches(project.id, reach).data ?? [];
   // The list's task has no description or criteria; the drawer shows and edits the task read whole.
   const task = useTask(taskId).data;

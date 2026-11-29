@@ -1,42 +1,80 @@
 import {
-  BoardStatus,
+  isTerminal,
   LIST_SETTLED_WINDOW,
-  TaskStatus,
   UNFINISHED_BATCH_STATES,
   type BatchDto,
   type BatchId,
   type ListReach,
-  type TaskDto,
   type TaskId,
+  type WorkstreamId,
+  type WorkstreamState,
 } from '@10db/contracts';
-
-/** A task done and merged: the project's task list sends it as a settled row. */
-function isSettled(task: TaskDto): boolean {
-  return task.status === TaskStatus.Done && task.boardStatus === BoardStatus.Done;
-}
+import type { TaskWindowPlace } from '@10db/db';
 
 /**
  * The tasks a project's list sends by default: every task that is not settled, the newest settled ones,
  * and what the request reaches (a goal's tasks, tasks by name, or all of history). A settled task that a
- * kept task waits on stays, so "Waits on" names it. The order is the one given.
+ * kept task waits on stays, so "Waits on" names it.
  */
-export function windowTasks(tasks: readonly TaskDto[], reach: ListReach): TaskDto[] {
-  if (reach.history === true) return [...tasks];
+export function windowTaskIds(tasks: readonly TaskWindowPlace[], reach: ListReach): Set<TaskId> {
+  if (reach.history === true) return new Set(tasks.map((t) => t.id));
   const named = new Set<TaskId>(reach.taskIds ?? []);
   const newest = tasks
-    .filter(isSettled)
+    .filter((t) => t.settled)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id))
     .slice(0, LIST_SETTLED_WINDOW);
   const keep = new Set<TaskId>(newest.map((t) => t.id));
   for (const task of tasks) {
-    if (!isSettled(task) || named.has(task.id) || (reach.goalId && task.goalId === reach.goalId))
+    if (!task.settled || named.has(task.id) || (reach.goalId && task.goalId === reach.goalId))
       keep.add(task.id);
   }
   const waitedOn = new Set<TaskId>();
   for (const task of tasks) {
-    if (!isSettled(task) || keep.has(task.id)) for (const id of task.dependsOn) waitedOn.add(id);
+    if (!task.settled || keep.has(task.id)) for (const id of task.dependsOn) waitedOn.add(id);
   }
-  return tasks.filter((task) => keep.has(task.id) || waitedOn.has(task.id));
+  // Only a dependency in this list is kept; one from elsewhere is not this list's to send.
+  for (const task of tasks) if (waitedOn.has(task.id)) keep.add(task.id);
+  return keep;
+}
+
+/** One run's task and state: all the run list's window reads of a run. */
+export interface RunPlace {
+  readonly id: WorkstreamId;
+  readonly taskId: TaskId;
+  readonly state: WorkstreamState;
+}
+
+/**
+ * The runs the run list sends by default: every run that is not finished, the latest run of each task the
+ * task window lists (`windowed`, what `windowTaskIds` kept), and, of those tasks, every run of the ones the
+ * request names or of its goal (a task drawer lists the earlier runs' skips). A finished run of a task the
+ * window leaves out, or of a removed task, which Factory does not show, is not sent. `runs` come oldest first,
+ * as the store lists them. All of history on request.
+ */
+export function windowRunIds(
+  runs: readonly RunPlace[],
+  windowed: readonly TaskWindowPlace[],
+  reach: ListReach,
+): Set<WorkstreamId> {
+  const keep = new Set<WorkstreamId>();
+  if (reach.history === true) {
+    for (const run of runs) keep.add(run.id);
+    return keep;
+  }
+  const latest = new Map<TaskId, WorkstreamId>();
+  for (const run of runs) latest.set(run.taskId, run.id);
+  const tasks = new Map(windowed.map((task) => [task.id, task]));
+  const named = new Set<TaskId>(reach.taskIds ?? []);
+  for (const run of runs) {
+    const task = tasks.get(run.taskId);
+    const shown =
+      task !== undefined &&
+      (latest.get(run.taskId) === run.id ||
+        named.has(task.id) ||
+        (reach.goalId !== undefined && task.goalId === reach.goalId));
+    if (!isTerminal(run.state) || shown) keep.add(run.id);
+  }
+  return keep;
 }
 
 /** One run's task and the batch it ran in. */

@@ -513,7 +513,7 @@ export function BoardView() {
   const reach: ListReach | undefined = showAllDone ? { history: true } : linkedReach;
   const tasks = useTasks(project?.id ?? null, reach);
   const columns = useBoardColumns(project?.id ?? null);
-  const workstreams = useWorkstreams({ active: false });
+  const workstreams = useWorkstreams({ active: false }, reach);
   const batches = useBatches(project?.id ?? null, reach);
   const linked = useLinkedTask(task, projects.data ?? [], project?.id ?? null, select);
   const [taskOpen, taskModal] = useDisclosure(false);
