@@ -1,0 +1,312 @@
+import { randomBytes } from 'node:crypto';
+import {
+  ConflictError,
+  DomainError,
+  ReviewRoadFailure,
+  ReviewRoadWarning,
+  ReviewRouterState,
+  ReviewTunnelState,
+  UpstreamError,
+  type ConnectReviewRouterBody,
+  type CreateInstallAnswer,
+  type ReviewRoadTestDto,
+  type ReviewRouterStatusDto,
+  type RouterCheckAnswer,
+} from '@10db/contracts';
+import type { Clock } from '../clock';
+import {
+  REVIEW_CONTROL_TOKEN_ACCOUNT,
+  REVIEW_DOOR_KEY_ACCOUNT,
+  REVIEW_TUNNEL_TOKEN_ACCOUNT,
+  type Keychain,
+} from '../environment';
+import type { StateStore } from '../events';
+import type { Logger } from '../log';
+import type { Tunnel } from '../review-tunnel';
+import {
+  createControlClient,
+  RouterCpuLimitError,
+  RouterRefusedError,
+  type ControlClient,
+} from './control-client';
+import { createRouterSettings } from './router-settings';
+
+/** What Connect, Test and Disconnect do for the 10db window (`/review-router`). */
+export interface RouterConnection {
+  status(): ReviewRouterStatusDto;
+  connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto>; // RouterRefusedError → 409
+  test(): Promise<ReviewRoadTestDto>;
+  disconnect(): Promise<ReviewRouterStatusDto>;
+}
+
+/** How long Test waits for one signed `hello` to come back through the tunnel. */
+const ROAD_WAIT_MS = 20_000;
+/** Between two checks: a tunnel that fails fast costs twenty probes, not two hundred. */
+const PROBE_GAP_MS = 1_000;
+/** A signature is good for 60 s of skew, so half of it is worth a warning. */
+const SKEW_WARNING_SECONDS = 30;
+const SECRET_ACCOUNTS = [
+  REVIEW_CONTROL_TOKEN_ACCOUNT,
+  REVIEW_TUNNEL_TOKEN_ACCOUNT,
+  REVIEW_DOOR_KEY_ACCOUNT,
+] as const;
+
+const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** The policy the Worker's token lacks, in the words of Cloudflare's token page; null when none. */
+function missingPolicyOf(token: RouterCheckAnswer['token']): string | null {
+  const missing = [
+    ...(token.tunnels ? [] : ['Cloudflare Tunnel Write (an account policy)']),
+    ...(token.dns ? [] : ['DNS Write (a zone policy)']),
+  ];
+  return missing.length === 0 ? null : missing.join(' and ');
+}
+
+/**
+ * This Mac's connection to its review router: Connect makes the install and keeps its three secrets in
+ * the Keychain, Test holds the road and asks the router for one signed `hello`, Disconnect undoes both.
+ * They run one at a time. Nothing is read or removed at start: the Keychain items are shared by every
+ * daemon on the Mac, the `review.*` settings are one data dir's.
+ */
+export function createRouterConnection(deps: {
+  state: StateStore;
+  keychain: Keychain;
+  tunnel: Tunnel;
+  /** The door's socket, which the router's one ingress rule names. */
+  doorSocket: string;
+  clock: Clock;
+  logger: Logger;
+  client?: ControlClient;
+}): RouterConnection {
+  const settings = createRouterSettings(deps.state);
+  const client = deps.client ?? createControlClient({ keychain: deps.keychain });
+  const log = deps.logger;
+  let busy = false;
+  let lastTest: ReviewRoadTestDto | null = null;
+  /** Why the last Connect, Test or Disconnect fell short, with what to do next. */
+  let problem: string | null = null;
+
+  async function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
+    if (busy)
+      throw new ConflictError(
+        'Busy: Connect, Test or Disconnect is already running. Try again when it finishes.',
+      );
+    busy = true;
+    try {
+      return await run();
+    } finally {
+      busy = false;
+    }
+  }
+
+  function status(): ReviewRouterStatusDto {
+    const current = settings.read();
+    const road = deps.tunnel.status();
+    return {
+      state: current === null ? ReviewRouterState.NotConnected : ReviewRouterState.Connected,
+      address: current?.address ?? null,
+      install: current?.install ?? null,
+      domain: current?.domain ?? null,
+      tunnel: road.state,
+      refusal: road.refusal ?? problem,
+      lastTest,
+    };
+  }
+
+  /** Removes each item, carrying on past a failure; the failures' words. */
+  function removeSecrets(accounts: readonly string[]): string[] {
+    const failures: string[] = [];
+    for (const account of accounts) {
+      try {
+        deps.keychain.remove(account);
+      } catch (error) {
+        failures.push(words(error));
+      }
+    }
+    return failures;
+  }
+
+  /** After `POST /installs` answered: the secrets, the door key at the router, the settings. */
+  async function finish(address: string, made: CreateInstallAnswer): Promise<void> {
+    const doorKey = randomBytes(32).toString('base64');
+    const written: string[] = [];
+    try {
+      const secrets: readonly (readonly [string, string])[] = [
+        [REVIEW_CONTROL_TOKEN_ACCOUNT, made.controlToken],
+        [REVIEW_TUNNEL_TOKEN_ACCOUNT, made.tunnel.token],
+        [REVIEW_DOOR_KEY_ACCOUNT, doorKey],
+      ];
+      for (const [account, secret] of secrets) {
+        written.push(account);
+        deps.keychain.write(account, secret);
+      }
+      await client.putDoorKey(address, doorKey);
+      settings.save({
+        address,
+        install: made.install,
+        domain: made.domain,
+        tunnelHostname: made.tunnel.hostname,
+      });
+    } catch (error) {
+      let left: string | null = null;
+      try {
+        await client.deleteInstall(address, made.controlToken);
+      } catch (undo) {
+        left = `The install ${made.install} and its tunnel ${made.tunnel.hostname} are still at the router (${words(undo)}); the setup guide says how to delete them by hand.`;
+      }
+      const failures = removeSecrets(written);
+      const message = [
+        `Connect stopped: ${words(error)}`,
+        ...(left === null ? [] : [left]),
+        ...failures.map((failure) => `A Keychain item stayed: ${failure}`),
+      ].join(' ');
+      log.warn({ install: made.install, left: left !== null }, 'review router connect undone');
+      throw left === null && error instanceof DomainError ? error : new UpstreamError(message);
+    }
+  }
+
+  async function connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto> {
+    if (settings.read() !== null)
+      throw new ConflictError('This Mac is connected to a router already. Disconnect first.');
+    problem = null;
+    lastTest = null;
+    try {
+      // Refused before anything is fetched, sent or stored.
+      await client.checkAddress(body.address);
+      // Before anything is made at Cloudflare, so a failed download or checksum leaves nothing behind.
+      try {
+        await deps.tunnel.prepare();
+      } catch (error) {
+        throw new UpstreamError(`10db couldn't get cloudflared ready: ${words(error)}`);
+      }
+      let made: CreateInstallAnswer;
+      try {
+        made = await client.createInstall(body.address, body.setupKey, deps.doorSocket);
+      } catch (error) {
+        if (error instanceof RouterRefusedError && error.status === 401)
+          throw new RouterRefusedError(
+            401,
+            "The router refused the setup key. Copy it again from the deploy's output.",
+          );
+        throw error;
+      }
+      await finish(body.address, made);
+      log.info({ install: made.install }, 'this Mac is connected to its review router');
+    } catch (error) {
+      problem = words(error);
+      throw error;
+    }
+    return status();
+  }
+
+  function result(
+    failure: ReviewRoadFailure | null,
+    answer: RouterCheckAnswer | null,
+  ): ReviewRoadTestDto {
+    const skew =
+      answer?.doorTime === null || answer === null ? null : answer.routerTime - answer.doorTime;
+    const missingPolicy =
+      failure === null && answer !== null ? missingPolicyOf(answer.token) : null;
+    const warnings: ReviewRoadWarning[] =
+      failure !== null || answer === null
+        ? []
+        : [
+            ...(skew !== null && Math.abs(skew) > SKEW_WARNING_SECONDS
+              ? [ReviewRoadWarning.ClockSkew]
+              : []),
+            ...(answer.token.wide ? [ReviewRoadWarning.WideToken] : []),
+            ...(missingPolicy === null ? [] : [ReviewRoadWarning.TokenPolicy]),
+          ];
+    return {
+      ok: failure === null,
+      at: deps.clock.now().toISOString(),
+      failure,
+      clockSkewSeconds: skew,
+      warnings,
+      missingPolicy,
+    };
+  }
+
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      deps.clock.setTimeout(resolve, ms);
+    });
+
+  /** Calls `POST /check` until it is ok or the road's wait is over; only the first hashes a password. */
+  async function probe(address: string): Promise<ReviewRoadTestDto> {
+    const started = deps.clock.now().getTime();
+    let first = true;
+    for (;;) {
+      let last: RouterCheckAnswer;
+      try {
+        last = await client.check(address, first);
+      } catch (error) {
+        if (error instanceof RouterCpuLimitError && first)
+          return result(ReviewRoadFailure.CpuLimit, null);
+        if (error instanceof RouterRefusedError && error.status === 401)
+          return result(ReviewRoadFailure.Unauthorized, null);
+        log.warn({ err: error }, 'the review router check failed');
+        return result(ReviewRoadFailure.RouterUnreachable, null);
+      }
+      first = false;
+      if (last.ok) return result(null, last);
+      // The router counts only the door's own 401 as a refused signature.
+      if (last.status === 401) return result(ReviewRoadFailure.DoorRefused, last);
+      if (deps.clock.now().getTime() - started >= ROAD_WAIT_MS)
+        return result(ReviewRoadFailure.TunnelDown, last);
+      await pause(PROBE_GAP_MS);
+    }
+  }
+
+  async function test(): Promise<ReviewRoadTestDto> {
+    const current = settings.read();
+    if (current === null) throw new ConflictError('Connect this Mac to a router first.');
+    problem = null;
+    const release = deps.tunnel.hold();
+    let tested: ReviewRoadTestDto;
+    try {
+      tested = await probe(current.address);
+      if (tested.failure === ReviewRoadFailure.TunnelDown) {
+        const road = deps.tunnel.status();
+        problem =
+          road.refusal ??
+          (road.state === ReviewTunnelState.Running
+            ? 'The tunnel runs, but the router got no answer through it in 20 s.'
+            : `The tunnel was still ${road.state} after 20 s.`);
+      }
+    } finally {
+      release();
+    }
+    lastTest = tested;
+    return tested;
+  }
+
+  async function disconnect(): Promise<ReviewRouterStatusDto> {
+    const current = settings.read();
+    if (current === null) return status();
+    // Test, the one hold in R1, runs one at a time with this, so the road is already let go of.
+    let left: string | null = null;
+    try {
+      await client.deleteInstall(current.address);
+    } catch (error) {
+      left = `The router couldn't be told (${words(error)}), so the tunnel ${current.tunnelHostname} is still in its Cloudflare account; the setup guide says how to delete it by hand.`;
+    }
+    const failures = removeSecrets(SECRET_ACCOUNTS);
+    settings.clear();
+    lastTest = null;
+    problem =
+      [
+        ...(left === null ? [] : [left]),
+        ...failures.map((f) => `A Keychain item stayed: ${f}`),
+      ].join(' ') || null;
+    log.info({ install: current.install, left: left !== null }, 'this Mac left its review router');
+    return status();
+  }
+
+  return {
+    status,
+    connect: (body) => oneAtATime(() => connect(body)),
+    test: () => oneAtATime(test),
+    disconnect: () => oneAtATime(disconnect),
+  };
+}
