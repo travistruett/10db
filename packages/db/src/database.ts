@@ -5,6 +5,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { z } from 'zod';
 import { holdsPrePlaybookRouting, playbookMoveRan } from './pre-playbook-routing';
+import { countQueries } from './query-count';
 import * as schema from './schema';
 
 export type TendbDatabase = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
@@ -28,6 +29,7 @@ export function openDatabase(
   client.pragma('foreign_keys = ON');
   client.pragma('busy_timeout = 5000');
   client.pragma('synchronous = NORMAL');
+  countQueries(client);
   return drizzle({ client, schema });
 }
 

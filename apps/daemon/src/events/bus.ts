@@ -1,4 +1,5 @@
 import type { DaemonEvent } from '@10db/contracts';
+import { meteredCallback, WorkKind } from '../slow-work';
 
 export interface EventBus {
   publish(events: readonly DaemonEvent[]): void;
@@ -9,11 +10,12 @@ export interface EventBus {
 export function createEventBus(
   onListenerError: (error: unknown) => void = () => undefined,
 ): EventBus {
-  const listeners = new Set<(event: DaemonEvent) => void>();
+  // Keyed by the function subscribed: subscribing the same one twice is one listener, not two.
+  const listeners = new Map<(event: DaemonEvent) => void, (event: DaemonEvent) => void>();
   return {
     publish(events) {
       for (const event of events) {
-        for (const listener of listeners) {
+        for (const listener of listeners.values()) {
           try {
             listener(event);
           } catch (error) {
@@ -23,7 +25,10 @@ export function createEventBus(
       }
     },
     subscribe(listener) {
-      listeners.add(listener);
+      // Timed as a unit of work, and named by the code that subscribed, since a listener is an inline function.
+      if (!listeners.has(listener)) {
+        listeners.set(listener, meteredCallback(WorkKind.Subscriber, listener));
+      }
       return () => {
         listeners.delete(listener);
       };

@@ -14,7 +14,7 @@ import {
 } from '@10db/contracts';
 import { and, desc, eq, exists, inArray, not, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
-import { INBOX_URGENCY_ORDER, toInboxItemDto } from './inbox';
+import { INBOX_URGENCY_ORDER, toInboxItemDtos } from './inbox';
 import { sendIsOut, textMatches } from './inbox-sql';
 import { ofActiveProject } from './projects';
 import type { DbReader } from './store';
@@ -139,9 +139,10 @@ export function openRowsPage(
 
   const ids = shown.flatMap((row) => row.ids);
   const byId = new Map(
-    (ids.length === 0 ? [] : db.select().from(items).where(inArray(items.id, ids)).all()).map(
-      (row) => [row.id, toInboxItemDto(db, row)] as const,
-    ),
+    toInboxItemDtos(
+      db,
+      ids.length === 0 ? [] : db.select().from(items).where(inArray(items.id, ids)).all(),
+    ).map((item) => [item.id, item] as const),
   );
   const pageItems = ids.flatMap((id) => {
     const item = byId.get(id);

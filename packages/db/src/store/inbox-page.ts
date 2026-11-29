@@ -14,7 +14,7 @@ import {
 import { and, asc, count, desc, eq, exists, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
-import { toInboxItemDto } from './inbox';
+import { toInboxItemDtos } from './inbox';
 import { openRowsPage, type InboxPlacement } from './inbox-open-rows';
 import { SENT_AT, sendIsOut, textMatches } from './inbox-sql';
 import { ofActiveProject } from './projects';
@@ -164,7 +164,7 @@ export function pageInbox(
     .limit(q.pageSize + 1)
     .offset(keyset ? 0 : (page - 1) * q.pageSize)
     .all();
-  const found = read.slice(0, q.pageSize).map((row) => toInboxItemDto(db, row));
+  const found = toInboxItemDtos(db, read.slice(0, q.pageSize));
   const rows = found.map((item): InboxRowRef => ({
     key: item.id,
     sort: inboxRowSort(state, { ...item, sentAt: item.send?.sentAt ?? null }),

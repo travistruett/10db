@@ -64,7 +64,7 @@ export interface KeptWorkGate {
    * run, and launches on the tick after. Runs of a pass, runs of a batch that is not open, and runs
    * W9 holds pass: their own rules hold them. A restart asks again; the put-back is idempotent.
    */
-  ready(run: WorkstreamDto): boolean;
+  ready(run: Pick<WorkstreamDto, 'id' | 'state' | 'taskId' | 'batchId' | 'projectId'>): boolean;
   /**
    * A failed run's work is about to leave Your folder for its lane branch. Until the returned
    * function is called the run does not launch, so a Retry never starts on files the take-out is
@@ -83,7 +83,10 @@ export type KeptWorkGateContext = Pick<
  * Whether `run` waits for its task's saved work: it is queued, its task has saved work and no pass
  * holds the task, its batch, if it has one, is open, and no pass holds the Your folder it runs in.
  */
-function waitsForPutBack(db: DbReader, run: WorkstreamDto): boolean {
+function waitsForPutBack(
+  db: DbReader,
+  run: Pick<WorkstreamDto, 'state' | 'taskId' | 'batchId' | 'projectId'>,
+): boolean {
   if (run.state !== WorkstreamState.Queued) return false;
   const task = getTask(db, run.taskId);
   if (getTaskKeptWork(db, task.id) === null || passHoldingTask(db, task) !== undefined)
