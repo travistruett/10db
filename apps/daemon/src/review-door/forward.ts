@@ -35,12 +35,18 @@ export interface OpenAnswer {
   end(): Promise<void>;
 }
 
+/** The message's framing, which a `Connection` header can't make hop-by-hop. */
+const FRAMING = new Set(['content-length', 'transfer-encoding']);
+
 /** Header names the `Connection` header lists, which are hop-by-hop for this message. */
 function connectionNamed(raw: readonly string[]): Set<string> {
   const named = new Set<string>();
   for (let i = 0; i + 1 < raw.length; i += 2) {
     if (raw[i]?.toLowerCase() !== 'connection') continue;
-    for (const name of (raw[i + 1] ?? '').split(',')) named.add(name.trim().toLowerCase());
+    for (const name of (raw[i + 1] ?? '').split(',')) {
+      const lower = name.trim().toLowerCase();
+      if (!FRAMING.has(lower)) named.add(lower);
+    }
   }
   return named;
 }
@@ -70,11 +76,14 @@ function appCookies(value: string): string {
     .join('; ');
 }
 
-/** The request's headers as the guest server gets them. */
+/** The request's headers as the guest server gets them, without framing: `forward` sets it. */
 export function inboundHeaders(raw: readonly string[], host: string): string[] {
   const kept = endToEnd(
     raw,
-    (name) => name === 'host' || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix)),
+    (name) =>
+      name === 'host' ||
+      name === 'content-length' ||
+      DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix)),
   );
   const out: string[] = ['Host', host];
   for (let i = 0; i + 1 < kept.length; i += 2) {
@@ -137,13 +146,14 @@ export function forward(input: {
       resolve();
     });
   });
-  // `Transfer-Encoding` is hop-by-hop, and Node frames a piped body by default only for some
-  // methods; without framing named here a body would be read by the guest as a request of its own.
-  const chunked =
-    request.headers['transfer-encoding'] !== undefined &&
-    request.headers['content-length'] === undefined;
-  const sized = request.headers['content-length'] !== undefined;
+  // The body's framing is set here from what Node's parser read, never left to the headers that
+  // pass through: Node frames a piped body by default only for some methods, and a body with no
+  // framing would be read by the guest as a request of its own.
+  const declared = request.headers['content-length'];
+  const sized = declared !== undefined;
+  const chunked = !sized && request.headers['transfer-encoding'] !== undefined;
   const headers = inboundHeaders(request.rawHeaders, generation.host);
+  if (sized) headers.push('Content-Length', String(Number(declared)));
   if (chunked) headers.push('Transfer-Encoding', 'chunked');
   const upstream = httpRequest({
     host: '127.0.0.1',
