@@ -105,14 +105,20 @@ async function measure(
     },
   });
   let measured: Measured | null = null;
-  for await (const message of q) {
-    if (message.type !== 'assistant' || measured !== null) continue;
-    const u = message.message.usage;
-    measured = {
-      input:
-        u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
-      usage: await q.getContextUsage({ detail: 'full' }),
-    };
+  // With one turn the model may answer with a tool call, and the query then ends in an error
+  // result. The first response has arrived by then, and its usage is all this reads.
+  try {
+    for await (const message of q) {
+      if (message.type !== 'assistant' || measured !== null) continue;
+      const u = message.message.usage;
+      measured = {
+        input:
+          u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+        usage: await q.getContextUsage({ detail: 'full' }),
+      };
+    }
+  } catch (error) {
+    if (measured === null) throw error;
   }
   if (measured === null) throw new LaneContextError('the query ended with no response');
   return measured;
@@ -273,7 +279,10 @@ function laneUsage(): Usage {
         const [prefix, server] = block.name.split('__');
         if (prefix === 'mcp' && server !== undefined) bump(byServer, server);
         const skill = z.object({ skill: z.string() }).safeParse(block.input);
-        if (block.name === 'Skill' && skill.success) bump(bySkill, skill.data.skill);
+        // A lane calls a skill by a prefixed name (`yours:debugging`, `figma:figma-use`) that
+        // differs from the listing's, so calls are counted under the skill's bare name.
+        if (block.name === 'Skill' && skill.success)
+          bump(bySkill, skill.data.skill.split(':').at(-1) ?? skill.data.skill);
       }
     }
     calls += ids.size;
@@ -442,7 +451,7 @@ function setupItems(m: Measured, usage: Usage | null): string[] {
     ),
     ...(m.usage.skills?.skillFrontmatter ?? []).map(
       (s) =>
-        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${used(usage?.bySkill, s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`)} |`,
+        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${used(usage?.bySkill, s.name.split(':').at(-1) ?? s.name)} |`,
     ),
     ...m.usage.agents.map(
       (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - |`,
@@ -463,7 +472,7 @@ function writeOut(
       : `${String(perDay)} calls in the last 24 h of lane transcripts`;
   const table = [
     BEGIN,
-    `Measured on ${args.model ?? "the login's default model"},${mode} mode, ${new Date().toISOString().slice(0, 10)}; per day at ${callsNote}.`,
+    `Measured on ${args.model ?? "the login's default model"}, ${mode} mode, ${new Date().toISOString().slice(0, 10)}; per day at ${callsNote}.`,
     '',
     '| Piece | Whose | Tokens | Tokens a day |',
     '| --- | --- | ---: | ---: |',
