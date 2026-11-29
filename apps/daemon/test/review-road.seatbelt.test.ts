@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, get } from 'node:http';
 import { createServer, type Server } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '../src/log';
@@ -194,7 +194,13 @@ describe.skipIf(!SEATBELT)("cloudflared's profile (Seatbelt)", () => {
     };
     const v4 = await listen(answer());
     const v6 = await listen(answer(), 0, '::1');
-    await listen(answer(), 7844);
+    // On every address, so the Mac's own LAN address answers on 7844 too, as R0 measured it.
+    await listen(answer(), 7844, '0.0.0.0');
+    const own = Object.values(networkInterfaces())
+      .flat()
+      .find((address) => address?.family === 'IPv4' && !address.internal)?.address;
+    expect(own, "the Mac's own non-loopback IPv4 address").toBeDefined();
+    const ownAddress = own ?? '';
     const doorSocket = join(root, 'door.sock');
     const door = createHttpServer((_request, response) => response.end(`door-${token}`));
     servers.push(door);
@@ -213,11 +219,13 @@ describe.skipIf(!SEATBELT)("cloudflared's profile (Seatbelt)", () => {
     // Outside the profile every listener answers, so a refusal inside it is the profile's.
     writeFileSync(join(root, 'open.sb'), '(version 1)\n(allow default)\n');
     expect((await dial(join(root, 'open.sb'), '127.0.0.1', '7844')).status).toBe(0);
+    expect((await dial(join(root, 'open.sb'), ownAddress, '7844')).status).toBe(0);
 
     for (const [host, port] of [
       ['127.0.0.1', String(v4)],
       ['::1', String(v6)],
       ['127.0.0.1', '7844'],
+      [ownAddress, '7844'],
     ] as const) {
       const got = await dial(nc, host, port);
       expect(got.status, `${host} port ${port}`).not.toBe(0);
