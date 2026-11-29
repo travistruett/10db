@@ -1,7 +1,7 @@
 import { DevicePlatform } from '@10db/contracts';
 import { Button, Paper, Stack, Text } from '@mantine/core';
 import { useElementSize } from '@mantine/hooks';
-import { useEffect } from 'react';
+import { useEffect, type Ref } from 'react';
 import { useDaemonStatus } from '../daemon/provider';
 import { useNow } from '../shell/relative';
 import { thisPlatform } from './pairing';
@@ -48,6 +48,24 @@ export function CantReachMacHelp() {
   );
 }
 
+/**
+ * The help in a bordered card, as both the in-app banner and the connecting screen show it, so the left-aligned text
+ * sits in a frame rather than floating under the centered status line.
+ */
+export function CantReachMacCard({
+  ref,
+  className,
+}: {
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <Paper ref={ref} withBorder radius="md" p="sm" className={className} role="status">
+      <CantReachMacHelp />
+    </Paper>
+  );
+}
+
 /** The help in a banner above the places, once the phone has been reconnecting for `CANT_REACH_AFTER_MS`. */
 export function CantReachMacBanner() {
   const status = useDaemonStatus();
@@ -69,16 +87,5 @@ function ReconnectingSince({ since }: { readonly since: number }) {
     };
   }, [shown, height]);
   if (!shown) return null;
-  return (
-    <Paper
-      ref={ref}
-      withBorder
-      radius="md"
-      p="sm"
-      className={classes['bottomBanner']}
-      role="status"
-    >
-      <CantReachMacHelp />
-    </Paper>
-  );
+  return <CantReachMacCard ref={ref} className={classes['bottomBanner']} />;
 }
