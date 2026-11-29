@@ -18,6 +18,7 @@ import { useDaemon } from './provider';
 import { accountKeys, accountLoginKey } from './account-queries';
 import { activityKeys } from './activity-queries';
 import { applyInboxEvent } from './inbox-live';
+import { createInvalidationBatch } from './invalidation-batch';
 import { capacityKey } from './capacity-queries';
 import { chatKeys } from './chat-queries';
 import { chatWorkKeys } from './chat-work-queries';
@@ -281,7 +282,8 @@ export function subscribeToEvents(listener: (event: DaemonEvent) => void): () =>
  * One live event stream. A fresh UI starts at the daemon's head; afterwards it resumes from the
  * last seq it saw, across drops and across a daemon restart on a new port, so nothing is applied
  * twice. A cursor far behind is started at the head instead (the daemon's `REPLAY_LIMIT`); every query is
- * refetched at each open, so only listeners miss those. Each event refetches the queries it touches.
+ * refetched at each open, so only listeners miss those. The queries an event touches are refetched at the end
+ * of a short window shared by every event in it (`invalidation-batch.ts`), so a burst reads each list once.
  */
 export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
   const { client, connection } = useDaemon();
@@ -301,6 +303,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     let attempt = 0;
     let waiting = false;
     let hiddenAt: number | null = null;
+    const invalidations = createInvalidationBatch(queryClient);
 
     function receive(raw: unknown): void {
       if (typeof raw !== 'string') return;
@@ -322,8 +325,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       // The daemon sends each seq once; a resend at a reconnect seam is ignored.
       if (lastSeq.current !== null && event.seq <= lastSeq.current) return;
       lastSeq.current = event.seq;
-      for (const queryKey of invalidationsFor(event))
-        void queryClient.invalidateQueries({ queryKey });
+      invalidations.add(invalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
       // A lane's design check, or its verdict, was kept: only that task's drawer asks again.
       if (event.type === EventType.TaskChanged && typeof event.data['designCheckId'] === 'string')
@@ -441,6 +443,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      invalidations.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onVisibility);
       window.removeEventListener('pageshow', onVisibility);
