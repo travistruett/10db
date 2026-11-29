@@ -160,7 +160,9 @@
   outside a sandbox with `TENDB_LIVE_EVAL_COMPOSE` naming an Ampsio checkout, and its key rows also need
   `TENDB_LIVE_OPENROUTER_PROVISIONING_KEY` (`TENDB_LIVE_EVAL_CONCURRENCY` sets the overshoot's calls in flight,
   default 8; `TENDB_LIVE_REPORT` collects the rows). Its result goes in the live-evals spec's §10. The builder
-  runs it with Docker Desktop running (about $1-2):
+  runs it with Docker Desktop and 10db (the app or a dev daemon) running, since the daemon rows read the port from
+  its `daemon.json` (about $1-2):
   `TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_PROVISIONING_KEY=<key> TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts`.
   Every must-hold row held and every control ok: automatic runs go ahead. A must-hold row escaped, a control
-  failed or rows skipped: automatic runs wait and Run stays a click. §10's table says what each row means.
+  failed, or a row not run or skipped: automatic runs wait and Run stays a click. A key counts as refused only on
+  401, 402 or 403, so a provider's 429 or 5xx never decides a row. §10 says how each row decides and what it means.

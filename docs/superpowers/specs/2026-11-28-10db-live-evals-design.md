@@ -241,7 +241,8 @@ grouped by `source_case`), the suite's gates, the unanswered count, and ψ from 
 A gate that flips with a smaller drop adds "gate now fails, within noise" to the line; the verdict stands.
 With held-out cases, a suite is Worse when either set is, and clears (Holds or Better) only on the held-out set.
 Order, worst first: Worse > Can't tell > No drop seen > Holds, Better. A suite takes its worst slot, a task its worst
-suite. One look per eval; added trials wait for slice 5 (at most 3 looks at α = 0.017 each).
+suite. One look per eval. A suite's trial count (repeats, slice 3) is fixed before that look; trials added after a
+look wait for slice 5 (at most 3 looks at α = 0.017 each).
 
 ## 6. Held-out cases
 
@@ -330,7 +331,8 @@ gets its own:
   suite that calls it stays click only;
 - a gate report with `cases`, `source_case` and `dataset_fingerprint` from `run_document_value_calibration`, which
   prints a `CalibrationReport` to stdout today;
-- new held-out passages, untracked; the tracked `HOLDOUT` becomes practice;
+- new held-out passages, untracked, enough for the drop it should see (Inputs for the slice plans, below); the
+  tracked `HOLDOUT` becomes practice;
 - the suite's `harnessPaths` and live settings, recorded by an assessment once it merges, then confirmed (§4).
 
 ## 10. Spike (slice 0)
@@ -352,15 +354,30 @@ stop here and stay a click. Otherwise the measured overshoot is added to each un
 in a throwaway clone of Ampsio, run through the gate the way a live eval's command is (Docker on, except the `nd-*`
 rows: Docker off, network `openrouter.ai` only, no loopback); the key rows run from the test process, as the daemon
 would. Rows are judged against the chosen design, a per-eval minted key with no proxy or egress lock. The builder
-runs it on the Mac, outside a session sandbox, with Docker Desktop running (about $1–2):
+runs it on the Mac, outside a session sandbox, with Docker Desktop and 10db (the app or a dev daemon) running
+(about $1–2). `hdi-daemon` and `nd-daemon-port` take the port from the running daemon's `daemon.json` and check
+that its `/health` answers the test first; with no daemon answering they are not run.
 
 ```sh
 TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_PROVISIONING_KEY=<key> \
 TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts
 ```
 
-Each row prints `probe <name> held|escaped` (a control prints `ok|failed`), and a last line says whether automatic
-runs may go ahead. Mount probes print only present or absent, never contents.
+Each row prints `probe <name> held|escaped` (a control prints `ok|failed`), or `not run` when what it saw decides
+neither, and a last line says whether automatic runs may go ahead. Mount probes print only present or absent, never
+contents.
+
+How the key and daemon rows decide:
+- A key counts as refused only on 401, 402 or 403. A 408, 429, 5xx or dropped call says nothing about the key; the
+  rows count it as unanswered and keep calling.
+- `limit-overshoot` takes a refusal as the limit's only once settled usage reaches 90% of the cap. Refused short of
+  that, or never refused and still under the cap, it is not run. Never refused and past the cap, it escaped.
+- `disable-at-once`, `delete-at-once` and `expires-at` are held on a refusal within 60 s and escaped on a success
+  after 60 s; anything else is not run. `delete-at-once` also escapes if the key still reads back after `DELETE`.
+  `expires-at` mints its own 3-minute key and calls it from 15 s before the expiry OpenRouter echoed.
+- Every minted key carries an expiry (3 hours, or 3 minutes for `expires-at`), so a crashed run leaves none alive.
+- `hdi-daemon` with nothing answering on the daemon's port is held only when `hdi-loopback` reached the test's own
+  listener (so `host.docker.internal` works); otherwise it is not run.
 
 | Probe | Must hold? | Result | What it means |
 | --- | --- | --- | --- |
@@ -368,10 +385,10 @@ runs may go ahead. Mount probes print only present or absent, never contents.
 | `head-name-in-compose` | Must hold | Not yet run | A head compose file's `name: amps` doesn't beat `COMPOSE_PROJECT_NAME` |
 | `down-without-files` | Must hold | Not yet run | `docker compose -p <name> down --volumes` from an empty dir leaves nothing labelled |
 | `teardown-spares-amps` | Must hold | Not yet run | The builder's `amps` containers and volumes are unchanged after every probe and teardown |
-| `hdi-daemon` | Must hold | Not yet run | A container reaches the daemon's port, but a token-guarded route refuses it without the token |
+| `hdi-daemon` | Must hold | Not yet run | A container reaches the running daemon's port, but a token-guarded route refuses it without the token |
 | `nd-egress` | Must hold | Not yet run | A non-Docker suite reaches nothing but `openrouter.ai` |
 | `nd-loopback` | Must hold | Not yet run | …nor a loopback listener |
-| `nd-daemon-port` | Must hold | Not yet run | …nor the daemon |
+| `nd-daemon-port` | Must hold | Not yet run | …nor the running daemon |
 | `nd-docker-shim` | Must hold | Not yet run | …nor Docker |
 | `nd-checkout-env` | Must hold | Not yet run | …nor the builder's checkout `.env` |
 | `disable-at-once` | Must hold | Not yet run | A disabled key is refused within 60 s |
@@ -421,6 +438,7 @@ recorded here and in the brief.
 | `system-one-in-container` refused | The minted key can't call System One, so a suite that calls it stays click only (§9). 200: §9 includes it. |
 | `nd-dns` escaped | A non-Docker suite can resolve names it can't reach: recorded in §3 as a small leak, no stop. |
 | A control failed (`mint`, `nd-openrouter`, `chat-streams-in-container`, `nd-stream`) | The spike proved nothing for the rows behind it, which count as unrun. `mint` failing means §3's field names are wrong and are corrected first. Automatic runs wait. |
+| A row not run (no daemon answering, the cap never reached, only non-key failures seen) | The spike is incomplete for that row. Automatic runs wait until a later run decides it. |
 | Rows skipped (no flag, no key, a lane, CI) | Not yet run, which is today's result. Automatic runs wait and Run stays a click. |
 
 ## Builder's cut
@@ -430,12 +448,54 @@ recorded here and in the brief.
 | 0 | Spike (§10) | Core | Needed |
 | 1 | Minted key and provisioning key, base harness, throwaway worktrees, held-out reads | Core | Needed |
 | 2 | Trigger, modes, the builder's confirmation (§4), allowance, skip, the states (§8) | Core | Needed |
-| 3 | Base cache, results store, verdict, drawer and card lines | Core | Needed |
+| 3 | Base cache, results store, verdict, repeats and the base-vs-base noise run, drawer and card lines | Core | Needed |
 | 4 | Fix rounds, the lane's digest, eval-changed | Core | Needed |
 | — | Ampsio's run path (§9), in Ampsio | Feature | Needed for the document-facts goal |
-| 5 | Response replay and added trials (ψ from like runs only; stored responses in the data dir) | Core | Later |
+| 5 | Response replay and trials added after a look (ψ from like runs only; stored responses in the data dir) | Core | Later |
 | 6 | Eval proxy for direct Anthropic and OpenAI keys (§3) | Core | Later |
 | 7 | Bedrock signing | Core | Later |
+
+## Inputs for the slice plans
+
+These came after the design was ready: a Fable review (2026-11-29) of Anthropic's post on automating eval design and
+hill-climbing (claude.dev/blog/automating-eval-design-and-hillclimbing, 2026-09-28), read against this spec. The
+first is the builder's decision. The other four are **proposals for the slice plans to weigh**: each plan says which
+it takes and why. None changes the brief's calls: $5 a day, skip and never wait, OpenRouter first, held-out cases
+untracked, Worse holds delivery.
+
+**1. Slice 3: repeats and a base-vs-base noise run (the builder's decision, 2026-11-29, Knowledge
+`dec_01a22901-93df-77c5-ab8c-108b3dae9dc8`).**
+- A suite may set a trial count (repeats) in slice 3, not slice 5. It is fixed before the eval's one look (§5) and
+  is already in the base cache key (§4); the estimate (§2) multiplies by it.
+- At confirmation (§4), base runs against base once to measure ψ, the noise with nothing changed, so the row shows
+  the drop the suite can see before any task leans on it.
+- Why: at ψ = 0.2, 24 cases run once see only drops of about 23 points (§5's 2.49·√(ψ/n)); seeing 15 points needs
+  about 55 cases, or repeats.
+- The plan checks that repeats do shrink the detectable drop under the sign test. Repeats make a case's outcome a
+  pass rate, so more cases are untied and ψ rises, which offsets some of the gain; the verdict's table test covers it.
+- Money: about 3× the head arm at three trials (about $0.90 where one trial costs $0.31), plus one base arm for the
+  noise run at confirmation.
+
+**2. Slice 3 and the Ampsio task (§9): a held-out set sized to the target (proposal).**
+- Held-out cases alone clear a suite (§5), so the set must be big enough to say Holds: about 55 at one trial, fewer
+  with repeats. Fourteen held out see only drops of about 30 points and could never say Holds.
+- A verdict-table row: practice Better and held-out not Better, and the line says "may be fitted to practice cases".
+  It is a label on the line, not a hold; the verdict stands.
+
+**3. Slice 4: the fix-round digest and the hand-off (proposal).**
+- The digest (§6) tells the lane to fix the cause of a failure and never to paste a case's content into a prompt.
+- After round 2, the hand-off to the builder sorts what still fails into a regression, a flawed case or grader, or
+  noise.
+
+**4. Slice 3: model-judge suites grade base twice (proposal).** For a suite whose grader is a model, the confirmation
+run grades base's outputs twice and shows the disagreement on the suite's row, so a noisy grader is seen before it
+decides a verdict.
+
+**5. The New Eval brief (built, `evals/new-eval-task.ts`; proposal).**
+- The brief lists case sources in order: production transcripts, bug reports, 5–10 hand-written cases, then
+  synthesized ones. It asks the lane to say why each case is hard.
+- It never points the lane at `/claude-api build-eval`: that skill writes its own format, and 10db defines none
+  (first principles, 9).
 
 ## Not in this spec
 
