@@ -1,8 +1,11 @@
-import { LinkRoute, ReviewLabel } from '@10db/contracts';
+import { GuestBrowserHost, LinkRoute, ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The table's file name in the door's folder; the daemon replaces it whole, by rename. */
 export const TABLE_FILE = 'table.json';
+
+/** The picker's script in the door's folder, which the daemon puts there before each start. */
+export const PICKER_FILE = 'picker.js';
 
 /** Only Live and Draining generations are in the table; a Held one never is. */
 export const GenerationState = { Live: 'live', Draining: 'draining' } as const;
@@ -11,6 +14,10 @@ export type GenerationState = (typeof GenerationState)[keyof typeof GenerationSt
 /** `app`: the guest build lets the shell frame it. `rewrite`: the door sets the framing headers. */
 export const Framing = { App: 'app', Rewrite: 'rewrite' } as const;
 export type Framing = (typeof Framing)[keyof typeof Framing];
+
+/** `inject`: the door adds the picker's script tag to the app's pages. `off`: it leaves them alone. */
+export const PickerRule = { Inject: 'inject', Off: 'off' } as const;
+export type PickerRule = (typeof PickerRule)[keyof typeof PickerRule];
 
 /** Whether a request for a service-worker script reaches the app. */
 export const ServiceWorkerRule = { Refuse: 'refuse', Allow: 'allow' } as const;
@@ -39,7 +46,9 @@ export interface DoorLink {
   quotaFrom: string;
   /** The review shell's origin, which `framing: rewrite` lets frame the app. */
   shellOrigin: string;
-  adapter: { framing: Framing; serviceWorker: ServiceWorkerRule };
+  adapter: { framing: Framing; serviceWorker: ServiceWorkerRule; picker: PickerRule };
+  /** Hosts the reviewer's browser may load from and call, beside the app's own origin. */
+  browserHosts: string[];
   generations: DoorGeneration[];
 }
 
@@ -83,7 +92,10 @@ const Link = z.strictObject({
   adapter: z.strictObject({
     framing: z.enum([Framing.App, Framing.Rewrite]),
     serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),
+    picker: z.enum([PickerRule.Inject, PickerRule.Off]),
   }),
+  // Each goes into a policy header: the contracts' host rule holds no space, comma, semicolon or quote.
+  browserHosts: z.array(GuestBrowserHost).max(100),
   generations: z
     .array(Generation)
     .refine(

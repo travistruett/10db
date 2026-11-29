@@ -707,7 +707,7 @@ export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
  * A host the reviewer's browser may call, with an optional port, as the door's table writes a host. It goes
  * into a policy header, so nothing else parses: no scheme, path, space, comma or semicolon.
  */
-const GuestBrowserHost = z
+export const GuestBrowserHost = z
   .string()
   .trim()
   .max(260)

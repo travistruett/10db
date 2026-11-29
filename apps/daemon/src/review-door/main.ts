@@ -6,6 +6,7 @@
  * Started as `node review-door.mjs <folder>`; reads the key and then reload lines on stdin and
  * writes table and mail lines on stdout. It answers only what the Worker signed (`requests.ts`).
  */
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
@@ -17,7 +18,7 @@ import type { OpenAnswer } from './forward';
 import { LinkLimits, type LabelUse } from './limits';
 import { DoorInLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { answerRequest, refuseConnect, refuseUpgrade } from './requests';
-import { DoorTable, TABLE_FILE } from './table';
+import { DoorTable, PICKER_FILE, TABLE_FILE } from './table';
 
 /** Limits held before any signature is checked. */
 const MAX_CONNECTIONS = 256;
@@ -67,6 +68,21 @@ function countChanged(): void {
 
 const limits = new LinkLimits(countChanged);
 
+/** The picker's file, read at the first request for it: a run serves the one it found. */
+let pickerRead = false;
+let pickerFile: Buffer | null = null;
+function picker(): Buffer | null {
+  if (!pickerRead) {
+    pickerRead = true;
+    try {
+      pickerFile = readFileSync(join(dir ?? '', PICKER_FILE));
+    } catch {
+      pickerFile = null;
+    }
+  }
+  return pickerFile;
+}
+
 function serve(request: IncomingMessage, response: ServerResponse): void {
   // The socket binds only on the key line, so a request never comes without a key.
   if (key === null) {
@@ -81,6 +97,7 @@ function serve(request: IncomingMessage, response: ServerResponse): void {
         limits,
         answers,
         mail: () => process.stdout.write(lineOf({ kind: 'mail' })),
+        picker,
       },
       request,
       response,
