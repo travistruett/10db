@@ -149,7 +149,8 @@ import {
   deleteSignOffWait,
   lastTakeOut,
   listAccountModels,
-  listModelProfiles,
+  findModelProfileOfModel,
+  hasModelProfiles,
   latestHandoffForStep,
   latestPassTurn,
   latestToolOp,
@@ -3057,8 +3058,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const project = getProject(db, row.projectId);
     const inputs = routingInputs(db, { ...project, accountId: account.id });
     // A step whose model the account refused starts over in that model's tier.
-    const plannedTier =
-      listModelProfiles(db).find((p) => p.model === step.model)?.tier ?? undefined;
+    const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
     const task = getTask(db, row.taskId);
     // The effort and fallback rung the playbook gives this role now; the step keeps what it was planned with.
     const resolved = resolveSteps({
@@ -3409,7 +3409,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     if (isModelTier(launchStep.model)) {
       // Before the catalogue is first read no profile of this provider exists, which says nothing about the account.
-      if (!listModelProfiles(db).some((p) => p.provider === provider))
+      if (!hasModelProfiles(db, provider))
         return { kind: 'awaiting_profiles', providerSessionId: null };
       return {
         kind: 'held',

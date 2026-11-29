@@ -230,6 +230,8 @@ export function listWorkstreams(
     states?: readonly WorkstreamState[];
     projectId?: ProjectId;
     batchId?: BatchId;
+    /** The runs of any of these batches, read together; an empty list picks none. */
+    batchIds?: readonly BatchId[];
     taskId?: TaskId;
   } = {},
 ): WorkstreamDto[] {
@@ -238,6 +240,10 @@ export function listWorkstreams(
   if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
   if (filter.taskId) where.push(eq(schema.workstreams.taskId, filter.taskId));
   if (filter.batchId) where.push(eq(schema.workstreams.batchId, filter.batchId));
+  if (filter.batchIds) {
+    if (filter.batchIds.length === 0) return [];
+    where.push(inArray(schema.workstreams.batchId, [...filter.batchIds]));
+  }
   return readWorkstreams(db, and(...where));
 }
 
