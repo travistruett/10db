@@ -80,7 +80,7 @@ const KEPT_TRAILER = '10db-kept';
 const TURN_TRAILER = '10db-turn';
 const NONE = 'none';
 
-/** The facts a review commit's trailers name: the kept commit it was laid from and the turn it shows. */
+/** What a review commit's trailers name: its kept commit (a full object id) and its turn. */
 const ReviewFacts = z.object({
   keptSha: PassTurnDto.shape.keptSha,
   throughTurn: PassTurnDto.shape.id.nullable(),
@@ -88,8 +88,9 @@ const ReviewFacts = z.object({
 
 /** The facts of `message`, git's text, as the trailers `keep` wrote; refused when they are not there. */
 function factsOf(message: string, sha: string): z.infer<typeof ReviewFacts> {
+  // The last of each: the trailer block ends the message, after a subject the caller wrote.
   const trailer = (key: string): string | undefined =>
-    new RegExp(`^${key}: (\\S+)$`, 'm').exec(message)?.[1];
+    [...message.matchAll(new RegExp(`^${key}: (\\S+)$`, 'gm'))].at(-1)?.[1];
   const keptSha = trailer(KEPT_TRAILER);
   const throughTurn = trailer(TURN_TRAILER);
   const parsed =
@@ -122,12 +123,14 @@ async function reviewCommitSteps(
       (t) => t.taskId === task.id && t.workstreamId === ws && t.settledAt !== null,
     );
     const turn = settled.at(-1)?.id ?? null;
+    // One line, so a title can't add a trailer of its own.
+    const subject = task.title.split(/[\r\n]/)[0] ?? '';
     const made = await deps.git.keepReview({
       repo,
       branch,
       ref: reviewRef(input.linkId, input.generation),
       layers,
-      message: `Review of ${task.title}\n\n${KEPT_TRAILER}: ${keptSha ?? NONE}\n${TURN_TRAILER}: ${turn ?? NONE}`,
+      message: `Review of ${subject}\n\n${KEPT_TRAILER}: ${keptSha ?? NONE}\n${TURN_TRAILER}: ${turn ?? NONE}`,
     });
     const [own] = await deps.git.commitMessagesSince(repo, made.base, made.sha);
     if (own?.sha !== made.sha)
