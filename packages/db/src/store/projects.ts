@@ -30,12 +30,26 @@ import {
 } from '@10db/contracts';
 import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { z } from 'zod';
 import * as schema from '../schema';
 import { defaultAccountId, getAccountRow, refuseAccountWithoutHarness } from './accounts';
 import { currentBatch, findUnfinishedBatch, listUnfinishedBatches } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { unfinishedCopyOf } from './local-copies';
 import type { DbReader, WriteContext } from './store';
+
+const DEFAULT_GUEST_ADAPTER = GuestAdapter.parse({});
+
+/**
+ * A stored adapter read leniently, so one odd row can't stop every project list from loading: a key the
+ * contract no longer has is dropped, and a field missing or no longer allowed reads as its default.
+ */
+const StoredGuestAdapter = z.object({
+  framing: GuestAdapter.shape.framing.catch(DEFAULT_GUEST_ADAPTER.framing),
+  picker: GuestAdapter.shape.picker.catch(DEFAULT_GUEST_ADAPTER.picker),
+  serviceWorker: GuestAdapter.shape.serviceWorker.catch(DEFAULT_GUEST_ADAPTER.serviceWorker),
+  data: GuestAdapter.shape.data.catch(DEFAULT_GUEST_ADAPTER.data),
+});
 
 /** The account a new project binds to: the one it names, else the default; never an archived one. */
 function accountFor(ctx: WriteContext, named: AccountId | undefined): AccountId {
@@ -107,7 +121,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     guestLoginCommand: null,
     guestDocker: false,
     guestBrowserHosts: [],
-    guestAdapter: GuestAdapter.parse({}),
+    guestAdapter: { ...DEFAULT_GUEST_ADAPTER },
     provider: Provider.Claude,
     createdAt: ctx.now,
     updatedAt: ctx.now,
@@ -122,9 +136,9 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
   return row;
 }
 
-/** A project that declared no guest adapter, or one stored before a field existed, reads with the defaults. */
+/** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
-  return { ...row, guestAdapter: GuestAdapter.parse(row.guestAdapter ?? {}) };
+  return { ...row, guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}) };
 }
 
 export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {

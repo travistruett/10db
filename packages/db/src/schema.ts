@@ -3067,7 +3067,7 @@ export const evalSweeps = sqliteTable(
 );
 
 /** The guest commands a link was built with, as the project had them at Create. */
-interface ReviewLinkCommands {
+export interface ReviewLinkCommands {
   build: string;
   start: string;
   teardown: string | null;
