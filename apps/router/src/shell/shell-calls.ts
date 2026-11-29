@@ -4,6 +4,7 @@ import type {
   REVIEW_SEND_NOTES_MAX,
   REVIEW_V,
   ReviewNoteStatus,
+  ReviewPick,
 } from '@10db/contracts';
 
 // The shell's four calls to its own origin and what it reads of their answers. Types come from the
@@ -42,9 +43,18 @@ export interface ShellView {
   ended: boolean;
 }
 
+/** A note being written or sent: its words, the route it is about and the element it was picked from. */
+export interface DraftNote {
+  text: string;
+  route: string;
+  pick: ReviewPick | null;
+  /** The picker's id for the pick, so the page's badge can be dropped; null for words only. */
+  pickId: string | null;
+}
+
 export interface PendingSend {
   sendId: string;
-  texts: string[];
+  notes: DraftNote[];
   sentAt: string;
 }
 
@@ -200,7 +210,7 @@ export function send(pending: PendingSend): Promise<Answer<SentNote[]>> {
   const body = {
     v: V,
     sendId: pending.sendId,
-    notes: pending.texts.map((note) => ({ route: '/', pick: null, text: note })),
+    notes: pending.notes.map(({ route, pick, text }) => ({ route, pick, text })),
     sentAt: pending.sentAt,
   };
   // The router counts the request's bytes; a body it would refuse isn't sent.
@@ -215,7 +225,7 @@ export function send(pending: PendingSend): Promise<Answer<SentNote[]>> {
       if (id === null) return null;
       return {
         id,
-        text: pending.texts[index] ?? '',
+        text: pending.notes[index]?.text ?? '',
         status: statusOf(note?.get('status')),
         version: null,
         reply: null,

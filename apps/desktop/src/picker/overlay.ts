@@ -22,6 +22,7 @@ const STYLE = `
 .badge { position: fixed; transform: translate(-50%,-50%); min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
   background: #f275be; color: #103c48; font: 600 11px/20px -apple-system, system-ui, sans-serif; text-align: center;
   box-shadow: 0 1px 4px rgba(0,0,0,.35); pointer-events: auto; cursor: pointer; }
+.report .badge { pointer-events: none; cursor: default; }
 .badge.flash { animation: flash .9s ease 2; }
 @keyframes flash { 50% { transform: translate(-50%,-50%) scale(1.5); } }
 .marquee { position: fixed; border: 1.5px dashed #f275be; background: rgba(242,117,190,.07); display: none; }
@@ -103,6 +104,16 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/**
+ * The styles go in as an adopted sheet: a `<style>` element is blocked by a page whose `style-src` is
+ * `'self'`, and a sheet built from script is not.
+ */
+function adoptStyle(root: ShadowRoot): void {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(STYLE);
+  root.adoptedStyleSheets = [sheet];
+}
+
 export interface Overlay {
   readonly host: HTMLElement;
   readonly hover: HTMLElement;
@@ -132,9 +143,7 @@ export interface Overlay {
 export function createOverlay(): Overlay {
   const host = document.createElement('tendb-picker');
   const root = host.attachShadow({ mode: 'closed' });
-  const style = document.createElement('style');
-  style.textContent = STYLE;
-  root.appendChild(style);
+  adoptStyle(root);
   const layer = el('div', 'layer', root);
   const hover = el('div', 'hover', layer);
   const tag = el('div', 'tag', hover);
@@ -217,4 +226,27 @@ export function place(node: HTMLElement, r: PickRect): void {
   node.style.top = `${String(r.y)}px`;
   node.style.width = `${String(r.width)}px`;
   node.style.height = `${String(r.height)}px`;
+}
+
+export interface ReportLayer {
+  readonly host: HTMLElement;
+  readonly hover: HTMLElement;
+  readonly tag: HTMLElement;
+  readonly marks: HTMLElement;
+}
+
+/**
+ * The layer a reviewer's page gets: the hover box and the numbered badges, with no pill, note or icons. Built
+ * from constructed nodes only, so it runs on a page that requires Trusted Types.
+ */
+export function createReportLayer(): ReportLayer {
+  const host = document.createElement('tendb-picker');
+  const root = host.attachShadow({ mode: 'closed' });
+  adoptStyle(root);
+  const layer = el('div', 'layer report', root);
+  const hover = el('div', 'hover', layer);
+  const tag = el('div', 'tag', hover);
+  const marks = el('div', '', layer);
+  document.documentElement.appendChild(host);
+  return { host, hover, tag, marks };
 }

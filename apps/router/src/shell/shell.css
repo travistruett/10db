@@ -247,3 +247,36 @@ blockquote {
   margin-top: auto;
   font-size: 12px;
 }
+
+button.toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.pick-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pick-chip[hidden] {
+  display: none;
+}
+
+.pick-chip .quiet-button {
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.pick-line {
+  font-size: 12px;
+  color: var(--muted);
+}

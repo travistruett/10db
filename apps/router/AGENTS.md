@@ -24,8 +24,8 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   every fetch of the tunnel goes through); only the Worker calls it. A Durable Object's fetch of the tunnel's name
   comes back in through the front door to the router's own route and gets "This link has ended" (seen live), so
   the object hands the check's `hello` back to the Worker (`ControlAnswer.hello`) and the shell's Send leaves the
-  mail hint to the Worker. Only the head is timed (4 s); a timeout, 502 or 530 is the asleep page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host, in any
-  spelling: the guard decodes escapes, collapses slashes, resolves dot segments and ignores case. The door
+  mail hint to the Worker. Only the head is timed (4 s); a timeout, 502 or 530 is the asleep page. No `/__10db/*` path but `open`, the asleep page's own script and `GET /__10db/picker.js` (exactly so, signed
+  under the session like an app path) is served on the app's host, in any spelling: the guard decodes escapes, collapses slashes, resolves dot segments and ignores case. The door
   key is kept per isolate for 60 s; the door's own 401 (it carries `DOOR_REFUSED_HEADER`) under a cached key
   asks the object again and, when the key changed and the request has no body, sends once more, so a rotation
   doesn't wait out the cache. An app's 401 is streamed as it is, with no object read, and the mark is removed
@@ -45,8 +45,12 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   request; a page reload has no fragment and resumes from the session cookie. Sign-out is seen from the
   shell's own `state` 401, never from a page inside the frame: the router's plain pages send
   `frame-ancestors 'none'`. A frame load counts as awake once it sends no asleep message for 500 ms
-  (`preview-frame.ts`). A Send's `sendId` is kept until the router answers; a note's route is `/` until
-  R2b's picker reports routes. Run it by hand against the stand-in with a tunnel handler that serves a page.
+  (`preview-frame.ts`). A Send's `sendId` is kept until the router answers.
+  The shell believes no frame message: `preview-frame.ts` takes every one through one listener (the frame's
+  window, the app's origin) and checks each field's type and length by hand (`readPickerMessage`), passing over
+  the rest. The panel's Select on Page toggle, a half-written pick, and each draft's route and pick follow the
+  plan's "shell's picker channel" table; picks live only in memory. A note with a pick carries the pick's
+  route, a words-only note the last `route` message (`/` before any). Run it by hand against the stand-in with a tunnel handler that serves a page.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
   each undone on a failure. Shapes are from Cloudflare's docs, not memory. Every failure (no answer, a wrong
   shape) is a `CloudflareApiError`; a failed delete keeps the install's ids, and a failed undo answers 502
