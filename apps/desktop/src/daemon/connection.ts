@@ -103,7 +103,12 @@ async function shellConnection(): Promise<DaemonConnection> {
   if (state.selected !== null) {
     const url = state.selected;
     const entry = state.hosts.find((host) => host.url === url);
-    if (entry?.paired !== true) throw new HostUnpairedError({ name: entry?.name ?? url, url });
+    if (entry?.paired !== true) {
+      // The window shows Pair Again in place of the app from its load (`main.tsx`). An item gone or refused since
+      // then (the secret is read only by `daemon_connection`) reloads into it rather than connecting for good.
+      window.location.reload();
+      throw new HostUnpairedError({ name: entry?.name ?? url, url });
+    }
   }
   const { url, token, host } = ShellConnectionSchema.parse(await invoke('daemon_connection'));
   // The selection can change between the two reads; the answer names the Mac it is for.

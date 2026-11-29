@@ -37,7 +37,7 @@ function UseThisMac({ onError }: { readonly onError: (reason: string) => void })
 
 /**
  * The Keychain refused the host's item (locked, denied). The item may be fine once it unlocks, and pairing again
- * would leave a second device on the host, so there is no code field: Retry reads the state again.
+ * would leave a second device on the host, so there is no code field: Retry asks the Keychain again.
  */
 function KeychainRefused({
   host,
@@ -67,7 +67,7 @@ function KeychainRefused({
           loading={checking}
           onClick={() => {
             setChecking(true);
-            readHostState().then(
+            readHostState({ retry: true }).then(
               (state) => {
                 setChecking(false);
                 const entry = state.hosts.find((listed) => listed.url === host.url);
