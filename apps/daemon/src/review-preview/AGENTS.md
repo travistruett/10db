@@ -51,33 +51,52 @@ Designed: promotion, Held and Draining (R3).
     with the door's `DoorCookies` rule, since one bad entry would stop every later table write.
   - A failure stops the server and removes the worktree, not the ref; an abort (`end`, `stop`) leaves the
     worktree to `end` or to the next build. The caller (`review-links/`) sets the generation Live or Failed.
+    A throw anywhere in a build, a start or a sign-in is a failure of that step, never a rejection: a
+    server is never left running unchecked, and the daemon's unhandled-rejection exit is never reached.
+  - `guestRun` answers within 10 s of its abort or timeout even when the gate's run never settles (a
+    process that left the group holds its output open): it ends what the command's ledger saw and answers
+    stopped or timed out, so a stuck build can't hold the queue, `end` or a teardown.
   - An exit while serving is restarted within `restart-budget.ts`'s budget (each failed try counts), on the
-    last port when it is free, signing in again; a new port goes to `onMoved`. Past the budget, or on a
-    failed bind check (every 30 s on the injected clock), the server is ended, its worktree kept, and
-    `onLost` fires. A stopped server gets SIGTERM, its group's kill 3 s on, then the ledger's end.
+    last port when it is free, signing in again; every successful restart, and every start again at
+    `resume`, calls `onMoved`, since the door's table needs the new cookies and maybe the port. Past the
+    budget, or on a failed bind check (every 30 s on the injected clock), the server is ended, its worktree
+    kept, the teardown run with Docker on (a container would keep the port), and `onLost` fires. A
+    stopped server gets SIGTERM, its group's kill 3 s on, then the ledger's end.
   - `end` aborts the running build or sign-in and waits for it, stops the server, runs
     `guestTeardownCommand` (2 minutes; a failure is logged and passed over) while the worktree exists,
     removes the worktree, deletes the review ref and the logs, then marks the generation Ended. Each step
     is skipped once done, so a failed `end` is safe to repeat. `stop` aborts builds and ends every server.
+    A folder at the worktree path is removed by hand only when git lists no worktree there.
   - `resume` relies on the daemon's start having reaped every ledger an earlier daemon left (the lane
-    ledger sweep). It sets a Building generation Queued, and starts each Live generation of a Creating or
-    Ready link in its worktree again (steps 3 to 5, no build), the teardown first with Docker on; a gone
-    worktree is `onLost`. `onLost` listeners must be registered before `resume` runs.
+    ledger sweep), and removes the sign-in logs a stopped daemon left. It waits for the first `onLost`
+    listener, then for each generation, one at a time and each on its own (a throw is that one's
+    `onLost`): Building is set Queued; a Live generation of a Creating or Ready link starts again in its
+    worktree (steps 3 to 5, no build), the teardown first with Docker on; a gone worktree is `onLost`.
   - A review worktree's pin persists under `reviewWorktreePinKey(generation)` (`daemon/checkout-pins.ts`,
     found by `findReviewGenerationByWorktree`), so the gate's `gitDirs` trusts it after a restart. The row's
     `worktree` is a real path, written before the worktree is made and cleared after it is removed.
   - `GUEST_DISK_FLOOR_BYTES` is 3 GiB: twice unknown 11's worktree with its install, rounded up.
-- `bind-check.ts`: `lsof -nP -iTCP -sTCP:LISTEN -iUDP -a -p <pids> -F pPn`, parsed by a pure function. **With
+- `bind-check.ts`: `lsof -nP -iTCP -sTCP:LISTEN -iUDP -a -p <pids> -F pPn`, parsed by a pure function. With
   Allow loopback the gate's Seatbelt profile (srt 0.0.81) allows `network-bind` and `network-inbound` on
-  `*:*`**, and holds only outbound to loopback, so this check is the boundary that keeps a guest's
-  listener off the network, not a second one. Every socket of the server's tree (its group and its
-  descendants) must be on `127.0.0.1`, `[::1]` or `localhost`, TCP and UDP alike, and a TCP listener of the
-  tree must hold the guest's port (srt's own proxy listens in the tree too). A process that may have left
-  the tree (a new session and a second fork hand it to launchd) is one whose line up to launchd started
-  no earlier than the server; its TCP listeners are judged too, its UDP sockets not, since an app the
-  builder opens meanwhile uses them for its own traffic. The cost: a TCP listener beyond loopback of an
-  app the builder opens while a link is live breaks the link. An unreadable or failed reading fails. With
-  `guestDocker` on, only the tree is read, and it need not hold the port: it is Docker's.
+  `*:*` and holds only outbound to loopback, so the kernel doesn't keep a guest's listener off the
+  network. The check guards a server that isn't working to evade it; it is not a boundary against one
+  that is. Any lane or gate with Allow loopback can already bind `0.0.0.0` the same way, which predates
+  review links and is not this module's to close.
+  - Every socket of the server's tree (its group and its descendants) that receives from anyone (a TCP
+    listener, or a UDP socket with a port and no peer) must be on `127.0.0.1`, `[::1]` or `localhost`, and
+    a TCP listener of the tree must hold the guest's port (srt's own proxy listens in the tree too). An
+    unreadable or failed reading fails.
+  - A stray, a process that may have left the tree (a new session and a second fork hand it to launchd),
+    is one whose line up to launchd started no earlier than the generation's row was made, kept across
+    restarts and resume, so one that left during the build or an earlier run counts. No program is spared:
+    `ps` shows the name a process gives itself, and Apple's folders hold interpreters. A stray's TCP listeners are judged, its UDP sockets not, since an app the builder opens uses
+    them for its own traffic. The cost: a TCP listener beyond loopback of an app the builder opens while a
+    link is live breaks the link. Every reason names the program (its open `txt` file, read with `lsof`
+    for that pid alone, not the name `ps` shows) and pid that listened and where, and
+    for a stray or a Docker holder says it may still be listening: 10db ends only the server's group.
+  - With `guestDocker` on, the tree need not hold the port; instead every listener on the guest's port
+    across the Mac (`lsof -nP -iTCP:<port> -sTCP:LISTEN`) must be on loopback, which catches a container
+    published on `0.0.0.0` (Docker Desktop, Colima, OrbStack); none at all fails closed.
   - A process that left the group outlives the group's kill and can hold the start command's output open,
     so its run never settles; the stop then ends what the ledger saw, which may not include it.
 - Unknown 16, `next build` in a review worktree, measured 2026-11-28 on the same Mac: a hand-made Next

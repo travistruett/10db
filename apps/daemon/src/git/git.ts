@@ -98,6 +98,9 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
 );
 
 /** `removeWorktree` was asked to remove a path that is not a worktree 10db made. */
+/** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
+export const UNLISTED_WORKTREE = 'git lists no worktree there';
+
 export class WorktreeNotOursError extends Error {
   override readonly name = 'WorktreeNotOursError';
   readonly path: string;
@@ -4816,8 +4819,7 @@ export function createGit(opts: GitOptions = {}): Git {
       );
       if (!entry) {
         // Read again under the lock: a removal that held it before this one leaves nothing there.
-        if (existsAsEntry(target))
-          throw new WorktreeNotOursError(path, 'git lists no worktree there');
+        if (existsAsEntry(target)) throw new WorktreeNotOursError(path, UNLISTED_WORKTREE);
         pins.delete(target);
         return 'absent';
       }
@@ -4847,7 +4849,7 @@ export function createGit(opts: GitOptions = {}): Git {
       throw new WorktreeNotOursError(path, `it is not under ${scope.rootName}`);
     const main = await pinned(repo);
     const entry = (await listWorktrees(main)).find((e) => samePath(comparablePath(e.path), target));
-    if (!entry) throw new WorktreeNotOursError(path, 'git lists no worktree there');
+    if (!entry) throw new WorktreeNotOursError(path, UNLISTED_WORKTREE);
     const refused = scope.refuses(entry);
     if (refused !== null) throw new WorktreeNotOursError(path, refused);
     let gitDir: string;

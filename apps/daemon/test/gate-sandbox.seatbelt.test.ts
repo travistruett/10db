@@ -27,6 +27,7 @@ import {
   bindCheck,
   NO_LISTENER,
   systemListeningSockets,
+  type BindVerdict,
 } from '../src/review-preview/bind-check';
 import { GuestPhase, guestRun } from '../src/review-preview/guest-run';
 import {
@@ -696,7 +697,8 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       });
 
       const deps = { table: systemProcessTable, sockets: systemListeningSockets };
-      // `ended` runs before the run is waited for: a process that left the group still holds its output.
+      // The run is waited for before `ended`: a process that left the group still holds its output,
+      // and the run must answer all the same once it was stopped.
       const verdictOf = async (command: string, ended: () => void = () => undefined) => {
         const free = createServer();
         await listen(free, 0);
@@ -721,15 +723,21 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
           }, 30_000);
         } finally {
           abort.abort();
-          ended();
-          await serving;
+          try {
+            await serving;
+          } finally {
+            ended();
+          }
         }
       };
+      /** The verdict's opening words: its reason goes on to name the program, pid and address. */
+      const opening = (verdict: BindVerdict): string =>
+        verdict.ok ? 'ok' : verdict.why.slice(0, BEYOND_LOOPBACK.length);
       // Each server listens on the port the guest is given, as a guest start command does.
       const PORT = 'Number(new URL(process.env.TENDB_APP_URL).port)';
       const serve = (host: string): string =>
         `exec node -e "require('net').createServer().listen(${PORT}, '${host}')"`;
-      expect(await verdictOf(serve('0.0.0.0'))).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+      expect(opening(await verdictOf(serve('0.0.0.0')))).toBe(BEYOND_LOOPBACK);
       expect(await verdictOf(serve('127.0.0.1'))).toEqual({ ok: true });
       // A UDP socket on every address, beside a loopback listener.
       writeFileSync(
@@ -737,7 +745,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         "import { createServer } from 'node:net'; import { createSocket } from 'node:dgram';\n" +
           `createServer().listen(${PORT}, '127.0.0.1'); createSocket('udp4').bind(0, '0.0.0.0');\n`,
       );
-      expect(await verdictOf('exec node udp.mjs')).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+      expect(opening(await verdictOf('exec node udp.mjs'))).toBe(BEYOND_LOOPBACK);
       // A server that leaves the group and the tree (a new session, a second fork) is still found.
       writeFileSync(
         join(checkout, 'stray.mjs'),
@@ -749,11 +757,13 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         if (existsSync(strayPid)) process.kill(Number(readFileSync(strayPid, 'utf8')), 'SIGKILL');
       };
       expect(
-        await verdictOf(
-          `perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exit 0 if fork; exec "node", "stray.mjs"'; sleep 60`,
-          endStray,
+        opening(
+          await verdictOf(
+            `perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); exit 0 if fork; exec "node", "stray.mjs"'; sleep 60`,
+            endStray,
+          ),
         ),
-      ).toEqual({ ok: false, why: BEYOND_LOOPBACK });
+      ).toBe(BEYOND_LOOPBACK);
     } finally {
       for (const name of ['.env', 'udp.mjs', 'stray.mjs', 'stray.pid'])
         rmSync(join(checkout, name), { force: true });
