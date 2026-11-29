@@ -4790,24 +4790,29 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             break;
           case 'context': {
+            // A reading that repeats the last one changes nothing a reader shows, so it is neither
+            // written nor announced; the thresholds below still look at every reading.
+            let changed = st.contextPct !== event.percentage;
             st.contextPct = event.percentage;
             if (st.awaitingBriefingBaseline) {
               st.awaitingBriefingBaseline = false;
               st.briefingBaselinePct = event.percentage;
+              changed = true;
             }
-            opts.state.write((ctx) => {
-              updateSessionUsage(ctx, session.id, {
-                contextPct: event.percentage,
-                briefingBaselinePct: st.briefingBaselinePct,
+            if (changed)
+              opts.state.write((ctx) => {
+                updateSessionUsage(ctx, session.id, {
+                  contextPct: event.percentage,
+                  briefingBaselinePct: st.briefingBaselinePct,
+                });
+                patchWorkstream(ctx, id, ctl.fence, { contextPct: event.percentage });
+                ctx.emit({
+                  type: EventType.SessionContext,
+                  entityType: 'session',
+                  entityId: session.id,
+                  data: { workstreamId: id, percentage: event.percentage },
+                });
               });
-              patchWorkstream(ctx, id, ctl.fence, { contextPct: event.percentage });
-              ctx.emit({
-                type: EventType.SessionContext,
-                entityType: 'session',
-                entityId: session.id,
-                data: { workstreamId: id, percentage: event.percentage },
-              });
-            });
             // Only a briefing can start past the line, so only a conversation that began from one
             // gets the margin; a resumed session hands off where the conversation it continues would.
             const handoffAt =
