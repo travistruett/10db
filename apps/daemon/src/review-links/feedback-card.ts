@@ -1,6 +1,8 @@
 import {
   CARD_RESOLUTION,
   BuilderOwns,
+  DEFAULT_BOARD_COLUMN,
+  TASK_MESSAGE_MAX_CHARS,
   ConflictError,
   FeedbackCardDetail,
   FeedbackChoice,
@@ -17,14 +19,19 @@ import {
 import {
   closeReviewNotes,
   getInboxItem,
+  getProject,
   getReviewLink,
   getTask,
+  iceboxColumnId,
+  insertBoardColumn,
   insertInboxItem,
   insertTask,
+  moveTask,
   listOpenReviewNotes,
   toReviewLinkDto,
   updateInboxItem,
   type ReviewLinkRow,
+  type ReviewNoteRow,
   type WriteContext,
 } from '@10db/db';
 import { decidedByBuilder } from '../inbox';
@@ -45,7 +52,7 @@ const oneLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
 const noteCount = (n: number): string => `${String(n)} ${n === 1 ? 'note' : 'notes'}`;
 
-function titleOf(detail: FeedbackCardDetail): string {
+function titleOf(detail: RaisedDetail): string {
   return clipText(
     `${oneLine(detail.reviewer)} left ${noteCount(detail.notes)} on ${oneLine(detail.pageLabel)}`,
     TITLE_MAX,
@@ -66,15 +73,18 @@ function openCardOf(ctx: WriteContext, link: ReviewLinkRow): InboxItemDto | null
   return id === null ? null : getInboxItem(ctx.tx, id);
 }
 
-function detailOf(ctx: WriteContext, link: ReviewLinkRow, notes: number): FeedbackCardDetail {
-  return FeedbackCardDetail.parse({
+/** What a card holds when raised or recounted: everything but the task Make Task files later. */
+type RaisedDetail = Omit<FeedbackCardDetail, 'taskFiled'>;
+
+function detailOf(ctx: WriteContext, link: ReviewLinkRow, notes: number): RaisedDetail {
+  return FeedbackCardDetail.omit({ taskFiled: true }).parse({
     linkId: link.id,
     taskId: link.taskId,
     reviewer: link.name,
     pageLabel: toReviewLinkDto(ctx.tx, link).pageLabel,
     route: link.route,
     notes,
-  } satisfies FeedbackCardDetail);
+  } satisfies RaisedDetail);
 }
 
 /** The open card with its title and count rewritten, no `inbox.opened`. */
@@ -155,23 +165,50 @@ export function applyFeedbackAnswer(
   switch (choice) {
     case FeedbackChoice.Dismiss:
       closeReviewNotes(ctx, link.id, 'all');
-      resolve(ctx, card, 'Dismissed');
       return;
     case FeedbackChoice.MakeTask: {
-      const page = toReviewLinkDto(ctx.tx, link).pageLabel;
+      const page = oneLine(toReviewLinkDto(ctx.tx, link).pageLabel);
       const reviewer = oneLine(link.name);
-      const task = insertTask(ctx, link.projectId, {
-        title: clipText(`Review notes from ${reviewer} on ${oneLine(page)}`, TITLE_MAX),
-        description: [
-          `Notes a reviewer left on ${oneLine(page)} (${link.route}).`,
-          reviewNotesFence(link.name, open.map(toReviewNoteDto)),
-        ].join('\n\n'),
+      const project = getProject(ctx.tx, link.projectId);
+      const known = new Set(project.areas.map((area) => area.name));
+      const pageAreas = getTask(ctx.tx, link.taskId).areas.filter((area) => known.has(area));
+      const made = insertTask(ctx, link.projectId, {
+        title: clipText(`Review notes from ${reviewer} on ${page}`, TITLE_MAX),
+        description: describeNotes(page, link, open),
         acceptanceCriteria: [MADE_TASK_CRITERION],
-        areas: getTask(ctx.tx, link.taskId).areas,
+        areas:
+          pageAreas.length > 0 ? pageAreas : project.areas.slice(0, 1).map((area) => area.name),
       });
+      // Parked in the Icebox, which the project may not have yet, so no picker offers it as a run.
+      const column = iceboxColumnId(ctx.tx, link.projectId);
+      moveTask(ctx, made.id, {
+        to: column ?? insertBoardColumn(ctx, link.projectId, { name: DEFAULT_BOARD_COLUMN }).id,
+        after: null,
+        before: null,
+      });
+      updateInboxItem(ctx, card.id, { detail: { ...card.detail, taskFiled: made.id } });
       closeReviewNotes(ctx, link.id, 'all');
-      resolve(ctx, card, `Made task ${task.id}`);
       return;
     }
   }
+}
+
+/**
+ * The task's description: a line naming the page and route, then the notes in their fence. Past the length a
+ * task message may have, the newest notes that fit stay and one line says how many are left on the card.
+ */
+function describeNotes(page: string, link: ReviewLinkRow, open: readonly ReviewNoteRow[]): string {
+  const build = (kept: number): string => {
+    const left = open.length - kept;
+    return [
+      `Notes a reviewer left on ${page} (${link.route}).`,
+      reviewNotesFence(link.name, open.slice(left).map(toReviewNoteDto)),
+      ...(left > 0
+        ? [`${String(left)} more ${left === 1 ? 'note is' : 'notes are'} on the card.`]
+        : []),
+    ].join('\n\n');
+  };
+  let kept = open.length;
+  while (kept > 1 && build(kept).length > TASK_MESSAGE_MAX_CHARS) kept -= 1;
+  return build(kept);
 }

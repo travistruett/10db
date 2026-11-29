@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  Answerer,
   EventType,
   FeedbackChoice,
   InboxKind,
@@ -27,6 +28,7 @@ import {
 import {
   getInboxItem,
   getReviewLink,
+  iceboxColumnId,
   listInbox,
   listReviewGenerations,
   listTasks,
@@ -660,6 +662,11 @@ describe('review links', () => {
     expect(next.id).not.toBe(first.id);
     expect(opened).toEqual([first.id, next.id]);
     const tasksBefore = listTasks(w.h.store.db, w.h.project.id).length;
+    // An agent's answer files nothing and closes nothing: only the builder answers this card.
+    expect(() =>
+      inbox.answer(next.id, { choice: FeedbackChoice.MakeTask }, Answerer.Agent),
+    ).toThrow(/builder/i);
+    expect(link().openNotes).toBe(1);
     inbox.answer(next.id, { choice: FeedbackChoice.MakeTask });
     const filed = listTasks(w.h.store.db, w.h.project.id).filter((task) =>
       task.title.startsWith('Review notes from Mark on'),
@@ -668,6 +675,10 @@ describe('review links', () => {
     expect(filed).toHaveLength(1);
     expect(filed[0]?.description).toContain('````text\n');
     expect(filed[0]?.description).toContain(risky);
+    // The task waits in the Icebox, so no picker offers it as a run.
+    const icebox = iceboxColumnId(w.h.store.db, w.h.project.id);
+    expect(icebox).not.toBeNull();
+    expect(filed[0]?.boardColumnId).toBe(icebox);
     expect(link()).toMatchObject({ openNotes: 0, feedbackCardId: null });
     expect(getInboxItem(w.h.store.db, next.id)).toMatchObject({ state: InboxState.Resolved });
     expect(listInbox(w.h.store.db, { states: [InboxState.Open] })).toEqual([]);
