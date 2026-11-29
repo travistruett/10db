@@ -69,6 +69,7 @@ import {
   RouterUnreachableError,
   type ControlClient,
 } from './control-client';
+import type { ReviewCrops } from './crops';
 import { dayStart, doorLinks, linkServes } from './door-links';
 import { settleFeedbackCard } from './feedback-card';
 import { toReviewNoteDto } from './note-dto';
@@ -116,6 +117,8 @@ export interface ReviewLinksDeps {
   /** A review commit's work in the pass, as a sign-off's. */
   readonly work: PassWorkDeps;
   readonly guest: GuestPreview;
+  /** A link's crop load is cancelled before its guest server ends, so none meets a port another process took. */
+  readonly crops: Pick<ReviewCrops, 'cancel'>;
   readonly tunnel: Pick<Tunnel, 'hold' | 'serve' | 'refresh' | 'status' | 'onRunning'>;
   readonly door: Pick<DoorHost, 'onUsed'>;
   readonly client: ControlClient;
@@ -278,6 +281,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
 
   /** Ends each generation the guest has not ended yet; safe to repeat. */
   async function endGenerations(id: ReviewLinkId): Promise<void> {
+    await deps.crops.cancel(id);
     for (const generation of listReviewGenerations(state.db, id))
       if (generation.state !== ReviewGenerationState.Ended) await guest.end(id, generation.number);
   }
@@ -363,6 +367,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       log.info({ linkId: id }, 'a review link broke');
       await tunnel.refresh();
       letGo(id);
+      await deps.crops.cancel(id);
     });
   }
 

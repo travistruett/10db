@@ -249,6 +249,7 @@ describe('review links', () => {
       bus,
       work: deps,
       guest,
+      crops: { cancel: () => Promise.resolve() },
       tunnel,
       door,
       client,
@@ -260,7 +261,13 @@ describe('review links', () => {
     });
     made.links = links;
     // The router hints the Mac at the door's mail line, as the daemon's start wires it.
-    const mailbox = createMailbox({ state: deps.state, client, clock, logger: silentLogger });
+    const mailbox = createMailbox({
+      state: deps.state,
+      client,
+      clock,
+      logger: silentLogger,
+      crops: { wake: () => undefined },
+    });
     door.onMail(() => void mailbox.pull());
     const road: RoadWorld = {
       connection,

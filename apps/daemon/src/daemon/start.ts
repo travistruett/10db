@@ -198,6 +198,7 @@ import {
   createControlClient,
   applyFeedbackAnswer,
   createMailbox,
+  createReviewCrops,
   createReviewLinks,
   createRouterConnection,
   createRouterSettings,
@@ -3951,7 +3952,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const tunnel = createTunnel({ dataDir: opts.dataDir, keychain, door, logger: roadLog });
     const client = createControlClient({ keychain });
     // The router's notes are pulled at the door's hint, when the road comes up, and every 15 minutes.
-    const mailbox = createMailbox({ state, client, clock, logger: roadLog });
+    const crops = createReviewCrops({
+      state,
+      camera: pictureCamera,
+      dataDir: opts.dataDir,
+      clock,
+      logger: roadLog,
+    });
+    const mailbox = createMailbox({ state, client, clock, logger: roadLog, crops });
     door.onMail(() => void mailbox.pull());
     tunnel.onRunning(() => void mailbox.pull());
     const links: { current: ReviewLinks | null } = { current: null };
@@ -3972,6 +3980,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       bus,
       work: passWork,
       guest: guestPreview,
+      crops,
       tunnel,
       door,
       client,
@@ -3984,7 +3993,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? null
           : "This daemon runs without the gate's sandbox, so it can't run a guest build.",
     });
-    return { tunnel, connection, mailbox, links: links.current };
+    return { tunnel, connection, mailbox, crops, links: links.current };
   }
   // The links listen for a lost guest server before the servers are started again, then take up where
   // the last daemon left them.
@@ -4261,6 +4270,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // After the main listener is up and recovery has run. It never throws, and a slow Tailscale CLI must not hold startup.
   void sharing.start();
   reviewRoad?.mailbox.start();
+  // A note left Pending by an earlier daemon is cropped again.
+  reviewRoad?.crops.wake();
   logger.info({ port, dataDir: opts.dataDir }, 'daemon started');
 
   async function shutdown(): Promise<void> {
@@ -4271,6 +4282,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await sharing.stop();
       reviewRoad?.mailbox.stop();
       await reviewRoad?.links.stop();
+      await reviewRoad?.crops.stop();
       // A guest build is aborted and waited for, and every guest server ended, before the road stops.
       await guestPreview.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'the guest servers did not stop cleanly');
