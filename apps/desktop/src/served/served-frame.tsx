@@ -107,7 +107,17 @@ export function ServedFrame() {
 
   const panelShown = hasPanel && sheetOpen;
   const slots = useMemo<FrameSlots>(
-    () => ({ titleHost, panelHost, drawerHost, panelShown, showPanel, closeSheet, registerPanel }),
+    () => ({
+      titleHost,
+      panelHost,
+      drawerHost,
+      panelShown,
+      // The phone's panel is only ever a sheet.
+      panelOverContent: panelShown,
+      showPanel,
+      closeSheet,
+      registerPanel,
+    }),
     [titleHost, panelHost, drawerHost, panelShown, showPanel, closeSheet, registerPanel],
   );
 

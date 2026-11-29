@@ -30,8 +30,13 @@ import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
-import { leftOutNote, planSessionSetup } from '../src/session-setup';
-import { ClaudeAutoModeSettings, claudeQueryOptions, setupPromptText } from '../src/sessions';
+import { leftOutNote, planSessionSetup, SWITCHED_OFF_REASON } from '../src/session-setup';
+import {
+  ClaudeAutoModeSettings,
+  claudeQueryOptions,
+  laneToolSearchEnv,
+  setupPromptText,
+} from '../src/sessions';
 
 class LaneContextError extends Error {
   override readonly name = 'LaneContextError';
@@ -100,7 +105,12 @@ async function measure(
       pathToClaudeCodeExecutable: await claudePath,
       ...(args.model === undefined ? {} : { model: args.model }),
       maxTurns: 1,
-      env: { ...processEnv(), ...extraEnv, ENABLE_TOOL_SEARCH: 'true' },
+      // The tool-search switch a real lane gets (`buildQueryOptions`), so the run defers as a lane does.
+      env: {
+        ...processEnv(),
+        ...laneToolSearchEnv(processEnv(), args.model ?? null),
+        ...extraEnv,
+      },
       canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'measuring only' }),
     },
   });
@@ -162,6 +172,14 @@ const TranscriptLine = z.looseObject({
   message: z
     .looseObject({
       id: z.string().optional(),
+      model: z.string().optional(),
+      usage: z
+        .looseObject({
+          input_tokens: z.number().optional(),
+          cache_creation_input_tokens: z.number().optional(),
+          cache_read_input_tokens: z.number().optional(),
+        })
+        .optional(),
       content: z.union([
         z.string(),
         z.array(
@@ -247,7 +265,13 @@ function leftOutForms(brief: string): { before: string; after: string } | null {
     const at = line.indexOf(': ', 2);
     return { what: line.slice(2, at), why: line.slice(at + 2) };
   });
-  if (items.some((i) => i.what.startsWith('already loaded under the same name'))) return null;
+  if (
+    items.some(
+      (i) =>
+        i.what.startsWith('already loaded under the same name') || i.what === SWITCHED_OFF_REASON,
+    )
+  )
+    return null;
   const noteEnd = start + NOTE_HEAD.length + 1 + itemLines.join('\n').length;
   const head = brief.slice(0, start);
   const rest = brief.slice(noteEnd);
@@ -290,6 +314,99 @@ function laneUsage(): Usage {
   return { calls, byServer, bySkill };
 }
 
+const Account = { Plan: 'plan', ApiKey: 'api-key', Bedrock: 'bedrock' } as const;
+type Account = (typeof Account)[keyof typeof Account];
+
+/** Which account this run's login is, from the variables its launch sets. */
+function accountOfEnv(): Account {
+  if (process.env['CLAUDE_CODE_USE_BEDROCK'] !== undefined) return Account.Bedrock;
+  if (process.env['ANTHROPIC_API_KEY'] !== undefined) return Account.ApiKey;
+  return Account.Plan;
+}
+
+interface FirstCalls {
+  readonly lanes: number;
+  /** Median input, cache-creation and cache-read tokens of a lane's first response. */
+  readonly median: number;
+  readonly bedrockLanes: number;
+  readonly bedrockMedian: number;
+}
+
+function medianOf(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+}
+
+/**
+ * The first response's tokens of each lane transcript of the last day. A Bedrock model id carries the
+ * `anthropic.` vendor prefix (`us.anthropic.claude-…`); the plan's and an API key's do not, so those two
+ * are not told apart.
+ */
+function firstCalls(): FirstCalls {
+  const all: number[] = [];
+  const bedrock: number[] = [];
+  for (const path of laneTranscripts()) {
+    const first = linesOf(path).find(
+      (l) => l.type === 'assistant' && l.message?.usage !== undefined,
+    );
+    const usage = first?.message?.usage;
+    if (usage === undefined) continue;
+    const tokens =
+      (usage.input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0) +
+      (usage.cache_read_input_tokens ?? 0);
+    all.push(tokens);
+    if (first?.message?.model?.includes('anthropic.') === true) bedrock.push(tokens);
+  }
+  return {
+    lanes: all.length,
+    median: medianOf(all),
+    bedrockLanes: bedrock.length,
+    bedrockMedian: medianOf(bedrock),
+  };
+}
+
+/**
+ * One account's lane start between its own markers in the note: the full lane variant's first call, Claude
+ * Code's count of each category it holds, and what the count leaves out. A lane's MCP tools count as
+ * deferred when tool search held them back, which is what the account has to show.
+ */
+function writeStart(full: Measured | null, calls: FirstCalls | null): void {
+  if (full === null) return;
+  const account = accountOfEnv();
+  const begin = `<!-- lane-start:${account}:begin -->`;
+  const end = `<!-- lane-start:${account}:end -->`;
+  const held = full.usage.categories.filter((c) => c.kind === 'used');
+  const counted = held.reduce((sum, c) => sum + c.tokens, 0);
+  const loaded = full.usage.mcpTools.filter((t) => t.isLoaded === true).length;
+  const deferred = full.usage.mcpTools.filter((t) => t.isLoaded === false).length;
+  const table = [
+    begin,
+    `Measured on ${args.model ?? full.usage.model} (${account} login), ${mode} mode, ${new Date().toISOString().slice(0, 10)}. MCP tools: ${String(loaded)} loaded, ${String(deferred)} deferred.`,
+    '',
+    "| Category (Claude Code's count) | Tokens |",
+    '| --- | ---: |',
+    ...held.map((c) => `| ${c.name} | ${String(c.tokens)} |`),
+    `| **Counted by category** | **${String(counted)}** |`,
+    `| **First response's input** | **${String(full.input)}** |`,
+    `| **Not in any category** | **${String(full.input - counted)}** |`,
+    ...(calls === null
+      ? []
+      : [
+          `| Median first call, ${String(calls.lanes)} lane transcripts of the last 24 h | ${String(calls.median)} |`,
+          `| Median first call, ${String(calls.bedrockLanes)} of them on Bedrock model ids | ${String(calls.bedrockMedian)} |`,
+        ]),
+    end,
+  ].join('\n');
+  console.info(table);
+  if (!args.write) return;
+  const text = readFileSync(NOTE, 'utf8');
+  const from = text.indexOf(begin);
+  const to = text.indexOf(end);
+  if (from < 0 || to < from) throw new LaneContextError(`${NOTE} has no ${begin} … ${end} markers`);
+  writeFileSync(NOTE, `${text.slice(0, from)}${table}${text.slice(to + end.length)}`);
+}
+
 function delta(piece: string, whose: Whose, with_: Measured, without: Measured): Row {
   return { piece, whose, tokens: with_.input - without.input };
 }
@@ -306,7 +423,13 @@ async function main(): Promise<void> {
     throw new LaneContextError('runs real Claude sessions: set TENDB_LIVE_CLAUDE=1');
   const home = homedir();
   const rows: Row[] = [];
-  const base: Options = { settingSources: [], strictMcpConfig: true, plugins: [] };
+  // Auto memory loads whatever `settingSources` says, and a lane turns it off, so every variant does.
+  const base: Options = {
+    settingSources: [],
+    strictMcpConfig: true,
+    plugins: [],
+    settings: { autoMemoryEnabled: false },
+  };
 
   const floor = await measure({ ...base, tools: [] });
   rows.push({
@@ -316,12 +439,16 @@ async function main(): Promise<void> {
   });
   const builtins = await measure(base);
   rows.push(delta('Built-in tool schemas', Whose.ClaudeCode, builtins, floor));
+  // What a lane would carry with auto memory left on, in the builder's own memory directory.
+  const remembering = await measure({ ...base, settings: { autoMemoryEnabled: true } });
+  rows.push(delta('Auto memory (lanes run with it off)', Whose.Builder, remembering, builtins));
 
   const roots = openSandboxRoots({}, home);
   if (roots.refusal !== null) throw roots.refusal;
   const claim = claimSandboxRoots({ temps: [roots.temp, roots.codexLanes], files: roots.files });
   const dataDir = mkdtempSync(join(tmpdir(), 'lane-context-'));
   let lane: LaneSession | null = null;
+  let fullLane: Measured | null = null;
   const tools = { before: await serveLaneTools(false), after: await serveLaneTools(true) };
   try {
     lane = await createLaneSandbox({
@@ -362,20 +489,42 @@ async function main(): Promise<void> {
       },
       lane.spec,
     );
-    const sandboxed: Options = {
+    // The sandbox text and the permission mode, without the sandbox's disallowed tools, then those on top:
+    // a disallowed tool leaves its schema out of the start, so the two rows pull in opposite directions.
+    const sandboxText: Options = {
       ...base,
       ...(lanes.settings === undefined ? {} : { settings: lanes.settings }),
       ...(lanes.sandbox === undefined ? {} : { sandbox: lanes.sandbox }),
-      ...(lanes.disallowedTools === undefined ? {} : { disallowedTools: lanes.disallowedTools }),
       ...(lanes.permissionMode === undefined ? {} : { permissionMode: lanes.permissionMode }),
     };
+    const sandboxedText = await measure(sandboxText, sandboxEnv);
+    rows.push(
+      delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandboxedText, builtins),
+    );
+    const sandboxed: Options = {
+      ...sandboxText,
+      ...(lanes.disallowedTools === undefined ? {} : { disallowedTools: lanes.disallowedTools }),
+    };
     const sandbox = await measure(sandboxed, sandboxEnv);
+<<<<<<< 4666ff3b511d044f55331121b7dc6f7df96a767c
     rows.push(delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandbox, builtins));
     // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
     const fs = lane.spec.settings.filesystem;
     console.info(
       `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
     );
+||||||| 706750439
+    rows.push(delta(`Sandbox instructions and ${mode} mode`, Whose.ClaudeCode, sandbox, builtins));
+=======
+    rows.push(
+      delta(
+        `Sandbox disallowed tools (${String(lanes.disallowedTools?.length ?? 0)} names)`,
+        Whose.ClaudeCode,
+        sandbox,
+        sandboxedText,
+      ),
+    );
+>>>>>>> 8c6a568806ea1661bb52331c06d871c0298d25f0
 
     const harnessed: Options = { ...sandboxed, plugins: lanes.plugins ?? [] };
     const harness = await measure(harnessed, sandboxEnv);
@@ -409,6 +558,12 @@ async function main(): Promise<void> {
     });
     const prompt = setupPromptText(plan.instructions.text, []);
     if (prompt !== null) {
+      // The lane as it starts: tools deferred, the instructions snapshot and the real brief together.
+      fullLane = await measure(
+        { ...withTools(tools.after.url), systemPrompt: { type: 'custom', prompt } },
+        sandboxEnv,
+        forms?.after ?? brief,
+      );
       const instructed = await measure(
         { ...withTools(tools.after.url), systemPrompt: { type: 'custom', prompt } },
         sandboxEnv,
@@ -427,16 +582,39 @@ async function main(): Promise<void> {
   }
 
   // The builder's own setup as Claude Code loads it from their home: each item counted on its own.
-  const setup = await measure({ settingSources: ['user'] });
-  rows.push(
-    delta("Builder's setup (skills, plugins, servers, connectors)", Whose.Builder, setup, builtins),
-  );
+  const setup = await measure({ settingSources: ['user'], settings: { autoMemoryEnabled: false } });
+  // A lane gets the memory files through the instructions snapshot, so they are counted there, once.
+  const memoryTokens = setup.usage.memoryFiles.reduce((sum, f) => sum + f.tokens, 0);
+  rows.push({
+    piece: "Builder's setup (skills, plugins, servers, connectors; memory files left out)",
+    whose: Whose.Builder,
+    tokens: setup.input - builtins.input - memoryTokens,
+  });
+  const savings = await serverSavings(setup);
   const usage = args.usage ? laneUsage() : null;
   const perDay = usage?.calls ?? TRANSCRIPT_CALLS_PER_DAY;
-  writeOut(rows, setup, usage, perDay);
+  writeOut(rows, setup, savings, usage, perDay);
+  writeStart(fullLane, args.usage ? firstCalls() : null);
 }
 
-function setupItems(m: Measured, usage: Usage | null): string[] {
+/**
+ * What turning each builder MCP server or connector off saves a call: the setup run against one with that
+ * server's tools disallowed, so its deferred tool names and instructions drop out as they do in a lane.
+ */
+async function serverSavings(setup: Measured): Promise<ReadonlyMap<string, number>> {
+  const savings = new Map<string, number>();
+  for (const name of new Set(setup.usage.mcpTools.map((t) => t.serverName))) {
+    const without = await measure({ settingSources: ['user'], disallowedTools: [`mcp__${name}`] });
+    savings.set(name, setup.input - without.input);
+  }
+  return savings;
+}
+
+function setupItems(
+  m: Measured,
+  savings: ReadonlyMap<string, number>,
+  usage: Usage | null,
+): string[] {
   const used = (map: ReadonlyMap<string, number> | undefined, key: string) =>
     usage === null ? 'not counted' : String(map?.get(key) ?? 0);
   const servers = new Map<string, { loaded: number; deferred: number }>();
@@ -452,17 +630,18 @@ function setupItems(m: Measured, usage: Usage | null): string[] {
   return [
     ...[...servers].map(
       ([name, s]) =>
-        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
+        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${String(savings.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
     ),
+    // A skill's listing is all it costs a call until it is called, so turning it off saves that.
     ...(m.usage.skills?.skillFrontmatter ?? []).map(
       (s) =>
-        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${used(usage?.bySkill, s.name.split(':').at(-1) ?? s.name)} |`,
+        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${String(s.tokens)} | ${used(usage?.bySkill, s.name.split(':').at(-1) ?? s.name)} |`,
     ),
     ...m.usage.agents.map(
-      (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - |`,
+      (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - | - |`,
     ),
     ...m.usage.memoryFiles.map(
-      (f) => `| Memory file ${underHome(f.path)} | ${String(f.tokens)} | 0 | - |`,
+      (f) => `| Memory file ${underHome(f.path)} | ${String(f.tokens)} | 0 | - | - |`,
     ),
   ];
 }
@@ -476,6 +655,7 @@ function underHome(path: string): string {
 function writeOut(
   rows: readonly Row[],
   setup: Measured,
+  savings: ReadonlyMap<string, number>,
   usage: Usage | null,
   perDay: number,
 ): void {
@@ -493,9 +673,9 @@ function writeOut(
       (r) => `| ${r.piece} | ${r.whose} | ${String(r.tokens)} | ${String(r.tokens * perDay)} |`,
     ),
     '',
-    '| Builder setup item | Tokens (schemas or listing) | Instructions | Lane calls (24 h) |',
-    '| --- | ---: | ---: | ---: |',
-    ...setupItems(setup, usage),
+    '| Builder setup item | Tokens (schemas or listing) | Instructions | Saving per call | Lane calls (24 h) |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...setupItems(setup, savings, usage),
     END,
   ].join('\n');
   console.info(table);
