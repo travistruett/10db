@@ -816,7 +816,6 @@ const DEFAULTS = {
   selfUpdateIntervalMs: 60_000,
 } as const;
 
-/** Used when no system check is wired (tests): every tool reads as not found. */
 /** The served app's picker script, which the review door serves to the app's frame; null when none is built. */
 function servedPickerFile(): string | null {
   const dir = resolveServedAppDir();
@@ -824,6 +823,7 @@ function servedPickerFile(): string | null {
   return file !== null && existsSync(file) ? file : null;
 }
 
+/** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
   return Promise.resolve({
     loginEnv: { source: 'inherited', warning: 'The login environment was not captured' },

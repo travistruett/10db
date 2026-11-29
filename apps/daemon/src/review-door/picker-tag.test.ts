@@ -29,7 +29,8 @@ describe('the picker tag stream', () => {
 
   it('lets a body with no head in 32 KB through byte for byte', async () => {
     const body = Buffer.alloc(40 * 1024, 'x');
-    const chunks = [body.subarray(0, 20_000), body.subarray(20_000, 36_000), body.subarray(36_000)];
+    body.write('<head>', 33_000);
+    const chunks = [body.subarray(0, 20_000), body.subarray(20_000)];
     expect((await tagged(chunks)).equals(body)).toBe(true);
     expect(
       (await tagged([Buffer.from([0xff, 0x00, 0x3c])])).equals(Buffer.from([0xff, 0x00, 0x3c])),
@@ -47,6 +48,8 @@ describe('the nonce the picker needs', () => {
   it("is the nonce under 'strict-dynamic' and null when the policy forbids the script", () => {
     expect(pickerNonce(["script-src 'nonce-abc' 'strict-dynamic'"])).toBe('abc');
     expect(pickerNonce(["script-src 'self' 'nonce-abc' 'strict-dynamic'"])).toBe('abc');
+    expect(pickerNonce(["script-src 'self'; script-src-elem 'none'"])).toBeNull();
+    expect(pickerNonce(["script-src 'nonce-'"])).toBeNull();
     expect(pickerNonce(["script-src 'none'"])).toBeNull();
     expect(pickerNonce(["default-src 'none'"])).toBeNull();
   });

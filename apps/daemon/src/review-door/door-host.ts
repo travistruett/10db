@@ -195,17 +195,21 @@ export function createDoorHost(deps: {
   /** The door reads only its folder: the picker's file goes in by rename, or a stale one is removed. */
   async function placePicker(): Promise<void> {
     const target = join(deps.dir, PICKER_FILE);
+    // A failed removal never stops the door from starting; at worst a stale file is served.
+    const remove = (path: string): Promise<void> =>
+      rm(path, { force: true }).catch(() => undefined);
     if (deps.pickerFile === null) {
-      await rm(target, { force: true });
+      await remove(target);
       return;
     }
+    const next = `${target}.${randomBytes(6).toString('hex')}.tmp`;
     try {
-      const next = `${target}.${randomBytes(6).toString('hex')}.tmp`;
       await writeFile(next, await readFile(deps.pickerFile), { mode: 0o600 });
       await rename(next, target);
     } catch {
       deps.logger.warn({}, 'the picker file could not be copied into the review door folder');
-      await rm(target, { force: true });
+      await remove(next);
+      await remove(target);
     }
   }
 
