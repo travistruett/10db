@@ -83,9 +83,15 @@ export interface TakeoverServiceDeps {
   changedPaths(checkout: string): Promise<string[]>;
 }
 
+/** Who asked for the terminal. */
+export interface TakeoverAsk {
+  /** A paired device asked: it gets the command to copy, and no app opens on this Mac's screen. */
+  readonly copyOnly?: boolean;
+}
+
 export interface TakeoverService {
   /** Opens the chat in the builder's terminal; a chat already there opens another window. */
-  open(conversationId: ConversationId): Promise<TakeoverDto>;
+  open(conversationId: ConversationId, ask?: TakeoverAsk): Promise<TakeoverDto>;
   /** A fresh command for a chat that is in the terminal, to paste. */
   command(conversationId: ConversationId): Promise<TakeoverCommandDto>;
   /** Gives the chat back; what was typed meanwhile runs, after 10db's own git work. */
@@ -241,8 +247,16 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
     return { set, record };
   }
 
-  async function openFresh(chat: ChatRow, signal: AbortSignal): Promise<TakeoverDto> {
-    const app = deps.app();
+  /** The app a terminal opens in: the setting's, but only the command for a paired device. */
+  const appFor = (ask: TakeoverAsk): TerminalApp =>
+    ask.copyOnly === true ? TerminalApp.Copy : deps.app();
+
+  async function openFresh(
+    chat: ChatRow,
+    signal: AbortSignal,
+    ask: TakeoverAsk,
+  ): Promise<TakeoverDto> {
+    const app = appFor(ask);
     const folder = createTakeoverFolder(deps.dataDir, chat.conversationId);
     let set: PreparedTakeover | null = null;
     let record: TakeoverRecord;
@@ -321,9 +335,10 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
     chat: ChatRow,
     signal: AbortSignal,
     open: boolean,
+    ask: TakeoverAsk = {},
   ): Promise<{ dto: TakeoverDto; line: string }> {
     if (stateOf(chat) !== ConversationState.TakenOver) throw new ConflictError(NOT_IN_TERMINAL);
-    const app = deps.app();
+    const app = appFor(ask);
     const folder = createTakeoverFolder(deps.dataDir, chat.conversationId);
     const { set, record } = await launch(chat, folder, app, signal);
     const entry = live.get(chat.id) ?? { sets: [] };
@@ -341,15 +356,15 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
   }
 
   return {
-    open(conversationId) {
+    open(conversationId, ask = {}) {
       const chat = chatOf(conversationId);
       return run(chat.id, async (signal) => {
         const fresh = getChat(state.db, chat.id);
         const refusal = refusalOf(fresh);
         if (refusal !== null) throw new ConflictError(refusal);
         if (stateOf(fresh) === ConversationState.TakenOver)
-          return (await again(fresh, signal, true)).dto;
-        return openFresh(fresh, signal);
+          return (await again(fresh, signal, true, ask)).dto;
+        return openFresh(fresh, signal, ask);
       });
     },
 

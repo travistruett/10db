@@ -33,7 +33,7 @@ the shell's list and Keychain, and the window's store of them.
   `/events/head` checks its token once at load.
 - `host-switcher.tsx` is the menu of Macs (This Mac, each host, an unpaired one marked Pair Again, Add Host), in the
   rail's foot once a host is saved and in Settings › Host. Leaving This Mac while tasks run (`useBusyLaneCount`, the
-  tray's count) asks first. Remove of the shown host passes `revoke` (`DELETE /devices/me`, best effort) to
+  tray's count) asks first, as it does while that count is unread or unreadable. Remove of the shown host passes `revoke` (`DELETE /devices/me`, best effort) to
   `removeHost`, which runs it once the watcher stands down; another host gets no request, so its confirm says to
   revoke this Mac in that host's Devices.
 - For a paired host `main.tsx` gives the provider `connectingScreen`: `host-unreachable.tsx` says "Connecting to

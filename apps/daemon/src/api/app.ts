@@ -927,8 +927,13 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    // A paired device never opens an app on this Mac's screen: it gets the command, whatever the setting.
     .post('/conversations/:conversationId/takeover', async (c) =>
-      c.json(await deps.services.openTakeover(ConversationId.parse(c.req.param('conversationId')))),
+      c.json(
+        await deps.services.openTakeover(ConversationId.parse(c.req.param('conversationId')), {
+          copyOnly: c.var.principal.kind === 'device',
+        }),
+      ),
     )
     .post('/conversations/:conversationId/takeover/command', async (c) =>
       c.json(

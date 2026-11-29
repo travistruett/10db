@@ -43,6 +43,8 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   takes only the window's UI token, as `connect` does. While it and `sharing.enabled` are both on, keep-awake holds
   `caffeinate -i` whatever its mode (`reachable` in `start.ts`); every Share, Stop and Stay Reachable change publishes
   `sharing.changed`, and `start.ts` refreshes keep-awake on it.
+- `PUT /sharing` (Share and Stop) takes a device's token too. A remote window hides the switch (Remote Access is
+  set on the host itself), and the phone's own page calls nothing there, so the route doesn't refuse one.
 - `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
   `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. Null means unreadable, or for restart
   after a power failure, no `autorestart` line (a laptop). Deferred FileVault enablement reads as on. 10db never

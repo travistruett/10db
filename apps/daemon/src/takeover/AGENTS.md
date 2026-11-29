@@ -21,4 +21,6 @@ window, Hand Back.
   Earlier sets stay until Hand Back, since an earlier window may use them.
 - `render.ts` is the pure script and line; the line is for zsh and bash, not fish.
 - `opener.ts` is the only place 10db starts the terminal: `/usr/bin/open -a Terminal|iTerm <script>`.
+- A paired device never opens an app on this Mac's screen: the route passes `copyOnly` for a `device`
+  principal, and its open (or Again) behaves as `TerminalApp.Copy` whatever Settings › Sessions says.
 - With no sandbox runtime (`start.ts`) a terminal still opens, without the chat's servers, plugins or instructions, and a note says so (the preview names it too, through the `setupNotes` dep). Each note is cut at 800 characters without splitting a surrogate pair (`note-cap.ts`), since a long list of skills left out would fill the popover.

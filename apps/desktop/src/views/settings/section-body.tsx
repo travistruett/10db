@@ -1,5 +1,6 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Text } from '@mantine/core';
+import { hostsAvailable } from '../../hosts/host-store';
 import { AccountsSection } from './accounts/accounts-section';
 import { AgentSkillSection } from './agent-skill-section';
 import { AllWatchpointsSection } from './all-watchpoints-section';
@@ -156,7 +157,8 @@ export function SectionBody({
         </>
       );
     case SettingsSectionKey.Host:
-      return <HostSection />;
+      // A browser build has no hosts, so the nav leaves Host out and a typed address shows nothing either.
+      return hostsAvailable() ? <HostSection /> : null;
     case SettingsSectionKey.ProjectTrust:
       return project ? (
         <ProjectTrustSection key={project.id} project={project} />
