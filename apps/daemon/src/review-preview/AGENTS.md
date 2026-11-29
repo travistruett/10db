@@ -5,16 +5,21 @@ preview adapter"). Built: the review commit. Designed: the guest build (R2a's ca
 
 - `review-commit.ts` (`makeReviewCommit`, `reviewRef`): a generation's commit is what Sign Off would put on the
   pass's branch for the page now, kept by `Git.keepReview` at `refs/10db/review/<link>/<generation>`. It runs
-  as a job under the project's delivery key (`jobKey(..., JobQueue.Cut)`), as `signOff` does, so no sign-off
-  lands between its fold and its read of the layers. By the spec's table: a page out of its pass, or a pass
-  not Open, is `none`; a signed-off page, or one with no kept commit, is the tip with no layers; an open,
-  unsigned page waits (`waits`) on a needed hold still open in another page's turn, else folds its hand edits
-  (skipped while Your folder is off the pass's branch: `PassFolderOffBranchError` is caught and the kept
-  commit stands) and lays on each unlanded shared change up to `sharedNeeded(...).upTo` in number order,
-  passing over what `landSharedChanges` passes over and a hold the page's own open turn has not kept, then
-  the kept commit's page files (`filesChangedBetween(tip, kept)` through `pageMatcher`), as `signOffSteps`
-  steps 1 to 3 do. A ref that exists is answered as it is, so a rerun makes nothing new. `throughTurn` is the
-  page's last settled turn of its run.
+  as a job under the project's delivery key (`jobKey(..., JobQueue.Cut)`), which serializes it with Sign Off,
+  take-out, discard, Close Pass and Abandon, so none of them lands or deletes between its fold and its read
+  of the layers. A turn's end (`runner/pass-turn.ts`: its holds kept, then `keepTurnWork`), the commit tool's
+  early keep and the runner's fold before a message are not under that key and may run meanwhile. By the
+  spec's table: a page out of its pass, or a pass not Open, is `none`; a signed-off page, or one with no kept
+  commit, is the tip with no layers; an open, unsigned page folds its hand edits (skipped while Your folder is
+  off the pass's branch: `PassFolderOffBranchError` is caught and the kept commit stands), reads its kept
+  commit, then reads `sharedNeeded` once, with no wait before the layers are picked from it: a needed hold
+  open in another page's turn is `waits`; else each unlanded shared change up to `upTo` in number order,
+  passing over what `landSharedChanges` passes over (an empty or dropped change, a drop) but laying on one
+  the page's own open turn kept (the commit tool's `keepHold(..., { keepOpen: true })`), then the kept commit's
+  page files (`filesChangedBetween(tip, kept)` through `pageMatcher`), as `signOffSteps` steps 1 to 3 do.
+  The commit's trailers `10db-kept` and `10db-turn` (`none` when null) name its kept commit and the page's
+  last settled turn of its run (`throughTurn`), and are read back from the commit: a ref that exists, made
+  before a restart, is answered with the facts it was made from.
 - Nothing else makes a ref under `refs/10db/review/`. The link that made one removes it when its generation
   ends (`Git.deleteKeptRef`), with its worktree (`Git.removeWorktree`).
 - Unknown 11, measured 2026-11-28 on an M2 Pro (10 cores, 32 GB), Apple Git 2.50.1, pnpm 12.16.1, on a clone of
