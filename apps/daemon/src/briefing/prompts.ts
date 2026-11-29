@@ -346,22 +346,46 @@ const COMMAND_SHAPE = `${COMMAND_SHAPES} A command built that way has no rule 10
 /** A Codex lane gets no "Allow Bash?" card, so its reason is the guard's reading. */
 const CODEX_COMMAND_SHAPE = `${COMMAND_SHAPES} 10db's guard checks each command before it runs, and can't read one built that way.`;
 
+/**
+ * Where a judge settles the lane's calls, no card needs one storable rule per command, and the guard
+ * judges each `&&` segment as it judges a lone command. `&&` runs the next command only when the last
+ * succeeded, as a lone command would run; `;` and `||` stay out.
+ */
+export const CHAIN_SENTENCE =
+  'Chain plain commands with `&&` where one follows another, and make independent reads in the same turn.';
+
+const JUDGED_COMMAND_SHAPES = `${CHAIN_SENTENCE} Use no shell variables or arrays to hold the paths, no \`cd\` into the worktree (you are already in it), no \`;\`, \`||\` or \`$(…)\`, and no pipes through tail or grep.`;
+
+const CODEX_JUDGED_COMMAND_SHAPE = `${JUDGED_COMMAND_SHAPES} 10db's guard checks each command before it runs, and can't read one built that way.`;
+
+const PLAIN_COMMANDS_FORM =
+  "Run project commands in their plain form: `pnpm exec <tool> …` or the project's own scripts, with no `-s` or `--silent`, no trailing `; echo $?` (the exit code is reported to you), no `timeout` wrapper, and no piping test output through head or tail.";
+
 const plainCommands = (shape: string): string =>
-  `Run project commands in their plain form: \`pnpm exec <tool> …\` or the project's own scripts, with no \`-s\` or \`--silent\`, no trailing \`; echo $?\` (the exit code is reported to you), no \`timeout\` wrapper, and no piping test output through head or tail. Run formatters, linters and test commands each as its own command naming its paths, from your working directory: \`pnpm exec prettier --write path/a.ts path/b.ts\`, then \`pnpm exec eslint path/a.ts path/b.ts\`. ${shape}`;
+  `${PLAIN_COMMANDS_FORM} Run formatters, linters and test commands each as its own command naming its paths, from your working directory: \`pnpm exec prettier --write path/a.ts path/b.ts\`, then \`pnpm exec eslint path/a.ts path/b.ts\`. ${shape}`;
+
+const judgedPlainCommands = (shape: string): string =>
+  `${PLAIN_COMMANDS_FORM} Run formatters, linters and test commands naming their paths, from your working directory: \`pnpm exec prettier --write path/a.ts path/b.ts && pnpm exec eslint path/a.ts path/b.ts\`. ${shape}`;
 
 const PLAIN_COMMANDS = plainCommands(COMMAND_SHAPE);
-const JUDGED_PLAIN_COMMANDS = plainCommands(COMMAND_SHAPES);
+const JUDGED_PLAIN_COMMANDS = judgedPlainCommands(JUDGED_COMMAND_SHAPES);
 
 /**
  * readOnlyShellRefusal denies anything outside READ_COMMANDS and read-only git, so pnpm and every
  * check run through it are refused however they are spelled. Each backticked command here must
- * pass that hook; briefing.test.ts checks every one.
+ * pass that hook, `&&` chains included.
  */
+const READ_ONLY_FORM =
+  'The shell takes read-only commands only, so do not run pnpm, a formatter, a linter or a test: the hook refuses them. Formatting, lint and tests are left to the gate.';
+
 const readOnlyCommands = (shape: string): string =>
-  `The shell takes read-only commands only, so do not run pnpm, a formatter, a linter or a test: the hook refuses them. Formatting, lint and tests are left to the gate. Run each command on its own, naming its paths, from your working directory: \`grep -n name path/a.ts path/b.ts\`, then \`git log -p -- path/a.ts path/b.ts\`. ${shape}`;
+  `${READ_ONLY_FORM} Run each command on its own, naming its paths, from your working directory: \`grep -n name path/a.ts path/b.ts\`, then \`git log -p -- path/a.ts path/b.ts\`. ${shape}`;
+
+const judgedReadOnlyCommands = (shape: string): string =>
+  `${READ_ONLY_FORM} Name the paths, from your working directory: \`grep -n name path/a.ts path/b.ts && git log -p -- path/a.ts path/b.ts\`. ${shape}`;
 
 const READ_ONLY_COMMANDS = readOnlyCommands(COMMAND_SHAPE);
-const JUDGED_READ_ONLY_COMMANDS = readOnlyCommands(COMMAND_SHAPES);
+const JUDGED_READ_ONLY_COMMANDS = judgedReadOnlyCommands(JUDGED_COMMAND_SHAPES);
 
 /**
  * Ending the turn ends the step, and a background command (the Bash tool moves a long one there)
@@ -408,6 +432,8 @@ const JUDGED_PASS_RULE = judgedAutoModeRule(
 /** 10db's judge says so where auto mode's line names auto mode. */
 const TENDB_JUDGES = "10db's judge checks";
 const AUTO_MODE_JUDGES = "Claude Code's auto mode judges";
+/** Words only a sandboxed, judged Claude lane's brief holds: its limits line names its judge. */
+export const JUDGED_BRIEF_MARKS: readonly string[] = [AUTO_MODE_JUDGES, TENDB_JUDGES];
 const TENDB_WEB_SENTENCE =
   "WebSearch and WebFetch go to 10db's judge, which refuses a fetch that would send the project's code or secrets out.";
 
@@ -468,6 +494,12 @@ const CODEX_RULES: ReadonlyMap<string, string> = new Map([
   [HAND_OFF_RULE, CODEX_HAND_OFF_RULE],
   [PLAIN_COMMANDS, plainCommands(CODEX_COMMAND_SHAPE)],
   [READ_ONLY_COMMANDS, readOnlyCommands(CODEX_COMMAND_SHAPE)],
+]);
+
+/** A judged Codex lane's commands lines: it may chain, and the guard still reads each command. */
+const CODEX_JUDGED_RULES: ReadonlyMap<string, string> = new Map([
+  [PLAIN_COMMANDS, judgedPlainCommands(CODEX_JUDGED_COMMAND_SHAPE)],
+  [READ_ONLY_COMMANDS, judgedReadOnlyCommands(CODEX_JUDGED_COMMAND_SHAPE)],
 ]);
 
 /** The lines a judged Claude lane reads without the card they describe. */
@@ -642,7 +674,7 @@ function ruleFor(provider: Provider, rule: string, judged: boolean): string {
     case Provider.Claude:
       return judged ? (JUDGED_RULES.get(rule) ?? rule) : rule;
     case Provider.Codex:
-      return CODEX_RULES.get(rule) ?? rule;
+      return (judged ? CODEX_JUDGED_RULES.get(rule) : undefined) ?? CODEX_RULES.get(rule) ?? rule;
   }
 }
 

@@ -3,7 +3,7 @@ import {
   JudgeDecision,
   JudgeOutcome,
   type AcceptanceCriterionResult,
-  type AcceptanceDetail,
+  type AcceptanceRead,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -158,7 +158,7 @@ export async function checkAcceptance(
   },
   input: AcceptanceInput,
   signal: AbortSignal,
-): Promise<Omit<AcceptanceDetail, 'sentBack'> | null> {
+): Promise<AcceptanceRead | null> {
   const { judge, floors } = deps;
   if (!(await judge.ready(JudgeDecision.Acceptance, { taskId: input.taskId }))) return null;
   const diff = cappedDiff(input.diff);

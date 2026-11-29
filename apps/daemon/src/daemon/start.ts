@@ -1,5 +1,10 @@
 import { createEvalCandidateList } from './eval-candidate-list';
-import { applyAcceptanceAnswer } from '../acceptance';
+import {
+  applyAcceptanceAnswer,
+  raiseTryItCards,
+  recentlyShippedRuns,
+  type TryItDeps,
+} from '../acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -69,6 +74,7 @@ import {
   getTask,
   listPermissionRules,
   listActiveProjects,
+  listWorkstreamIdsInBatches,
   listProjects,
   migrateDatabase,
   openDatabase,
@@ -516,6 +522,7 @@ import {
   createSelfUpdateCardAnswers,
   githubHeadOfMain,
   githubMainIsAhead,
+  githubPullIsIn,
   holdBoth,
   midSessionWork,
   cannotUpdate,
@@ -2778,6 +2785,35 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     });
   };
+  // A change only the builder can check is asked once it is in their hands: merged, and for 10db's own repository
+  // installed, which the running build answers by comparing with the pull request's merge commit.
+  const tryItGh = createSystemGhExec(ghTools);
+  const pullIsInRunningBuild = githubPullIsIn(tryItGh, () => ({
+    env: delivery.networkEnv(),
+    timeoutMs: delivery.limits.networkTimeoutMs,
+  }));
+  const tryIt: TryItDeps = {
+    state,
+    log: logger,
+    installed: async (batch) => {
+      const build = opts.build ?? null;
+      if (build?.updatable !== true || build.repository === null || batch.prUrl === null)
+        return null;
+      if (batch.repo?.toLowerCase() !== build.repository.toLowerCase()) return null;
+      return pullIsInRunningBuild(build.repository, batch.prUrl, build.commit);
+    },
+  };
+  const tryItRaises = new Set<Promise<unknown>>();
+  const askToTryIt = (ids: readonly WorkstreamId[]): void => {
+    if (ids.length === 0) return;
+    const raised = raiseTryItCards(tryIt, ids).finally(() => {
+      tryItRaises.delete(raised);
+    });
+    tryItRaises.add(raised);
+  };
+  const askToTryItOfShippedBatches = (): void => {
+    askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
+  };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
@@ -2787,7 +2823,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveOverBatchCards(state.db, inbox);
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
-      if (batchId.success) reviewRejectedAgain(batchId.data);
+      if (batchId.success) {
+        askToTryIt(listWorkstreamIdsInBatches(state.db, [batchId.data]));
+        reviewRejectedAgain(batchId.data);
+      }
     } else if (
       event.type === EventType.WorkstreamChanged &&
       [WorkstreamState.Done, WorkstreamState.Failed, WorkstreamState.Cancelled].some(
@@ -2798,7 +2837,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');
       });
       const ended = WorkstreamId.safeParse(event.entityId);
-      if (ended.success) reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
+      if (ended.success) {
+        reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
+        // A run delivered in place has no batch to ship: its change is in the builder's hands once it is done.
+        if (event.data['to'] === WorkstreamState.Done) askToTryIt([ended.data]);
+      }
     }
   });
   const unsubscribeSkipped = bus.subscribe((event) => {
@@ -2832,11 +2875,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
+  // An update that took restarts the daemon on the new build: the changes it holds are asked about now.
+  askToTryItOfShippedBatches();
   // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
   const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
   let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
     try {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
+      askToTryItOfShippedBatches();
     } catch (error) {
       logger.warn({ err: error }, 'review cards of shipped batches not swept');
     } finally {
@@ -3147,7 +3193,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
-    ciFix: { dataDir: opts.dataDir },
+    ciFix: true,
     // A pull request that conflicts gets its base merged in, and a merge GitHub refused is retried.
     landing: shipper,
     // A pull request that merges or closes ends the fix session still working on it.

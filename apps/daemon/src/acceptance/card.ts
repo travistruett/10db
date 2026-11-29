@@ -26,29 +26,23 @@ import {
   type WriteContext,
 } from '@10db/db';
 
-/** The detail key naming whether a Review follows the run, so the card says where the work went. */
-const ACCEPTANCE_REVIEW_FOLLOWS_KEY = 'reviewFollows';
-
 /**
- * Whose hands the proof is in: `hands` when every unproven criterion is one only the builder can prove, so the card
- * says exactly what to do; `budget` when 10db sent the work back for proof as often as the fix budget allows and
- * the criteria are still unproven.
+ * The unproven criteria only the builder can check (a device, the host, a sign-in). Such a criterion is never
+ * asked while the work is still on its way: it waits until the builder can try the change (`try-it.ts`).
  */
-const AcceptanceCardKind = { Hands: 'hands', Budget: 'budget' } as const;
-type AcceptanceCardKind = (typeof AcceptanceCardKind)[keyof typeof AcceptanceCardKind];
-
-function cardKindOf(detail: AcceptanceDetail, reviewFollows: boolean): AcceptanceCardKind {
-  const unproven = unprovenResults(detail.criteria, reviewFollows);
-  return unproven.length > 0 && unproven.every((c) => proofNeedsHands(c.criterion) !== null)
-    ? AcceptanceCardKind.Hands
-    : AcceptanceCardKind.Budget;
+export function criteriaOnlyBuilderCanCheck(
+  detail: AcceptanceDetail,
+  reviewFollows: boolean,
+): string[] {
+  return unprovenResults(detail.criteria, reviewFollows)
+    .filter((c) => proofNeedsHands(c.criterion) !== null)
+    .map((c) => c.criterion);
 }
 
 function bodyOf(
   detail: AcceptanceDetail,
   reviewFollows: boolean,
   evalLines: readonly string[],
-  kind: AcceptanceCardKind,
 ): string {
   const unasked = unaskedDescription(detail.unasked);
   const where = reviewFollows ? 'The work went on to review' : 'The work shipped';
@@ -59,14 +53,6 @@ function bodyOf(
       : ['', `It may also do something the task didn't ask for: ${unasked}`]),
     ...coverageSection(evalLines),
   ];
-  if (kind === AcceptanceCardKind.Hands)
-    return [
-      `${where}. 10db can't check ${open.length === 1 ? 'this' : 'these'} itself, only you can:`,
-      ...open.map((c) => `- ${proofNeedsHands(c.criterion) ?? `${c.criterion} (${c.note})`}`),
-      ...extra,
-      '',
-      'Say it looks done once it holds, say what needs work, or say it is not needed.',
-    ].join('\n');
   return [
     `${where}. 10db asked for fixes as often as it could and still couldn't confirm ${open.length === 1 ? 'this is' : 'these are'} done:`,
     ...open.map((c) => `- ${c.criterion} (${c.note})`),
@@ -93,7 +79,9 @@ const OPTIONS: readonly InboxOption[] = [
 
 /**
  * Tells the builder which criteria the acceptance check could not settle on a run that went on. A workstream has
- * one live acceptance card: a second pass updates it. The run never waits on it.
+ * one live acceptance card: a second pass updates it. The run never waits on it. Criteria only the builder can
+ * check are left off this card: they are asked once the change is in the builder's hands (`raiseTryItCards`), so
+ * this returns null when they are all there is to ask.
  */
 export function raiseAcceptanceCard(
   ctx: WriteContext,
@@ -106,17 +94,21 @@ export function raiseAcceptanceCard(
     /** What the eval suites the change touched have to say; the card is never raised for them alone. */
     evalLines: readonly string[];
   },
-): InboxItemDto {
+): InboxItemDto | null {
+  const later = new Set(criteriaOnlyBuilderCanCheck(input.detail, input.reviewFollows));
+  const asked: AcceptanceDetail = {
+    ...input.detail,
+    criteria: input.detail.criteria.filter((c) => !later.has(c.criterion)),
+  };
+  if (later.size > 0 && unprovenResults(asked.criteria, input.reviewFollows).length === 0)
+    return null;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
   );
-  const kind = cardKindOf(input.detail, input.reviewFollows);
-  const body = bodyOf(input.detail, input.reviewFollows, input.evalLines, kind);
-  const title =
-    kind === AcceptanceCardKind.Hands
-      ? `Only you can check this is done: ${input.taskTitle}`
-      : `10db couldn't confirm this is done: ${input.taskTitle}`;
-  const detail = { ...input.detail, [ACCEPTANCE_REVIEW_FOLLOWS_KEY]: input.reviewFollows };
+  const body = bodyOf(asked, input.reviewFollows, input.evalLines);
+  const title = `10db couldn't confirm this is done: ${input.taskTitle}`;
+  // The stored detail lists only what the card asks, so Looks Done never accepts a criterion it left off.
+  const detail = { ...asked, reviewFollows: input.reviewFollows };
   if (live) return updateInboxItem(ctx, live.id, { title, body, options: OPTIONS, detail });
   return insertInboxItem(ctx, {
     projectId: input.projectId,

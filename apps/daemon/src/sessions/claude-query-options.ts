@@ -96,14 +96,17 @@ function laneOptions(
     // settingSources. Compaction stays on as the emergency fallback. Claude Code reads `autoMode` only from user,
     // managed or inline settings, never the repository's, so a repository cannot loosen the classifier's rules. The
     // SDK's `settings` type has no `autoMode`; the object comes from `renderClaudeAutoMode`, which validates it.
+    // Auto memory loads whatever settingSources says, so a lane turns it off: it adds the builder's memory
+    // index to every call, and a lane's own notes belong in its task, not in a memory shared across tasks.
     settings: sandbox
       ? {
           autoCompactEnabled: true,
+          autoMemoryEnabled: false,
           permissions: { ask: [...sandbox.askRules] },
           autoMode: profile.autoMode,
           ...kept,
         }
-      : { autoCompactEnabled: true, ...kept },
+      : { autoCompactEnabled: true, autoMemoryEnabled: false, ...kept },
     ...(sandbox
       ? { sandbox: sandbox.settings, disallowedTools: [...sandbox.disallowedTools] }
       : {}),

@@ -21,6 +21,7 @@ import { existsAsEntry, WORKTREE_LOCK_PREFIX } from '../git';
 import { githubRepoOf } from '../github';
 import { batchBranchName } from './branch-name';
 import { forTasks, startCards, worktreeCards, type CardText } from './cards';
+import { carryCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { stopCiFixing } from './ci-stop';
 import { ghCall, networkCall, raise, showNotice, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
@@ -31,6 +32,7 @@ import { seedNotices } from './notices';
 import { forgetStartSiblings } from './start-siblings';
 import { resolveStartCards } from './stale-cards';
 import { raiseInstallHostCards } from './worktree-dependencies';
+import { madeWorktreeRoot } from './worktree-path';
 import { seedAndInstall } from './worktree-prepare';
 
 /** What a start hands its background job: the plans resolved in the request, by task. */
@@ -238,6 +240,18 @@ export async function cutWorktree(
       } catch (error) {
         if (!stopped()) await refuse(startCards.notStarted(error));
         return;
+      }
+    }
+    if (fix) {
+      // The fix's failing logs go in the copy before the session can start. Without them the brief's
+      // excerpt still stands, so a copy that can't take them is not a refusal.
+      try {
+        carryCiLogs(stagedCiLogsDir(madeWorktreeRoot(ctx.worktreeRoot), batchId), path);
+      } catch (error) {
+        ctx.logger.warn(
+          { batchId, err: error instanceof Error ? error.message : String(error) },
+          'could not put the failing CI logs in the fix batch worktree',
+        );
       }
     }
     const prepared = await seedAndInstall(ctx, {

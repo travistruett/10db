@@ -1,4 +1,5 @@
 import {
+  AcceptanceDetail,
   BatchState,
   InboxKind,
   InboxState,
@@ -105,6 +106,8 @@ export function resolveShippedReviewCards(
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     if (item.kind !== InboxKind.Acceptance && item.kind !== InboxKind.Watchpoint) continue;
+    // A card asking the builder to try the change is raised after it landed, and stays until they answer.
+    if (AcceptanceDetail.safeParse(item.detail).data?.tryIt === true) continue;
     if (item.targets.length === 0) continue;
     const batches = item.targets.map((t) => shippedLongAgo(db, t.workstreamId, nowMs));
     const first = batches[0];
