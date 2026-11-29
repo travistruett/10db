@@ -607,9 +607,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
   request,
   baseURL,
 }, testInfo) => {
-  // Measured on a Mac: 34 s with the phone alone, 59 s with the laptop's window, and about 25 s more on a busy Mac
-  // for the screen the window draws; the default 120 s scaled by that.
-  test.setTimeout(240_000);
+  // Measured on a busy Mac: 168 s with the phone, the laptop's window and its host-only answers, and about 25 s
+  // more for the screen the window draws; the default 120 s scaled by that.
+  test.setTimeout(270_000);
   const fqdn = 'mac.e2e.ts.net';
   const title = 'Ship the phone Inbox?';
   // Left open: the Mac's page shows it once it has loaded, which is when "the answered card is gone" means something.
@@ -874,6 +874,47 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     });
     await laptop.getByRole('button', { name: 'Retry' }).click();
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+
+    // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
+    // panel, which would pick a path on this laptop: the path is typed, and the host's daemon inspects it.
+    await laptop.getByRole('button', { name: /^Project: / }).click();
+    await laptop.getByRole('button', { name: 'New Project' }).click();
+    const newProject = laptop.getByRole('dialog', { name: 'New Project' });
+    const folderPath = newProject.getByRole('textbox', { name: 'Folder path' });
+    await expect(newProject.getByText('A path on mac')).toBeVisible();
+    await expect(newProject.getByRole('button', { name: 'Choose Folder' })).toHaveCount(0);
+    await folderPath.fill(join(E2E_DIR, 'no-such-checkout'));
+    await folderPath.press('Enter');
+    await expect(newProject.getByText('Nothing is at this path.')).toBeVisible();
+    expect(seen.some((sent) => sent.url.startsWith(`${hostUrl}/folders/inspect`))).toBe(true);
+    await shot('remote-new-project');
+    await laptop.keyboard.press('Escape');
+    // A chat's menu offers only Copy Command, run in a terminal on the host: no app opens on its screen.
+    const created = await request.post(`${daemonUrl}/chats`, {
+      headers: auth,
+      data: { projectId, model: null, tabPosition: 0 },
+    });
+    expect(created.ok()).toBe(true);
+    const chatId = z.looseObject({ id: z.string() }).parse(await created.json()).id;
+    await laptop.goto(`/sessions?chat=${chatId}`);
+    await laptop.getByRole('option', { selected: true }).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Copy Command' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Open in Terminal' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Copy Command' }).click();
+    const copying = laptop.getByRole('dialog', { name: 'Copy Command' });
+    await expect(copying.getByText('Run it in a terminal on mac.')).toBeVisible();
+    await shot('remote-copy-command');
+    await laptop.keyboard.press('Escape');
+    expect(
+      (await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok(),
+    ).toBe(true);
+    // Remote Access is the host's own: one line, and no switch that would cut this window off.
+    await laptop.goto('/settings/remote-access');
+    await expect(laptop.getByText(/^Remote Access is set on mac itself/)).toBeVisible();
+    await shot('remote-access-on-host');
+    await laptop.goto('/settings/capacity');
+    await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
+    await shot('remote-capacity');
 
     // A Plan chat on the host sees a screen the window draws. This Mac's own page goes away, as it would take
     // the request; the window's frame opens at the host's address with no token and reads over the window's.

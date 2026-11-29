@@ -4,9 +4,11 @@ import { IconFileExport } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useExportPlan } from '../../../../daemon/plan-record-queries';
 import { canChooseFolder, chooseFolder } from '../../../../desktop/choose-folder';
+import { useRemoteHost } from '../../../../hosts/remote-host';
 
 // Export to a folder, as Markdown: the builder picks a folder (the native panel in the app, a typed path in a
-// browser) and the daemon writes the record there, or says why it won't.
+// browser or a window showing another Mac, whose daemon writes to its own disk) and the daemon writes the
+// record there, or says why it won't.
 
 export function ExportButton({
   shapeId,
@@ -19,6 +21,7 @@ export function ExportButton({
   readonly primary?: boolean;
 }) {
   const exported = useExportPlan(shapeId);
+  const host = useRemoteHost();
   const [typing, setTyping] = useState(false);
   const [path, setPath] = useState('');
   // The folder panel's own failure, said where the daemon's refusal goes.
@@ -69,6 +72,7 @@ export function ExportButton({
             <Group gap="xs" align="flex-end" wrap="nowrap">
               <TextInput
                 label="Folder"
+                {...(host === null ? {} : { description: `A path on ${host.name}` })}
                 placeholder="/Users/you/plan-exports"
                 size="xs"
                 w={300}

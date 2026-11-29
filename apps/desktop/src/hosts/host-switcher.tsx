@@ -44,7 +44,8 @@ export function useHostSwitch(): {
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const stopsWork = remote === null && busy > 0;
+  // A count not yet read, or not readable, asks too: the switch would stop whatever runs.
+  const stopsWork = remote === null && busy !== 0;
 
   const go = (url: string | null) => {
     setSwitching(true);
@@ -55,8 +56,11 @@ export function useHostSwitch(): {
       setError(failure instanceof Error ? failure.message : String(failure));
     });
   };
-  const tasks = `${String(busy)} ${busy === 1 ? 'task is' : 'tasks are'}`;
   const where = leaving?.kind === 'select' ? leaving.name : 'the new host';
+  const stopping =
+    busy === null
+      ? `10db couldn't count the tasks running on this Mac. Any that run stop when the window shows ${where}.`
+      : `${String(busy)} ${busy === 1 ? 'task is' : 'tasks are'} running on this Mac. ${busy === 1 ? 'It stops' : 'They stop'} when the window shows ${where}.`;
   return {
     choose: (url, name) => {
       if (url === (remote?.url ?? null)) return;
@@ -90,7 +94,7 @@ export function useHostSwitch(): {
             setAdding(true);
           }}
         >
-          {`${tasks} running on this Mac. ${busy === 1 ? 'It stops' : 'They stop'} when the window shows ${where}.`}
+          {stopping}
         </ConfirmModal>
         <Modal
           opened={leaving === null && error !== null}
