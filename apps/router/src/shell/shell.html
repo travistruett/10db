@@ -3,26 +3,67 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="tendb-app-origin" content="%APP_ORIGIN%" />
     <title>Review</title>
     <link rel="stylesheet" href="/shell.css" />
     <script src="/shell.js" defer></script>
   </head>
   <body>
-    <main>
-      <p id="status">Opening…</p>
-      <form id="password" hidden>
-        <label
-          >Password <input name="password" type="password" autocomplete="current-password"
-        /></label>
-        <button type="submit">Open</button>
-      </form>
-      <iframe
-        id="app"
-        title="Preview"
-        hidden
-        sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
-      ></iframe>
-    </main>
+    <section id="gate" class="gate">
+      <div class="gate-card">
+        <h1>Review</h1>
+        <p id="gate-text" role="status">Opening…</p>
+        <form id="password-form" class="password-form" hidden>
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="200"
+          />
+          <button id="open" type="submit" class="primary">Open</button>
+        </form>
+      </div>
+    </section>
+    <div id="review" class="review" hidden>
+      <main class="stage">
+        <iframe
+          id="app"
+          title="Preview"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+        ></iframe>
+        <div id="asleep" class="asleep" hidden>
+          <p id="asleep-text"></p>
+        </div>
+      </main>
+      <aside class="panel">
+        <header class="panel-head">
+          <h1>Notes</h1>
+          <span id="version" class="pill"></span>
+          <button id="reload" type="button" class="pill pill-new" hidden>
+            New Version: Reload
+          </button>
+        </header>
+        <p id="notice" class="notice" role="status" hidden></p>
+        <section class="compose">
+          <label for="note-text">Write a note</label>
+          <textarea id="note-text" rows="4"></textarea>
+          <button id="add-note" type="button">Add Note</button>
+          <ol id="drafts" class="notes"></ol>
+          <button id="send" type="button" class="primary">Send</button>
+          <p id="send-text" class="send-text" role="status"></p>
+        </section>
+        <section class="sent">
+          <h2>Sent</h2>
+          <p id="sent-empty" class="quiet">Nothing sent yet.</p>
+          <ol id="sent" class="notes"></ol>
+        </section>
+        <p class="quiet footnote">
+          Live connections inside the app (WebSockets) aren't carried yet.
+        </p>
+      </aside>
+    </div>
   </body>
 </html>

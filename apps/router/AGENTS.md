@@ -33,6 +33,16 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   `src/shell/` by `scripts/build-shell.ts` (into `dist/shell/assets.js`, which `wrangler.jsonc`'s alias names,
   or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own
   tsconfig with the DOM.
+- **The shell** (`src/shell/`): no framework, no inline script, no `style=` attribute (`style-src 'self'`),
+  nothing in `localStorage`; every node it adds is built and filled with `textContent`. It imports the
+  contracts by `import type` only (its constants are typed `typeof REVIEW_V` and the like, so they can't
+  drift), so zod never ships to the browser: the Worker validates, and `shell-calls.ts` checks `v` and reads
+  each value as text. The link's secret is the fragment's `s` (`#s=<secret>`), read and cleared before any
+  request; a page reload has no fragment and resumes from the session cookie. Sign-out is seen from the
+  shell's own `state` 401, never from a page inside the frame: the router's plain pages send
+  `frame-ancestors 'none'`. A frame load counts as awake once it sends no asleep message for 500 ms
+  (`preview-frame.ts`). A Send's `sendId` is kept until the router answers; a note's route is `/` until
+  R2b's picker reports routes. Run it by hand against the stand-in with a tunnel handler that serves a page.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
   each undone on a failure. Shapes are from Cloudflare's docs, not memory. Every failure (no answer, a wrong
   shape) is a `CloudflareApiError`; a failed delete keeps the install's ids, and a failed undo answers 502
