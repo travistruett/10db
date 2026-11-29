@@ -35,10 +35,15 @@ four rows (read the table in the index); `DoorHost` (task 1); `Tunnel.hold` and 
   (`wrangler dev` on the builder's own Mac, and the stand-in). The token is read from the Keychain for each call
   and never cached.
 - **Connect.** In this order, undoing on any failure (index, "The connection"): refuse when already connected;
-  `POST /installs` with the setup key and the door's socket path; `Tunnel.prepare()`, so the download and its
-  checksum happen here and not inside the first Test's 20 s; make the door key (32 random bytes); write the
+  `Tunnel.prepare()` first, before anything is made at Cloudflare, so a failed download or checksum leaves
+  nothing behind and the fetch isn't inside the first Test's 20 s; `POST /installs` with the setup key and the
+  door's socket path; make the door key (32 random bytes); write the
   control token, the tunnel's token and the door key to the Keychain; `PUT /door-key`; save the settings. The
-  setup key is never stored or logged. An answer whose install id or hostname doesn't match task 2's patterns is
+  setup key is never stored or logged. **Nothing is cleaned up at the daemon's start:** the three items are in
+  the login Keychain under service `10db`, which every daemon on the Mac shares (the app, `pnpm dev`, the e2e),
+  while the `review.*` settings are one data dir's, so a start that removed "items with no settings" would
+  delete the installed app's secrets, and on CI's Linux the read would throw. A Connect that died half-way is
+  healed by the next Connect, which overwrites the items. An answer whose install id or hostname doesn't match task 2's patterns is
   refused.
 - **Connect, Test and Disconnect run one at a time;** a second answers 409 "Busy".
 - **Test.** Takes a hold on the road, then calls `POST /check` until it is ok or 20 s have passed, and lets go.
