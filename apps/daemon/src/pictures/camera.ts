@@ -73,8 +73,29 @@ export interface SignInInput {
   readonly signal: AbortSignal;
 }
 
+/** One element of a page, to be cropped out of a fresh load of it. */
+export interface CropInput {
+  readonly appUrl: AppUrl;
+  /** From `routeUrl(appUrl, route)`. */
+  readonly url: string;
+  readonly viewport: ScreenViewport;
+  /** The reviewer's device pixel ratio; at most 3 is used. */
+  readonly dpr: number;
+  /** Host-only cookies the page is loaded with: each is added to the fresh context for `appUrl`. */
+  readonly cookies: readonly { readonly name: string; readonly value: string }[];
+  /** A CSS selector: it reaches the browser only as `css=<selector>`, never as another engine's. */
+  readonly selector: string;
+  readonly signal: AbortSignal;
+}
+
 export interface PageCamera {
   shoot(input: ShootInput): Promise<Shot>;
+  /**
+   * Loads `url` in a fresh context under the shot's guard and answers a PNG of the element `selector`
+   * names, padded and cut to the viewport; null with a reason when the page lands off the origin,
+   * fails, or has no such element.
+   */
+  crop(input: CropInput): Promise<{ png: Uint8Array | null; reason: string | null }>;
   /**
    * Draws a mock-up's HTML under its own policy (`mockupDocument`): no script runs, nothing loads, and
    * the page reaches no address at all. A `clean` shot is the viewport's PNG.
@@ -105,6 +126,7 @@ export function refusedCamera(problem: string): PageCamera {
     });
   return {
     shoot: refused,
+    crop: () => Promise.resolve({ png: null, reason: problem }),
     drawHtml: refused,
     signIn: () => Promise.reject(new Error(problem)),
     status: () => ({ state: 'refused', problem }),

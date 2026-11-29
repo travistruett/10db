@@ -114,3 +114,9 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with
   the pinned `cloudflared` when `TENDB_LIVE_REVIEW_ROUTER` and `TENDB_LIVE_REVIEW_SETUP_KEY` are set.
+- `crops.ts` takes a picture of each picked element (`PageCamera.crop`), one load at a time. The mailbox stores
+  a new in-time note with a pick, on a serving link, as `pending` and wakes it; `wake()` at start takes up what
+  a stopped daemon left. A link keeps its newest eight Pending notes. The note's route is the reviewer's string:
+  `routeUrl` is the only thing between it and the browser, and the picture is kept under the link's own route,
+  never the note's. `links.ts` calls `cancel(linkId)` before a link's guest servers end and when it breaks, so
+  no load meets a port another process has taken. Logs name a note by its id and the outcome only.
