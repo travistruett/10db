@@ -267,8 +267,14 @@ describe('the review door', () => {
     const chunked = { 'Transfer-Encoding': 'chunked' };
     const deleted = { label: LABEL_A, method: 'DELETE', headers: chunked, body: smuggled };
     expect(await send(deleted)).toEqual({ status: 200, body: 'a' });
-    expect(seen.map((s) => s.app)).toEqual(['a', 'b', 'a']);
+    // A length the request's own `Connection` names is still the length the guest gets.
+    const length = String(Buffer.byteLength(smuggled));
+    const named = { Connection: 'content-length', 'Content-Length': length };
+    const sized = { label: LABEL_A, method: 'DELETE', headers: named, body: smuggled };
+    expect(await send(sized)).toEqual({ status: 200, body: 'a' });
+    expect(seen.map((s) => s.app)).toEqual(['a', 'b', 'a', 'a']);
     expect(seen[2]).toMatchObject({ method: 'DELETE', url: '/', body: smuggled });
+    expect(seen[3]).toMatchObject({ method: 'DELETE', url: '/', body: smuggled });
     const first = seen[0]?.headers ?? {};
     expect(first.host).toBe(`app-${LABEL_A}.10db.page`);
     expect(first.cookie).toBe('app=1');

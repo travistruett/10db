@@ -61,8 +61,9 @@ link's byte count across a restart (R2a), WebSockets
   its `host`, no agent, no redirect followed. Removed on the way in: hop-by-hop headers and those `Connection`
   names, `X-Forwarded-*`, `Cf-*`, `X-10db-*` and the two `__Host-tendb-` cookies; removed on the way out:
   hop-by-hop headers, `Clear-Site-Data`, a `Set-Cookie` named `__Host-tendb-` in any case, and a cookie's
-  `Domain`. A chunked body is sent on chunked, whatever the method, and a request with neither length nor
-  chunks is sent with no body, so a body never reaches the guest as a request of its own. A status outside
+  `Domain`. The body's framing is set from what Node's parser read, whatever the method: one
+  `Content-Length`, else chunked, else no body, and a `Connection` header can't name either away. So a body
+  never reaches the guest as a request of its own. A status outside
   200-999 is a 502, and a request that throws answers 502 rather than end the door. `adapter.ts` then applies
   `framing` and adds the two fixed headers (`Referrer-Policy`, `X-Robots-Tag`) to every answer, the door's own
   included; a request with `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies
