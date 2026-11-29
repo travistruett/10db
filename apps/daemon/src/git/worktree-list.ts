@@ -1,3 +1,5 @@
+import type { ReviewLinkId } from '@10db/contracts';
+
 /** One entry of `git worktree list --porcelain -z`. */
 export interface WorktreeEntry {
   /** As git recorded it. */
@@ -88,6 +90,6 @@ export function lockedOwner(entry: WorktreeEntry): WorktreeOwner | null {
 }
 
 /** The lock reason of a review link's worktree, which `removeWorktree` then removes as a batch's. */
-export function reviewWorktreeLock(linkId: string): string {
+export function reviewWorktreeLock(linkId: ReviewLinkId): string {
   return `${WORKTREE_LOCK_PREFIX}${linkId}`;
 }

@@ -1,4 +1,4 @@
-import { WorkstreamState, type TaskDto } from '@10db/contracts';
+import { mintId, WorkstreamState, type TaskDto } from '@10db/contracts';
 import { getWorkstreamRow, openHolds } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
@@ -16,6 +16,7 @@ import { makeReviewCommit, type ReviewCommit } from './index';
 // page now, for each row of the table.
 
 const stopped = (): Promise<void> => Promise.resolve();
+const LINK = mintId('ReviewLink');
 
 let w: PassWorld;
 afterEach(() => {
@@ -38,7 +39,7 @@ async function turn(task: TaskDto, edit: () => void, shared = false): Promise<vo
 }
 
 const review = (task: TaskDto, generation: number) =>
-  makeReviewCommit(w.deps, { linkId: 'rl_0a1', generation, taskId: task.id });
+  makeReviewCommit(w.deps, { linkId: LINK, generation, taskId: task.id });
 const treeOf = (rev: string) => w.h.git$('rev-parse', `${rev}^{tree}`);
 const commitOf = (made: ReviewCommit) => {
   if (made.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(made)}`);
