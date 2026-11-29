@@ -82,3 +82,23 @@ export function sandboxRuntimeFor(moduleFile: string): SandboxRuntime {
 export function resolveSandboxRuntime(): SandboxRuntime {
   return sandboxRuntimeFor(import.meta.filename);
 }
+
+export class ReviewDoorBundleError extends Error {
+  override readonly name = 'ReviewDoorBundleError';
+}
+
+/**
+ * The review door's entry, as `resolveSandboxRuntime` finds srt: the bundle runs only its own
+ * `review-door.mjs` beside it; a run from source runs `src/review-door/main.ts` under tsx.
+ */
+export function resolveReviewDoor(): string {
+  if (import.meta.filename.endsWith('.ts'))
+    return join(import.meta.dirname, 'review-door', 'main.ts');
+  const bundled = join(import.meta.dirname, 'review-door.mjs');
+  if (!existsSync(bundled)) {
+    throw new ReviewDoorBundleError(
+      `The daemon bundle has no review-door.mjs beside it: ${bundled}`,
+    );
+  }
+  return bundled;
+}
