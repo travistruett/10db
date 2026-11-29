@@ -205,6 +205,7 @@ describe('the camera, on a page that will not close', () => {
         return target;
       },
       screenshot: () => Promise.resolve(Buffer.from([1, 2, 3])),
+      // A test boundary: the stand-in answers only what `crop` calls of Playwright's page.
     } as unknown as Page;
     answering = (options) => {
       contextOptions.push(options);
@@ -218,6 +219,7 @@ describe('the camera, on a page that will not close', () => {
         newPage: () => Promise.resolve(page),
         storageState: () => Promise.resolve({ cookies: [], origins: [] }),
         close: () => Promise.resolve(),
+        // A test boundary: the stand-in answers only what the camera calls of Playwright's context.
       } as unknown as CameraContext;
     };
     const camera = createPlaywrightCamera(host, silentLogger, { clock });
@@ -238,6 +240,11 @@ describe('the camera, on a page that will not close', () => {
     expect(cookiesAdded).toEqual([[{ name: 'sess', value: 'abc', url: 'http://127.0.0.1:9' }]]);
     expect(contextOptions[0]).toMatchObject({ deviceScaleFactor: 3 });
     expect(contexts).toBe(1);
+
+    // `>>` would let Playwright read another engine for a part of the selector.
+    const chained = await camera.crop({ ...input, selector: 'a >> text=Delete' });
+    expect(chained).toEqual({ png: null, reason: 'the selector is not CSS' });
+    expect(calls.some((call) => call.includes('a >>'))).toBe(false);
 
     landed = 'http://127.0.0.1:10/elsewhere';
     const off = await camera.crop(input);
