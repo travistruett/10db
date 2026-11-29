@@ -44,13 +44,16 @@ import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
  */
 const MAX_LOGGED_JOBS = 8;
 
+/** The folder under the worktree root that holds each failing job's full log. */
+const CI_LOGS_DIR = 'ci-logs';
+
 /** A failing check named in the task without a log. */
 const other = (job: RequiredCheckJobDto): CiFixOther => ({ name: job.name, link: job.link });
 
 /**
  * Starts a fix for the root batch's pull request when `ciFailureAction` says so, with `head` the
  * commit its required checks failed on: reads the log of each failing Actions job, saves each in
- * full under the data directory, then in one write makes the task and its fix batch, and queues the
+ * full under the worktree root (where a lane can read it), then in one write makes the task and its fix batch, and queues the
  * cut of that batch on the pull request's own branch. Resolves whether a fix was made.
  *
  * Nothing starts while any failing job's run is still in progress (its log is not ready), and a job
@@ -62,14 +65,12 @@ const other = (job: RequiredCheckJobDto): CiFixOther => ({ name: job.name, link:
  */
 export async function startCiFix(input: {
   readonly ctx: DeliveryContext;
-  /** Where each job's full log is kept, under `logs/ci`. */
-  readonly dataDir: string;
   readonly root: BatchDto;
   readonly required: RequiredChecksDto;
   readonly head: string | null;
   readonly signal: AbortSignal;
 }): Promise<boolean> {
-  const { ctx, dataDir, required, head, signal } = input;
+  const { ctx, required, head, signal } = input;
   const db = ctx.state.db;
   const root = getBatch(db, input.root.id);
   const { branch, prUrl, repo } = root;
@@ -92,7 +93,8 @@ export async function startCiFix(input: {
   const actions = required.failing.filter((job) => job.jobId !== null);
   const logged = actions.slice(0, MAX_LOGGED_JOBS);
   const call = ghCall(ctx, signal);
-  const dir = join(dataDir, 'logs', 'ci');
+  // Under the worktree root, not the data directory: a lane's sandbox can't read the data directory.
+  const dir = join(ctx.worktreeRoot, CI_LOGS_DIR);
   const jobs: { readonly check: RequiredCheckJobDto; readonly shown: CiFixJob }[] = [];
   const unread: RequiredCheckJobDto[] = [];
   const logs: { readonly file: string; readonly text: string }[] = [];
