@@ -4800,8 +4800,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           case 'context': {
             // A reading that repeats the last one changes nothing a reader shows, so it is neither
-            // written nor announced; the thresholds below still look at every reading.
+            // written nor announced; the thresholds below still look at every reading. The write
+            // also checks the run's fence, so a repeat checks it with a read: a session a newer
+            // lease fenced off is noticed on its next reading, changed or not.
             let changed = st.contextPct !== event.percentage;
+            if (!changed && getWorkstreamRow(db, id).fence !== ctl.fence)
+              throw new StaleFenceError(id);
             st.contextPct = event.percentage;
             if (st.awaitingBriefingBaseline) {
               st.awaitingBriefingBaseline = false;
