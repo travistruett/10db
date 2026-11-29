@@ -493,6 +493,13 @@ import {
   type LiveRegistry,
 } from '../conversation';
 import { stepSkills } from './step-skills';
+import { meteredItems, WorkKind } from '../slow-work';
+
+/**
+ * The session events whose handling awaits, so its time on the thread cannot be told from its wait and
+ * the slow-work log leaves it out.
+ */
+const EVENTS_THAT_AWAIT: ReadonlySet<string> = new Set(['started', 'turn_complete']);
 
 /**
  * A continuation session starts with the briefing already in context. If that baseline is near or over
@@ -4655,7 +4662,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
     let outcome: Outcome;
     try {
-      for await (const event of handle.events) {
+      for await (const event of meteredItems(WorkKind.SessionEvent, handle.events, (item) =>
+        EVENTS_THAT_AWAIT.has(item.type) ? null : `session event ${item.type}`,
+      )) {
         switch (event.type) {
           case 'started': {
             st.providerSessionId = event.providerSessionId;
@@ -4791,8 +4800,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           case 'context': {
             // A reading that repeats the last one changes nothing a reader shows, so it is neither
-            // written nor announced; the thresholds below still look at every reading.
+            // written nor announced; the thresholds below still look at every reading. The write
+            // also checks the run's fence, so a repeat checks it with a read: a session a newer
+            // lease fenced off is noticed on its next reading, changed or not.
             let changed = st.contextPct !== event.percentage;
+            if (!changed && getWorkstreamRow(db, id).fence !== ctl.fence)
+              throw new StaleFenceError(id);
             st.contextPct = event.percentage;
             if (st.awaitingBriefingBaseline) {
               st.awaitingBriefingBaseline = false;

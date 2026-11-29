@@ -41,8 +41,9 @@ import {
   getWorkstream,
   getWorkstreamRow,
   lastTakeOut,
-  listBatches,
-  listWorkstreams,
+  listBatchIds,
+  listWorkstreamPlaces,
+  listWorkstreamRows,
   liveWorkstreamIds,
   latestPassTurn,
   passHoldingTask,
@@ -65,6 +66,7 @@ import {
 } from '../accounts';
 import type { AutoCeilingCards, WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
+import { measureWork, WorkKind } from '../slow-work';
 import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict } from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
@@ -81,6 +83,9 @@ import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } fr
 
 /** The notice key of a queued task that waits for a claim another task holds. */
 const CLAIM_WAIT_NOTICE_KEY = 'claim-wait';
+
+/** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
+const TICK_UNIT = 'scheduler tick';
 
 export interface SchedulerOptions {
   readonly state: StateStore;
@@ -139,7 +144,9 @@ export interface SchedulerOptions {
    * Whether a run may launch as far as its task's saved Workbench work goes (call 33): false while
    * its work is put back in its checkout. Asked last, of a run every other check would launch now.
    */
-  readonly keptWork: { ready(run: WorkstreamDto): boolean };
+  readonly keptWork: {
+    ready(run: Pick<WorkstreamRow, 'id' | 'state' | 'taskId' | 'batchId' | 'projectId'>): boolean;
+  };
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
   /**
@@ -183,7 +190,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   /** Forgets a reported batch once it is no longer OPEN, so one that reopens is reported again. */
   function pruneWarned(): void {
     if (warned.size === 0 && warnedMissing.size === 0) return;
-    const open = new Set(listBatches(db, { states: [BatchState.Open] }).map((b) => b.id));
+    const open = new Set(listBatchIds(db, [BatchState.Open]));
     for (const id of warned) if (!open.has(id)) warned.delete(id);
     for (const id of warnedMissing) if (!open.has(id)) warnedMissing.delete(id);
   }
@@ -191,7 +198,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   // A runner can write PAUSED_LIMIT after the pause's reset timer already fired, so the timer
   // found nothing to re-queue; work paused for an account that is no longer paused is re-queued here.
   function requeueExpiredPauses(): void {
-    for (const ws of listWorkstreams(db, { states: [WorkstreamState.PausedLimit] })) {
+    for (const ws of listWorkstreamPlaces(db, { states: [WorkstreamState.PausedLimit] })) {
       if (opts.runner.isRunning(ws.id)) continue;
       if (opts.accounts.isPaused(getProject(db, ws.projectId).accountId)) continue;
       // Asking can resume an account whose pause ended unnoticed, which re-queues this row itself.
@@ -215,7 +222,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    */
   function waitForPass(id: WorkstreamId, noticeNow: WorkstreamDto['notice'], pass: PassDto): void {
     const line = pass.state === PassState.Closed ? PASS_PR_WAIT_LINE : PASS_FOLDER_WAIT_LINE;
-    const stale = (notice: WorkstreamDto['notice']): boolean =>
+    const stale = (notice: WorkstreamRow['notice']): boolean =>
       notice === null || (notice.key === PASS_FOLDER_WAIT_NOTICE_KEY && notice.line !== line);
     if (!stale(noticeNow)) return;
     opts.state.write((ctx) => {
@@ -288,7 +295,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   /** A pass task's sessions open between turns, each holding a lane, with when its turn ended. */
   function warmLanes(): WarmLane[] {
-    return listWorkstreams(db, { states: [WorkstreamState.WaitingHuman] }).flatMap((ws) => {
+    return listWorkstreamRows(db, { states: [WorkstreamState.WaitingHuman] }).flatMap((ws) => {
       if (ws.currentSessionId === null || ws.nextAction.kind !== 'pass_review') return [];
       if (!opts.runner.isRunning(ws.id)) return [];
       const pass = passHoldingTask(db, getTask(db, ws.taskId));
@@ -377,7 +384,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       opening === null
         ? `Waits for ${words.join(' and ')} to finish with Your folder`
         : `Waits for ${[...words, `the pass \u2018${opening}\u2019, opening`].join(' and ')}`;
-    const stale = (notice: WorkstreamDto['notice']): boolean =>
+    const stale = (notice: WorkstreamRow['notice']): boolean =>
       notice === null || (notice.key === FOLDER_HOLD_WAIT_NOTICE_KEY && notice.line !== line);
     if (!stale(noticeNow)) return;
     opts.state.write((ctx) => {
@@ -896,15 +903,19 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   let chain: Promise<unknown> = Promise.resolve();
   function tick(): Promise<number> {
+    // The body awaits the branch reads, so each synchronous run on either side of that wait is a unit of its
+    // own; the timer that starts a tick times only its heartbeat.
     const run = chain.then(async () => {
-      requeueExpiredPauses();
-      pruneWarned();
-      opts.ceiling?.closeEarlierDays();
+      measureWork(WorkKind.Timer, TICK_UNIT, () => {
+        requeueExpiredPauses();
+        pruneWarned();
+        opts.ceiling?.closeEarlierDays();
+      });
       const snapshot = await branchSnapshot();
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;
-      return launchQueued(snapshot);
+      return measureWork(WorkKind.Timer, TICK_UNIT, () => launchQueued(snapshot));
     });
     chain = run.catch(() => undefined);
     return run;

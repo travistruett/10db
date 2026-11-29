@@ -11,6 +11,7 @@ export {
   StaleSchemaBaselineError,
   type TendbDatabase,
 } from './database';
+export { queryCount } from './query-count';
 export * as schema from './schema';
 export * from './store';
 export type { Json } from './json';

@@ -8,7 +8,7 @@ import {
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
-import { getWorkstreamRow, listWorkstreams, type DbReader, type Json } from '@10db/db';
+import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { Logger } from '../log';
 
@@ -182,7 +182,7 @@ export function createOutOfMovesAnswers(
       cancel(id);
       return;
     }
-    const others = listWorkstreams(deps.db, { batchId }).filter((m) => m.id !== id);
+    const others = listWorkstreamPlaces(deps.db, { batchId }).filter((m) => m.id !== id);
     if (others.some((m) => m.state === WorkstreamState.Done)) {
       deps.shipWithout(batchId, id);
       return;

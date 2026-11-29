@@ -307,6 +307,21 @@ function runListFilter(
 }
 
 /** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
+/**
+ * What the run list reads: the runs of the tasks each live project's task list sends (`windowTasks`, same
+ * `reach`), so a view that reads both finds a task's run; every run on request for all of history.
+ */
+function runListFilter(
+  db: DbReader,
+  live: ReadonlySet<ProjectId>,
+  reach: ListReach,
+): { readonly ids?: readonly WorkstreamId[] } {
+  if (reach.history === true) return {};
+  const listed = [...live].map((projectId) => listTasks(db, projectId));
+  const windowed = listed.flatMap((tasks) => windowTasks(tasks, reach));
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), listed.flat(), windowed, reach)] };
+}
+
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
   const account = getAccount(db, id);
   if (account.archived) throw new NotFoundError('account', id);
