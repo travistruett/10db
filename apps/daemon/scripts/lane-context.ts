@@ -6,7 +6,7 @@
  * part of the gate.
  *
  *   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context [--model m] [--mode auto|default]
- *     [--brief file] [--usage] [--write]
+ *     [--brief file] [--usage] [--days n] [--write]
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -18,7 +18,7 @@ import {
   type Options,
   type SDKControlGetContextUsageResponse,
 } from '@anthropic-ai/claude-agent-sdk';
-import { McpToolInputs, McpToolName, mintId, TRUST_DEFAULTS } from '@10db/contracts';
+import { McpToolInputs, McpToolName, mintId, StepRole, TRUST_DEFAULTS } from '@10db/contracts';
 import { serve } from '@hono/node-server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -29,6 +29,7 @@ import { AgentTool, ensureAgent } from '../src/environment';
 import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
+import { laneRefusedTools } from '../src/permissions';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
 import { leftOutNote, planSessionSetup, SWITCHED_OFF_REASON } from '../src/session-setup';
 import {
@@ -73,10 +74,13 @@ const { values: args } = parseArgs({
     mode: { type: 'string', default: 'auto' },
     brief: { type: 'string' },
     usage: { type: 'boolean', default: false },
+    days: { type: 'string', default: '1' },
     write: { type: 'boolean', default: false },
   },
 });
 const mode = z.enum(['auto', 'default']).parse(args.mode);
+/** How many days of lane transcripts `--usage` reads. */
+const days = z.coerce.number().int().positive().parse(args.days);
 
 function processEnv(): Record<string, string> {
   return Object.fromEntries(
@@ -168,12 +172,12 @@ async function serveLaneTools(defer: boolean): Promise<{ url: string; close: () 
 
 /** The newest lane's brief: its transcript's first user prompt. */
 function newestBrief(): string {
-  for (const { path } of laneTranscripts(1)) {
+  for (const { path } of laneTranscripts(days)) {
     const first = linesOf(path).find((l) => l.type === 'user');
     const text = first === undefined ? null : textOf(first);
     if (text?.includes('You are working on one task')) return text;
   }
-  throw new LaneContextError('no lane transcript of the last day holds a brief; pass --brief');
+  throw new LaneContextError('no lane transcript in the window holds a brief; pass --brief');
 }
 
 const NOTE_HEAD = 'Note from 10db: left out of this session:';
@@ -214,17 +218,44 @@ interface Usage {
   readonly calls: number;
   readonly byServer: ReadonlyMap<string, number>;
   readonly bySkill: ReadonlyMap<string, number>;
+  /** Built-in tool calls by the step's role, as the brief names it; a refused call is not a use. */
+  readonly builtinsByRole: ReadonlyMap<string, ReadonlyMap<string, number>>;
 }
 
-/** The last day's lane calls: responses, MCP calls by server and Skill calls by skill. */
+/** The step's role from a lane brief's `Your step: n of m, <role>, as <persona>.` line. */
+const STEP_LINE = /Your step: \d+ of \d+, ([a-z_]+), as /;
+/** A tool result the guard, the broker or auto mode wrote for a call it refused. */
+const REFUSED_RESULT = /denied|refused|blocked|Skipped:|not allowed/i;
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  const blocks = z.array(z.looseObject({ text: z.string().optional() })).safeParse(content);
+  return blocks.success ? blocks.data.map((b) => b.text ?? '').join('\n') : '';
+}
+
+/** The window's lane calls: responses, MCP calls by server, Skill calls by skill, built-ins by role. */
 function laneUsage(): Usage {
   const byServer = new Map<string, number>();
   const bySkill = new Map<string, number>();
+  const builtinsByRole = new Map<string, Map<string, number>>();
   const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
   let calls = 0;
-  for (const { path } of laneTranscripts(1)) {
+  for (const { path } of laneTranscripts(days)) {
     const ids = new Set<string>();
-    for (const line of linesOf(path)) {
+    const lines = linesOf(path);
+    const first = lines.find((l) => l.type === 'user');
+    const role = STEP_LINE.exec((first && textOf(first)) ?? '')?.[1] ?? 'unknown';
+    const refused = new Set<string>();
+    for (const line of lines) {
+      const content = line.message?.content;
+      if (line.type !== 'user' || content === undefined || typeof content === 'string') continue;
+      for (const block of content)
+        if (block.type === 'tool_result' && block.is_error === true && block.tool_use_id)
+          if (REFUSED_RESULT.test(resultText(block.content))) refused.add(block.tool_use_id);
+    }
+    const builtins = builtinsByRole.get(role) ?? new Map<string, number>();
+    builtinsByRole.set(role, builtins);
+    for (const line of lines) {
       if (line.type !== 'assistant' || line.message === undefined) continue;
       if (line.message.id !== undefined) ids.add(line.message.id);
       const content = line.message.content;
@@ -233,6 +264,7 @@ function laneUsage(): Usage {
         if (block.type !== 'tool_use' || block.name === undefined) continue;
         const [prefix, server] = block.name.split('__');
         if (prefix === 'mcp' && server !== undefined) bump(byServer, server);
+        else if (block.id === undefined || !refused.has(block.id)) bump(builtins, block.name);
         const skill = z.object({ skill: z.string() }).safeParse(block.input);
         // A lane calls a skill by a prefixed name (`yours:debugging`, `figma:figma-use`) that
         // differs from the listing's, so calls are counted under the skill's bare name.
@@ -242,7 +274,63 @@ function laneUsage(): Usage {
     }
     calls += ids.size;
   }
-  return { calls, byServer, bySkill };
+  return { calls, byServer, bySkill, builtinsByRole };
+}
+
+interface Refusal {
+  readonly what: string;
+  /** Tokens the first response's input drops by, against the sandboxed lane. */
+  readonly saving: number;
+  /** Whether a refused name is still listed as a built-in tool; null for a setting. */
+  readonly loaded: boolean | null;
+}
+
+/** Whether Claude Code still lists the built-in, loaded or deferred, in the request. */
+function stillLoaded(m: Measured, name: string): boolean {
+  const listed = [...(m.usage.systemTools ?? []), ...(m.usage.deferredBuiltinTools ?? [])];
+  return listed.some((t) => t.name === name);
+}
+
+/** Read-only roles: every one but implement, which is the default team's only edit step. */
+const EDIT_ROLES: ReadonlySet<string> = new Set([StepRole.Implement]);
+
+/** When a built-in is refused, in the words of the usage table; null when it never is. */
+function refusedWhen(name: string): string | null {
+  if (laneRefusedTools({ readOnly: false, webOn: true }).includes(name)) return 'every step';
+  if (laneRefusedTools({ readOnly: false, webOn: false }).includes(name)) return 'Web off';
+  if (laneRefusedTools({ readOnly: true, webOn: true }).includes(name)) return 'read-only steps';
+  return null;
+}
+
+/** Usage rows, and the calls that break the rule that a refused tool goes unused in its role. */
+function usageRows(usage: Usage): { rows: string[]; conflicts: string[] } {
+  const roles = [...usage.builtinsByRole.keys()].sort();
+  const names = [
+    ...new Set(roles.flatMap((r) => [...(usage.builtinsByRole.get(r)?.keys() ?? [])])),
+  ];
+  for (const name of laneRefusedTools({ readOnly: true, webOn: false }))
+    if (!names.includes(name)) names.push(name);
+  names.sort();
+  const conflicts: string[] = [];
+  const rows = names.map((name) => {
+    const when = refusedWhen(name);
+    const counts = roles.map((role) => {
+      const n = usage.builtinsByRole.get(role)?.get(name) ?? 0;
+      const refusedHere =
+        when === 'every step' || (when === 'read-only steps' && !EDIT_ROLES.has(role));
+      if (n > 0 && refusedHere) conflicts.push(`${name} in ${role} (${String(n)})`);
+      return String(n);
+    });
+    return `| ${name} | ${counts.join(' | ')} | ${when ?? '-'} |`;
+  });
+  return {
+    rows: [
+      `| Built-in | ${roles.join(' | ')} | Refused on |`,
+      `| --- | ${roles.map(() => '---:').join(' | ')} | --- |`,
+      ...rows,
+    ],
+    conflicts,
+  };
 }
 
 const Account = { Plan: 'plan', ApiKey: 'api-key', Bedrock: 'bedrock' } as const;
@@ -269,14 +357,14 @@ function medianOf(values: readonly number[]): number {
 }
 
 /**
- * The first response's tokens of each lane transcript of the last day. A Bedrock model id carries the
+ * The first response's tokens of each lane transcript of the last `--days`. A Bedrock model id carries the
  * `anthropic.` vendor prefix (`us.anthropic.claude-…`); the plan's and an API key's do not, so those two
  * are not told apart.
  */
 function firstCalls(): FirstCalls {
   const all: number[] = [];
   const bedrock: number[] = [];
-  for (const { path } of laneTranscripts(1)) {
+  for (const { path } of laneTranscripts(days)) {
     const first = linesOf(path).find(
       (l) => l.type === 'assistant' && l.message?.usage !== undefined,
     );
@@ -324,7 +412,7 @@ function writeStart(full: Measured | null, calls: FirstCalls | null): void {
     ...(calls === null
       ? []
       : [
-          `| Median first call, ${String(calls.lanes)} lane transcripts of the last 24 h | ${String(calls.median)} |`,
+          `| Median first call, ${String(calls.lanes)} lane transcripts of the last ${String(days)} day(s) |${String(calls.median)} |`,
           `| Median first call, ${String(calls.bedrockLanes)} of them on Bedrock model ids | ${String(calls.bedrockMedian)} |`,
         ]),
     end,
@@ -354,6 +442,7 @@ async function main(): Promise<void> {
     throw new LaneContextError('runs real Claude sessions: set TENDB_LIVE_CLAUDE=1');
   const home = homedir();
   const rows: Row[] = [];
+  const refusals: Refusal[] = [];
   // Auto memory loads whatever `settingSources` says, and a lane turns it off, so every variant does.
   const base: Options = {
     settingSources: [],
@@ -404,27 +493,38 @@ async function main(): Promise<void> {
       checkouts: [REPO_ROOT],
       mcpServers: {},
     });
-    const { sandboxEnv, ...lanes } = claudeQueryOptions(
-      {
-        kind: 'lane',
-        allowedTools: [],
-        permissionMode: mode,
-        pluginDir: resolveHarnessDir(),
-        autoMode: ClaudeAutoModeSettings.parse({
-          environment: ['$defaults'],
-          allow: ['$defaults'],
-          soft_deny: ['$defaults'],
-          hard_deny: ['$defaults'],
-        }),
-        setup: { instructions: null, plugins: [] },
-      },
-      lane.spec,
+    const { spec } = lane;
+    const laneOf = (disallowedTools: readonly string[]) =>
+      claudeQueryOptions(
+        {
+          kind: 'lane',
+          allowedTools: [],
+          disallowedTools,
+          permissionMode: mode,
+          pluginDir: resolveHarnessDir(),
+          autoMode: ClaudeAutoModeSettings.parse({
+            environment: ['$defaults'],
+            allow: ['$defaults'],
+            soft_deny: ['$defaults'],
+            hard_deny: ['$defaults'],
+          }),
+          setup: { instructions: null, plugins: [] },
+        },
+        spec,
+      );
+    const { sandboxEnv, ...lanes } = laneOf([]);
+    // The lane as it ran before it was trimmed: Claude Code's git guidance and bundled skills in.
+    const settings = z.looseObject({}).parse(lanes.settings ?? {});
+    const untrimmed = Object.fromEntries(
+      Object.entries(settings).filter(
+        ([key]) => key !== 'includeGitInstructions' && key !== 'disableBundledSkills',
+      ),
     );
     // The sandbox text and the permission mode, without the sandbox's disallowed tools, then those on top:
     // a disallowed tool leaves its schema out of the start, so the two rows pull in opposite directions.
     const sandboxText: Options = {
       ...base,
-      ...(lanes.settings === undefined ? {} : { settings: lanes.settings }),
+      settings: untrimmed,
       ...(lanes.sandbox === undefined ? {} : { sandbox: lanes.sandbox }),
       ...(lanes.permissionMode === undefined ? {} : { permissionMode: lanes.permissionMode }),
     };
@@ -445,6 +545,56 @@ async function main(): Promise<void> {
         sandboxedText,
       ),
     );
+
+    // Each refused tool and each trimmed setting on its own, then the read-only set with both.
+    const refusedSet = laneRefusedTools({ readOnly: true, webOn: false });
+    const variants: {
+      readonly what: string;
+      readonly name: string | null;
+      readonly options: Options;
+    }[] = [
+      ...refusedSet.map((name) => ({
+        what: name,
+        name,
+        options: { ...sandboxed, disallowedTools: [...(lanes.disallowedTools ?? []), name] },
+      })),
+      {
+        what: 'includeGitInstructions: false',
+        name: null,
+        options: { ...sandboxed, settings: { ...untrimmed, includeGitInstructions: false } },
+      },
+      {
+        what: 'disableBundledSkills: true',
+        name: null,
+        options: { ...sandboxed, settings: { ...untrimmed, disableBundledSkills: true } },
+      },
+    ];
+    for (const v of variants) {
+      const m = await measure(v.options, sandboxEnv);
+      refusals.push({
+        what: v.what,
+        saving: sandbox.input - m.input,
+        loaded: v.name === null ? null : stillLoaded(m, v.name),
+      });
+    }
+    const trimmed = laneOf(refusedSet);
+    const refusedAll = await measure(
+      {
+        ...sandboxed,
+        ...(trimmed.settings === undefined ? {} : { settings: trimmed.settings }),
+        ...(trimmed.disallowedTools === undefined
+          ? {}
+          : { disallowedTools: trimmed.disallowedTools }),
+      },
+      sandboxEnv,
+    );
+    const left = refusedSet.filter((name) => stillLoaded(refusedAll, name));
+    refusals.push({
+      what: 'refused set (after), read-only step, Web off',
+      saving: sandbox.input - refusedAll.input,
+      loaded: left.length > 0,
+    });
+    if (left.length > 0) console.info(`still loaded after the refused set: ${left.join(', ')}`);
 
     const harnessed: Options = { ...sandboxed, plugins: lanes.plugins ?? [] };
     const harness = await measure(harnessed, sandboxEnv);
@@ -513,8 +663,8 @@ async function main(): Promise<void> {
   });
   const savings = await serverSavings(setup);
   const usage = args.usage ? laneUsage() : null;
-  const perDay = usage?.calls ?? TRANSCRIPT_CALLS_PER_DAY;
-  writeOut(rows, setup, savings, usage, perDay);
+  const perDay = usage === null ? TRANSCRIPT_CALLS_PER_DAY : Math.round(usage.calls / days);
+  writeOut(rows, refusals, setup, savings, usage, perDay);
   writeStart(fullLane, args.usage ? firstCalls() : null);
 }
 
@@ -575,6 +725,7 @@ function underHome(path: string): string {
 
 function writeOut(
   rows: readonly Row[],
+  refusals: readonly Refusal[],
   setup: Measured,
   savings: ReadonlyMap<string, number>,
   usage: Usage | null,
@@ -583,7 +734,12 @@ function writeOut(
   const callsNote =
     usage === null
       ? `${String(perDay)} calls a day (the builder's transcript figure)`
-      : `${String(perDay)} calls in the last 24 h of lane transcripts`;
+      : `${String(perDay)} calls a day over the last ${String(days)} day(s) of lane transcripts`;
+  const status = (r: Refusal) =>
+    r.loaded === null ? 'setting' : r.loaded ? 'still loaded' : 'schema removed';
+  const used = usage === null ? null : usageRows(usage);
+  if (used !== null && used.conflicts.length > 0)
+    console.info(`refused but used: ${used.conflicts.join(', ')}`);
   const table = [
     BEGIN,
     `Measured on ${args.model ?? "the login's default model"}, ${mode} mode, ${new Date().toISOString().slice(0, 10)}; per day at ${callsNote}.`,
@@ -597,6 +753,20 @@ function writeOut(
     '| Builder setup item | Tokens (schemas or listing) | Instructions | Saving per call | Lane calls (24 h) |',
     '| --- | ---: | ---: | ---: | ---: |',
     ...setupItems(setup, savings, usage),
+    '',
+    '| Left out of a lane | Saving a call | Saving a day | Schema |',
+    '| --- | ---: | ---: | --- |',
+    ...refusals.map(
+      (r) => `| ${r.what} | ${String(r.saving)} | ${String(r.saving * perDay)} | ${status(r)} |`,
+    ),
+    ...(used === null
+      ? []
+      : [
+          '',
+          `Built-in calls by role, last ${String(days)} day(s); a refused call is not counted. Refused but used: ${used.conflicts.join(', ') || 'none'}.`,
+          '',
+          ...used.rows,
+        ]),
     END,
   ].join('\n');
   console.info(table);

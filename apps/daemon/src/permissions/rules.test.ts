@@ -8,6 +8,7 @@ import {
   allowedToolsFor,
   baseAllowedTools,
   commandPrefix,
+  laneRefusedTools,
   matchesAllowedTool,
   matchPermissionRule,
   mcpGrantRules,
@@ -1456,5 +1457,20 @@ describe('commandPrefix: a crafted command', () => {
     });
     expect(used).toBeLessThan(BACKTRACKING_LIMIT_MS);
     expect(prefix).toBeNull();
+  });
+});
+
+describe('laneRefusedTools', () => {
+  it('refuses writes on a read-only step and the web when it is off, never ToolSearch or Skill', () => {
+    const review = laneRefusedTools({ readOnly: true, webOn: false });
+    const edit = laneRefusedTools({ readOnly: false, webOn: true });
+    const stepOrWeb = ['Edit', 'Write', 'NotebookEdit', 'ExitPlanMode', 'WebSearch', 'WebFetch'];
+    for (const name of stepOrWeb) expect(review).toContain(name);
+    for (const name of stepOrWeb) expect(edit).not.toContain(name);
+    for (const refused of [review, edit]) {
+      expect(refused).toContain('Workflow');
+      expect(refused).not.toContain('ToolSearch');
+      expect(refused).not.toContain('Skill');
+    }
   });
 });
