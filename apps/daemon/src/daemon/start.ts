@@ -479,7 +479,7 @@ import {
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
 } from '../runner';
-import { resolveSandboxRuntime } from '../paths';
+import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
   claimSandboxRoots,
   createGateSandbox,
@@ -815,6 +815,13 @@ const DEFAULTS = {
   /** How often main is looked at: one cheap gh call a minute, so a new commit is seen within one. */
   selfUpdateIntervalMs: 60_000,
 } as const;
+
+/** The served app's picker script, which the review door serves to the app's frame; null when none is built. */
+function servedPickerFile(): string | null {
+  const dir = resolveServedAppDir();
+  const file = dir === null ? null : join(dir, 'review-picker.js');
+  return file !== null && existsSync(file) ? file : null;
+}
 
 /** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
@@ -3936,6 +3943,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       launch,
       ledgerDir: opts.dataDir,
       logger: roadLog,
+      pickerFile: servedPickerFile(),
     });
     // Made once: the tunnel ends what an earlier start left as it is made.
     const tunnel = createTunnel({ dataDir: opts.dataDir, keychain, door, logger: roadLog });

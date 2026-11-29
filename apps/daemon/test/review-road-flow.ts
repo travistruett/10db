@@ -228,7 +228,8 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     quotaBytesLeft: 10_000_000,
     quotaFrom: new Date().toISOString(),
     shellOrigin: world.shellOrigin(label),
-    adapter: { framing: 'app' as const, serviceWorker: 'refuse' as const },
+    adapter: { framing: 'app' as const, serviceWorker: 'refuse' as const, picker: 'off' as const },
+    browserHosts: [],
     generations: [
       {
         number: 1,

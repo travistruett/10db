@@ -47,7 +47,12 @@ function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): D
     quotaBytesLeft: Math.max(0, LINK_QUOTA_BYTES - link.bytesUsed),
     quotaFrom: link.quotaFrom,
     shellOrigin,
-    adapter: { framing: link.adapter.framing, serviceWorker: link.adapter.serviceWorker },
+    adapter: {
+      framing: link.adapter.framing,
+      serviceWorker: link.adapter.serviceWorker,
+      picker: link.adapter.picker,
+    },
+    browserHosts: link.commands.browserHosts,
     generations: [
       {
         number: generation.number,

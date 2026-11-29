@@ -1,8 +1,8 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { Framing, ServiceWorkerRule, type DoorLink } from './table';
+import { Framing, PickerRule, ServiceWorkerRule, type DoorLink } from './table';
 
-// The preview adapter on the door's side (spec §3.4): the framing headers and the service-worker
-// refusal. The picker's tag is not added here, so `Accept-Encoding` is left alone.
+// The preview adapter on the door's side (spec §3.4): the framing headers, the service-worker refusal,
+// the browser policy and the request headers the picker's tag needs.
 
 /** On every answer the door sends, its own and the app's. */
 export const FIXED_HEADERS: readonly (readonly [string, string])[] = [
@@ -16,6 +16,35 @@ export function refusesServiceWorker(headers: IncomingHttpHeaders, link: DoorLin
   if (link.adapter.serviceWorker === ServiceWorkerRule.Allow) return false;
   const value = headers['service-worker'];
   return typeof value === 'string' && value.trim().toLowerCase() === 'script';
+}
+
+/** Whether the door adds the picker's tag to this link's pages. */
+export function injectsPicker(link: DoorLink): boolean {
+  return link.adapter.picker === PickerRule.Inject;
+}
+
+/** A request for a page: a navigation or a frame, or one that names `text/html` and says no more. */
+export function asksForDocument(headers: IncomingHttpHeaders): boolean {
+  const dest = headers['sec-fetch-dest'];
+  if (typeof dest === 'string') return dest === 'document' || dest === 'iframe';
+  const accept = headers.accept;
+  return typeof accept === 'string' && accept.toLowerCase().includes('text/html');
+}
+
+/**
+ * The second policy every answer piped from the app carries: its own origin and the link's hosts for
+ * what a page loads and calls. It only tightens the app's policy. It is a guard against a careless
+ * build, not a boundary: a page can still navigate the frame to another site. It names no
+ * `frame-ancestors`; framing stays the adapter's.
+ */
+export function browserPolicy(link: DoorLink): string {
+  const hosts = link.browserHosts.map((host) => `https://${host}`);
+  const list = (...own: string[]): string => [...own, ...hosts].join(' ');
+  return [
+    `default-src ${list("'self'", "'unsafe-inline'", "'unsafe-eval'", 'data:', 'blob:')}`,
+    `connect-src ${list("'self'")}`,
+    "form-action 'self'",
+  ].join('; ');
 }
 
 /**
@@ -41,9 +70,14 @@ function reframed(value: string, origin: string): { policy: string; had: boolean
 
 /**
  * The app's answer headers, as `[name, value, …]`, adapted for the link: with `framing: rewrite`
- * no `X-Frame-Options` and only the shell's origin as `frame-ancestors`; then the fixed headers.
+ * no `X-Frame-Options` and only the shell's origin as `frame-ancestors`; then, for an answer piped from
+ * the app (`guest`), the browser policy; then the fixed headers.
  */
-export function adaptAnswerHeaders(headers: readonly string[], link: DoorLink): string[] {
+export function adaptAnswerHeaders(
+  headers: readonly string[],
+  link: DoorLink,
+  guest = false,
+): string[] {
   const out: string[] = [];
   const rewrite = link.adapter.framing === Framing.Rewrite;
   let framed = false;
@@ -62,6 +96,7 @@ export function adaptAnswerHeaders(headers: readonly string[], link: DoorLink): 
   }
   if (rewrite && !framed)
     out.push('Content-Security-Policy', `frame-ancestors ${link.shellOrigin}`);
+  if (guest) out.push('Content-Security-Policy', browserPolicy(link));
   for (const [name, value] of FIXED_HEADERS) out.push(name, value);
   return out;
 }

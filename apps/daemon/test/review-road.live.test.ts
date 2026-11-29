@@ -127,6 +127,7 @@ describe.skipIf(!live)('the review road, live', () => {
         runtime: resolveSandboxRuntime(),
       }),
       ledgerDir: join(root, 'ledger'),
+      pickerFile: null,
       logger: silentLogger,
     });
     tunnel = createTunnel({ dataDir: join(root, 'data'), keychain, door, logger: silentLogger });
