@@ -174,6 +174,8 @@ const REVIEW_LINK_ROUTES = [
   ['POST', `/review-links/${REVIEW_LINK}/new-link`, '/review-links/:id/new-link'],
   ['POST', `/review-links/${REVIEW_LINK}/end-sessions`, '/review-links/:id/end-sessions'],
   ['POST', `/review-links/${REVIEW_LINK}/extend`, '/review-links/:id/extend'],
+  ['GET', `/review-links/${REVIEW_LINK}/notes`, '/review-links/:id/notes'],
+  ['POST', `/review-links/${REVIEW_LINK}/notes/sent`, '/review-links/:id/notes/sent'],
   ['POST', '/review-links/revoke-all', '/review-links/revoke-all'],
 ] as const;
 /** A Create's body is a valid one, so a refusal is the guard's and not the body's. */
