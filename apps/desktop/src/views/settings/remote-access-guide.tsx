@@ -105,7 +105,8 @@ export function RemoteAccessGuide({ guide }: { readonly guide: PageGuideHandle }
           picture: <AddressPicture />,
         },
       ]}
-      scope="Tailscale is free for personal use. Pause sharing from the icon at any time."
+      // A guide holds no links out, so the move guide is named by its path in the 10db repository.
+      scope="Tailscale is free for personal use. Pause sharing from the icon at any time. To move a project onto a Mac that hosts all day, follow docs/moving-a-project-to-another-mac.md in the 10db repository."
     />
   );
 }

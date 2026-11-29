@@ -3,6 +3,7 @@ import { ActionIcon, Tooltip } from '@mantine/core';
 import { IconTerminal2 } from '@tabler/icons-react';
 import { useSessionsSettings } from '../../daemon/sessions-settings-queries';
 import { useOpenTakeover, useTakeoverPreview } from '../../daemon/takeover-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { TerminalPopover } from './terminal-popover';
 
 export interface TerminalButtonProps {
@@ -31,7 +32,8 @@ function copyOrShow(line: string, onUncopied: (line: string) => void): void {
 /**
  * The title row's Open in Terminal (sessions UI spec §10.1): its popover reads what would stop it when it
  * opens, and confirming opens the chat in the app Settings › Sessions names. With Copy the Command the
- * command goes to the clipboard, and the banner offers it again.
+ * command goes to the clipboard, and the banner offers it again. A window showing another Mac only copies
+ * the command, to run in a terminal on that Mac; its daemon opens no app for a paired device either.
  */
 export function TerminalButton({
   chat,
@@ -44,7 +46,10 @@ export function TerminalButton({
   const settings = useSessionsSettings();
   const preview = useTakeoverPreview(chat.conversationId, opened);
   const open = useOpenTakeover();
-  const app = settings.data?.terminalApp ?? TerminalApp.Terminal;
+  const host = useRemoteHost();
+  const app =
+    host === null ? (settings.data?.terminalApp ?? TerminalApp.Terminal) : TerminalApp.Copy;
+  const name = host === null ? 'Open in Terminal' : 'Copy Command';
   const close = (): void => {
     open.reset();
     onOpened(false);
@@ -54,6 +59,7 @@ export function TerminalButton({
       opened={opened}
       onClose={close}
       app={app}
+      host={host?.name ?? null}
       label={conversation.capabilities.label}
       path={path}
       // An answer read before the popover opened again is not this one's.
@@ -71,10 +77,10 @@ export function TerminalButton({
         });
       }}
     >
-      <Tooltip label="Open in Terminal">
+      <Tooltip label={name}>
         <ActionIcon
           variant="subtle"
-          aria-label="Open in Terminal"
+          aria-label={name}
           aria-expanded={opened}
           onClick={() => {
             if (opened) close();

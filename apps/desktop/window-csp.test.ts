@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SHARE_PORT_DEFAULT } from '@10db/contracts';
 import { z } from 'zod';
 import config from './vite.config';
-import { IMG_SRC_DIRECTIVE, windowImgSrc } from './window-csp';
+import { IMG_SRC_DIRECTIVE, windowConnectSrc, windowImgSrc } from './window-csp';
 
 const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
 
@@ -14,10 +15,24 @@ function shellCsp(): string {
   return TauriConf.parse(raw).app.security.csp;
 }
 
-describe('the window img-src policy', () => {
+describe('the window CSP', () => {
   it("is the shell's own img-src directive", () => {
     expect(windowImgSrc(shellCsp())).toBe("img-src 'self' data:");
     expect(IMG_SRC_DIRECTIVE).toBe(windowImgSrc(shellCsp()));
+  });
+
+  it('reaches IPC, loopback and tailnet names on the share port, and no other origin', () => {
+    expect(windowConnectSrc(shellCsp()).split(/\s+/)).toEqual([
+      'connect-src',
+      "'self'",
+      'ipc:',
+      'http://ipc.localhost',
+      'http://127.0.0.1:*',
+      'ws://127.0.0.1:*',
+      `https://*.ts.net:${String(SHARE_PORT_DEFAULT)}`,
+      `wss://*.ts.net:${String(SHARE_PORT_DEFAULT)}`,
+    ]);
+    expect(SHARE_PORT_DEFAULT).toBe(4319);
   });
 
   it('refuses a policy with no img-src, rather than serve a page with none', () => {

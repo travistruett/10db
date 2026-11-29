@@ -4,6 +4,11 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "daemon_connection",
+            "host_state",
+            "save_host",
+            "select_host",
+            "forget_host_token",
+            "remove_host",
             "startup_status",
             "open_sidecar_log",
             "retry_daemon_start",

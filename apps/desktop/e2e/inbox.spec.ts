@@ -10,9 +10,11 @@ import {
 } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
-import { E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
+import { openNewPlan } from './new-plan-session';
 import { test } from './routed-test';
 import { auth, createProject } from './shape-project';
+import { fakeTauriShell } from './tauri-window';
 import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standin';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
@@ -603,7 +605,11 @@ async function stopSharing(request: APIRequestContext): Promise<void> {
 test("a card is answered from a phone paired from the bar's Remote access card", async ({
   page,
   request,
-}) => {
+  baseURL,
+}, testInfo) => {
+  // Measured on a busy Mac: 168 s with the phone, the laptop's window and its host-only answers, and about 25 s
+  // more for the screen the window draws; the default 120 s scaled by that.
+  test.setTimeout(270_000);
   const fqdn = 'mac.e2e.ts.net';
   const title = 'Ship the phone Inbox?';
   // Left open: the Mac's page shows it once it has loaded, which is when "the answered card is gone" means something.
@@ -612,7 +618,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
   seedQuestion(stays);
 
   let standIn: TlsStandIn | undefined;
+  let laptopStandIn: TlsStandIn | undefined;
   let browser: Browser | undefined;
+  let laptopBrowser: Browser | undefined;
   try {
     // Sharing on, as the Remote Access page does: the name's certificate asked for, then Share.
     const sharePort = await freeLoopbackPort();
@@ -685,11 +693,285 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await page.goto(inboxUrl('&kind=question'));
     await expect(page.getByText(stays).first()).toBeVisible();
     await expect(page.getByText(title)).toHaveCount(0);
+
+    // Another Mac's window adds this one as its host, in its own Chromium with the shell's host commands answered
+    // from here. It types this Mac's name on 4319, which the resolver rule sends to a stand-in carrying the app's
+    // origin, so nothing needs to bind 4319.
+    const appOrigin = new URL(baseURL ?? '').origin;
+    laptopStandIn = await startTlsStandIn({
+      fqdn,
+      sharePort,
+      login: 'e2e@example.com',
+      windowOrigin: appOrigin,
+    });
+    laptopBrowser = await chromium.launch({
+      args: [`--host-resolver-rules=MAP ${fqdn}:4319 127.0.0.1:${String(laptopStandIn.port)}`],
+    });
+    const laptopContext = await laptopBrowser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1280, height: 900 },
+      ignoreHTTPSErrors: true,
+      colorScheme: 'dark',
+      reducedMotion: 'reduce',
+    });
+    laptopContext.setDefaultTimeout(20_000);
+    const laptop = await laptopContext.newPage();
+    const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
+    // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
+    await laptop.route(`${daemonUrl}/sharing`, async (route) => {
+      const response = await route.fetch({ maxRetries: 2 });
+      const body = z.looseObject({}).parse(await response.json());
+      await route.fulfill({ response, json: { ...body, fqdn: 'laptop.e2e.ts.net' } });
+    });
+    // Every request and socket the window opens, with the load it came from.
+    const seen: { readonly url: string; readonly load: number }[] = [];
+    let loads = 0;
+    laptop.on('framenavigated', (frame) => {
+      if (frame === laptop.mainFrame()) loads += 1;
+    });
+    laptop.on('request', (sent) => seen.push({ url: sent.url(), load: loads }));
+    laptop.on('websocket', (socket) => seen.push({ url: socket.url(), load: loads }));
+    const hostUrl = `https://${fqdn}:4319`;
+    const daemonHost = new URL(daemonUrl).host;
+    const onThisMac = (url: string) => new URL(url).host === daemonHost;
+    const onHost = (url: string) => new URL(url).host === `${fqdn}:4319`;
+
+    const deviceIds = async () =>
+      DeviceIds.parse(
+        await (await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 })).json(),
+      ).map((device) => device.id);
+    const devicesBefore = await deviceIds();
+
+    // This Mac makes a code; the window, on its own Mac, opens Add Host in Settings › Host.
+    await page.goto('/settings/devices');
+    await page.getByRole('button', { name: 'Pair a Device' }).click();
+    const pairDialog = page.getByRole('dialog', { name: 'Pair a Device' });
+    const hostCode = (
+      (await pairDialog.getByLabel(/^Pairing code /).getAttribute('aria-label')) ?? ''
+    )
+      .replace(/^Pairing code /, '')
+      .replace(' ', '');
+    expect(hostCode).toMatch(/^[0-9A-Z]{8}$/);
+    await laptop.goto('/settings/host');
+    await laptop.getByRole('button', { name: 'Add Host' }).click();
+    const addHost = laptop.getByRole('dialog', { name: 'Add Host' });
+    await addHost.getByLabel('Host Name').fill(fqdn);
+    expect(seen.some((sent) => onThisMac(sent.url))).toBe(true);
+    expect(seen.filter((sent) => onHost(sent.url))).toEqual([]);
+    // A wrong code keeps the form, says why and saves nothing.
+    await addHost.getByLabel('Code').fill(hostCode === '00000000' ? '11111111' : '00000000');
+    await addHost.getByRole('button', { name: 'Add Host' }).click();
+    await expect(
+      addHost.getByText(`That code didn't work. Make a new one on ${fqdn}.`),
+    ).toBeVisible();
+    expect(shell.state().hosts).toEqual([]);
+    // The right one saves the host and reloads onto it.
+    const loadsBeforePairing = loads;
+    await addHost.getByLabel('Code').fill(hostCode);
+    await addHost.getByRole('button', { name: 'Add Host' }).click();
+    await expect.poll(() => shell.state().selected).toBe(hostUrl);
+    await expect.poll(() => loads).toBeGreaterThan(loadsBeforePairing);
+    await expect(laptop.getByRole('heading', { name: 'Host', exact: true })).toBeVisible();
+    await laptop.goto(inboxUrl('&kind=question'));
+    await expect(laptop.getByText(stays).first()).toBeVisible();
+    // Since the reload, every API request and the stream go to the host, and none to this Mac's own daemon.
+    const sinceHost = () => seen.filter((sent) => sent.load > loadsBeforePairing);
+    await expect
+      .poll(() => sinceHost().some((sent) => sent.url.startsWith(`wss://${fqdn}:4319/events`)))
+      .toBe(true);
+    expect(sinceHost().some((sent) => sent.url.startsWith(`${hostUrl}/inbox`))).toBe(true);
+    expect(sinceHost().filter((sent) => onThisMac(sent.url))).toEqual([]);
+    // The token stays in the shell's keeping and the page's memory: never in an address or the page's storage.
+    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
+    const stored = await laptop.evaluate(() =>
+      [localStorage, sessionStorage]
+        .flatMap((storage) =>
+          Array.from({ length: storage.length }, (_, index) => {
+            const key = storage.key(index) ?? '';
+            return `${key}=${storage.getItem(key) ?? ''}`;
+          }),
+        )
+        .join('\n'),
+    );
+    expect(stored).not.toContain('tdb_');
+    // Shown to the builder with the pull request, not asserted on.
+    const shot = async (name: string) => {
+      const path = testInfo.outputPath(`${name}.png`);
+      await laptop.screenshot({ path });
+      await testInfo.attach(name, { path, contentType: 'image/png' });
+    };
+
+    // The rail names the host, and its switcher lists This Mac, the host and Add Host.
+    const rail = laptop.getByRole('navigation', { name: 'Sections' });
+    await rail.getByRole('button', { name: 'Host: mac' }).click();
+    const menu = laptop.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: 'This Mac' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'mac', exact: true })).toBeVisible();
+    await shot('switcher');
+    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
+    await expect(laptop.getByRole('dialog', { name: 'Add Host' })).toBeVisible();
+    await shot('add-host-from-switcher');
+    await laptop.keyboard.press('Escape');
+    await laptop.goto('/settings/host');
+    await expect(laptop.getByText('Connected to mac')).toBeVisible();
+    await shot('settings-host');
+    // A host whose 10db speaks a newer protocol says this app is the older side.
+    const health = z
+      .looseObject({ protocolVersion: z.number() })
+      .parse(
+        await (await request.get(`${daemonUrl}/health`, { headers: auth, maxRetries: 2 })).json(),
+      );
+    const newer = { ...health, protocolVersion: health.protocolVersion + 1 };
+    await laptop.route(`${hostUrl}/health`, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            json: newer,
+            headers: {
+              'access-control-allow-origin': appOrigin,
+              'content-type': 'application/json',
+            },
+          })
+        : route.continue(),
+    );
+    await laptop.reload();
+    await expect(laptop.getByText("This app is older than mac's 10db.")).toBeVisible();
+    await shot('version-mismatch');
+    await laptop.unroute(`${hostUrl}/health`);
+
+    // The switcher's This Mac reloads onto this Mac's own daemon: the rail no longer names the host, and from
+    // then on no request goes to it.
+    await laptop.goto(inboxUrl('&kind=question'));
+    await rail.getByRole('button', { name: 'Host: mac' }).click();
+    const loadsBeforeThisMac = loads;
+    await menu.getByRole('menuitem', { name: 'This Mac' }).click();
+    await expect.poll(() => shell.state().selected).toBeNull();
+    await expect.poll(() => loads).toBeGreaterThan(loadsBeforeThisMac);
+    await expect(laptop.getByText(stays).first()).toBeVisible();
+    await expect(rail.getByRole('button', { name: 'Host: This Mac' })).toBeVisible();
+    await expect(laptop.getByText('mac', { exact: true })).toHaveCount(0);
+    const sinceThisMac = () => seen.filter((sent) => sent.load > loadsBeforeThisMac);
+    expect(sinceThisMac().some((sent) => sent.url.startsWith(`${daemonUrl}/inbox`))).toBe(true);
+
+    // With the stand-in closed, a load onto the host says it is unreachable, never "Starting 10db…".
+    const standInPort = laptopStandIn.port;
+    await laptopStandIn.close();
+    laptopStandIn = undefined;
+    expect(sinceThisMac().filter((sent) => onHost(sent.url))).toEqual([]);
+    await rail.getByRole('button', { name: 'Host: This Mac' }).click();
+    await menu.getByRole('menuitem', { name: 'mac', exact: true }).click();
+    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
+    await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
+    await shot('host-unreachable');
+    // Back on the same port, the window reaches the host again.
+    laptopStandIn = await startTlsStandIn({
+      fqdn,
+      sharePort,
+      login: 'e2e@example.com',
+      windowOrigin: appOrigin,
+      port: standInPort,
+    });
+    await laptop.getByRole('button', { name: 'Retry' }).click();
+    await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+
+    // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
+    // panel, which would pick a path on this laptop: the path is typed, and the host's daemon inspects it.
+    await laptop.getByRole('button', { name: /^Project: / }).click();
+    await laptop.getByRole('button', { name: 'New Project' }).click();
+    const newProject = laptop.getByRole('dialog', { name: 'New Project' });
+    const folderPath = newProject.getByRole('textbox', { name: 'Folder path' });
+    await expect(newProject.getByText('A path on mac')).toBeVisible();
+    await folderPath.fill(join(E2E_DIR, 'no-such-checkout'));
+    await folderPath.press('Enter');
+    await expect(newProject.getByText('Nothing is at this path.')).toBeVisible();
+    expect(seen.some((sent) => sent.url.startsWith(`${hostUrl}/folders/inspect`))).toBe(true);
+    await shot('remote-new-project');
+    await laptop.keyboard.press('Escape');
+    // A chat's menu offers only Copy Command, run in a terminal on the host: no app opens on its screen.
+    const created = await request.post(`${daemonUrl}/chats`, {
+      headers: auth,
+      data: { projectId, model: null, tabPosition: 0 },
+    });
+    expect(created.ok()).toBe(true);
+    const chatId = z.looseObject({ id: z.string() }).parse(await created.json()).id;
+    await laptop.goto(`/sessions?chat=${chatId}`);
+    await laptop.getByRole('option', { selected: true }).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem', { name: 'Copy Command' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Open in Terminal' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Copy Command' }).click();
+    const copying = laptop.getByRole('dialog', { name: 'Copy Command' });
+    await expect(copying.getByText('Run it in a terminal on mac.')).toBeVisible();
+    await shot('remote-copy-command');
+    await laptop.keyboard.press('Escape');
+    expect(
+      (await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok(),
+    ).toBe(true);
+    // Remote Access is the host's own: one line, and no switch that would cut this window off.
+    await laptop.goto('/settings/remote-access');
+    await expect(laptop.getByText(/^Remote Access is set on mac itself/)).toBeVisible();
+    await shot('remote-access-on-host');
+    await laptop.goto('/settings/capacity');
+    await expect(laptop.getByText('Tasks at Once on mac').first()).toBeVisible();
+    await shot('remote-capacity');
+
+    // A Plan chat on the host sees a screen the window draws. This Mac's own page goes away, as it would take
+    // the request; the window's frame opens at the host's address with no token and reads over the window's.
+    await page.goto('about:blank');
+    await openNewPlan(laptop);
+    const loadsBeforeScreen = loads;
+    await laptop.getByRole('textbox', { name: 'Message' }).fill('Please see the board at 900');
+    await laptop.keyboard.press('ControlOrMeta+Enter');
+    const caption = 'I saw the board: 1 picture.';
+    // A refusal fails with its reason, not as a timeout: the daemon answers within 20 s either way.
+    const reply = laptop
+      .getByText(caption, { exact: true })
+      .or(laptop.getByText(/^I could not see it:/));
+    await expect(reply).toBeVisible({ timeout: 30_000 });
+    await expect(reply).toHaveText(caption, { timeout: 1_000 });
+    await expect(laptop.getByRole('img', { name: /The Board at 900×900/ })).toBeVisible();
+    const frames = seen.filter(
+      (sent) => sent.load >= loadsBeforeScreen && sent.url.includes('render=window'),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter((sent) => !sent.url.includes(encodeURIComponent(hostUrl)))).toEqual([]);
+    expect(seen.filter((sent) => sent.url.includes('tdb_'))).toEqual([]);
+    await shot('see-screen-from-window');
+    // Later specs open Sessions on its first session, so the chat this one made is archived.
+    const chats = z
+      .array(z.looseObject({ id: z.string(), projectId: z.string() }))
+      .parse(
+        await (
+          await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
+        ).json(),
+      );
+    for (const chat of chats.filter((c) => c.projectId === projectId))
+      await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
+    await page.goto('/settings/devices');
+
+    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
+    // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.
+    await expect(pairDialog).toBeHidden();
+    const devicesAfter = await deviceIds();
+    const added = devicesAfter.filter((id) => !devicesBefore.includes(id));
+    expect(added).toHaveLength(1);
+    const macRow = page.locator('tbody tr').nth(devicesAfter.indexOf(added[0] ?? ''));
+    await expect(macRow).toContainText('macOS');
+    await macRow.getByRole('button', { name: /^Revoke / }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+    await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toBeVisible();
+    await expect(laptop.getByLabel('Code')).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
+    expect(shell.state()).toMatchObject({ selected: hostUrl, paired: [] });
+    expect(shell.state().hosts.map((host) => host.url)).toEqual([hostUrl]);
+
     // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
     await standIn.close();
     standIn = undefined;
     await expect(mobile.getByText("Can't reach your Mac")).toBeVisible({ timeout: 30_000 });
   } finally {
+    await laptopBrowser?.close();
+    await laptopStandIn?.close();
     await browser?.close();
     await standIn?.close();
     await page.unrouteAll({ behavior: 'ignoreErrors' });

@@ -33,7 +33,7 @@ const EXPECTED: Record<Listener, Record<RouteClass, readonly AuthVerdict[]>> = {
     health: [P, P, P, P, P, P, P],
     mcp: [N, N, N, N, N, N, N],
     builder_mcp: [N, N, N, N, N, N, N],
-    screens_claim: [N, N, N, N, N, N, N],
+    screens_claim: [U, U, U, U, P, U, U],
     stream: [U, U, U, U, U, P, U],
     ticket: [U, U, U, U, P, U, U],
     pair: [P, U, U, U, U, U, U],

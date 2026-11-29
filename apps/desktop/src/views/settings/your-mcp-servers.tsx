@@ -25,13 +25,24 @@ import {
   useSetTrust,
   useTrust,
 } from '../../daemon/trust-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { McpServerRow } from './mcp-server-row';
 import { SettingsCard } from './setting-row';
 
-/** What to run in a terminal to sign a Claude plan account in to a server; there is no sign-in 10db can start for it. */
+/**
+ * What to run in a terminal to sign a Claude plan account in to a server; there is no sign-in 10db can start
+ * for it. The command names a folder on the Mac whose daemon answered, so a window showing another Mac says
+ * to run it there.
+ */
 function TerminalEntry({ entry }: { readonly entry: McpSignInTerminalDto }) {
+  const host = useRemoteHost();
   return (
     <Stack gap={4} px="md" py="sm">
+      {host === null ? null : (
+        <Text size="sm" fw={500}>
+          Run these in a terminal on {host.name}
+        </Text>
+      )}
       <Text size="sm">
         To sign {entry.accountLabel} in to a server that signs in with OAuth, run:
       </Text>

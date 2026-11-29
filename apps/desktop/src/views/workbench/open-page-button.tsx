@@ -1,6 +1,7 @@
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconChevronDown, IconExternalLink } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingsSectionKey } from '../settings/sections';
 import {
   OpenFailure,
@@ -13,10 +14,18 @@ const MARK_UP = 'Mark Up Page';
 /**
  * Mark Up Page, a split button whose menu also holds Open in Browser and Copy Link (Pick on Page spec §2);
  * where there is no Preview, Open in Browser, which reads Copy Link once the page has been opened in
- * this pass. A refusal is said by `OpenPageRefusal`.
+ * this pass. A refusal is said by `OpenPageRefusal`. A window showing another Mac has neither: the page's
+ * app runs on that Mac, so a line says to open it there.
  */
 export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
   const { preview } = control;
+  const host = useRemoteHost();
+  if (host !== null)
+    return (
+      <Text size="sm" c="dimmed">
+        {`This page runs on ${host.name}. Open it there.`}
+      </Text>
+    );
   if (preview !== null)
     return (
       <Group gap={0} wrap="nowrap">
@@ -70,7 +79,10 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
   );
 }
 
-/** A queue row's small link icon: it always opens the page in the browser, never copies its link. */
+/**
+ * A queue row's small link icon: it always opens the page in the browser, never copies its link. None in a
+ * window showing another Mac, whose title row says where the page runs.
+ */
 export function OpenPageIcon({
   label,
   control,
@@ -78,6 +90,8 @@ export function OpenPageIcon({
   readonly label: string;
   readonly control: OpenPageControl;
 }) {
+  const host = useRemoteHost();
+  if (host !== null) return null;
   return (
     <ActionIcon
       variant="subtle"

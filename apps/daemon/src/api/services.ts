@@ -5,6 +5,8 @@ import type {
   AgentSkillInfo,
   AgentSkillStatus,
   CapacitySettingsDto,
+  CapacitySettingsInput,
+  MachineFactsDto,
   ChatCreateInput,
   ChatDto,
   ChatWork,
@@ -880,7 +882,8 @@ export interface ApiServices extends PlanRecordServices {
   /** Sets the fields given and keeps the rest. */
   patchSessionsSettings(input: SessionsSettingsPatch): SessionsSettingsDto;
   /** Sessions spec §7.5: the chat in the builder's terminal. Refusals are ConflictError, in words. */
-  openTakeover(id: ConversationId): Promise<TakeoverDto>;
+  /** `copyOnly`: a paired device asked, so it gets the command and no app opens on this Mac. */
+  openTakeover(id: ConversationId, ask?: { readonly copyOnly?: boolean }): Promise<TakeoverDto>;
   /** A fresh command to paste, for a chat that is in the terminal. */
   takeoverCommand(id: ConversationId): Promise<TakeoverCommandDto>;
   handBack(id: ConversationId): Promise<void>;
@@ -927,9 +930,15 @@ export interface ApiServices extends PlanRecordServices {
   setAgentSkill(enabled: boolean): AgentSkillStatus;
   /** The skill version this daemon ships; the route adds the build commit. */
   agentSkillInfo(): Pick<AgentSkillInfo, 'version'>;
-  /** Settings › This Mac › Capacity: the lane cap across all projects and the free-disk floor. */
+  /**
+   * Settings › This Mac › Capacity: the lane cap across all projects, the free-disk floor and the
+   * gates at once, as in effect now (`TENDB_GATE_SLOTS` sets the gates until one is saved).
+   */
   capacitySettings(): CapacitySettingsDto;
-  setCapacitySettings(input: CapacitySettingsDto): CapacitySettingsDto;
+  /** Saves them; the gate limit changes at once, without stopping a running gate. */
+  setCapacitySettings(input: CapacitySettingsInput): CapacitySettingsDto;
+  /** This Mac's cores and memory, and the limits suggested for them. */
+  machineFacts(): MachineFactsDto;
   /** What holds new lanes and gates now, for Factory, and the readings behind it. */
   admission(): AdmissionDto;
   /** The holds the header's status line shows now. */

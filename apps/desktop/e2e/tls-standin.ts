@@ -62,19 +62,38 @@ function portOf(address: string | { port: number } | null): number {
   return address.port;
 }
 
+/** The origin a built app's WKWebView sends, which the share listener allows for another Mac's window. */
+const APP_ORIGIN = 'tauri://localhost';
+
 export async function startTlsStandIn(target: {
   readonly fqdn: string;
   readonly sharePort: number;
   readonly login: string;
+  /**
+   * The page's own origin, when the stand-in fronts another Mac's window rather than a page the share listener
+   * served: requests go on with the app's origin, and an answer that allows it comes back allowing this one.
+   */
+  readonly windowOrigin?: string;
+  /** The port to listen on, so a stand-in started again is reached where the browser's resolver rule points. */
+  readonly port?: number;
 }): Promise<TlsStandIn> {
   const dir = mkdtempSync(join(tmpdir(), 'tendb-e2e-tls-'));
   const host = `${target.fqdn}:${String(target.sharePort)}`;
+  const { windowOrigin } = target;
   const forwarded = (headers: IncomingHttpHeaders): IncomingHttpHeaders => ({
     ...headers,
     host,
-    ...(headers.origin === undefined ? {} : { origin: `https://${host}` }),
+    ...(windowOrigin !== undefined
+      ? { origin: APP_ORIGIN }
+      : headers.origin === undefined
+        ? {}
+        : { origin: `https://${host}` }),
     'tailscale-user-login': target.login,
   });
+  const answered = (headers: IncomingHttpHeaders): IncomingHttpHeaders =>
+    windowOrigin === undefined || headers['access-control-allow-origin'] !== APP_ORIGIN
+      ? headers
+      : { ...headers, 'access-control-allow-origin': windowOrigin };
   const server = createServer(selfSigned(dir), (req, res) => {
     const upstream = httpRequest(
       {
@@ -85,7 +104,7 @@ export async function startTlsStandIn(target: {
         headers: forwarded(req.headers),
       },
       (answer) => {
-        res.writeHead(answer.statusCode ?? 502, answer.headers);
+        res.writeHead(answer.statusCode ?? 502, answered(answer.headers));
         answer.on('error', () => res.destroy());
         answer.pipe(res);
       },
@@ -93,6 +112,11 @@ export async function startTlsStandIn(target: {
     upstream.on('error', () => {
       if (res.headersSent) res.destroy();
       else res.writeHead(502).end();
+    });
+    // A request the browser gave up on is given up on upstream too, as \`tailscale serve\` does: a window's long
+    // poll for a screen otherwise stays open in the daemon after a reload, and a screen goes to the dead ask.
+    res.on('close', () => {
+      if (!res.writableFinished) upstream.destroy();
     });
     req.pipe(upstream);
   });
@@ -117,7 +141,7 @@ export async function startTlsStandIn(target: {
     upstream.on('error', () => socket.destroy());
     socket.on('error', () => upstream.destroy());
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(target.port ?? 0, '127.0.0.1', resolve));
   return {
     port: portOf(server.address()),
     close: () =>

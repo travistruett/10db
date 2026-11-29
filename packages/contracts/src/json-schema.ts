@@ -213,7 +213,7 @@ import { RigorFiguresDto, RigorFiguresRowDto } from './rigor-figures';
 import { HandoffInput } from './handoff';
 import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
-import { PutSharingBody, SharingStatusDto } from './sharing';
+import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
 import { EventTicketDto } from './stream-ticket';
 import {
   DecisionDto,
@@ -240,7 +240,13 @@ import {
   ProposalVerdictReject,
 } from './knowledge-api';
 import { SelfUpdateInput, SelfUpdateStatusDto, SelfUpdateWaitInput } from './self-update';
-import { AdmissionDto, AdmissionHoldDto, CapacitySettingsDto } from './admission';
+import {
+  AdmissionDto,
+  AdmissionHoldDto,
+  CapacitySettingsDto,
+  CapacitySettingsInput,
+  MachineFactsDto,
+} from './admission';
 import { StatusDto, StatusLine } from './status';
 import { McpToolInputs, McpToolName, McpToolOutputs } from './mcp-tools';
 import { ModelProfileDto, ModelProfilePatch } from './model-profiles';
@@ -403,6 +409,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pair-response': PairResponse,
   'sharing-status-dto': SharingStatusDto,
   'put-sharing-body': PutSharingBody,
+  'stay-reachable-body': StayReachableBody,
+  'power-facts-dto': PowerFactsDto,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,
@@ -488,6 +496,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'status-dto': StatusDto,
   'status-line': StatusLine,
   'capacity-settings-dto': CapacitySettingsDto,
+  'capacity-settings-input': CapacitySettingsInput,
+  'machine-facts-dto': MachineFactsDto,
   'lane-permissions-dto': LanePermissionsDto,
   'trust-switches': TrustSwitches,
   'live-systems-dto': LiveSystemsDto,
