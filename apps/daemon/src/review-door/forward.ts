@@ -1,6 +1,7 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { DOOR_REFUSED_HEADER } from '@10db/contracts';
-import { adaptAnswerHeaders } from './adapter';
+import { adaptAnswerHeaders, asksForDocument, injectsPicker } from './adapter';
+import { pickerNonce, pickerTagStream } from './picker-tag';
 import type { LinkLimits } from './limits';
 import type { DoorGeneration, DoorLink } from './table';
 
@@ -77,13 +78,17 @@ function appCookies(value: string): string {
     .join('; ');
 }
 
-/** The request's headers as the guest server gets them, without framing: `forward` sets it. */
-export function inboundHeaders(raw: readonly string[], host: string): string[] {
+/**
+ * The request's headers as the guest server gets them, without framing: `forward` sets it. With
+ * `plainBody`, `Accept-Encoding` is dropped so the page comes back in a form the door can add a tag to.
+ */
+export function inboundHeaders(raw: readonly string[], host: string, plainBody = false): string[] {
   const kept = endToEnd(
     raw,
     (name) =>
       name === 'host' ||
       name === 'content-length' ||
+      (plainBody && name === 'accept-encoding') ||
       DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix)),
   );
   const out: string[] = ['Host', host];
@@ -156,6 +161,24 @@ function transferCodings(raw: readonly string[]): string[] {
   return codings;
 }
 
+/** The nonce for the picker's tag when this answer is an uncoded HTML page, else null. */
+function tagNonce(passed: readonly string[]): string | null {
+  const csp: string[] = [];
+  let html = false;
+  for (let i = 0; i + 1 < passed.length; i += 2) {
+    const name = (passed[i] ?? '').toLowerCase();
+    const value = passed[i + 1] ?? '';
+    if (name === 'content-encoding') return null;
+    if (name === 'content-security-policy') csp.push(value);
+    if (name === 'content-type') html = /^\s*text\/html\s*(;|$)/i.test(value);
+  }
+  return html ? pickerNonce(csp) : null;
+}
+
+function withoutLength(passed: readonly string[]): string[] {
+  return passed.filter((_, i) => (passed[i - (i % 2)] ?? '').toLowerCase() !== 'content-length');
+}
+
 export function forward(input: {
   request: IncomingMessage;
   response: ServerResponse;
@@ -181,7 +204,12 @@ export function forward(input: {
   const declared = request.headers['content-length'];
   const sized = declared !== undefined;
   const chunked = !sized && request.headers['transfer-encoding'] !== undefined;
-  const headers = inboundHeaders(request.rawHeaders, generation.host);
+  const inject = injectsPicker(link);
+  const headers = inboundHeaders(
+    request.rawHeaders,
+    generation.host,
+    inject && asksForDocument(request.headers),
+  );
   if (sized) headers.push('Content-Length', String(Number(declared)));
   if (chunked) headers.push('Transfer-Encoding', 'chunked');
   const upstream = httpRequest({
@@ -257,18 +285,24 @@ export function forward(input: {
       response.end();
       return;
     }
-    const headers = adaptAnswerHeaders(outboundHeaders(app.rawHeaders), link);
+    const passed = outboundHeaders(app.rawHeaders);
+    const nonce = inject && request.method === 'GET' && status === 200 ? tagNonce(passed) : null;
+    // The tag changes the body's length, so the answer goes chunked.
+    const headers = adaptAnswerHeaders(nonce === null ? passed : withoutLength(passed), link, true);
     response.writeHead(status, headers);
+    const tagging = nonce === null ? null : pickerTagStream(nonce);
+    tagging?.pipe(response);
+    const sink = tagging ?? response;
     app.on('data', (chunk: Buffer) => {
       if (!limits.spend(link, chunk.length)) {
         input.log('the link used its byte quota');
         void answer.end();
         return;
       }
-      if (!response.write(chunk)) app.pause();
+      if (!sink.write(chunk)) app.pause();
     });
-    response.on('drain', () => app.resume());
-    app.once('end', () => response.end());
+    sink.on('drain', () => app.resume());
+    app.once('end', () => sink.end());
     app.once('error', () => response.destroy());
   };
   if (chunked || sized) request.pipe(upstream);
