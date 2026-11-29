@@ -16,7 +16,7 @@ beside task 3. About 200 lines.
   until its file exists.
 
 **Implements** (quoted at the end): `DoorLink.quotaFrom`, the `used` line, `DoorHost.onUsed`, `Tunnel.serve`,
-`refresh` and `onRunning`. **Calls:** nothing new.
+`refresh`, `onRunning` and `idle`. **Calls:** nothing new.
 
 **What to build, the door.**
 
@@ -43,11 +43,14 @@ anything the Worker answers.
 - **`serve` and `refresh`.** `startDoor` writes `{ v: 1, version, links: source(true) }` in place of the empty
   table; with no source, the empty one. `refresh()` goes on the supervisor's chain: with the door up it bumps
   the version, calls `source(false)`, and awaits `DoorHost.setTable`; with no door it resolves at once. A
-  `refresh` that fails because the door went away resolves too: the next door start writes the links. The
-  tunnel keeps the only version counter.
+  `refresh` that fails because the door went away resolves too: the next door start writes the links. A
+  `setTable` that times out (the door kept its old table) stops the door, so its restart reads the source;
+  `refresh` resolves once that table is reported. The tunnel keeps the only version counter.
   `review-road.live.test.ts`'s cache check hands its two links to `serve` and calls `refresh` instead of
   writing a table itself; every table a test builds gains `quotaFrom`.
 - **`onRunning`** fires each time `cloudflared` reaches Running.
+- **`idle()`** resolves once no hold is out and the chain has stopped `cloudflared` and the door. It closes
+  nothing, unlike `stop()`: a later hold starts the road again. Disconnect awaits it (task 5).
 - **`ensure()` runs one at a time:** `prepare()`'s `replaceRefused` waits for a hold's fetch, and a hold's fetch
   for `prepare()`, so neither removes a copy the other is installing.
 - **A door exit during `cloudflared`'s start backs off.** A `realpath` of the socket that fails with `ENOENT`
@@ -92,6 +95,8 @@ serve(links: (doorStarted: boolean) => readonly DoorLink[]): void;
 refresh(): Promise<void>;
 /** `cloudflared` reached Running. */
 onRunning(listener: () => void): () => void;
+/** Resolves once no hold is out and the door and `cloudflared` have stopped. Closes nothing. */
+idle(): Promise<void>;
 ```
 
 `DoorHost.setTable` stays, called only by the tunnel. The door answers its own refusals (a bad signature, an

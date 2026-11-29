@@ -38,6 +38,9 @@ beside task 1. About 230 lines. Every later card codes against what this one lan
   - `projects`: `guest_build_command`, `guest_start_command`, `guest_teardown_command`, `guest_login_command`
     (text null), `guest_docker` (default false), `guest_browser_hosts` (JSON, default `[]`), `guest_adapter`
     (JSON null: null reads as the default adapter).
+  - `stakeholder_id` references `people.id`, null. Every column the spec lists and this card doesn't type is
+    nullable text with no foreign key; the two `state` columns are text, NOT NULL, typed by the contract's
+    constants.
   - Every new column is nullable or has a default, so the migration is `CREATE TABLE` and `ALTER TABLE … ADD`
     only, never a rebuild (`packages/db/AGENTS.md`, "A column a rebuild needs").
 - **The store** (`store/review-links.ts`), plain functions over a `WriteCtx` or a `DbReader`, as
@@ -48,7 +51,10 @@ beside task 1. About 230 lines. Every later card codes against what this one lan
   link's notes, generations and row. No function takes a secret.
 - **The provisional migration.** Run `pnpm --filter @10db/db generate` and commit the one file it writes with
   its journal entry and snapshot. It exists so every later card's tests have the tables. It never reaches
-  `main` as it is: task 7 deletes it and generates the real one. Write that in the commit's body. If `main` is
+  `main` as it is: task 7 deletes it and generates the real one. Write in the commit's body, and add to the
+  integration pull request's body (#1071), that the file is provisional, yields to every other pull request
+  and that nobody waits on it. Never start a daemon from this branch on the builder's data directory while
+  the file is provisional; a `.dev/data` database that ran it is deleted, not kept. If `main` is
   merged into the integration branch and brings a migration with the same number, take `main`'s files, delete
   ours, and generate again.
 
@@ -78,7 +84,7 @@ export const ReviewLinkMode = { Builder: 'builder', Triage: 'triage' } as const;
 export const GuestAdapter: z.ZodType<…>; // { framing: 'app' | 'rewrite', picker: 'inject' | 'off',
 //   serviceWorker: 'refuse' | 'allow', data: 'perGeneration' | 'shared' }; the spec's defaults
 export const CreateReviewLinkBody = z.strictObject({ taskId: TaskId, route, name: z.string().min(1).max(80),
-  stakeholderId: StakeholderId.nullable(), expiresInDays: z.int().min(1).max(7),
+  stakeholderId: PersonId.nullable(), expiresInDays: z.int().min(1).max(7),
   password: z.string().min(8).max(200).nullable() });
 export const ReviewLinkDto: z.ZodType<…>; // { id, projectId, passId, taskId, route, name, label, hostname,
 //   state, failure: string | null, following, passwordSet, liveGeneration: number | null, createdAt,
@@ -96,4 +102,5 @@ export const ReviewGenerationId; // rg_…
 
 The spec's "8. Data and contracts" tables `review_links`, `review_generations` and `review_notes`, whole, and
 the `projects` guest columns. Beyond the spec: `review_links.failure`, `quota_from`, `bytes_used`, `bytes_run`;
-`review_generations.host`, `cookies` (JSON), `worktree`; `review_notes.late`. `pass_turns` is untouched (R4's).
+`review_generations.host`, `cookies` (JSON), `worktree`; `review_notes.late`. `stakeholder_id` references
+`people.id`. `pass_turns` is untouched (R4's).

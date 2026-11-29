@@ -35,16 +35,15 @@ pulled once and answered.
 - _A note is applied twice, or lost._ A real-SQLite test pulls the same note twice and restarts between the
   write and the answer.
 - _A guest build is too heavy to run twice on a laptop._ Card 1 measures it; the numbers set the disk floor.
+- _The provisional migration (call 6) reaches your data._ It never runs against your data directory: the live
+  check waits for the real one.
 
 **Calls you might disagree with** (each with its cost if wrong). The first three are rulings already made.
 
-1. **R1's rulings stand:** `cloudflared` sandboxed with port 7844 open to any host, no WebSockets, HTTP/1.1 on
-   Node's side, the sandbox as the boundary, PBKDF2 at 100,000 on the free plan. Costs as R1's brief states.
-2. **Disconnect ends every link first:** each leaves the door's table, its server stops and its hold on the road
-   is let go, then the install is deleted. The mailbox is pulled once before that. Cost: a Disconnect with live
-   links takes seconds longer, and a note sent in the last moment is lost with the install.
-3. **Tests never reach Cloudflare or GitHub.** The stand-in router and `createTestEngine` are the rungs. Cost:
-   the real road under a link is checked once by hand (card 7), not in CI.
+1. **R1's rulings stand,** with the costs R1's brief states.
+2. **Disconnect ends every link first,** after one mailbox pull. Cost: a note sent in the last moment is lost
+   with the install.
+3. **Tests never reach Cloudflare or GitHub.** Cost: the real road under a link is checked once by hand (card 7).
 4. **The tunnel's supervisor is the door table's one writer.** R1 let anyone holding the door write a table;
    two writers would race on its version. Cost: `review-tunnel` learns what a link's table entry is.
 5. **A link's byte quota is counted from a time, not an amount.** The table names when the count began
@@ -52,14 +51,15 @@ pulled once and answered.
    carries it. Cost: up to 10 s of bytes are uncounted across a door crash.
 6. **The schema and a provisional migration land early on the integration branch;** the last card deletes that
    file and generates the real one after the final merge of `main`. Tests need the tables from card 2 on. Cost:
-   a conflict in the migration journal whenever `main` adds a migration first, resolved by taking `main`'s.
+   a conflict in the migration journal whenever `main` adds a migration first, resolved by taking `main`'s. It
+   yields to every other pull request: nobody waits on it.
 7. **Create answers the URL at once,** with the link still Creating; the client shows it when the link is Ready.
    The secret is never stored. Cost: a daemon restart during the first build finishes a link whose URL only an
    open window still holds; otherwise it is revoked and shared again.
 8. **A link the router never took leaves no row** (the spec had a Failed row). Create answers 502. Cost: none.
 9. **R2a has no Rebuild, New Link, End All or End Session.** Rebuild needs R3's promotion and draining; the
-   other three are thin routes R2b adds with the list that shows them. Cost: a Failed or Broken link is revoked
-   and shared again until R3.
+   other three are thin routes R2b adds with the list that shows them. Until R3 a Failed link is cleaned up at
+   once and keeps only its reason. Cost: a Failed or Broken link is shared again, not rebuilt.
 10. **A link doesn't follow its page until R3.** It serves generation 1 until it ends.
 11. **Guest settings have no page until R2b,** and are set through `PATCH /projects/:id`. A project that
     declares no adapter gets `framing: rewrite`: the door lets the shell frame it. Cost: an app that must
@@ -88,6 +88,19 @@ The rest is for agents.
 | The frame check accepts an app's own `asleep`                  | none: call 12                           |
 | Serialize `ensure()`; a door exit during `cloudflared`'s start backs off; raw fs errors become `TunnelError` | 4 |
 | `Set-Cookie` pairs holding `__host-tendb-`; unsafe `Content-Length`; `gzip, chunked`; the catch-all 502's headers | 4 |
+| Disconnect stops the road before `DELETE /install` | 4 (`Tunnel.idle`), 5 (Disconnect awaits it) |
+| The loopback check and the fetch resolve the name separately | 5 (the client pins the address) |
+
+## Handed to R2b and R3
+
+Calls 7 to 10 change what the spec's "3.1 Share" and "3.6 Link states" say; the spec is amended with the
+milestone that closes each.
+
+- **R2b:** the Guest Preview settings page; New Link, End All and End Session; showing the URL once, when the
+  link is Ready; the one notice a Broken link raises; the frame's own `asleep` message (call 12); an event for
+  a link's changes, with `PROTOCOL_VERSION`.
+- **R3:** Rebuild; a Failed link kept 24 hours for Rebuild; following the page, and "not following" when it
+  leaves its pass.
 
 ## Global Constraints
 
@@ -98,7 +111,8 @@ The rest is for agents.
   `node:*`, zod and `@10db/contracts`; no destination from a request; Cloudflare facts from the
   `cloudflare-docs` MCP server or R0's report.
 - **Only card 2 edits `packages/db/src/schema.ts`,** and only card 7 generates the migration that reaches
-  `main`. A later card that needs a column stops and says so.
+  `main`. A later card that needs a column stops and says so. **The provisional migration never runs against
+  the builder's data directory:** no daemon from this branch is started on it before card 7's step 3.
 - **Only the builder's clients make or revoke a link** (spec V6): no MCP tool, builder-bridge tool or lane route.
   The routes pass `this_mac` and `device` and refuse every other principal.
 - **The Mac believes its own rows.** A link's state, limits and expiry are never read from the router; a
@@ -140,7 +154,7 @@ export const ReviewLinkMode = { Builder: 'builder', Triage: 'triage' } as const;
 export const GuestAdapter: z.ZodType<…>; // { framing: 'app' | 'rewrite', picker: 'inject' | 'off',
 //   serviceWorker: 'refuse' | 'allow', data: 'perGeneration' | 'shared' }; the spec's defaults
 export const CreateReviewLinkBody = z.strictObject({ taskId: TaskId, route, name: z.string().min(1).max(80),
-  stakeholderId: StakeholderId.nullable(), expiresInDays: z.int().min(1).max(7),
+  stakeholderId: PersonId.nullable(), expiresInDays: z.int().min(1).max(7),
   password: z.string().min(8).max(200).nullable() });
 export const ReviewLinkDto: z.ZodType<…>; // { id, projectId, passId, taskId, route, name, label, hostname,
 //   state, failure: string | null, following, passwordSet, liveGeneration: number | null, createdAt,
@@ -160,7 +174,8 @@ export const ReviewGenerationId; // rg_…
 
 The spec's "8. Data and contracts" tables `review_links`, `review_generations` and `review_notes`, whole, and
 the `projects` guest columns. Beyond the spec: `review_links.failure`, `quota_from`, `bytes_used`, `bytes_run`;
-`review_generations.host`, `cookies` (JSON), `worktree`; `review_notes.late`. `pass_turns` is untouched (R4's).
+`review_generations.host`, `cookies` (JSON), `worktree`; `review_notes.late`. `stakeholder_id` references
+`people.id`. `pass_turns` is untouched (R4's).
 
 ### Git (card 1; `apps/daemon/src/git/git.ts`)
 
@@ -178,10 +193,13 @@ export interface KeepReviewInput {
 /** An unsigned commit, never pushed, under the repo lock, through a private index. A ref that exists is
  *  answered as it is. No file, index, HEAD or branch is touched. */
 keepReview(input: KeepReviewInput): Promise<{ sha: string; base: string }>;
-/** A worktree at `commit` with a detached HEAD, under 10db's worktree root; removed by `removeWorktree`. */
+/** A worktree at `commit` with a detached HEAD, under 10db's worktree root, filled as `addWorktree` fills
+ *  one (no checkout, no hook, no filter, pinned); removed by `removeWorktree`. */
 addDetachedWorktree(input: {
   repo: string; path: string; commit: string; lockReason: string;
 }): Promise<string>;
+// git/worktree-list.ts: a third owner kind, a review link (`rl_…`)
+export function reviewWorktreeLock(linkId: ReviewLinkId): string;
 ```
 
 ### The review commit and the guest (cards 1 and 3; `apps/daemon/src/review-preview/`)
@@ -193,7 +211,7 @@ export type ReviewCommit =
   | { kind: 'waits'; hold: PassHoldDto } // a shared change it needs is held open in another page's turn
   | { kind: 'none'; reason: string }; // the page is out of its pass
 export function makeReviewCommit(
-  deps: { state: StateStore; git: Git },
+  deps: PassWorkDeps, // it folds hand edits, under the project's delivery job key, as a sign-off does
   input: { linkId: ReviewLinkId; generation: number; taskId: TaskId },
 ): Promise<ReviewCommit>;
 export const reviewRef: (linkId: ReviewLinkId, generation: number) => string;
@@ -205,14 +223,18 @@ export type GuestOutcome =
 export interface GuestPreview {
   /** One build at a time on the Mac. Resolves once the server answers and passes the bind check, or fails. */
   build(input: { linkId: ReviewLinkId; generation: number; reviewSha: string }): Promise<GuestOutcome>;
-  /** Stops the server, runs teardown, removes the worktree and the review ref. Safe to repeat. */
+  /** Aborts a running build and waits for it, stops the server, runs teardown, removes the worktree and
+   *  the review ref. Safe to repeat. */
   end(linkId: ReviewLinkId, generation: number): Promise<void>;
   /** The server is gone past its restart budget, or bound beyond loopback. */
   onLost(listener: (linkId: ReviewLinkId, generation: number, why: string) => void): () => void;
   /** At the daemon's start: ends what the ledger names, then starts each Live generation's server again. */
   resume(): Promise<void>;
+  /** Aborts a running build and waits for it; ends every server. */
   stop(): Promise<void>;
 }
+/** Create's disk floor; card 3 sets it from card 1's numbers. */
+export const GUEST_DISK_FLOOR_BYTES: number;
 ```
 
 ### The door and the road (card 4)
@@ -231,6 +253,8 @@ serve(links: (doorStarted: boolean) => readonly DoorLink[]): void;
 refresh(): Promise<void>;
 /** `cloudflared` reached Running. */
 onRunning(listener: () => void): () => void;
+/** Resolves once no hold is out and the door and `cloudflared` have stopped. Closes nothing. */
+idle(): Promise<void>;
 ```
 
 `DoorHost.setTable` stays, called only by the tunnel. The door answers its own refusals (a bad signature, an
@@ -239,7 +263,7 @@ unknown label, another epoch, an expired link, an unknown generation) with `DOOR
 ### Links and mail (cards 5 and 6; `apps/daemon/src/review-links/`)
 
 ```ts
-// control-client.ts gains, one function a call (the R1 index's control API table, rows 5 to 9):
+// control-client.ts gains, one function a call (the R1 index's control API table, rows 5 to 7 and 9):
 createLink, putLink, checkLink, mail, ackMail
 
 // links.ts
@@ -255,7 +279,7 @@ export interface ReviewLinks {
   start(): Promise<void>;
   stop(): Promise<void>;
 }
-// door-links.ts: the tunnel's source
+// door-links.ts: the tunnel's source; a link whose entry fails the door's schema is left out and made Broken
 export function doorLinks(state: StateStore, now: Date, doorStarted: boolean): readonly DoorLink[];
 // mailbox.ts
 export interface Mailbox { pull(): Promise<void>; start(): void; stop(): void; }
@@ -269,33 +293,43 @@ the dependency. Both GETs are kept from the dev UI's and a render's tokens.
 
 **A link's life in R2a.** "Table" is the door's; "told" is `PUT /links/<label>`.
 
-| State    | Event                                                   | Then                                                                              |
-| -------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| (none)   | Create; a refusal (below)                               | 409 naming it; nothing sent or stored                                             |
-| (none)   | Create; `POST /links` fails                             | 502; no row                                                                       |
-| (none)   | Create; the router answers a label                      | the row is written Creating with generation 1 Queued; 202 with the URL; the job starts |
-| Creating | the review commit waits on another page's turn          | still Queued; looked at again when that turn settles                              |
-| Creating | the page left its pass before the commit                | Failed, "the page is no longer in a pass"                                         |
-| Creating | the build, start, health check or bind check fails; 20 minutes | generation Failed with the output's tail; link Failed; the router told `ended` |
-| Creating | healthy                                                 | a hold on the road; `refresh()`; told generation 1; then the road check           |
-| Creating | the road check fails for 20 s                           | Failed, with the tunnel's state; the link leaves the table; the hold is let go    |
-| Creating | the road check answers                                  | Ready                                                                             |
-| Creating | the daemon restarts                                     | generation Queued again; the job runs from the row. A worktree left half-made is removed first |
-| Creating | Revoke                                                  | the job is cancelled at its next step; then as any Revoke                         |
-| Ready    | the door restarts                                       | the tunnel writes the links again from the source; nothing else changes           |
-| Ready    | the guest server exits                                  | restarted at most 3 times in 10 minutes; a new port goes to the table; past it, Broken |
-| Ready    | the bind check finds a socket beyond loopback           | the server is ended, the link leaves the table: Broken, with the reason           |
-| Ready    | the daemon restarts                                     | the ledger ends the old server; it starts again in its worktree (no build), signs in again, takes its hold, and the table is written |
-| Ready, Broken, Failed | `expiresAt` passes (a timer on the Mac's clock) | as Revoke                                                                       |
-| any live | Revoke, or the project is removed                       | Ended in one write; `refresh()` (the door ends the link's streams), then the answer; then the hold is let go, the server stopped, teardown run, the worktree and ref removed, the router told `ended` |
-| Ended    | the router can't be told                                | `router_told_at` stays null; tried again each minute, and at start                |
-| Ended    | a step of the clean-up fails or the daemon restarts in it | the tick runs `GuestPreview.end` again: each step is safe to repeat             |
-| any live | Disconnect                                              | the mailbox is pulled once; `endAll()`; the road has no hold; then R1's Disconnect. The router isn't told link by link: `DELETE /install` drops them |
-| any      | a second Create, Revoke or expiry of the same link meanwhile | one at a time per link, in arrival order; an Ended link's Revoke answers the row |
+| State | Event | Then |
+| --- | --- | --- |
+| (none) | Create; a refusal (below) | 409 naming it; nothing sent or stored |
+| (none) | Create while Disconnect runs | 409 "Busy", checked first and again inside the row's write |
+| (none) | Create; `POST /links` fails | 502; no row |
+| (none) | Create; the router answers a label | one write counts the links again (the cap of three) and stores the row Creating with generation 1 Queued; 202 with the URL; the job starts |
+| (none) | the daemon dies between the router's answer and the write | no row names the router's link; nobody holds its secret, and it expires there |
+| Creating | the review commit waits on another page's turn | still Queued; looked at again at each `pass.turn_ended` of that pass |
+| Creating | the page left its pass before the commit | Failed, "the page is no longer in a pass" |
+| Creating | the build, start, health check, sign-in or bind check fails; 20 minutes | generation Failed with the output's tail; Failed |
+| Creating | healthy | a hold on the road; `refresh()`; told generation 1; then the road check |
+| Creating | `PUT /links/<label>` fails after a healthy build | Failed, with the router's words |
+| Creating | the road check fails for 20 s | Failed, with the tunnel's state |
+| Creating | the road check answers | Ready |
+| Creating | the daemon stops or restarts | a running build is aborted and waited for at the stop; at the start the generation is Queued again and the job runs from the row, removing a worktree left half-made first |
+| Creating, a build running | Revoke, expiry or Disconnect | the build's command is aborted through the gate's signal and waited for; then as that event's row |
+| any | Failed | the clean-up runs at once: out of the table (`refresh()`), the hold let go, `GuestPreview.end`, the router told `ended`. The row stays only to carry `failure`, holds nothing and doesn't count toward the three |
+| Ready | the door restarts | the tunnel writes the links again from the source; nothing else changes |
+| Ready | the guest server exits | restarted at most 3 times in 10 minutes; a new port goes to the table; past it, Broken |
+| Ready | the bind check finds a socket beyond loopback, or can't read the sockets | the server is ended: Broken, with the reason |
+| Ready | its table entry fails the door's schema | left out of the table: Broken, with the reason |
+| any | Broken | out of the table and the hold let go; its worktree stays for R3's Rebuild; it counts toward the three |
+| Ready | the page leaves its pass | nothing: no link follows until R3 |
+| Ready | the daemon restarts | the ledger ends the old server; it starts again in its worktree (no build), signs in again, takes its hold, and the table is written |
+| Creating, Ready, Broken | `expiresAt` passes (a timer on the Mac's clock) | as Revoke |
+| Creating, Ready, Broken | Revoke | Ended in one write; `refresh()` (the door ends the link's streams), then the answer; then the hold is let go, the server stopped, teardown run, the worktree and ref removed, the router told `ended` |
+| Failed | Revoke or expiry | Ended in one write; nothing else is left to do |
+| not Ended, not Failed | the project is archived | refused, as anything running refuses it: "a review link is live" |
+| Ended, Failed | the router can't be told | `router_told_at` stays null; tried again each minute, and at start. A 404 counts as told |
+| Ended, Failed | a step of the clean-up fails or the daemon restarts in it | the tick runs `GuestPreview.end` again: each step is safe to repeat |
+| any | Disconnect | Create is refused from here; the mailbox is pulled once; `endAll()` ends every link on the Mac and marks every row told; `Tunnel.idle()` is awaited; `DELETE /install`; `endAll()` once more |
+| any | a second Revoke or expiry of the same link meanwhile | one at a time per link, in arrival order; an Ended link's Revoke answers the row |
 
 **Create's refusals,** checked in this order: no router connected; the task isn't a page of an open pass; the
 project has no `guestBuildCommand` or `guestStartCommand`, or lacks Allow loopback; the disk is under the floor
-(card 1 sets it); three links are Creating, Ready or Broken already.
+(card 3 sets it from card 1's numbers); three links are Creating, Ready or Broken already. The last is counted
+again inside the write that stores the row.
 
 **The mailbox pull.**
 
@@ -340,6 +374,8 @@ One integration branch, `feat/review-loop`. Each task is a worktree off it, merg
 | `apps/daemon/test/review-road.test.ts`, `review-road-flow.ts`| 4 only                | 5 and 6 have their own files                            |
 | `apps/daemon/test/gate-sandbox.seatbelt.test.ts`             | 3 only                | the guest's cases                                       |
 | `apps/router/test/standin.ts`                                | 4 → 5                 | each only adds what its test needs                      |
+| `apps/daemon/src/review-door/index.ts` | 3 → 4 | 3 adds one export (`DoorTable`) |
+| `apps/daemon/src/preview/index.ts`, `pictures/index.ts` | 3 only | the exports it needs |
 
 1. `task-1.md` (Core, git): the review commit and a detached worktree; settles unknown 11. About 250 lines.
 2. `task-2.md` (Core, data): the contracts, the ids, the three tables and their store, the provisional

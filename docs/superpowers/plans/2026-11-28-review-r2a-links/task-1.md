@@ -6,7 +6,7 @@ task 2 and needs nothing from it. About 250 lines.
 **Files.**
 
 - `apps/daemon/src/git/git.ts`: `keepReview` and `addDetachedWorktree`, beside `keepWork` and `addWorktree`;
-  `git/index.ts`; `git/AGENTS.md`.
+  `git/worktree-list.ts` (a third owner kind); `git/index.ts`; `git/AGENTS.md`.
 - New, `apps/daemon/src/review-preview/`: `review-commit.ts`, `index.ts`, `AGENTS.md`.
 - `apps/daemon/src/pass/index.ts`: export what `review-commit.ts` reads and the entry lacks (`pageMatcher`,
   `readKeptRef`, `passBranch`, `sharedNeeded`). `pass/AGENTS.md`: the review ref.
@@ -24,20 +24,31 @@ task 2 and needs nothing from it. About 250 lines.
   where `from` lacks it), write the tree, `commit-tree --no-gpg-sign` on the tip, and create `ref` by
   `update-ref` from the zero id. Refuse a `ref` outside `refs/10db/review/` and a path `checkPathName` refuses.
   It reads no folder file, so HEAD may be on any branch.
-- **`addDetachedWorktree`.** `git worktree add --detach <path> <commit>`, with `addWorktree`'s checks on the
-  path (under the worktree root, not existing, Spotlight kept out) and its lock reason. It makes no branch.
-  `removeWorktree` must remove it; extend that function's scope check only if it refuses one.
+- **`addDetachedWorktree`.** `addWorktree`'s checks on the path (under the worktree root, not existing,
+  Spotlight kept out), and the worktree is filled as `addWorktree` fills one: `--no-checkout --detach`, then
+  `read-tree -m -u`, the absolute gitfile and the pin, so no hook or filter of the repository runs. It makes
+  no branch.
+- **A review link owns a worktree.** `worktree-list.ts`: `LOCK_REASON` and `lockedOwner` take a third kind,
+  `rl_…`, and `reviewWorktreeLock(linkId)` builds the reason; task 3 passes it. `removeWorktree` then removes
+  a review worktree as it does a batch's. The worktree sweep (`delivery/worktree-sweep.ts`) must go on
+  leaving review worktrees alone: check that the new kind doesn't put them in its reach.
 - **`makeReviewCommit`** picks the layers by the spec's "3.3 Which ref a link follows" table and calls
   `keepReview` at `reviewRef(link, generation)`:
   - the page is out of its pass (closed, taken out, discarded, abandoned, or the pass isn't Open): `none`;
   - signed off, or no kept commit: no layers (the tip);
-  - open and unsigned: `foldHandEdits` first. Then one layer for each unlanded shared change up to
+  - open and unsigned: `foldHandEdits` first, when the folder is on the pass's branch; a folder off it skips
+    the fold (`keepTurnWork` would throw `PassFolderOffBranchError`) and the kept commit is used as it is.
+    Then one layer for each unlanded shared change up to
     `sharedNeeded(...).upTo`, in number order, with its chain commit and its paths, passing over what
     `landSharedChanges` (`pass/shared-chain.ts`) passes over. Then one layer from the kept commit with the
     page's own paths: `filesChangedBetween(tip, kept)` through `pageMatcher`, as `signOffSteps` computes them.
     Read `signOffSteps` steps 1 to 3 and keep the same order.
   - a needed hold still open in another page's turn (`sharedNeeded(...).openHolds` that aren't the page's):
     `waits`, with the hold.
+
+  `deps` is `PassWorkDeps`, which `foldHandEdits` takes. The fold and the read of the layers run under the
+  project's delivery job key (`jobKey({ projectId, worktreePath: null }, JobQueue.Cut)`), as `signOff` runs
+  its steps, so a sign-off can't land between them.
 
   `throughTurn` is the page's last settled turn; R3 reads it. `keptSha` is the kept commit laid on, or null.
 - **Unknown 11, measured by hand and recorded.** Never in the builder's checkout: a clone in the scratch folder.
@@ -48,9 +59,7 @@ task 2 and needs nothing from it. About 250 lines.
      `create-next-app` in scratch; the same steps with `next build`.
   3. For each: does the tree build where the folder does; wall time and peak memory of one build
      (`/usr/bin/time -l`); the same with two builds at once; the worktree's size with `node_modules` (`du -sk`).
-  - Write the numbers and the date in `review-preview/AGENTS.md`, and set `GUEST_DISK_FLOOR_BYTES` in
-    `review-commit.ts`'s module (exported from the entry; task 5 reads it) to twice one worktree's size, rounded
-    up to a gigabyte.
+  - Write the numbers and the date in `review-preview/AGENTS.md`; task 3 sets the disk floor from them.
   - **The stop rule.** If the review commit's tree doesn't build where the page's folder does, for a reason in
     the tree (a missing shared file, a stale tip), stop track A and report what was missing. A slow or large
     build is recorded and doesn't stop anything.
@@ -64,7 +73,8 @@ before the commit.
   each layer laid on in order, a path a layer's commit lacks is gone, and the folder, index, HEAD and branch
   are untouched; a second call answers the same commit; after the kept ref the commit was laid from is deleted
   and `git gc --prune=now` runs, a detached worktree at the review commit still checks out; the worktree and
-  the ref are removed by `removeWorktree` and `deleteKeptRef`. Value card: `why_new=git and worktrees`;
+  the ref are removed by `removeWorktree` and `deleteKeptRef`; a `post-checkout` hook in the repository
+  doesn't run when the worktree is added. Value card: `why_new=git and worktrees`;
   `no_claim`: that the tree builds.
 - **`review-preview/review-commit.test.ts`,** beside `pass/sign-off.test.ts`'s fixture (a real repository and
   a real SQLite file), one test over the four rows of the spec's table: no kept commit; open and unsigned with a
@@ -94,10 +104,13 @@ export interface KeepReviewInput {
 /** An unsigned commit, never pushed, under the repo lock, through a private index. A ref that exists is
  *  answered as it is. No file, index, HEAD or branch is touched. */
 keepReview(input: KeepReviewInput): Promise<{ sha: string; base: string }>;
-/** A worktree at `commit` with a detached HEAD, under 10db's worktree root; removed by `removeWorktree`. */
+/** A worktree at `commit` with a detached HEAD, under 10db's worktree root, filled as `addWorktree` fills
+ *  one (no checkout, no hook, no filter, pinned); removed by `removeWorktree`. */
 addDetachedWorktree(input: {
   repo: string; path: string; commit: string; lockReason: string;
 }): Promise<string>;
+// git/worktree-list.ts: a third owner kind, a review link (`rl_…`)
+export function reviewWorktreeLock(linkId: ReviewLinkId): string;
 
 // review-commit.ts
 export type ReviewCommit =
@@ -105,7 +118,7 @@ export type ReviewCommit =
   | { kind: 'waits'; hold: PassHoldDto } // a shared change it needs is held open in another page's turn
   | { kind: 'none'; reason: string }; // the page is out of its pass
 export function makeReviewCommit(
-  deps: { state: StateStore; git: Git },
+  deps: PassWorkDeps, // it folds hand edits, under the project's delivery job key, as a sign-off does
   input: { linkId: ReviewLinkId; generation: number; taskId: TaskId },
 ): Promise<ReviewCommit>;
 export const reviewRef: (linkId: ReviewLinkId, generation: number) => string;

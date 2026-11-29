@@ -26,9 +26,10 @@ input, recovery). Track B, after task 4 is merged; runs beside task 5 and merges
   3. Find the link by the note's label in the Mac's rows. None is `refused: unknown_link`. The link, its
      limits and its expiry are the row's; nothing else in the note is believed.
   4. A row with this id exists: `applied`, no write.
-  5. The limits, counted from the Mac's rows: at most `REVIEW_SEND_NOTES_MAX` notes in one `sendId`, 10 Sends
-     in the last hour and 50 in all for the link (a `sendId` already seen is not a new Send). Over any is
-     `refused: over_limit`.
+  5. The limits, counted from the Mac's rows: at most `REVIEW_SEND_NOTES_MAX` notes in one `sendId`, and 50
+     Sends in all for the link (a `sendId` already seen is not a new Send). Over either is
+     `refused: over_limit`. The hourly rate is the router's alone (`apps/router/src/install-send.ts`): the
+     Mac sees a night's backlog arrive at once, and a refused note is undelivered for good.
   6. One write inserts the `review_notes` row: the router's id, the link, `send_id`, `generation`, `route`,
      `pick`, `text`, `received_at` from the Mac's clock, `state` received, and `late` when the link has ended.
      Then `applied`.
@@ -38,8 +39,8 @@ input, recovery). Track B, after task 4 is merged; runs beside task 5 and merges
   `onRunning` call `pull`.
 - **Before Disconnect.** `router-connection.ts` takes `pullMail?: () => Promise<void>` and awaits it, 10 s at
   most, before task 5's `endLinks`.
-- **Retention,** on the same 15-minute timer: a link Ended more than 30 days ago is deleted with its notes and
-  generations, once the router has been told.
+- **Retention,** on the same 15-minute timer, after its pull has ended: a link Ended more than 30 days ago is
+  deleted with its notes and generations, once the router has been told.
 - Nothing reads a note yet: the card is R2b's, triage R4's. A `late` note is never triaged.
 
 **State-table rows:** every row of "The mailbox pull".
@@ -52,7 +53,8 @@ input, recovery). Track B, after task 4 is merged; runs beside task 5 and merges
      writes nothing and answers `applied`; a pull whose ack call throws leaves the row, and the next pull
      answers `applied` again. Value card: `why_new=recovery`; `no_claim`: the router's side of the answer.
   2. Refuses what it can't take: an entry with 4,001 characters of text is `malformed`; a good note for a label
-     no row has is `unknown_link`; the eleventh Send in an hour is `over_limit`; a note for an ended link is
+     no row has is `unknown_link`; the fifty-first Send of a link is `over_limit`, and twenty Sends pulled in one
+     batch are all applied; a note for an ended link is
      written `late`; none of the three refusals writes a row, and a bad entry beside a good one doesn't stop the
      good one. Value card: `why_new=untrusted input`; `no_claim`: what the router does with `refused`.
 - The pull through the real door's `mail` line is not tested here: R2b's e2e sends a note end to end.
@@ -68,7 +70,7 @@ router's ids); "9. Tests and docs" (Recovery).
 The index is the source; these are copied from it word for word.
 
 ```ts
-// control-client.ts gains, one function a call (the R1 index's control API table, rows 5 to 9):
+// control-client.ts gains, one function a call (the R1 index's control API table, rows 5 to 7 and 9):
 createLink, putLink, checkLink, mail, ackMail
 
 // mailbox.ts

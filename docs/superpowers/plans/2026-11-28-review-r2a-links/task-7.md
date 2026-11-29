@@ -23,7 +23,10 @@ every other task is merged. About 60 lines of generated SQL, and docs.
    (`gh pr view <n> --json files --jq '.files[].path'`) and look for a path under `packages/db/drizzle/`. If
    one does: stop, name the pull request in the report, and leave the provisional file in place. The
    coordinator decides who goes first; this card is finished after that one merges and step 1 is run again.
-3. **Regenerate.** Delete the provisional migration's `.sql`, its snapshot in `drizzle/meta/` and its entry in
+   Check too that the integration pull request (#1071) is a draft with no auto-merge
+   (`gh pr view 1071 --json isDraft,autoMergeRequest`); if it could merge by itself, stop and report.
+3. **Regenerate.** `packages/db/AGENTS.md`'s "never delete or regenerate a migration" is about a migration
+   `main` has shipped; the provisional file never reached `main`, so no database but a test's has run it. Delete the provisional migration's `.sql`, its snapshot in `drizzle/meta/` and its entry in
    `_journal.json` (only those three; a migration `main` has is never touched). Run
    `pnpm --filter @10db/db generate`. Read the new file: it holds `CREATE TABLE` for the three tables, their
    indexes and `ALTER TABLE projects ADD` for the guest columns, and no table rebuild. A rebuild means a
@@ -33,9 +36,11 @@ every other task is merged. About 60 lines of generated SQL, and docs.
 5. **The docs** above. The guide covers: the four commands and what each is run with (`TENDB_APP_URL`,
    `TENDB_GUEST_ID`, `TENDB_REVIEW_GENERATION`, `TENDB_REVIEW_SHELL_ORIGIN`); the sandbox each runs under and
    the old spec's settings text, in those words; build-time values without `.env` (`.env.guest.example`); the
-   adapter's four fields; what task 3 found `next build` needs in a worktree; how to set them through the
+   adapter's four fields; updating the Mac before the Worker (a new Worker reads an old door's unmarked 401
+   as the app's); what task 3 found `next build` needs in a worktree; how to set them through the
    project's API until the settings page exists.
-6. **The live check, by hand, when a router is deployed and this Mac is connected** (R1's task 8). With the UI
+6. **The live check, by hand, only after step 3, when a router is deployed and this Mac is connected** (R1's
+   task 8). A `.dev/data` database that ran the provisional migration is deleted first. With the UI
    token: set guest commands on one project with an open pass; `POST /review-links`; wait for Ready; open the
    URL in a browser and see the page framed; send a note from the shell and see its `review_notes` row and
    "Arrived" on reload; `DELETE` the link and see "This link has ended". Record what was seen, with the link's
