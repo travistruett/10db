@@ -1,9 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { ReviewTunnelState } from '@10db/contracts';
 import { z } from 'zod';
 import {
@@ -15,7 +14,7 @@ import {
   type Keychain,
 } from '../environment';
 import type { Logger } from '../log';
-import type { DoorHost } from '../review-door';
+import { rateLimitedWarn, readCappedLines, type DoorHost } from '../review-door';
 import { systemProcessTable } from '../sandbox';
 import { CLOUDFLARED_PIN } from './cloudflared-pin';
 import { dnsLookup, resolveEdge, type EdgeLookup } from './edge';
@@ -49,6 +48,8 @@ const MAX_BACKOFF_MS = 60_000;
 const KILL_AFTER_MS = 3_000;
 const POLL_MS = 50;
 const EDGE_PORT = 7844;
+/** The longest line read from `cloudflared`'s output; a longer one is dropped unread. */
+const MAX_LINE_BYTES = 4096;
 
 /** `cloudflared` as started: its pid, which leads its own process group, and `ps`'s start time for it. */
 const LedgerRecord = z.strictObject({
@@ -130,7 +131,7 @@ export function createTunnel(deps: {
   door: DoorHost;
   logger: Logger;
   launch?: TunnelLaunch;
-  ensure?: () => Promise<string>;
+  ensure?: (options?: { replaceRefused?: boolean }) => Promise<string>;
   lookup?: EdgeLookup;
 }): Tunnel {
   const dir = join(deps.dataDir, 'review-tunnel');
@@ -140,13 +141,16 @@ export function createTunnel(deps: {
   const launch = deps.launch ?? sandboxLaunch(join(dir, 'cloudflared.sb'));
   const ensure =
     deps.ensure ??
-    (() =>
-      ensurePinned(deps.dataDir, CLOUDFLARED_PIN, {
-        download: downloadFile,
-        extract: extractWithTar,
-      }));
+    ((options) =>
+      ensurePinned(
+        deps.dataDir,
+        CLOUDFLARED_PIN,
+        { download: downloadFile, extract: extractWithTar },
+        options,
+      ));
   const lookup = deps.lookup ?? dnsLookup;
   const log = deps.logger;
+  const warnSays = rateLimitedWarn(log, 'cloudflared says');
 
   let holds = 0;
   let state: ReviewTunnelState = ReviewTunnelState.Stopped;
@@ -157,6 +161,7 @@ export function createTunnel(deps: {
   let halted = false;
   let closed = false;
   let doorUp = false;
+  let doorStartedAt = 0;
   let exe: string | null = null;
   let fetching = false;
   let running: Running | null = null;
@@ -178,10 +183,21 @@ export function createTunnel(deps: {
     await rename(next, ledger);
   }
 
+  /** Removes the token file and any token a write left half done. */
+  async function removeTokens(): Promise<void> {
+    await rm(tokenFile, { force: true });
+    const names = await readdir(dir).catch((): string[] => []);
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith('token.') && name.endsWith('.tmp'))
+        .map((name) => rm(join(dir, name), { force: true })),
+    );
+  }
+
   /** Ends the `cloudflared` a ledger names while it is still the one started, and removes its token. */
   async function clearLeftovers(): Promise<void> {
     try {
-      await rm(tokenFile, { force: true });
+      await removeTokens();
       let text: string;
       try {
         text = await readFile(ledger, 'utf8');
@@ -229,10 +245,17 @@ export function createTunnel(deps: {
     for (const stream of [child.stdout, child.stderr]) {
       if (stream === null) continue;
       // cloudflared logs to stderr; its lines name the tunnel, never its token.
-      createInterface({ input: stream }).on('line', (line) => {
-        if (line.includes(' ERR ')) log.warn({ line: line.slice(0, 500) }, 'cloudflared says');
-        else log.debug({ line: line.slice(0, 500) }, 'cloudflared says');
-      });
+      readCappedLines(
+        stream,
+        MAX_LINE_BYTES,
+        (line) => {
+          if (line.includes(' ERR ')) warnSays({ line: line.slice(0, 500) });
+          else log.debug({ line: line.slice(0, 500) }, 'cloudflared says');
+        },
+        () => {
+          warnSays({ line: '(a line too long to read)' });
+        },
+      );
     }
     child.once('exit', (code, sig) => {
       run.exited = true;
@@ -275,6 +298,8 @@ export function createTunnel(deps: {
       timer = null;
     }
     await stopCloudflared();
+    // A start that failed part-way may have written the token without a process to remove it.
+    await removeTokens();
     if (doorUp) {
       doorUp = false;
       await deps.door.stop().catch((error: unknown) => {
@@ -292,6 +317,7 @@ export function createTunnel(deps: {
       );
     await deps.door.start(Buffer.from(key, 'base64'));
     doorUp = true;
+    doorStartedAt = Date.now();
     tableVersion += 1;
     await deps.door.setTable({ v: 1, version: tableVersion, links: [] });
   }
@@ -304,39 +330,59 @@ export function createTunnel(deps: {
     if (mine !== epoch) return;
     await mkdir(home, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
+    // Seatbelt matches the path a link resolves to, so the profile names real paths only.
+    const [realDir, doorSocket, realExecutable] = await Promise.all([
+      realpath(dir),
+      realpath(deps.door.socketPath),
+      realpath(executable),
+    ]);
+    const realToken = join(realDir, 'token');
+    // Built before the token is written: a path the profile refuses leaves nothing on disk.
+    const profile = cloudflaredProfile({
+      doorSocket,
+      executable: realExecutable,
+      tokenFile: realToken,
+    });
     const next = `${tokenFile}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(next, token, { mode: 0o600 });
-    await rename(next, tokenFile);
+    try {
+      await writeFile(next, token, { mode: 0o600 });
+      await rename(next, tokenFile);
+    } catch (error) {
+      await removeTokens();
+      throw error;
+    }
     if (mine !== epoch) {
-      await rm(tokenFile, { force: true });
+      await removeTokens();
       return;
     }
-    const child = launch({
-      executable,
-      args: [
-        'tunnel',
-        '--no-autoupdate',
-        '--metrics',
-        '127.0.0.1:0',
-        '--edge-ip-version',
-        '4',
-        '--edge',
-        `${first}:${String(EDGE_PORT)}`,
-        '--edge',
-        `${second}:${String(EDGE_PORT)}`,
-        '--protocol',
-        'http2',
-        'run',
-        '--token-file',
-        tokenFile,
-      ],
-      env: { HOME: home, PATH },
-      profile: cloudflaredProfile({
-        doorSocket: deps.door.socketPath,
-        executable,
-        tokenFile,
-      }),
-    });
+    let child: ChildProcess;
+    try {
+      child = launch({
+        executable: realExecutable,
+        args: [
+          'tunnel',
+          '--no-autoupdate',
+          '--metrics',
+          '127.0.0.1:0',
+          '--edge-ip-version',
+          '4',
+          '--edge',
+          `${first}:${String(EDGE_PORT)}`,
+          '--edge',
+          `${second}:${String(EDGE_PORT)}`,
+          '--protocol',
+          'http2',
+          'run',
+          '--token-file',
+          realToken,
+        ],
+        env: { HOME: home, PATH },
+        profile,
+      });
+    } catch (error) {
+      await removeTokens();
+      throw new TunnelError(`cloudflared did not start: ${words(error)}`);
+    }
     const run: Running = { child, startedAt: Date.now(), exited: false, stopping: false };
     running = run;
     watch(run);
@@ -347,7 +393,7 @@ export function createTunnel(deps: {
       });
     } catch (error) {
       if (running === run) running = null;
-      await rm(tokenFile, { force: true });
+      await removeTokens();
       throw new TunnelError(`cloudflared did not start: ${words(error)}`);
     }
     const { pid } = child;
@@ -432,6 +478,8 @@ export function createTunnel(deps: {
       const { pid } = running.child;
       if (pid !== undefined) signal(pid, 'SIGTERM');
     }
+    // A door that stayed up starts the backoff over, so occasional exits don't ratchet it up.
+    if (Date.now() - doorStartedAt >= MAX_BACKOFF_MS) backoffMs = FIRST_BACKOFF_MS;
     if (timer === null) startBackoff();
   });
 
@@ -457,10 +505,12 @@ export function createTunnel(deps: {
       let held = !closed;
       if (held) {
         holds += 1;
-        if (holds === 1) {
+        // The first hold starts the road; any hold retries one that halted or was refused.
+        const retry = halted || state === ReviewTunnelState.Refused;
+        if (holds === 1 || retry) {
+          if (holds === 1) backoffMs = FIRST_BACKOFF_MS;
           halted = false;
           refusal = null;
-          backoffMs = FIRST_BACKOFF_MS;
           if (state === ReviewTunnelState.Refused) state = ReviewTunnelState.Stopped;
           schedule();
         }
@@ -476,17 +526,21 @@ export function createTunnel(deps: {
     },
     async prepare() {
       try {
-        await ensure();
+        // Connect replaces a copy that fails its check; a hold only refuses it.
+        await ensure({ replaceRefused: true });
       } catch (error) {
-        if (holds === 0) {
+        if (holds === 0 || state === ReviewTunnelState.Refused) {
           state = ReviewTunnelState.Refused;
           refusal = words(error);
         }
         throw error;
       }
-      if (holds === 0 && state === ReviewTunnelState.Refused) {
-        state = ReviewTunnelState.Stopped;
+      // A road that halted or was refused is tried again, at once when it is held.
+      if (halted || state === ReviewTunnelState.Refused) {
+        halted = false;
         refusal = null;
+        state = ReviewTunnelState.Stopped;
+        if (holds > 0 && !closed) schedule();
       }
     },
     async stop() {

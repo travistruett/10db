@@ -1,3 +1,7 @@
+export {
+  /** @public */
+  type EdgeLookup,
+} from './edge';
 export { cloudflaredProfile } from './profile';
 export {
   /** @public */

@@ -25,7 +25,8 @@ function quoted(field: string, path: string): string {
  * 7844 (`docs/security.md` says so): Seatbelt names no host but `localhost` or `*`, and refuses a
  * deny written as an address or a range ("192.168.0.0/16:*", "10.0.0.0/8:7844": "host must be * or
  * localhost in network address"). Loopback and the Mac's own addresses are denied on every port, 7844
- * included: that deny comes after every allow, since the later rule wins.
+ * included: that deny comes after every allow, since the later rule wins. Seatbelt matches the path a
+ * link resolves to, so the caller passes real paths.
  */
 export function cloudflaredProfile(input: {
   doorSocket: string;
