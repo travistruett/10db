@@ -87,14 +87,20 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 - `feedback-card.ts`: a link's one Feedback card (`raiseFeedbackCard` in the write that stores a note, `settleFeedbackCard`,
   `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
   Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
-  Its title and body hold only counts and the reviewer's name, never a note's words: `/inbox` is read by screens
+  Its title and body hold counts, the reviewer's name and the page label, never a note's words: `/inbox` is read by screens
   and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
-  inside `reviewNotesFence` on a Send or Make Task. Make Task files one Icebox task with the page task's areas;
-  Dismiss and Make Task close every open note; either with no note left is a `ConflictError`. `notesSent`
+  inside `reviewNotesFence` on a Send or Make Task. Make Task files one task parked in the Icebox (made if missing) with the page task's areas
+  the project still has, the notes in a fence kept under `TASK_MESSAGE_MAX_CHARS` (the newest that fit, then a line
+  saying how many more are on the card), and its id in `detail.taskFiled`; only the builder answers the card
+  (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
+  decided; either with no note left is a `ConflictError`. `notesSent`
   (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
   Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
   `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds an Ended link, two notes and the card
   for the e2e.
+- Known, not fixed: one note that throws in the mailbox's write stops the rest of that pull (the router offers them
+  again at the next pull); and the answer's reply to Make Task or Dismiss is the card as the service wrote it,
+  before the task's id was added to its detail.
 - **Nothing is cleaned up at the daemon's start.** The three items are in the login Keychain under service
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed

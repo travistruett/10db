@@ -574,6 +574,8 @@ export const FeedbackCardDetail = z.strictObject({
   pageLabel: z.string(),
   route: LinkRoute,
   notes: z.int().nonnegative(),
+  /** The task Make Task filed from the notes. */
+  taskFiled: TaskId.optional(),
 });
 export type FeedbackCardDetail = z.infer<typeof FeedbackCardDetail>;
 

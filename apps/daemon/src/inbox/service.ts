@@ -971,8 +971,14 @@ export function createInboxService(deps: {
           throw new InboxAnswerRefused('Send back needs a note saying what to change');
         }
       }
-      if (current.kind === InboxKind.Feedback && current.state === InboxState.Open)
+      if (current.kind === InboxKind.Feedback && current.state === InboxState.Open) {
         assertKnownChoice(current, answer);
+        // Make Task and Dismiss close the reviewer's notes: only the builder decides that.
+        if (answerer !== Answerer.Builder)
+          throw new InboxAnswerRefused(
+            "Only the builder can make a task of a reviewer's notes or dismiss them",
+          );
+      }
       if (current.kind === InboxKind.Plan && current.state === InboxState.Open) {
         assertKnownChoice(current, answer);
         if (answer.choice === PlanChoice.SendBack && (answer.note ?? '').trim() === '') {
