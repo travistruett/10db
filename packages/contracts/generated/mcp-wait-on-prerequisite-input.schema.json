@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "opId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{8,100}$",
+      "description": "A unique ID for this call. Reuse it only when retrying the same call."
+    },
+    "taskId": {
+      "type": "string",
+      "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "One or two sentences on what your task needs from it, which the builder reads."
+    }
+  },
+  "required": [
+    "opId",
+    "taskId",
+    "why"
+  ]
+}
