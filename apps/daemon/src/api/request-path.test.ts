@@ -242,6 +242,27 @@ const rows = (): Row[] => [
         headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
       }),
   },
+  ...(
+    [
+      ['POST', '/review-router/connect'],
+      ['POST', '/review-router/test'],
+      ['DELETE', '/review-router'],
+    ] as const
+  ).map(([method, path]): Row => ({
+    row: `6 share: a device token may not ${method} ${path}, which hands a router this Mac's previews`,
+    status: 403,
+    run: async () =>
+      call(Listener.Share, path, {
+        method,
+        headers: {
+          ...shareHost,
+          ...bearer((await pair()).token),
+          Origin: PHONE,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ address: 'https://router.example', setupKey: 'key' }),
+      }),
+  })),
   {
     row: '1 main: the UI token reaches Turn on Tailscale (no CLI here, so the service refuses)',
     status: 409,
