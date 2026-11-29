@@ -20,6 +20,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  ne,
   notInArray,
   type SQL,
 } from 'drizzle-orm';
@@ -281,8 +282,75 @@ export function listPrecedentStops(
     );
 }
 
-/** Deletes calls made before `cutoff` (an ISO time) and answers how many. */
-export function deleteJudgeCallsBefore(ctx: WriteContext, cutoff: string): number {
-  return ctx.tx.delete(schema.judgeCalls).where(lt(schema.judgeCalls.createdAt, cutoff)).run()
-    .changes;
+/**
+ * What a call's stored input reads once it is cleared. A call's input is never empty, so this tells a cleared
+ * one apart; every reader of `state` takes it as a call whose input is gone.
+ */
+export const JUDGE_INPUT_CLEARED = '';
+
+/** What a run of `clearJudgeCallInputsBefore` carries from one batch to the next. */
+export interface JudgeClearProgress {
+  /** Calls cleared in the batch. */
+  readonly cleared: number;
+  /** The creation time of the newest call cleared so far in the run; pass it to the next batch. */
+  readonly after: string | null;
+}
+
+/**
+ * Clears the stored input (`state`) of up to `limit` calls made before `cutoff` (an ISO time), oldest first,
+ * and answers how many. The rest of each row stays. A call already cleared is not counted again.
+ *
+ * `after` is the previous batch's answer: the walk starts at that creation time instead of the oldest row, so
+ * the rows an earlier batch cleared are passed once per run, not once per batch (the index is on `created_at`
+ * and `state` is tested row by row). Calls made at that same instant are still considered.
+ */
+export function clearJudgeCallInputsBefore(
+  ctx: WriteContext,
+  cutoff: string,
+  limit: number,
+  after: string | null = null,
+): JudgeClearProgress {
+  const batch = ctx.tx
+    .select({ id: schema.judgeCalls.id, createdAt: schema.judgeCalls.createdAt })
+    .from(schema.judgeCalls)
+    .where(
+      and(
+        lt(schema.judgeCalls.createdAt, cutoff),
+        after === null ? undefined : gte(schema.judgeCalls.createdAt, after),
+        ne(schema.judgeCalls.state, JUDGE_INPUT_CLEARED),
+      ),
+    )
+    .orderBy(asc(schema.judgeCalls.createdAt))
+    .limit(limit)
+    .all();
+  if (batch.length === 0) return { cleared: 0, after };
+  const cleared = ctx.tx
+    .update(schema.judgeCalls)
+    .set({ state: JUDGE_INPUT_CLEARED })
+    .where(
+      inArray(
+        schema.judgeCalls.id,
+        batch.map((row) => row.id),
+      ),
+    )
+    .run().changes;
+  return { cleared, after: batch[batch.length - 1]?.createdAt ?? after };
+}
+
+/** Deletes up to `limit` calls made before `cutoff` (an ISO time), oldest first, and answers how many. */
+export function deleteJudgeCallsBefore(ctx: WriteContext, cutoff: string, limit: number): number {
+  return ctx.tx
+    .delete(schema.judgeCalls)
+    .where(
+      inArray(
+        schema.judgeCalls.id,
+        ctx.tx
+          .select({ id: schema.judgeCalls.id })
+          .from(schema.judgeCalls)
+          .where(lt(schema.judgeCalls.createdAt, cutoff))
+          .orderBy(asc(schema.judgeCalls.createdAt))
+          .limit(limit),
+      ),
+    )
+    .run().changes;
 }
