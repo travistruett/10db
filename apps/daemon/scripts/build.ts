@@ -15,6 +15,7 @@ for (const name of [
   'daemon.mjs',
   'daemon.mjs.map',
   'srt.mjs',
+  'review-door.mjs',
   'builder-mcp.mjs',
   'builder-mcp.mjs.map',
   'extract-worker.mjs',
@@ -94,6 +95,14 @@ await build({
   ],
   outfile: resolve(outDir, 'srt.mjs'),
 });
+// The review door, a process of its own that the daemon starts under the gate's sandbox
+// (src/review-door): it carries zod and the contracts it parses with, and needs no `require`.
+await build({
+  ...bundle,
+  banner: {},
+  entryPoints: [resolve(root, 'src/review-door/main.ts')],
+  outfile: resolve(outDir, 'review-door.mjs'),
+});
 // srt looks for its Java proxy agent beside its own module first. Without it srt runs `npm root -g`,
 // outside the sandbox and from the gate's checkout, to find a global copy.
 cpSync(
@@ -154,7 +163,7 @@ cpSync(playwrightDir, resolve(outDir, 'node_modules', 'playwright-core'), {
   dereference: true,
   filter: (source) => source !== resolve(playwrightDir, 'node_modules'),
 });
-console.log(`Built ${outDir}/daemon.mjs, builder-mcp.mjs and srt.mjs`);
+console.log(`Built ${outDir}/daemon.mjs, builder-mcp.mjs, review-door.mjs and srt.mjs`);
 
 /** The `owner/name` repository GitHub's runner built this for (`GITHUB_REPOSITORY`), else null. */
 function builtRepository(): string | null {
