@@ -644,15 +644,15 @@ export interface DaemonOptions {
     | { readonly kind: 'pinned' }
     | { readonly kind: 'given'; readonly camera: PageCamera; readonly prepare: () => void };
   /**
-   * The lane browser: the pinned build (the entry point), or a driver tests give. Absent, lanes get no
-   * browser tools and nothing is fetched.
-   */
-  /**
    * The review road: the door, the tunnel and this Mac's connection to its review router (Settings › Remote
    * Access › Review Links). Off unless given, so an in-process test never starts the door or reads the
    * Keychain for it; the entry point gives it. `doorDir` is the door's folder, kept short for its socket's path.
    */
   readonly reviewRoad?: { readonly doorDir: string };
+  /**
+   * The lane browser: the pinned build (the entry point), or a driver tests give. Absent, lanes get no
+   * browser tools and nothing is fetched.
+   */
   readonly laneBrowser?:
     | { readonly kind: 'pinned' }
     | { readonly kind: 'given'; readonly launch: LaunchLaneDriver; readonly readers: PortReaders };
