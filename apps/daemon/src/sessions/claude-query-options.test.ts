@@ -4,6 +4,7 @@ import { claudeQueryOptions, type ClaudeProfile } from './claude-query-options';
 const lane: ClaudeProfile = {
   kind: 'lane',
   allowedTools: [],
+  disallowedTools: [],
   permissionMode: 'default',
   pluginDir: '/harness',
   autoMode: {
