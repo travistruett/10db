@@ -293,7 +293,7 @@ export function setOpenAtLogin(on: boolean): Promise<void>;
 | host | Use This Mac or select This Mac | `S` null, sidecar starts, reload |
 | host | Remove Host, the selected one | `isLeavingHost()` first, so the 401 watcher stands down; best-effort `DELETE /devices/me`; item and entry deleted; This Mac; reload |
 | any | Remove Host, one not selected | item and entry deleted; no request is sent; the confirm says to revoke this Mac on that host's Devices page |
-| host | pair again with the same url | the new item replaces the old; the old device is deleted on the host once the new one holds |
+| host | pair again with the same url | the new item replaces the old; Pair Again holds no old token to delete (the host revoked it, or the item is gone); re-pairing a paired host from Add Host leaves the old device listed (follow-up) |
 | `TENDB_EXTERNAL_DAEMON=1` | any switch | no sidecar is ever started or stopped; the selection still applies |
 
 **A screen's hand-off** (`broker.ts`). A waiter is visible, hidden, or silent (an older window: treated as visible).
