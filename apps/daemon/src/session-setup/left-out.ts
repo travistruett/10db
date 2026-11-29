@@ -10,12 +10,21 @@ export interface LeftOut {
   readonly expected?: boolean;
 }
 
-/** The note a session's prompt ends with, one line per item in order; null when nothing was left out. */
+/**
+ * The note a session's prompt ends with: one line per item in order, except the items the builder would
+ * expect left out, named together on one last line; null when nothing was left out.
+ */
 export function leftOutNote(items: readonly LeftOut[]): string | null {
   if (items.length === 0) return null;
+  const expected = items.filter((i) => isExpectedReason(i.why));
   return [
     'Note from 10db: left out of this session:',
-    ...items.map((i) => `- ${i.what}: ${i.why}`),
+    ...items.filter((i) => !isExpectedReason(i.why)).map((i) => `- ${i.what}: ${i.why}`),
+    ...(expected.length > 0
+      ? [
+          `- already loaded under the same name, or 10db's own skill: ${expected.map((i) => i.what).join(', ')}`,
+        ]
+      : []),
   ].join('\n');
 }
 
