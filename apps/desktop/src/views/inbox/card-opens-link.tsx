@@ -1,6 +1,7 @@
 import { CARD_OPENS, CardOpens, type InboxItemDto } from '@10db/contracts';
-import { Anchor } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { isSettingsSectionKey } from '../settings/sections';
 
 /** Where a card says its fix is made (`detail.opens`), or null when it names none or names a place the app lacks. */
@@ -13,8 +14,19 @@ export function cardOpens(item: InboxItemDto): CardOpens | null {
     : opens.data;
 }
 
-/** A link to the place a card's fix is made: a Settings section, or a file or folder on this Mac. */
+/**
+ * A link to the place a card's fix is made: a Settings section, or a file or folder on the Mac whose daemon
+ * raised the card. A window showing another Mac names the path on it instead, since a `file://` link would
+ * open this Mac's.
+ */
 export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
+  const host = useRemoteHost();
+  if (opens.to === 'path' && host !== null)
+    return (
+      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+        {`${opens.label}: ${opens.path} on ${host.name}`}
+      </Text>
+    );
   if (opens.to === 'path')
     return (
       <Anchor size="sm" href={`file://${opens.path}`} title={opens.path}>
