@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dev": "wrangler dev"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/shell/tsconfig.json && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
+    "build:shell": "node scripts/build-shell.ts",
+    "dev": "node scripts/build-shell.ts && wrangler dev",
+    "standin": "node scripts/standin.ts"
   },
   "dependencies": {
     "@10db/contracts": "workspace:*",
