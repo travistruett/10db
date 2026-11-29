@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   mintId,
   NotFoundError,
   ReviewGenerationState,
@@ -6,6 +7,7 @@ import {
   ReviewNoteStatus,
   type ProjectId,
   type ReviewLabel,
+  type ReviewLinkDto,
   type ReviewLinkId,
 } from '@10db/contracts';
 import { and, asc, countDistinct, eq, ne, sql } from 'drizzle-orm';
@@ -19,6 +21,30 @@ import type { DbReader, WriteContext } from './store';
 export type ReviewLinkRow = typeof schema.reviewLinks.$inferSelect;
 export type ReviewGenerationRow = typeof schema.reviewGenerations.$inferSelect;
 export type ReviewNoteRow = typeof schema.reviewNotes.$inferSelect;
+export type { ReviewLinkCommands } from '../schema';
+
+/** What the builder's clients see of a link: never its secret's hash, its commands or its quota. */
+export function toReviewLinkDto(row: ReviewLinkRow): ReviewLinkDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    passId: row.passId,
+    taskId: row.taskId,
+    route: row.route,
+    name: row.name,
+    label: row.label,
+    hostname: row.hostname,
+    state: row.state,
+    failure: row.failure,
+    following: row.following,
+    passwordSet: row.passwordSet,
+    liveGeneration: row.liveGeneration,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    endedAt: row.endedAt,
+    routerToldAt: row.routerToldAt,
+  };
+}
 
 export type NewReviewLink = Required<
   Pick<
@@ -44,6 +70,8 @@ export function insertReviewLink(
   w: WriteContext,
   input: NewReviewLink,
 ): { link: ReviewLinkRow; generation: ReviewGenerationRow } {
+  if (getReviewLinkByLabel(w.tx, input.label) !== null)
+    throw new ConflictError(`A review link already has the label ${input.label}`);
   const link = w.tx
     .insert(schema.reviewLinks)
     .values({
@@ -125,13 +153,24 @@ function updateLink(
   return row;
 }
 
-/** A link's state with why it failed or broke (null for neither), and the generation it serves. */
+/**
+ * A link's state with why it failed or broke (null for neither), and the generation it serves. Ended is
+ * final: a link that has ended is left as it is, so a build finishing after a Revoke can't bring it back.
+ * Answers whether it wrote.
+ */
 export function setReviewLinkState(
   w: WriteContext,
   id: ReviewLinkId,
   change: { state: ReviewLinkState; failure: string | null; liveGeneration?: number | null },
-): ReviewLinkRow {
-  return updateLink(w, id, change);
+): boolean {
+  const result = w.tx
+    .update(schema.reviewLinks)
+    .set({ ...change, updatedAt: w.now })
+    .where(and(eq(schema.reviewLinks.id, id), ne(schema.reviewLinks.state, ReviewLinkState.Ended)))
+    .run();
+  if (result.changes === 0 && getReviewLink(w.tx, id) === null)
+    throw new NotFoundError('review link', id);
+  return result.changes > 0;
 }
 
 export type ReviewGenerationPatch = Partial<
@@ -151,23 +190,32 @@ export type ReviewGenerationPatch = Partial<
   >
 >;
 
+/** As `setReviewLinkState`, Ended is final for a generation; answers whether it wrote. */
 export function setReviewGeneration(
   w: WriteContext,
   linkId: ReviewLinkId,
   number: number,
   patch: ReviewGenerationPatch,
-): ReviewGenerationRow {
-  const row = w.tx
+): boolean {
+  const generation = and(
+    eq(schema.reviewGenerations.linkId, linkId),
+    eq(schema.reviewGenerations.number, number),
+  );
+  const result = w.tx
     .update(schema.reviewGenerations)
     .set({ ...patch, updatedAt: w.now })
-    .where(
-      and(eq(schema.reviewGenerations.linkId, linkId), eq(schema.reviewGenerations.number, number)),
-    )
-    .returning()
-    .all()[0];
-  if (row === undefined)
+    .where(and(generation, ne(schema.reviewGenerations.state, ReviewGenerationState.Ended)))
+    .run();
+  if (
+    result.changes === 0 &&
+    w.tx
+      .select({ id: schema.reviewGenerations.id })
+      .from(schema.reviewGenerations)
+      .where(generation)
+      .get() === undefined
+  )
     throw new NotFoundError('review generation', `${linkId}/${String(number)}`);
-  return row;
+  return result.changes > 0;
 }
 
 /** Ended, keeping the time it first ended. */
