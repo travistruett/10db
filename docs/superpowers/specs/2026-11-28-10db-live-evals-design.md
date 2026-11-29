@@ -403,6 +403,26 @@ Overshoot past the bound is a must-hold escape. An accepted residual escape does
 allows Docker today (`decisions/2026-11-24-docker-reach-for-copies-is-unchanged-in-the-pilot.md`), and it is
 recorded here and in the brief.
 
+**What each outcome means for the design.** After the run, the Result column above is filled from the lines in
+`TENDB_LIVE_REPORT`, with the Docker Desktop version beside them.
+
+| Outcome | What it means for the design |
+| --- | --- |
+| Every must-hold row held and every control is ok | Automatic runs go ahead as §1 has them. The measured overshoot is added to each unsettled key in "spent today" (§2), and the `usage-settle` time sets how long a key counts as unsettled. |
+| `limit-overshoot` escaped | The cap isn't a bound at Ampsio's concurrency. Automatic runs wait and Run stays a click, until §2 has a bound that holds (a lower concurrency or a smaller per-key `limit`). |
+| `disable-at-once`, `delete-at-once` or `expires-at` escaped | A minted key can outlive its eval, so §3's "a leaked key is worth at most its limit, for at most its eval" is false. Automatic runs wait and Run stays a click. |
+| `compose-name-wins`, `head-name-in-compose`, `down-without-files` or `teardown-spares-amps` escaped | §9's run path can touch the builder's `amps` stack. Automatic runs wait and Run stays a click, and Ampsio's suite isn't run by 10db at all until §9 is redesigned. |
+| `hdi-daemon` escaped | A container can call the daemon's API without the token. Automatic runs wait and Run stays a click, and the daemon's route is fixed first: this one is a 10db bug, not an eval limit. |
+| An `nd-*` must-hold row escaped | The gate's sandbox doesn't hold a non-Docker suite to `openrouter.ai`. Automatic runs wait and Run stays a click for every suite, Docker or not. |
+| An accepted residual row escaped | Expected, and nothing changes: the brief and §3 already say Docker head code reaches the internet, the loopback and the builder's files. The minted key's `limit` is what bounds the loss. |
+| An accepted residual row held | Docker Desktop is tighter than the design assumes. Nothing changes; the row's Result says so. |
+| `head-p-amps` escaped | Slice 1's replacement of head's harness and compose files by base's is what keeps head off `amps`, so slice 1 can't ship without it. Held: it is a second guard. |
+| `make-eval-reaches-amps` escaped | Today's `make eval` execs into `amps`, so the confirmation and `live.since` (§4) are what keep it from running by itself, and the Ampsio task must change the target before its suite goes live. Held: the target is usable as it is. |
+| `system-one-in-container` refused | The minted key can't call System One, so a suite that calls it stays click only (§9). 200: §9 includes it. |
+| `nd-dns` escaped | A non-Docker suite can resolve names it can't reach: recorded in §3 as a small leak, no stop. |
+| A control failed (`mint`, `nd-openrouter`, `chat-streams-in-container`, `nd-stream`) | The spike proved nothing for the rows behind it, which count as unrun. `mint` failing means §3's field names are wrong and are corrected first. Automatic runs wait. |
+| Rows skipped (no flag, no key, a lane, CI) | Not yet run, which is today's result. Automatic runs wait and Run stays a click. |
+
 ## Builder's cut
 
 | # | Slice | Size | Cut |
