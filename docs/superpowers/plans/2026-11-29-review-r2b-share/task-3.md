@@ -7,7 +7,8 @@ Core (permissions; what ends a leaked link). Track A, after task 1; runs beside 
 
 - `apps/daemon/src/review-links/`: `links.ts`, `link-secret.ts`, `control-client.ts` (only if `putLink` lacks
   a field `PutLinkBody` has), `index.ts`, `AGENTS.md`.
-- `apps/daemon/src/api/app.ts` (the six routes; `ReviewLinks`' route shape near line 291),
+- `apps/daemon/src/api/app.ts` (the six routes; `ReviewLinkRoutes`, the shape the routes call, gains the six
+  methods),
   `screens/render-access.ts`, `screens/dev-ui-access.ts`, `api/request-path.test.ts`'s table.
 - `apps/daemon/src/outbound/fetch.ts`: the second `as unknown as Dispatcher` gets its validated-boundary
   comment, as the first has.
@@ -26,7 +27,8 @@ export interface ReviewLinks { // gains
 }
 ```
 
-**Calls:** task 1's store (`setReviewLinkSecret`, `setReviewLinkExpiry`), `putLink` (`PutLinkBody`: `epoch`,
+**Calls:** task 1's store (`setReviewLinkSecret`, `setReviewLinkEpoch`, `setReviewLinkExpiry`) and
+`extendedExpiry`, `putLink` (`PutLinkBody`: `epoch`,
 `secretHash`, `expiresAt`), `Tunnel.refresh()`, `Tunnel.onRunning`, `postNotice` (`../inbox`).
 
 **What to build.**
@@ -40,16 +42,19 @@ export interface ReviewLinks { // gains
 - **New Link, End Sessions, Extend** run one at a time per link, in the queue its ending steps use, and refuse
   an Ended or Failed link (409) and a running Disconnect (409 "Busy"). Each is: one write (New Link: a fresh
   secret from `link-secret.ts`, its hash, the new address, `epoch + 1`; End Sessions: `epoch + 1`; Extend:
-  `min(now + 7 days, createdAt + 30 days)`), then `refresh()` so the door serves the new table, then
+  `extendedExpiry`, which is `max(expiresAt, min(now + 7 days, createdAt + 30 days))` and so never shortens a
+  link; an expiry equal to the row's writes nothing, calls nothing and answers the link), then `refresh()` so the door serves the new table, then
   `putLink`. Extend also sets the expiry timer again. A `putLink` that fails marks the link owed in memory and
   throws `RouterUnreachableError` with the index's words; `RouterLinkGoneError` ends the link on the Mac.
 - **What the router is owed.** At `start()`, at each `onRunning`, and each minute while a link is marked owed,
-  every link that is Creating, Ready or Broken has `putLink` sent from its row (epoch, hash, expiry). It is
-  safe to repeat; a restart between the write and the PUT heals here.
+  every link that is Creating, Ready or Broken has `putLink` sent. Each resend runs inside that link's
+  `serial(id)` queue and reads the row there (epoch, hash, expiry), so it never carries what a New Link
+  queued behind it replaced. It is safe to repeat; a restart between the write and the PUT heals here.
 - **`revokeAll`** runs R2a's `revoke` for each unended link in turn, collecting errors, and answers the rows.
   It is not `endAll`, which is Disconnect's and tells the router nothing.
-- **The event.** Every write that changes a link's or a generation's row publishes `review_link.changed` in
-  that write. The job's steps included: the dialog's four steps follow it.
+- **The event** is the store's (task 1). Check, don't publish: every write in `links.ts`, `door-links.ts` and
+  `review-preview/guest-preview.ts` that changes a link or a generation goes through a store function that
+  emits; move one that doesn't.
 - **The Broken notice.** Where a link turns Broken: one `postNotice` on the project, key
   `review-link-broken:<link id>`, "The review link for <page> stopped: <reason>. Share it again." No card.
 - **The routes,** each with `fromBuilder` first, and 501 without the dependency. `GET /review-share` and
@@ -63,7 +68,7 @@ export interface ReviewLinks { // gains
   guest): a Ready link's address is read back; after New Link the kept address differs, the old secret's
   `enter` at the stand-in is refused and a request signed for the old epoch gets the door's 401; after End
   Sessions the address is the same and the old session's request is refused; Extend moves the expiry at the
-  router; a New Link while the stand-in refuses `PUT` throws, the door already refuses the old epoch, and the
+  router, and Extend on a link made for 30 days leaves its expiry where it was; a New Link while the stand-in refuses `PUT` throws, the door already refuses the old epoch, and the
   next `onRunning` tells the router; `revokeAll` leaves a table with no link. Value card: `why_new=permissions
   (what ends a leaked link)`; `no_claim`: Cloudflare's own caches.
 - **The API's principals,** one test: the six routes pass `this_mac` and a device and refuse a dev-UI, a
@@ -71,5 +76,5 @@ export interface ReviewLinks { // gains
   `/review-router` 403 (`grep -rn 'builderOnly' apps/daemon`), or, when none does, `api/auth-matrix.test.ts`.
   Value card: `why_new=permissions (V6)`; `no_claim`: what each route does once let in.
 
-**Spec:** "3.1 Share"; "3.6 Link states" (New Link, End All, End Session, as the index's call 5 reads them);
+**Spec:** "3.1 Share"; "3.6 Link states" (New Link, End All, End Session, as the index's call 2 reads them);
 "5. Revoke, retention and operations"; "6. Trust and limits" (Sending data out); V6, V7.

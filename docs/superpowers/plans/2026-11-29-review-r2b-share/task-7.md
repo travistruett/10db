@@ -2,7 +2,7 @@
 
 Read the index's Brief, Global Constraints and the state table "Share, from the dialog to Ready" first. Size:
 Feature: one implementer, end to end, one review that blocks only on bugs. Track B, after task 3; runs beside
-task 5. About 380 lines, much of it lifted from the mock-ups
+task 5. About 370 lines, much of it lifted from the mock-ups
 (`../10db-worktrees.noindex/r2b-mockups/apps/desktop/src/views/mockups/review-mockups.tsx`: `MenuScreen`,
 `ShareFields`, `GuestLines`, `RefusedScreen`, `BuildingScreen`, `ReadyScreen`, `LinksScreen`, `GuestScreen`,
 `LimitsScreen`).
@@ -31,7 +31,8 @@ The looks are the builder's rulings: build them as drawn, on real data.
 - **The menu.** Share for Review… is the last item of the Mark Up Page split button's menu, after a divider,
   with the byline "One link for someone without 10db: they click the page and send notes." It shows wherever
   that menu shows, and for a window onto another Mac wherever the page's actions show.
-- **The dialog,** by the Share table.
+- **The dialog,** by the Share table. While Ready is on screen it reads the address again at each
+  `review_link.changed`: a New Link from the list shows the new one, and a 409 shows "This link was ended."
   - Subtitle: "<reviewer or 'The reviewer'> gets their own copy of <page> as it is right now, your
     uncommitted changes included. Your dev server is not touched."
   - Reviewer: an Autocomplete over the project's stakeholders (`usePeople`), grouped "People you ask", or any
@@ -54,8 +55,9 @@ The looks are the builder's rulings: build them as drawn, on real data.
   State (the dot and one plain line: Building, Ready, "Broken: <failure>", "Ended on this Mac; the router will
   be told"); Notes ("4 in the Inbox", linking the card, or None); Expires; and the row menu: Copy Link (reads
   the address, copies, forgets), New Link (a confirm: "<name>'s current link stops working at once."), Extend
-  7 Days, End Sessions, Revoke (red, a confirm). No Rebuild until R3. End All above the table, red, with a
-  confirm naming the count. Ended links of the last 30 days fold under "Ended". A 502 from an action shows the
+  7 Days (off when `extendedExpiry` would leave the expiry where it is, with "Already at its longest"), End
+  Sessions, Revoke (red, a confirm). No Rebuild until R3. End All above the table, red, with a
+  confirm naming the count. An ended link leaves the list. A 502 from an action shows the
   daemon's sentence in the row.
 - **Review Builds,** a `SettingsCard` under "Your App" in Settings › App Preview: the Alert ("the reviewer"),
   then Build Command, Start Command, Sign-In Command, Teardown Command, Docker and Browser Hosts, with the
@@ -74,8 +76,10 @@ The looks are the builder's rulings: build them as drawn, on real data.
   full guide is `docs/review-guest-mode.md`: a link when the app has an address for its docs, else the
   sentence `remote-access-guide.tsx` uses for a doc in the repository.
 - Run it against a real daemon with a router connected (the stand-in:
-  `pnpm --filter @10db/router standin`) and attach screenshots of the form, a refusal, Building, Ready, the
-  list, Review Builds and the modal.
+  `pnpm --filter @10db/router standin`, after `pnpm --filter @10db/desktop build:app` so the picker's file
+  exists) and attach screenshots of the form, a refusal, Building, Ready, the list, Review Builds and the
+  modal. Then, in a browser: open the link, Select on Page, pick an element, send one note, and see the
+  list's Notes column count it.
 
 **State-table rows:** the Share table's rows down to "Building | the link turns Ready", as the dialog sees
 them.
@@ -84,7 +88,9 @@ them.
 
 - **`e2e/workbench.spec.ts`,** its first flow extended: with a pass open, the page's menu ends with Share for
   Review…; the dialog opens on the refusal that no router is connected, with Make Link off and a link that
-  lands on Settings › Remote Access, where the links list reads empty; Settings › App Preview saves a Build
+  lands on Settings › Remote Access, where the links list reads empty (the e2e daemon starts with
+  `reviewRoad`, as `daemon/options-from-env.ts` gives every daemon one, so the routes answer and Create's
+  refusal is "no router", not 501: check that in the launcher before writing the step); Settings › App Preview saves a Build
   and a Start Command in Review Builds and shows them after a reload.
 - No component test. `share-steps.ts` is a small pure table and gets no test of its own.
 

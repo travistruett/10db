@@ -6,11 +6,13 @@ Read the index's Brief, Global Constraints and the state table "A link's Feedbac
 **Files.**
 
 - `apps/daemon/src/review-links/`: new `feedback-card.ts`; `mailbox.ts`, `links.ts`, `index.ts`, `AGENTS.md`.
-- `apps/daemon/src/inbox/service.ts` (a Feedback card's answers reach `applyFeedbackAnswer` in the answer's
-  write, as `onFlagAnswerInWrite` reaches a flag's) and `apps/daemon/src/daemon/start.ts` (the hook's wiring).
-- `apps/daemon/src/api/app.ts`, `screens/render-access.ts`, `screens/dev-ui-access.ts`: the two routes.
+- `apps/daemon/src/inbox/service.ts` (the option `onFeedbackAnswerInWrite`, called in the answer's write for a
+  Feedback card as `onFlagAnswerInWrite` is for a flag) and `apps/daemon/src/daemon/start.ts` (it passes
+  `applyFeedbackAnswer`).
+- `apps/daemon/src/api/app.ts` (the two routes; `ReviewLinkRoutes` gains `notes` and `notesSent`),
+  `screens/render-access.ts`, `screens/dev-ui-access.ts`.
 - New `apps/daemon/scripts/seed-review-notes.ts` (task 8's e2e runs it).
-- Test: `apps/daemon/test/review-links.test.ts`.
+- Tests: `apps/daemon/test/review-links.test.ts`, and two rows in task 3's principals test.
 
 **Implements** (from the index, word for word):
 
@@ -22,6 +24,8 @@ export function raiseFeedbackCard(ctx: WriteContext, link: ReviewLinkRow): Inbox
 export function settleFeedbackCard(ctx: WriteContext, link: ReviewLinkRow, resolution: string): void;
 /** `InboxService.answer`'s hook for a Feedback card: Make Task or Dismiss, in the answer's write. */
 export function applyFeedbackAnswer(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
+// inbox/service.ts: the service's options gain, beside `onFlagAnswerInWrite`
+onFeedbackAnswerInWrite?(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
 // links.ts: ReviewLinks gains
 notes(id: ReviewLinkId): ReviewNoteDto[];
 notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
@@ -42,7 +46,8 @@ notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   waits on it.
 - **In the mailbox's write** that inserts a note (a late one too), `raiseFeedbackCard` runs: no open card
   opens one (`inbox.opened`, so it notifies once); an open one has its title and `detail.notes` rewritten in
-  place with `updateInboxItem` and publishes no `inbox.opened`. The same write publishes `review_link.changed`.
+  place with `updateInboxItem` and publishes no `inbox.opened`. `review_link.changed` is the store's, from
+  `insertReviewNote`.
   Nothing but the count is logged.
 - **Dismiss** closes every open note of the link and resolves the card. **Make Task** inserts one task with
   `insertTask` (no column given, so the Icebox; title "Review notes from <reviewer> on <page label>";
@@ -69,9 +74,12 @@ notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   `inbox.opened` was published; a second Send recounts the same card with no second `inbox.opened`;
   `notesSent` for one note leaves the card open with the other, and for the other resolves it; a third Send
   then opens a new card; Make Task on it files one Icebox task whose description holds the note inside a fence
-  the note's own backticks don't close. Value card: `why_new=recovery and untrusted input`; `no_claim`: what
+  the note's own backticks don't close; a Failed link's row holds no address. Value card: `why_new=recovery and untrusted input`; `no_claim`: what
   the Inbox draws.
 
-**Spec:** "4.1 Push, pull and crops" (Pull); "4.2 Handled by the builder" as the index's override 4 and call
-11 amend it; the old spec's "5.7 The card"; "6. Trust and limits" (Untrusted input; Nothing waits
+- **The principals,** no new test: `GET /review-links/:id/notes` and `POST /review-links/:id/notes/sent`
+  join task 3's principals test as two rows.
+
+**Spec:** "4.1 Push, pull and crops" (Pull); "4.2 Handled by the builder" as the index's override 4 and
+its smaller calls amend it; the old spec's "5.7 The card"; "6. Trust and limits" (Untrusted input; Nothing waits
 on the builder).

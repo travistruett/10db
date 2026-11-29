@@ -40,14 +40,13 @@ out of the modal and named in the report; none ships unrun.
     gate can't read the data directory; the router keeps only the hash; End All and New Link end it).
   - "3.6 Link states": End All ends every link; End Sessions is one link's epoch; no per-session list; New
     Link, End Sessions and Extend change the Mac first; the Broken notice.
-  - "4.1": crops as built, and `later`. "4.2": the card closes when its notes are sent; Open in Workbench is
+  - "4.1": crops as built (the note's own generation only; the route check). "4.2": the card closes when its notes are sent; Open in Workbench is
     primary and finds the page by the link's task; a crop is a picture of the page's task.
-  - "4.6": the shell asks the router before it believes an asleep message.
   - "6. Trust and limits": Reading secrets names the address in the database and what a copied database or
     backup holds; the loopback paragraph says localhost is not narrowed in R2b and why; the reviewer's
-    browser policy.
+    browser policy, as a guard against a careless build and not a boundary (a page can still navigate away).
   - "8.": the two columns, `ReviewLinkExpiry`, the picker's messages, `PROTOCOL_VERSION` 17.
-  - "9.": R2b's tests as built (the index's call 4), in place of the one e2e sentence.
+  - "9.": R2b's tests as built (the index's call 1), in place of the one e2e sentence.
   - "10.": row 12 settled, with task 6's words from `pictures/AGENTS.md`.
   - "Carried from the old spec": the settings text row points at the builder's exact words; "Guest Preview"
     reads "Review Builds".
@@ -62,7 +61,9 @@ out of the modal and named in the report; none ships unrun.
   font or script host is blocked); the picker's tag and `picker: off`. More backends are added when a project
   needs them.
 - **`docs/security.md`** ("Review links") and **`docs/architecture/03-trust-boundaries.md`** §4: the kept
-  address; the picker's script on the app's origin and what a frame message can do; the browser policy.
+  address; the picker's script on the app's origin and what a frame message can do (a build can draw a fake
+  asleep screen in its own frame); the browser policy, in the words "a guard against a careless build, not a
+  boundary".
 - **`docs/review-router-setup.md`:** the redeploy R2b needs, as the coordinator's step.
 - **`apps/desktop/e2e/AGENTS.md`,** flow 8's row: the share refusal, and a reviewer's notes as a card, chips
   and one message.
@@ -70,7 +71,10 @@ out of the modal and named in the report; none ships unrun.
   `apps/desktop/src/picker/`, `pictures/`, `views/inbox/`, `views/workbench/` and `views/settings/` say what
   was built.
 
-**The live check, by hand, after the coordinator's deploy.** On the Mac, with the real router: share a page of
+**The live check, by hand, after the coordinator's deploy.** Build first, in this order:
+`pnpm --filter @10db/desktop build:app` (it writes `dist-app/review-picker.js`), then the daemon's build
+(`apps/daemon/scripts/build.ts` copies `dist-app/` beside the bundle as `app/`, where `pickerFile` looks). A
+daemon run from source needs only the first. On the Mac, with the real router: share a page of
 10db's own UI; open the link in a browser; Select on Page, pick an element, send one note with it and one
 without; see the Feedback card with a crop, Open in Workbench, send the chips, see the card close; Copy Link
 again from the list; New Link, and see the old address refused; End All. Report each step with a screenshot.

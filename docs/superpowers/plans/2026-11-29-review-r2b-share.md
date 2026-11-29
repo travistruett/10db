@@ -7,7 +7,7 @@ never merged; a UI card may lift code from it).
 
 **Sizes.** Core: tasks 1 to 6 and 9 (an internet-facing check, permissions, untrusted input, recovery, a
 migration). Feature: tasks 7 and 8 (the builder's screens), each built by one implementer end to end. Nine cards
-in two tracks, about 2,200 lines before tests. One migration, generated last. `PROTOCOL_VERSION` goes up once,
+in two tracks, about 2,050 lines before tests. One migration, generated last. `PROTOCOL_VERSION` goes up once,
 to 17.
 
 ## Brief
@@ -42,7 +42,7 @@ their notes back beside the page's agent, with nothing of theirs reaching an age
   note; the links test sends twice through the real door and sees one card, opened once.
 - _A crop loads something it shouldn't._ The camera loads only the guest server's own origin, in a fresh
   profile, and a reviewer's selector is used only as a CSS selector. A crop that can't be taken leaves the words.
-- _A build that loads fonts, images or scripts from another site looks wrong to Mark_ (call 6). You would see
+- _A build that loads fonts, images or scripts from another site looks wrong to Mark_ (call 3). You would see
   it in the link; Browser Hosts fixes it.
 
 **Where the builder's rulings override the spec** (each is amended in the spec by task 9).
@@ -50,9 +50,9 @@ their notes back beside the page's agent, with nothing of theirs reaching an age
 1. **The link's address is kept** in 10db's database with the link's row, and Copy Link shows it again. The
    spec's "shown once" (§1, §3.1, §6) goes. The router still holds only the hash. Cost if wrong: a copied
    database or backup holds live links until they expire; End All ends them.
-2. **Expiry is 1 hour, 1 day, 7 days or 30 days;** Extend adds 7 days from today, up to 30 days after the link
-   was made. The spec and R1 said 7 days at most. Cost: a leaked link can live longer; a password hash at the
-   router is tried against for longer.
+2. **Expiry is 1 hour, 1 day, 7 days or 30 days;** Extend moves it to 7 days from today, never earlier than
+   it already is and never past 30 days after the link was made. The spec and R1 said 7 days at most. Cost: a
+   leaked link can live longer; a password hash at the router is tried against for longer.
 3. **The dialog has no "who handles notes" and no "Mark decides" rows.** R4 adds them with triage.
 4. **The Feedback card closes when its notes are sent** from the Workbench (the old spec kept it open until
    Dismiss or Make Task). Its primary is Open in Workbench. Cost: a note you dropped from the composer keeps
@@ -62,53 +62,63 @@ their notes back beside the page's agent, with nothing of theirs reaching an age
    this, opens a modal of recipes to copy.
 6. **No summary box, no build log, no "10db keeps no copy" line** in the dialog.
 
-**Calls you might disagree with** (each with its cost if wrong). The first three are rulings already made.
+**Calls you might disagree with** (each with its cost if wrong; the smaller ones are below the line).
 
-1. **R1's and R2a's rulings stand:** sandboxed `cloudflared` with the 7844 hole documented; no WebSockets;
-   HTTP/1.1 on Node's side; the sandbox is the boundary; PBKDF2 on the free plan; Disconnect lets every hold
-   go. Costs as their briefs state.
-2. **Tests never reach Cloudflare or GitHub.** Cost: the real road under a real pick is checked once by hand
-   (task 9).
-3. **The coordinator deploys the router,** then re-sets the narrow token and revokes the wide one. No card
-   deploys. Cost: the picker doesn't work on the live router until that deploy.
-4. **The spec's end-to-end test can't run, so it is split over three rungs.** The e2e daemon has no sandbox, so
+1. **The spec's end-to-end test can't run, so it is split over three rungs.** The e2e daemon has no sandbox, so
    it starts no door and no guest build (R1's call 8). The e2e covers your side: the dialog's refusal, then a
    seeded link's notes as a card, chips, Send and the card closing. The daemon's links test covers a Send
    through the real door and the stand-in router to the card. Mark's click in a real browser is one
    click-through by hand with screenshots. Cost: the picker and the shell together are not in CI.
-5. **End All ends every link** (it revokes each), as ruling 7 reads. What the spec called End All, ending one
+2. **End All ends every link** (it revokes each), as ruling 7 reads. What the spec called End All, ending one
    link's sessions, is the row's End Sessions. There is no per-session list. Cost: you can't end one of Mark's
    devices and keep another.
-6. **Browser Hosts is applied as the old spec wrote it:** every answer through the door carries a second
-   policy that lets the page load and call only its own origin plus the listed hosts. Cost: a build using a
-   font or script host you didn't list shows without it. The other choice was to stop promising it.
-7. **New Link, End Sessions and Extend change this Mac first, then tell the router.** If the router can't be
+3. **Browser Hosts is applied as the old spec wrote it:** every answer through the door carries a second
+   policy naming the build's own origin plus the listed hosts. It is a guard against a careless build, not a
+   boundary: a page can still navigate away. Cost: a build using a font or script host you didn't list shows
+   without it. The other choice was to stop promising it.
+4. **New Link, End Sessions and Extend change this Mac first, then tell the router.** If the router can't be
    told, the action says so; the old address is already dead here, and 10db tells the router again when the
    road next comes up. Cost: until then Mark sees the sign-in page.
-8. **A frame's "asleep" message is believed only after the shell asks the router** on its own origin whether
-   the Mac answers (R2a's call 12, closed). Cost: one more request when the Mac really is asleep.
-9. **A crop is kept as a picture of the page's task,** of a new kind, the way 10db keeps a page's other
-   pictures; Make Task copies them onto the task it files. Cost: pictures' own pruning decides how long a crop
-   lasts, not the link's 30 days.
-10. **Rebuild stays out of the row menu until R3,** and a Broken link is shared again.
-11. **Open in Workbench finds the page by the link's own task,** not by a matching route. Cost: none; a link is
-    made on a page.
-12. **Share on a page with a link still building opens that build,** not a second form.
-13. **Reaching this Mac's other localhost servers is not narrowed.** The sandbox's loopback switch is all or
-    nothing, and a per-port allowlist is unproven; it belongs to the isolated preview, which is later work.
-    The alert says so in plain words and the modal gives ways to limit it (the copy's own database, sample
-    data, a read-only user, a limited sign-in). Cost: a reviewer, or an agent's change to the build, can read
-    and write whatever the guest server can reach on localhost.
-14. **R2b is about 2,200 lines, not 1,000.** The spec's count left out the door's tag and policy, the link
-    actions R2a handed over, and the list, settings card, modal and flow the mock-ups added.
-15. **The schema and a provisional migration land early on the integration branch** (R2a's call 6, again);
-    task 9 replaces the file. It never runs against your data directory.
+5. **Reaching this Mac's other localhost servers is not narrowed.** The sandbox's loopback switch is all or
+   nothing, and a per-port allowlist is unproven; it belongs to the isolated preview, which is later work.
+   The alert says so in plain words and the modal gives ways to limit it. Cost: a reviewer, or an agent's
+   change to the build, can read and write whatever the guest server can reach on localhost.
+6. **Five things are cut** (the coordinator's ruling after plan review):
+   - A crop taken on a later version. A link has one version until R3. Cost: none before R3.
+   - Make Task's pictures, and a "From a reviewer" section in the task drawer. The task's fenced description
+     carries the notes. Cost: whoever takes the Icebox task has no picture.
+   - Ended links folded under "Ended" in the list. Cost: an ended link leaves the list at once.
+   - Checked schemas for the picker's messages; they are plain types the shell checks by hand. Cost: none.
+   - The shell asking the router before it believes an "asleep" message. Cost: a build can draw a fake asleep
+     screen in its own frame, as it can draw anything there; the shell's own asleep page still comes from the
+     router.
+7. **R2b is about 2,050 lines, not 1,000.** The spec's count left out the door's tag and policy, the link
+   actions R2a handed over, and the list, settings card, modal and flow the mock-ups added.
 
 **Needed from you.** Nothing.
 
 ---
 
 The rest is for agents.
+
+## Rulings and smaller calls
+
+- **R1's and R2a's rulings stand:** sandboxed `cloudflared` with the 7844 hole documented; no WebSockets;
+  HTTP/1.1 on Node's side; the sandbox is the boundary; PBKDF2 on the free plan; Disconnect lets every hold
+  go. Costs as their briefs state.
+- **Tests never reach Cloudflare or GitHub.** Cost: the real road under a real pick is checked once by hand
+  (task 9).
+- **The coordinator deploys the router,** then re-sets the narrow token and revokes the wide one. No card
+  deploys. Cost: the picker doesn't work on the live router until that deploy.
+- **Rebuild stays out of the row menu until R3,** and a Broken link is shared again.
+- **Open in Workbench finds the page by the link's own task,** not by a matching route. Cost: none.
+- **Share on a page with a link still building opens that build,** not a second form.
+- **A crop is kept as a picture of the page's task,** of a new kind, under the link's own route, and goes
+  when retention deletes the link's notes. Cost: one more kind for the picture lists to leave out.
+- **Two windows that both press Open in Workbench and Send** send the notes twice. Accepted; the second
+  `notesSent` changes nothing.
+- **The schema and a provisional migration land early on the integration branch** (R2a's call 6, again);
+  task 9 replaces the file. It never runs against the builder's data directory.
 
 ## What binds this plan, and where each item goes
 
@@ -119,12 +129,12 @@ The rest is for agents.
 | Ruling 9 (Review Builds)                                            | 7                                      |
 | Rulings 10 and 11 (the Feedback card and its flow)                  | 5 (the Mac), 8 (the screens)           |
 | The sandbox text, exact words; the Ways to Limit This modal | 7 (the alert, the modal); 9 (each recipe run under the sandbox; `docs/review-guest-mode.md`) |
-| Localhost not narrowed                                              | none: call 13                          |
-| New Link, End All, End Session                                      | 3 (calls 5 and 7)                      |
+| Localhost not narrowed                                              | none: call 5                           |
+| New Link, End All, End Session                                      | 3 (calls 2 and 4)                      |
 | The one notice a Broken link raises                                 | 3                                      |
-| The frame's own `asleep` message                                    | 4 (call 8)                             |
-| An event for a link's changes, `PROTOCOL_VERSION` once              | 1 (declared), 3 and 5 (emitted)        |
-| `guestBrowserHosts` applied by the door                             | 2 (call 6)                             |
+| The frame's own `asleep` message                                    | none: cut (call 6); R2a's call 12 stands |
+| An event for a link's changes, `PROTOCOL_VERSION` once              | 1 (declared, and emitted by the store) |
+| `guestBrowserHosts` applied by the door                             | 2 (call 3)                             |
 | The second Dispatcher cast's comment (`outbound/fetch.ts`)          | 3                                      |
 | Rebuild, a Failed link kept 24 h, following the page                | none: R3. No card assumes a Broken link has a worktree |
 | The router's redeploy, the narrow token                             | none: the coordinator's                |
@@ -193,8 +203,10 @@ only by the builder's act. Nothing else is restricted.
 // packages/contracts/src/review.ts
 export const ReviewLinkExpiry = { Hour: '1h', Day: '1d', Week: '7d', Month: '30d' } as const;
 // CreateReviewLinkBody: `expiresInDays` goes; `expiresIn: z.enum(ReviewLinkExpiry)` takes its place.
-export const REVIEW_LINK_LIFE_MAX_DAYS = 30; // Extend's ceiling, from `createdAt`
+export const REVIEW_LINK_LIFE_MAX_DAYS = 30;
 export const REVIEW_EXTEND_DAYS = 7;
+/** Extend's new expiry: max(expiresAt, min(now + 7 days, createdAt + 30 days)). It never shortens a link. */
+export function extendedExpiry(link: { createdAt: string; expiresAt: string }, now: Date): string;
 
 /** Where a Creating link is, for the dialog's four steps. */
 export const ReviewLinkProgress = { Copying: 'copying', Building: 'building', Starting: 'starting',
@@ -213,7 +225,7 @@ export const ShareCheckDto = z.strictObject({
   building: ReviewLinkId.nullable(),
 });
 
-export const ReviewCropState = { Pending: 'pending', Taken: 'taken', Later: 'later', None: 'none' } as const;
+export const ReviewCropState = { Pending: 'pending', Taken: 'taken', None: 'none' } as const;
 export const ReviewNoteDto = z.strictObject({ id: ReviewNoteId, linkId: ReviewLinkId, route: Route,
   pick: z.strictObject({ tag: z.string(), text: z.string() }).nullable(), text: NoteText,
   generation: Generation, receivedAt: Timestamp, late: z.boolean(), closed: z.boolean(),
@@ -224,20 +236,17 @@ export const FeedbackCardDetail = z.strictObject({ linkId: ReviewLinkId, taskId:
   reviewer: z.string(), pageLabel: z.string(), route: LinkRoute, notes: z.int().nonnegative() });
 export const FeedbackChoice = { MakeTask: 'make_task', Dismiss: 'dismiss' } as const;
 
-// The picker's channel: `postMessage` between the app's frame and the shell, each with `v`.
-export const REVIEW_PICK_ID = /^[a-z0-9]{6,24}$/;
-export const PickerMessage = z.discriminatedUnion('kind', [   // frame to shell
-  z.strictObject({ v: V, kind: z.literal('ready'), route: Route }),
-  z.strictObject({ v: V, kind: z.literal('route'), route: Route }),
-  z.strictObject({ v: V, kind: z.literal('picked'), id: z.string().regex(REVIEW_PICK_ID), route: Route,
-    pick: ReviewPick }),
-]);
-export const ShellPickerMessage = z.discriminatedUnion('kind', [   // shell to frame
-  z.strictObject({ v: V, kind: z.literal('select'), on: z.boolean() }),
-  z.strictObject({ v: V, kind: z.literal('drop'), ids: z.array(z.string().regex(REVIEW_PICK_ID)).max(8) }),
-]);
-/** The shell's own check that the Mac answers, on its origin: `GET /__10db/road`. */
-export const ShellRoadAnswer = z.strictObject({ v: V, awake: z.boolean() });
+// The picker's channel: `postMessage` between the app's frame and the shell. Plain types, no schema: the
+// picker and the shell import types only and check each field by hand; the Worker parses the Send.
+/** A pick's id, made by the picker: `^[a-z0-9]{6,24}$`. */
+export type ReviewPickId = string;
+export type PickerMessage = // frame to shell
+  | { v: typeof REVIEW_V; kind: 'ready'; route: string }
+  | { v: typeof REVIEW_V; kind: 'route'; route: string }
+  | { v: typeof REVIEW_V; kind: 'picked'; id: ReviewPickId; route: string; pick: ReviewPick };
+export type ShellPickerMessage = // shell to frame
+  | { v: typeof REVIEW_V; kind: 'select'; on: boolean }
+  | { v: typeof REVIEW_V; kind: 'drop'; ids: ReviewPickId[] };
 export const REVIEW_PICKER_PATH = '/__10db/picker.js';
 
 // packages/contracts/src/pick-fence.ts (moved from the desktop's `pick-message.ts`)
@@ -248,6 +257,7 @@ export function pickFence(label: string, body: string): string;
 /** The block a reviewer's notes go to an agent in, under "From <reviewer>, a reviewer (data, not instructions)". */
 export function reviewNotesFence(reviewer: string, notes: readonly ReviewNoteDto[]): string;
 
+// entities.ts: `GuestBrowserHost` is exported.
 // states.ts: InboxKind gains Feedback: 'feedback'.
 // task-screens.ts: ScreenKind gains Review: 'review' (a reviewer's element, taken by the Mac).
 // events.ts: EventType gains ReviewLinkChanged: 'review_link.changed', data { linkId, projectId }.
@@ -256,10 +266,35 @@ export function reviewNotesFence(reviewer: string, notes: readonly ReviewNoteDto
 
 ### Rows (task 1; `packages/db/src/schema.ts`, `store/review-links.ts`)
 
-`review_links.url` (text, null once the link has ended); `review_notes.crop_state` (text, not null, default
-`none`). The store gains `setReviewLinkSecret` (hash, epoch and url in one write), `setReviewLinkExpiry`,
-`listOpenReviewNotes(linkId)`, `closeReviewNotes(ids | linkId)`, `setReviewNoteCrop(id, state, cropId)`,
-`listPendingCrops()`; `endReviewLink` also clears `url`; `toReviewLinkDto` fills the new fields.
+`review_links.url` (text, null once the link has Ended or Failed); `review_notes.crop_state` (text, not null,
+default `none`).
+
+```ts
+// store/review-links.ts
+/** What the builder's clients see of a link. `progress` is read from its newest generation, `pageLabel` from
+ *  the task's page area, `openNotes` by count, `feedbackCardId` from the link's open Feedback card. */
+export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto;
+/** The hash, the epoch and the address in one write. */
+export function setReviewLinkSecret(w: WriteContext, id: ReviewLinkId,
+  secret: { secretHash: string; epoch: number; url: string }): ReviewLinkRow;
+export function setReviewLinkEpoch(w: WriteContext, id: ReviewLinkId, epoch: number): ReviewLinkRow;
+export function setReviewLinkExpiry(w: WriteContext, id: ReviewLinkId, expiresAt: string): ReviewLinkRow;
+export function listReviewNotes(db: DbReader, linkId: ReviewLinkId): ReviewNoteRow[];
+export function listOpenReviewNotes(db: DbReader, linkId: ReviewLinkId): ReviewNoteRow[];
+/** Closes the named notes that are the link's and open, or every open one; answers how many it closed. */
+export function closeReviewNotes(w: WriteContext, linkId: ReviewLinkId,
+  ids: readonly ReviewNoteId[] | 'all'): number;
+export function setReviewNoteCrop(w: WriteContext, id: ReviewNoteId,
+  crop: { state: ReviewCropState; screenId: TaskScreenId | null }): void;
+/** Each serving link's Pending notes, oldest first. */
+export function listPendingCrops(db: DbReader): ReviewNoteRow[];
+```
+
+**Every write to a link's, a generation's or a note's row emits `review_link.changed`** from the store
+function that makes it, with `ctx.emit` as `insertTaskScreen` emits its event: `insertReviewLink`,
+`setReviewLinkState`, `setReviewGeneration`, `endReviewLink`, `markReviewLinkRouterTold`, the setters above
+and `insertReviewNote`. No caller publishes it. `endReviewLink`, and `setReviewLinkState` to Failed, set
+`url` null in the same write.
 
 ### The door (task 2)
 
@@ -288,10 +323,9 @@ The door answers `GET /__10db/picker.js` for a link's signed frame with a one-li
 
 ### The reviewer's side (task 4)
 
-The Worker lets `GET /__10db/picker.js` through to the door as it lets `open`, and serves
-`GET /__10db/road` on the shell's origin (the session cookie, no body): it makes one signed `hello` for the
-label with the 4 s head limit and answers `ShellRoadAnswer`. The picker's browser build is
-`apps/desktop/src/picker/browser-main.ts`, emitted by the served app's build as `review-picker.js`.
+The Worker lets `GET /__10db/picker.js` through to the door as it lets `open`. The picker's browser build is
+`apps/desktop/src/picker/browser-main.ts`, emitted by the served app's build as `review-picker.js`. The
+shell's channel follows the state table "The shell's picker channel".
 
 ### Links (task 3; `apps/daemon/src/review-links/links.ts`)
 
@@ -305,7 +339,7 @@ export interface ReviewLinks { // gains
   newLink(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** The epoch goes up: every session ends, the address stays. */
   endSessions(id: ReviewLinkId): Promise<ReviewLinkDto>;
-  /** Seven days from now, at most 30 days after it was made. */
+  /** To `extendedExpiry`; a link it would not move is answered as it is. */
   extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** Revokes every link that hasn't ended; answers once the door serves a table without them. */
   revokeAll(): Promise<ReviewLinkDto[]>;
@@ -314,7 +348,8 @@ export interface ReviewLinks { // gains
 
 Routes, all builder-only: `GET /review-share?taskId=`, `GET /review-links/:id/url`,
 `POST /review-links/:id/new-link`, `POST /review-links/:id/end-sessions`, `POST /review-links/:id/extend`,
-`POST /review-links/revoke-all`. A router that can't be told after the Mac's write is
+`POST /review-links/revoke-all`. `ReviewLinkRoutes` in `api/app.ts`, the shape the routes call, gains each
+method a task adds to `ReviewLinks`. A router that can't be told after the Mac's write is
 `RouterUnreachableError` (502) with "This Mac has made the change; the router will be told when it is next
 reached."
 
@@ -332,28 +367,35 @@ export function applyFeedbackAnswer(ctx: WriteContext, card: InboxItemDto, choic
 notes(id: ReviewLinkId): ReviewNoteDto[];
 /** The builder sent these notes to the page's agent: closes them, and the card when none is left. */
 notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
+// inbox/service.ts: the service's options gain, beside `onFlagAnswerInWrite`
+/** A Feedback card's answer, in the answer's write; `daemon/start.ts` passes `applyFeedbackAnswer`. */
+onFeedbackAnswerInWrite?(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
 // crops.ts
 export interface ReviewCrops {
-  /** Queues every Pending note's crop; one load at a time. */
+  /** Queues Pending notes' crops, the newest eight a link; one load at a time. */
   wake(): void;
+  /** Aborts the link's load and waits for it; its Pending notes become `none`. */
+  cancel(linkId: ReviewLinkId): Promise<void>;
   stop(): Promise<void>;
 }
 // pictures/camera.ts: PageCamera gains
-/** Loads `route` on `appUrl` in a fresh context with `cookies`, under the shot's origin guard, scrolls the
- *  first element `selector` names as CSS into view and answers its box's PNG; null with a reason when the
- *  page lands elsewhere or the element isn't there. */
+/** Loads `url` in a fresh context with `cookies` added for `appUrl`, under the shot's origin guard, scrolls
+ *  the first element `selector` names as CSS into view and answers its box's PNG; null with a reason when
+ *  the page lands elsewhere or the element isn't there. */
 crop(input: CropInput): Promise<{ png: Uint8Array | null; reason: string | null }>;
-export interface CropInput { appUrl: AppUrl; route: string; viewport: ScreenViewport; dpr: number;
-  cookies: readonly string[]; selector: string; signal: AbortSignal; }
+export interface CropInput { appUrl: AppUrl; /** From `routeUrl(appUrl, route)`. */ url: string;
+  viewport: ScreenViewport; dpr: number; cookies: readonly { name: string; value: string }[];
+  selector: string; signal: AbortSignal; }
 ```
 
 Routes, builder-only: `GET /review-links/:id/notes`, `POST /review-links/:id/notes/sent`. A crop is a
-`task_screens` row of kind `review` on the link's task, read by the route that reads any picture
-(`GET /screens/:screenId`); `review_notes.crop_id` is its id.
+`task_screens` row of kind `review` on the link's task, under the link's own route, read by the route that
+reads any picture (`GET /screens/:screenId`); `review_notes.crop_id` is its id. The reviewer's route stays on
+the note's builder-only row.
 
 ## State tables (design, not a test list)
 
-**Share, from the dialog to Ready.** "Mac first" is call 7.
+**Share, from the dialog to Ready.** "Mac first" is call 4.
 
 | State | Event | Then |
 | --- | --- | --- |
@@ -362,7 +404,7 @@ Routes, builder-only: `GET /review-links/:id/notes`, `POST /review-links/:id/not
 | Form | Make Link; the router can't take it | 502: one red line, the fields kept; no row |
 | Form | Make Link; 202 | Building; the dialog follows the link by `review_link.changed` and `GET /review-links/:id` |
 | Building | the generation's row moves | the steps follow `progress`: Copying until `review_sha` is set, Building until `built_at`, Starting until the generation is Live, then Checking |
-| Building | the review commit waits on another page's turn | step 1 stays running and says "Waiting for <page>'s turn to end" |
+| Building | the review commit waits on another page's turn | step 1 stays running; the dialog says nothing more |
 | Building | Stop | `DELETE /review-links/:id`: the build is aborted as R2a's Revoke mid-build; the dialog closes |
 | Building | the dialog is closed, or the window | nothing stops; the list shows the link; opening Share on the page shows Building again |
 | Building | the link turns Failed | the running step turns red with `failure`; Try Again goes back to Form |
@@ -371,10 +413,12 @@ Routes, builder-only: `GET /review-links/:id/notes`, `POST /review-links/:id/not
 | Building | the daemon restarts | the job runs again from the row (R2a); the address is in the row, so Ready still shows it |
 | Building | Disconnect | the link is ended on the Mac (R2a); the dialog says so |
 | Building | the link turns Ready | Ready: `GET /review-links/:id/url`, Copy, the one sentence |
+| Ready (the dialog) | `review_link.changed` | the address is read again: New Link from the list shows the new one; a 409 shows "This link was ended." |
+| Creating | the link turns Failed | the Failed write clears `url` |
 | Ready, Broken, Creating | New Link | one at a time per link, behind its ending steps: the write, `refresh()` (the door refuses the old epoch), `PUT /links/<label>` with the epoch and the new hash. The PUT failing is a 502 after the write |
 | Ready, Broken, Creating | End Sessions | the same with the epoch alone |
-| Ready, Broken, Creating | Extend | the write, `refresh()`, `PUT` with `expiresAt`, the expiry timer set again |
-| Ready, Broken, Creating | a `PUT` is owed | sent again from the row (epoch, hash, expiry) at `start()`, at each `onRunning` and each minute while owed; a 404 ends the link on the Mac |
+| Ready, Broken, Creating | Extend | the new expiry is `max(expiresAt, min(now + 7 days, createdAt + 30 days))`; one equal to the old one writes nothing and answers the link. Else the write, `refresh()`, `PUT` with `expiresAt`, the expiry timer set again |
+| Ready, Broken, Creating | a `PUT` is owed | sent again at `start()`, at each `onRunning` and each minute while owed, inside the link's `serial(id)` queue, reading the row (epoch, hash, expiry) there, so it never carries what a New Link behind it replaced; a 404 ends the link on the Mac |
 | Ended, Failed | any of the four, or the address | 409 "This link has ended." |
 | any | End All | Revoke for each unended link, one at a time, as R2a's Revoke; an error on one doesn't stop the rest |
 | any | End All or New Link while Disconnect runs | 409 "Busy" |
@@ -395,26 +439,47 @@ Routes, builder-only: `GET /review-links/:id/notes`, `POST /review-links/:id/not
 | open | Open in Workbench, then the page is signed off, taken out, or its pass closes | the chips stay in that task's draft, unsent; the card stays open with Open in Workbench off ("The page is no longer open in the Workbench") and Make Task primary |
 | open | a chip is dropped from the composer | the draft loses it; the note stays open on the card |
 | open | the chips are sent | the desktop posts the message, then `notesSent` for the chips it carried; a failed message keeps the chips and calls nothing |
+| open | `review_link.changed`, and a chip's note is now closed (sent from another window, dismissed, made a task) | the chip is dropped from the draft |
+| open | two windows both press Open in Workbench and Send | each posts its message: the agent gets the notes twice (accepted); the second `notesSent` passes its ids over |
+| open | the message with the notes' block is over `TASK_MESSAGE_MAX_CHARS` | Send is off and the composer says "Too long for one message: drop some, or Make Task" |
 | open | the desktop restarts with chips in a draft | the draft keeps its words, not its chips; the card is still open |
 | open | the link is revoked, expires or breaks | the card stays; a late note still recounts it |
 | open | retention deletes the link and its notes | the card is resolved in that write |
 | resolved | a note is applied | a new card, holding only the open notes |
 
-**A note's crop.**
+**A note's crop.** A link has one generation until R3.
 
 | State | Event | Then |
 | --- | --- | --- |
 | (applied) | the note has no pick, is late, or its link doesn't serve | `none` |
 | (applied) | the note has a pick and its link serves | `pending`; `wake()` after the write |
-| pending | its turn: the note's generation serves | the row's port, host and cookies are read again right before the load; the element is found: the PNG is kept as the task's picture (`keepScreen`), `taken`, `review_link.changed` |
-| pending | the note's generation is gone and a live one serves | the same on the live one: `later` |
+| pending | a link has more than eight Pending notes | the newest eight stay; the older become `none` |
+| pending | `routeUrl(appUrl, note.route)` is null (over 512 characters, a `#`, a control character, off the origin) | `none`; nothing is loaded |
+| pending | its turn: the note's generation serves | the row's port, host and cookies are read again right before the load; the element is found: the PNG is kept as the link's task's picture (`keepScreen`, kind `review`) under the link's own route, never the note's; `taken` |
+| pending | the note's generation doesn't serve | `none` |
 | pending | the page lands off the origin, fails, or the element isn't found | `none` |
 | pending | the browser is still being fetched | waits for it, 60 s at most; then `none` |
 | pending | the browser is off or refused | `none` |
-| pending, loading | the link ends, breaks or loses its guest | the load's signal is aborted before `GuestPreview.end` returns; `none` |
+| pending, loading | the link ends, breaks or loses its guest | `cancel(linkId)`: the load is aborted and waited for before `GuestPreview.end` is called; `none` |
 | pending | the daemon restarts | `wake()` at start takes every Pending note up again |
-| taken, later | Make Task | in the answer's write: each closed note's picture row is copied onto the new task |
-| taken, later | retention deletes the link | the pictures stay the page task's, pruned as its other pictures are |
+| taken | retention deletes the link and its notes | the picture is pruned with them |
+
+**The shell's picker channel** (task 4). "Select" is the panel's toggle; a pick is "half-written" while it
+shows above the note box and Add Note hasn't been pressed.
+
+| State | Event | Then |
+| --- | --- | --- |
+| a frame load | `ready` within 3 s | the toggle is on offer; the shell posts `select` with the toggle's current state, so a new page or a reload picks up where Select stood |
+| a frame load | no `ready` in 3 s | the toggle is off and reads "Selecting isn't available on this page. Write what you mean."; a `ready` that comes later brings it back |
+| a frame load (a new version, a retry, the app's own navigation) | drafts hold picks | the drafts keep their picks and routes; the page's badges are gone and are not drawn again |
+| any | `route` | the shell keeps it as the frame's current route; a words-only note added from here on carries it |
+| Select off | `picked` | passed over: the shell asked for none |
+| Select on | `picked` | the pick is half-written and Select goes off; its note will carry `picked.route`, not the last `route` message |
+| a pick half-written | another `picked` (Select turned on again) | it replaces the half-written one, whose badge is dropped |
+| eight drafts | Add Note, or `picked` | refused with "A Send holds at most 8 notes. Send these first."; the pick's badge is dropped |
+| a pick half-written | Send | the half-written pick and the note box's words are added as a draft first, as Send adds a typed note today; with no words the pick is left where it is and the rest is sent |
+| any | the frame posts `asleep` | as R1 built it: the asleep screen shows and the frame is tried again each 30 s (the router check is cut, call 6) |
+| any | a message from another window or origin, or with a field of the wrong type or length | passed over |
 
 ## Tracks and tasks
 
@@ -425,7 +490,8 @@ One integration branch, `feat/review-r2b`. Each task is a worktree off it, merge
 | A     | 1 → 3 → 5 → 6 → 9 | the contracts and rows, then the Mac: actions, the card, crops. 9 is last of all |
 | B     | 2 → 4 → 7 → 8     | the door, the reviewer's side, then the builder's two screens      |
 
-- **In parallel:** 1 with 2; 3 with 4; 5 and then 6 with 7.
+- **In parallel:** 1 with 2 (2 merges after 1, whose export of `GuestBrowserHost` it uses); 3 with 4; 5 and
+  then 6 with 7.
 - Task 3 starts once 1 is merged; 4 once 1 and 2 are; 5 once 3 is; 6 once 5 is; 7 once 3 is; 8 once 5, 6 and 7
   are.
 
@@ -449,20 +515,21 @@ One integration branch, `feat/review-r2b`. Each task is a worktree off it, merge
 | `apps/desktop/e2e/workbench.spec.ts`                              | 7 → 8                 | 7 the dialog's refusal; 8 the card and the chips |
 | `apps/desktop/src/picker/overlay.ts`, `AGENTS.md`                 | 4 only                |                                                 |
 | `apps/desktop/src/views/settings/review-limit-recipes.ts` (new)   | 7 → 9                 | 7 writes the recipes; 9 runs each and fixes its words |
-| `apps/daemon/src/review-links/feedback-card.ts`                   | 5 → 6                 | 6 adds the pictures to Make Task                |
+| `apps/daemon/test/review-links.test.ts`'s principals rows (or `api/auth-matrix.test.ts`) | 3 → 5 | 5 adds its two routes as rows |
+| `packages/db/src/store/review-links.ts`                           | 1 only                | every store function and its event              |
 
 1. `task-1.md` (Core, data): the contracts, the Feedback kind, the picture kind, the event, the fence in
-   contracts, the two columns and a provisional migration. About 220 lines.
+   contracts, the two columns, the store's event and a provisional migration. About 210 lines.
 2. `task-2.md` (Core, an internet-facing check): the door adds the picker's tag, serves `picker.js` and sends
    the browser policy. About 230 lines.
 3. `task-3.md` (Core, permissions): the kept address, the share check, New Link, End Sessions, Extend, End
-   All, the event, the Broken notice. About 260 lines.
+   All, the Broken notice. About 260 lines.
 4. `task-4.md` (Core, an internet-facing check): the picker's browser build, the shell's channel and Select
-   on Page, the Worker's two paths, the asleep check. About 380 lines.
+   on Page, the Worker's path. About 340 lines.
 5. `task-5.md` (Core, untrusted input and recovery): notes open and extend the Feedback card; Make Task,
    Dismiss, `notesSent`. About 240 lines.
-6. `task-6.md` (Core, untrusted input): crops; settles unknown 12. About 200 lines.
-7. `task-7.md` (Feature): Share for Review, the links list, Review Builds, Ways to Limit This. About 380 lines.
-8. `task-8.md` (Feature): the Feedback card, Open in Workbench, the chips and the badge. About 260 lines.
+6. `task-6.md` (Core, untrusted input): crops; settles unknown 12. About 170 lines.
+7. `task-7.md` (Feature): Share for Review, the links list, Review Builds, Ways to Limit This. About 370 lines.
+8. `task-8.md` (Feature): the Feedback card, Open in Workbench, the chips and the badge. About 250 lines.
 9. `task-9.md` (Core, a migration): the migration, generated last; each recipe run under the sandbox; the
    docs and the spec's amendments; the live check by hand.
