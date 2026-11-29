@@ -1,14 +1,18 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   CreateInstallAnswer,
+  CreateLinkAnswer,
   DomainError,
   REVIEW_MAIL_MAX,
   REVIEW_V,
   RouterCheckAnswer,
   type CreateInstallBody,
+  type CreateLinkBody,
   type MailAck,
   type MailAckBody,
+  type PutLinkBody,
   type ReviewInstallId,
+  type ReviewLabel,
   type PutDoorKeyBody,
   type RouterCheckBody,
 } from '@10db/contracts';
@@ -61,6 +65,14 @@ export class RouterRefusedError extends DomainError {
   constructor(status: number, message: string) {
     super('conflict', message);
     this.status = status;
+  }
+}
+
+/** `PUT /links/<label>` answered 404: the router holds no such link, so there is nothing left to tell it. */
+export class RouterLinkGoneError extends DomainError {
+  override readonly name = 'RouterLinkGoneError';
+  constructor(label: ReviewLabel) {
+    super('not_found', `The router holds no link ${label}.`);
   }
 }
 
@@ -181,6 +193,26 @@ export interface ControlClient {
   mail(address: string, install: ReviewInstallId): Promise<MailEnvelope>;
   /** `POST /mail/ack`: one answer for each note the pull could read. */
   ackMail(address: string, install: ReviewInstallId, answers: readonly MailAck[]): Promise<void>;
+  /** `POST /links`: the router mints a label and keeps the secret's hash, the password's and the names. */
+  createLink(
+    address: string,
+    install: ReviewInstallId,
+    body: Omit<CreateLinkBody, 'v'>,
+  ): Promise<CreateLinkAnswer>;
+  /** `PUT /links/<label>`; a link the router doesn't hold is `RouterLinkGoneError`. */
+  putLink(
+    address: string,
+    install: ReviewInstallId,
+    label: ReviewLabel,
+    body: Omit<PutLinkBody, 'v'>,
+  ): Promise<void>;
+  /** `POST /links/<label>/check`: one signed `hello` through the tunnel at the link's generation. */
+  checkLink(
+    address: string,
+    install: ReviewInstallId,
+    label: ReviewLabel,
+    password: boolean,
+  ): Promise<RouterCheckAnswer>;
 }
 
 export function createControlClient(deps: {
@@ -191,15 +223,19 @@ export function createControlClient(deps: {
   const fetchFn = deps.fetch ?? outboundFetch;
   const lookup = deps.lookup ?? systemLookup;
 
-  /** `https`, or `http` whose name resolves only to this Mac: a `.localhost` name is checked by address. */
-  async function checkAddress(address: string): Promise<URL> {
+  /**
+   * `https`, or `http` whose name resolves only to this Mac: a `.localhost` name is checked by address.
+   * For `http`, `via` is the first address the check passed, so the call goes where the check looked
+   * rather than resolving the name again.
+   */
+  async function checkAddress(address: string): Promise<{ base: URL; via: URL }> {
     let url: URL;
     try {
       url = new URL(address);
     } catch {
       throw new RouterAddressError("That isn't a router address; enter its https address.");
     }
-    if (url.protocol === 'https:') return url;
+    if (url.protocol === 'https:') return { base: url, via: url };
     if (url.protocol !== 'http:') throw new RouterAddressError("Enter the router's https address.");
     const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
     let addresses: readonly string[];
@@ -210,11 +246,14 @@ export function createControlClient(deps: {
         `${url.hostname} doesn't resolve; http works only for a router on this Mac.`,
       );
     }
-    if (addresses.length === 0 || !addresses.every(isLoopbackAddress))
+    const [first] = addresses;
+    if (first === undefined || !addresses.every(isLoopbackAddress))
       throw new RouterAddressError(
         `${url.hostname} isn't this Mac; use the router's https address.`,
       );
-    return url;
+    const via = new URL(url.href);
+    via.hostname = first.includes(':') ? `[${first}]` : first;
+    return { base: url, via };
   }
 
   /** The Keychain's control token, refused when it is not `install`'s (`rc1.<install>.…`). */
@@ -239,7 +278,7 @@ export function createControlClient(deps: {
     max = ANSWER_MAX,
     limitMs = CALL_LIMIT_MS,
   ): Promise<string> {
-    const base = await checkAddress(address);
+    const { base, via } = await checkAddress(address);
     if (!SENDABLE.test(bearer))
       throw new RouterCredentialError(
         "The key holds a space or a character that is not printable; copy it again from the deploy's output.",
@@ -247,9 +286,10 @@ export function createControlClient(deps: {
     let response: Response;
     let text: string | null;
     try {
-      response = await fetchFn(new URL(path, base), {
+      response = await fetchFn(new URL(path, via), {
         method,
         headers: {
+          ...(via.host === base.host ? {} : { host: base.host }),
           authorization: `Bearer ${bearer}`,
           ...(body === null ? {} : { 'content-type': 'application/json' }),
         },
@@ -344,6 +384,27 @@ export function createControlClient(deps: {
     async ackMail(address, install, answers) {
       const body: MailAckBody = { v: REVIEW_V, answers: [...answers] };
       await call(address, 'POST', '/mail/ack', await controlToken(install), body);
+    },
+    async createLink(address, install, link) {
+      const body: CreateLinkBody = { v: REVIEW_V, ...link };
+      const text = await call(address, 'POST', '/links', await controlToken(install), body);
+      return parse(CreateLinkAnswer, text, 'the new link');
+    },
+    async putLink(address, install, label, link) {
+      const body: PutLinkBody = { v: REVIEW_V, ...link };
+      try {
+        await call(address, 'PUT', `/links/${label}`, await controlToken(install), body);
+      } catch (error) {
+        if (error instanceof RouterRefusedError && error.status === 404)
+          throw new RouterLinkGoneError(label);
+        throw error;
+      }
+    },
+    async checkLink(address, install, label, password) {
+      const body: RouterCheckBody = { v: REVIEW_V, password };
+      const path = `/links/${label}/check`;
+      const text = await call(address, 'POST', path, await controlToken(install), body);
+      return parse(RouterCheckAnswer, text, 'the check');
     },
   };
 }
