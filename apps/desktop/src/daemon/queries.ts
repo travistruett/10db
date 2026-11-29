@@ -720,7 +720,7 @@ export function useAnswerInbox() {
         InboxItemDto,
       ),
     onSuccess: () => {
-      refetchInBackground(queryClient, [queryKeys.inbox, ['workstreams']]);
+      refetchInBackground(queryClient, [queryKeys.inbox]);
     },
   });
 }

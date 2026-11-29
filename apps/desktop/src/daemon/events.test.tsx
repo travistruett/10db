@@ -1,5 +1,6 @@
 import { EventsHead, type DaemonEvent } from '@10db/contracts';
 import { screen, waitFor } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, eventStream, renderWithDaemon, server } from '../test/daemon';
@@ -12,6 +13,7 @@ import {
   useEventStream,
 } from './events';
 import { useProjects, useWorkstreams } from './queries';
+import { runsOf } from './run-live';
 
 function Stream({ onEvent }: { readonly onEvent?: (event: DaemonEvent) => void }) {
   useEventStream(onEvent);
@@ -189,6 +191,26 @@ describe('useEventStream', () => {
     );
     await screen.findByText('WAITING_HUMAN');
     expect(listReads).toBe(2);
+  });
+
+  it('names a run for a session only when it starts or ends, never per tool call', () => {
+    const run = workstreamDto();
+    const queryClient = new QueryClient();
+    const ofSession = (type: DaemonEvent['type']) =>
+      runsOf(
+        queryClient,
+        daemonEvent({
+          type,
+          entityType: 'session',
+          entityId: 'ses_1',
+          data: { workstreamId: run.id },
+        }),
+        [],
+      );
+    expect(ofSession('session.started')).toEqual([run.id]);
+    expect(ofSession('session.ended')).toEqual([run.id]);
+    expect(ofSession('session.activity')).toEqual([]);
+    expect(ofSession('session.context')).toEqual([]);
   });
 
   it('names no run list for any event: a run changes by patching its row', () => {

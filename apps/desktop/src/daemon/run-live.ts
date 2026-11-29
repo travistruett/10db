@@ -1,4 +1,5 @@
 import {
+  EventType,
   InboxItemId,
   isTerminal,
   WorkstreamId,
@@ -73,10 +74,17 @@ export function runsOf(
       const id = WorkstreamId.safeParse(event.entityId);
       return id.success ? [id.data] : [];
     }
+    case 'session': {
+      // Only the once-per-session events: a lane's activity and context updates arrive once per tool call, and
+      // a read of the run for each would keep the daemon too busy.
+      if (event.type !== EventType.SessionStarted && event.type !== EventType.SessionEnded)
+        return [];
+      const named = RunNamed.safeParse(event.data);
+      return named.success ? [named.data.workstreamId] : [];
+    }
     case 'claim':
     case 'handoff':
-    case 'evidence':
-    case 'session': {
+    case 'evidence': {
       const named = RunNamed.safeParse(event.data);
       return named.success ? [named.data.workstreamId] : [];
     }
