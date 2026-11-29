@@ -861,7 +861,8 @@ export interface ApiServices extends PlanRecordServices {
   /** Sets the fields given and keeps the rest. */
   patchSessionsSettings(input: SessionsSettingsPatch): SessionsSettingsDto;
   /** Sessions spec §7.5: the chat in the builder's terminal. Refusals are ConflictError, in words. */
-  openTakeover(id: ConversationId): Promise<TakeoverDto>;
+  /** `copyOnly`: a paired device asked, so it gets the command and no app opens on this Mac. */
+  openTakeover(id: ConversationId, ask?: { readonly copyOnly?: boolean }): Promise<TakeoverDto>;
   /** A fresh command to paste, for a chat that is in the terminal. */
   takeoverCommand(id: ConversationId): Promise<TakeoverCommandDto>;
   handBack(id: ConversationId): Promise<void>;
