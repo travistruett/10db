@@ -224,7 +224,7 @@ export function raiseLookCard(
     ? [
         {
           label: WatchpointChoice.Merge,
-          description: 'Let the pull request merge as the batch asked',
+          description: 'Let the pull request merge as planned',
         },
         {
           label: WatchpointChoice.SendBack,
@@ -281,7 +281,7 @@ function lookBody(
     landing.prUrl === null ? NO_PULL_REQUEST_YET : `Pull request: ${landing.prUrl}`,
     says.unreadable
       ? UNREADABLE_DIFF
-      : 'Merge approves exactly the diff of these files you were shown and lets the pull request merge as the batch asked. A later change to them asks again. Send Back closes the pull request and files a task with your note.',
+      : 'Merge approves exactly the changes to these files that you were shown and lets the pull request merge as planned. A later change to them asks again. Send Back closes the pull request and files a task with your note.',
   ];
   return `${parts.join('\n\n')}${others}`;
 }

@@ -45,7 +45,7 @@ export function guardrailPrOptions(readable: boolean): InboxOption[] {
   return [
     {
       label: GuardrailPrChoice.Merge,
-      description: 'Approve this diff and let the pull request merge as the batch asked',
+      description: 'Approve this diff and let the pull request merge as planned',
     },
     close,
   ];
