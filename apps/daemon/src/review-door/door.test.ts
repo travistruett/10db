@@ -16,6 +16,7 @@ import {
   DOOR_FRAME_HEADERS,
   DOOR_HEADER,
   DOOR_NO_LINK,
+  DOOR_REFUSED_HEADER,
   REVIEW_V,
   ReviewLabel,
   doorSigningInput,
@@ -36,7 +37,9 @@ const daemonRoot = resolve(import.meta.dirname, '../..');
 const LABEL_A = 'aaaaaaaabbbbbbbbbbcccccccc';
 const LABEL_B = 'aaaaaaaaddddddddddeeeeeeee';
 const LABEL_EXPIRED = 'aaaaaaaaffffffffffgggggggg';
+const LABEL_COUNTED = 'aaaaaaaahhhhhhhhhhiiiiiiii';
 const EPOCH = 2;
+const QUOTA_FROM = '2026-11-28T00:00:00.000Z';
 
 /** The plain launch: the door's entry from source under tsx, in its own process group. */
 const plainLaunch: DoorLaunch = ({ entry, dir }) =>
@@ -70,6 +73,7 @@ const listen = (server: Server): Promise<number> =>
 interface Answer {
   status: number | undefined;
   body: string;
+  refused?: string | string[] | undefined;
 }
 
 /** A stand-in app's answer: its name, a stream that never ends, or a status Node can't send. */
@@ -77,6 +81,11 @@ function answerAs(app: string, request: IncomingMessage, response: ServerRespons
   if (request.url === '/stream') {
     response.writeHead(200, { 'Content-Type': 'text/plain' });
     response.write('first\n');
+    return;
+  }
+  if (request.url === '/own-401') {
+    response.writeHead(401, { [DOOR_REFUSED_HEADER]: '1', 'Content-Length': '0' });
+    response.end();
     return;
   }
   if (request.url === '/status-099') {
@@ -96,16 +105,18 @@ describe('the review door', () => {
   let ports: number[];
   let version = 0;
   let mails = 0;
+  const used: { label: string; quotaFrom: string; bytes: number }[] = [];
 
   const link = (
     label: string,
     port: number,
-    at: { epoch?: number; expiresInMs?: number } = {},
+    at: { epoch?: number; expiresInMs?: number; quotaFrom?: string } = {},
   ): DoorLink => ({
     label: ReviewLabel.parse(label),
     epoch: at.epoch ?? EPOCH,
     expiresAt: new Date(Date.now() + (at.expiresInMs ?? 3_600_000)).toISOString(),
     quotaBytesLeft: 1_000_000,
+    quotaFrom: at.quotaFrom ?? QUOTA_FROM,
     shellOrigin: `https://${label}.10db.page`,
     adapter: { framing: 'app', serviceWorker: 'refuse' },
     generations: [
@@ -174,7 +185,12 @@ describe('the review door', () => {
           });
           response.once('close', () => {
             input.onClose?.();
-            done({ status: response.statusCode, body });
+            const refused = response.headers[DOOR_REFUSED_HEADER];
+            done({
+              status: response.statusCode,
+              body,
+              ...(refused === undefined ? {} : { refused }),
+            });
           });
         },
       );
@@ -220,6 +236,7 @@ describe('the review door', () => {
     });
     await host.start(key);
     host.onMail(() => (mails += 1));
+    host.onUsed((line) => used.push(line));
     await host.setTable(
       tableOf(
         link(LABEL_A, ports[0] ?? 0),
@@ -343,5 +360,27 @@ describe('the review door', () => {
     expect((await send({ label: LABEL_A })).status).toBe(401);
     expect((await send({ label: LABEL_B })).status).toBe(401);
     expect(await send({ label: LABEL_B, epoch: EPOCH + 1 })).toEqual({ status: 200, body: 'b' });
+  });
+
+  it("marks only its own 401s, and counts a link's bytes from its quotaFrom, not its epoch", async () => {
+    const counted = (at: { epoch?: number; quotaFrom?: string } = {}) =>
+      link(LABEL_COUNTED, ports[0] ?? 0, at);
+    const last = () => used.filter((line) => line.label === LABEL_COUNTED).at(-1);
+    await host.setTable(tableOf(counted({ epoch: 1 })));
+    expect(last()).toEqual({ label: LABEL_COUNTED, quotaFrom: QUOTA_FROM, bytes: 0 });
+    const unsigned = { label: LABEL_COUNTED, epoch: 1, unsigned: true };
+    expect(await send(unsigned)).toEqual({ status: 401, body: '', refused: '1' });
+    // An app's own 401 reaches the edge as it is, without the door's mark even when the app sets it.
+    const own = { label: LABEL_COUNTED, epoch: 1, path: '/own-401' };
+    expect(await send(own)).toEqual({ status: 401, body: '' });
+    expect(await send({ label: LABEL_COUNTED, epoch: 1 })).toEqual({ status: 200, body: 'a' });
+    // Every label's count is reported before a table: a new epoch keeps the count.
+    await host.setTable(tableOf(counted({ epoch: 2 })));
+    expect(last()).toEqual({ label: LABEL_COUNTED, quotaFrom: QUOTA_FROM, bytes: 1 });
+    expect(await send({ label: LABEL_COUNTED, epoch: 2 })).toEqual({ status: 200, body: 'a' });
+    const later = '2026-11-29T00:00:00.000Z';
+    await host.setTable(tableOf(counted({ epoch: 2, quotaFrom: later })));
+    expect(last()).toEqual({ label: LABEL_COUNTED, quotaFrom: later, bytes: 0 });
+    expect(used).toContainEqual({ label: LABEL_COUNTED, quotaFrom: QUOTA_FROM, bytes: 2 });
   });
 });

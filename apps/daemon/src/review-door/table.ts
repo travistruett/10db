@@ -33,8 +33,10 @@ export interface DoorLink {
   label: ReviewLabel;
   epoch: number;
   expiresAt: string;
-  /** What the link may still send, in answer bytes. */
+  /** What the link may still send, in answer bytes, counted from `quotaFrom`. */
   quotaBytesLeft: number;
+  /** ISO time: the door counts a label's bytes from zero whenever this changes. */
+  quotaFrom: string;
   /** The review shell's origin, which `framing: rewrite` lets frame the app. */
   shellOrigin: string;
   adapter: { framing: Framing; serviceWorker: ServiceWorkerRule };
@@ -72,6 +74,7 @@ const Link = z.strictObject({
   epoch: z.int().nonnegative(),
   expiresAt: z.iso.datetime(),
   quotaBytesLeft: z.int().nonnegative(),
+  quotaFrom: z.iso.datetime(),
   // It goes into a CSP header, so it holds no space, comma or semicolon.
   shellOrigin: z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/),
   adapter: z.strictObject({

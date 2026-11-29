@@ -135,6 +135,7 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     epoch: 0,
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     quotaBytesLeft: 10_000_000,
+    quotaFrom: new Date().toISOString(),
     shellOrigin: world.shellOrigin(label),
     adapter: { framing: 'app' as const, serviceWorker: 'refuse' as const },
     generations: [
