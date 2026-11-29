@@ -1,4 +1,9 @@
-import { ReviewGenerationState, ReviewLinkState, reviewShellOrigin } from '@10db/contracts';
+import {
+  ReviewGenerationState,
+  ReviewLinkState,
+  reviewShellOrigin,
+  type ReviewLinkId,
+} from '@10db/contracts';
 import {
   foldReviewLinkQuota,
   listReviewGenerations,
@@ -60,9 +65,14 @@ function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): D
  * One entry for each link that serves and hasn't expired. With `doorStarted`, or on a link whose count
  * began before today (UTC), one write first begins a new count: a door start carries what the door
  * counted into `bytes_used`, a new day clears it. An entry the door's schema refuses is left out and its
- * link made Broken, so one bad entry never blocks the table.
+ * link made Broken and named to `broke`, so one bad entry never blocks the table.
  */
-export function doorLinks(state: StateStore, now: Date, doorStarted: boolean): readonly DoorLink[] {
+export function doorLinks(
+  state: StateStore,
+  now: Date,
+  doorStarted: boolean,
+  broke: (id: ReviewLinkId) => void,
+): readonly DoorLink[] {
   const settings = createRouterSettings(state).read();
   if (settings === null) return [];
   const at = now.getTime();
@@ -93,12 +103,13 @@ export function doorLinks(state: StateStore, now: Date, doorStarted: boolean): r
     const issue = parsed.error.issues[0];
     const where =
       issue === undefined ? '' : ` (${issue.path.slice(2).join('.')}: ${issue.message})`;
-    state.write((ctx) =>
+    const wrote = state.write((ctx) =>
       setReviewLinkState(ctx, link.id, {
         state: ReviewLinkState.Broken,
         failure: `The link's entry in the door's table was refused${where}.`,
       }),
     );
+    if (wrote) broke(link.id);
   }
   return entries;
 }

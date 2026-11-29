@@ -45,8 +45,9 @@ Designed: promotion, Held and Draining (R3).
   stored at Create. The build gets the project's rules; start, sign-in and teardown get none
   (`guest-run.ts`), and each command's group goes in a ledger (`preview/preview-ledger.ts`).
   - Healthy is the link's route answering below 500 within 60 s (`guest-http.ts`, its own probe); with
-    `framing: app`, an `X-Frame-Options` or a `frame-ancestors` that doesn't admit `https://<hostname>` fails
-    it with that reason. Then the bind check, then the sign-in: `guestLoginCommand`'s output (a 0600 log,
+    `framing: app`, an `X-Frame-Options` or a `frame-ancestors` that doesn't admit the link's shell origin fails
+    it with that reason. The shell origin, here and in the guest's environment, is `reviewShellOrigin` of the
+    connected router's address (`routerAddress`), so a loopback router's scheme and port match. Then the bind check, then the sign-in: `guestLoginCommand`'s output (a 0600 log,
     removed once read) through `parseLoginUrl`, that address fetched on the guest's own port, at most 5
     redirects on its origin, each `Set-Cookie` kept without `Domain`, the last of each name, and checked
     with the door's `DoorCookies` rule, since one bad entry would stop every later table write.

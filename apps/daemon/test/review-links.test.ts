@@ -28,6 +28,7 @@ import { silentLogger } from '../src/log';
 import { createDoorHost, type DoorHost } from '../src/review-door';
 import {
   createControlClient,
+  createRouterSettings,
   createReviewLinks,
   createRouterConnection,
   type ReviewLinks,
@@ -213,6 +214,7 @@ describe('review links', () => {
           ),
       },
       onMoved: () => void tunnel.refresh(),
+      routerAddress: () => createRouterSettings(deps.state).read()?.address ?? null,
     });
     const links = createReviewLinks({
       state: deps.state,
