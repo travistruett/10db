@@ -44,7 +44,6 @@ import type {
   DeviationId,
   Effort,
   ExternalKind,
-  EventType,
   EvidenceId,
   EvidenceKind,
   StoredRequiredChecks,
@@ -184,7 +183,7 @@ import type {
   PrecedentScope,
   PrecedentState,
 } from '@10db/contracts';
-import { USAGE_HANDOFF_AT } from '@10db/contracts';
+import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnySQLiteColumn,
@@ -1084,8 +1083,16 @@ export const events = sqliteTable(
     data: text('data', { mode: 'json' }).$type<Record<string, Json>>().notNull(),
     at: text('at').notNull(),
   },
-  // Per-entity lookups of the log (human touch, lane times) filter on all three, in this order.
-  (t) => [index('events_entity_idx').on(t.entityType, t.entityId, t.type)],
+  (t) => [
+    // Per-entity lookups of the log (human touch, lane times) filter on all three, in this order.
+    index('events_entity_idx').on(t.entityType, t.entityId, t.type),
+    // Notices read across the whole log (Activity, rule stats) walk this one newest first. It is
+    // partial so a reader of any other type can never move onto it. Its WHERE is the same term as
+    // `isPostedNotice` in `store/activity.ts`, a literal rather than a bound value.
+    index('events_notice_idx')
+      .on(t.type, t.seq)
+      .where(sql`${t.type} = ${sql.raw(`'${EventType.NoticePosted}'`)}`),
+  ],
 );
 
 /** The builder's verdict on one repo MCP server config, per project. A changed config has a new hash and no verdict. */

@@ -2535,6 +2535,9 @@ export function createApp(deps: ApiDeps) {
       (c) =>
         c.json(deps.services.listWorkstreams({ active: c.req.valid('query').active !== 'false' })),
     )
+    .get('/workstreams/:id', (c) =>
+      c.json(deps.services.readWorkstream(WorkstreamId.parse(c.req.param('id')))),
+    )
     .post('/workstreams/:id/cancel', async (c) =>
       c.json(await deps.services.cancelWorkstream(WorkstreamId.parse(c.req.param('id')))),
     )

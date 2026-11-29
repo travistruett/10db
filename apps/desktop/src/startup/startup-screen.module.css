@@ -1,0 +1,117 @@
+.screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rem;
+  padding: 2rem 1rem;
+}
+
+/* About 760 px at 1440 px wide, scaling with the window. */
+.mark {
+  width: clamp(240px, 52.8vw, 1400px);
+  height: auto;
+  overflow: visible;
+  --startup-accent: var(--mantine-color-teal-filled);
+}
+
+.failed {
+  --startup-accent: var(--mantine-color-red-filled);
+}
+
+.ten {
+  fill: var(--mantine-color-bright);
+}
+
+.db {
+  stroke: var(--startup-accent);
+  stroke-width: 12;
+  stroke-linejoin: round;
+  fill: var(--startup-accent);
+  fill-opacity: 0;
+}
+
+/* A short stroke of the outline runs around the letters while 10db starts. */
+.tracing .db {
+  stroke-dasharray: 0.28 0.72;
+  animation: trace 2.4s linear infinite;
+}
+
+.filled .db {
+  fill-opacity: 1;
+  transition: fill-opacity 450ms ease-out;
+}
+
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The outline stands drawn whole; every state still reads from its words and its color. */
+  .tracing .db {
+    animation: none;
+    stroke-dasharray: none;
+  }
+
+  .filled .db {
+    transition: none;
+  }
+}
+
+.status {
+  min-height: 3.25rem;
+  text-align: center;
+  max-width: 460px;
+}
+
+/* Command output sits on the base tone with a hairline, as the app draws every log. */
+.detail {
+  width: 100%;
+  margin: 0;
+  padding: var(--mantine-spacing-sm);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  width: min(460px, 100%);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.125rem 0;
+}
+
+.stepLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stepTime {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+.stuck {
+  margin: 0.25rem 0 0.5rem 1.25rem;
+  overflow-wrap: anywhere;
+}

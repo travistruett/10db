@@ -49,6 +49,7 @@ import {
   listActiveProjects,
   listSessions,
   listWorkstreams,
+  liveWorkstreamIds,
   latestPassTurn,
   passHoldingFolder,
   passHoldingTask,
@@ -905,10 +906,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const leaseUntil = new Date(opts.clock.now().getTime() + opts.leaseMs).toISOString();
     opts.state.write((ctx) => {
       renewLeases(ctx, opts.instanceId, leaseUntil);
-      const mine = listWorkstreams(ctx.tx)
-        .filter((w) => !isTerminal(w.state))
-        .map((w) => w.id);
-      renewClaimLeases(ctx, mine, leaseUntil);
+      renewClaimLeases(ctx, liveWorkstreamIds(ctx.tx), leaseUntil);
     });
   }
 

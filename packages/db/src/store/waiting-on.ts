@@ -6,7 +6,7 @@ import {
   type ProjectId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
 
@@ -43,24 +43,33 @@ export function sentCards(db: DbReader, projectId?: ProjectId): SentCard[] {
     )
     .orderBy(asc(schema.stakeholderSends.createdAt))
     .all();
-  return sends.map(({ send, card }) => {
-    const people = db
-      .select()
-      .from(schema.stakeholderSendPeople)
-      .where(
-        and(
-          eq(schema.stakeholderSendPeople.sendId, send.id),
-          eq(schema.stakeholderSendPeople.recipient, true),
+  if (sends.length === 0) return [];
+  const names = new Map<string, string[]>();
+  for (const person of db
+    .select({
+      sendId: schema.stakeholderSendPeople.sendId,
+      name: schema.stakeholderSendPeople.name,
+    })
+    .from(schema.stakeholderSendPeople)
+    .where(
+      and(
+        inArray(
+          schema.stakeholderSendPeople.sendId,
+          sends.map(({ send }) => send.id),
         ),
-      )
-      .orderBy(asc(schema.stakeholderSendPeople.position))
-      .all();
+        eq(schema.stakeholderSendPeople.recipient, true),
+      ),
+    )
+    .orderBy(asc(schema.stakeholderSendPeople.sendId), asc(schema.stakeholderSendPeople.position))
+    .all())
+    names.set(person.sendId, [...(names.get(person.sendId) ?? []), person.name]);
+  return sends.map(({ send, card }) => {
     return {
       inboxItemId: card.id,
       projectId: card.projectId,
       title: card.title,
       workstreamIds: card.targets.map((t) => t.workstreamId),
-      names: people.map((p) => p.name),
+      names: names.get(send.id) ?? [],
       since: send.waitStartedAt ?? send.sentAt ?? send.createdAt,
     };
   });

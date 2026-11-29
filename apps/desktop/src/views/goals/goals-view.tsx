@@ -3,7 +3,7 @@ import type {
   GoalSummaryDto,
   ProjectViewDto,
   TaskId,
-  WorkstreamDto,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { Alert, Container } from '@mantine/core';
 import { IconTarget } from '@tabler/icons-react';
@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import { useGoal, useGoals, useOpenGoal } from '../../daemon/goal-queries';
 import { useBatches, useTasks, useWorkstreams } from '../../daemon/queries';
+import { useRunSteps } from '../../daemon/run-steps';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
@@ -20,7 +21,8 @@ import { TitleRow } from '../../shell/title-row';
 import { BatchSheet } from '../board/batch/batch-sheet';
 import { CancelRunModal } from '../board/cancel-run-modal';
 import { ProjectTaskDrawer } from '../board/project-task-drawer';
-import { taskRows, type TaskRow } from '../factory/task-rows';
+import { saysStep } from '../factory/live-groups';
+import { latestRuns, taskRows, type TaskRow } from '../factory/task-rows';
 import { GoalPage } from './goal-page';
 import { GoalsList } from './goals-list';
 
@@ -117,21 +119,31 @@ function GoalGone() {
   );
 }
 
+/** The runs of a goal's tasks. */
+function goalRuns(
+  summary: GoalSummaryDto,
+  runs: readonly WorkstreamSummaryDto[],
+): WorkstreamSummaryDto[] {
+  const ids = new Set(summary.goal.taskIds);
+  return runs.filter((ws) => ids.has(ws.taskId));
+}
+
 /** The rows of a goal's task list, as Factory's open goal draws them. */
 function rowsOf(
   summary: GoalSummaryDto,
   input: {
     readonly tasks: Parameters<typeof taskRows>[0]['tasks'];
-    readonly runs: readonly WorkstreamDto[];
+    readonly runs: readonly WorkstreamSummaryDto[];
+    readonly steps: Parameters<typeof taskRows>[0]['steps'];
     readonly batches: Parameters<typeof taskRows>[0]['batches'];
     readonly gateCommand: string | null;
   },
 ): TaskRow[] {
-  const ids = new Set(summary.goal.taskIds);
   const next = summary.digest.next;
   return taskRows({
     tasks: summary.goal.taskIds.flatMap((id) => input.tasks.filter((t) => t.id === id)),
-    workstreams: input.runs.filter((ws) => ids.has(ws.taskId)),
+    workstreams: goalRuns(summary, input.runs),
+    steps: input.steps,
     batches: input.batches,
     nextTaskId: next?.waitsOn.length === 0 ? next.taskId : null,
     gateCommand: input.gateCommand,
@@ -160,18 +172,22 @@ function ProjectGoals({
   const navigate = useNavigate();
   const { select } = useSelectedProject();
   const [starting, setStarting] = useState<GoalSummaryDto | null>(null);
-  const [cancelling, setCancelling] = useState<WorkstreamDto | null>(null);
+  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   const list = goals.data?.goals ?? [];
+  const shown = list.find((g) => g.goal.id === goalId);
+  // The open goal's rows say the step of a working or failed task's latest run, which the run list leaves out.
+  const shownRuns = shown === undefined ? [] : goalRuns(shown, runs.data ?? []);
+  const runSteps = useRunSteps([...latestRuns(shownRuns).values()].filter(saysStep));
   const input = {
     tasks: tasks.data ?? [],
     runs: runs.data ?? [],
+    steps: runSteps,
     batches: batches.data ?? [],
     gateCommand: project.gateCommand,
   };
 
   // Opening a goal's page reads its digest once, which moves its "since you last looked" mark; a ref keeps
   // a StrictMode remount from reading it twice and finding its own window closed.
-  const shown = list.find((g) => g.goal.id === goalId);
   const openedFor = useRef<GoalId | null>(null);
   const { mutate } = open;
   useEffect(() => {

@@ -32,6 +32,7 @@ import { shikiAdapter } from '../conversation/shiki';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
 import { DaemonProvider, type DaemonIntervals } from '../daemon/provider';
 import { createAppRouter, type AppRouter } from '../router';
+import type { ShellStartupReader } from '../startup/startup-steps';
 import { cssVariablesResolver, theme } from '../theme';
 import { DEFAULT_ACCOUNT } from './account-fixtures';
 import { folderDto } from './folder-fixtures';
@@ -222,6 +223,10 @@ export function baseHandlers(
       ),
     ),
     http.get(daemonUrl('/workstreams', base), () => HttpResponse.json([])),
+    // A run read on its own, for the steps the list leaves out; none until a test gives one.
+    http.get(daemonUrl('/workstreams/:id', base), () =>
+      HttpResponse.json({ error: 'not_found' }, { status: 404 }),
+    ),
     http.get(daemonUrl('/inbox', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/inbox/page', base), ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -315,6 +320,8 @@ export function baseHandlers(
 export interface RenderOptions {
   readonly resolve?: ConnectionResolver;
   readonly intervals?: DaemonIntervals;
+  /** What the desktop shell says about the daemon's start; a browser has none. */
+  readonly readShell?: ShellStartupReader;
 }
 
 const resolveTest: ConnectionResolver = () => Promise.resolve(TEST_CONNECTION);
@@ -360,6 +367,7 @@ export function renderWithDaemon(
           <DaemonProvider
             resolve={opts.resolve ?? resolveTest}
             {...(opts.intervals ? { intervals: opts.intervals } : {})}
+            {...(opts.readShell ? { readShell: opts.readShell } : {})}
           >
             {children}
           </DaemonProvider>

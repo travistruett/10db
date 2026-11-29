@@ -7,6 +7,7 @@ mod pick_rules;
 mod preview;
 mod sign_in_state;
 mod snapshot;
+mod startup_status;
 mod supervisor;
 mod tray;
 mod web_link;
@@ -15,6 +16,7 @@ use tauri::{Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 use connection::DaemonConnection;
+use startup_status::StartupStatus;
 use supervisor::Supervisor;
 use tray::{TrayCounts, TrayItems};
 
@@ -26,6 +28,48 @@ struct Sidecar(Option<Supervisor>);
 #[tauri::command]
 async fn daemon_connection() -> Result<DaemonConnection, String> {
     connection::read_connection(&connection::data_dir()).map_err(|error| error.to_string())
+}
+
+/// How the daemon's start is going, for the window's startup screen. A development daemon that runs
+/// outside the app has no start for the shell to report.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn startup_status(sidecar: State<'_, Sidecar>) -> StartupStatus {
+    sidecar.0.as_ref().map_or_else(
+        || StartupStatus {
+            daemon_started_at: None,
+            steps: Vec::new(),
+            exit: None,
+            updating_to: None,
+        },
+        Supervisor::startup_status,
+    )
+}
+
+/// Opens the sidecar's log in the default app, from the startup screen's Open Log.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn open_sidecar_log(app: tauri::AppHandle, sidecar: State<'_, Sidecar>) -> Result<(), String> {
+    let supervisor = sidecar
+        .0
+        .as_ref()
+        .ok_or_else(|| "This window runs against a daemon the shell did not start.".to_owned())?;
+    let log = supervisor.sidecar_log();
+    app.opener()
+        .open_path(log.to_string_lossy(), None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
+/// Starts the daemon again after the supervisor gave up on it, from the startup screen's Try Again.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+fn retry_daemon_start(sidecar: State<'_, Sidecar>) {
+    if let Some(supervisor) = &sidecar.0 {
+        supervisor.retry();
+    }
 }
 
 /// The UI reports lanes, open cards and keep-awake; the tray shows them.
@@ -81,6 +125,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             daemon_connection,
+            startup_status,
+            open_sidecar_log,
+            retry_daemon_start,
             update_tray,
             open_app_page,
             dictation::start_dictation,

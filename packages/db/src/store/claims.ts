@@ -233,6 +233,22 @@ export function activeClaims(db: DbReader, workstreamId: WorkstreamId): ClaimRow
     .all();
 }
 
+/** The unreleased claims of each of the workstreams, read in one query; one with none has no entry. */
+export function activeClaimsOf(
+  db: DbReader,
+  ids: readonly WorkstreamId[],
+): Map<WorkstreamId, ClaimRow[]> {
+  const held = new Map<WorkstreamId, ClaimRow[]>();
+  if (ids.length === 0) return held;
+  for (const claim of db
+    .select()
+    .from(schema.claims)
+    .where(and(inArray(schema.claims.workstreamId, [...ids]), isNull(schema.claims.releasedAt)))
+    .all())
+    held.set(claim.workstreamId, [...(held.get(claim.workstreamId) ?? []), claim]);
+  return held;
+}
+
 /** Every claim the workstream has held, released ones included: what a run that ended worked under. */
 export function claimsHeldBy(db: DbReader, workstreamId: WorkstreamId): ClaimRow[] {
   return db.select().from(schema.claims).where(eq(schema.claims.workstreamId, workstreamId)).all();

@@ -1,8 +1,12 @@
 import { HealthResponse, PROTOCOL_VERSION } from '@10db/contracts';
-import { Box, Center, Image, Loader, Stack, Text, Tooltip } from '@mantine/core';
 import { createContext, use, useEffect, useState, type ReactNode } from 'react';
-import appIcon from '../../app-icon.svg';
 import { VersionMismatch } from '../shell/version-mismatch';
+import { StartupScreen } from '../startup/startup-screen';
+import {
+  readShellStartup,
+  type ConnectionAttempt,
+  type ShellStartupReader,
+} from '../startup/startup-steps';
 import { createDaemonClient, readJson, type DaemonClient } from './client';
 import type { ConnectionResolver, DaemonConnection } from './connection';
 
@@ -88,7 +92,13 @@ export interface DaemonProviderProps {
   readonly connectingHelp?: ReactNode;
   /** Counted from when the connecting screen shows; `CONNECTING_HELP_AFTER_MS` by default. */
   readonly connectingHelpAfterMs?: number;
+  /** What the desktop shell knows about the daemon's start; the app's own by default, and nothing in a browser. */
+  readonly readShell?: ShellStartupReader;
   readonly children: ReactNode;
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function sameConnection(a: DaemonConnection, b: DaemonConnection): boolean {
@@ -98,72 +108,15 @@ function sameConnection(a: DaemonConnection, b: DaemonConnection): boolean {
 /** How long the connecting screen waits, from when it shows, before it adds its help to a failed connection. */
 const CONNECTING_HELP_AFTER_MS = 10_000;
 
-/** How long the first connection may take before the screen says it is slow: a launch is refused while 10db boots. */
-const SLOW_AFTER_MS = 4000;
-
-function ConnectingScreen({
-  lastError,
-  help,
-  helpAfterMs,
-}: {
-  readonly lastError: string | null;
-  readonly help: ReactNode;
-  readonly helpAfterMs: number;
-}) {
-  const [helpDue, setHelpDue] = useState(false);
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSlow(true);
-    }, SLOW_AFTER_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, []);
-  useEffect(() => {
-    if (help === undefined || help === null) return undefined;
-    const timer = setTimeout(() => {
-      setHelpDue(true);
-    }, helpAfterMs);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [help, helpAfterMs]);
-  return (
-    <Center h="100vh">
-      <Stack align="center" gap="lg">
-        <Image src={appIcon} alt="" w={72} h={72} />
-        <Stack align="center" gap={6} role="status" mih={72}>
-          <Text size="lg" fw={500}>
-            Starting 10db…
-          </Text>
-          {lastError !== null && (
-            <>
-              {slow ? (
-                <Text size="sm" c="dimmed" maw={420} ta="center">
-                  Taking longer than usual. 10db keeps trying.
-                </Text>
-              ) : null}
-              {/* The reason is for the curious; what the builder needs is that it keeps trying. */}
-              <Tooltip label={lastError} multiline maw={480}>
-                {/* Focusable, so the reason is there for the keyboard and a screen reader as well. */}
-                <Text size="xs" c="dimmed" td="underline" tabIndex={0}>
-                  Details
-                </Text>
-              </Tooltip>
-            </>
-          )}
-        </Stack>
-        <Loader type="dots" size="md" color="teal" />
-        {helpDue && lastError !== null ? (
-          <Box maw={420} px="md">
-            {help}
-          </Box>
-        ) : null}
-      </Stack>
-    </Center>
-  );
-}
+/**
+ * The first answer is shown as the mark filling when the builder has already been looking at the startup
+ * screen this long; a daemon that answers at once never flashes it.
+ */
+const FILL_SHOWN_AFTER_MS = 400;
+/** How long the filled mark stays before the app takes its place. */
+const FILL_HOLD_MS = 600;
+/** How many connection attempts the screen keeps for its step list. */
+const ATTEMPTS_KEPT = 12;
 
 /**
  * Finds the daemon, checks its health and protocol version, and keeps checking. The app renders
@@ -176,16 +129,23 @@ export function DaemonProvider({
   intervals = DEFAULT_INTERVALS,
   connectingHelp,
   connectingHelpAfterMs = CONNECTING_HELP_AFTER_MS,
+  readShell = readShellStartup,
   children,
 }: DaemonProviderProps) {
   const [value, setValue] = useState<DaemonValue | null>(null);
   const [status, setStatus] = useState<DaemonStatus>({ kind: 'connecting', lastError: null });
+  const [loadedAt] = useState(() => Date.now());
+  const [tries, setTries] = useState<readonly ConnectionAttempt[]>([]);
+  // Set once the startup screen has let go: at the first answer, or after the mark has filled.
+  const [revealed, setRevealed] = useState(false);
   const { healthy: healthyMs, disconnected: disconnectedMs } = intervals;
   const deadlineMs = intervals.attemptDeadline ?? ATTEMPT_DEADLINE_MS;
 
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let fillTimer: ReturnType<typeof setTimeout> | undefined;
+    let tryCount = 0;
     let current: DaemonValue | null = null;
     let healthy = false;
     let everConnected = false;
@@ -193,6 +153,12 @@ export function DaemonProvider({
     let attempts = 0;
     let ticking = false;
     let tickAgain = false;
+
+    /** Adds one finished attempt to the startup screen's steps. */
+    function noteTry(error: string | null): void {
+      const number = ++tryCount;
+      setTries((kept) => [...kept.slice(1 - ATTEMPTS_KEPT), { number, at: Date.now(), error }]);
+    }
 
     /** Asks where the daemon is (when not connected) and for its health. */
     async function attempt(): Promise<HealthResponse & { readonly active: DaemonValue }> {
@@ -236,9 +202,22 @@ export function DaemonProvider({
       try {
         const { active, ...health } = await withDeadline(attempt(), deadlineMs);
         if (stopped) return;
+        const first = !everConnected;
         healthy = true;
         everConnected = true;
         downSince = null;
+        if (first) {
+          noteTry(null);
+          // A builder who has been looking at the startup screen sees the mark fill; a daemon that
+          // answers at once, or a window set to reduce motion, goes straight to the app.
+          if (Date.now() - loadedAt < FILL_SHOWN_AFTER_MS || prefersReducedMotion()) {
+            setRevealed(true);
+          } else {
+            fillTimer = setTimeout(() => {
+              setRevealed(true);
+            }, FILL_HOLD_MS);
+          }
+        }
         setValue(active);
         setStatus(
           health.protocolVersion === PROTOCOL_VERSION
@@ -254,13 +233,12 @@ export function DaemonProvider({
         if (stopped) return;
         healthy = false;
         downSince ??= Date.now();
+        const reason = error instanceof Error ? error.message : String(error);
+        if (!everConnected) noteTry(reason);
         setStatus(
           everConnected
             ? { kind: 'reconnecting', since: downSince }
-            : {
-                kind: 'connecting',
-                lastError: error instanceof Error ? error.message : String(error),
-              },
+            : { kind: 'connecting', lastError: reason },
         );
       }
       // Both branches above return when the effect stopped during an await; nothing since can stop it.
@@ -293,12 +271,13 @@ export function DaemonProvider({
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(fillTimer);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('pageshow', wake);
       window.removeEventListener('online', wake);
       window.removeEventListener('focus', wake);
     };
-  }, [resolve, healthyMs, disconnectedMs, deadlineMs]);
+  }, [resolve, healthyMs, disconnectedMs, deadlineMs, loadedAt]);
 
   if (status.kind === 'mismatch') {
     return (
@@ -307,10 +286,13 @@ export function DaemonProvider({
       </StatusContext>
     );
   }
-  if (value === null)
+  if (value === null || !revealed)
     return (
-      <ConnectingScreen
-        lastError={status.kind === 'connecting' ? status.lastError : null}
+      <StartupScreen
+        loadedAt={loadedAt}
+        attempts={tries}
+        answered={value !== null}
+        readShell={readShell}
         help={connectingHelp}
         helpAfterMs={connectingHelpAfterMs}
       />

@@ -28,6 +28,7 @@ import {
   getWorkstreamRow,
   insertWorkstream,
   listWorkstreams,
+  liveWorkstreamIds,
   patchWorkstream,
   StaleFenceError,
   transitionWorkstream,
@@ -610,6 +611,24 @@ describe('claim cases', () => {
     const [cb] = activeClaims(store.db, b.ws.id);
     expect(cb).toMatchObject({ leaseExpiresAt: lease, updatedAt: '2026-10-13T12:00:00.000Z' });
     expect(activeClaims(store.db, c.ws.id)).toEqual([]);
+  });
+
+  it('lists the ids of every run that is not done, failed or cancelled, and no other', () => {
+    const queued = seedWorkstream('Q', ['api']);
+    const running = seedWorkstream('R', ['ui'], queued.project);
+    const done = seedWorkstream('D', ['api'], queued.project);
+    const failed = seedWorkstream('F', ['api'], queued.project);
+    const cancelled = seedWorkstream('C', ['api'], queued.project);
+    store.write((ctx) => {
+      transitionWorkstream(ctx, running.ws.id, { to: S.Starting, fence: null });
+      transitionWorkstream(ctx, running.ws.id, { to: S.Running, fence: null });
+      for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
+        transitionWorkstream(ctx, done.ws.id, { to, fence: null });
+      for (const to of [S.Starting, S.Failed])
+        transitionWorkstream(ctx, failed.ws.id, { to, fence: null });
+      transitionWorkstream(ctx, cancelled.ws.id, { to: S.Cancelled, fence: null });
+    });
+    expect(liveWorkstreamIds(store.db).sort()).toEqual([queued.ws.id, running.ws.id].sort());
   });
 
   it('treats an empty renewal list as a no-op', () => {

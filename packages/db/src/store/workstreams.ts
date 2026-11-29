@@ -38,13 +38,16 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
   like,
+  notExists,
   or,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { getBoardColumn } from './board-columns';
 import { recordLaneTime } from './lane-times';
@@ -221,12 +224,24 @@ export function getWorkstream(db: DbReader, id: WorkstreamId): WorkstreamDto {
   return dto;
 }
 
+/** The ids of every run that is not done, failed or cancelled: one indexed read, no DTO built. */
+export function liveWorkstreamIds(db: DbReader): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(inArray(schema.workstreams.state, [...ACTIVE_STATES]))
+    .all()
+    .map((r) => r.id);
+}
+
 export function listWorkstreams(
   db: DbReader,
   filter: {
     states?: readonly WorkstreamState[];
     projectId?: ProjectId;
     batchId?: BatchId;
+    /** The runs of any of these batches, read together; an empty list picks none. */
+    batchIds?: readonly BatchId[];
     taskId?: TaskId;
   } = {},
 ): WorkstreamDto[] {
@@ -235,7 +250,117 @@ export function listWorkstreams(
   if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
   if (filter.taskId) where.push(eq(schema.workstreams.taskId, filter.taskId));
   if (filter.batchId) where.push(eq(schema.workstreams.batchId, filter.batchId));
+  if (filter.batchIds) {
+    if (filter.batchIds.length === 0) return [];
+    where.push(inArray(schema.workstreams.batchId, [...filter.batchIds]));
+  }
   return readWorkstreams(db, and(...where));
+}
+
+/** Where a run works and what its task is, without the rest of its DTO. */
+export interface WorkstreamPlace {
+  readonly id: WorkstreamId;
+  readonly taskId: TaskId;
+  readonly taskStatus: TaskStatus;
+  readonly projectId: ProjectId;
+  readonly batchId: BatchId | null;
+  readonly state: WorkstreamState;
+  /** The run's batch's worktree; null with no batch or a batch that shares the project's checkout. */
+  readonly worktreePath: string | null;
+  /** The project's own checkout. */
+  readonly repoPath: string;
+}
+
+const placeColumns = {
+  id: schema.workstreams.id,
+  taskId: schema.workstreams.taskId,
+  taskStatus: schema.tasks.status,
+  projectId: schema.workstreams.projectId,
+  batchId: schema.workstreams.batchId,
+  state: schema.workstreams.state,
+  worktreePath: schema.batches.worktreePath,
+  repoPath: schema.projects.repoPath,
+};
+
+/**
+ * The places of the runs the filter picks, oldest first as `listWorkstreams` orders them, in one query:
+ * for a caller that asks only where runs work and in which state, not for their whole DTOs.
+ */
+export function listWorkstreamPlaces(
+  db: DbReader,
+  filter: {
+    readonly states?: readonly WorkstreamState[];
+    readonly projectId?: ProjectId;
+    readonly ids?: readonly WorkstreamId[];
+  } = {},
+): WorkstreamPlace[] {
+  if (filter.ids?.length === 0) return [];
+  const where: SQL[] = [];
+  if (filter.states) where.push(inArray(schema.workstreams.state, [...filter.states]));
+  if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
+  if (filter.ids) where.push(inArray(schema.workstreams.id, [...filter.ids]));
+  return db
+    .select(placeColumns)
+    .from(schema.workstreams)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.workstreams.projectId))
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .where(and(...where))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all();
+}
+
+/** A failed run Retry can still pick up, with what it said as it failed. */
+export interface RetryableFailedRun extends WorkstreamPlace {
+  readonly taskTitle: string;
+  readonly failureReason: string | null;
+  readonly updatedAt: string;
+}
+
+/**
+ * The project's failed runs that Retry can still pick up, oldest first, in one query: the task is open
+ * and the run is its latest (no run of the task is newer by `createdAt`, then `id`, as a task's
+ * `workstreamId` is chosen).
+ */
+export function listRetryableFailedRuns(db: DbReader, projectId: ProjectId): RetryableFailedRun[] {
+  const newer = alias(schema.workstreams, 'newer');
+  return db
+    .select({
+      ...placeColumns,
+      taskTitle: schema.tasks.title,
+      failureReason: schema.workstreams.failureReason,
+      updatedAt: schema.workstreams.updatedAt,
+    })
+    .from(schema.workstreams)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.workstreams.taskId))
+    .innerJoin(schema.projects, eq(schema.projects.id, schema.workstreams.projectId))
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.workstreams.state, WorkstreamState.Failed),
+        eq(schema.tasks.status, TaskStatus.Open),
+        notExists(
+          db
+            .select({ id: newer.id })
+            .from(newer)
+            .where(
+              and(
+                eq(newer.taskId, schema.workstreams.taskId),
+                or(
+                  gt(newer.createdAt, schema.workstreams.createdAt),
+                  and(
+                    eq(newer.createdAt, schema.workstreams.createdAt),
+                    gt(newer.id, schema.workstreams.id),
+                  ),
+                ),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all();
 }
 
 /**

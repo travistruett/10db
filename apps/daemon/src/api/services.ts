@@ -292,6 +292,7 @@ import type {
   SkippedActionDto,
   WorkstreamDto,
   WorkstreamId,
+  WorkstreamSummaryDto,
   DecisionEdit,
   DecisionItem,
   DecisionWrite,
@@ -747,7 +748,10 @@ export interface ApiServices extends PlanRecordServices {
   getGoal(id: GoalId): GoalDto;
   /** Edit Goal: changes the goal's words and its unproven criteria; NotFoundError or InvalidError (400) says why not. */
   updateGoal(id: GoalId, patch: GoalPatch): GoalDto;
-  listWorkstreams(filter: { readonly active: boolean }): WorkstreamDto[];
+  /** Every run, or the active ones, without their steps: a view that needs a run's steps reads `readWorkstream`. */
+  listWorkstreams(filter: { readonly active: boolean }): WorkstreamSummaryDto[];
+  /** One run with its steps. Throws NotFoundError for an unknown run. */
+  readWorkstream(id: WorkstreamId): WorkstreamDto;
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;
   retryWorkstream(id: WorkstreamId, note?: string): WorkstreamDto;
   /** The diff, commits and file counts of the workstream's work in its checkout, for the builder's check. */

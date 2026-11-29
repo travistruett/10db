@@ -3,7 +3,7 @@ import {
   WORKSTREAM_FAILED_TITLE_PREFIX,
   type InboxItemDto,
   type ProjectId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import {
   Alert,
@@ -21,6 +21,7 @@ import {
 } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useCloseTask, useRetryWorkstream } from '../../daemon/queries';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { ProjectTile } from '../../shell/project-tile';
 import { failureLine } from '../board/task-state';
 import { joinNames } from '../inbox/route-line';
@@ -50,13 +51,13 @@ const YELLOW_KINDS: ReadonlySet<InboxKind> = new Set([InboxKind.Question, InboxK
 
 /** A run waiting on the builder, with the Inbox card that asks, when there is one. */
 export interface WaitingRun {
-  readonly run: WorkstreamDto;
+  readonly run: WorkstreamSummaryDto;
   readonly card: InboxItemDto | undefined;
 }
 
 /** A failed run and the open Inbox card that stands for its task's failures. */
 export interface CardedFailure {
-  readonly run: WorkstreamDto;
+  readonly run: RunWithSteps;
   readonly card: InboxItemDto;
 }
 
@@ -78,9 +79,9 @@ export interface NeedsYouProps {
   readonly others: readonly WaitingRun[];
   readonly now: number;
   readonly nameOf: (id: ProjectId) => string;
-  readonly canRetry: (ws: WorkstreamDto) => boolean;
-  readonly canClose: (ws: WorkstreamDto) => boolean;
-  readonly onOpen: (ws: WorkstreamDto) => void;
+  readonly canRetry: (ws: WorkstreamSummaryDto) => boolean;
+  readonly canClose: (ws: WorkstreamSummaryDto) => boolean;
+  readonly onOpen: (ws: WorkstreamSummaryDto) => void;
   readonly onOpenInbox: (projectId: ProjectId) => void;
   readonly onOpenPass: (projectId: ProjectId) => void;
 }
@@ -199,7 +200,7 @@ function firstSentence(text: string): string {
   return match === null ? text.trim() : match[0];
 }
 
-function titlesOf(runs: readonly WorkstreamDto[]): string {
+function titlesOf(runs: readonly WorkstreamSummaryDto[]): string {
   const [a, b, ...rest] = runs.map((r) => r.taskTitle);
   const named = [a, b].filter((t) => t !== undefined).join(' · ');
   return rest.length === 0 ? named : `${named} · and ${String(rest.length)} more`;
@@ -220,13 +221,13 @@ function FailedRun({
   onClose,
   onAnswer,
 }: {
-  readonly run: WorkstreamDto;
+  readonly run: RunWithSteps;
   readonly title: string;
   readonly props: NeedsYouProps;
   readonly retrying: boolean;
-  readonly onRetry: (runs: readonly WorkstreamDto[]) => void;
+  readonly onRetry: (runs: readonly WorkstreamSummaryDto[]) => void;
   readonly closing: boolean;
-  readonly onClose: (runs: readonly WorkstreamDto[]) => void;
+  readonly onClose: (runs: readonly WorkstreamSummaryDto[]) => void;
   readonly onAnswer?: () => void;
 }) {
   const retryable = props.canRetry(run);
@@ -277,9 +278,9 @@ function Cause({
   readonly cause: FailureCause;
   readonly props: NeedsYouProps;
   readonly retrying: boolean;
-  readonly onRetry: (runs: readonly WorkstreamDto[]) => void;
+  readonly onRetry: (runs: readonly WorkstreamSummaryDto[]) => void;
   readonly closing: boolean;
-  readonly onClose: (runs: readonly WorkstreamDto[]) => void;
+  readonly onClose: (runs: readonly WorkstreamSummaryDto[]) => void;
 }) {
   const [shown, setShown] = useState(false);
   const [first] = cause.runs;
@@ -403,7 +404,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
   const asks = waiting.length + passes.length;
   if (asks + failed + others.length === 0) return null;
 
-  async function retryAll(key: string, runs: readonly WorkstreamDto[]): Promise<void> {
+  async function retryAll(key: string, runs: readonly WorkstreamSummaryDto[]): Promise<void> {
     setRetryingKey(key);
     try {
       for (const run of runs) await retry.mutateAsync({ id: run.id });
@@ -414,7 +415,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
     }
   }
 
-  async function closeAll(key: string, runs: readonly WorkstreamDto[]): Promise<void> {
+  async function closeAll(key: string, runs: readonly WorkstreamSummaryDto[]): Promise<void> {
     setClosingKey(key);
     try {
       for (const run of runs) await closeTask.mutateAsync(run.taskId);

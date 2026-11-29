@@ -1,4 +1,4 @@
-import type { TaskId, WorkstreamDto } from '@10db/contracts';
+import type { TaskId, WorkstreamSummaryDto } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useProjects, useTask, useTasksOfProjects } from '../../daemon/queries';
@@ -20,7 +20,7 @@ export function InboxTaskDrawer({
   const navigate = useNavigate();
   const { select } = useSelectedProject();
   // The run the builder is being asked to confirm cancelling, from the drawer.
-  const [cancelling, setCancelling] = useState<WorkstreamDto | null>(null);
+  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   const projects = useProjects().data ?? [];
   const taskLists = useTasksOfProjects(projects.map((p) => p.id));
   const listed = taskLists.flatMap((q) => q.data ?? []).find((t) => t.id === taskId);

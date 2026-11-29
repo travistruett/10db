@@ -1,4 +1,9 @@
-import { Delivery, type ProjectViewDto, type TaskId, type WorkstreamDto } from '@10db/contracts';
+import {
+  Delivery,
+  type ProjectViewDto,
+  type TaskId,
+  type WorkstreamSummaryDto,
+} from '@10db/contracts';
 import {
   useBatches,
   useBoardColumns,
@@ -18,7 +23,7 @@ export interface ProjectTaskDrawerProps {
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
   /** Asks the holder's confirm before the run is cancelled. */
-  readonly onCancelRun?: (workstream: WorkstreamDto) => void;
+  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
   readonly onOpenWorkbench?: () => void;
   /** Opens the task on the Board, from a view that is not the Board. */
   readonly onOpenBoard?: () => void;

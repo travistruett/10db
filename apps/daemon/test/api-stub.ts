@@ -37,6 +37,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     getGoal: none,
     updateGoal: none,
     listWorkstreams: () => [],
+    readWorkstream: none,
     cancelWorkstream: none,
     retryWorkstream: none,
     workstreamChanges: none,

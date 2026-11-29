@@ -890,6 +890,13 @@
       "when": 1795901123183,
       "tag": "0126_brave_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "6",
+      "when": 1795908748376,
+      "tag": "0127_fast_eddie_brock",
+      "breakpoints": true
     }
   ]
 }

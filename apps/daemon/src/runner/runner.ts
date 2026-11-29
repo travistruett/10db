@@ -115,6 +115,7 @@ import {
   activeClaims,
   insertJudgeCall,
   clearLease,
+  dependencyWaits,
   endSession,
   getAccountRow,
   getBatch,
@@ -148,7 +149,8 @@ import {
   deleteSignOffWait,
   lastTakeOut,
   listAccountModels,
-  listModelProfiles,
+  findModelProfileOfModel,
+  hasModelProfiles,
   latestHandoffForStep,
   latestPassTurn,
   latestToolOp,
@@ -310,6 +312,7 @@ import {
   OutOfMovesKind,
   outOfMovesFields,
   withdrawFailedCard,
+  withdrawPrerequisiteCards,
   type InboxService,
   type WaitObserver,
   BY_ANSWER,
@@ -1410,6 +1413,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     return getWorkstreamRow(db, id);
   }
 
+  /** Closes the cards saying the run's task waits on its prerequisites, in the caller's write. */
+  function withdrawWaitCards(ctx: WriteContext, id: WorkstreamId): void {
+    const row = getWorkstreamRow(ctx.tx, id);
+    withdrawPrerequisiteCards(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      prerequisiteIds: getTask(ctx.tx, row.taskId).dependsOn,
+    });
+  }
+
   function cancelNow(id: WorkstreamId, fence: number | null): void {
     opts.state.write((ctx) => {
       transitionWorkstream(ctx, id, {
@@ -1420,6 +1433,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
       releaseClaims(ctx, id);
       clearLease(ctx, id);
+      withdrawWaitCards(ctx, id);
     });
     opts.inbox.cancelForWorkstream(id);
   }
@@ -2667,6 +2681,40 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
   }
 
+  /**
+   * Whether the session that just ended left its task waiting on a prerequisite (`wait_on_prerequisite`
+   * adds a dependency mid-run; every dependency a run launched with was done). The run goes back to the
+   * queue, which the scheduler holds on a dependency wait until the prerequisite lands, and its next
+   * session continues from the last handoff. The step is not finished and nothing is verified or
+   * checked against the acceptance criteria, which the run never attempted.
+   */
+  function parkedOnPrerequisite(id: WorkstreamId, ctl: Control): boolean {
+    const row = getWorkstreamRow(db, id);
+    const waits = dependencyWaits(db, row.taskId);
+    if (waits.length === 0) return false;
+    const on = waits.map((w) => w.title).join(', ');
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.PausedLimit,
+        fence: ctl.fence,
+        patch: { nextAction: carryingUndelivered(ctx.tx, id, freshAction(ctx.tx, id)) },
+        reason: `waiting on a prerequisite: ${on}`,
+      });
+      transitionWorkstream(ctx, id, {
+        to: S.Queued,
+        fence: ctl.fence,
+        reason: `waits for ${on}`,
+      });
+      // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
+      // never start; the launch takes the claims again. This holds for a run on a lane branch too: its
+      // work stays on the lane, which lands on the base as it stands then, as for any run another
+      // task's work reached the base before.
+      releaseClaims(ctx, id);
+      clearLease(ctx, id);
+    });
+    return true;
+  }
+
   function settle(id: WorkstreamId, ctl: Control, outcome: Terminal): void {
     const row = getWorkstreamRow(db, id);
     if (
@@ -3010,8 +3058,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const project = getProject(db, row.projectId);
     const inputs = routingInputs(db, { ...project, accountId: account.id });
     // A step whose model the account refused starts over in that model's tier.
-    const plannedTier =
-      listModelProfiles(db).find((p) => p.model === step.model)?.tier ?? undefined;
+    const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
     const task = getTask(db, row.taskId);
     // The effort and fallback rung the playbook gives this role now; the step keeps what it was planned with.
     const resolved = resolveSteps({
@@ -3362,7 +3409,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
     if (isModelTier(launchStep.model)) {
       // Before the catalogue is first read no profile of this provider exists, which says nothing about the account.
-      if (!listModelProfiles(db).some((p) => p.provider === provider))
+      if (!hasModelProfiles(db, provider))
         return { kind: 'awaiting_profiles', providerSessionId: null };
       return {
         kind: 'held',
@@ -4743,24 +4790,29 @@ export function createRunner(opts: RunnerOptions): Runner {
             log.debug(streamEventLogFields(event), 'session stream event');
             break;
           case 'context': {
+            // A reading that repeats the last one changes nothing a reader shows, so it is neither
+            // written nor announced; the thresholds below still look at every reading.
+            let changed = st.contextPct !== event.percentage;
             st.contextPct = event.percentage;
             if (st.awaitingBriefingBaseline) {
               st.awaitingBriefingBaseline = false;
               st.briefingBaselinePct = event.percentage;
+              changed = true;
             }
-            opts.state.write((ctx) => {
-              updateSessionUsage(ctx, session.id, {
-                contextPct: event.percentage,
-                briefingBaselinePct: st.briefingBaselinePct,
+            if (changed)
+              opts.state.write((ctx) => {
+                updateSessionUsage(ctx, session.id, {
+                  contextPct: event.percentage,
+                  briefingBaselinePct: st.briefingBaselinePct,
+                });
+                patchWorkstream(ctx, id, ctl.fence, { contextPct: event.percentage });
+                ctx.emit({
+                  type: EventType.SessionContext,
+                  entityType: 'session',
+                  entityId: session.id,
+                  data: { workstreamId: id, percentage: event.percentage },
+                });
               });
-              patchWorkstream(ctx, id, ctl.fence, { contextPct: event.percentage });
-              ctx.emit({
-                type: EventType.SessionContext,
-                entityType: 'session',
-                entityId: session.id,
-                data: { workstreamId: id, percentage: event.percentage },
-              });
-            });
             // Only a briefing can start past the line, so only a conversation that began from one
             // gets the margin; a resumed session hands off where the conversation it continues would.
             const handoffAt =
@@ -6110,6 +6162,10 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   async function run(id: WorkstreamId, ctl: Control): Promise<void> {
     try {
+      // A run that starts has every prerequisite it waited on done; the cards saying it waits close.
+      opts.state.write((ctx) => {
+        withdrawWaitCards(ctx, id);
+      });
       const pass = passOfWorkstream(db, id);
       if (pass) {
         // A turn that ended and was not carried through (its work not kept, a restart between) is
@@ -6189,6 +6245,12 @@ export function createRunner(opts: RunnerOptions): Runner {
           outcome.kind !== 'model_refused'
         )
           ctl.unaskedHandoffs = null;
+        if (
+          (outcome.kind === 'handoff' || outcome.kind === 'step_done') &&
+          !pass &&
+          parkedOnPrerequisite(id, ctl)
+        )
+          return;
         if (outcome.kind === 'handoff' || outcome.kind === 'moved') continue;
         if (outcome.kind === 'model_refused') {
           if (refuseModel(id, ctl, outcome) === 'retry') continue;
