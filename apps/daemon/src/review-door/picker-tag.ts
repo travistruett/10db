@@ -8,25 +8,29 @@ const HOLD_BYTES = 32 * 1024;
 /** What a nonce may hold; anything else is not written into a tag. */
 const NONCE = /^[A-Za-z0-9+/_=-]+$/;
 const HEAD_OPEN = /<head[\s>]/i;
+/** Longer than the part of `<head` and its next character that a chunk can end in. */
+const HEAD_OPEN_LENGTH = 6;
 const PICKER_SRC = '/__10db/picker.js';
 
 /** One policy's answer: `''` needs no nonce, a nonce, or null when the policy forbids the script. */
 function nonceOfPolicy(policy: string): string | null {
+  let element: string[] | null = null;
   let script: string[] | null = null;
   let fallback: string[] | null = null;
   for (const directive of policy.split(';')) {
     const [name = '', ...sources] = directive.trim().split(/\s+/);
     const lower = name.toLowerCase();
-    // A browser takes a directive's first occurrence.
+    // A browser takes a directive's first occurrence, and `script-src-elem` rules script elements first.
+    if (lower === 'script-src-elem' && element === null) element = sources;
     if (lower === 'script-src' && script === null) script = sources;
     if (lower === 'default-src' && fallback === null) fallback = sources;
   }
-  const effective = script ?? fallback;
+  const effective = element ?? script ?? fallback;
   if (effective === null) return '';
   const lowered = effective.map((source) => source.toLowerCase());
   if (lowered.includes("'self'") && !lowered.includes("'strict-dynamic'")) return '';
   for (const source of effective) {
-    if (source.toLowerCase().startsWith("'nonce-") && source.endsWith("'"))
+    if (source.toLowerCase().startsWith("'nonce-") && source.endsWith("'") && source.length > 8)
       return source.slice("'nonce-".length, -1);
   }
   return null;
@@ -59,26 +63,37 @@ export function pickerTagStream(nonce: string): Transform {
   let held: Buffer[] = [];
   let heldBytes = 0;
   let passing = false;
+  // The last bytes already searched, so a match split between chunks is found without joining the chunks.
+  let tail = '';
+  // Where a `<head` was found, while its closing `>` has not come.
+  let headAt = -1;
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       if (passing) {
         done(null, chunk);
         return;
       }
+      // latin1 maps a byte to one character, so an index into the text is an index into the bytes.
+      const text = tail + chunk.toString('latin1');
+      const base = heldBytes - tail.length;
       held.push(chunk);
       heldBytes += chunk.length;
-      const all = Buffer.concat(held);
-      // latin1 maps a byte to one character, so an index into the text is an index into the bytes.
-      const text = all.toString('latin1');
-      const open = HEAD_OPEN.exec(text);
-      const close = open === null ? -1 : text.indexOf('>', open.index);
+      tail = text.slice(-HEAD_OPEN_LENGTH);
+      if (headAt < 0) {
+        const open = HEAD_OPEN.exec(text);
+        if (open !== null && base + open.index < HOLD_BYTES) headAt = base + open.index;
+      }
+      const close = headAt < 0 ? -1 : text.indexOf('>', Math.max(0, headAt - base));
       if (close >= 0) {
+        const at = base + close + 1;
+        const all = Buffer.concat(held);
         passing = true;
         held = [];
-        done(null, Buffer.concat([all.subarray(0, close + 1), tag, all.subarray(close + 1)]));
+        done(null, Buffer.concat([all.subarray(0, at), tag, all.subarray(at)]));
         return;
       }
       if (heldBytes > HOLD_BYTES) {
+        const all = Buffer.concat(held);
         passing = true;
         held = [];
         done(null, all);

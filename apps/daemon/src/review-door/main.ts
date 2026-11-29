@@ -37,6 +37,8 @@ if (dir === undefined || !isAbsolute(dir)) {
   process.exit(2);
 }
 
+const folder: string = dir;
+
 // The socket is made 0600, and nothing else the door makes is readable by another user.
 process.umask(0o077);
 
@@ -75,7 +77,7 @@ function picker(): Buffer | null {
   if (!pickerRead) {
     pickerRead = true;
     try {
-      pickerFile = readFileSync(join(dir ?? '', PICKER_FILE));
+      pickerFile = readFileSync(join(folder, PICKER_FILE));
     } catch {
       pickerFile = null;
     }

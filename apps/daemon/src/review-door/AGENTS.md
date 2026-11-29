@@ -84,7 +84,9 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
   the host before each start, from `pickerFile`; read once per run; 404 when absent) and counts toward the
   quota. `browserPolicy` adds a second `Content-Security-Policy` (`'self'` and the link's `browserHosts` for
   `default-src` and `connect-src`, `form-action 'self'`) to every answer piped from the app. **It is a guard
-  against a careless build, not a boundary:** a page can still navigate the frame to another site.
+  against a careless build, not a boundary:** a page can still navigate the frame to another site. A
+  `<head` inside a comment or a `>` inside a quoted attribute can misplace the tag; the picker is then
+  missing on that page and the shell says so.
 - `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted by label in memory from the
   table's `quotaFrom` and started from zero only when a table names another `quotaFrom` instant (`…00Z` is `…00.000Z`), never for a new
   epoch or amount; what is left is `quotaBytesLeft` less the count. A chunk that doesn't fit uses up the rest. An answer whose

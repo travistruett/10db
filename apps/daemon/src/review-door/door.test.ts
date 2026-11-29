@@ -98,7 +98,7 @@ function answerAs(app: string, request: IncomingMessage, response: ServerRespons
     return;
   }
   if (request.url === '/image.png') {
-    response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': '12' });
+    response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': '11' });
     response.end('x<head>yy</');
     return;
   }
@@ -295,7 +295,7 @@ describe('the review door', () => {
 
     const image = await send({ label: LABEL_A, path: '/image.png', onHead });
     expect(image.body).toBe('x<head>yy</');
-    expect(head['content-length']).toBe('12');
+    expect(head['content-length']).toBe('11');
 
     const off = await send({ label: LABEL_B, path: '/page', headers: asPage });
     expect(off.body).not.toContain('picker.js');
