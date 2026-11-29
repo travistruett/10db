@@ -23,14 +23,7 @@ import {
   type PassId,
   type ProjectId,
   type ProjectDto,
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-  type TaskDto,
-||||||| f38a97a86
-  type TaskDto,
   type WorkstreamDto,
-=======
-  type WorkstreamDto,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -48,21 +41,9 @@ import {
   getWorkstream,
   getWorkstreamRow,
   lastTakeOut,
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
   listBatchIds,
-  listActiveProjects,
-  listSessions,
   listWorkstreamPlaces,
   listWorkstreamRows,
-||||||| f38a97a86
-  listBatches,
-  listActiveProjects,
-  listSessions,
-  listWorkstreams,
-=======
-  listBatches,
-  listWorkstreams,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
   liveWorkstreamIds,
   latestPassTurn,
   passHoldingTask,
@@ -71,14 +52,9 @@ import {
   setWorkstreamNotice,
   transitionWorkstream,
   passAreasOf,
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-  type WorkstreamRow,
-||||||| f38a97a86
-=======
   type claimConflict,
   type QueuedTask,
   type WorkstreamRow,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
 } from '@10db/db';
 import {
   isChecked,
@@ -261,16 +237,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * and from this tick's read of Your folder's branch, never from its next action.
    */
   function passPageRuns(
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-    ws: WorkstreamRow,
-    task: TaskDto,
-||||||| f38a97a86
-    ws: WorkstreamDto,
-    task: TaskDto,
-=======
     ws: WorkstreamRow,
     task: QueuedTask,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
     pass: PassDto,
     project: ProjectDto,
     snapshot: CheckoutSnapshot,
@@ -447,20 +415,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   /** What a run would ask to claim at its launch. */
   function claimAskOf(
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-    ws: WorkstreamRow,
-    task: ReturnType<typeof getTask>,
-    project: ReturnType<typeof getProject>,
-||||||| f38a97a86
-    ws: WorkstreamDto,
-    task: ReturnType<typeof getTask>,
-    project: ReturnType<typeof getProject>,
-=======
     reads: TickReads,
     ws: WorkstreamRow,
     task: QueuedTask,
     project: ProjectDto,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
     inPass: PassDto | null,
   ) {
     const areaScope = claimScopeOfBatch(reads.batch(ws.batchId));
@@ -507,16 +465,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * The wait of a queued run that can't end by itself, if it has one: a dependency that ended or
    * waits for this run, a batch that is over, or a claim a finished run still holds.
    */
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-  function endlessWait(ws: WorkstreamRow): FoundWait | null {
-    const dependency = queueWait.dependency(dependencyWaits(db, ws.taskId), ws.batchId);
-||||||| f38a97a86
-  function endlessWait(ws: WorkstreamDto): FoundWait | null {
-    const dependency = queueWait.dependency(dependencyWaits(db, ws.taskId), ws.batchId);
-=======
   function endlessWait(reads: TickReads, ws: WorkstreamRow): FoundWait | null {
     const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId);
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
     if (dependency?.endless) return dependency;
     const copy = queueWait.copy(reads.batch(ws.batchId));
     if (copy.endless) return copy;
@@ -535,14 +485,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * what changed. A run whose runner is still unwinding keeps the wait it had.
    */
   function launchQueued(snapshot: CheckoutSnapshot): number {
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-    const queued = listWorkstreamRows(db, { states: [WorkstreamState.Queued] });
-||||||| f38a97a86
-    const queued = listWorkstreams(db, { states: [WorkstreamState.Queued] });
-=======
     const reads = createTickReads(db);
     const queued = reads.runs;
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
     const launchedIds = new Set<WorkstreamId>();
     const byId = new Map(queued.map((ws) => [ws.id, ws]));
     // A wait that can't end is the one to say, whichever check passed the run over first: a full lane
@@ -568,13 +512,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   }
 
   function launchLine(
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-    queued: readonly WorkstreamRow[],
-||||||| f38a97a86
-    queued: readonly WorkstreamDto[],
-=======
     reads: TickReads,
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
     snapshot: CheckoutSnapshot,
     found: (id: WorkstreamId, wait: FoundWait) => void,
     launchedIds: Set<WorkstreamId>,
@@ -923,17 +861,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   async function branchSnapshot(): Promise<CheckoutSnapshot> {
     const checkouts = new Set<string>();
     const missing = new Set<string>();
-<<<<<<< 88c2093257bf350788ebda3f28590b9c57510636
-    for (const ws of listWorkstreamPlaces(db, { states: [WorkstreamState.Queued] })) {
-      const project = getProject(db, ws.projectId);
-||||||| f38a97a86
-    for (const ws of listWorkstreams(db, { states: [WorkstreamState.Queued] })) {
-      const project = getProject(db, ws.projectId);
-=======
     const reads = createTickReads(db);
     for (const ws of reads.runs) {
       const project = reads.project(ws.projectId);
->>>>>>> bbb24cdf82e47c72e599f49f567d4249557459a8
       // A pass's page runs only while Your folder names the pass's branch, on any delivery.
       if (reads.passOf(reads.task(ws.taskId))) {
         checkouts.add(project.repoPath);
