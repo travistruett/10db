@@ -7,7 +7,7 @@ selector and an agent-changed build meet a browser on the Mac). Track A, after t
 
 - `apps/daemon/src/pictures/`: `camera.ts`, `playwright-camera.ts`, `prune.ts`, `index.ts`, `AGENTS.md`;
   `playwright-camera.test.ts`. `apps/daemon/test/fake-camera.ts`: `crop`, so every test's camera still fits
-  `PageCamera`. `packages/db/src/store/task-screens.ts`: `review` among the kinds pruning may remove.
+  `PageCamera`. `apps/daemon/src/review-links/mailbox.ts` (retention marks the crops pruned).
 - `apps/daemon/src/review-links/`: new `crops.ts`; `mailbox.ts` (a picked note of a serving link is stored
   `pending`, then `wake()`), `links.ts` (a link's end, break or lost guest aborts its load first),
   `index.ts`, `AGENTS.md`.
@@ -69,8 +69,10 @@ crops and notes keep their words.
      `GET /tasks/:id/screens`; it stays on the note's builder-only row. `setReviewNoteCrop` stores the row's
      id, and the store emits the event.
   A camera whose browser is `fetching` is waited on for 60 s; `off` or `refused` is `none`.
-- **Pruning.** `review` joins `prune.ts` and the store's prunable kinds: a review picture goes when retention
-  deletes its link's notes, 30 days after the link ended, and not before. Say so in `pictures/AGENTS.md`.
+- **Pruning.** `review` stays out of `prune.ts`'s and the store's task-done kinds, which would remove a crop 14
+  days after its task is done while its note is still open. Instead the mailbox's retention write calls
+  `markScreensPruned(ctx, <the link's notes' crop ids>)` before `deleteReviewLink`, 30 days after the link
+  ended, and the picture sweep removes the files. Say so in `pictures/AGENTS.md`.
 - **A link that stops serving** (Revoke, expiry, Broken, a lost guest, Disconnect) calls `cancel(linkId)`
   before `GuestPreview.end`, so no load meets a port another process has taken.
 - The desktop reads a crop as it reads any picture (`GET /screens/:screenId`); no route is added.

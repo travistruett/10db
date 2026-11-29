@@ -114,7 +114,8 @@ The rest is for agents.
 - **Open in Workbench finds the page by the link's own task,** not by a matching route. Cost: none.
 - **Share on a page with a link still building opens that build,** not a second form.
 - **A crop is kept as a picture of the page's task,** of a new kind, under the link's own route, and goes
-  when retention deletes the link's notes. Cost: one more kind for the picture lists to leave out.
+  when retention deletes the link's notes: the retention write marks it pruned, and the picture sweep removes the
+  file. `review` is not a kind the task-done pruning takes. Cost: one more kind for the picture lists to leave out.
 - **Two windows that both press Open in Workbench and Send** send the notes twice. Accepted; the second
   `notesSent` changes nothing.
 - **The schema and a provisional migration land early on the integration branch** (R2a's call 6, again);
@@ -192,7 +193,7 @@ are one builder message of text and PNG pictures, which each provider's page age
 **Restrictions Claude Code doesn't have, and why.** A lane or 10db-run session can't make, renew, copy or end a
 link or read its notes: a link sends a build of the builder's work out, and its address is the key to it. The
 reviewer's browser is held to the build's origin and the listed hosts: an outside person's browser runs code an
-agent may have changed, and the policy limits where it sends what it sees. A reviewer's words reach an agent
+agent may have changed, and the policy guards against a careless build sending it elsewhere (not a boundary). A reviewer's words reach an agent
 only by the builder's act. Nothing else is restricted.
 
 ## Interfaces
@@ -274,9 +275,9 @@ default `none`).
 /** What the builder's clients see of a link. `progress` is read from its newest generation, `pageLabel` from
  *  the task's page area, `openNotes` by count, `feedbackCardId` from the link's open Feedback card. */
 export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto;
-/** The hash, the epoch and the address in one write. */
 /** `NewReviewLink` gains `url`, so Create stores the address in the one write that stores the row. */
-export function insertReviewLink(w: WriteContext, link: NewReviewLink): ReviewLinkRow;
+export function insertReviewLink(w: WriteContext, link: NewReviewLink): { link: ReviewLinkRow; generation: ReviewGenerationRow };
+/** The hash, the epoch and the address in one write. */
 export function setReviewLinkSecret(w: WriteContext, id: ReviewLinkId,
   secret: { secretHash: string; epoch: number; url: string }): ReviewLinkRow;
 export function setReviewLinkEpoch(w: WriteContext, id: ReviewLinkId, epoch: number): ReviewLinkRow;
@@ -304,7 +305,7 @@ and `insertReviewNote`. No caller publishes it. `endReviewLink`, and `setReviewL
 // review-door/table.ts: DoorLink.adapter gains
 picker: 'inject' | 'off';
 /** Hosts the reviewer's browser may load from and call, beside the app's own origin. */
-browserHosts: string[]; // each the contracts' `GuestBrowserHost` (task 2 exports it from `entities.ts`), at most 100
+browserHosts: string[]; // each the contracts' `GuestBrowserHost` (task 1 exports it from `entities.ts`), at most 100
 // review-door/picker-tag.ts
 /** The nonce a script needs under `csp` (every `Content-Security-Policy` value of the answer), `''` when
  *  a same-origin script runs without one, or null when the policy allows neither. */
@@ -466,7 +467,7 @@ the note's builder-only row.
 | pending | the browser is off or refused | `none` |
 | pending, loading | the link ends, breaks or loses its guest | `cancel(linkId)`: the load is aborted and waited for before `GuestPreview.end` is called; `none` |
 | pending | the daemon restarts | `wake()` at start takes every Pending note up again |
-| taken | retention deletes the link and its notes | the picture is pruned with them |
+| taken | retention deletes the link and its notes | the retention write calls `markScreensPruned` for the notes' crops before `deleteReviewLink`; the sweep removes the files |
 
 **The shell's picker channel** (task 4). "Select" is the panel's toggle; a pick is "half-written" while it
 shows above the note box and Add Note hasn't been pressed.
