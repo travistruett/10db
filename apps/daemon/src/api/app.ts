@@ -191,6 +191,9 @@ import {
   EventTicketDto,
   PairRequest,
   PutSharingBody,
+  ConnectReviewRouterBody,
+  type ReviewRoadTestDto,
+  type ReviewRouterStatusDto,
   type SharingStatusDto,
   DeviceId,
 } from '@10db/contracts';
@@ -253,6 +256,17 @@ export interface SharingRoutes {
   connect(): Promise<SharingStatusDto>;
 }
 
+/**
+ * What the review router's routes call: Connect This Mac, Test and Disconnect. Declared here, as `SharingRoutes`
+ * is, so the desktop's `AppType` pulls in no daemon import; the review-links connection fits it.
+ */
+export interface ReviewRouterRoutes {
+  status(): ReviewRouterStatusDto;
+  connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto>;
+  test(): Promise<ReviewRoadTestDto>;
+  disconnect(): Promise<ReviewRouterStatusDto>;
+}
+
 export interface ApiDeps {
   readonly startedAt: Date;
   /** Origins the UI is served from (Vite dev server, Tauri webview). */
@@ -274,6 +288,8 @@ export interface ApiDeps {
   readonly sockets: SocketRegistry;
   /** The sharing and device-management services behind their routes; the routes answer 501 without it. */
   readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
+  /** This Mac's connection to its review router; the routes answer 501 without it. */
+  readonly reviewRouter?: ReviewRouterRoutes;
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
@@ -1368,6 +1384,38 @@ export function createApp(deps: ApiDeps) {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return deps.remote
         ? c.json(await deps.remote.sharing.connect())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    // This Mac's review router. Connecting hands a router the means to reach this Mac's previews, so the three writes
+    // are the 10db window's alone: a paired device's token passes the share listener's API row, and is refused here.
+    .get('/review-router', (c) =>
+      deps.reviewRouter
+        ? c.json(deps.reviewRouter.status())
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/review-router/connect',
+      async (c, next) => {
+        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+        await next();
+        return undefined;
+      },
+      validator('json', (value) => ConnectReviewRouterBody.parse(value)),
+      async (c) =>
+        deps.reviewRouter
+          ? c.json(await deps.reviewRouter.connect(c.req.valid('json')))
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/review-router/test', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.reviewRouter
+        ? c.json(await deps.reviewRouter.test())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .delete('/review-router', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.reviewRouter
+        ? c.json(await deps.reviewRouter.disconnect())
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/devices', (c) =>
