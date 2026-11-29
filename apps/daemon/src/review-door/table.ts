@@ -56,6 +56,9 @@ const HostOnlyCookie = z
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+=[\x20-\x7e]*$/, 'expected a Set-Cookie value')
   .refine((value) => !/;\s*domain\s*=/i.test(value), 'a cookie the door sets is host-only');
 
+/** The cookies `open` sends for one generation: the door's cookie rule alone, for a writer to check first. */
+export const DoorCookies = z.array(HostOnlyCookie).max(32);
+
 const Generation = z.strictObject({
   number: z.int().min(1),
   state: z.enum([GenerationState.Live, GenerationState.Draining]),
@@ -66,7 +69,7 @@ const Generation = z.strictObject({
     .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
   // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
   route: LinkRoute,
-  cookies: z.array(HostOnlyCookie).max(32),
+  cookies: DoorCookies,
 });
 
 const Link = z.strictObject({
