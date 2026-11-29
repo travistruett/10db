@@ -9,6 +9,7 @@ import {
   UpstreamError,
   type ConnectReviewRouterBody,
   type CreateInstallAnswer,
+  type ReviewInstallId,
   type ReviewRoadTestDto,
   type ReviewRouterStatusDto,
   type RouterCheckAnswer,
@@ -27,6 +28,7 @@ import {
   createControlClient,
   RouterCpuLimitError,
   RouterRefusedError,
+  RouterTokenMismatchError,
   type ControlClient,
 } from './control-client';
 import { createRouterSettings } from './router-settings';
@@ -140,7 +142,7 @@ export function createRouterConnection(deps: {
         written.push(account);
         deps.keychain.write(account, secret);
       }
-      await client.putDoorKey(address, doorKey);
+      await client.putDoorKey(address, made.install, doorKey);
       settings.save({
         address,
         install: made.install,
@@ -150,7 +152,7 @@ export function createRouterConnection(deps: {
     } catch (error) {
       let left: string | null = null;
       try {
-        await client.deleteInstall(address, made.controlToken);
+        await client.deleteInstall(address, made.install, made.controlToken);
       } catch (undo) {
         left = `The install ${made.install} and its tunnel ${made.tunnel.hostname} are still at the router (${words(undo)}); the setup guide says how to delete them by hand.`;
       }
@@ -161,7 +163,10 @@ export function createRouterConnection(deps: {
         ...failures.map((failure) => `A Keychain item stayed: ${failure}`),
       ].join(' ');
       log.warn({ install: made.install, left: left !== null }, 'review router connect undone');
-      throw left === null && error instanceof DomainError ? error : new UpstreamError(message);
+      if (left === null && failures.length === 0 && error instanceof DomainError) throw error;
+      throw error instanceof DomainError
+        ? new DomainError(error.code, message)
+        : new UpstreamError(message);
     }
   }
 
@@ -233,14 +238,18 @@ export function createRouterConnection(deps: {
     });
 
   /** Calls `POST /check` until it is ok or the road's wait is over; only the first hashes a password. */
-  async function probe(address: string): Promise<ReviewRoadTestDto> {
+  async function probe(address: string, install: ReviewInstallId): Promise<ReviewRoadTestDto> {
     const started = deps.clock.now().getTime();
     let first = true;
     for (;;) {
       let last: RouterCheckAnswer;
       try {
-        last = await client.check(address, first);
+        last = await client.check(address, install, first);
       } catch (error) {
+        if (error instanceof RouterTokenMismatchError) {
+          problem = error.message;
+          return result(ReviewRoadFailure.Unauthorized, null);
+        }
         if (error instanceof RouterCpuLimitError && first)
           return result(ReviewRoadFailure.CpuLimit, null);
         if (error instanceof RouterRefusedError && error.status === 401)
@@ -265,7 +274,7 @@ export function createRouterConnection(deps: {
     const release = deps.tunnel.hold();
     let tested: ReviewRoadTestDto;
     try {
-      tested = await probe(current.address);
+      tested = await probe(current.address, current.install);
       if (tested.failure === ReviewRoadFailure.TunnelDown) {
         const road = deps.tunnel.status();
         problem =
@@ -287,8 +296,16 @@ export function createRouterConnection(deps: {
     // Test, the one hold in R1, runs one at a time with this, so the road is already let go of.
     let left: string | null = null;
     try {
-      await client.deleteInstall(current.address);
+      await client.deleteInstall(current.address, current.install);
     } catch (error) {
+      if (error instanceof RouterTokenMismatchError) {
+        // The Keychain's items are the other 10db's now: its install and its secrets are left as they are.
+        settings.clear();
+        lastTest = null;
+        problem = `${error.message} This Mac's own install ${current.install} and its tunnel ${current.tunnelHostname} are still at the router; the setup guide says how to delete them by hand.`;
+        log.warn({ install: current.install }, 'review router disconnect found another install');
+        return status();
+      }
       left = `The router couldn't be told (${words(error)}), so the tunnel ${current.tunnelHostname} is still in its Cloudflare account; the setup guide says how to delete it by hand.`;
     }
     const failures = removeSecrets(SECRET_ACCOUNTS);
