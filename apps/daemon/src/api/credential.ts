@@ -1,4 +1,4 @@
-import { TicketScope, type DeviceId } from '@10db/contracts';
+import { SCREEN_READ_HEADER, TicketScope, type DeviceId } from '@10db/contracts';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { TicketOwner } from '../devices';
 import { AuthVerdict, Credential, RouteClass, authorize, routeClassOf } from './auth-matrix';
@@ -74,13 +74,17 @@ export function credentialMiddleware(deps: CredentialDeps): MiddlewareHandler<Ap
     if (listener === Listener.Share) {
       // Only a device token is looked at here; a UI, dev-UI, render or MCP token is never compared.
       const id = bearer.startsWith(DEVICE_PREFIX) ? deps.devices.authenticate(bearer) : null;
-      return id === null
-        ? UNKNOWN
-        : {
-            credential: Credential.Device,
-            principal: { kind: 'device', deviceId: id },
-            ticketOwner: null,
-          };
+      if (id === null) return UNKNOWN;
+      // A frame drawing a screen holds its window's full token and marks its requests, so the daemon holds
+      // them as it holds a render token's: a screen's reads, and no stream ticket. The mark only narrows.
+      const screenRead =
+        c.req.header(SCREEN_READ_HEADER) === '1' &&
+        (route === RouteClass.Api || route === RouteClass.Ticket);
+      return {
+        credential: Credential.Device,
+        principal: screenRead ? { kind: 'render' } : { kind: 'device', deviceId: id },
+        ticketOwner: null,
+      };
     }
     if (sameToken(bearer, deps.uiToken))
       return { credential: Credential.Ui, principal: { kind: 'this_mac' }, ticketOwner: null };

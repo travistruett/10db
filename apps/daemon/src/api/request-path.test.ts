@@ -1,8 +1,11 @@
 import {
   PROTOCOL_VERSION,
   PairingCodeDto,
+  SCREEN_READ_HEADER,
+  ScreenRenderRequest,
   SharingState,
   TicketScope,
+  WINDOW_READS,
   mintId,
   type DeviceId,
 } from '@10db/contracts';
@@ -24,6 +27,7 @@ import {
 } from '../devices';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
+import { renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
@@ -54,6 +58,8 @@ let sockets: SocketRegistry;
 let pair: () => Promise<{ deviceId: DeviceId; token: string }>;
 let app: ReturnType<typeof createApp>;
 let makeApp: (upgrade: typeof noUpgrade) => ReturnType<typeof createApp>;
+/** What the broker hands the next claim. */
+let waiting: ScreenRenderRequest | null;
 
 const call = (listener: Listener, path: string, init?: RequestInit) =>
   app.request(path, init, listener === Listener.Share ? { listener } : undefined);
@@ -61,6 +67,7 @@ const call = (listener: Listener, path: string, init?: RequestInit) =>
 beforeEach(() => {
   listCalls = 0;
   nameLookups = [];
+  waiting = null;
   const clock = new ManualClock();
   const made = createTestStore();
   close = made.close;
@@ -106,11 +113,11 @@ beforeEach(() => {
       token: UI,
       devUi: { token: DEV_UI, mayRead: () => false },
       screens: {
-        claim: () => Promise.resolve(null),
+        claim: () => Promise.resolve(waiting),
         deliver: () => false,
         refuse: () => false,
         tokenValid: (token) => token === RENDER,
-        mayRead: () => false,
+        mayRead: renderMayRead,
         image: () => null,
       },
       services: stubServices(),
@@ -279,15 +286,6 @@ const rows = (): Row[] => [
       }),
   })),
   {
-    row: '11 share: /screens/claim is not routed',
-    status: 404,
-    run: async () =>
-      call(Listener.Share, '/screens/claim', {
-        method: 'POST',
-        headers: { ...shareHost, ...bearer((await pair()).token) },
-      }),
-  },
-  {
     row: "12 share: a Tailscale-User-Login that isn't the host's",
     status: 403,
     run: async () =>
@@ -416,6 +414,49 @@ describe('the request path through both listeners', () => {
     const res = await row.run();
     expect(res.status).toBe(row.status);
     if (row.body !== undefined) expect(await res.json()).toEqual(row.body);
+  });
+
+  it('lets a paired device draw screens, its frame held to a screen’s reads, and nothing else', async () => {
+    const device = await pair();
+    const as = (token: string, method: string, path: string, more: Record<string, string> = {}) =>
+      call(Listener.Share, path, { method, headers: { ...shareHost, ...bearer(token), ...more } });
+    const screenRead = { [SCREEN_READ_HEADER]: '1' };
+    waiting = ScreenRenderRequest.parse({
+      id: 'req-1',
+      screen: 'board',
+      projectId: mintId('Project'),
+      shapeId: mintId('Shape'),
+      width: 1200,
+      height: 900,
+      token: RENDER,
+    });
+    const claimed = await as(device.token, 'POST', '/screens/claim');
+    expect(claimed.status).toBe(200);
+    // The render token stays in the daemon: the frame reads over the window's own connection.
+    expect(ScreenRenderRequest.parse(await claimed.json()).token).toBe(WINDOW_READS);
+
+    const routes = [
+      ['GET', '/projects'],
+      ['POST', '/screens/claim'],
+      ['POST', '/screens/req-1/refuse'],
+      ['POST', '/events/ticket'],
+      ['GET', '/events/stream'],
+      ['GET', '/app/x'],
+    ] as const;
+    for (const [method, path] of routes) {
+      expect((await as(RENDER, method, path)).status, `${method} ${path}`).toBe(401);
+      expect((await as(RENDER, method, path, screenRead)).status, `${method} ${path}`).toBe(401);
+    }
+
+    expect((await as(device.token, 'GET', '/projects', screenRead)).status).toBe(200);
+    expect((await as(device.token, 'POST', '/projects', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'GET', '/sharing', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'POST', '/events/ticket', screenRead)).status).toBe(403);
+    expect((await as(device.token, 'GET', '/sharing')).status).toBe(200);
+
+    devices.revoke(device.deviceId);
+    expect((await as(device.token, 'POST', '/screens/claim')).status).toBe(401);
+    expect((await as(device.token, 'POST', '/screens/req-1/refuse')).status).toBe(401);
   });
 
   it('works out the share allowlists once per request, and again for the next', async () => {
