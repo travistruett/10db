@@ -11,7 +11,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAllowed } from '../../conversation/row-state';
 import { usePatchChat } from '../../daemon/chat-queries';
-import { usePatchTask, useRemoveTask, useTasks } from '../../daemon/queries';
+import { useNamedReach, usePatchTask, useRemoveTask, useTasks } from '../../daemon/queries';
 
 // Sessions UI spec §7.3, "Task rows": a chat's builder tools as one-line rows, with Open on Board and Undo.
 // A row is not expandable. Undo removes an unstarted task, puts back an edit's old values, or restores the
@@ -73,14 +73,14 @@ function OpenOnBoard({ taskId }: { readonly taskId: TaskId }) {
 
 /** Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides. */
 function useUnstarted(projectId: ProjectId, taskId: TaskId | null): boolean {
-  const tasks = useTasks(projectId);
+  const tasks = useTasks(projectId, useNamedReach(projectId, taskId === null ? [] : [taskId]));
   if (taskId === null) return false;
   const task = tasks.data?.find((t) => t.id === taskId);
   return task === undefined || UNSTARTED.has(task.boardStatus);
 }
 
 function useTaskTitle(projectId: ProjectId, taskId: TaskId): string | null {
-  const tasks = useTasks(projectId);
+  const tasks = useTasks(projectId, useNamedReach(projectId, [taskId]));
   return tasks.data?.find((t) => t.id === taskId)?.title ?? null;
 }
 

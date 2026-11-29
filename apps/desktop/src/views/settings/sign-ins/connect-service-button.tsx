@@ -1,6 +1,7 @@
 import {
   CONNECTABLE_SERVICE_LABELS,
   ConnectNext,
+  harnessOf,
   McpSignInState,
   type ConnectableService,
   type ProjectId,
@@ -10,14 +11,18 @@ import {
 import { Button, CopyButton, Group, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { useAccounts } from '../../../daemon/account-queries';
 import { useConnectService } from '../../../daemon/sign-in-queries';
+import { useRemoteHost } from '../../../hosts/remote-host';
 import { SettingsSectionKey } from '../sections';
 import { useMcpSignIns, useStartMcpSignIn } from '../../../daemon/trust-queries';
 
 /**
  * One click that sets a service up for a project's account (the daemon adds its server, approves it and starts
  * the sign-in), then says what is left: a browser sign-in under way with a way to open it again, or, for a
- * Claude Code account, `/mcp` to run there. A failure shows the daemon's words with Try Again.
+ * Claude Code account, `/mcp` to run there. A failure shows the daemon's words with Try Again. In a window
+ * showing another Mac, the daemon opens a Codex account's page on that Mac's screen, so the button says so
+ * before it starts, and a Claude Code account's terminal is that Mac's.
  */
 export function ConnectServiceButton({
   service,
@@ -51,6 +56,13 @@ export function ConnectServiceButton({
   const finished = useRef(false);
   const navigate = useNavigate();
   const row = signIns.data?.rows.find((r) => r.accountId === accountId && r.key === serverKey);
+  const host = useRemoteHost();
+  const account = useAccounts().data?.find((a) => a.id === accountId);
+  // A Codex account's page opens on the host; a Claude Code account's sign-in is a terminal's.
+  const opensOn =
+    host !== null && account !== undefined && harnessOf(account) === 'codex' ? host : null;
+  // A remote window says where a sign-in opens before it starts, so it waits to know the account's harness.
+  const kindUnknown = host !== null && account === undefined;
 
   // A Codex account is done once its sign-in is; the daemon has run the service's follow-on by then.
   const done =
@@ -74,9 +86,13 @@ export function ConnectServiceButton({
     return (
       <Stack gap={4} align="flex-end">
         <Text size="sm">
-          {terminal === undefined
-            ? `Finish in Claude Code: run /mcp and sign in to ${label}.`
-            : `Finish in your terminal: run the command, then /mcp and sign in to ${label}.`}
+          {host !== null
+            ? terminal === undefined
+              ? `Run this in Claude Code on ${host.name}: /mcp, and sign in to ${label}.`
+              : `Run these in a terminal on ${host.name}: the command, then /mcp, and sign in to ${label}.`
+            : terminal === undefined
+              ? `Finish in Claude Code: run /mcp and sign in to ${label}.`
+              : `Finish in your terminal: run the command, then /mcp and sign in to ${label}.`}
         </Text>
         <Group gap="xs">
           <CopyButton value={command}>
@@ -109,7 +125,9 @@ export function ConnectServiceButton({
           </Text>
         ) : (
           <Text size="sm" c="dimmed">
-            Signing In in Your Browser…
+            {host === null
+              ? 'Signing In in Your Browser…'
+              : `Signing In in a Browser on ${host.name}…`}
           </Text>
         )}
         {row === undefined ? null : (
@@ -134,6 +152,11 @@ export function ConnectServiceButton({
     );
   return (
     <Stack gap={4} align="flex-end">
+      {opensOn === null ? null : (
+        <Text size="xs" c="dimmed" ta="right" maw={420}>
+          This opens a browser on {opensOn.name}. Finish it there (Screen Sharing).
+        </Text>
+      )}
       {connect.isError ? (
         <Text size="xs" c="red" ta="right" maw={420}>
           {connect.error.message}
@@ -154,7 +177,12 @@ export function ConnectServiceButton({
             Open Trust
           </Button>
         ) : null}
-        <Button size="compact-sm" loading={connect.isPending} onClick={press}>
+        <Button
+          size="compact-sm"
+          loading={connect.isPending}
+          disabled={kindUnknown}
+          onClick={press}
+        >
           {connect.isError ? 'Try Again' : `Connect ${label}`}
         </Button>
       </Group>

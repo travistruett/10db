@@ -1699,6 +1699,48 @@ describe('runner', () => {
       expect(stopCalls).toBeGreaterThan(0);
     });
 
+    it('stops a fenced-off runner on a context reading that repeats the last one', async () => {
+      // The repeat is not written, so the check can't depend on the write.
+      engine = await createTestEngine({
+        Alpha: [
+          [
+            { do: 'context', percentage: 10 },
+            { do: 'await_message', contains: 'go' },
+            { do: 'context', percentage: 10 },
+            { do: 'hang' },
+          ],
+        ],
+      });
+      let inner: SessionHandle | undefined;
+      let stopCalls = 0;
+      interceptStart((h) => {
+        inner = h;
+        return {
+          ...h,
+          stop: () => {
+            stopCalls += 1;
+            return h.stop();
+          },
+        };
+      });
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await waitFor(
+        () => listSessions(engine.store.db, workstream.id)[0]?.providerSessionId ?? undefined,
+      );
+      await waitFor(() => (ws(workstream.id).contextPct === 10 ? true : undefined));
+      engine.state.write((ctx) => {
+        acquireLease(
+          ctx,
+          workstream.id,
+          'other-daemon',
+          new Date(Date.now() + 60_000).toISOString(),
+        );
+      });
+      inner?.send('go');
+      await waitFor(() => (stopCalls > 0 ? true : undefined));
+    });
+
     it.each([['a cancel', 'CANCELLED', () => engine.runner.cancel(ws0())]])(
       'settles %s that lands while the finished turn is stopping',
       async (_name, expected, act) => {

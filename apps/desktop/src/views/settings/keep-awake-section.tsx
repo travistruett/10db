@@ -24,7 +24,11 @@ export function KeepAwakeSection() {
       <SettingRow
         label="Keep the Mac Awake"
         description={
-          status.data?.active ? 'Keeping the Mac awake now.' : 'Not keeping the Mac awake now.'
+          status.data?.active
+            ? status.data.reachable
+              ? 'Held awake by Stay Reachable.'
+              : 'Keeping the Mac awake now.'
+            : 'Not keeping the Mac awake now.'
         }
       >
         <Group justify="flex-end">

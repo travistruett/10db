@@ -19,7 +19,9 @@ import {
 } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
+import type { HostRef } from '../../daemon/connection';
 import { useStartMcpSignIn } from '../../daemon/trust-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 
 const SOURCE_LABELS: Readonly<Record<YourMcpSource, string>> = {
   [YourMcpSource.ClaudeJson]: '~/.claude.json',
@@ -38,14 +40,16 @@ function runs(server: YourMcpServerDto): string {
   return `Runs ${[server.command ?? '', ...server.args].join(' ').trim()}`;
 }
 
-function signInWords(row: McpSignInRowDto): string {
+function signInWords(row: McpSignInRowDto, host: HostRef | null): string {
   switch (row.state) {
     case McpSignInState.SignedIn:
       return 'Signed in';
     case McpSignInState.NotSignedIn:
       return 'Not signed in';
     case McpSignInState.SigningIn:
-      return 'Signing in in your browser…';
+      return host === null
+        ? 'Signing in in your browser…'
+        : `Signing in in a browser on ${host.name}…`;
     case McpSignInState.Failed:
     case McpSignInState.Unknown:
       return row.message ?? COULDNT_READ;
@@ -79,7 +83,11 @@ function SignInButton({ row, server }: { readonly row: McpSignInRowDto; readonly
   );
 }
 
-/** Each account's sign-in to the server: the account, its state, and the button that moves it on. */
+/**
+ * Each account's sign-in to the server: the account, its state, and the button that moves it on. The
+ * daemon opens a Codex account's page, so in a window showing another Mac it opens on that Mac's screen,
+ * and the list says so before a sign-in starts.
+ */
 function SignIns({
   server,
   signIns,
@@ -89,37 +97,49 @@ function SignIns({
   readonly signIns: readonly McpSignInRowDto[];
   readonly ownClaudeCode: readonly McpSignInOwnClaudeDto[];
 }) {
+  const host = useRemoteHost();
   if (signIns.length === 0 && ownClaudeCode.length === 0) return null;
+  const waiting = signIns.some((row) => row.state !== McpSignInState.SignedIn);
   return (
-    <Table verticalSpacing={4} horizontalSpacing="xs" withRowBorders={false} fz="xs">
-      <Table.Tbody>
-        {signIns.map((row) => (
-          <Table.Tr key={row.accountId}>
-            <Table.Td w={180} style={{ whiteSpace: 'nowrap' }}>
-              {row.accountLabel}
-            </Table.Td>
-            <Table.Td c={row.state === McpSignInState.Failed ? 'red' : 'dimmed'}>
-              {signInWords(row)}
-            </Table.Td>
-            <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
-              <SignInButton row={row} server={server.name} />
-            </Table.Td>
-          </Table.Tr>
-        ))}
-        {ownClaudeCode.map((account) => (
-          // 10db holds no sign-in state for these: Claude Code keeps it in its own store.
-          <Table.Tr key={account.accountId}>
-            <Table.Td w={180} style={{ whiteSpace: 'nowrap' }}>
-              {account.accountLabel}
-            </Table.Td>
-            <Table.Td c="dimmed">
-              Signs in through your own Claude Code (<Code fz="xs">/mcp</Code>)
-            </Table.Td>
-            <Table.Td />
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </Table>
+    <Stack gap={4}>
+      {host !== null && waiting ? (
+        <Text size="xs" c="dimmed">
+          This opens a browser on {host.name}. Finish it there (Screen Sharing).
+        </Text>
+      ) : null}
+      <Table verticalSpacing={4} horizontalSpacing="xs" withRowBorders={false} fz="xs">
+        <Table.Tbody>
+          {signIns.map((row) => (
+            <Table.Tr key={row.accountId}>
+              <Table.Td w={180} style={{ whiteSpace: 'nowrap' }}>
+                {row.accountLabel}
+              </Table.Td>
+              <Table.Td c={row.state === McpSignInState.Failed ? 'red' : 'dimmed'}>
+                {signInWords(row, host)}
+              </Table.Td>
+              <Table.Td ta="right" style={{ whiteSpace: 'nowrap' }}>
+                <SignInButton row={row} server={server.name} />
+              </Table.Td>
+            </Table.Tr>
+          ))}
+          {ownClaudeCode.map((account) => (
+            // 10db holds no sign-in state for these: Claude Code keeps it in its own store.
+            <Table.Tr key={account.accountId}>
+              <Table.Td w={180} style={{ whiteSpace: 'nowrap' }}>
+                {account.accountLabel}
+              </Table.Td>
+              <Table.Td c="dimmed">
+                {host === null
+                  ? 'Signs in through your own Claude Code'
+                  : `Signs in through Claude Code on ${host.name}`}{' '}
+                (<Code fz="xs">/mcp</Code>)
+              </Table.Td>
+              <Table.Td />
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Stack>
   );
 }
 

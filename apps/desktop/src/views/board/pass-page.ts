@@ -1,8 +1,8 @@
-import type { BatchDto, TaskDto, WorkstreamDto } from '@10db/contracts';
+import type { BatchDto, TaskDto, WorkstreamSummaryDto } from '@10db/contracts';
 
 /** A task's latest run and the batch it ships in, as the Board shows them. */
 export interface BoardRun {
-  readonly workstream: WorkstreamDto | undefined;
+  readonly workstream: WorkstreamSummaryDto | undefined;
   readonly batch: BatchDto | undefined;
 }
 
@@ -13,7 +13,7 @@ export interface BoardRun {
  */
 export function boardRun(
   task: Pick<TaskDto, 'passId'>,
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): BoardRun {
   if (batch?.passId != null && batch.passId !== task.passId)

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ProjectDto, TaskDto, WorkstreamDto } from '@10db/contracts';
+import { ProjectDto, TaskDto, WorkstreamDto, WorkstreamSummaryDto } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -108,7 +108,7 @@ beforeAll(async () => {
   // Beta asks a question and then calls a repo MCP tool. Nobody watches a Board task, so the
   // question is answered at once and the tool call skipped, both kept (T4).
   await waitForAsync(async () => {
-    const all = await api.get('/workstreams?active=false', z.array(WorkstreamDto));
+    const all = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
     return all.length === 2 && all.every((w) => w.state === 'DONE') ? all : undefined;
   });
   await daemon.stop();

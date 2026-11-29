@@ -13,7 +13,7 @@ import {
   type ProfileScores,
   type Provider,
 } from '@10db/contracts';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -108,13 +108,46 @@ export function getModelProfile(db: DbReader, id: ModelProfileId): ModelProfileD
   return toDto(row);
 }
 
-export function listModelProfiles(db: DbReader): ModelProfileDto[] {
+/** The catalogue by model then effort; `provider` and `models` narrow it in the query (an empty `models` picks none). */
+export function listModelProfiles(
+  db: DbReader,
+  filter: { readonly provider?: Provider; readonly models?: readonly string[] } = {},
+): ModelProfileDto[] {
+  if (filter.models?.length === 0) return [];
+  const where: SQL[] = [];
+  if (filter.provider !== undefined) where.push(eq(schema.modelProfiles.provider, filter.provider));
+  if (filter.models !== undefined)
+    where.push(inArray(schema.modelProfiles.model, [...filter.models]));
   return db
     .select()
     .from(schema.modelProfiles)
+    .where(and(...where))
     .orderBy(asc(schema.modelProfiles.model), asc(schema.modelProfiles.effort))
     .all()
     .map(toDto);
+}
+
+/** The first profile of a model in catalogue order (lowest effort), whichever provider lists it. */
+export function findModelProfileOfModel(db: DbReader, model: string): ModelProfileDto | undefined {
+  const row = db
+    .select()
+    .from(schema.modelProfiles)
+    .where(eq(schema.modelProfiles.model, model))
+    .orderBy(asc(schema.modelProfiles.model), asc(schema.modelProfiles.effort))
+    .get();
+  return row ? toDto(row) : undefined;
+}
+
+/** Whether the catalogue holds any profile of the provider. */
+export function hasModelProfiles(db: DbReader, provider: Provider): boolean {
+  return (
+    db
+      .select({ id: schema.modelProfiles.id })
+      .from(schema.modelProfiles)
+      .where(eq(schema.modelProfiles.provider, provider))
+      .limit(1)
+      .get() !== undefined
+  );
 }
 
 /** Hand-edited scores or cost make the profile `manual`, so the sync leaves it alone, unless the patch names its source. */

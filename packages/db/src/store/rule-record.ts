@@ -1,13 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  DecisionRule,
-  EventType,
-  RULE_MARKS_KEPT,
-  type ProjectId,
-  type RuleStatsDto,
-} from '@10db/contracts';
+import { DecisionRule, RULE_MARKS_KEPT, type ProjectId, type RuleStatsDto } from '@10db/contracts';
 import * as schema from '../schema';
+import { isPostedNotice } from './activity';
 import { listActiveProjects } from './projects';
 import { askingRules } from './rule-asking';
 import { getAppSetting, setAppSetting } from './settings';
@@ -118,7 +113,7 @@ export function ruleStats(
       })
       .from(events)
       .where(
-        sql`${events.type} = ${EventType.NoticePosted} AND ${events.at} >= ${since}
+        sql`${isPostedNotice} AND ${events.at} >= ${since}
           AND ${ruleOf} IS NOT NULL AND ${inScope}`,
       )
       .groupBy(ruleOf)

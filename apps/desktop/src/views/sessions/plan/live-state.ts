@@ -3,7 +3,7 @@ import {
   TaskStatus,
   WorkstreamState,
   type TaskDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 
 /** A task's state in the words Factory's task list and the task drawer use, with its status color. */
@@ -17,7 +17,7 @@ const REMOVED: LiveWord = { word: 'Removed', color: 'gray' };
 /** The word for one accepted task: gone from the Board, queued behind another run, or its column's. */
 export function taskLiveWord(
   task: TaskDto | undefined,
-  workstream: WorkstreamDto | undefined,
+  workstream: WorkstreamSummaryDto | undefined,
 ): LiveWord {
   if (task === undefined || task.status === TaskStatus.Cancelled) return REMOVED;
   if (workstream?.state === WorkstreamState.Queued) return { word: 'Queued', color: 'blue' };

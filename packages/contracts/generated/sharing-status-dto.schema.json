@@ -94,6 +94,10 @@
           "error"
         ]
       }
+    },
+    "stayReachable": {
+      "default": false,
+      "type": "boolean"
     }
   },
   "required": [

@@ -3,7 +3,7 @@ import {
   TaskStatus,
   WorkstreamState,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
   type WorkstreamId,
 } from '@10db/contracts';
 
@@ -41,14 +41,38 @@ export interface LiveTask {
  * When a run last did anything: a finished or failed run's last change (its finish), else its last activity,
  * else its last change.
  */
-export function lastMoment(ws: WorkstreamDto): string {
+export function lastMoment(ws: WorkstreamSummaryDto): string {
   if (ws.state === S.Done || ws.state === S.Failed) return ws.updatedAt;
   return ws.lastActivityAt ?? ws.updatedAt;
 }
 
+/**
+ * Whether a run's line says something from its steps: the step a working run is at, and the step a failed
+ * run stopped at. The run list leaves steps out, so these runs are read one by one.
+ */
+export function saysStep(ws: Pick<WorkstreamSummaryDto, 'state'>): boolean {
+  switch (ws.state) {
+    case S.Starting:
+    case S.Running:
+    case S.HandingOff:
+    case S.Verifying:
+    case S.TakenOver:
+    case S.Failed:
+      return true;
+    case S.Queued:
+    case S.Held:
+    case S.WaitingHuman:
+    case S.Recovering:
+    case S.PausedLimit:
+    case S.Done:
+    case S.Cancelled:
+      return false;
+  }
+}
+
 /** Which section a run sits in; null when it shows nowhere (cancelled, closed, or finished too long ago). */
 function groupOf(
-  ws: WorkstreamDto,
+  ws: WorkstreamSummaryDto,
   task: LiveTask | undefined,
   tasksKnown: boolean,
   now: number,
@@ -91,14 +115,14 @@ function groupOf(
  * nothing in it left out. Runs of tasks a live UI Workbench pass holds are the pass's row, not their own.
  */
 export function liveGroups(
-  workstreams: readonly WorkstreamDto[],
+  workstreams: readonly WorkstreamSummaryDto[],
   tasks: ReadonlyMap<TaskId, LiveTask>,
   /** Every shown project's tasks were read, so a task missing from `tasks` was closed. */
   tasksKnown: boolean,
   heldByPass: ReadonlySet<TaskId>,
   now: number,
-): { readonly group: LiveGroup; readonly rows: readonly WorkstreamDto[] }[] {
-  const latest = new Map<TaskId, WorkstreamDto>();
+): { readonly group: LiveGroup; readonly rows: readonly WorkstreamSummaryDto[] }[] {
+  const latest = new Map<TaskId, WorkstreamSummaryDto>();
   for (const ws of workstreams) {
     if (heldByPass.has(ws.taskId)) continue;
     const named = tasks.get(ws.taskId)?.workstreamId;
@@ -114,12 +138,12 @@ export function liveGroups(
     )
       latest.set(ws.taskId, ws);
   }
-  const by = new Map<LiveGroup, WorkstreamDto[]>();
+  const by = new Map<LiveGroup, WorkstreamSummaryDto[]>();
   for (const ws of latest.values()) {
     const group = groupOf(ws, tasks.get(ws.taskId), tasksKnown, now);
     if (group !== null) by.set(group, [...(by.get(group) ?? []), ws]);
   }
-  const at = (ws: WorkstreamDto): number => new Date(lastMoment(ws)).getTime();
+  const at = (ws: WorkstreamSummaryDto): number => new Date(lastMoment(ws)).getTime();
   return ORDER.flatMap((group) => {
     const rows = by.get(group);
     return rows === undefined ? [] : [{ group, rows: [...rows].sort((a, b) => at(b) - at(a)) }];

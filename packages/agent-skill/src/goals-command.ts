@@ -1,4 +1,4 @@
-import { GoalDto, GoalStatus } from '@10db/contracts';
+import { GoalDto, GoalStatus, listReachSearch } from '@10db/contracts';
 import { z } from 'zod';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
@@ -111,6 +111,11 @@ export async function goalsCommand(args: readonly string[], deps: CommandDeps): 
     );
   }
   const goal = await read(deps, `/goals/${goalId}`, GoalDto);
-  const tasks = await read(deps, `/projects/${project.id}/tasks`, z.array(TaskView));
+  // The goal's finished tasks may be older than the list's default window, so the goal is named.
+  const tasks = await read(
+    deps,
+    `/projects/${project.id}/tasks${listReachSearch({ goalId: goal.id })}`,
+    z.array(TaskView),
+  );
   deps.out(goalText(goal, statusWords(row.digest.status), new Map(tasks.map((t) => [t.id, t]))));
 }

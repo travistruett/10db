@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { GitTrustError } from '../git';
 import { ParkedError } from '../inbox';
 import { hashToken } from './tokens';
+import { measureWork, WorkKind } from '../slow-work';
 import { ClaimWaits } from './claim-wait';
 import { CHAT_TOOL_DESCRIPTIONS } from './chat-tools';
 import { SHAPE_TOOL_DESCRIPTIONS } from './shape-tools';
@@ -236,7 +237,9 @@ export function createMcpHandler(deps: McpDeps): (req: Request) => Promise<Respo
         { description: tool.description, inputSchema: tool.schema },
         async (args: unknown) => {
           try {
-            const output = await tool.run(tool.schema.parse(args));
+            const output = await measureWork(WorkKind.Mcp, `mcp ${tool.name}`, () =>
+              tool.run(tool.schema.parse(args)),
+            );
             // A tool whose result is pictures answers image blocks, which the session sees as its result.
             if (output instanceof ToolImages) {
               // Before the answer, so a session that gets the pictures as a message has them by its next request.

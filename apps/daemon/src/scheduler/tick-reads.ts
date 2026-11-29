@@ -1,0 +1,141 @@
+import {
+  NotFoundError,
+  OPEN_PASS_STATES,
+  passHoldsTasks,
+  type AccountId,
+  type BatchDto,
+  type BatchId,
+  type PassDto,
+  type ProjectDto,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import {
+  activeClaimLookup,
+  claimConflictIn,
+  dependencyWaits,
+  getClaimHolderRun,
+  listActiveProjects,
+  listLivePasses,
+  readQueuedRuns,
+  type AccountRow,
+  type ClaimAsk,
+  type ClaimHolderLookup,
+  type ClaimHolderRun,
+  type DbReader,
+  type DependencyWait,
+  type QueuedTask,
+  type WorkstreamRow,
+} from '@10db/db';
+import { queuingPairsReader } from '../mcp';
+
+type DeadlockPairs = ReturnType<ReturnType<typeof queuingPairsReader>>;
+
+/** An open pass and the active project it belongs to. */
+export interface OpenPass {
+  readonly pass: PassDto;
+  readonly project: ProjectDto;
+}
+
+/**
+ * What one scheduler tick reads about the queued runs: the runs with their tasks, projects, accounts and
+ * batches read once, and the rest (dependencies, claims, claim holders, deadlock records, passes) read
+ * the first time a check asks and kept for the tick. A tick therefore reads the same number of rows
+ * whether two runs wait or two hundred. Reads go stale only as the tick itself writes: `launched` says so.
+ */
+export interface TickReads {
+  /** The queued runs, oldest first. */
+  readonly runs: readonly WorkstreamRow[];
+  task(id: TaskId): QueuedTask;
+  project(id: ProjectId): ProjectDto;
+  account(id: AccountId): AccountRow;
+  /** The batch a run works in, or null for a run with none. */
+  batch(id: BatchId | null): BatchDto | null;
+  /** The pass that still holds the task as a pass task, if any. */
+  passOf(task: QueuedTask): PassDto | undefined;
+  /** The project's oldest pass that still holds Your folder, if any. */
+  folderPass(projectId: ProjectId): PassDto | undefined;
+  /** Each active project's open, closing or abandoning pass. */
+  openPasses(): readonly OpenPass[];
+  /** Whether the run has had a session. */
+  hasSession(id: WorkstreamId): boolean;
+  /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
+  dependencyWaits(taskId: TaskId): readonly DependencyWait[];
+  claimConflict(ask: ClaimAsk): ReturnType<typeof claimConflictIn>;
+  /** The run that holds a claim, with its task's title. */
+  holder(id: WorkstreamId): ClaimHolderRun;
+  /** The deadlock records that queue this run behind another. */
+  queuingPairs(id: WorkstreamId): DeadlockPairs;
+  /** A launch wrote claims and deadlock records: what was read of them is read again. */
+  launched(): void;
+}
+
+function must<V>(found: V | undefined, kind: string, id: string): V {
+  if (found === undefined) throw new NotFoundError(kind, id);
+  return found;
+}
+
+export function createTickReads(db: DbReader): TickReads {
+  const read = readQueuedRuns(db);
+  let claims: ClaimHolderLookup | null = null;
+  let pairs: ReturnType<typeof queuingPairsReader> | null = null;
+  let live: PassDto[] | null = null;
+  let active: ProjectDto[] | null = null;
+  const holders = new Map<WorkstreamId, ClaimHolderRun>();
+  const waits = new Map<TaskId, readonly DependencyWait[]>();
+
+  const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
+
+  return {
+    runs: read.runs,
+    task: (id) => must(read.tasks.get(id), 'task', id),
+    project: (id) => must(read.projects.get(id), 'project', id),
+    account: (id) => must(read.accounts.get(id), 'account', id),
+    batch: (id) => (id === null ? null : must(read.batches.get(id), 'batch', id)),
+    passOf(task) {
+      if (task.passId === null) return undefined;
+      const pass = must(read.passes.get(task.passId), 'pass', task.passId);
+      return passHoldsTasks(pass.state) ? pass : undefined;
+    },
+    folderPass(projectId) {
+      return livePasses()
+        .filter((pass) => pass.projectId === projectId)
+        .toSorted((a, b) =>
+          a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
+        )[0];
+    },
+    openPasses() {
+      return (active ??= listActiveProjects(db)).flatMap((project) => {
+        const pass = livePasses().find(
+          (p) => p.projectId === project.id && OPEN_PASS_STATES.includes(p.state),
+        );
+        return pass ? [{ pass, project }] : [];
+      });
+    },
+    hasSession: (id) => read.started.has(id),
+    dependencyWaits(taskId) {
+      if (!read.dependents.has(taskId)) return [];
+      const known = waits.get(taskId) ?? dependencyWaits(db, taskId);
+      waits.set(taskId, known);
+      return known;
+    },
+    claimConflict(ask) {
+      claims ??= activeClaimLookup(db);
+      return claimConflictIn(claims, ask);
+    },
+    holder(id) {
+      const known = holders.get(id) ?? getClaimHolderRun(db, id);
+      holders.set(id, known);
+      return known;
+    },
+    queuingPairs(id) {
+      pairs ??= queuingPairsReader(db);
+      return pairs(id);
+    },
+    launched() {
+      claims = null;
+      pairs = null;
+    },
+  };
+}

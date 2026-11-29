@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useDevices, useRevokeDevice } from '../../daemon/device-queries';
 import { useSharing } from '../../daemon/sharing-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { PairDeviceModal } from './pair-device-modal';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
@@ -39,6 +40,7 @@ export function DevicesSection() {
   const [revoking, setRevoking] = useState<DeviceDto | null>(null);
   const [pairing, setPairing] = useState(false);
   const ready = useSharing().data?.state === SharingState.Ready;
+  const host = useRemoteHost();
   const rows = devices.data ?? [];
   return (
     <Stack gap="md">
@@ -156,7 +158,7 @@ export function DevicesSection() {
           });
         }}
       >
-        {`${revoking?.label ?? 'This device'} loses access to this Mac's 10db at once. It can pair again with a new code.`}
+        {`${revoking?.label ?? 'This device'} loses access to ${host === null ? "this Mac's" : `${host.name}'s`} 10db at once. It can pair again with a new code.`}
       </ConfirmModal>
     </Stack>
   );

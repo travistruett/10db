@@ -5,6 +5,7 @@ import {
   ProjectDto,
   TaskDto,
   WorkstreamDto,
+  WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { listModelProfiles, setAppSetting } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -99,7 +100,7 @@ describe('a daemon with no catalogue to build profiles from', () => {
     });
 
     const done = await waitForAsync(async () => {
-      const all = await api.get('/workstreams?active=false', z.array(WorkstreamDto));
+      const all = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
       return all.find((w) => w.taskId === task.id && w.state === 'DONE');
     }, 30_000);
     expect(done.state).toBe('DONE');

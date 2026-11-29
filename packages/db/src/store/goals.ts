@@ -293,14 +293,27 @@ const criterionDto = (row: CriterionRow): GoalCriterionDto => ({
   provenBy: row.provenBy,
 });
 
-function toGoalDto(db: DbReader, row: GoalRow): GoalDto {
-  const criteria = db
+/** The goals' DTOs in the rows' order, their criteria and their tasks each read once for the list. */
+function toGoalDtos(db: DbReader, rows: readonly GoalRow[]): GoalDto[] {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const criteria = new Map<GoalId, CriterionRow[]>();
+  for (const c of db
     .select()
     .from(schema.goalCriteria)
-    .where(eq(schema.goalCriteria.goalId, row.id))
-    .orderBy(asc(schema.goalCriteria.position))
-    .all();
-  return {
+    .where(inArray(schema.goalCriteria.goalId, ids))
+    .orderBy(asc(schema.goalCriteria.goalId), asc(schema.goalCriteria.position))
+    .all())
+    criteria.set(c.goalId, [...(criteria.get(c.goalId) ?? []), c]);
+  const taskIds = new Map<GoalId, TaskId[]>();
+  for (const t of db
+    .select({ id: schema.tasks.id, goalId: schema.tasks.goalId })
+    .from(schema.tasks)
+    .where(inArray(schema.tasks.goalId, ids))
+    .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
+    .all())
+    if (t.goalId !== null) taskIds.set(t.goalId, [...(taskIds.get(t.goalId) ?? []), t.id]);
+  return rows.map((row) => ({
     id: row.id,
     projectId: row.projectId,
     title: row.title,
@@ -310,11 +323,11 @@ function toGoalDto(db: DbReader, row: GoalRow): GoalDto {
     ownerId: row.ownerId,
     state: row.state,
     budget: row.budget,
-    criteria: criteria.map(criterionDto),
-    taskIds: goalTaskRows(db, row.id).map((t) => t.id),
+    criteria: (criteria.get(row.id) ?? []).map(criterionDto),
+    taskIds: taskIds.get(row.id) ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-  };
+  }));
 }
 
 /** A goal's tasks in board order, cancelled ones included: the digest lists them apart. */
@@ -330,7 +343,9 @@ function goalTaskRows(db: DbReader, goalId: GoalId) {
 export function getGoal(db: DbReader, id: GoalId): GoalDto {
   const row = db.select().from(schema.goals).where(eq(schema.goals.id, id)).get();
   if (!row) throw new NotFoundError('goal', id);
-  return toGoalDto(db, row);
+  const [dto] = toGoalDtos(db, [row]);
+  if (dto === undefined) throw new NotFoundError('goal', id);
+  return dto;
 }
 
 /**
@@ -443,13 +458,37 @@ function editCriteria(
 
 /** The project's goals, oldest first. */
 export function listGoals(db: DbReader, projectId: ProjectId): GoalDto[] {
-  return db
-    .select()
-    .from(schema.goals)
-    .where(eq(schema.goals.projectId, projectId))
-    .orderBy(asc(schema.goals.createdAt), asc(schema.goals.id))
-    .all()
-    .map((row) => toGoalDto(db, row));
+  return toGoalDtos(
+    db,
+    db
+      .select()
+      .from(schema.goals)
+      .where(eq(schema.goals.projectId, projectId))
+      .orderBy(asc(schema.goals.createdAt), asc(schema.goals.id))
+      .all(),
+  );
+}
+
+/** When the person last opened each of the goals, read in one query; a goal never opened has no entry. */
+export function lastGoalViews(
+  db: DbReader,
+  goalIds: readonly GoalId[],
+  personId: PersonId,
+): Map<GoalId, string> {
+  if (goalIds.length === 0) return new Map();
+  return new Map(
+    db
+      .select({ goalId: schema.goalViews.goalId, openedAt: schema.goalViews.openedAt })
+      .from(schema.goalViews)
+      .where(
+        and(
+          inArray(schema.goalViews.goalId, [...goalIds]),
+          eq(schema.goalViews.personId, personId),
+        ),
+      )
+      .all()
+      .map((row) => [row.goalId, row.openedAt]),
+  );
 }
 
 /** A goal's tasks in board order, cancelled ones included (progress lists them apart, §8). */

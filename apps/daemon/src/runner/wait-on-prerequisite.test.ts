@@ -1,0 +1,140 @@
+import { TaskStatus, WorkstreamState } from '@10db/contracts';
+import {
+  findOpenByFoldKey,
+  getTask,
+  getWorkstream,
+  insertTask,
+  listInbox,
+  listSessions,
+  setTaskStatus,
+} from '@10db/db';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestEngine, type TestEngine } from '../../test/engine';
+import { handoffArgs } from '../../test/fixtures';
+import type { FakeScriptBook } from '../sessions';
+
+// A run that calls wait_on_prerequisite stops starting sessions, whichever way its session ends, and
+// starts again once the prerequisite is done: it neither verifies nor asks about criteria it never tried.
+
+let engine: TestEngine | undefined;
+afterEach(async () => {
+  await engine?.close();
+  engine = undefined;
+});
+
+const turn = { do: 'turn_complete' as const };
+const write = (path: string) => ({
+  do: 'tool' as const,
+  toolName: 'Write',
+  input: { file_path: path, content: 'x' },
+});
+const commit = (opId: string, paths: string[]) => ({
+  do: 'mcp' as const,
+  tool: 'commit',
+  args: { opId, paths, message: `Commit ${opId}` },
+});
+const waitOn = (taskId: string) => ({
+  do: 'mcp' as const,
+  tool: 'wait_on_prerequisite',
+  args: { opId: 'op-wait-01', taskId, why: 'The deal history is not attributed yet' },
+});
+const handOff = (opId: string) => ({
+  do: 'mcp' as const,
+  tool: 'write_handoff',
+  args: handoffArgs(opId, 'Use the attributed history once it exists'),
+});
+
+describe('a run waiting on a prerequisite', () => {
+  it.each([
+    ['hands off', true],
+    ['ends its turn', false],
+  ])(
+    'starts no session while it waits, and carries on once the prerequisite lands (%s)',
+    async (_how, handsOff) => {
+      const script: FakeScriptBook['Alpha'] = [];
+      engine = await createTestEngine({ Alpha: script });
+      const { task, workstream } = engine.addTask('Alpha');
+      const prerequisite = engine.state.write((ctx) =>
+        insertTask(ctx, task.projectId, {
+          title: 'Attribute the deal history',
+          acceptanceCriteria: ['x'],
+          areas: ['api'],
+        }),
+      );
+      script.push(
+        [
+          write('src/api/a.txt'),
+          commit('op-wait-c1', ['src/api/a.txt']),
+          waitOn(prerequisite.id),
+          ...(handsOff ? [handOff('op-wait-h1')] : []),
+          turn,
+        ],
+        [write('src/api/b.txt'), commit('op-wait-c2', ['src/api/b.txt']), turn],
+      );
+      const { db } = engine.store;
+
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
+      expect(listSessions(db, workstream.id)).toHaveLength(1);
+      expect(getTask(db, task.id).dependsOn).toEqual([prerequisite.id]);
+      // Nothing was checked against the criteria the run never attempted.
+      expect(listInbox(db, {}).filter((item) => item.kind === 'acceptance')).toEqual([]);
+      // One card says what it waits on, and no run is parked behind it.
+      const foldKey = `waits-on:${task.id}:${prerequisite.id}`;
+      const card = findOpenByFoldKey(db, task.projectId, foldKey);
+      expect(card?.title).toContain(prerequisite.title);
+      expect(card?.targets).toEqual([]);
+
+      engine.state.write((ctx) => {
+        setTaskStatus(ctx, prerequisite.id, TaskStatus.Done);
+      });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+
+      expect(findOpenByFoldKey(db, task.projectId, foldKey)).toBeUndefined();
+
+      expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
+      expect(listSessions(db, workstream.id)).toHaveLength(2);
+    },
+  );
+
+  it('lets a prerequisite on the same area run, then starts again after it', async () => {
+    const script: FakeScriptBook['Alpha'] = [];
+    const prerequisiteScript: FakeScriptBook['Alpha'] = [];
+    engine = await createTestEngine({ Alpha: script, Prerequisite: prerequisiteScript });
+    const { task, workstream } = engine.addTask('Alpha', ['api']);
+    const prerequisite = engine.addTask('Prerequisite', ['api']);
+    script.push(
+      [
+        write('src/api/a.txt'),
+        commit('op-wait-c1', ['src/api/a.txt']),
+        waitOn(prerequisite.task.id),
+        turn,
+      ],
+      [write('src/api/b.txt'), commit('op-wait-c2', ['src/api/b.txt']), turn],
+    );
+    prerequisiteScript.push([
+      write('src/api/p.txt'),
+      commit('op-wait-p1', ['src/api/p.txt']),
+      turn,
+    ]);
+    const { db } = engine.store;
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Queued);
+
+    // The waiting run holds no claim, or the prerequisite on its area could never start.
+    engine.launch(prerequisite.workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, prerequisite.workstream.id).state).toBe(WorkstreamState.Done);
+    expect(getTask(db, prerequisite.task.id).status).toBe(TaskStatus.Done);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(getWorkstream(db, workstream.id).state).toBe(WorkstreamState.Done);
+    expect(getTask(db, task.id).dependsOn).toEqual([prerequisite.task.id]);
+  });
+});

@@ -5,12 +5,13 @@ import { useAdmission } from '../daemon/admission-queries';
 import { livePassesOptions } from '../daemon/pass-queries';
 import { useDaemon } from '../daemon/provider';
 import { useInbox, useProjects, useTasksOfProjects, useWorkstreams } from '../daemon/queries';
+import { useRunSteps } from '../daemon/run-steps';
 import { PageLoading, PageLoadingShape } from '../shell/page-loading';
 import { useNow } from '../shell/relative';
 import { TitleRow } from '../shell/title-row';
 import { failureCauses, flatRows } from '../views/factory/factory-summary';
 import { GlanceTiles } from '../views/factory/glance-tiles';
-import { LiveGroup, liveGroups } from '../views/factory/live-groups';
+import { LiveGroup, liveGroups, saysStep } from '../views/factory/live-groups';
 import { livePassesOf } from '../views/factory/live-passes';
 
 /**
@@ -27,6 +28,21 @@ export function FactoryGlance() {
   const inbox = useInbox().data ?? [];
   const taskLists = useTasksOfProjects((projects.data ?? []).map((p) => p.id));
   const tasks = new Map(taskLists.flatMap((q) => q.data ?? []).map((t) => [t.id, t]));
+  // A page's run is its pass's, never a line of its own.
+  const heldByPass = new Set(
+    (passes.data ?? [])
+      .filter((view) => passHoldsTasks(view.pass.state))
+      .flatMap((view) => view.pages.map((p) => p.taskId)),
+  );
+  const groups = liveGroups(
+    runs.data ?? [],
+    tasks,
+    taskLists.every((q) => q.isSuccess),
+    heldByPass,
+    now,
+  );
+  // Failures group by the step they stopped at, which the run list leaves out: read from each failed run.
+  const runSteps = useRunSteps(groups.flatMap((g) => g.rows).filter(saysStep));
   const heading = <TitleRow title="Factory" />;
   const failedToLoad = projects.error ?? runs.error;
   if (failedToLoad !== null) {
@@ -52,21 +68,7 @@ export function FactoryGlance() {
       </>
     );
   }
-  // A page's run is its pass's, never a line of its own.
-  const heldByPass = new Set(
-    (passes.data ?? [])
-      .filter((view) => passHoldsTasks(view.pass.state))
-      .flatMap((view) => view.pages.map((p) => p.taskId)),
-  );
-  const rows = flatRows(
-    liveGroups(
-      runs.data ?? [],
-      tasks,
-      taskLists.every((q) => q.isSuccess),
-      heldByPass,
-      now,
-    ),
-  );
+  const rows = flatRows(groups, runSteps);
   // A Workbench pass with ready pages needs the builder as a card does, and one still working is running.
   const livePasses = livePassesOf(passes.data ?? [], inbox, now, () => true);
   const waitingPasses = livePasses.filter((p) => p.waiting > 0).length;

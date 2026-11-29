@@ -1,5 +1,6 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Text } from '@mantine/core';
+import { hostsAvailable } from '../../hosts/host-store';
 import { AccountsSection } from './accounts/accounts-section';
 import { AgentSkillSection } from './agent-skill-section';
 import { AllWatchpointsSection } from './all-watchpoints-section';
@@ -12,6 +13,7 @@ import { AppearanceSection } from './appearance-section';
 import { KeepAwakeSection } from './keep-awake-section';
 import { LanePermissionsSection } from './lane-permissions-section';
 import { DevicesSection } from './devices-section';
+import { HostSection } from './host-section';
 import { RemoteAccessSection } from './remote-access-section';
 import { PeopleSection } from './people/people-section';
 import { ProjectSharing } from './sharing-section';
@@ -154,6 +156,9 @@ export function SectionBody({
           <PlannedRemainder section={section} />
         </>
       );
+    case SettingsSectionKey.Host:
+      // A browser build has no hosts, so the nav leaves Host out and a typed address shows nothing either.
+      return hostsAvailable() ? <HostSection /> : null;
     case SettingsSectionKey.ProjectTrust:
       return project ? (
         <ProjectTrustSection key={project.id} project={project} />
