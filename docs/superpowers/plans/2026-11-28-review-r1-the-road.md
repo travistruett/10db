@@ -21,9 +21,11 @@ Worker signed. R2a puts links on it.
 
 **What could go wrong, and how we'd know.**
 
-- _The Worker can't reach the tunnel's name on its own zone_ (the rest of unknown 3). R0 is running that check
-  as this plan is written; the plan assumes the documented behaviour. Task 8 deploys and runs the live road
-  check with the real code; if it fails, task 8 stops and reports and nothing is switched to the Fly relay.
+- _R1's Worker can't reach the tunnel's name where R0's could._ R0 proved the fetch from a Worker on a
+  one-host route (5 MB, a stream and server-sent events arrive whole). R1's Worker is on a wildcard route that
+  also covers the tunnel's name; Cloudflare's docs say a Worker's fetch of its own zone goes to the origin and
+  skips Workers. Task 8's live road check runs the real code and shows it either way; the fix is written on
+  the card.
 - _The tunnel reaches something on the Mac._ The Seatbelt test (macOS CI job) starts a listener on a loopback port
   and fails if a process under `cloudflared`'s profile connects to it.
 - _The door forwards a request the Worker didn't sign._ The door's test sends unsigned, stale and wrongly signed
@@ -42,8 +44,10 @@ rest are this plan's.
 2. **No WebSockets through the door at first.** `cloudflared` can't upgrade to a Unix socket. Cost: an app that
    needs one shows without it, and the shell says so.
 3. **The router's 4 s timeout decides the asleep page.** Cost: a page slower than 4 s reads as asleep.
-4. **The password check stays at 100,000 iterations on the free plan** (coordinator). It costs about 11 ms of a
-   10 ms CPU limit. Cost: a rare failed sign-in until you move to the $5 plan; Test says when it happens.
+4. **The password check stays at 100,000 iterations on the free plan** (coordinator). Measured live it takes 17
+   to 21 ms of CPU, about twice the 10 ms limit, and all 60 calls still answered. Cost: if Cloudflare starts
+   holding the limit, a sign-in with a password fails until you move to the $5 plan; Test reports it. A link
+   lasts at most 7 days, so a lower count later changes only new links.
 5. **Node speaks HTTP/1.1 only,** to `cloudflared` and to Cloudflare's API. Cost: none measured.
 6. **The sandbox is the boundary, not the tunnel's configuration:** whoever can write the tunnel's ingress can
    repoint `cloudflared`, and only the profile stops it. Cost: a claim narrowed, nothing built.
@@ -78,7 +82,7 @@ The rest is for agents.
 | §2.4, §3.2: 4 WebSockets a link                       | none: the door answers an `Upgrade` with 501                                                               |
 | §2.2: `style-src 'self'`                              | the shell's markup carries no `style=` attribute                                                           |
 | §4.6: Cloudflare's no-connector error is fast         | only a clean stop is (530); a frozen connector hangs, so the Worker's 4 s limit is what shows the asleep page |
-| §2.1: PBKDF2 at 100,000                               | kept. Miniflare has no cap and no CPU limit, so no test catches either; Test reports error 1102            |
+| §2.1: PBKDF2 at 100,000                               | kept: 17 to 21 ms of CPU live, over the 10 ms limit, tolerated today. Miniflare has no cap and no CPU limit, so no test catches either; Test reports error 1102 |
 | §3.1: Test warns on a wide token                      | Test also says which account policy is missing (R0 item 11)                                                |
 | §2.1: an unsigned request to `t-*` gets the door's refusal | the Worker answers it (call 10)                                                                       |
 
@@ -105,6 +109,9 @@ The rest is for agents.
   (`minimumReleaseAge` in `pnpm-workspace.yaml` refuses a younger one). The daemon gains no dependency.
 - **Cloudflare facts come from the `cloudflare-docs` MCP server or R0's report,** never from memory. Nothing is
   created on the real account before task 8.
+- **The Worker runs on a route, never a Custom Domain, and never sets `global_fetch_strictly_public`.** Only
+  then does its fetch of the tunnel's name, on its own zone, go to the origin (the tunnel) and skip the
+  Worker's own wildcard route (Cloudflare's compatibility-flags page).
 - **A new GET route is classified in the same change** in `apps/daemon/src/screens/render-access.ts` and
   `dev-ui-access.ts`. **A contracts change runs `pnpm --filter @10db/contracts generate`** and commits what it
   writes.
@@ -343,5 +350,4 @@ engine's tasks 5 and 10 on another branch. Task 7 adds one line there and keeps 
 6. `task-6.md` (Feature): the review shell's four screens, and their screenshots.
 7. `task-7.md` (Core): Connect This Mac, Test and Disconnect: the control client, the routes, the Settings card,
    the road test.
-8. `task-8.md` (Feature): the deploy script, the setup guide, the docs, and the live road check. **The one card
-   that stops and reports if the live check fails.**
+8. `task-8.md` (Feature): the deploy script, the setup guide, the docs, and the live road check.

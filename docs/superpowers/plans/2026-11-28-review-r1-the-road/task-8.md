@@ -1,8 +1,9 @@
 # Task 8: the deploy script, the setup guide, the docs, and the live road check
 
 Read the index's Brief, "What R0 changed" and Global Constraints first. Size: Feature. Track B, last of all: every
-other task is merged. It can run while R2a is planned. **This is the one card that stops and reports if the live
-check fails.** Nothing is switched to the Fly relay: that spends money and is the builder's call.
+other task is merged. It can run while R2a is planned. R0 settled unknown 3 (a Worker's fetch through the tunnel:
+5 MB, a stream and server-sent events) and unknown 5 (CPU), so no failed check here stops the run: a failure is
+R1's own code, fixed on this card or reported with its cause.
 
 **Files.**
 
@@ -31,8 +32,7 @@ check fails.** Nothing is switched to the Fly relay: that spends money and is th
 1. `TENDB_LIVE_REVIEW_ROUTER=https://control.<domain> TENDB_LIVE_REVIEW_SETUP_KEY=<key> pnpm --filter
    @10db/daemon exec vitest run test/review-road.live.test.ts` (task 7's). It connects, starts the pinned
    `cloudflared` under its profile, runs Test and disconnects, which deletes the tunnel.
-2. Run Test's `/check` twenty times with `password: true` and count the 1102s: unknown 5's live number.
-3. Check Cloudflare is clean: no tunnel and no `t-*` record left. The Worker and its two records stay; they are
+2. Check Cloudflare is clean: no tunnel and no `t-*` record left. The Worker and its two records stay; they are
    the product.
 
 | If                                                                                   | Then                                                                                     |
@@ -40,8 +40,8 @@ check fails.** Nothing is switched to the Fly relay: that spends money and is th
 | the Keychain read, the deploy or a live call is denied by the permission system      | stop; report the command as blocked. A denial is final                                   |
 | the Worker upload answers 403 again (R0's was cleared before this run) | stop; report the error's text and which account policy it names. Commit the script, the guide and the docs first |
 | Test fails with `tunnel_down` and `cloudflared`'s log names a denied operation       | add the one allow the log names to `cloudflaredProfile`, rerun the Seatbelt test, try once more. Never `file-read*` on the home folder, never without the loopback deny |
-| the Worker's fetch of `t-<install>.<domain>` doesn't reach the tunnel (the Worker's own route answers it, or Cloudflare refuses a fetch of its own zone) | **stop and report**: the status, the `cf-ray`, what the Worker got. This is the rest of unknown 3; R1 assumed a Worker's fetch of its own zone goes to the origin |
-| it passes                                                                            | record it in the spec's §10 (rows 3 and 5) and go on to the docs                          |
+| the Worker's fetch of `t-<install>.<domain>` comes back as the Worker's own page (its wildcard route took the fetch; R0's Worker was on a one-host route, so this is new) | check `wrangler.jsonc` sets no `global_fetch_strictly_public` and the Worker has no Custom Domain. If it still happens, have `POST /installs` make a route for `t-<install>.<domain>/*` with no Worker; that needs Workers Routes Edit in the router's token, so change the guide's narrow token to match and say so in the report |
+| it passes                                                                            | go on to the docs |
 
 **The guide** (`docs/review-router-setup.md`), in the builder's order:
 
@@ -50,11 +50,14 @@ check fails.** Nothing is switched to the Fly relay: that spends money and is th
 3. the deploy token. Workers Scripts and Cloudflare Tunnel are **account** permissions in their own policy
    (Account resources → the account); a zone-scoped policy silently leaves them out (R0 item 11). DNS and
    Workers Routes are zone permissions;
-4. the narrow token for the Worker (tunnels, and the preview zone's DNS), made first, stored under
+4. the narrow token for the Worker: Cloudflare Tunnel Edit on the account and DNS Edit on the preview zone,
+   and nothing else. It must not hold Account API Tokens Write, which the deploy token was given during R0 and
+   no part of 10db needs. It is made first and stored under
    `router-token`. The wide one is never offered as the Worker's secret;
 5. the deploy, the setup key it prints, Connect This Mac, Test, and what each of Test's warnings means;
-6. the free plan: 100,000 requests a day, and that a password check can run over its 10 ms CPU limit (error
-   1102), which the $5 plan removes;
+6. the free plan: 100,000 requests a day. A password check takes 17 to 21 ms of CPU against a 10 ms limit;
+   Cloudflare answered every one in R0, and if it stops, sign-ins with a password fail with error 1102, Test
+   says so, and the $5 plan removes the limit;
 7. rotation: each of the four secrets alone; Disconnect.
 
 **The docs.**
@@ -70,14 +73,14 @@ check fails.** Nothing is switched to the Fly relay: that spends money and is th
   the label and control-token tags), §2.3 (the profile as built, HTTP/2, the edge by address, no ingress on the
   Mac, how the token reaches the child), §2.4 (no WebSockets; unknown 9's answer; the picker's tag is R2b's),
   §4.6 (what a frozen connector does), §6 ("What 'nothing listens' means now": port 7844), §9 (R1's e2e as
-  built, the road test and the live test), §10 (rows 1 to 10 and 16 with their results).
+  built, the road test and the live test), §10 (rows 1 to 10 and 16 with their results: R0's report for 1 to 8, tasks 1 and 5 for 9, 10 and 16).
 - Cite a decision by path only once its file is on the branch (tasks 3, 4 and 5 write three).
 
 **State-table rows:** none. **Tests:** none added; the live test is task 7's.
 
-**Report.** Besides the usual: the live check's result line by line, the count of 1102s, what is left on the
+**Report.** Besides the usual: the live check's result line by line, what is left on the
 Cloudflare account, and the follow-ups for the coordinator (the forwarder for port 7844; a loopback port for
 the door so WebSockets work; a sandbox for the door if task 1 fell back to a plain child).
 
 **Spec:** "R0 and the first unattended run" (the hand-over, the stop rule); "2.3 `cloudflared`" (a dedicated
-account); "9. Tests and docs" (R1's docs); "10. Unknowns" (rows 3 and 5, and "If R0 fails on 1 to 4").
+account); "9. Tests and docs" (R1's docs); "10. Unknowns" (rows 3 and 5, as R0 settled them).

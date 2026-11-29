@@ -41,7 +41,8 @@ bodies (the two tables in the index) are schemas in the same file, each a `z.str
   `minimumReleaseAge` may refuse it tonight, so take the one before). `workerd` has an install script: add it to
   `allowBuilds` in `pnpm-workspace.yaml` with a one-line reason, or `strictDepBuilds` fails the install.
   `wrangler.jsonc` declares the Durable Object class `Install` with `new_sqlite_classes`, the variables the index
-  lists, and no route (task 8's deploy adds them). Scripts: `typecheck`, `lint`, `test`, as the other packages
+  lists, no route (task 8's deploy adds them), no Custom Domain and no `global_fetch_strictly_public` flag (index,
+  Global Constraints). Scripts: `typecheck`, `lint`, `test`, as the other packages
   name them, so `make precheck` and `check-changed` pick the package up; run `make precheck` to prove it.
 - `workerd` runs in both CI environments (R0, unknown 8), so the package's tests run in the shards with no change
   to `ci.yml`.

@@ -80,7 +80,8 @@ Value card: `why_new=permissions`. No test of the proxy's streaming: the road te
 
 **Decision to write** (named in words until its file exists): a link's password is checked at 100,000 PBKDF2
 iterations on Cloudflare's free plan, and Test reports a CPU overrun. Why: the coordinator's ruling in the
-index's call 4; the cost is a rare failed sign-in.
+index's call 4, with R0's live numbers (17 to 21 ms against 10 ms, every call answered) and that a link lasts at
+most 7 days, so a later change of the count reaches only new links.
 
 **Until this lands,** tasks 6 and 7 have no router to run against.
 
