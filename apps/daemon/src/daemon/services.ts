@@ -164,6 +164,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
+import { windowBatches, windowTasks } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -643,6 +644,7 @@ export function createServices(deps: {
       return project;
     },
     listTasks: (projectId) => listTasks(db, projectId),
+    listTaskWindow: (projectId, reach) => windowTasks(listTasks(db, projectId), reach),
     createTask: makeTask,
     async newEvalTask(projectId, request) {
       const project = getProject(db, projectId);
@@ -750,7 +752,19 @@ export function createServices(deps: {
       return deps.starter.startBatch(projectId, input);
     },
     // The store lists oldest first; the API answers newest first.
-    listBatches: (projectId) => listBatches(db, { projectId }).reverse(),
+    listBatchWindow(projectId, reach) {
+      if (reach.history === true)
+        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
+      const listed = listTasks(db, projectId);
+      const inWindow = new Set(windowTasks(listed, reach).map((t) => t.id));
+      const leftOut = new Set(listed.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
+      return windowBatches(
+        listBatches(db, { projectId }),
+        listWorkstreams(db, { projectId }),
+        leftOut,
+        reach,
+      );
+    },
     openPass(projectId, input) {
       refuseArchived(db, projectId);
       return openWhenBusy(deps.openWhenBusy, {

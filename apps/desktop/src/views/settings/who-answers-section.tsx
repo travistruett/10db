@@ -8,7 +8,7 @@ import { EmptyState } from '../../shell/empty-state';
 import { useGoals } from '../../daemon/goal-queries';
 import { useJudgeStatus } from '../../daemon/judge-queries';
 import { usePeople, useRoutingRules, useSetRoutingRules } from '../../daemon/people';
-import { useTasks } from '../../daemon/queries';
+import { useNamedReach, useTasks } from '../../daemon/queries';
 import { categoryWord } from '../inbox/route-line';
 import { AddRouteModal } from './add-route-modal';
 import { HelpHint } from './help-hint';
@@ -34,7 +34,11 @@ export function WhoAnswersSection({ project }: { readonly project: ProjectDto })
   const rules = useRoutingRules(project.id);
   const people = usePeople();
   const goals = useGoals(project.id);
-  const tasks = useTasks(project.id);
+  // A route can name a task finished long ago, which is in no default list.
+  const routedTasks = (rules.data ?? []).flatMap((rule) =>
+    rule.taskId === null ? [] : [rule.taskId],
+  );
+  const tasks = useTasks(project.id, useNamedReach(project.id, routedTasks));
   const judge = useJudgeStatus();
   const save = useSetRoutingRules(project.id);
   const [adding, setAdding] = useState(false);
