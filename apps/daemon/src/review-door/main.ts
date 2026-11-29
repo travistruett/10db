@@ -4,14 +4,18 @@
  * calls the daemon, and exits when its stdin closes, so a daemon that dies takes it along.
  *
  * Started as `node review-door.mjs <folder>`; reads the key and then reload lines on stdin and
- * writes table and mail lines on stdout. Until it checks signatures it answers 401 to every request.
+ * writes table and mail lines on stdout. It answers only what the Worker signed (`requests.ts`).
  */
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Duplex } from 'node:stream';
+import type { OpenAnswer } from './forward';
+import { LinkLimits } from './limits';
 import { DoorInLine, lineOf, parseLine, SOCKET_FILE } from './lines';
+import { answerRequest, refuseConnect, refuseUpgrade } from './requests';
 import { DoorTable, TABLE_FILE } from './table';
 
 /** Limits held before any signature is checked. */
@@ -33,8 +37,30 @@ if (dir === undefined || !isAbsolute(dir)) {
 process.umask(0o077);
 
 let key: Buffer | null = null;
+let table: DoorTable | null = null;
 let dropped = 0;
 let listening: Promise<void> | null = null;
+const limits = new LinkLimits();
+const answers = new Set<OpenAnswer>();
+
+function serve(request: IncomingMessage, response: ServerResponse): void {
+  // The socket binds only on the key line, so a request never comes without a key.
+  if (key === null) {
+    response.destroy();
+    return;
+  }
+  answerRequest(
+    {
+      key,
+      table,
+      limits,
+      answers,
+      mail: () => process.stdout.write(lineOf({ kind: 'mail' })),
+    },
+    request,
+    response,
+  );
+}
 
 const server: Server = createServer(
   {
@@ -45,15 +71,16 @@ const server: Server = createServer(
   },
   (request, response) => {
     clearTimeout(firstHeaders.get(request.socket));
-    response.writeHead(401, {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Referrer-Policy': 'no-referrer',
-      'X-Robots-Tag': 'noindex',
-    });
-    response.end('Not signed by the router.\n');
+    serve(request, response);
   },
 );
 server.maxConnections = MAX_CONNECTIONS;
+server.on('connect', (_request: IncomingMessage, socket: Duplex) => {
+  refuseConnect(socket);
+});
+server.on('upgrade', (_request: IncomingMessage, socket: Duplex) => {
+  refuseUpgrade(socket);
+});
 // Node's header limit starts with the first byte, so a socket that sends none would stay open: each
 // gets the same limit from its connection until its first request.
 const firstHeaders = new WeakMap<Socket, NodeJS.Timeout>();
@@ -80,7 +107,19 @@ function drop(): void {
   process.stderr.write(`review door: dropped an unreadable line (${String(dropped)} so far)\n`);
 }
 
-/** Reads the table file and reports its version when it is the one the daemon named. */
+/** Ends the open answers of every link and generation `next` no longer has. */
+async function endGone(next: DoorTable): Promise<void> {
+  const gone = [...answers].filter(({ link, generation }) => {
+    const kept = next.links.find((l) => l.label === link.label && l.epoch === link.epoch);
+    return kept?.generations.some((g) => g.number === generation.number) !== true;
+  });
+  await Promise.all(gone.map((answer) => answer.end()));
+}
+
+/**
+ * Reads the table file and, when it is the version the daemon named, serves it: what left the table
+ * has its open answers ended before the version is reported.
+ */
 async function reload(folder: string, version: number): Promise<void> {
   let text: string;
   try {
@@ -94,7 +133,9 @@ async function reload(folder: string, version: number): Promise<void> {
     process.stderr.write(`review door: the table is not version ${String(version)}\n`);
     return;
   }
-  // The door forwards nothing yet, so the table is checked and reported, not kept.
+  table = read;
+  limits.setTable(read);
+  await endGone(read);
   process.stdout.write(lineOf({ kind: 'table', version }));
 }
 
