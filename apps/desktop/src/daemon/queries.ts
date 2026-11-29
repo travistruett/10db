@@ -55,6 +55,7 @@ import { z } from 'zod';
 import { useRenderMode } from '../screens/render-context';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
+import { writeRun } from './run-live';
 
 /** Query keys; events invalidate by prefix (`['tasks']` covers every project's task list). */
 export const queryKeys = {
@@ -452,13 +453,9 @@ function refetchInBackground(queryClient: QueryClient, keys: readonly QueryKey[]
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
 }
 
-/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once. */
+/** Writes a workstream a mutation returned into every cached run list, so a row shows it at once and no list is read again. */
 function writeWorkstream(queryClient: QueryClient, saved: WorkstreamDto): void {
-  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
-    Array.isArray(runs)
-      ? runs.map((run) => (run.id === saved.id ? { ...run, ...saved } : run))
-      : runs,
-  );
+  writeRun(queryClient, WorkstreamSummaryDto.parse(saved));
 }
 
 /** Writes the context a run has used into every cached run list. */
@@ -520,10 +517,17 @@ export function useCreateTask(projectId: ProjectId) {
 const START_VIEWS: readonly QueryKey[] = [
   queryKeys.inbox,
   ['tasks'],
-  ['workstreams'],
   queryKeys.projects,
   ['batches'],
 ];
+
+/**
+ * A start answers the run it made, which joins the run lists; one that joined a batch answers the batch, and
+ * its runs arrive with their own events.
+ */
+function writeStarted(queryClient: QueryClient, started: TaskStartResult): void {
+  if ('taskId' in started) writeWorkstream(queryClient, started);
+}
 
 export function useStartTask() {
   const { client } = useDaemon();
@@ -531,7 +535,8 @@ export function useStartTask() {
   return useMutation({
     mutationFn: async (taskId: TaskId) =>
       readJson(await client.tasks[':taskId'].start.$post({ param: { taskId } }), TaskStartResult),
-    onSuccess: () => {
+    onSuccess: (started) => {
+      writeStarted(queryClient, started);
       refetchInBackground(queryClient, START_VIEWS);
     },
   });
@@ -555,7 +560,8 @@ export function useStartTaskOver() {
         ),
         TaskStartResult,
       ),
-    onSuccess: () => {
+    onSuccess: (started) => {
+      writeStarted(queryClient, started);
       refetchInBackground(queryClient, START_VIEWS);
     },
   });
@@ -571,19 +577,15 @@ export function useRunNext() {
         await client.tasks[':taskId']['run-next'].$post({ param: { taskId } }),
         RunNextResult,
       ),
-    onSuccess: () => {
-      refetchInBackground(queryClient, [['tasks'], ['workstreams']]);
+    onSuccess: (result) => {
+      writeWorkstream(queryClient, result.workstream);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }
 
 /** A hold or a removal changes the task's run, its column and, for a removed run, its batch. */
-const TASK_VIEWS: readonly QueryKey[] = [
-  ['tasks'],
-  ['workstreams'],
-  queryKeys.projects,
-  ['batches'],
-];
+const TASK_VIEWS: readonly QueryKey[] = [['tasks'], queryKeys.projects, ['batches']];
 
 /** Sets a started task that has not run aside (`POST /tasks/:taskId/hold`): its run leaves the queue and keeps its worktree. */
 export function useHoldTask() {
@@ -641,13 +643,8 @@ export function useReopenTask() {
   });
 }
 
-/** A batch action changes the project's strip, its workstreams and its tasks' columns. */
-const BATCH_VIEWS: readonly QueryKey[] = [
-  queryKeys.projects,
-  ['batches'],
-  ['workstreams'],
-  ['tasks'],
-];
+/** A batch action changes the project's strip and its tasks' columns; its runs follow with their own events. */
+const BATCH_VIEWS: readonly QueryKey[] = [queryKeys.projects, ['batches'], ['tasks']];
 
 export function useShipBatch() {
   const { client } = useDaemon();
@@ -683,7 +680,7 @@ export function useCancelWorkstream() {
       readJson(await client.workstreams[':id'].cancel.$post({ param: { id } }), WorkstreamDto),
     onSuccess: (saved) => {
       writeWorkstream(queryClient, saved);
-      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }
@@ -702,7 +699,7 @@ export function useRetryWorkstream() {
       ),
     onSuccess: (saved) => {
       writeWorkstream(queryClient, saved);
-      refetchInBackground(queryClient, [['workstreams'], ['tasks']]);
+      refetchInBackground(queryClient, [['tasks']]);
     },
   });
 }

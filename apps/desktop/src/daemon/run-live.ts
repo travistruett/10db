@@ -1,4 +1,11 @@
-import { isTerminal, WorkstreamId, WorkstreamSummaryDto, type DaemonEvent } from '@10db/contracts';
+import {
+  InboxItemId,
+  isTerminal,
+  WorkstreamId,
+  WorkstreamSummaryDto,
+  type DaemonEvent,
+  type InboxItemDto,
+} from '@10db/contracts';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson, type DaemonClient } from './client';
@@ -48,26 +55,54 @@ export function writeRun(queryClient: QueryClient, run: WorkstreamSummaryDto): v
 }
 
 const RunNamed = z.object({ workstreamId: WorkstreamId });
+const SendNamed = z.object({ inboxItemId: InboxItemId });
 
 /**
- * The run an event is about, when it says so itself: a run's own events, and the claims, handoffs and
- * evidence recorded for one. Those change the run's row, so the row is read and patched; any other event
- * leaves the run lists to the invalidations of its type.
+ * The runs an event changes the rows of, so each is read and patched into the run lists: a run's own events,
+ * the claims, handoffs, evidence and sessions that name one in their data, and a send, which changes the
+ * `waitingOn` of the runs its card targets (`cards` are the open cards the app holds). A send whose card is not
+ * held names the runs that show a wait, the ones it could end. Events that name no run change none.
  */
-export function runOf(event: DaemonEvent): WorkstreamId | null {
-  if (event.entityType === 'workstream') {
-    const id = WorkstreamId.safeParse(event.entityId);
-    return id.success ? id.data : null;
+export function runsOf(
+  queryClient: QueryClient,
+  event: DaemonEvent,
+  cards: readonly InboxItemDto[],
+): WorkstreamId[] {
+  switch (event.entityType) {
+    case 'workstream': {
+      const id = WorkstreamId.safeParse(event.entityId);
+      return id.success ? [id.data] : [];
+    }
+    case 'claim':
+    case 'handoff':
+    case 'evidence':
+    case 'session': {
+      const named = RunNamed.safeParse(event.data);
+      return named.success ? [named.data.workstreamId] : [];
+    }
+    case 'stakeholder_send': {
+      const named = SendNamed.safeParse(event.data);
+      if (!named.success) return [];
+      const card = cards.find((c) => c.id === named.data.inboxItemId);
+      return card === undefined
+        ? runsWaitingOnSomeone(queryClient)
+        : card.targets.map((target) => target.workstreamId);
+    }
+    default:
+      return [];
   }
-  if (
-    event.entityType === 'claim' ||
-    event.entityType === 'handoff' ||
-    event.entityType === 'evidence'
-  ) {
-    const named = RunNamed.safeParse(event.data);
-    return named.success ? named.data.workstreamId : null;
+}
+
+/** The runs a cached run list shows waiting on someone outside the app. */
+function runsWaitingOnSomeone(queryClient: QueryClient): WorkstreamId[] {
+  const waiting = new Set<WorkstreamId>();
+  for (const [, runs] of queryClient.getQueriesData<WorkstreamSummaryDto[]>({
+    queryKey: RUN_LISTS_KEY,
+  })) {
+    for (const run of Array.isArray(runs) ? runs : [])
+      if (run.waitingOn !== null) waiting.add(run.id);
   }
-  return null;
+  return [...waiting];
 }
 
 export interface RunPatcher {

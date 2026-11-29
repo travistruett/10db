@@ -4,7 +4,13 @@ import { http, HttpResponse, type HttpHandler } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, eventStream, renderWithDaemon, server } from '../test/daemon';
 import { daemonEvent, workstreamDto } from '../test/fixtures';
-import { eventStreamUrl, invalidationsFor, useEventStream } from './events';
+import {
+  EVENT_INVALIDATIONS,
+  eventStreamUrl,
+  INVALIDATIONS,
+  invalidationsFor,
+  useEventStream,
+} from './events';
 import { useProjects, useWorkstreams } from './queries';
 
 function Stream({ onEvent }: { readonly onEvent?: (event: DaemonEvent) => void }) {
@@ -183,6 +189,11 @@ describe('useEventStream', () => {
     );
     await screen.findByText('WAITING_HUMAN');
     expect(listReads).toBe(2);
+  });
+
+  it('names no run list for any event: a run changes by patching its row', () => {
+    const named = [...Object.values(INVALIDATIONS), ...Object.values(EVENT_INVALIDATIONS)].flat();
+    expect(named.filter((key) => key[0] === 'workstreams')).toEqual([]);
   });
 
   it('reads no task or goal list again for an event a session sends once per tool call', () => {
