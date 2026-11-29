@@ -29,16 +29,16 @@ export interface AcceptanceCardProps {
 /** From here the evidence starts open: the Mac's pane has the room, a phone keeps it folded under the counts. */
 const WIDE_QUERY = '(min-width: 48em)';
 
-/** The fold's header: how many criteria are unconfirmed and whether an extra behaviour is named. */
+/** The fold's header: how many checks are unconfirmed and whether an extra behaviour is named. */
 const evidenceHeader = (unmet: number, extra: boolean): string =>
-  [unmet === 0 ? null : `${String(unmet)} unconfirmed`, extra ? '1 extra' : null]
+  [unmet === 0 ? null : `${String(unmet)} not confirmed`, extra ? '1 extra' : null]
     .filter((part) => part !== null)
     .join(', ');
 
 /**
- * Criteria 10db could not prove on work that went on, after sending it back for proof as often as its budget
- * allows, or that only the builder can prove: the builder accepts them without proof, drops them from the task,
- * or sends them back with a note, which files a follow-up task. The run never waits on this card.
+ * What 10db could not confirm on work that went on, after asking for more as often as its budget allows, or
+ * that only the builder can confirm: the builder says it looks done, says it is not needed, which takes it off
+ * the task, or says it needs work with a note, which files a follow-up task. The run never waits on this card.
  */
 export function AcceptanceCard({
   item,
@@ -110,7 +110,8 @@ export function AcceptanceCard({
         decision={decisionLine(item)}
         sendBack={{
           label: 'What Needs to Change',
-          description: 'The follow-up task gets this note.',
+          buttonLabel: 'Needs Work',
+          description: 'A new task to fix it gets this note.',
           note,
           onNote,
           onSend: (trimmed) => {
@@ -122,7 +123,7 @@ export function AcceptanceCard({
           item.options.some((o) => o.label === AcceptanceChoice.Drop)
             ? [
                 {
-                  label: 'Drop It',
+                  label: 'Not Needed',
                   disabled: answer.pending,
                   onClick: () => {
                     answer.respond({ choice: AcceptanceChoice.Drop });
@@ -132,7 +133,7 @@ export function AcceptanceCard({
             : []
         }
         primary={{
-          label: 'Accept Without Proof',
+          label: 'Looks Done',
           loading: answer.pending,
           onClick: () => {
             answer.respond({ choice: AcceptanceChoice.Accept });

@@ -52,7 +52,7 @@ function Criteria({ workstreamId }: { readonly workstreamId: WorkstreamId }) {
   return (
     <Stack gap={4}>
       <Text size="sm" fw={500}>
-        Acceptance Criteria
+        What the Task Asked For
       </Text>
       <List size="sm" spacing={2}>
         {criteria.map((criterion, index) => (
@@ -192,7 +192,7 @@ export function CheckCard({
           pending: answer.pending,
         }}
         primary={{
-          label: 'Approve and Finish',
+          label: 'Looks Good',
           loading: answer.pending,
           disabled: loadingChanges,
           onClick: () => {

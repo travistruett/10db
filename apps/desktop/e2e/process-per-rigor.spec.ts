@@ -119,16 +119,16 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
   const planText = 'PLAN ONE: write notes/pair.txt.';
   await openPlanCard(page, title, planText);
   await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Building', exact: true })).toBeVisible();
   // The bar says what each answer does, and Send Back is named by its effect.
   await expect(
-    page.getByText('Approve starts the build. Re-plan sends it back with your note.'),
+    page.getByText('Start Building begins the work. Re-plan sends the plan back with your note.'),
   ).toBeVisible();
   // The rows of the panel hold a flag's Dismiss button inside the option, which axe reports as
   // nested-interactive; the card beside them is scanned.
   await expectAccessible(page, 'inbox, plan card');
 
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Start Building', exact: true }).click();
   await expect(page.getByRole('main').getByText(planText)).toBeHidden();
 
   // Build commits, Review and QA approve, and the task is done.
@@ -160,7 +160,7 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
 
   // Finish the task so no card is left for the specs after this one.
-  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByRole('button', { name: 'Start Building', exact: true }).click();
   await page.getByRole('link', { name: /^Board/ }).click();
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),

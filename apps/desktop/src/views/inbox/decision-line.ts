@@ -28,14 +28,14 @@ export function acceptanceCounts(item: InboxItemDto): { unmet: number; extra: bo
   };
 }
 
-/** The card's header already counts the criteria, so the line says only where the work is and what the answers do. */
+/** The card's header already counts what is unconfirmed, so the line says only where the work is and what the answers do. */
 function acceptanceLine(item: InboxItemDto): string {
   const shipped =
-    item.detail?.['reviewFollows'] === true ? 'The work went on to review.' : 'Already shipped.';
+    item.detail?.['reviewFollows'] === true ? 'The work moved on to review.' : 'Already shipped.';
   const drop = item.options.some((o) => o.label === AcceptanceChoice.Drop)
-    ? ' Drop It takes the criteria off the task.'
+    ? ' Not Needed stops asking for it.'
     : '';
-  return `${shipped} Accept Without Proof changes nothing.${drop} Send Back files a fix task.`;
+  return `${shipped} Looks Done leaves it as it is.${drop} Needs Work files a task to fix it.`;
 }
 
 /** The card's body already names the areas the change touched, so the line says only what the answers do. */
@@ -45,10 +45,7 @@ const WATCHPOINT_LINE =
 function flagLine(item: InboxItemDto, facts: DecisionFacts): string | null {
   const { retry, abandon } = facts.batch ?? { retry: false, abandon: false };
   if (retry || abandon) {
-    return [
-      retry ? 'Retry ships the batch again.' : null,
-      abandon ? 'Abandon gives up on it.' : null,
-    ]
+    return [retry ? 'Try Again ships it once more.' : null, abandon ? 'Give Up drops it.' : null]
       .filter((clause) => clause !== null)
       .join(' ');
   }
@@ -81,9 +78,9 @@ export function decisionLine(item: InboxItemDto, facts: DecisionFacts = {}): str
       return WATCHPOINT_LINE;
     case InboxKind.Check:
       // The card's body says how many commits are ready.
-      return 'Approve and Finish lands the work and finishes the task.';
+      return 'Looks Good merges the work and finishes the task.';
     case InboxKind.Plan:
-      return 'Approve starts the build. Re-plan sends it back with your note.';
+      return 'Start Building begins the work. Re-plan sends the plan back with your note.';
     case InboxKind.Proposal:
       return proposalLine(item);
     case InboxKind.Flag:
