@@ -4,6 +4,7 @@ import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/pr
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { ReviewLabel } from '@10db/contracts';
 import type { Logger } from '../log';
 import { resolveReviewDoor } from '../paths';
 import { systemProcessTable } from '../sandbox';
@@ -19,6 +20,10 @@ export interface DoorHost {
   /** Writes the table by rename, tells the door, and resolves once the door reports that version. */
   setTable(table: DoorTable): Promise<void>;
   onMail(listener: () => void): () => void;
+  /** A label's answer bytes since its `quotaFrom`, as the door counts them in this run. */
+  onUsed(
+    listener: (used: { label: ReviewLabel; quotaFrom: string; bytes: number }) => void,
+  ): () => void;
   /** The door went away without `stop`. */
   onExit(listener: () => void): () => void;
   stop(): Promise<void>;
@@ -140,6 +145,9 @@ export function createDoorHost(deps: {
   const socketPath = join(deps.dir, SOCKET_FILE);
   const ledger = join(deps.ledgerDir, LEDGER_FILE);
   const mailListeners = new Set<() => void>();
+  const usedListeners = new Set<
+    (used: { label: ReviewLabel; quotaFrom: string; bytes: number }) => void
+  >();
   const exitListeners = new Set<() => void>();
   let running: Running | null = null;
   let starting = false;
@@ -235,6 +243,11 @@ export function createDoorHost(deps: {
       case 'mail':
         for (const listener of mailListeners) listener();
         return;
+      case 'used': {
+        const { label, quotaFrom, bytes } = line;
+        for (const listener of usedListeners) listener({ label, quotaFrom, bytes });
+        return;
+      }
     }
   }
 
@@ -375,6 +388,10 @@ export function createDoorHost(deps: {
     onMail(listener) {
       mailListeners.add(listener);
       return () => mailListeners.delete(listener);
+    },
+    onUsed(listener) {
+      usedListeners.add(listener);
+      return () => usedListeners.delete(listener);
     },
     onExit(listener) {
       exitListeners.add(listener);

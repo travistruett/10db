@@ -2,8 +2,7 @@
 
 The review door: the process `cloudflared` hands the Worker's requests to, on a Unix socket in its own
 folder (spec "2.4 The door"). Built: its launch, its folder, the host, the line protocol, the signature,
-the table, forwarding, the adapter's headers and the limits. Not built: the picker's tag (R2b), carrying a
-link's byte count across a restart (R2a), WebSockets
+the table, forwarding, the adapter's headers and the limits. Not built: the picker's tag (R2b), WebSockets
 (`docs/architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
 
 - `main.ts` is the door's entry, bundled as `review-door.mjs` beside `daemon.mjs` (`scripts/build.ts`) and
@@ -12,7 +11,9 @@ link's byte count across a restart (R2a), WebSockets
   module, no database, no daemon token. It never calls the daemon. It runs as `node <entry> <folder>`.
 - Lines are JSON, one a line, parsed with zod on both sides (`lines.ts`); an unreadable one is dropped and
   counted. stdin: `{"kind":"key","key":<base64>}` once, then `{"kind":"reload","version":n}`. stdout:
-  `{"kind":"table","version":n}` once the door serves table `n`, `{"kind":"mail"}`. The key reaches the
+  `{"kind":"table","version":n}` once the door serves table `n`, `{"kind":"mail"}`, and
+  `{"kind":"used","label":…,"quotaFrom":…,"bytes":n}`: a label whose count changed, at most once every 10 s,
+  and every label (and each count a table ended) before each `table` line; `onUsed` hears it. The key reaches the
   door on stdin only, never argv, env or a file. The door binds its socket on the key line, and answers a
   reload only once it listens, so a reported table means a bound socket. It exits when stdin closes.
 - The folder is `~/.10db/review-door/` (0700), or `<TENDB_DATA_DIR>/review-door` when that is set; the
@@ -24,7 +25,7 @@ link's byte count across a restart (R2a), WebSockets
   records the group's id and its leader's `ps` start time in `<ledgerDir>/review-door.json`, and at a
   start ends a recorded group that is still the one it started (the leader has that start time, or is
   gone while the group lives on). Every signal goes to the group: under srt the spawned pid is srt's
-  host and the door its grandchild. `setTable` writes `table.json` by rename, writes the reload line and
+  host and the door its grandchild. `setTable` (the tunnel's supervisor is its one caller) writes `table.json` by rename, writes the reload line and
   waits up to 5 s for the door to report that version; `stop` sends SIGTERM, then SIGKILL after 3 s.
   The door's own exit goes to `onExit`; restarting it is the road's supervisor's.
 - `door-launch.ts` (`gateDoorLaunch`) runs the door under the gate's sandbox (srt and Seatbelt), which
@@ -52,24 +53,27 @@ link's byte count across a restart (R2a), WebSockets
   its epoch; `mail` only `-` with session `-`; `open` a link's generation, answered by a 302 to its
   `route` with its `cookies`. Anything else under `/__10db/` is 404. A link's request needs its label in
   the table, the table's epoch, an unexpired `expiresAt` and a generation in the link. Every refusal of a
-  frame is 401 with no body; the reason goes to stderr with a correlation id, never a path or a value.
+  frame is 401 with no body and `DOOR_REFUSED_HEADER: 1`, the mark the router reads as the door's (an
+  app's 401 never carries it); a `Content-Length` that isn't a safe integer is 400; the reason goes to stderr with a correlation id, never a path or a value.
 - `table.ts` is the table's schema. Beyond the plan's fields each link carries `shellOrigin`, which
-  `framing: rewrite` puts in `frame-ancestors` (of each comma-joined policy). A `route` can't start `//` or
-  hold a backslash. Cookies may carry no `Domain`, labels and generation numbers
+  `framing: rewrite` puts in `frame-ancestors` (of each comma-joined policy). A `route` is the contracts' `LinkRoute`: no leading `//`, no backslash. Cookies may carry no `Domain`, labels and generation numbers
   are unique.
 - `forward.ts` is the one road to a guest server: `127.0.0.1:<port>` of the frame's generation, `Host` set to
   its `host`, no agent, no redirect followed. Removed on the way in: hop-by-hop headers and those `Connection`
   names, `X-Forwarded-*`, `Cf-*`, `X-10db-*` and the two `__Host-tendb-` cookies; removed on the way out:
-  hop-by-hop headers, `Clear-Site-Data`, a `Set-Cookie` named `__Host-tendb-` in any case, and a cookie's
-  `Domain`. The body's framing is set from what Node's parser read, whatever the method: one
+  hop-by-hop headers, `Clear-Site-Data`, `DOOR_REFUSED_HEADER`, a `Set-Cookie` whose pair holds `__Host-tendb-` in any
+  case (a nameless `=__Host-tendb-review=x` too), and a cookie's `Domain`. A `Transfer-Encoding` coding
+  other than `chunked` (the `gzip` of `gzip, chunked`) goes on as `Content-Encoding`: `cloudflared` takes no
+  other transfer coding. The body's framing is set from what Node's parser read, whatever the method: one
   `Content-Length`, else chunked, else no body, and a `Connection` header can't name either away. So a body
   never reaches the guest as a request of its own. A status outside
   200-999 is a 502, and a request that throws answers 502 rather than end the door. `adapter.ts` then applies
   `framing` and adds the two fixed headers (`Referrer-Policy`, `X-Robots-Tag`) to every answer, the door's own
   included; a request with `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies
   stream, never read.
-- `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted down in memory from
-  `quotaBytesLeft` and restarted only when a new table names another amount. An answer whose
+- `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted by label in memory from the
+  table's `quotaFrom` and started from zero only when a table names another `quotaFrom`, never for a new
+  epoch or amount; what is left is `quotaBytesLeft` less the count. A chunk that doesn't fit uses up the rest. An answer whose
   `Content-Length` is over what is left gets 429; one that runs past it is cut.
 - A reload serves the new table first, then ends every open answer whose link (label and epoch) or
   generation it no longer has, waits for those sockets to close, and only then reports the version.

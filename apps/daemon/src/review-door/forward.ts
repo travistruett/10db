@@ -1,4 +1,5 @@
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
+import { DOOR_REFUSED_HEADER } from '@10db/contracts';
 import { adaptAnswerHeaders } from './adapter';
 import type { LinkLimits } from './limits';
 import type { DoorGeneration, DoorLink } from './table';
@@ -98,12 +99,14 @@ export function inboundHeaders(raw: readonly string[], host: string): string[] {
   return out;
 }
 
-/** A `Set-Cookie` value the app may send: none of the router's, and none with a `Domain`. */
+/**
+ * A `Set-Cookie` value the app may send: none of the router's, and none with a `Domain`. A pair that
+ * holds the prefix anywhere is dropped: a browser reads a nameless `=__Host-tendb-review=x` as that
+ * cookie.
+ */
 function appSetCookie(value: string): string | null {
   const [pair = '', ...attributes] = value.split(';');
-  const at = pair.indexOf('=');
-  const name = (at < 0 ? pair : pair.slice(0, at)).trim().toLowerCase();
-  if (name.startsWith(REVIEW_COOKIE_PREFIX)) return null;
+  if (pair.toLowerCase().includes(REVIEW_COOKIE_PREFIX)) return null;
   const kept = attributes.filter((attribute) => {
     const [attributeName = ''] = attribute.split('=');
     return attributeName.trim().toLowerCase() !== 'domain';
@@ -116,15 +119,41 @@ function appSetCookie(value: string): string | null {
  * reach other hosts with a `Domain` cookie, or sign the reviewer out with `Clear-Site-Data`.
  */
 export function outboundHeaders(raw: readonly string[]): string[] {
-  const kept = endToEnd(raw, (name) => name === 'clear-site-data');
+  // The door's mark on its own refusals is never the app's to send.
+  const kept = endToEnd(raw, (name) => name === 'clear-site-data' || name === DOOR_REFUSED_HEADER);
   const out: string[] = [];
+  const contentCodings: string[] = [];
   for (let i = 0; i + 1 < kept.length; i += 2) {
     const name = kept[i] ?? '';
-    let value: string | null = kept[i + 1] ?? '';
-    if (name.toLowerCase() === 'set-cookie') value = appSetCookie(value);
-    if (value !== null) out.push(name, value);
+    const value = kept[i + 1] ?? '';
+    const lower = name.toLowerCase();
+    if (lower === 'content-encoding') contentCodings.push(value);
+    else if (lower !== 'set-cookie') out.push(name, value);
+    else {
+      const cookie = appSetCookie(value);
+      if (cookie !== null) out.push(name, cookie);
+    }
   }
+  contentCodings.push(...transferCodings(raw));
+  if (contentCodings.length > 0) out.push('Content-Encoding', contentCodings.join(', '));
   return out;
+}
+
+/**
+ * The codings of the app's `Transfer-Encoding` other than `chunked`, such as the `gzip` of
+ * `gzip, chunked`. Node takes the chunks off but leaves the body coded, and `cloudflared` takes no
+ * transfer coding but `chunked`, so they go on as `Content-Encoding`, which a browser undoes.
+ */
+function transferCodings(raw: readonly string[]): string[] {
+  const codings: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    if (raw[i]?.toLowerCase() !== 'transfer-encoding') continue;
+    for (const coding of (raw[i + 1] ?? '').split(',')) {
+      const lower = coding.trim().toLowerCase();
+      if (lower !== '' && lower !== 'chunked' && lower !== 'identity') codings.push(lower);
+    }
+  }
+  return codings;
 }
 
 export function forward(input: {
