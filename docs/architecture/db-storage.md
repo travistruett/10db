@@ -169,7 +169,7 @@ these stores. Add a line here when a migration adds or changes a store.
 
 ## Review links
 
-- Review links, migration 0128 (generated; `store/review-links.ts`, review loop spec §8): `review_links`, one row per link a builder shared:
+- Review links, migrations 0128 and 0129 (generated; `store/review-links.ts`, review loop spec §8): `review_links`, one row per link a builder shared:
   its page (`project_id`, `pass_id`, `task_id`, `route`), the router's `label` (unique) and `hostname`,
   `secret_hash` (the lower-case hex SHA-256 of the link's secret; the store never sees a secret), `state`
   (`creating`, `ready`, `failed`, `broken`, `ended`) with its `failure`, the guest `commands` and `adapter` as
