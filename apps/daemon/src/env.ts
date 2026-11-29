@@ -93,7 +93,7 @@ const DaemonEnv = z.object({
   // Test only: the builder's signed-in OAuth MCP server the live OAuth rows connect: `<name>` (Linear's server
   // under that name) or `<name>=<https url>`.
   TENDB_LIVE_OAUTH_SERVER: z.string().min(1).optional(),
-  // Test only: a file auto-mode.live.test.ts appends each row's observations to.
+  // Test only: a file the live tests (auto-mode, lane-sandbox, eval-reach) append each row's observations to.
   TENDB_LIVE_REPORT: z.string().min(1).optional(),
   // Test only: runs codex.live.test.ts against the real codex on a local fake model, signed in to nothing.
   TENDB_LIVE_CODEX: z.enum(['0', '1']).optional(),
@@ -103,6 +103,13 @@ const DaemonEnv = z.object({
   // TENDB_LIVE_REVIEW_SETUP_KEY, its setup key. The test keeps its secrets in memory, never the Keychain.
   TENDB_LIVE_REVIEW_ROUTER: z.url().optional(),
   TENDB_LIVE_REVIEW_SETUP_KEY: z.string().min(1).max(200).optional(),
+  // Test only: the builder's Ampsio checkout that eval-reach.live.test.ts clones and probes on Docker Desktop.
+  TENDB_LIVE_EVAL_COMPOSE: z.string().startsWith('/').optional(),
+  // Test only: with TENDB_LIVE_EVAL_COMPOSE, the OpenRouter provisioning key the spike mints its keys with. The
+  // test keeps it in memory, never in a file, the Keychain or its output.
+  TENDB_LIVE_OPENROUTER_PROVISIONING_KEY: z.string().min(1).max(200).optional(),
+  // Test only: how many calls the spike keeps in flight against a minted key's limit; absent is 8.
+  TENDB_LIVE_EVAL_CONCURRENCY: z.coerce.number().int().min(1).max(64).optional(),
 });
 export type DaemonEnv = z.infer<typeof DaemonEnv>;
 

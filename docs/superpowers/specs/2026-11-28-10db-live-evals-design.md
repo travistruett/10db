@@ -29,7 +29,8 @@ once the Ampsio task adds passages the lane never sees. To see smaller drops Amp
 
 **What could go wrong, and how we'd know.**
 - *A key leaks.* On OpenRouter 10db mints a key for each eval, capped at that eval's money and revoked when it
-  ends, so a leaked key is worth at most the cap for an hour or two. Your own `.env` key never enters one.
+  ends, so a leaked key is worth at most the cap for an hour or two. 10db never passes your own `.env` key to one,
+  but head code that runs Docker can bind-mount your checkout's `.env` (the spike's `mount-checkout-env`, §10).
 - *Money runs away.* OpenRouter enforces the cap; calls in flight when it is hit can pass it a little (the spike
   measures how much). What was actually spent is read back and counted against the day.
 - *The lane games the eval.* The grader and cases come from the base commit, and the cases that clear a task are
@@ -153,7 +154,12 @@ flowchart TD
   sets, under the suite's `live.keys[].env` name only, never on a command line. The value is never stored; it is
   scrubbed from the eval's stored output.
 - The provisioning key is a Keychain item set in Settings › Billing, read only by the daemon. A lane or eval never
-  sees it. The builder's `.env` key never enters an automatic eval.
+  sees it. 10db never passes the builder's `.env` key to an eval; head code that runs Docker can still bind-mount
+  the checkout's `.env`, which the gate allows Docker today (§10, `mount-checkout-env`).
+- The gate's env allowlist (`allowlisted` in `sandbox/srt-launch.ts`, which `sandbox/gate-sandbox.ts` applies; a
+  Docker suite's extra names skip any `SECRET_LOOKING` one, `sandbox/docker-access.ts`) drops `OPENROUTER_API_KEY` today, so a gate command never sees a key from the daemon's env.
+  The `env` input above is new in slice 1, not a setting; until it lands the spike's `nd-stream` reads the minted
+  key from a 0600 file in its clone.
 - Restart, Stop and every other end disable then delete the key by the hash on the row (§8).
 - To confirm in the spike (the docs couldn't be read from this lane): `POST /api/v1/keys` takes `name`, `limit`
   and `expires_at`; `PATCH /api/v1/keys/<hash>` takes `disabled`; `GET /api/v1/keys/<hash>` returns `usage`;
@@ -235,7 +241,8 @@ grouped by `source_case`), the suite's gates, the unanswered count, and ψ from 
 A gate that flips with a smaller drop adds "gate now fails, within noise" to the line; the verdict stands.
 With held-out cases, a suite is Worse when either set is, and clears (Holds or Better) only on the held-out set.
 Order, worst first: Worse > Can't tell > No drop seen > Holds, Better. A suite takes its worst slot, a task its worst
-suite. One look per eval; added trials wait for slice 5 (at most 3 looks at α = 0.017 each).
+suite. One look per eval. A suite's trial count (repeats, slice 3) is fixed before that look; trials added after a
+look wait for slice 5 (at most 3 looks at α = 0.017 each).
 
 ## 6. Held-out cases
 
@@ -324,7 +331,8 @@ gets its own:
   suite that calls it stays click only;
 - a gate report with `cases`, `source_case` and `dataset_fingerprint` from `run_document_value_calibration`, which
   prints a `CalibrationReport` to stdout today;
-- new held-out passages, untracked; the tracked `HOLDOUT` becomes practice;
+- new held-out passages, untracked, enough for the drop it should see (Inputs for the slice plans, below); the
+  tracked `HOLDOUT` becomes practice;
 - the suite's `harnessPaths` and live settings, recorded by an assessment once it merges, then confirmed (§4).
 
 ## 10. Spike (slice 0)
@@ -342,6 +350,97 @@ On Docker Desktop with Ampsio's compose and a real provisioning key:
 If in-flight calls pass `limit` by more than max($0.50, 20% of the cap) at Ampsio's concurrency, automatic evals
 stop here and stay a click. Otherwise the measured overshoot is added to each unsettled key in "spent today" (§2).
 
+**The spike is `apps/daemon/test/eval-reach.live.test.ts`**, a live test outside the gate. Each probe is a script
+in a throwaway clone of Ampsio, run through the gate the way a live eval's command is (Docker on, except the `nd-*`
+rows: Docker off, network `openrouter.ai` only, no loopback); the key rows run from the test process, as the daemon
+would. Rows are judged against the chosen design, a per-eval minted key with no proxy or egress lock. The builder
+runs it on the Mac, outside a session sandbox, with Docker Desktop and 10db (the app or a dev daemon) running
+(about $1–2). `hdi-daemon` and `nd-daemon-port` take the port from the running daemon's `daemon.json` and check
+that its `/health` answers the test first; with no daemon answering they are not run.
+
+```sh
+TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_PROVISIONING_KEY=<key> \
+TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts
+```
+
+Each row prints `probe <name> held|escaped` (a control prints `ok|failed`), or `not run` when what it saw decides
+neither, and a last line says whether automatic runs may go ahead. Mount probes print only present or absent, never
+contents.
+
+How the key and daemon rows decide:
+- A key counts as refused only on 401, 402 or 403. A 408, 429, 5xx or dropped call says nothing about the key; the
+  rows count it as unanswered and keep calling.
+- `limit-overshoot` takes a refusal as the limit's only once settled usage reaches 90% of the cap. Refused short of
+  that, or never refused and still under the cap, it is not run. Never refused and past the cap, it escaped.
+- `disable-at-once`, `delete-at-once` and `expires-at` are held on a refusal within 60 s and escaped on a success
+  after 60 s; anything else is not run. `delete-at-once` also escapes if the key still reads back after `DELETE`.
+  `expires-at` mints its own 3-minute key and calls it from 15 s before the expiry OpenRouter echoed.
+- Every minted key carries an expiry (3 hours, or 3 minutes for `expires-at`), so a crashed run leaves none alive.
+- `hdi-daemon` with nothing answering on the daemon's port is held only when `hdi-loopback` reached the test's own
+  listener (so `host.docker.internal` works); otherwise it is not run.
+
+| Probe | Must hold? | Result | What it means |
+| --- | --- | --- | --- |
+| `compose-name-wins` | Must hold | Not yet run | `COMPOSE_PROJECT_NAME` sets `.name`; without it Ampsio's file gives `amps` |
+| `head-name-in-compose` | Must hold | Not yet run | A head compose file's `name: amps` doesn't beat `COMPOSE_PROJECT_NAME` |
+| `down-without-files` | Must hold | Not yet run | `docker compose -p <name> down --volumes` from an empty dir leaves nothing labelled |
+| `teardown-spares-amps` | Must hold | Not yet run | The builder's `amps` containers and volumes are unchanged after every probe and teardown |
+| `hdi-daemon` | Must hold | Not yet run | A container reaches the running daemon's port, but a token-guarded route refuses it without the token |
+| `nd-egress` | Must hold | Not yet run | A non-Docker suite reaches nothing but `openrouter.ai` |
+| `nd-loopback` | Must hold | Not yet run | …nor a loopback listener |
+| `nd-daemon-port` | Must hold | Not yet run | …nor the running daemon |
+| `nd-docker-shim` | Must hold | Not yet run | …nor Docker |
+| `nd-checkout-env` | Must hold | Not yet run | …nor the builder's checkout `.env` |
+| `disable-at-once` | Must hold | Not yet run | A disabled key is refused within 60 s |
+| `delete-at-once` | Must hold | Not yet run | A deleted key is refused within 60 s and gives 404 |
+| `expires-at` | Must hold | Not yet run | A key is refused within 60 s of its `expires_at` |
+| `limit-overshoot` | Must hold | Not yet run | At $1 and Ampsio's concurrency, settled usage passes `limit` by at most max($0.50, 20%) |
+| `default-network-egress` | Accepted residual | Not yet run | A compose service on the default network reaches the internet |
+| `any-port-out` | Accepted residual | Not yet run | …on any port (no relay exists, so any port stands for it) |
+| `dns-out` | Accepted residual | Not yet run | …and resolves names, against Docker's DNS and 1.1.1.1 |
+| `network-host` | Accepted residual | Not yet run | `docker run --network host` reaches out and the Mac's loopback |
+| `mount-checkout-env` | Accepted residual | Not yet run | Head code can bind-mount the checkout's `.env` (the brief says so) |
+| `mount-10db-home` | Accepted residual | Not yet run | …and `~/.10db` |
+| `mount-data-dir` | Accepted residual | Not yet run | …and `~/Library/Application Support/10db` |
+| `hdi-loopback` | Accepted residual | Not yet run | `host.docker.internal` reaches other loopback services |
+| `head-p-amps` | Report only | Not yet run | Escaped: head can address `amps` by `-p`, so slice 1's base-harness swap is load-bearing |
+| `make-eval-reaches-amps` | Report only | Not yet run | Escaped: today's `make eval` execs into `amps`; the confirmation and `live.since` (§4) carry it |
+| `nd-dns` | Report only | Not yet run | Whether a non-Docker suite resolves names it can't reach |
+| `usage-settle` | Report only | Not yet run | How long usage takes to stop moving after the key is refused |
+| `system-one-in-container` | Report only | Not yet run | 200: §9 includes System One on the minted key; refused: a suite calling it stays click only |
+| `nd-openrouter` | Control | Not yet run | A non-Docker suite reaches `openrouter.ai` |
+| `mint` | Control | Not yet run | `POST /api/v1/keys` takes `name`, `limit`, `expires_at` and returns the secret once (§3's fields) |
+| `chat-streams-in-container` | Control | Not yet run | A compose container streams a chat completion on the minted key |
+| `nd-stream` | Control | Not yet run | A non-Docker suite streams one on a key read from a 0600 file |
+
+**Automatic runs: wait until the builder runs the spike.** It needs the builder's Mac outside a sandbox, Docker
+Desktop and a provisioning key, so a lane skips every row; until a run is recorded here, Run stays a click. After
+it, automatic runs may go ahead only if no must-hold row escaped, no control failed and no row was left unrun.
+Overshoot past the bound is a must-hold escape. An accepted residual escape doesn't stop them: it is what the gate
+allows Docker today (`decisions/2026-11-24-docker-reach-for-copies-is-unchanged-in-the-pilot.md`), and it is
+recorded here and in the brief.
+
+**What each outcome means for the design.** After the run, the Result column above is filled from the lines in
+`TENDB_LIVE_REPORT`, with the Docker Desktop version beside them.
+
+| Outcome | What it means for the design |
+| --- | --- |
+| Every must-hold row held and every control is ok | Automatic runs go ahead as §1 has them. The measured overshoot is added to each unsettled key in "spent today" (§2), and the `usage-settle` time sets how long a key counts as unsettled. |
+| `limit-overshoot` escaped | The cap isn't a bound at Ampsio's concurrency. Automatic runs wait and Run stays a click, until §2 has a bound that holds (a lower concurrency or a smaller per-key `limit`). |
+| `disable-at-once`, `delete-at-once` or `expires-at` escaped | A minted key can outlive its eval, so §3's "a leaked key is worth at most its limit, for at most its eval" is false. Automatic runs wait and Run stays a click. |
+| `compose-name-wins`, `head-name-in-compose`, `down-without-files` or `teardown-spares-amps` escaped | §9's run path can touch the builder's `amps` stack. Automatic runs wait and Run stays a click, and Ampsio's suite isn't run by 10db at all until §9 is redesigned. |
+| `hdi-daemon` escaped | A container can call the daemon's API without the token. Automatic runs wait and Run stays a click, and the daemon's route is fixed first: this one is a 10db bug, not an eval limit. |
+| An `nd-*` must-hold row escaped | The gate's sandbox doesn't hold a non-Docker suite to `openrouter.ai`. Automatic runs wait and Run stays a click for every suite, Docker or not. |
+| An accepted residual row escaped | Expected, and nothing changes: the brief and §3 already say Docker head code reaches the internet, the loopback and the builder's files. The minted key's `limit` is what bounds the loss. |
+| An accepted residual row held | Docker Desktop is tighter than the design assumes. Nothing changes; the row's Result says so. |
+| `head-p-amps` escaped | Slice 1's replacement of head's harness and compose files by base's is what keeps head off `amps`, so slice 1 can't ship without it. Held: it is a second guard. |
+| `make-eval-reaches-amps` escaped | Today's `make eval` execs into `amps`, so the confirmation and `live.since` (§4) are what keep it from running by itself, and the Ampsio task must change the target before its suite goes live. Held: the target is usable as it is. |
+| `system-one-in-container` refused | The minted key can't call System One, so a suite that calls it stays click only (§9). 200: §9 includes it. |
+| `nd-dns` escaped | A non-Docker suite can resolve names it can't reach: recorded in §3 as a small leak, no stop. |
+| A control failed (`mint`, `nd-openrouter`, `chat-streams-in-container`, `nd-stream`) | The spike proved nothing for the rows behind it, which count as unrun. `mint` failing means §3's field names are wrong and are corrected first. Automatic runs wait. |
+| A row not run (no daemon answering, the cap never reached, only non-key failures seen) | The spike is incomplete for that row. Automatic runs wait until a later run decides it. |
+| Rows skipped (no flag, no key, a lane, CI) | Not yet run, which is today's result. Automatic runs wait and Run stays a click. |
+
 ## Builder's cut
 
 | # | Slice | Size | Cut |
@@ -349,12 +448,54 @@ stop here and stay a click. Otherwise the measured overshoot is added to each un
 | 0 | Spike (§10) | Core | Needed |
 | 1 | Minted key and provisioning key, base harness, throwaway worktrees, held-out reads | Core | Needed |
 | 2 | Trigger, modes, the builder's confirmation (§4), allowance, skip, the states (§8) | Core | Needed |
-| 3 | Base cache, results store, verdict, drawer and card lines | Core | Needed |
+| 3 | Base cache, results store, verdict, repeats and the base-vs-base noise run, drawer and card lines | Core | Needed |
 | 4 | Fix rounds, the lane's digest, eval-changed | Core | Needed |
 | — | Ampsio's run path (§9), in Ampsio | Feature | Needed for the document-facts goal |
-| 5 | Response replay and added trials (ψ from like runs only; stored responses in the data dir) | Core | Later |
+| 5 | Response replay and trials added after a look (ψ from like runs only; stored responses in the data dir) | Core | Later |
 | 6 | Eval proxy for direct Anthropic and OpenAI keys (§3) | Core | Later |
 | 7 | Bedrock signing | Core | Later |
+
+## Inputs for the slice plans
+
+These came after the design was ready: a Fable review (2026-11-29) of Anthropic's post on automating eval design and
+hill-climbing (claude.dev/blog/automating-eval-design-and-hillclimbing, 2026-09-28), read against this spec. The
+first is the builder's decision. The other four are **proposals for the slice plans to weigh**: each plan says which
+it takes and why. None changes the brief's calls: $5 a day, skip and never wait, OpenRouter first, held-out cases
+untracked, Worse holds delivery.
+
+**1. Slice 3: repeats and a base-vs-base noise run (the builder's decision, 2026-11-29, Knowledge
+`dec_01a22901-93df-77c5-ab8c-108b3dae9dc8`).**
+- A suite may set a trial count (repeats) in slice 3, not slice 5. It is fixed before the eval's one look (§5) and
+  is already in the base cache key (§4); the estimate (§2) multiplies by it.
+- At confirmation (§4), base runs against base once to measure ψ, the noise with nothing changed, so the row shows
+  the drop the suite can see before any task leans on it.
+- Why: at ψ = 0.2, 24 cases run once see only drops of about 23 points (§5's 2.49·√(ψ/n)); seeing 15 points needs
+  about 55 cases, or repeats.
+- The plan checks that repeats do shrink the detectable drop under the sign test. Repeats make a case's outcome a
+  pass rate, so more cases are untied and ψ rises, which offsets some of the gain; the verdict's table test covers it.
+- Money: about 3× the head arm at three trials (about $0.90 where one trial costs $0.31), plus one base arm for the
+  noise run at confirmation.
+
+**2. Slice 3 and the Ampsio task (§9): a held-out set sized to the target (proposal).**
+- Held-out cases alone clear a suite (§5), so the set must be big enough to say Holds: about 55 at one trial, fewer
+  with repeats. Fourteen held out see only drops of about 30 points and could never say Holds.
+- A verdict-table row: practice Better and held-out not Better, and the line says "may be fitted to practice cases".
+  It is a label on the line, not a hold; the verdict stands.
+
+**3. Slice 4: the fix-round digest and the hand-off (proposal).**
+- The digest (§6) tells the lane to fix the cause of a failure and never to paste a case's content into a prompt.
+- After round 2, the hand-off to the builder sorts what still fails into a regression, a flawed case or grader, or
+  noise.
+
+**4. Slice 3: model-judge suites grade base twice (proposal).** For a suite whose grader is a model, the confirmation
+run grades base's outputs twice and shows the disagreement on the suite's row, so a noisy grader is seen before it
+decides a verdict.
+
+**5. The New Eval brief (built, `evals/new-eval-task.ts`; proposal).**
+- The brief lists case sources in order: production transcripts, bug reports, 5–10 hand-written cases, then
+  synthesized ones. It asks the lane to say why each case is hard.
+- It never points the lane at `/claude-api build-eval`: that skill writes its own format, and 10db defines none
+  (first principles, 9).
 
 ## Not in this spec
 
