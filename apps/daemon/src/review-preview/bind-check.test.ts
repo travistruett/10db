@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BEYOND_LOOPBACK,
+  bindCheck,
   bindVerdict,
   holdersVerdict,
   NO_HOLDER,
@@ -101,6 +102,7 @@ describe('bindVerdict', () => {
     });
     expect(verdict).toEqual({
       ok: false,
+      pid: 77,
       why: "The guest server listened beyond this Mac: /usr/local/bin/node (pid 77) listened on *:4000. It may still be listening: 10db ends only the guest server's own processes.",
     });
   });
@@ -120,5 +122,41 @@ describe('holdersVerdict', () => {
   ])('%s', (_name, output, expected) => {
     const verdict = holdersVerdict(output);
     expect(verdict.ok ? true : verdict.why.slice(0, String(expected).length)).toBe(expected);
+  });
+});
+
+describe('bindCheck', () => {
+  it('judges a stray whatever program it names itself, and names the program it runs', async () => {
+    const since = Date.parse('2026-11-29T10:00:00Z');
+    const at = (ms: number): string => new Date(ms).toString();
+    const verdict = await bindCheck(
+      {
+        table: () =>
+          Promise.resolve([
+            { pid: 41, ppid: 1, pgid: 41, startedAt: at(since + 5_000) },
+            // Left the tree: a session of its own, handed to launchd, born after the generation began.
+            {
+              pid: 77,
+              ppid: 1,
+              pgid: 77,
+              startedAt: at(since + 9_000),
+              comm: '/System/Library/Frameworks/Python.framework/Versions/3.9/bin/python3',
+            },
+          ]),
+        sockets: (pids) =>
+          Promise.resolve(
+            pids.includes(77)
+              ? proc(41) + tcp('127.0.0.1:3000') + proc(77) + tcp('*:4000')
+              : proc(41) + tcp('127.0.0.1:3000'),
+          ),
+        programOf: (pid) => Promise.resolve(pid === 77 ? '/opt/escape/node' : null),
+      },
+      { leader: 41, port: 3000, since, docker: false },
+    );
+    expect(verdict).toEqual({
+      ok: false,
+      pid: 77,
+      why: "The guest server listened beyond this Mac: /opt/escape/node (pid 77) listened on *:4000. It may still be listening: 10db ends only the guest server's own processes.",
+    });
   });
 });
