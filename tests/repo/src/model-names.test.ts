@@ -50,6 +50,12 @@ const ALLOWED: readonly Allowed[] = [
     reason:
       'the model families and aliases Claude Code’s auto mode is available on: its vocabulary, read from an ID, not a model 10db chose',
   },
+  {
+    file: 'apps/daemon/src/sessions/lane-tool-search.ts',
+    names: ['haiku'],
+    reason:
+      'the family Claude Code gives no tool search, read from a lane’s model ID so 10db leaves the variable alone there: its vocabulary, not a model 10db chose',
+  },
 ];
 
 function namesIn(file: string): Set<string> {
