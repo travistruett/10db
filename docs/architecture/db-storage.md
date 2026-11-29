@@ -181,6 +181,11 @@ these stores. Add a line here when a migration adds or changes a store.
   server port, `Host`, sign-in cookies and worktree. `review_notes`: notes pulled from the router, keyed by the
   router's id so `insertReviewNote` stores a note pulled twice once and answers whether it was new; `late` marks
   one that arrived after its link ended. `deleteReviewLink` removes a link's notes, generations and row.
+  Ended is final: `setReviewLinkState` and `setReviewGeneration` leave an ended row as it is and answer whether
+  they wrote. `insertReviewLink` refuses a label already stored (`ConflictError`). `toReviewLinkDto` is the one
+  way a row leaves the store for a client, without the secret's hash, the commands or the quota. `removePerson`
+  clears `stakeholder_id` on the person's links.
 - `projects` gains the guest settings: `guest_build_command`, `guest_start_command`, `guest_teardown_command`,
   `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
-  project declares one; `toProjectDto` reads null, or a field left out, as the contract's defaults).
+  project declares one; `toProjectDto` reads null, a field left out or a value no longer allowed as the
+  contract's defaults and drops a key it no longer has).

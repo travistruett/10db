@@ -227,8 +227,9 @@ export function updatePerson(ctx: WriteContext, id: PersonId, input: PersonInput
 }
 
 /**
- * Removes a person with their team rows and Slack contact. The builder, a goal's owner, a person on a
- * goal criterion and a person a route names stay: the caller says which.
+ * Removes a person with their team rows and Slack contact; a review link shared with them keeps its row
+ * without them. The builder, a goal's owner, a person on a goal criterion and a person a route names stay:
+ * the caller says which.
  */
 export function removePerson(ctx: WriteContext, id: PersonId): void {
   const person = getPerson(ctx.tx, id);
@@ -257,6 +258,11 @@ export function removePerson(ctx: WriteContext, id: PersonId): void {
     .update(schema.stakeholderSendPeople)
     .set({ personId: null })
     .where(eq(schema.stakeholderSendPeople.personId, id))
+    .run();
+  ctx.tx
+    .update(schema.reviewLinks)
+    .set({ stakeholderId: null, updatedAt: ctx.now })
+    .where(eq(schema.reviewLinks.stakeholderId, id))
     .run();
   ctx.tx.delete(schema.personContacts).where(eq(schema.personContacts.personId, id)).run();
   ctx.tx.delete(schema.people).where(eq(schema.people.id, id)).run();
