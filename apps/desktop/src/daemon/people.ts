@@ -261,10 +261,10 @@ function useInboxMutation<V>(call: (variables: V) => Promise<unknown>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: call,
-    // Started, not awaited: a returned promise would hold the card's spinner until the lists are read again.
+    // Started, not awaited: a returned promise would hold the card's spinner until the list is read again. The
+    // runs the card targets follow the card's and the send's events, which name them.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: INBOX_KEY });
-      void queryClient.invalidateQueries({ queryKey: ['workstreams'] });
     },
   });
 }

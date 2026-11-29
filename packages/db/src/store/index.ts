@@ -8,6 +8,7 @@ export * from './rule-asking';
 export * from './rule-record';
 export * from './batches';
 export * from './board-columns';
+export * from './card-runs';
 export * from './claims';
 export * from './conversation-files';
 export * from './conversation-items';

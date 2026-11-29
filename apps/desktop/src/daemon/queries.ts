@@ -55,7 +55,7 @@ import { z } from 'zod';
 import { useRenderMode } from '../screens/render-context';
 import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
-import { writeRun } from './run-live';
+import { patchRuns, RUN_LISTS_KEY, writeRun } from './run-live';
 
 /** Query keys; events invalidate by prefix (`['tasks']` covers every project's task list). */
 export const queryKeys = {
@@ -76,7 +76,7 @@ export const queryKeys = {
       ? (['workstreams', { active }] as const)
       : (['workstreams', { active }, reach] as const),
   /**
-   * One run with its steps. Its own prefix, not under `workstreams`: the run list refetches on every
+   * One run with its steps. Its own prefix, not under `workstreams`: the run lists are patched on every
    * context update of a working lane, and a run's steps do not change with it.
    */
   runs: ['runs'],
@@ -262,12 +262,13 @@ export function useBoardColumns(projectId: ProjectId | null) {
 
 /**
  * The runs that are not finished (`active`), or the run list: every run not finished, the latest run of each
- * task the task list holds (`useTasks`) and every run of a task a `reach` names. A view that reads a task
- * with a reach reads the runs with the same one, so a task and its run arrive together. A run's change is
+ * task the task list holds (`useTasks`) and every run of a task or goal a `reach` names. A view that reads a
+ * task with a reach reads the runs with the same one, so a task and its run arrive together. A run's change is
  * patched into the list (`run-live.ts`), not read again.
  */
 export function useWorkstreams(filter: { readonly active: boolean }, reach?: ListReach) {
   const { client } = useDaemon();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.workstreams(filter.active, reach),
     queryFn: async () =>
@@ -277,7 +278,13 @@ export function useWorkstreams(filter: { readonly active: boolean }, reach?: Lis
         }),
         WorkstreamList,
       ),
-    placeholderData: keepPreviousData,
+    // A reach's first read starts from the default list, which holds each listed task's latest run, so a
+    // drawer or a goal's page shows its runs at once instead of an empty list.
+    placeholderData: (previous) =>
+      previous ??
+      (reach === undefined
+        ? undefined
+        : queryClient.getQueryData<WorkstreamSummaryDto[]>(queryKeys.workstreams(filter.active))),
   });
 }
 
@@ -464,11 +471,7 @@ export function writeWorkstreamContext(
   workstreamId: WorkstreamId,
   contextPct: number,
 ): void {
-  queryClient.setQueriesData<WorkstreamDto[]>({ queryKey: ['workstreams'] }, (runs) =>
-    Array.isArray(runs)
-      ? runs.map((run) => (run.id === workstreamId ? { ...run, contextPct } : run))
-      : runs,
-  );
+  patchRuns(queryClient, (run) => run.id === workstreamId, { contextPct });
 }
 
 /** Writes a task a mutation returned into its detail and its project's list. */
@@ -638,7 +641,9 @@ export function useReopenTask() {
       readJson(await client.tasks[':taskId'].reopen.$post({ param: { taskId } }), TaskDto),
     onSuccess: (saved) => {
       writeTask(queryClient, saved);
-      refetchInBackground(queryClient, [['tasks'], ['candidates']]);
+      // The one mutation that reads the run lists again: a settled task the window left out comes back, and
+      // its run with it, which no run event announces.
+      refetchInBackground(queryClient, [['tasks'], ['candidates'], RUN_LISTS_KEY]);
     },
   });
 }

@@ -17,6 +17,7 @@ import {
 } from '@10db/contracts';
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import * as schema from '../schema';
+import { cardRunIds } from './card-runs';
 import type { DbReader, WriteContext } from './store';
 
 /** Stands in `text_sha256` of a draft the builder edited, until a post replaces it with the text's hash. */
@@ -148,6 +149,7 @@ function change(
     entityId: row.id,
     data: {
       inboxItemId: row.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, row.inboxItemId),
       state: set.state ?? row.state,
       // Only the change that starts a return says so: a question asked on an already returned send does not.
       ...(row.returnedAt === null && typeof set.returnedAt === 'string' ? { returned: true } : {}),
@@ -219,7 +221,11 @@ export function insertDraft(
     type: EventType.StakeholderSendChanged,
     entityType: 'stakeholder_send',
     entityId: id,
-    data: { inboxItemId: input.inboxItemId, state: row.state },
+    data: {
+      inboxItemId: input.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, input.inboxItemId),
+      state: row.state,
+    },
   });
   return toDto(row, peopleOf(ctx.tx, row.id));
 }
@@ -568,7 +574,11 @@ export function dropDraft(ctx: WriteContext, id: StakeholderSendId): void {
     type: EventType.StakeholderSendChanged,
     entityType: 'stakeholder_send',
     entityId: id,
-    data: { inboxItemId: row.inboxItemId, state: 'dropped' },
+    data: {
+      inboxItemId: row.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, row.inboxItemId),
+      state: 'dropped',
+    },
   });
 }
 
