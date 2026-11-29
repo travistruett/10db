@@ -1,15 +1,16 @@
 # apps/daemon/src/review-links
 
-This Mac's connection to its review router: Connect This Mac, Test and Disconnect (spec "2.3 `cloudflared`",
-"3.1 Share", as the R1 plan amends them). Built. R2a adds the link rows beside these files.
+This Mac's connection to its review router (Connect This Mac, Test and Disconnect) and its review links (spec
+"2.3 `cloudflared`", "3.1 Share", "3.6 Link states", "5. Revoke, retention and operations"). Built.
 
 - `control-client.ts` (`createControlClient`): one function a control call (`POST /installs`, `PUT /door-key`,
-  `DELETE /install`, `POST /check`, `GET /mail`, `POST /mail/ack`), each through `outboundFetch` with a 10 s limit (`GET /mail` 120 s, for a backlog), sending and parsing the
+  `DELETE /install`, `POST /check`, `GET /mail`, `POST /mail/ack`, `POST /links`, `PUT /links/<label>`, whose
+  404 is `RouterLinkGoneError`, and `POST /links/<label>/check`), each through `outboundFetch` with a 10 s limit (`GET /mail` 120 s, for a backlog), sending and parsing the
   contract's schemas. A throw, a timeout, a 5xx or an answer of the wrong shape is `RouterUnreachableError`
   (502); a 4xx is `RouterRefusedError` (409) with the router's words and status; Cloudflare's error 1102 (a
   503 with `cf-error-type: 1102`) is `RouterCpuLimitError`. The address must be `https`, or `http` whose name
   resolves only to loopback addresses (`RouterAddressError`, 400): the schema lets `*.localhost` through by
-  name, so the client checks the address. The control token is read from the Keychain for each call
+  name, so the client checks the address, and fetches the first address it checked with `Host` set to the name. The control token is read from the Keychain for each call
   and used only when its `rc1.<install>` is this install's: another 10db on the Mac may have connected since
   (`RouterTokenMismatchError`), and Disconnect then leaves its install and secrets alone. A key or token
   outside visible ASCII is refused before the call, and a failed fetch is named by its timeout or socket
@@ -24,8 +25,37 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
   wrote, and an undo that fails names the install left at the router. The setup key is never stored or
   logged. Test holds the road and calls `POST /check` until it is ok or 20 s have passed on the injected
   clock, 1 s apart; only the first call hashes a password, so only it reports `cpu_limit`. The door's 401
-  is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. Disconnect deletes the install, then
-  clears the Mac whatever the router said, and says what was left in Cloudflare when it couldn't be told.
+  is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. Connect is refused while a link row is
+  neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
+  the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
+  what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
+- `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
+  `this_mac` and `device`). Create's refusals are 409s, in order: Disconnect running ("Busy"), no router, no gate
+  sandbox, not a page of an open pass, no guest build or start command or no Allow loopback, the disk under
+  `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken. Then `POST /links` (a 502 leaves no row); one
+  write checks Disconnect, the connection and the cap again and stores the row, or the router is told `ended`.
+  The secret (`link-secret.ts`) is answered once, in the URL's fragment, and never stored.
+  - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
+    next `pass.turn_ended`), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
+    `refresh()`, `PUT` generation 1, the road check (1 s apart for 20 s on the clock, 60 s while it sees only
+    522, a new tunnel name's answer), Ready. Any failure is Failed, cleaned up at once in order: the write,
+    `refresh()`, the hold, `GuestPreview.end`, the router told. Broken (`onLost` on a Ready link, or an entry
+    the door's schema refuses) leaves the table and lets go of its hold; its worktree stays.
+  - Revoke and expiry: Ended in one write, `refresh()`, the answer; then the hold, `GuestPreview.end` and the
+    router told (a 404 counts). Ending steps run one at a time per link. The router is marked told only once
+    every generation has ended, since retention deletes told rows.
+  - The tick (each minute on the clock, at `start()`, and a timer at the nearest expiry): expired links end; a
+    new UTC day refreshes the table; an Ended or Failed link's generations are ended and the router told.
+  - `start()` runs after `GuestPreview.resume()`, whose `onLost` it registered when made: a hold for each link
+    that serves, `refresh()`, the job again for each Creating link. `stop()` aborts the jobs' waits; the
+    daemon's `GuestPreview.stop()` then aborts a running build, so the row stays Creating for the next start.
+  - `endAll` (Disconnect's) ends every link on the Mac, tells the router nothing, and marks every row told.
+- `door-links.ts` (`doorLinks`): the tunnel's source, `serve`d by `createReviewLinks`. One entry for each link
+  that is Ready, or Creating with a Live generation, before its expiry; its shell origin is
+  `reviewShellOrigin` (contracts), which the guest's environment uses too. A door start carries the door's
+  count into `bytes_used`, a new UTC day clears it, in one write before the entries; each entry is parsed
+  alone as a one-link `DoorTable`, and one that fails makes its link Broken. The door's `used` lines set
+  `bytes_run` when their `quotaFrom` is the row's, compared as an instant.
 - `mailbox.ts` (`createMailbox`, made in `daemon/start.ts`'s review road): pulls `GET /mail` at the door's
   `mail` line, the tunnel's `onRunning`, start and every 15 minutes, one pull at a time (a call during one owes
   one more), only while connected with a link row. The envelope is read loosely and each note on its own: an
@@ -39,6 +69,9 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed
   by the next Connect, which overwrites the items.
+- `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
+  small Node server as the guest: Ready, a door restart, Revoke, expiry, a daemon restart mid-build and while
+  Ready, a Revoke mid-build, a failed build and Disconnect.
 - `test/review-road.test.ts` runs Connect, Test and Disconnect against the router's stand-in (its own
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with

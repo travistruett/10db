@@ -517,6 +517,17 @@ export const ReviewRoadWarning = {
 } as const;
 export type ReviewRoadWarning = (typeof ReviewRoadWarning)[keyof typeof ReviewRoadWarning];
 
+/**
+ * A link's shell origin, which may frame its build: `https://<hostname>`, or for a loopback router (the
+ * stand-in, `wrangler dev`) its own scheme and port, as the Worker's `PUBLIC_SCHEME` and `PUBLIC_PORT` give.
+ */
+export function reviewShellOrigin(routerAddress: string, hostname: string): string {
+  const router = new URL(routerAddress);
+  return router.protocol === 'http:'
+    ? `http://${hostname}${router.port === '' ? '' : `:${router.port}`}`
+    : `https://${hostname}`;
+}
+
 /** `localhost` (and its subdomains), 127.0.0.0/8 and `[::1]`, as the WHATWG URL parser writes them. */
 function isLoopbackHost(hostname: string): boolean {
   return (
