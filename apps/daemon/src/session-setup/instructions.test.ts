@@ -10,7 +10,7 @@ import {
   readInstructions,
   type Instructions,
 } from './instructions';
-import { leftOutNote } from './left-out';
+import { leftOutNote, OWN_SKILL_REASON } from './left-out';
 
 let root: TempDir;
 let checkout: string;
@@ -239,16 +239,22 @@ describe('leftOutNote', () => {
     expect(leftOutNote([])).toBeNull();
   });
 
-  it('two items, one line each, in order', () => {
+  it('one line per unexpected item in order, the expected ones named together on the last', () => {
     expect(
       leftOutNote([
         { what: 'CLAUDE.md', why: 'it must be a regular file, not a link' },
+        {
+          what: '~/.agents/skills/a',
+          why: 'a skill named a is already loaded from ~/.claude/skills/a',
+        },
         { what: 'skill x', why: 'no SKILL.md' },
+        { what: '~/.claude/skills/10db-task', why: OWN_SKILL_REASON },
       ]),
     ).toBe(
       'Note from 10db: left out of this session:\n' +
         '- CLAUDE.md: it must be a regular file, not a link\n' +
-        '- skill x: no SKILL.md',
+        '- skill x: no SKILL.md\n' +
+        "- already loaded under the same name, or 10db's own skill: ~/.agents/skills/a, ~/.claude/skills/10db-task",
     );
   });
 });

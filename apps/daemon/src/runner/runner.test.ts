@@ -4671,7 +4671,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
 
       const prompt = seen[0]?.spec.prompt ?? '';
       expect(seen[0]?.links).toEqual({});
-      expect(prompt).toContain('Left out: ~/.claude/skills/lane, see the note at the end.');
+      expect(prompt).toContain('Left out: 1 item, see the note at the end.');
       expect(prompt).toContain(
         '- ~/.claude/skills/lane: it lies in, or holds, a folder a lane can write',
       );
