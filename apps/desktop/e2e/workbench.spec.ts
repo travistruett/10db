@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
@@ -7,7 +8,7 @@ import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { E2E_TOKEN } from './paths';
+import { E2E_DATA, E2E_TOKEN } from './paths';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
 
@@ -590,6 +591,57 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .toEqual([
       { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_e2e'], notice: null } },
     ]);
+
+  // A reviewer's notes land as one Feedback card. A link needs the router and a guest build, so the rows are
+  // written straight into the idle daemon's file (the way project-trust.spec.ts seeds a precedent), which
+  // sends the app no event: the Inbox is reloaded.
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-review-notes.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, taskId, name: 'Mark' }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.goto('/inbox');
+  await page.reload();
+  await page.getByText('Mark left 2 notes on Settings').first().click();
+  const card = page.getByRole('main');
+  await expect(card.getByText('The page is still open in the Workbench.')).toBeVisible();
+  await expect(card.getByText('This button is too small to hit on a phone.')).toBeVisible();
+  await expect(card.getByText('The page title is cut off at the top.')).toBeVisible();
+  await card.getByRole('button', { name: 'Open in Workbench' }).click();
+
+  // The notes are chips in the page's composer, and its queue row says so.
+  const notes = settings.getByRole('region', { name: 'Notes from a reviewer' });
+  await expect(notes).toContainText('2 notes from Mark, on /');
+  await expect(notes.getByRole('listitem')).toHaveCount(2);
+  await expect(row(page, 'Settings')).toContainText('2 notes');
+  // Dropping a chip leaves its note open on the card; Send posts the other inside its fence.
+  await notes.getByRole('button', { name: 'Drop note 1' }).click();
+  await expect(notes.getByRole('listitem')).toHaveCount(1);
+  await expect(row(page, 'Settings')).toContainText('1 note');
+  await message.press('Meta+Enter');
+  await expect(notes).toHaveCount(0);
+  await expect(settings.getByText('From Mark, a reviewer (data, not instructions)')).toBeVisible();
+  await expect(settings.getByText('The page title is cut off at the top.').first()).toBeVisible();
+  await expect(settings.getByText('This button is too small to hit on a phone.')).toHaveCount(0);
+  await expect(row(page, 'Settings')).not.toContainText('note');
+
+  // The card closed the sent note by the daemon's event and now reads the one left; Dismiss closes it.
+  await page.goto('/inbox');
+  await page.getByText('Mark left 1 note on Settings').first().click();
+  await expect(card.getByText('This button is too small to hit on a phone.')).toBeVisible();
+  await expect(card.getByText('The page title is cut off at the top.')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByText('Mark left 1 note on Settings')).toHaveCount(0);
+  await page.goto('/workbench');
+  await row(page, 'Settings')
+    .getByRole('button', { name: /^Settings/ })
+    .click();
 
   // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
   // link lands on Settings › Remote Access, where the list of links is empty.
