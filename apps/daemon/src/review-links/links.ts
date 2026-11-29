@@ -23,11 +23,14 @@ import {
   type ReviewLinkDto,
   type ReviewLinkId,
   type ReviewLinkUrlDto,
+  type ReviewNoteDto,
+  type ReviewNotesSentBody,
   type RouterCheckAnswer,
   type ShareCheckDto,
   type TaskId,
 } from '@10db/contracts';
 import {
+  closeReviewNotes,
   endReviewLink,
   getAccount,
   getPerson,
@@ -37,6 +40,7 @@ import {
   getTask,
   insertReviewLink,
   listReviewGenerations,
+  listReviewNotes,
   listReviewLinks,
   listUnendedReviewLinks,
   markReviewLinkRouterTold,
@@ -66,6 +70,8 @@ import {
   type ControlClient,
 } from './control-client';
 import { dayStart, doorLinks, linkServes } from './door-links';
+import { settleFeedbackCard } from './feedback-card';
+import { toReviewNoteDto } from './note-dto';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
@@ -93,6 +99,10 @@ export interface ReviewLinks {
   extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** Revokes every link that hasn't ended; answers once the door serves a table without them. */
   revokeAll(): Promise<ReviewLinkDto[]>;
+  /** Every note of the link, open first, oldest first. */
+  notes(id: ReviewLinkId): ReviewNoteDto[];
+  /** Closes the named notes that are the link's and open, passes over the rest, and settles its Feedback card. */
+  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   /** Disconnect's: every link that hasn't ended, ended on the Mac. */
   endAll(): Promise<void>;
   start(): Promise<void>;
@@ -922,6 +932,21 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
       return toReviewLinkDto(state.db, link);
+    },
+    notes(id) {
+      if (row(id) === null) throw new NotFoundError('review link', id);
+      return listReviewNotes(state.db, id)
+        .map(toReviewNoteDto)
+        .sort((a, b) => Number(a.closed) - Number(b.closed));
+    },
+    notesSent(id, body) {
+      return state.write((ctx) => {
+        const link = getReviewLink(ctx.tx, id);
+        if (link === null) throw new NotFoundError('review link', id);
+        closeReviewNotes(ctx, id, body.noteIds);
+        settleFeedbackCard(ctx, link, "Sent to the page's agent");
+        return toReviewLinkDto(ctx.tx, link);
+      });
     },
     async revoke(id) {
       return toReviewLinkDto(state.db, await endOne(id));
