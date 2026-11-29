@@ -62,7 +62,8 @@ interface Row {
 
 const { values: args } = parseArgs({
   options: {
-    model: { type: 'string', default: 'claude-sonnet-5-5' },
+    // No default: without it Claude Code picks the login's own model, as it does for the builder.
+    model: { type: 'string' },
     mode: { type: 'string', default: 'auto' },
     brief: { type: 'string' },
     usage: { type: 'boolean', default: false },
@@ -87,7 +88,7 @@ async function measure(
     prompt,
     options: {
       ...options,
-      model: args.model,
+      ...(args.model === undefined ? {} : { model: args.model }),
       maxTurns: 1,
       env: { ...processEnv(), ...extraEnv, ENABLE_TOOL_SEARCH: 'true' },
       canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'measuring only' }),
@@ -452,7 +453,7 @@ function writeOut(
       : `${String(perDay)} calls in the last 24 h of lane transcripts`;
   const table = [
     BEGIN,
-    `Measured on ${args.model}, ${mode} mode, ${new Date().toISOString().slice(0, 10)}; per day at ${callsNote}.`,
+    `Measured on ${args.model ?? "the login's default model"},${mode} mode, ${new Date().toISOString().slice(0, 10)}; per day at ${callsNote}.`,
     '',
     '| Piece | Whose | Tokens | Tokens a day |',
     '| --- | --- | ---: | ---: |',
