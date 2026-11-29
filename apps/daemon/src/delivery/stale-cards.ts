@@ -2,10 +2,10 @@ import {
   BatchState,
   InboxKind,
   InboxState,
+  isFailedRunTitle,
   NotFoundError,
   PullRequestState,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   type BatchDto,
   type ProjectId,
   type TaskId,
@@ -49,7 +49,7 @@ function overBecause(batch: BatchDto): string | null {
   if (batch.pr?.state === PullRequestState.Merged)
     return `Its pull request merged (${batch.title})`;
   if (batch.state === BatchState.Closed || batch.state === BatchState.Abandoned)
-    return `Its batch "${batch.title}" is ${batch.state === BatchState.Closed ? 'closed' : 'gone'}`;
+    return `"${batch.title}" is ${batch.state === BatchState.Closed ? 'closed' : 'gone'}`;
   return null;
 }
 
@@ -63,7 +63,7 @@ export function resolveOverBatchCards(db: DbReader, inbox: InboxService): number
     try {
       return overBecause(getBatch(db, when.batchId));
     } catch (error) {
-      if (error instanceof NotFoundError) return 'Its batch no longer exists';
+      if (error instanceof NotFoundError) return 'The work no longer exists';
       throw error;
     }
   });
@@ -109,7 +109,7 @@ export function resolveShippedReviewCards(
     const batches = item.targets.map((t) => shippedLongAgo(db, t.workstreamId, nowMs));
     const first = batches[0];
     if (first === null || first === undefined || batches.some((b) => b === null)) continue;
-    inbox.resolve(item.id, `Its batch "${first.title}" shipped more than a day ago`);
+    inbox.resolve(item.id, `"${first.title}" shipped more than a day ago`);
     closed += 1;
   }
   return closed;
@@ -125,8 +125,7 @@ export function resolveFinishedFailedCards(
 ): number {
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !item.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX))
-      continue;
+    if (item.kind !== InboxKind.Flag || !isFailedRunTitle(item.title)) continue;
     const finished = item.targets.some((t) => {
       try {
         const { taskId } = getWorkstreamRow(db, t.workstreamId);
@@ -163,8 +162,6 @@ export function resolveMigrationCards(
 /** Closes the batch's open "not shipped" cards: a later ship of the batch succeeded. */
 export function resolveShipCards(db: DbReader, inbox: InboxService, batch: BatchDto): void {
   resolveStaleCards(db, inbox, batch.projectId, (when) =>
-    when.event === 'batch_shipped' && when.batchId === batch.id
-      ? `Batch "${batch.title}" shipped`
-      : null,
+    when.event === 'batch_shipped' && when.batchId === batch.id ? `"${batch.title}" shipped` : null,
   );
 }

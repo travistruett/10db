@@ -118,7 +118,7 @@ export function createMoveBack(opts: {
           key: `move-back:${projectId}`,
           tone: 'info',
           line: `${project.name} moved back to ${from.label}`,
-          body: `${from.label}'s usage limit reset, so 10db moved ${project.name} back to it from ${getAccountRow(db, project.accountId).label}. Each lane's next session runs there from its latest handoff.`,
+          body: `${from.label}'s usage limit reset, so 10db moved ${project.name} back to it from ${getAccountRow(db, project.accountId).label}. Each task's next session runs there from its latest handoff.`,
           decision: {
             by: CardDecider.Rule,
             rule: DecisionRule.MoveBack,

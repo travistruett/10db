@@ -1060,7 +1060,7 @@ describe('a shipped pull request that conflicts with its base', () => {
         const now = await catchUp(getBatch(h.store.db, batch.id));
 
         const notice = h.only(now.notices.filter((n) => n.key === NOTICE_KEY.migrationsRenumbered));
-        expect(notice.line).toContain('1 of this batch');
+        expect(notice.line).toContain('1 of this work');
         expect(notice.body).toContain('0001_mine → 0002_mine');
       });
 

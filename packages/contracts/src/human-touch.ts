@@ -1,10 +1,28 @@
 import { z } from 'zod';
 
 /**
- * The title every workstream-failure card starts with. The failure card is a flag with no kind of its
+ * The title every failed-run card starts with. The failure card is a flag with no kind of its
  * own, so the human-touch count tells it from other flags by this prefix.
  */
-export const WORKSTREAM_FAILED_TITLE_PREFIX = 'Workstream failed: ';
+export const WORKSTREAM_FAILED_TITLE_PREFIX = 'Task failed: ';
+
+/** The prefix cards raised before the title was reworded still carry; they stay open until answered. */
+const LEGACY_FAILED_TITLE_PREFIX = 'Workstream failed: ';
+
+/** Whether a card's title is a failed-run card's, under the current prefix or the one it replaced. */
+export function isFailedRunTitle(title: string): boolean {
+  return (
+    title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX) || title.startsWith(LEGACY_FAILED_TITLE_PREFIX)
+  );
+}
+
+/** A failed-run card's title without its prefix, or the title as it is when it has none. */
+export function failedRunSubject(title: string): string {
+  for (const prefix of [WORKSTREAM_FAILED_TITLE_PREFIX, LEGACY_FAILED_TITLE_PREFIX]) {
+    if (title.startsWith(prefix)) return title.slice(prefix.length);
+  }
+  return title;
+}
 
 /** How many days, today included, the human-touch panel covers. */
 export const HUMAN_TOUCH_DAYS = 14;

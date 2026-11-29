@@ -153,7 +153,7 @@ async function finished(
   return { batch: getBatch(h.store.db, batch.id), path };
 }
 
-const CUT_INTERRUPTED = 'Batch not started: 10db stopped while cutting the branch for "Alpha"';
+const CUT_INTERRUPTED = '"Alpha" didn\'t start: 10db stopped while cutting its branch';
 
 /** What a crash at a point left, and what startup recovery must make of it. */
 interface CrashPoint {
@@ -405,7 +405,7 @@ describe('recoverBatches with worktrees', () => {
           worktreePath: path,
         });
         const card = h.only(h.cards());
-        expect(card.title).toBe(`Batch "Alpha" failed: its worktree ${path} is missing`);
+        expect(card.title).toBe(`"Alpha" failed: its worktree ${path} is missing`);
       },
     },
     {
@@ -579,7 +579,7 @@ describe('recoverBatches with worktrees', () => {
         expect(getBatch(h.store.db, batch.id).worktreePath).toBe(path);
         expect(existsSync(join(path, 'README.md'))).toBe(true);
         expect(h.only(h.cards()).title).toBe(
-          `Batch "Alpha" abandoned: uncommitted changes kept in ${path}`,
+          `"Alpha" given up: uncommitted changes kept in ${path}`,
         );
       },
     },

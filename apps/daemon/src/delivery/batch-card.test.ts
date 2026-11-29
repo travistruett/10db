@@ -686,7 +686,7 @@ describe('the failed workstream card', () => {
 
         expect(h.git$('rev-parse', 'HEAD')).toBe(tip);
         const stopped = h.only(h.cards().filter((c) => c.title.includes('was not left out')));
-        expect(stopped.title).toMatch(/the batch is abandoned/);
+        expect(stopped.title).toMatch(/the work is abandoned/);
         expect(stopped.options).toEqual([]);
       });
 
@@ -1539,7 +1539,7 @@ describe('cards that outlive their cause', () => {
       expect(getInboxItem(h.store.db, card.id)).toMatchObject({
         state: 'RESOLVED',
         detail: {
-          resolution: { by: '10db', reason: 'Its batch "Greetings" shipped more than a day ago' },
+          resolution: { by: '10db', reason: '"Greetings" shipped more than a day ago' },
         },
       });
   });

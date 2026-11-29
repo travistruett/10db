@@ -14,13 +14,13 @@ export interface OverloadCard {
 function whose(owner: Owner): string {
   switch (owner.kind) {
     case 'lane':
-      return `the lane for ${owner.label}`;
+      return `the task ${owner.label}`;
     case 'gate':
       return owner.label;
     case 'ended-lane':
-      return 'left behind by a lane session that has ended (10db’s)';
+      return 'left behind by a task session that has ended (10db’s)';
     case 'daemon':
-      return '10db itself, not a lane or a gate';
+      return '10db itself, not a task or a check';
     case 'other':
       return 'not 10db’s';
   }
@@ -36,11 +36,11 @@ function advice(culprits: readonly Culprit[]): string {
   const parts: string[] = [];
   if (culprits.some((c) => FILE_WATCHERS.test(c.command)))
     parts.push(
-      'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their batch ships.',
+      'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
     );
   if (left.length > 0)
     parts.push(
-      `Stop what an ended lane left behind (${left.map((c) => `kill ${String(c.pid)}`).join(', ')}); 10db starts work again once the load falls.`,
+      `Stop what an ended task session left behind (${left.map((c) => `kill ${String(c.pid)}`).join(', ')}); 10db starts work again once the load falls.`,
     );
   if (other.length === culprits.length)
     parts.push('Nothing here is 10db’s, so only you can stop it; 10db waits.');
@@ -90,9 +90,9 @@ export function overloadStatus(report: OverloadReport): StatusHold {
   return {
     kind: StatusKind.AdmissionHold,
     label: 'Mac overloaded',
-    line: `Holding new lanes: the Mac is overloaded (${load})`,
+    line: `Holding new tasks: the Mac is overloaded (${load})`,
     details:
-      `The load average is ${String(Math.round(report.load))} on ${String(report.cores)} cores and has stayed above twice that for several minutes. 10db starts no new lane session or gate until it falls, and starts them again by itself then. Lanes and gates already running carry on.\n\n${what}`.trimEnd(),
+      `The load average is ${String(Math.round(report.load))} on ${String(report.cores)} cores and has stayed above twice that for several minutes. 10db starts no new task session or check until it falls, and starts them again by itself then. Tasks and checks already running carry on.\n\n${what}`.trimEnd(),
     busiest: busiestNames(report.culprits, 3),
     culprits: report.culprits.map((c) => ({
       name: shortName(c.command),
@@ -114,13 +114,13 @@ export function diskCard(reading: {
   readonly clearBytes: number;
 }): OverloadCard {
   return {
-    title: 'Free disk is low: 10db is holding new lanes',
-    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new lane until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Lanes, gates and ships already running carry on, and each batch that ships removes its worktree.`,
+    title: 'Free disk is low: 10db is holding new tasks',
+    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its worktree.`,
     foldKey: DISK_FOLD_KEY,
   };
 }
 
 /** A line for a not-shipped card whose gate ran while the Mac was overloaded. */
 export function gateNote(note: OverloadNote): string {
-  return `The Mac was overloaded while this gate ran (the load average reached ${String(Math.round(note.peakLoad))} on ${String(note.cores)} cores), so timeouts and slow tests may be the machine's rather than the batch's. Check what is using the CPU before treating this as the batch's failure.`;
+  return `The Mac was overloaded while this gate ran (the load average reached ${String(Math.round(note.peakLoad))} on ${String(note.cores)} cores), so timeouts and slow tests may be the machine's rather than the work's. Check what is using the CPU before treating this as the work's failure.`;
 }

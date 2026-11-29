@@ -196,9 +196,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page).toHaveURL(/\/sessions\?chat=/);
   await page.getByRole('navigation').getByRole('link', { name: 'Inbox' }).click();
   // The list has loaded once a card that is not the chat's is in it; the chat's card is then left out for real.
-  await expect(
-    page.getByRole('option', { name: /Workstream failed: Retry login once/ }),
-  ).toBeVisible();
+  await expect(page.getByRole('option', { name: /Task failed: Retry login once/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /Remove “Hold the line”\?/ })).toHaveCount(0);
   // Factory shows the failed run once: as its card's row, whose Answer opens the Inbox.
   await page

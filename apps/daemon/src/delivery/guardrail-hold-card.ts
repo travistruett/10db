@@ -56,7 +56,7 @@ export function guardrailHoldCard(root: BatchDto, prUrl: string, reading: Guardr
     ? [
         `Pull request: ${prUrl}`,
         `10db left auto-merge off because this pull request changes the files that guard your machine:\n${listed.join('\n')}`,
-        'Merge approves exactly the diff below and lets the pull request merge as the batch asked. A later, different change to these files asks again. Close closes the pull request.',
+        'Merge approves exactly the changes below and lets the pull request merge as planned. A later, different change to these files asks again. Close closes the pull request.',
       ].join('\n\n')
     : [
         `Pull request: ${prUrl}`,

@@ -23,8 +23,8 @@ const ACTIVE_STATES: ReadonlySet<string> = new Set([
 /** What a defect task says of each fault: its title and what 10db's part did. */
 const DEFECT_WORDS: Readonly<Record<StallFault, { title: string; what: string }>> = {
   [StallFault.NoLane]: {
-    title: 'A run stalled with no lane to run in',
-    what: 'The run was recorded as running, but no lane was running it.',
+    title: 'A run stalled with no session to run in',
+    what: 'The run was recorded as running, but no session was running it.',
   },
   [StallFault.GatePastLimit]: {
     title: "A run's gate ran past its limit",
@@ -69,7 +69,7 @@ function holdsOf(
   input: { readonly stall: Stall; readonly lane: boolean; readonly gate: boolean },
 ): string {
   const held: string[] = [];
-  if (input.lane) held.push('its lane');
+  if (input.lane) held.push('its session');
   const id = input.stall.workstreamId;
   const claims =
     id === null ? [] : [...new Set(activeClaims(db, id).map((claim) => claim.name))].sort();

@@ -792,7 +792,7 @@ export function createInboxService(deps: {
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
           title: 'An answer was stored but not delivered',
-          body: `The answer to “${now.title}” was recorded, but handing it to the lane failed, so the lane may still be waiting. Retry delivery once the cause is fixed.`,
+          body: `The answer to “${now.title}” was recorded, but handing it to the session failed, so the session may still be waiting. Retry delivery once the cause is fixed.`,
           detail: { [REDELIVER_KEY]: now.id },
           foldKey: `${REDELIVER_KEY}:${now.id}`,
           options: [

@@ -17,7 +17,7 @@ const PROJECT_NAME = 'e2e-activity';
 const REPO = join(E2E_DIR, 'activity-repo');
 const BRANCH = '10db/activity-e2e';
 const BATCH_TITLE = 'Say goodbye';
-const NOTICE_LINE = `Batch "${BATCH_TITLE}" abandoned: ${BRANCH} deleted`;
+const NOTICE_LINE = `"${BATCH_TITLE}" given up: ${BRANCH} deleted`;
 
 const Attention = z.object({ since: z.string().nullable() });
 const Created = z.looseObject({ id: z.string() });

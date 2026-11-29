@@ -51,7 +51,7 @@ const planBody = (approval: PlanApproval): string =>
   [
     approval.plan,
     ...(approval.reason === undefined ? [] : [raisedAsCardLine(approval.reason)]),
-    'Approve to start the build, or send the plan back with a note.',
+    'Start building if the plan looks right, or send it back with a note.',
   ].join('\n\n');
 
 /**
@@ -71,8 +71,8 @@ export function raisePlanApproval(ctx: WriteContext, approval: PlanApproval): In
     title: `Plan ready for you to approve: ${approval.taskTitle}`,
     body: planBody(approval),
     options: [
-      { label: PlanChoice.Approve, description: 'Build to this plan' },
-      { label: PlanChoice.SendBack, description: 'Plan it again with my note' },
+      { label: PlanChoice.Approve, description: 'Start building to this plan' },
+      { label: PlanChoice.SendBack, description: 'Plan it again with your note' },
     ],
     recommendation: null,
     category: 'product',

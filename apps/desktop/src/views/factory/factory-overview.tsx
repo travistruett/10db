@@ -1,8 +1,8 @@
 import {
   InboxKind,
   InboxState,
+  isFailedRunTitle,
   passHoldsTasks,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   WorkstreamState,
   type ProjectId,
   type ProjectViewDto,
@@ -181,7 +181,7 @@ export function FactoryOverview({
     openCards.find(
       (card) =>
         card.kind === InboxKind.Flag &&
-        card.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX) &&
+        isFailedRunTitle(card.title) &&
         card.targets.some((t) => t.workstreamId === ws.id),
     );
   const carded = failed.flatMap((run) => {

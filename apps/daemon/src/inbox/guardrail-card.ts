@@ -45,14 +45,21 @@ export function guardrailPrOptions(readable: boolean): InboxOption[] {
   return [
     {
       label: GuardrailPrChoice.Merge,
-      description: 'Approve this diff and let the pull request merge as the batch asked',
+      description: 'Approve this diff and let the pull request merge as planned',
     },
     close,
   ];
 }
 
-/** The title of the card for the guardrail `label` names, as in "A lane edited your git guard". */
-export const guardrailStrayTitle = (label: string): string => `A lane edited your ${label}`;
+/** The title of the card for the guardrail `label` names, as in "A task edited your git guard". */
+export const guardrailStrayTitle = (label: string): string => `A task edited your ${label}`;
+
+/** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
+const EARLIER_STRAY_TITLE_PREFIX = 'A lane edited your ';
+
+/** Whether a card title is one of the guardrail stray-write cards, under the current or the earlier wording. */
+export const isGuardrailStrayTitle = (title: string): boolean =>
+  title.startsWith(guardrailStrayTitle('')) || title.startsWith(EARLIER_STRAY_TITLE_PREFIX);
 
 /** What the card offers: Keep trusts what is there, Revert puts the file back or removes it, keeping a copy. */
 export function guardrailStrayOptions(tracked: boolean): InboxOption[] {

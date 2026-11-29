@@ -11,7 +11,7 @@
   for now the paths the spec `2026-11-27-what-reaches-the-builder-design.md` §1 point 3 names that a project holds
   in its own checkout; the full list is a later stage.
 - **A stray write onto a path of the guardrail list is a card with its diff** (`guardrailOf`, `guardrails/paths.ts`): a
-  single stamped file, outside a bulk card, gets "A lane edited your `<label>`" (`inbox/guardrail-card.ts`) in place of
+  single stamped file, outside a bulk card, gets "A task edited your `<label>`" (cards raised as "A lane edited your …" still match `isGuardrailStrayTitle`) (`inbox/guardrail-card.ts`) in place of
   "Write outside every claim". The body and fold key are today's; `detail.guardrailDiff` (`GUARDRAIL_DIFF_DETAIL`,
   `GuardrailDiffDetail` in contracts) holds the file's diff against `HEAD` (`inbox/guardrail-diff.ts`), or its whole
   text as new when git does not hold it, cut at `GUARDRAIL_DIFF_MAX_LINES` lines with `cut` saying so, or a reason

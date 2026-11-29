@@ -228,7 +228,7 @@ describe('carrying a batch over when main and the batch both added migrations', 
     expect(renumbered.key).toBe(NOTICE_KEY.migrationsRenumbered);
     expect(renumbered.body).toContain('0001_mine → 0002_mine');
     expect(renumbered.body).toContain(
-      "Docs that name a renumbered migration are the lane's to fix",
+      "Docs that name a renumbered migration are the task's to fix",
     );
 
     // A later catch-up moves it again; the notice follows it from where it started.
@@ -513,7 +513,7 @@ describe('carrying a batch over when main and the batch both added migrations', 
           const shown = h.only(lostNotices(batch.id));
           expect.soft(shown.key, what).toBe(NOTICE_KEY.migrationsUncarried);
           // What the builder reads says abandoning ends it, not the re-create steps of a list it lost.
-          expect.soft(shown.body, what).toContain('abandoning the batch');
+          expect.soft(shown.body, what).toContain('giving up the work');
           expect.soft(shown.body, what).not.toContain('re-creates');
           expect.soft(shown.record, what).toBe(record);
 
@@ -629,7 +629,7 @@ describe('carrying a batch over when main and the batch both added migrations', 
           const shown = h.only(h.cards());
           expect.soft(shown.title, what).toContain('migration');
           expect.soft(shown.body, what).toContain('0001_mine_backfill');
-          expect.soft(shown.body, what).toContain('Retry');
+          expect.soft(shown.body, what).toContain('Try Again');
         },
       );
     },

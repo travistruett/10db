@@ -43,10 +43,10 @@ const ACTION_WORDS: Readonly<Record<StallAction, string>> = {
   [StallAction.CancelRun]: 'Stops this run, as Cancel on the Board does.',
   [StallAction.RetryDependency]: 'Runs the failed task it waits for again.',
   [StallAction.CancelWaiting]:
-    "Cancels the tasks that can't start, so the batch can ship without them.",
-  [StallAction.AbandonBatch]: "Abandons the batch: its work doesn't land.",
+    "Cancels the tasks that can't start, so the rest can ship without them.",
+  [StallAction.AbandonBatch]: "Gives up the work: it doesn't land.",
   [StallAction.KeepWaiting]:
-    'Changes nothing and loses no work; 10db looks again when the batch has been quiet as long again.',
+    'Changes nothing and loses no work; 10db looks again when it has been quiet as long again.',
 };
 
 /** The card's detail, read back from the database: a boundary, so it is parsed. */
