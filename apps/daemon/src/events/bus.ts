@@ -1,4 +1,5 @@
 import type { DaemonEvent } from '@10db/contracts';
+import { meteredCallback, WorkKind } from '../slow-work';
 
 export interface EventBus {
   publish(events: readonly DaemonEvent[]): void;
@@ -23,9 +24,11 @@ export function createEventBus(
       }
     },
     subscribe(listener) {
-      listeners.add(listener);
+      // Timed as a unit of work, and named by the code that subscribed, since a listener is an inline function.
+      const timed = meteredCallback(WorkKind.Subscriber, listener);
+      listeners.add(timed);
       return () => {
-        listeners.delete(listener);
+        listeners.delete(timed);
       };
     },
   };

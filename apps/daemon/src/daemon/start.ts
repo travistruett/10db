@@ -74,6 +74,7 @@ import {
   migrateDatabase,
   openDatabase,
   patchAccount,
+  queryCount,
   refuseGatewayAccounts,
   seedDefaultAccount,
   setAppSetting,
@@ -176,6 +177,7 @@ import {
 } from '../backups';
 import { systemClock, type Clock } from '../clock';
 import { startLagMonitor } from '../loop-lag';
+import { createWorkMeter, installWorkMeter, meteredCallback, WorkKind } from '../slow-work';
 import {
   createDeviceService,
   createPairingCodes,
@@ -3046,9 +3048,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A task finished just before the daemon stopped, and a post Slack refused, are announced again.
   picturePost?.catchUp(clock.now().getTime() - MISSED_AFTER_MS);
   void picturePost?.retryTasks();
-  const pictureRetries = setInterval(() => {
-    void picturePost?.retryTasks();
-  }, SLACK_PICTURE_RETRY_MS);
+  const pictureRetries = setInterval(
+    meteredCallback(WorkKind.Timer, () => {
+      void picturePost?.retryTasks();
+    }),
+    SLACK_PICTURE_RETRY_MS,
+  );
   pictureRetries.unref();
   // A separate copy's landing that waits is looked at every minute on the injected clock: the folder
   // watcher reports writes, not HEAD or ref moves, so the timer is the one contract.
@@ -3855,7 +3860,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });
-  const httpLog = logger.child({ component: 'http' });
+  const slowWorkLog = logger.child({ component: 'slow-work' });
+  const workMeter = createWorkMeter({
+    now: () => performance.now(),
+    queries: queryCount,
+    report: (work) => {
+      slowWorkLog.warn(work, 'slow work');
+    },
+  });
+  const stopWorkMeter = installWorkMeter(workMeter);
   const lagLog = logger.child({ component: 'event-loop' });
   const stopLagMonitor = startLagMonitor({
     clock,
@@ -3864,11 +3877,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
   });
   const app = createApp({
-    slowRequests: {
-      now: () => performance.now(),
-      report: (request) => {
-        httpLog.warn(request, 'slow request');
-      },
+    requestMeter: {
+      measure: (unit, run) => workMeter.measure(WorkKind.Http, unit, run),
     },
     commit: build?.commit ?? null,
     listenPort: () => listenPort,
@@ -4232,6 +4242,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeSettled();
       stopPushSender();
       stopLagMonitor();
+      stopWorkMeter();
       unsubscribeSkipped();
       await Promise.all(skippedRaises);
       state.write((ctx) => {
