@@ -20,8 +20,9 @@
   `InboxAnswerRefused` for any other `Answerer`), and `acceptedCriteria` ignores a stored answer an agent or rule gave.
 - A criterion only the builder can prove (a device, the host, a sign-in: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it. It raises the one "Needs your hands" card, whose
-  body says what to do. When the budget is spent the one card is "Accept without proof, or drop". Both offer Accept
-  Without Proof, Drop It (`dropTaskCriteria` takes the criteria off the task) and Send Back, and never recommend one.
+  body says what to do. When the budget is spent the one card is "10db couldn't confirm this is done". Both offer
+  Looks Done (stored `accept`), Not Needed (`drop`; `dropTaskCriteria` takes the criteria off the task) and Needs Work
+  (`send_back`), and never recommend one. The stored values never change; only the words the builder reads do.
 
 ## In the runner
 
