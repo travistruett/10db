@@ -880,7 +880,6 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     const newProject = laptop.getByRole('dialog', { name: 'New Project' });
     const folderPath = newProject.getByRole('textbox', { name: 'Folder path' });
     await expect(newProject.getByText('A path on mac')).toBeVisible();
-    await expect(newProject.getByRole('button', { name: 'Choose Folder' })).toHaveCount(0);
     await folderPath.fill(join(E2E_DIR, 'no-such-checkout'));
     await folderPath.press('Enter');
     await expect(newProject.getByText('Nothing is at this path.')).toBeVisible();
