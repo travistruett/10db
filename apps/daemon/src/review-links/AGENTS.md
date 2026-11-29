@@ -9,7 +9,11 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
   (502); a 4xx is `RouterRefusedError` (409) with the router's words and status; Cloudflare's error 1102 (a
   503 with `cf-error-type: 1102`) is `RouterCpuLimitError`. The address must be `https`, or `http` whose name
   resolves only to loopback addresses (`RouterAddressError`, 400): the schema lets `*.localhost` through by
-  name, so the client checks the address. The control token is read from the Keychain for each call.
+  name, so the client checks the address. The control token is read from the Keychain for each call
+  and used only when its `rc1.<install>` is this install's: another 10db on the Mac may have connected since
+  (`RouterTokenMismatchError`), and Disconnect then leaves its install and secrets alone. A key or token
+  outside visible ASCII is refused before the call, and a failed fetch is named by its timeout or socket
+  code, never its message, which can quote the header.
 - `router-settings.ts`: the four `review.*` `app_settings` keys (address, install, domain, the tunnel's
   hostname), saved and cleared in one write. No secret is ever here.
 - `router-connection.ts` (`createRouterConnection`, made once in `daemon/start.ts`): Connect, Test and
