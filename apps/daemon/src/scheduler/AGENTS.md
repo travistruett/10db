@@ -8,6 +8,14 @@
   added to `endlessWait` too. A run whose runner is still unwinding keeps the wait it had. The
   existing notices stay as they were; the Board shows the wait only where there is no notice.
 
+- A tick reads the queued runs in a fixed number of queries however many are queued: the per-run checks in
+  `launchLine`, `endlessWait` and `branchSnapshot` take the run's row, task, project, account and batch, who
+  holds a claim, the deadlock records and the dependency waits from `TickReads` (`tick-reads.ts`), never from
+  `getTask`, `getProject`, `getBatch`, `claimConflict` or `dependencyWaits` per run. A new check that needs
+  something per run adds it to `TickReads` (one query for all runs, or one read kept for the tick). What a launch
+  writes (claims, turns) is read again afterwards through `reads.launched()`. `scheduler.test.ts` counts the
+  statements of a tick with two runs waiting against ten, so a per-run read fails it. Dependency waits are the
+  exception: a queued task that has dependencies reads them once for the tick.
 - A checked run (10db's own: `selfStarted` or `autoRerun`) of a project at its daily ceiling stays Queued with
   `queueWait.ceiling()` each tick, after the account checks and before the lane room check, and is named on the project's one
   ceiling card. A run the builder started is never looked at. It launches once the day's allowance rises (Carry On Today wakes
