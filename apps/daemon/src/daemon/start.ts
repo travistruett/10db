@@ -3958,6 +3958,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       dataDir: opts.dataDir,
       clock,
       logger: roadLog,
+      prepare: prepareBrowser,
     });
     const mailbox = createMailbox({ state, client, clock, logger: roadLog, crops });
     door.onMail(() => void mailbox.pull());
