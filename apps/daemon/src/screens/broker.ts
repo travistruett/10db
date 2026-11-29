@@ -59,6 +59,11 @@ export interface ScreenBroker {
     signal?: AbortSignal,
     ask?: { readonly visible: boolean },
   ): Promise<ScreenRenderRequest | null>;
+  /**
+   * Puts a claimed request back for the next window to ask, when the window it went to can't take it (its
+   * device was revoked as it was handed over); false for one already answered.
+   */
+  release(id: string): boolean;
   /** The window's picture for a request; false for one already answered or never made. */
   deliver(id: string, image: ScreenImageInput): boolean;
   /** The window's reason it could not draw a request; false for one already answered. */
@@ -206,6 +211,14 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
         waiters.push(waiter);
         hand();
       });
+    },
+
+    release(id) {
+      const entry = open.get(id);
+      if (entry === undefined) return false;
+      entry.claimed = Claimed.No;
+      hand();
+      return true;
     },
 
     deliver(id, image) {
