@@ -1,5 +1,10 @@
 import { DevicePlatform, PairResponse, SHARE_PORT_DEFAULT } from '@10db/contracts';
-import { createAnonymousDaemonClient, DaemonRequestError, readJson } from '../daemon/client';
+import {
+  createAnonymousDaemonClient,
+  createDaemonClient,
+  DaemonRequestError,
+  readJson,
+} from '../daemon/client';
 import type { HostRef } from '../daemon/connection';
 import { HostCommandError, saveHost } from './host-store';
 
@@ -62,7 +67,15 @@ export async function pairWithHost(input: { address: string; code: string }): Pr
     PairResponse,
   );
   const host = { name: paired.host.name, url: parsed.url };
-  await saveHost({ ...host, token: paired.token });
+  try {
+    await saveHost({ ...host, token: paired.token });
+  } catch (error) {
+    // Nobody holds the new token once the shell refused it: remove its device, so a retry leaves no stray one.
+    await createDaemonClient({ url: parsed.url, token: paired.token })
+      .devices.me.$delete()
+      .catch(() => undefined);
+    throw error;
+  }
   return host;
 }
 
@@ -73,9 +86,11 @@ export function hostPairingFailureText(error: unknown, name: string): string {
   if (error instanceof DaemonRequestError) {
     if (error.status === 401) return `That code didn't work. Make a new one on ${name}.`;
     if (error.status === 429) return 'Too many tries. Wait a minute, then try again.';
+    if (error.status < 500) return `That code isn't valid. Type the 8 characters ${name} shows.`;
   }
   // The shell's own words, which never hold a token: the Keychain refused the new key.
   if (error instanceof HostCommandError)
     return `10db couldn't keep the key for ${name}: ${error.message}`;
+  // No answer, or the host failed.
   return `Can't reach ${name}. Check Tailscale on both Macs.`;
 }

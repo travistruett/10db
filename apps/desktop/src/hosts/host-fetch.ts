@@ -12,13 +12,15 @@ export class HostUnpairedError extends Error {
   }
 }
 
+/** The one forget of this load: a Keychain that won't delete is asked once, not on every reconnect. */
+let forgetting: Promise<void> | null = null;
+
 /**
  * A 401 from a paired host means it removed this Mac: forget the token, then reload to Pair Again. Does nothing
  * while isLeavingHost(), so Remove Host's own `DELETE /devices/me` is never read as a revoke. The entry and its
  * name stay. A token the Keychain won't delete is left, and so is the window, rather than reloading onto it again.
  */
 export function watchedHostFetch(host: HostRef): typeof fetch {
-  let forgetting: Promise<void> | null = null;
   return async (input, init) => {
     const response = await fetch(input, init);
     if (response.status === 401 && !isLeavingHost()) {
