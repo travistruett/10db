@@ -126,6 +126,15 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await expect(stayReachable).toBeChecked();
   await stayReachable.click({ force: true });
   await expect(stayReachable).not.toBeChecked();
+  // Review Links shows as not connected. An http address off this Mac is refused before anything is sent or
+  // stored: this daemon's token is the window's own, so a Connect that could succeed would call out and write
+  // the login Keychain, and none is made here.
+  const reviewLinks = page.getByRole('group', { name: 'Review Links' });
+  await expect(reviewLinks.getByRole('button', { name: 'Connect This Mac' })).toBeVisible();
+  await reviewLinks.getByRole('textbox', { name: 'Router Address' }).fill('http://router.example');
+  await reviewLinks.getByLabel('Setup Key').fill('not-a-setup-key');
+  await reviewLinks.getByRole('button', { name: 'Connect This Mac' }).click();
+  await expect(reviewLinks.getByText(/http works only for a router on this Mac/)).toBeVisible();
   // The bar's sharing icon shows once Tailscale is there to read, and its card holds the Share switch, off. Whether
   // the switch waits on the certificate depends on whether inbox.spec asked for one first in this shard's daemon.
   await page.getByRole('button', { name: /^Remote access: (not set up|off)$/ }).click();
