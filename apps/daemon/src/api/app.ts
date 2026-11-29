@@ -222,7 +222,7 @@ import {
 } from './request-guards';
 import type { ListenerAllowlists } from '../listeners';
 import { streamEvents } from './stream';
-import { requestMeter, type RequestMeter } from './request-meter';
+import { meterRequests, type RequestMeter } from './request-meter';
 
 /** A kept picture never changes. */
 const PICTURE_HEADERS = {
@@ -513,7 +513,7 @@ export function createApp(deps: ApiDeps) {
   // The guards are statements, not links of the route chain below, so that chain stays shallow.
   const base = new Hono<ApiEnv>();
   // First, so a refusal by a guard below is timed like any other answer.
-  if (deps.requestMeter) base.use('*', requestMeter(deps.requestMeter));
+  if (deps.requestMeter) meterRequests(base, deps.requestMeter);
   base.use(
     '*',
     cors({

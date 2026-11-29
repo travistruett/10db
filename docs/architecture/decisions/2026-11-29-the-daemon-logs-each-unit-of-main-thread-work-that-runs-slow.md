@@ -12,7 +12,7 @@
   `api/slow-requests.ts`, which measured a request's wall time and so was mostly the 25 s `/screens/claim` long
   poll.
 - Only the synchronous part of a unit counts: the time until its code returns, or, for an async function, until it
-  returns its promise (an HTTP request's chain until its first await). A wait is not the daemon's work. The work
+  returns its promise (an HTTP request: each middleware and handler as Hono runs it, and the code resumed after a body read). A wait is not the daemon's work. The work
   after an await is measured only where it is a unit of its own (a timer tick, a subscriber, an MCP call each
   start their own). The runner's `started` and `turn_complete` events await in their handlers, so they are not timed.
 - A timer or subscriber is named by the code that set it (`name file.ts:line`, two frames), because it is an inline

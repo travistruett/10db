@@ -66,6 +66,7 @@ import {
 } from '../accounts';
 import type { AutoCeilingCards, WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
+import { measureWork, WorkKind } from '../slow-work';
 import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict } from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
@@ -82,6 +83,9 @@ import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } fr
 
 /** The notice key of a queued task that waits for a claim another task holds. */
 const CLAIM_WAIT_NOTICE_KEY = 'claim-wait';
+
+/** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
+const TICK_UNIT = 'scheduler tick';
 
 export interface SchedulerOptions {
   readonly state: StateStore;
@@ -899,15 +903,19 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   let chain: Promise<unknown> = Promise.resolve();
   function tick(): Promise<number> {
+    // The body awaits the branch reads, so each synchronous run on either side of that wait is a unit of its
+    // own; the timer that starts a tick times only its heartbeat.
     const run = chain.then(async () => {
-      requeueExpiredPauses();
-      pruneWarned();
-      opts.ceiling?.closeEarlierDays();
+      measureWork(WorkKind.Timer, TICK_UNIT, () => {
+        requeueExpiredPauses();
+        pruneWarned();
+        opts.ceiling?.closeEarlierDays();
+      });
       const snapshot = await branchSnapshot();
       // Stopped while the branches were read: whoever stopped it (a shutdown, the self-update before
       // it quits the app) counts on no lane starting afterwards.
       if (halted) return 0;
-      return launchQueued(snapshot);
+      return measureWork(WorkKind.Timer, TICK_UNIT, () => launchQueued(snapshot));
     });
     chain = run.catch(() => undefined);
     return run;

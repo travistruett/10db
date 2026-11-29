@@ -1,9 +1,20 @@
-import { Hono } from 'hono';
+import { mintId } from '@10db/contracts';
+import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
-import { requestMeter, type RequestMeter } from './request-meter';
+import { noSharing, stubServices } from '../../test/api-stub';
+import { createApp } from './app';
+import type { RequestMeter } from './request-meter';
 
-/** A meter on a fake clock that records the name of each unit that ran over 100 ms. */
-function appWithClock(): { app: Hono; slow: string[] } {
+const TOKEN = 'ui-token-for-tests';
+const ORIGIN = 'http://localhost:1420';
+
+/**
+ * The real app, with its cors, guards and validators in front of each handler, and a meter on a fake
+ * clock that records the name of each unit that ran over 100 ms. A handler spends time by moving the clock.
+ */
+function appWithClock(
+  services: (spend: (ms: number) => void) => Parameters<typeof stubServices>[0],
+) {
   let now = 0;
   const slow: string[] = [];
   const meter: RequestMeter = {
@@ -16,36 +27,73 @@ function appWithClock(): { app: Hono; slow: string[] } {
       }
     },
   };
-  const app = new Hono();
-  app.use('*', requestMeter(meter));
-  app.get('/tasks/:id', (c) => {
-    now += Number(c.req.query('ms'));
-    return c.json({ id: c.req.param('id') });
-  });
-  // A long poll: a quick start, then a wait that the daemon spends doing nothing.
-  app.get('/poll', async (c) => {
-    await Promise.resolve();
-    now += 25_000;
-    return c.json({});
+  const app = createApp({
+    ...noSharing,
+    startedAt: new Date('2026-10-13T12:00:00.000Z'),
+    allowedOrigins: [ORIGIN],
+    token: TOKEN,
+    services: stubServices(
+      services((ms) => {
+        now += ms;
+      }),
+    ),
+    requestMeter: meter,
+    upgradeWebSocket: defineWebSocketHelper(() => new Response(null, { status: 426 })),
+    onUnexpectedError: () => undefined,
+    mcp: () => Promise.resolve(new Response('mcp')),
+    builderMcp: () => Promise.resolve(new Response('builder')),
   });
   return { app, slow };
 }
 
+const headers = {
+  Authorization: `Bearer ${TOKEN}`,
+  origin: ORIGIN,
+  'content-type': 'application/json',
+};
+
 describe('requestMeter', () => {
-  it('names a slow request by its method, route pattern, query names and caller', async () => {
-    const { app, slow } = appWithClock();
-    await app.request('/tasks/t-1?ms=400', { headers: { origin: 'tauri://localhost' } });
-    await app.request('/tasks/t-2?ms=400', { headers: { 'x-10db-skill-version': '3' } });
-    await app.request('/tasks/t-3?ms=10');
+  it('times a handler behind cors and a validator, and names it by route, query names and caller', async () => {
+    const { app, slow } = appWithClock((spend) => ({
+      listInbox: () => {
+        spend(400);
+        return [];
+      },
+      updateGoal: () => {
+        spend(400);
+        throw new Error('stop after the work');
+      },
+    }));
+    await app.request('/inbox?state=OPEN', { headers });
+    // A body read: the validator awaits it, and the handler runs in what resumes after.
+    await app.request(`/goals/${mintId('Goal')}`, {
+      method: 'PATCH',
+      headers,
+      body: '{"description":"d"}',
+    });
     expect(slow).toEqual([
-      'GET /tasks/:id?ms from tauri://localhost',
-      'GET /tasks/:id?ms from agent-skill',
+      `GET /inbox?state from ${ORIGIN}`,
+      `PATCH /goals/:goalId from ${ORIGIN}`,
     ]);
   });
 
   it('does not count what a request waits for after its handler yields', async () => {
-    const { app, slow } = appWithClock();
-    await app.request('/poll');
+    let waited = false;
+    const { app, slow } = appWithClock((spend) => ({
+      createProject: async () => {
+        await Promise.resolve();
+        // A long poll's wait: the clock moves while the daemon does nothing.
+        spend(25_000);
+        waited = true;
+        throw new Error('stop');
+      },
+    }));
+    await app.request('/projects', {
+      method: 'POST',
+      headers,
+      body: '{"name":"p","repoPath":"/p","areas":[{"name":"a","globs":["**"]}]}',
+    });
+    expect(waited).toBe(true);
     expect(slow).toEqual([]);
   });
 });
