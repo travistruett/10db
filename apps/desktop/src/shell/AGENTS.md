@@ -34,6 +34,7 @@ Drawers), spec `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md`.
   sharing is for today) just before the view's actions (`order: 2`; the actions keep the row's end, where a click leaves
   the pointer, so the card never opens under a resting pointer over the page), shown whenever Tailscale is there to
   read (`steps.length > 0`): green when shared, orange when paused, grey otherwise, its name `Remote access: <state>`.
+  A window showing another Mac (`useRemoteHost()`) draws none: its switch would cut the window off.
   It stays in place in every state, so nothing moves when sharing changes; sharing never draws in the rail. Its hover
   card (a group named Remote access; opened by a hover, a tap or keyboard focus; kept mounted, so a pending Turn on
   Tailscale and its error survive the pointer leaving; the Pair a Device dialog sits beside the card, not in it,
