@@ -1,6 +1,7 @@
 import {
   PageRoute,
   ReviewCropState,
+  ReviewGenerationState,
   ScreenKind,
   ScreenTheme,
   routeUrl,
@@ -63,6 +64,8 @@ export function createReviewCrops(deps: {
   dataDir: string;
   clock: Clock;
   logger: Logger;
+  /** Starts fetching the browser when it hasn't been asked for yet. */
+  prepare: () => void;
 }): ReviewCrops {
   const { state } = deps;
   const log = deps.logger.child({ module: 'review-crops' });
@@ -86,7 +89,12 @@ export function createReviewCrops(deps: {
 
   /** Waits for a browser being fetched; true when it is ready. */
   async function browserReady(signal: AbortSignal): Promise<boolean> {
-    const status = deps.camera.status();
+    let status = deps.camera.status();
+    // `off` means not asked for yet: ask, then wait as for a fetch.
+    if (status.state === 'off') {
+      deps.prepare();
+      status = deps.camera.status();
+    }
     if (status.state === 'ready') return true;
     if (status.state !== 'fetching') return false;
     const timers: Timer[] = [];
@@ -128,7 +136,7 @@ export function createReviewCrops(deps: {
       const generation = listReviewGenerations(state.db, link.id).find(
         (row) => row.number === note.generation && row.number === link.liveGeneration,
       );
-      if (generation?.state !== 'live' || generation.port === null) return null;
+      if (generation?.state !== ReviewGenerationState.Live || generation.port === null) return null;
       return { link, generation, port: generation.port };
     };
     const before = serving();
@@ -186,7 +194,7 @@ export function createReviewCrops(deps: {
   }
 
   /** The next Pending note of a serving link; a link's notes past its newest eight become `none`. */
-  function next(): ReviewNoteRow | null {
+  function next(tried: ReadonlySet<ReviewNoteId>): ReviewNoteRow | null {
     const byLink = new Map<ReviewLinkId, ReviewNoteRow[]>();
     for (const note of listPendingCrops(state.db)) {
       const held = byLink.get(note.linkId) ?? [];
@@ -196,15 +204,30 @@ export function createReviewCrops(deps: {
     for (const held of byLink.values())
       for (const old of held.splice(0, Math.max(0, held.length - QUEUED_PER_LINK)))
         settle(old.id, { state: ReviewCropState.None, screenId: null });
-    for (const [linkId, held] of byLink)
-      if (!cancelling.has(linkId) && held[0] !== undefined) return held[0];
+    for (const [linkId, held] of byLink) {
+      const first = held.find((note) => !tried.has(note.id));
+      if (!cancelling.has(linkId) && first !== undefined) return first;
+    }
     return null;
   }
 
   async function drain(): Promise<void> {
+    // `wake` sets `running` before this body runs: an empty queue must not clear it first.
+    await Promise.resolve();
+    // A note whose settling keeps failing is tried once a drain, so it can't spin the queue.
+    const tried = new Set<ReviewNoteId>();
+    try {
+      await drainQueue(tried);
+    } finally {
+      running = null;
+    }
+  }
+
+  async function drainQueue(tried: Set<ReviewNoteId>): Promise<void> {
     while (!stopped) {
-      const note = next();
+      const note = next(tried);
       if (note === null) break;
+      tried.add(note.id);
       const abort = new AbortController();
       const onStop = (): void => {
         abort.abort();
@@ -223,7 +246,6 @@ export function createReviewCrops(deps: {
       current = null;
       stopping.signal.removeEventListener('abort', onStop);
     }
-    running = null;
   }
 
   return {
