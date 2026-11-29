@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import type { ConversationEntry } from '../../conversation';
 import { itemEntry, liveEntries } from '../../conversation/item-entries';
 import type { LiveItems } from '../../conversation/live-items';
+import { parseSentMessage, type SentMessage } from './sent-message';
 
 // Workbench spec §4.3, sessions UI spec §7.3 (before M9): a page's thread as the kit's entries. The
 // builder's messages carry their pictures, a notice its Send to Agent or Allow This, and each ended
@@ -19,6 +20,12 @@ export interface PageRows {
   /** Where the page is and the pictures it opened with, at the top. */
   readonly opening: () => ReactNode;
   readonly pictures: (files: readonly ConversationFileDto[]) => ReactNode;
+  /** A message of picks or a reviewer's notes: a row each, the raw message behind a toggle. */
+  readonly sent: (
+    sent: SentMessage,
+    files: readonly ConversationFileDto[],
+    raw: string,
+  ) => ReactNode;
   readonly notice: (id: string, text: string, offer: NoticeOffer | null) => ReactNode;
   /** The files a turn changed and the pictures taken after it. */
   readonly turn: (turn: PassTurnWithFilesDto) => ReactNode;
@@ -45,11 +52,17 @@ export function pageEntries(
   for (const item of items) {
     if (item.kind === 'message' && item.author === 'builder') {
       const files = item.files ?? [];
+      const sent = parseSentMessage(item.text);
       out.push({
         kind: 'builder',
         id: item.id,
-        text: item.text,
-        extra: files.length === 0 ? null : rows.pictures(files),
+        text: sent === null ? item.text : sent.words,
+        extra:
+          sent !== null
+            ? rows.sent(sent, files, item.text)
+            : files.length === 0
+              ? null
+              : rows.pictures(files),
       });
     } else if (item.kind === 'notice') {
       // A notice is 10db's, drawn with its code spans and what it offers to send.

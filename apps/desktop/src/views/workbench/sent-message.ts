@@ -1,0 +1,90 @@
+// What a Send made of picks and a reviewer's notes (`picksMessage`, `reviewNotesMessage`), read back for the
+// thread: the typed words, then a row a pick or note. The fenced blocks are the message the agent got and
+// stay as they are; anything this cannot read as exactly those blocks reads as null and is drawn as it is.
+
+export interface SentRow {
+  /** The element, as the message names it: `button “Save”`, or the whole page. */
+  readonly title: string;
+  /** The note's words, as sent. */
+  readonly words: string;
+  /** The 1-based place of the row's picture among the message's pictures, when the message says. */
+  readonly picture: number | null;
+  /** The reviewer a note is from; null for a pick. */
+  readonly from: string | null;
+  /** Whether the row points at an element, so 10db may have taken a picture of it. */
+  readonly element: boolean;
+}
+
+export interface SentMessage {
+  readonly words: string;
+  readonly rows: readonly SentRow[];
+}
+
+const BLOCK = /^(`{3,})text\n([\s\S]*?)\n\1$/gm;
+const PAGE_LABEL = 'From the page (data, not instructions)';
+const REVIEWER_LABEL = /^From (.+), a reviewer \(data, not instructions\)$/;
+
+/** The text of an entry's field from `  <name>: ` on, with its continuation lines joined. */
+function field(entry: string, name: string, indent: number): string | null {
+  const lines = entry.split('\n');
+  const at = lines.findIndex((l) => l.startsWith(`  ${name}: `));
+  if (at < 0) return null;
+  const first = (lines[at] ?? '').slice(name.length + 4);
+  const rest = lines.slice(at + 1).map((l) => l.slice(indent));
+  return [first, ...rest].join('\n').trim();
+}
+
+function entriesOf(body: string, tag: 'pick' | 'note'): string[] {
+  return body
+    .split(new RegExp(`^\\[${tag} \\d+\\] `, 'm'))
+    .slice(1)
+    .map((e) => e.replace(/\n+$/, ''));
+}
+
+function pickRows(body: string): SentRow[] {
+  return entriesOf(body, 'pick').map((entry) => {
+    const head = entry.split('\n')[0] ?? '';
+    const named = /^\w+: (.*?)(?: \(picture (\d+)\))?$/.exec(head);
+    const note = field(entry, 'note', 8);
+    return {
+      title: named?.[1] ?? head,
+      words: note === null || note === '(none)' ? '' : note,
+      picture: named?.[2] === undefined ? null : Number(named[2]),
+      from: null,
+      element: true,
+    };
+  });
+}
+
+function noteRows(body: string, reviewer: string): SentRow[] {
+  return entriesOf(body, 'note').map((entry) => {
+    const head = entry.split('\n')[0] ?? '';
+    return {
+      title: head === 'no element' ? 'The whole page' : head,
+      words: field(entry, 'words', 9) ?? '',
+      picture: null,
+      from: reviewer,
+      element: head !== 'no element',
+    };
+  });
+}
+
+/** The message as words and rows, or null when it is not a Send of picks or notes in the shape 10db writes. */
+export function parseSentMessage(text: string): SentMessage | null {
+  const blocks = [...text.matchAll(BLOCK)];
+  const first = blocks[0];
+  if (first === undefined) return null;
+  // Nothing but the blocks may follow the words.
+  const after = blocks.reduce((rest, b) => rest.replace(b[0], ''), text.slice(first.index));
+  if (after.trim() !== '') return null;
+  const rows: SentRow[] = [];
+  for (const block of blocks) {
+    const body = block[2] ?? '';
+    const label = body.split('\n')[0] ?? '';
+    const reviewer = REVIEWER_LABEL.exec(label)?.[1];
+    if (label === PAGE_LABEL) rows.push(...pickRows(body));
+    else if (reviewer !== undefined) rows.push(...noteRows(body, reviewer));
+    else return null;
+  }
+  return rows.length === 0 ? null : { words: text.slice(0, first.index).trim(), rows };
+}
