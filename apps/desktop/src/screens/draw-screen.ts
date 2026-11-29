@@ -4,6 +4,7 @@ import {
   type ScreenMediaType,
   type ScreenRenderRequest,
 } from '@10db/contracts';
+import { z } from 'zod';
 import { frameUrl } from './render-params';
 
 // Shape spec §5.5. The window draws a screen for a session in a hidden frame of itself, and either has
@@ -66,25 +67,25 @@ export const WINDOW_HIDDEN =
  * What the frame's app posts to its parent: it has drawn, or cannot, or it is drawing a `WINDOW_READS`
  * request and needs the window's token to read.
  */
-export type FrameMessage =
-  | { readonly source: 'tendb-screen'; readonly kind: 'ready' }
-  | { readonly source: 'tendb-screen'; readonly kind: 'needs-token' }
-  | { readonly source: 'tendb-screen'; readonly kind: 'refused'; readonly reason: string };
+const FrameMessage = z.discriminatedUnion('kind', [
+  z.object({ source: z.literal('tendb-screen'), kind: z.literal('ready') }),
+  z.object({ source: z.literal('tendb-screen'), kind: z.literal('needs-token') }),
+  z.object({ source: z.literal('tendb-screen'), kind: z.literal('refused'), reason: z.string() }),
+]);
+export type FrameMessage = z.infer<typeof FrameMessage>;
 
 /** What the window posts back to its own frame when it asks for the token. */
-export interface FrameToken {
-  readonly source: 'tendb-screen';
-  readonly kind: 'token';
-  readonly token: string;
-}
+export const FrameToken = z.object({
+  source: z.literal('tendb-screen'),
+  kind: z.literal('token'),
+  token: z.string().min(1),
+});
+export type FrameToken = z.infer<typeof FrameToken>;
 
+/** A message from the frame, or null for anything else posted to the window. */
 function frameMessage(data: unknown): FrameMessage | null {
-  if (typeof data !== 'object' || data === null) return null;
-  const { source, kind, reason } = data as Record<string, unknown>;
-  if (source !== 'tendb-screen') return null;
-  if (kind === 'ready' || kind === 'needs-token') return { source, kind };
-  if (kind === 'refused' && typeof reason === 'string') return { source, kind, reason };
-  return null;
+  const parsed = FrameMessage.safeParse(data);
+  return parsed.success ? parsed.data : null;
 }
 
 const seconds = (ms: number): string => String(Math.round(ms / 100) / 10).replace(/\.0$/, '');

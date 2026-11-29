@@ -6,6 +6,7 @@ import { App } from '../app';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
 import { createAppRouter } from '../router';
 import { RenderModeContext } from './render-context';
+import { FrameToken } from './draw-screen';
 import type { RenderParams } from './render-params';
 
 // Shape spec §5.5. The app inside a frame the window draws a screen in: the real app at one route,
@@ -19,13 +20,10 @@ function windowConnection(daemon: string): Promise<DaemonConnection> {
   return new Promise((resolve) => {
     const onMessage = (event: MessageEvent): void => {
       if (event.source !== window.parent || event.origin !== window.location.origin) return;
-      const data: unknown = event.data;
-      if (typeof data !== 'object' || data === null) return;
-      const { source, kind, token } = data as Record<string, unknown>;
-      if (source !== 'tendb-screen' || kind !== 'token' || typeof token !== 'string') return;
-      if (token === '') return;
+      const answer = FrameToken.safeParse(event.data);
+      if (!answer.success) return;
       window.removeEventListener('message', onMessage);
-      resolve({ url: daemon, token, readOnly: true, screenRead: true });
+      resolve({ url: daemon, token: answer.data.token, readOnly: true, screenRead: true });
     };
     window.addEventListener('message', onMessage);
     window.parent.postMessage(

@@ -27,7 +27,7 @@ import {
 } from '../devices';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { renderMayRead } from '../screens';
+import { createScreenBroker, renderMayRead } from '../screens';
 import { createSharingService, startShareListener } from '../sharing';
 import { createApp } from './app';
 import { Listener, type ListenerAllowlists } from '../listeners';
@@ -58,8 +58,9 @@ let sockets: SocketRegistry;
 let pair: () => Promise<{ deviceId: DeviceId; token: string }>;
 let app: ReturnType<typeof createApp>;
 let makeApp: (upgrade: typeof noUpgrade) => ReturnType<typeof createApp>;
-/** What the broker hands the next claim. */
-let waiting: ScreenRenderRequest | null;
+let broker: ReturnType<typeof createScreenBroker>;
+/** How many claims have reached the broker. */
+let claims = 0;
 
 const call = (listener: Listener, path: string, init?: RequestInit) =>
   app.request(path, init, listener === Listener.Share ? { listener } : undefined);
@@ -67,7 +68,8 @@ const call = (listener: Listener, path: string, init?: RequestInit) =>
 beforeEach(() => {
   listCalls = 0;
   nameLookups = [];
-  waiting = null;
+  broker = createScreenBroker({ claimWaitMs: 500, renderTimeoutMs: 1000 });
+  claims = 0;
   const clock = new ManualClock();
   const made = createTestStore();
   close = made.close;
@@ -113,10 +115,13 @@ beforeEach(() => {
       token: UI,
       devUi: { token: DEV_UI, mayRead: () => false },
       screens: {
-        claim: () => Promise.resolve(waiting),
+        claim: (signal, ask) => {
+          claims += 1;
+          return broker.claim(signal, ask);
+        },
         deliver: () => false,
         refuse: () => false,
-        tokenValid: (token) => token === RENDER,
+        tokenValid: (token) => token === RENDER || broker.tokenValid(token),
         mayRead: renderMayRead,
         image: () => null,
       },
@@ -421,16 +426,17 @@ describe('the request path through both listeners', () => {
     const as = (token: string, method: string, path: string, more: Record<string, string> = {}) =>
       call(Listener.Share, path, { method, headers: { ...shareHost, ...bearer(token), ...more } });
     const screenRead = { [SCREEN_READ_HEADER]: '1' };
-    waiting = ScreenRenderRequest.parse({
-      id: 'req-1',
-      screen: 'board',
-      projectId: mintId('Project'),
+    const spec = {
       shapeId: mintId('Shape'),
+      projectId: mintId('Project'),
+      screen: 'board',
       width: 1200,
       height: 900,
-      token: RENDER,
-    });
-    const claimed = await as(device.token, 'POST', '/screens/claim');
+    } as const;
+    const asking = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(1);
+    void broker.request(spec);
+    const claimed = await asking;
     expect(claimed.status).toBe(200);
     // The render token stays in the daemon: the frame reads over the window's own connection.
     expect(ScreenRenderRequest.parse(await claimed.json()).token).toBe(WINDOW_READS);
@@ -448,13 +454,20 @@ describe('the request path through both listeners', () => {
       expect((await as(RENDER, method, path, screenRead)).status, `${method} ${path}`).toBe(401);
     }
 
+    expect((await as(device.token, 'POST', '/screens/claim', screenRead)).status).toBe(403);
     expect((await as(device.token, 'GET', '/projects', screenRead)).status).toBe(200);
     expect((await as(device.token, 'POST', '/projects', screenRead)).status).toBe(403);
     expect((await as(device.token, 'GET', '/sharing', screenRead)).status).toBe(403);
     expect((await as(device.token, 'POST', '/events/ticket', screenRead)).status).toBe(403);
     expect((await as(device.token, 'GET', '/sharing')).status).toBe(200);
 
+    // A claim already waiting when its device is revoked is never handed the next request.
+    const before = claims;
+    const waitingClaim = as(device.token, 'POST', '/screens/claim');
+    await expect.poll(() => claims).toBe(before + 1);
     devices.revoke(device.deviceId);
+    void broker.request(spec);
+    expect((await waitingClaim).status).toBe(401);
     expect((await as(device.token, 'POST', '/screens/claim')).status).toBe(401);
     expect((await as(device.token, 'POST', '/screens/req-1/refuse')).status).toBe(401);
   });
