@@ -17,6 +17,8 @@ export interface TerminalPopoverProps {
   /** The button the popover hangs from. */
   readonly children: ReactNode;
   readonly app: TerminalApp;
+  /** The Mac the window shows when it is not this one: the command is run in a terminal there. */
+  readonly host: string | null;
   /** The agent's name, `capabilities.label`. */
   readonly label: string;
   /** The project's folder. */
@@ -36,6 +38,7 @@ export function TerminalPopover({
   onClose,
   children,
   app,
+  host,
   label,
   path,
   refusal,
@@ -65,10 +68,10 @@ export function TerminalPopover({
       hideDetached={false}
     >
       <Popover.Target>{children}</Popover.Target>
-      <Popover.Dropdown aria-label="Open in Terminal">
+      <Popover.Dropdown aria-label={host === null ? 'Open in Terminal' : 'Copy Command'}>
         <Stack gap="xs">
           <Text fw={600} size="sm">
-            Open in Terminal
+            {host === null ? 'Open in Terminal' : 'Copy Command'}
           </Text>
           <Text size="sm">
             {copy
@@ -78,6 +81,7 @@ export function TerminalPopover({
             MCP servers, and without your settings file. 10db won&apos;t touch this session until
             you hand it back.
           </Text>
+          {host === null ? null : <Text size="sm">{`Run it in a terminal on ${host}.`}</Text>}
           {notes.length === 0 ? null : (
             <List size="xs" c="dimmed" spacing={2} aria-label="What to know">
               {notes.map((note) => (

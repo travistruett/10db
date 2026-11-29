@@ -148,7 +148,7 @@ export function HostSection() {
         }}
       >
         {removingShown
-          ? `The window goes back to This Mac, and ${removing.name} stops listing this Mac.`
+          ? `The window goes back to This Mac, and ${removing.name} stops listing this Mac if it can be reached. If not, revoke this Mac in Devices there.`
           : `${removing?.name ?? 'The host'} will still list this Mac. Revoke it in Devices there.`}
       </ConfirmModal>
       {dialogs}
