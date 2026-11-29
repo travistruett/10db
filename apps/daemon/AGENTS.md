@@ -78,6 +78,12 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
+- The review road is three modules: `review-door/` (a process of its own under the gate's sandbox, importing no
+  daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile) and `review-links/`
+  (Connect This Mac, Test, Disconnect). `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
+  protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
+  `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
+  (`docs/architecture/03-trust-boundaries.md` §4.15).
 - A bearer secret is never compared with `===`: the UI, dev-UI and render tokens go through `same-token/`
   (SHA-256 digests and `timingSafeEqual`), and device tokens through `devices/tokens.ts`.
 - `api/app-static.ts` serves the phone's app (`apps/desktop/dist-app/`, built by `pnpm --filter @10db/desktop

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { mintId } from './ids';
 import {
   ConnectReviewRouterBody,
   CreateInstallBody,
+  CreateReviewLinkBody,
   DoorFrame,
   PutDoorKeyBody,
   ReviewNoteInput,
@@ -50,6 +52,23 @@ describe("a note's route", () => {
     expect(note('/settings?tab=a#top')).toBe(true);
     for (const refused of ['//evil.example', '/\\evil', '/a b', '/a\nb', 'settings'])
       expect(note(refused)).toBe(false);
+  });
+});
+
+describe("a link's Create", () => {
+  it('opens on a path of the page for one to seven days', () => {
+    const create = (route: string, expiresInDays: number) =>
+      CreateReviewLinkBody.safeParse({
+        taskId: mintId('Task'),
+        route,
+        name: 'Sam',
+        stakeholderId: null,
+        expiresInDays,
+        password: null,
+      }).success;
+    expect(create('/settings?tab=a', 7)).toBe(true);
+    for (const refused of ['//evil.example', '/a\\b']) expect(create(refused, 1)).toBe(false);
+    expect(create('/settings', 8)).toBe(false);
   });
 });
 
