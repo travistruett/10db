@@ -2,9 +2,12 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import {
   CreateInstallAnswer,
   DomainError,
+  REVIEW_MAIL_MAX,
   REVIEW_V,
   RouterCheckAnswer,
   type CreateInstallBody,
+  type MailAck,
+  type MailAckBody,
   type ReviewInstallId,
   type PutDoorKeyBody,
   type RouterCheckBody,
@@ -20,6 +23,17 @@ import { outboundFetch } from '../outbound';
 const CALL_LIMIT_MS = 10_000;
 /** The longest answer read; the router's are a few hundred bytes. */
 const ANSWER_MAX = 64 * 1024;
+/** The longest `GET /mail` read: 400 notes of 4,000 characters, each escaped at worst. */
+const MAIL_ANSWER_MAX = 24 * 1024 * 1024;
+
+/**
+ * A pull's envelope, read loosely: each note is parsed on its own, so one bad note refuses only itself.
+ */
+const MailEnvelope = z.object({
+  v: z.literal(REVIEW_V),
+  notes: z.array(z.unknown()).max(REVIEW_MAIL_MAX),
+});
+export type MailEnvelope = z.infer<typeof MailEnvelope>;
 
 /** The router could not be reached, timed out, or failed on its side (5xx); the API answers 502. */
 export class RouterUnreachableError extends DomainError {
@@ -161,6 +175,10 @@ export interface ControlClient {
   deleteInstall(address: string, install: ReviewInstallId, token?: string): Promise<void>;
   /** `POST /check`: one signed `hello` through the tunnel, with one password hash first when asked. */
   check(address: string, install: ReviewInstallId, password: boolean): Promise<RouterCheckAnswer>;
+  /** `GET /mail`: the notes the Mac has answered neither way, each still unparsed. */
+  mail(address: string, install: ReviewInstallId): Promise<MailEnvelope>;
+  /** `POST /mail/ack`: one answer for each note the pull could read. */
+  ackMail(address: string, install: ReviewInstallId, answers: readonly MailAck[]): Promise<void>;
 }
 
 export function createControlClient(deps: {
@@ -216,6 +234,7 @@ export function createControlClient(deps: {
     path: string,
     bearer: string,
     body: object | null,
+    max = ANSWER_MAX,
   ): Promise<string> {
     const base = await checkAddress(address);
     if (!SENDABLE.test(bearer))
@@ -236,7 +255,7 @@ export function createControlClient(deps: {
         cache: 'no-store',
         signal: AbortSignal.timeout(CALL_LIMIT_MS),
       });
-      text = await readCapped(response, ANSWER_MAX);
+      text = await readCapped(response, max);
     } catch (error) {
       throw new RouterUnreachableError(
         `The router at ${base.origin} didn't answer: ${failureOf(error)}.`,
@@ -313,6 +332,15 @@ export function createControlClient(deps: {
       const body: RouterCheckBody = { v: REVIEW_V, password };
       const text = await call(address, 'POST', '/check', await controlToken(install), body);
       return parse(RouterCheckAnswer, text, 'the check');
+    },
+    async mail(address, install) {
+      const token = await controlToken(install);
+      const text = await call(address, 'GET', '/mail', token, null, MAIL_ANSWER_MAX);
+      return parse(MailEnvelope, text, 'the mail pull');
+    },
+    async ackMail(address, install, answers) {
+      const body: MailAckBody = { v: REVIEW_V, answers: [...answers] };
+      await call(address, 'POST', '/mail/ack', await controlToken(install), body);
     },
   };
 }
