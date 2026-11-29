@@ -1,14 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   REVIEW_V,
-  ReviewInstallId,
+  type ReviewInstallId,
   type ReviewLabel,
   type ReviewSend,
   type ShellEnterBody,
   type ShellState,
 } from '@10db/contracts';
 import { sameBytes } from './digests';
-import { doorMailHint } from './door-request';
 import { fromHex } from './encoding';
 import { readConfig, type Env, type RouterConfig } from './env';
 import { answer, type ControlAnswer } from './control-answer';
@@ -133,20 +132,9 @@ export class Install extends DurableObject<Env> {
     return refresh(this.reviewer(), claims);
   }
 
-  /** Stores the Send, then hints the Mac in the background: the answer never waits on the hint. */
+  /** Stores the Send; the Worker hints the Mac (`shell-routes.ts`). */
   send(claims: SessionClaims, body: ReviewSend): SendResult {
-    const result = takeSend(this.reviewer(), claims, body);
-    const install = installRow(this.ctx.storage.sql);
-    if (result.kind === 'ok' && install !== null && install.door_key !== null) {
-      this.ctx.waitUntil(
-        doorMailHint({
-          domain: this.config().domain,
-          install: ReviewInstallId.parse(install.id),
-          doorKey: install.door_key,
-        }),
-      );
-    }
-    return result;
+    return takeSend(this.reviewer(), claims, body);
   }
 
   /** The key the Worker signs the app's requests with; null until the Mac has set one. */

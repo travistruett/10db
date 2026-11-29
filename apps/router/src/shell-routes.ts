@@ -8,7 +8,9 @@ import {
 } from '@10db/contracts';
 import { SHELL_CSS, SHELL_HTML, SHELL_JS } from '10db:shell-assets';
 import { SHELL_COOKIE, sessionCookie } from './cookies';
+import { doorMailHint } from './door-request';
 import { appHost, originOf, shellHost, type Env, type RouterConfig } from './env';
+import type { Install } from './install';
 import { json, readJsonBody, refusal, type BodyRefusal } from './json-body';
 import { installOf } from './label';
 import { reloadPage } from './pages';
@@ -64,9 +66,21 @@ function withCookie(response: Response, setCookie: string | null): Response {
   return response;
 }
 
+/** The hint that notes are waiting, sent from the Worker: the install object's fetch can't reach the tunnel. */
+async function hintTheMac(
+  install: DurableObjectStub<Install>,
+  config: RouterConfig,
+  label: ReviewLabel,
+): Promise<void> {
+  const doorKey = await install.doorKey();
+  if (doorKey !== null)
+    await doorMailHint({ domain: config.domain, install: installOf(label), doorKey });
+}
+
 export async function shellRoutes(
   request: Request,
   env: Env,
+  ctx: ExecutionContext,
   config: RouterConfig,
   label: ReviewLabel,
 ): Promise<Response> {
@@ -145,6 +159,8 @@ export async function shellRoutes(
   const result = await install.send(claims, body.value);
   switch (result.kind) {
     case 'ok':
+      // In the background: the answer never waits on the hint.
+      ctx.waitUntil(hintTheMac(install, config, label).catch(() => undefined));
       return withCookie(json(200, result.value), setCookie);
     case 'over_limit':
       return refusal(429, 'over_limit');

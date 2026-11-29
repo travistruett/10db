@@ -9,6 +9,7 @@ import {
   ReviewInstallId,
   ReviewNoteId,
   ReviewSessionId,
+  RouterCheckAnswer,
   RouterCheckBody,
   type CreateInstallAnswer,
 } from '@10db/contracts';
@@ -22,7 +23,8 @@ import {
   type InstallTunnel,
 } from './cloudflare-api';
 import { sameSecret, sha256Hex } from './digests';
-import { tunnelHost } from './door-request';
+import type { HelloAsk } from './control-answer';
+import { doorHello, tunnelHost } from './door-request';
 import { randomBase32 } from './encoding';
 import type { Env, RouterConfig } from './env';
 import type { ControlCall } from './install-control';
@@ -198,6 +200,19 @@ async function route(
   return notFound;
 }
 
+/** A check's door half, sent from the Worker: the install object's own fetch can't reach the tunnel. */
+async function withHello(json: string, ask: HelloAsk, config: RouterConfig): Promise<string> {
+  const hello = await doorHello({ domain: config.domain, ...ask });
+  const checked: RouterCheckAnswer = {
+    ...RouterCheckAnswer.parse(JSON.parse(json)),
+    ok: hello.status === 200 && hello.doorTime !== null,
+    status: hello.status,
+    routerTime: Math.floor(Date.now() / 1000),
+    doorTime: hello.doorTime,
+  };
+  return JSON.stringify(checked);
+}
+
 export async function controlRoutes(
   request: Request,
   env: Env,
@@ -215,7 +230,11 @@ export async function controlRoutes(
   if ('response' in found) return found.response;
   const stub = env.INSTALL.get(env.INSTALL.idFromName(install));
   const answer = await stub.control(await sha256Hex(token), found.call);
-  return new Response(answer.json, {
+  const body =
+    answer.hello === null || answer.json === null
+      ? answer.json
+      : await withHello(answer.json, answer.hello, config);
+  return new Response(body, {
     status: answer.status,
     headers:
       answer.json === null
