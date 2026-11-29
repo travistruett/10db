@@ -19,6 +19,7 @@ import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { REMOTE_ACCESS_GUIDE, RemoteAccessGuide } from './remote-access-guide';
+import { ReviewLinksCard } from './review-links-card';
 import { SettingsSectionKey } from './sections';
 import { SettingsCard } from './setting-row';
 import { SettingsPageHeader } from './settings-page';
@@ -421,6 +422,7 @@ export function RemoteAccessSection() {
       ) : (
         <Checklist key={status.port} status={status} />
       )}
+      <ReviewLinksCard />
       <RemoteAccessGuide guide={guide} />
     </Stack>
   );
