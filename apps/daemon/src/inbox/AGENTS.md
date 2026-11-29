@@ -2,7 +2,15 @@
 
 - Two routes list cards. `GET /inbox` (`?state=OPEN,ANSWERED`, comma-separated `InboxState`s) answers every
   card in those states as an array, most urgent and then oldest first; notifications, Shape's waiting
-  permissions and the daemon's own tests read it, and the Inbox's lists and the badge read the page route. `GET /inbox/page` (`InboxPageQuery`, served by
+  permissions and the daemon's own tests read it, and the Inbox's lists and the badge read the page route.
+  The desktop always sends `state=OPEN` (`inboxQueryOptions`, read by `useInbox` in the Workbench, Board,
+  Sessions, Factory and the notifications in `desktop/sync.ts`); a read with no `state` is only the daemon's own
+  tests'. The old request log named a route pattern, not its query, so its `/inbox` lines read as unfiltered
+  ones. They were these reads, at about 220 statements each because every card's send was read on its own;
+  the list now reads all the sends together (`toInboxItemDtos`, `sendsForCards`), a fixed few statements however
+  many cards are open, and `inbox-list.test.ts` holds that. With 223 open cards, each with a send, the read
+  went from 69 ms and 447 statements to 3.9 ms and 3. A `slow work` line for `GET /inbox` now names the query
+  and the caller. `GET /inbox/page` (`InboxPageQuery`, served by
   `pageInbox` in `packages/db/src/store/inbox-page.ts`) answers one page, an `InboxPageDto` (`items`,
   `total`, `page`, `pageSize`), with filtering, sorting and counting done in the query; the Inbox's Open,
   Waiting and Resolved lists, its counts and the chat tab's resolved cards read it. A list that can grow without limit is read through the page route.

@@ -1,3 +1,5 @@
+import { meteredCallback, WorkKind } from '../slow-work';
+
 export interface Timer {
   cancel(): void;
 }
@@ -10,7 +12,8 @@ export interface Clock {
 export const systemClock: Clock = {
   now: () => new Date(),
   setTimeout(fn, ms) {
-    const handle = setTimeout(fn, ms);
+    // Every timer of the daemon is set here, so each tick is timed as a unit of work.
+    const handle = setTimeout(meteredCallback(WorkKind.Timer, fn), ms);
     return {
       cancel: () => {
         clearTimeout(handle);

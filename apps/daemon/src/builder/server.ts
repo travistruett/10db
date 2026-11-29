@@ -10,6 +10,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import type { Logger } from '../log';
+import { measureWork, WorkKind } from '../slow-work';
 import { createBuilderTools, type BuilderServices } from './tools';
 
 export interface BuilderMcpDeps {
@@ -50,7 +51,9 @@ export function createBuilderMcpHandler(deps: BuilderMcpDeps): (req: Request) =>
         };
       try {
         // Creating or editing a task checks the landing branch on origin, so a handler may be async.
-        const output: unknown = await tools[tool.data](args ?? {});
+        const output: unknown = await measureWork(WorkKind.Mcp, `mcp builder ${name}`, () =>
+          tools[tool.data](args ?? {}),
+        );
         return { content: [{ type: 'text' as const, text: JSON.stringify(output) }] };
       } catch (error) {
         return {

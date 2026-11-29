@@ -266,6 +266,17 @@ export function findBatchByWorktreePath(db: DbReader, path: string): BatchDto | 
   return row ? toBatchDto(row) : undefined;
 }
 
+/** The ids of the batches in any of `states`, oldest first: one indexed read, no DTO built. */
+export function listBatchIds(db: DbReader, states: readonly BatchState[]): BatchId[] {
+  return db
+    .select({ id: schema.batches.id })
+    .from(schema.batches)
+    .where(inArray(schema.batches.state, [...states]))
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map((r) => r.id);
+}
+
 export function listBatches(
   db: DbReader,
   filter: { readonly projectId?: ProjectId; readonly states?: readonly BatchState[] } = {},
