@@ -24,7 +24,9 @@ const CLOSE_TIMEOUT_MS = 10_000;
 const OVERLAY_READ_MS = 1_000;
 
 /** The room a crop leaves round its element, in CSS pixels. */
-const CROP_PADDING = 12;
+const CROP_PADDING = 24;
+/** The longest side of a crop, in device pixels: a larger clip is taken at 1 device pixel to a CSS one. */
+const CROP_LONG_SIDE_MAX = 1_600;
 /** The most device pixels per CSS pixel a crop is taken at. */
 const CROP_DPR_MAX = 3;
 /** How long a crop waits for its element to scroll into view. */
@@ -311,13 +313,21 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
 
     async crop({ appUrl, url, viewport, dpr, cookies, selector, signal }) {
       const none = (reason: string) => ({ png: null, reason });
+      const ratio = Math.min(CROP_DPR_MAX, Math.max(1, dpr));
+      // Playwright reads an engine per part of a selector split on `>>`, so any `>>` could leave CSS.
+      if (selector.includes('>>')) return none('the selector is not CSS');
+      try {
+        if (new URL(url).origin !== appUrl) return none('the address is not on the app');
+      } catch {
+        return none('the address is not on the app');
+      }
       signal.throwIfAborted();
       const cropped = host.use((browser, proxy) =>
         inContext(
           runOf(browser, proxy, { app: appUrl, daemon: null }, signal),
           {
             viewport: { width: viewport.width, height: viewport.height },
-            deviceScaleFactor: Math.min(CROP_DPR_MAX, Math.max(1, dpr)),
+            deviceScaleFactor: ratio,
             reducedMotion: 'reduce',
           },
           async (context) => {
@@ -351,15 +361,22 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             if (box === null) return none('the element has no box on the page');
             const x = Math.max(0, box.x - CROP_PADDING);
             const y = Math.max(0, box.y - CROP_PADDING);
-            const width = Math.min(viewport.width, box.x + box.width + CROP_PADDING) - x;
-            const height = Math.min(viewport.height, box.y + box.height + CROP_PADDING) - y;
+            const width = Math.min(
+              CROP_LONG_SIDE_MAX,
+              Math.min(viewport.width, box.x + box.width + CROP_PADDING) - x,
+            );
+            const height = Math.min(
+              CROP_LONG_SIDE_MAX,
+              Math.min(viewport.height, box.y + box.height + CROP_PADDING) - y,
+            );
             if (width < 1 || height < 1) return none('the element is out of view');
             const png = await page.screenshot({
               type: 'png',
               clip: { x, y, width, height },
               animations: 'disabled',
               caret: 'hide',
-              scale: 'device',
+              // A large clip at a high ratio is taken at 1 pixel to a CSS one.
+              scale: Math.max(width, height) * ratio > CROP_LONG_SIDE_MAX ? 'css' : 'device',
             });
             return { png: new Uint8Array(png), reason: null };
           },

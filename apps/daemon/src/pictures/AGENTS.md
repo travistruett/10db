@@ -134,8 +134,10 @@
 - `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
   shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
   `Set-Cookie` attribute is parsed), and finds the element with `locator('css=' + selector)`: a reviewer's
-  string never picks a selector engine and is never evaluated. The clip is the element's box padded by 12 px
-  and cut to the viewport, taken at the reviewer's device scale factor (at most 3). A `review` picture is not in
+  string never picks a selector engine and is never evaluated (a selector with `>>`, which chains engines, is
+  refused, as is a `url` off `appUrl`; `__Host-` and `__Secure-` cookies are dropped over http). The clip is the element's box padded by 24 px
+  (Pick on Page's `PAD`) and cut to the viewport, taken at the reviewer's device scale factor (at most 3), at 1
+  pixel to a CSS one when its long side would pass 1,600 pixels, and cut to 1,600 CSS pixels a side. A `review` picture is not in
   `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
   still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
   an ended link 30 days after it ended, and the picture sweep removes the files.

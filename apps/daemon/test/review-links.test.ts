@@ -249,7 +249,7 @@ describe('review links', () => {
       bus,
       work: deps,
       guest,
-      crops: { cancel: () => Promise.resolve() },
+      crops: { cancel: () => Promise.resolve(), wake: () => undefined },
       tunnel,
       door,
       client,
