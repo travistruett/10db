@@ -29,8 +29,12 @@ export const TranscriptLine = z.looseObject({
           z.looseObject({
             type: z.string(),
             text: z.string().optional(),
+            id: z.string().optional(),
             name: z.string().optional(),
             input: z.unknown().optional(),
+            tool_use_id: z.string().optional(),
+            is_error: z.boolean().optional(),
+            content: z.unknown().optional(),
           }),
         ),
       ]),

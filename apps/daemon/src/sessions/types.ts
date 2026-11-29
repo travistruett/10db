@@ -212,6 +212,8 @@ interface LaneProfile {
   readonly workstreamId: WorkstreamId;
   readonly sequence: number;
   readonly allowedTools: readonly string[];
+  /** Built-in tools the lane starts without (`laneRefusedTools`). Claude only: Codex ignores them. */
+  readonly disallowedTools?: readonly string[];
   /**
    * The permission mode a sandboxed session runs in, read from the app-wide setting when the session
    * starts. Unset means the adapter's default. An unsandboxed session always runs in `default`.
