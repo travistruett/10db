@@ -47,6 +47,28 @@
           "additionalProperties": {
             "type": "boolean"
           }
+        },
+        "skills": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "connectors": {
+          "default": {},
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          }
         }
       },
       "required": [

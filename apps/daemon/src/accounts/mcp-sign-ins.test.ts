@@ -39,6 +39,7 @@ const planOf = (remotes: YourMcpPlan['remote']): YourMcpPlan => ({
   remote: remotes,
   leftOut: [],
   connectorsOn: true,
+  connectorsOff: [],
 });
 const LINEAR = remote('linear', null);
 

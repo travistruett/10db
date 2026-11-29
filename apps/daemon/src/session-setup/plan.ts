@@ -7,7 +7,7 @@ import {
   type InstalledPlugin,
 } from './installed-plugins';
 import { readInstructions, type Instructions } from './instructions';
-import { leftOutFrom, type LeftOut } from './left-out';
+import { leftOutFrom, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import { readProjectDefinitions } from './project-definitions';
 
 /** What one session starts with, before the lane sandbox judges the real paths. */
@@ -43,6 +43,14 @@ function pluginsToLoad(
     );
     return [];
   }
+  // One the builder turned off here is named in the brief; one off in Claude Code itself is not.
+  const off = installed.filter((p) => switches.plugins[p.id] === false);
+  leftOut.push(
+    ...leftOutFrom(
+      'yourPlugins',
+      off.map((p) => ({ what: p.id, why: SWITCHED_OFF_REASON })),
+    ),
+  );
   const load = installed.filter((p) => switches.plugins[p.id] ?? p.enabledInClaude);
   return load.map((p) => ({ id: p.id, path: p.installPath }));
 }
@@ -68,7 +76,9 @@ export function planSessionSetup(args: PlanArgs): SessionSetupPlan {
       instructions.leftOut.filter((item) => item.what.startsWith('~/')),
     ),
   ];
-  const builder = switches.yourSkills ? findBuilderSkills(home) : { folders: [], leftOut: [] };
+  const builder = switches.yourSkills
+    ? findBuilderSkills(home, (name) => switches.skills[name] !== false)
+    : { folders: [], leftOut: [] };
   leftOut.push(...leftOutFrom('yourSkills', builder.leftOut));
   const plugins = switches.yourPlugins ? pluginsToLoad(home, switches, leftOut) : [];
   const project = switches.projectSkills

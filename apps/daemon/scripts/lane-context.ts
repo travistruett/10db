@@ -30,7 +30,7 @@ import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
-import { leftOutNote, planSessionSetup } from '../src/session-setup';
+import { leftOutNote, planSessionSetup, SWITCHED_OFF_REASON } from '../src/session-setup';
 import {
   ClaudeAutoModeSettings,
   claudeQueryOptions,
@@ -265,7 +265,13 @@ function leftOutForms(brief: string): { before: string; after: string } | null {
     const at = line.indexOf(': ', 2);
     return { what: line.slice(2, at), why: line.slice(at + 2) };
   });
-  if (items.some((i) => i.what.startsWith('already loaded under the same name'))) return null;
+  if (
+    items.some(
+      (i) =>
+        i.what.startsWith('already loaded under the same name') || i.what === SWITCHED_OFF_REASON,
+    )
+  )
+    return null;
   const noteEnd = start + NOTE_HEAD.length + 1 + itemLines.join('\n').length;
   const head = brief.slice(0, start);
   const rest = brief.slice(noteEnd);
@@ -574,13 +580,31 @@ async function main(): Promise<void> {
     whose: Whose.Builder,
     tokens: setup.input - builtins.input - memoryTokens,
   });
+  const savings = await serverSavings(setup);
   const usage = args.usage ? laneUsage() : null;
   const perDay = usage?.calls ?? TRANSCRIPT_CALLS_PER_DAY;
-  writeOut(rows, setup, usage, perDay);
+  writeOut(rows, setup, savings, usage, perDay);
   writeStart(fullLane, args.usage ? firstCalls() : null);
 }
 
-function setupItems(m: Measured, usage: Usage | null): string[] {
+/**
+ * What turning each builder MCP server or connector off saves a call: the setup run against one with that
+ * server's tools disallowed, so its deferred tool names and instructions drop out as they do in a lane.
+ */
+async function serverSavings(setup: Measured): Promise<ReadonlyMap<string, number>> {
+  const savings = new Map<string, number>();
+  for (const name of new Set(setup.usage.mcpTools.map((t) => t.serverName))) {
+    const without = await measure({ settingSources: ['user'], disallowedTools: [`mcp__${name}`] });
+    savings.set(name, setup.input - without.input);
+  }
+  return savings;
+}
+
+function setupItems(
+  m: Measured,
+  savings: ReadonlyMap<string, number>,
+  usage: Usage | null,
+): string[] {
   const used = (map: ReadonlyMap<string, number> | undefined, key: string) =>
     usage === null ? 'not counted' : String(map?.get(key) ?? 0);
   const servers = new Map<string, { loaded: number; deferred: number }>();
@@ -596,17 +620,18 @@ function setupItems(m: Measured, usage: Usage | null): string[] {
   return [
     ...[...servers].map(
       ([name, s]) =>
-        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
+        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${String(savings.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
     ),
+    // A skill's listing is all it costs a call until it is called, so turning it off saves that.
     ...(m.usage.skills?.skillFrontmatter ?? []).map(
       (s) =>
-        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${used(usage?.bySkill, s.name.split(':').at(-1) ?? s.name)} |`,
+        `| Skill ${s.pluginName === undefined ? s.name : `${s.pluginName}:${s.name}`} (${s.source}) | ${String(s.tokens)} | 0 | ${String(s.tokens)} | ${used(usage?.bySkill, s.name.split(':').at(-1) ?? s.name)} |`,
     ),
     ...m.usage.agents.map(
-      (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - |`,
+      (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - | - |`,
     ),
     ...m.usage.memoryFiles.map(
-      (f) => `| Memory file ${underHome(f.path)} | ${String(f.tokens)} | 0 | - |`,
+      (f) => `| Memory file ${underHome(f.path)} | ${String(f.tokens)} | 0 | - | - |`,
     ),
   ];
 }
@@ -620,6 +645,7 @@ function underHome(path: string): string {
 function writeOut(
   rows: readonly Row[],
   setup: Measured,
+  savings: ReadonlyMap<string, number>,
   usage: Usage | null,
   perDay: number,
 ): void {
@@ -637,9 +663,9 @@ function writeOut(
       (r) => `| ${r.piece} | ${r.whose} | ${String(r.tokens)} | ${String(r.tokens * perDay)} |`,
     ),
     '',
-    '| Builder setup item | Tokens (schemas or listing) | Instructions | Lane calls (24 h) |',
-    '| --- | ---: | ---: | ---: |',
-    ...setupItems(setup, usage),
+    '| Builder setup item | Tokens (schemas or listing) | Instructions | Saving per call | Lane calls (24 h) |',
+    '| --- | ---: | ---: | ---: | ---: |',
+    ...setupItems(setup, savings, usage),
     END,
   ].join('\n');
   console.info(table);

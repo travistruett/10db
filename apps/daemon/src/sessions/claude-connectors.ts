@@ -64,13 +64,20 @@ function readStatus(status: unknown): ReadStatus | null {
   return { connectors, pending };
 }
 
-/** The connectors a session can take: one whose tool prefix a configured server already holds is left out. */
+/**
+ * The connectors a session can take: one the builder turned off for the project, by name, or whose tool prefix
+ * a configured server already holds, is left out.
+ */
 export function connectorsForSession(
   connectors: readonly ClaudeConnector[],
   takenNames: readonly string[],
+  offNames: readonly string[],
 ): ClaudeConnector[] {
   const taken = new Set(takenNames.map(mcpToolPrefix));
-  return connectors.filter((connector) => !taken.has(mcpToolPrefix(connector.name)));
+  const off = new Set(offNames);
+  return connectors.filter(
+    (connector) => !off.has(connector.name) && !taken.has(mcpToolPrefix(connector.name)),
+  );
 }
 
 export interface ConnectorDirectory {
