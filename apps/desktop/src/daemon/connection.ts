@@ -2,9 +2,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { z } from 'zod';
 import { isTauri } from '../desktop/tauri';
 import { DEV_UI_HANDOFF_KEY, takenHandOff } from '@10db/contracts';
-import { HostUnpairedError } from '../hosts/host-fetch';
+import { HostUnpairedError, watchedHostFetch } from '../hosts/host-fetch';
 import { readHostState } from '../hosts/host-store';
 import { pinRemoteHost } from '../hosts/remote-host';
+import { createDaemonClient } from './client';
 
 export interface HostRef {
   readonly name: string;
@@ -32,6 +33,8 @@ const ShellConnectionSchema = DaemonConnectionSchema.extend({
 });
 
 const DEV_DAEMON_URL = 'http://127.0.0.1:4317';
+/** How long a host's `/events/head` lookup may take: with the health check's 5 s it fits the 8 s attempt. */
+const HEAD_TIMEOUT_MS = 3_000;
 /** Where `pnpm dev:factory`'s Vite answers the factory daemon's connection (`scripts/factory-vite.ts`). */
 const FACTORY_CONNECTION_PATH = '/__tendb/factory-connection';
 
@@ -106,7 +109,15 @@ async function shellConnection(): Promise<DaemonConnection> {
   // The selection can change between the two reads; the answer names the Mac it is for.
   if ((host?.url ?? null) !== pinned.selected) return reloadOntoAnotherMac();
   pinRemoteHost(host ?? null);
-  return host ? { url, token, host } : { url, token };
+  if (!host) return { url, token };
+  const connection = { url, token, host, fetch: watchedHostFetch(host) };
+  // `/health` answers a revoked token with the public form, which never reads as connected, so the host is asked
+  // once whether the token stands: a 401 here forgets it and reloads to Pair Again. Bounded, so a lookup on a
+  // connection that hangs is given up rather than left in flight.
+  await createDaemonClient(connection).events.head.$get(undefined, {
+    init: { signal: AbortSignal.timeout(HEAD_TIMEOUT_MS) },
+  });
+  return connection;
 }
 
 /**
