@@ -19,6 +19,58 @@ async function pruneAssets() {
   }
 }
 
+// How long the page's request to the Mac may take before the kept shell opens instead. With Tailscale off the phone
+// still holds the Mac's address and nothing answers, so the request would otherwise wait for the OS to give up (a
+// minute or more) while the installed app shows only its launch screen, and the app's own "can't reach your Mac" help
+// never runs. Keep it short enough that the help still shows within the app's 15 s.
+const PAGE_WAIT_MS = 3_000;
+
+// The page itself comes from the network, so a new build is seen at once; the kept copy is for no signal, a
+// failed request, or a Mac that does not answer within `PAGE_WAIT_MS`.
+// Whichever of the Mac's answer and the wait comes first decides, once; only a page that won is kept. A page that
+// comes after the kept one was opened is not kept: its hashed files were never fetched, so opening it with no signal
+// later would find a shell with nothing to run.
+function openPage(request) {
+  const network = fetch(request);
+  network.catch(() => undefined);
+  return caches.match(SHELL_URL).then(
+    (kept) =>
+      new Promise((resolve, reject) => {
+        let decided = false;
+        const timer = kept
+          ? setTimeout(() => {
+              decided = true;
+              resolve(kept);
+            }, PAGE_WAIT_MS)
+          : undefined;
+        network.then(
+          (response) => {
+            if (decided) return;
+            decided = true;
+            clearTimeout(timer);
+            // Kept without being waited for, and a failure to keep it never costs the page the Mac sent.
+            if (response.ok) keepShell(response.clone());
+            resolve(response);
+          },
+          (error) => {
+            if (decided) return;
+            decided = true;
+            clearTimeout(timer);
+            if (kept) resolve(kept);
+            else reject(error);
+          },
+        );
+      }),
+  );
+}
+
+function keepShell(copy) {
+  caches
+    .open(SHELL)
+    .then((cache) => cache.put(SHELL_URL, copy))
+    .catch(() => undefined);
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -28,16 +80,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/app/') &&
     url.pathname !== '/app/pair'
   ) {
-    // The page itself comes from the network, so a new build is seen at once; the kept copy is for no signal.
-    event.respondWith(
-      fetch(request).then(
-        async (response) => {
-          if (response.ok) (await caches.open(SHELL)).put(SHELL_URL, response.clone());
-          return response;
-        },
-        async () => (await caches.match(SHELL_URL)) ?? Response.error(),
-      ),
-    );
+    event.respondWith(openPage(request));
     return;
   }
   if (url.pathname.startsWith('/app/assets/')) {
