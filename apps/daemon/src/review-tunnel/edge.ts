@@ -8,7 +8,7 @@ export const dnsLookup: EdgeLookup = (host) => resolve4(host);
 
 /**
  * The two regions `cloudflared` dials, each with the addresses Cloudflare publishes for it
- * ("Tunnel with firewall", Cloudflare One docs, read 2026-11-28). Port 7844 is open to any host
+ * ("Tunnel with firewall", Cloudflare One docs), with a fallback from each list. Port 7844 is open to any host
  * under the profile, so an address off these lists, from a poisoned answer, could aim the tunnel
  * at the home network.
  */
@@ -40,7 +40,7 @@ async function oneOf(lookup: EdgeLookup, region: (typeof REGIONS)[number]): Prom
   return found.find((address) => published.includes(address)) ?? region.fallback;
 }
 
-/** Two edge addresses, one a region, checked against the published lists; R0's two when a lookup fails. */
+/** Two edge addresses, one a region, checked against the published lists; each region's fallback otherwise. */
 export async function resolveEdge(lookup: EdgeLookup): Promise<readonly [string, string]> {
   const [first, second] = REGIONS;
   return [await oneOf(lookup, first), await oneOf(lookup, second)];

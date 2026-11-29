@@ -9,6 +9,7 @@ import { resolveReviewDoor } from '../paths';
 import { systemProcessTable } from '../sandbox';
 import { readCappedLines } from './capped-lines';
 import { DoorOutLine, lineOf, parseLine, SOCKET_FILE } from './lines';
+import { rateLimitedWarn } from './rate-limited-warn';
 import { TABLE_FILE, type DoorTable } from './table';
 
 /** The daemon's side of the review door. */
@@ -41,8 +42,6 @@ const POLL_MS = 50;
 const LEDGER_FILE = 'review-door.json';
 /** The longest line read from the door's stdout or stderr; a longer one is dropped unread. */
 const MAX_LINE_BYTES = 4096;
-/** At most one warning of each kind about the door's output in this long. */
-const WARN_WINDOW_MS = 10_000;
 
 /** The door's process group as started: its leader's pid and `ps`'s start time for it. */
 const LedgerRecord = z.strictObject({
@@ -125,22 +124,6 @@ interface Running {
   /** The highest table version this run's stdout reported. */
   reported: number;
   waiters: Waiter[];
-}
-
-/** Logs `message` at most once a window, with how many were held back meanwhile. */
-function rateLimitedWarn(logger: Logger, message: string): (fields: object) => void {
-  let last = -Infinity;
-  let held = 0;
-  return (fields) => {
-    const now = Date.now();
-    if (now - last < WARN_WINDOW_MS) {
-      held += 1;
-      return;
-    }
-    last = now;
-    logger.warn({ ...fields, heldBack: held }, message);
-    held = 0;
-  };
 }
 
 /**
