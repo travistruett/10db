@@ -17,3 +17,15 @@ preview adapter"). Built: the review commit. Designed: the guest build (R2a's ca
   page's last settled turn of its run.
 - Nothing else makes a ref under `refs/10db/review/`. The link that made one removes it when its generation
   ends (`Git.deleteKeptRef`), with its worktree (`Git.removeWorktree`).
+- Unknown 11, measured 2026-11-28 on an M2 Pro (10 cores, 32 GB), Apple Git 2.50.1, pnpm 12.16.1, on a clone of
+  this repository: a pass branch with two pages' kept commits (`Git.keepWork`) and one unlanded shared change
+  (`Git.chainCommit`), each page's review commit (`Git.keepReview`) in a detached worktree
+  (`Git.addDetachedWorktree`), `pnpm install --frozen-lockfile --offline`, then `pnpm --filter @10db/desktop build`.
+  - The review commits built where the folder did (exit 0), and a page whose file imports the shared change
+    failed with that change left out (rolldown `MISSING_EXPORT`): the shared layer is what makes it build.
+  - One build: 13.4 s wall, 2.98 GB peak resident (`/usr/bin/time -l`, the largest child). Two at once: 13.1
+    and 14.2 s, 2.95 and 3.02 GB each, 14 s for the pair. The offline install: 2.1 s.
+  - A worktree with its install: 1,485,528 KB by `du -sk`, 1,354,284 KB of it `node_modules`, which pnpm
+    clones from its store on APFS, so `du` counts blocks the store shares: an upper bound.
+  - The Next app was not measured: `create-next-app` in scratch, and a clone of a Next project on this Mac,
+    were both refused by the unattended run's auto mode. Its numbers are still owed.
