@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 import { useRef, useState } from 'react';
 import { canChooseFolder, chooseFolder } from '../../desktop/choose-folder';
+import { useRemoteHost } from '../../hosts/remote-host';
 
 /** Monospace for the typed value only; `ff` on an input would set its label in monospace too. */
 export const MONO_INPUT = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } };
@@ -39,6 +40,8 @@ function RootNote({ state }: { readonly state: FolderState }) {
 }
 
 function TypedPath({ state, onInspect }: FolderFieldProps) {
+  // A remote window's daemon reads its own disk, so the path is one on the host.
+  const host = useRemoteHost();
   const [text, setText] = useState(state.kind === 'idle' ? '' : state.path);
   const [typedError, setTypedError] = useState<string | null>(null);
   const inspected = useRef<string | null>(null);
@@ -63,6 +66,7 @@ function TypedPath({ state, onInspect }: FolderFieldProps) {
     <Stack gap="xs">
       <TextInput
         aria-label="Folder path"
+        {...(host === null ? {} : { description: `A path on ${host.name}` })}
         placeholder="/Users/you/Projects/app"
         styles={MONO_INPUT}
         value={text}
@@ -163,7 +167,7 @@ function ChosenFolder({
 
 /**
  * Where the builder says which folder to add: the native panel inside the desktop app (with a way to
- * type instead), a typed path in the browser, which has no panel.
+ * type instead), a typed path in the browser, which has no panel, and in a window showing another Mac.
  */
 export function FolderField(props: FolderFieldProps) {
   const [typing, setTyping] = useState(false);

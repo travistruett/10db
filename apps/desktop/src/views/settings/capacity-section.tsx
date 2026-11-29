@@ -15,7 +15,8 @@ import { useProjects } from '../../daemon/queries';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingRow, SettingsCard } from './setting-row';
 
-const MACHINE_LABEL = 'Tasks at Once on This Mac';
+/** The machine-wide limit's label, naming the Mac whose daemon it holds. */
+const machineLabel = (host: string | null): string => `Tasks at Once on ${host ?? 'This Mac'}`;
 const DISK_LABEL = 'Free Disk to Keep';
 const GATES_LABEL = 'Gates at Once';
 const GIB = 1024 ** 3;
@@ -137,6 +138,7 @@ export function CapacitySection() {
   const machine = useMachineFacts();
   // The facts and suggestions are the daemon's Mac: in a remote window, the host's.
   const host = useRemoteHost();
+  const machineCap = machineLabel(host?.name ?? null);
   const suggested = machine.data?.suggested;
   const factsLine = machine.data
     ? `${String(machine.data.cores)} cores · ${String(Math.round(machine.data.memoryBytes / GIB))} GB`
@@ -158,13 +160,13 @@ export function CapacitySection() {
     <Stack gap="xl">
       <SettingsCard title={host?.name ?? 'This Mac'} description={factsLine}>
         <SettingRow
-          label={MACHINE_LABEL}
+          label={machineCap}
           description={`Across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.machineLaneCap)}; applies from the next task start.`}
           {...(suggested
             ? {
                 below: (
                   <Suggestion
-                    label={MACHINE_LABEL}
+                    label={machineCap}
                     mac={host?.name ?? 'this Mac'}
                     suggested={suggested.machineLaneCap}
                     value={current.machineLaneCap}
@@ -179,7 +181,7 @@ export function CapacitySection() {
         >
           <SavedNumberInput
             key={current.machineLaneCap}
-            label={MACHINE_LABEL}
+            label={machineCap}
             value={current.machineLaneCap}
             min={1}
             max={32}
@@ -241,7 +243,7 @@ export function CapacitySection() {
       </SettingsCard>
       <SettingsCard
         title="Other Caps"
-        description="The lowest of the three wins: this Mac, the project and the account."
+        description={`The lowest of the three wins: ${host?.name ?? 'this Mac'}, the project and the account.`}
       >
         <SettingRow
           label="Most Tasks at Once, per Project"

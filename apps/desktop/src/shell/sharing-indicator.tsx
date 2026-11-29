@@ -22,6 +22,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useDevices } from '../daemon/device-queries';
 import { useConnectTailscale, useSetSharing, useSharing } from '../daemon/sharing-queries';
+import { useRemoteHost } from '../hosts/remote-host';
 import { PairDeviceModal } from '../views/settings/pair-device-modal';
 import { SettingsSectionKey } from '../views/settings/sections';
 import { fromNow, useNow } from './relative';
@@ -107,9 +108,14 @@ function guardRestingPointer(element: HTMLElement | null): (() => void) | undefi
  * (green while shared, orange while paused, grey otherwise), in the same place in every state so nothing moves. Its
  * hover card, which a tap or keyboard focus also opens, says what sharing gets the builder, lists the paired devices,
  * pairs a phone and turns sharing on and off. The address is in Settings: on a device that isn't paired it opens
- * only the Not paired page.
+ * only the Not paired page. A window showing another Mac has none: its switch would cut the window off, and that
+ * Mac's Remote Access is set there.
  */
 export function SharingIndicator() {
+  return useRemoteHost() === null ? <ThisMacSharing /> : null;
+}
+
+function ThisMacSharing() {
   const status = useSharing().data;
   const devices = useDevices();
   const [pairing, setPairing] = useState(false);
