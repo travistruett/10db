@@ -8,6 +8,7 @@ import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
 import { ExternalLink } from './external';
+import { GuestAdapter } from './review';
 import { HyphenatedKey } from './keys';
 import { AreaRole, AreaRoute, PageLabel, areaRolesProblem } from './page-areas';
 import { EffectiveRigorSource, Rigor, RigorSource, TaskKind } from './rigor';
@@ -702,6 +703,19 @@ export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
   return port === daemonPort;
 }
 
+/**
+ * A host the reviewer's browser may call, with an optional port, as the door's table writes a host. It goes
+ * into a policy header, so nothing else parses: no scheme, path, space, comma or semicolon.
+ */
+const GuestBrowserHost = z
+  .string()
+  .trim()
+  .max(260)
+  .regex(
+    /^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/,
+    'expected a host, such as api.example.com',
+  );
+
 /** A command the builder types for the project, such as its dev login; a blank one is no command. */
 const ProjectCommand = z
   .string()
@@ -798,6 +812,20 @@ export const ProjectDto = z.object({
    * builder has not said how the project migrates.
    */
   migrateCommand: z.string().nullable(),
+  /** Builds a review link's commit in its worktree, under the gate's sandbox with the project's hosts. */
+  guestBuildCommand: z.string().nullable(),
+  /** Serves a review link's build at `TENDB_APP_URL`, sandboxed with no hosts. */
+  guestStartCommand: z.string().nullable(),
+  /** Drops what a link's run made, when the link ends; null when the run leaves nothing. */
+  guestTeardownCommand: z.string().nullable(),
+  /** Prints a URL or path that signs the reviewer's browser in; null when the build needs no sign-in. */
+  guestLoginCommand: z.string().nullable(),
+  /** Gives the guest commands Docker; the project's own `sandboxDocker` never does. */
+  guestDocker: z.boolean(),
+  /** Hosts the reviewer's browser may call from the build. */
+  guestBrowserHosts: z.array(z.string()),
+  /** How the build is previewed; a project that declared none reads as the defaults. */
+  guestAdapter: GuestAdapter,
   /** The viewports and themes each page's pictures are taken in. */
   screens: ScreensMatrix,
   /** Page names the builder left out of a Workbench rebuild: the setup never counts them as new. */
@@ -870,6 +898,19 @@ export const ProjectPatch = z
     appStartCommand: ProjectCommand.nullable(),
     /** Run under the gate's sandbox in the project's folder after a landing brings migrations; blank or null forgets it. */
     migrateCommand: ProjectCommand.nullable(),
+    /** A review link's build; blank or null forgets it, and a project without it shares no link. */
+    guestBuildCommand: ProjectCommand.nullable(),
+    /** A review link's server; blank or null forgets it, and a project without it shares no link. */
+    guestStartCommand: ProjectCommand.nullable(),
+    /** Run when a review link ends; blank or null forgets it. */
+    guestTeardownCommand: ProjectCommand.nullable(),
+    /** Signs the reviewer's browser in; blank or null forgets it. */
+    guestLoginCommand: ProjectCommand.nullable(),
+    guestDocker: z.boolean(),
+    /** Replaces the hosts the reviewer's browser may call. */
+    guestBrowserHosts: z.array(GuestBrowserHost).max(100),
+    /** Replaces the adapter; a field left out takes its default. */
+    guestAdapter: GuestAdapter,
     screens: ScreensMatrix,
     /** Replaces the page names left out of a rebuild. */
     leftOutPages: z.array(AreaName).max(200),

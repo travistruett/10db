@@ -109,6 +109,13 @@ export interface GateRunInput {
      */
     readonly closedRefs: readonly string[];
   };
+  /**
+   * A run of 10db's own program whose folder is `project.repoPath` (the review door's), never a
+   * project's: the folder opens for reading and writing past a protected read that is or holds it,
+   * and is the one place a Unix socket may be bound; `programReads` (the program's bundle or
+   * sources, and node) open read-only, and no toolchain does.
+   */
+  readonly ownFolder?: { readonly programReads: readonly string[] };
 }
 
 /**
@@ -392,8 +399,9 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           protectedReads: access.protectedReads,
           secretFiles: secrets.closed,
           toolchainSecrets: toolchain.secretFiles,
-          toolchainReads: toolchain.reads,
-          toolchainListings: toolchain.listings,
+          // 10db's own program reads node and its own files, never the builder's toolchains.
+          toolchainReads: input.ownFolder === undefined ? toolchain.reads : [],
+          toolchainListings: input.ownFolder === undefined ? toolchain.listings : [],
           allowedDomains: access.hosts,
           readList: access.readList,
           extraReads: [
@@ -401,6 +409,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             ...(lockPath === null ? [] : [lockPath]),
             ...(docker?.reads ?? []),
             ...(approved?.globalConfig.filter((file) => existsSync(file)) ?? []),
+            ...(input.ownFolder?.programReads ?? []),
           ],
           // srt opens nothing for writing by itself, unlike Claude Code, which opens the checkout.
           extraWrites: [checkout, ...(lockPath === null ? [] : [lockPath])],
@@ -435,6 +444,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           loopback: input.project.sandboxLoopback,
           dockerSockets: docker?.sockets ?? [],
           deniedEnvNames: [],
+          ...(input.ownFolder === undefined ? {} : { ownDir: checkout }),
         });
         // Set inside the sandbox, after srt's own variables: `env` there replaces PATH and drops
         // the host's temp variable, and the command never sees the host's env otherwise. srt exits

@@ -10,6 +10,7 @@
         "test/fake-srt.ts",
         "src/builder-mcp.ts",
         "src/conversation/extract-worker.ts",
+        "src/review-door/main.ts",
         "src/watchdog/worker.ts",
         "src/watchpoints/line-worker.ts"
       ],
@@ -17,6 +18,9 @@
     },
     "apps/desktop": {
       "entry": ["scripts/*.ts", "e2e/*.spec.ts", "e2e/fake-tailscale.mjs", "served-public/sw.js"]
+    },
+    "apps/router": {
+      "entry": ["scripts/*.ts", "src/shell/client.ts"]
     },
     "packages/agent-skill": {
       "entry": ["src/main.ts"]

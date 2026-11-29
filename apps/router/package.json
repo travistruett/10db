@@ -1,0 +1,23 @@
+{
+  "name": "@10db/router",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/shell/tsconfig.json && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p scripts/tsconfig.json",
+    "build:shell": "node scripts/build-shell.ts",
+    "dev": "node scripts/build-shell.ts && wrangler dev",
+    "standin": "node scripts/standin.ts"
+  },
+  "dependencies": {
+    "@10db/contracts": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261127.0-beta",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "5.0.5",
+    "wrangler": "4.169.0"
+  }
+}

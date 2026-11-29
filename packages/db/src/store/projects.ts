@@ -5,6 +5,7 @@ import {
   DEFAULT_BOARD_COLUMN,
   Delivery,
   EventType,
+  GuestAdapter,
   hazardScope,
   InvalidError,
   isMetered,
@@ -29,12 +30,26 @@ import {
 } from '@10db/contracts';
 import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { z } from 'zod';
 import * as schema from '../schema';
 import { defaultAccountId, getAccountRow, refuseAccountWithoutHarness } from './accounts';
 import { currentBatch, findUnfinishedBatch, listUnfinishedBatches } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { unfinishedCopyOf } from './local-copies';
 import type { DbReader, WriteContext } from './store';
+
+const DEFAULT_GUEST_ADAPTER = GuestAdapter.parse({});
+
+/**
+ * A stored adapter read leniently, so one odd row can't stop every project list from loading: a key the
+ * contract no longer has is dropped, and a field missing or no longer allowed reads as its default.
+ */
+const StoredGuestAdapter = z.object({
+  framing: GuestAdapter.shape.framing.catch(DEFAULT_GUEST_ADAPTER.framing),
+  picker: GuestAdapter.shape.picker.catch(DEFAULT_GUEST_ADAPTER.picker),
+  serviceWorker: GuestAdapter.shape.serviceWorker.catch(DEFAULT_GUEST_ADAPTER.serviceWorker),
+  data: GuestAdapter.shape.data.catch(DEFAULT_GUEST_ADAPTER.data),
+});
 
 /** The account a new project binds to: the one it names, else the default; never an archived one. */
 function accountFor(ctx: WriteContext, named: AccountId | undefined): AccountId {
@@ -100,20 +115,36 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     migrateCommand: null,
     screens: SCREENS_MATRIX_DEFAULT,
     leftOutPages: [],
+    guestBuildCommand: null,
+    guestStartCommand: null,
+    guestTeardownCommand: null,
+    guestLoginCommand: null,
+    guestDocker: false,
+    guestBrowserHosts: [],
+    guestAdapter: { ...DEFAULT_GUEST_ADAPTER },
     provider: Provider.Claude,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
-  ctx.tx.insert(schema.projects).values(row).run();
+  // No adapter is stored until the project declares one, so it keeps reading the defaults.
+  ctx.tx
+    .insert(schema.projects)
+    .values({ ...row, guestAdapter: null })
+    .run();
   ctx.emit({ type: EventType.ProjectCreated, entityType: 'project', entityId: row.id });
   insertBoardColumn(ctx, row.id, { name: DEFAULT_BOARD_COLUMN });
   return row;
 }
 
+/** A project that declared no guest adapter reads with the defaults. */
+export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
+  return { ...row, guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}) };
+}
+
 export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {
   const row = db.select().from(schema.projects).where(eq(schema.projects.id, id)).get();
   if (!row) throw new NotFoundError('project', id);
-  return row;
+  return toProjectDto(row);
 }
 
 /**
@@ -121,7 +152,12 @@ export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {
  * lists) reads this, so an archived project's folder stays protected.
  */
 export function listProjects(db: DbReader): ProjectDto[] {
-  return db.select().from(schema.projects).orderBy(asc(schema.projects.name)).all();
+  return db
+    .select()
+    .from(schema.projects)
+    .orderBy(asc(schema.projects.name))
+    .all()
+    .map(toProjectDto);
 }
 
 /** Projects the builder sees and 10db works on: archived ones are left out. */
@@ -131,7 +167,8 @@ export function listActiveProjects(db: DbReader): ProjectDto[] {
     .from(schema.projects)
     .where(isNull(schema.projects.archivedAt))
     .orderBy(asc(schema.projects.name))
-    .all();
+    .all()
+    .map(toProjectDto);
 }
 
 /** The condition that leaves out rows of archived projects, for a cross-project query over `projectId`. */
@@ -145,7 +182,8 @@ export function listArchivedProjects(db: DbReader): ProjectDto[] {
     .from(schema.projects)
     .where(isNotNull(schema.projects.archivedAt))
     .orderBy(asc(schema.projects.name))
-    .all();
+    .all()
+    .map(toProjectDto);
 }
 
 /** Hides the project everywhere; every row stays, and `getProject` still resolves it. */

@@ -8,7 +8,7 @@ export default {
     'scope-enum': [
       2,
       'always',
-      ['daemon', 'desktop', 'contracts', 'db', 'harness', 'repo', 'ci', 'docs', 'deps'],
+      ['daemon', 'desktop', 'router', 'contracts', 'db', 'harness', 'repo', 'ci', 'docs', 'deps'],
     ],
   },
 };

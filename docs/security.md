@@ -195,6 +195,78 @@ every time. What still holds:
 The decision is
 `architecture/decisions/2026-11-16-open-in-terminal-runs-the-agents-own-tui-outside-the-sandbox-holding-your-folder.md`.
 
+## Review links
+
+**Built in R1 and R2a** (`docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`): the road a reviewer's
+browser takes to a preview, set up in Settings › Remote Access › Review Links, and links made through the
+daemon's API (the Share dialog comes with R2b). The setup is `docs/review-router-setup.md`, a project's guest
+commands are `docs/review-guest-mode.md`, and the design is
+`architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`.
+
+A reviewer's request goes **router → tunnel → door → the preview's server**:
+
+- **The router** is a Cloudflare Worker you deploy in a Cloudflare account used for nothing else. It checks
+  every host by name and every label's signature before it touches anything, signs each request it sends on,
+  and keeps no preview bytes. It holds a Cloudflare token that makes and deletes tunnels and DNS names, which is
+  why the account holds nothing else.
+- **The tunnel** is `cloudflared`, a pinned and checked copy, run by the daemon only while something holds it
+  (Test, or a link that serves). It dials out; no port on the Mac or the network is opened.
+- **The door** is a small process of 10db's own on a Unix socket in `~/.10db/review-door/`. It forwards only
+  requests the router signed under the door key, only to a server its table names, and never calls the daemon.
+  It runs under the same kernel sandbox as the gate.
+
+**What Cloudflare and the router see:** every preview byte a reviewer loads, the notes they send, and the names
+of the links. They never see a 10db token, the database, source that isn't served, or a model key. The Mac keeps
+the control token, the tunnel's token and the door key in the login Keychain and nowhere else; the Mac holds no
+Cloudflare API token (the deploy script reads one from the Keychain only to deploy). Someone who broke into the
+router or the Cloudflare account could read live previews and sign requests to the door, which reach only the
+servers a live link names; they can't reach the daemon, its API or another port.
+
+**The sandbox is the boundary, not the tunnel's configuration.** Whoever can write a tunnel's configuration on
+Cloudflare's side can point `cloudflared` anywhere, so `cloudflared` runs under its own Seatbelt profile
+(`architecture/decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
+it can reach the door's socket and outbound port 7844, and listen on loopback for its own metrics. Loopback is closed on every port, and
+so is every other port on every other host.
+
+**The hole: port 7844 is open to any host.** Seatbelt can't name Cloudflare's edge, so the profile allows port
+7844 to any address. A device on any network the Mac is on (the home network, a tailnet, a VPN) that listens on
+7844 is reachable by a tunnel someone repointed from Cloudflare's side. Nothing else on those networks is. The
+follow-up that closes it is a forwarder outside the sandbox that dials only Cloudflare's published addresses,
+with the profile allowing only that forwarder.
+
+**No WebSockets yet.** `cloudflared` can't upgrade a connection to a Unix socket, so the door answers an
+`Upgrade` with 501
+(`architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`); an app that
+needs one shows without it.
+
+Connect, Test and Disconnect work only in the 10db window on the Mac itself: connecting hands a router the means
+to reach this Mac's previews, so a paired device, another Mac's window and the dev UI are refused. No agent can
+call them.
+
+### A link's guest server
+
+A link serves a build of one page's work, made from the commit Sign Off would land, in a worktree of its own: never
+Your folder or its dev server. Its four commands (build, start, sign-in, teardown) run under the gate's kernel
+sandbox:
+
+- **What the sandbox confines.** The start, sign-in and teardown commands reach no host off the Mac; the build
+  reaches only the project's allowed hosts. None reads a `.env*` file or inherits a secret-named variable. Docker
+  is off unless the project's `guestDocker` is on, whatever its own Docker switch says; with it on, nothing about
+  the guest's egress is confined.
+- **Loopback, the narrowed claim.** A link needs Allow loopback, so the guest server, like the page's agent, can
+  reach every server on the Mac's localhost, the dev database included. 10db does **not** claim a link holder has
+  no path to the Mac's other services: a change an agent makes can show a local service, or source the build can
+  read, in the preview. Point the guest at its own data. A guest server can knock on the daemon's port, where it
+  holds no token.
+- **The bind check.** Every 30 s 10db reads what the server's process tree listens on and stops a link whose
+  server listens beyond loopback. The kernel lets a sandboxed process with loopback on bind any address, so the
+  check catches an accident; it is not a wall against a server working to evade it. With Docker on it checks
+  every listener on the guest's port, so a container's other published ports go unseen.
+- **Who may make a link.** Only the builder's clients: the 10db window and a paired device (`POST`, `GET` and
+  `DELETE /review-links`). A lane, an MCP session, the builder bridge, the dev UI and a screen's render token are
+  refused: a link sends a build of the builder's work out. The link's secret is answered once and never stored;
+  the Mac keeps its SHA-256, and a password goes to the router only as a PBKDF2 hash and salt.
+
 ## Reporting a problem
 
 If you find a way out, please report it privately as described in [SECURITY.md](../SECURITY.md).

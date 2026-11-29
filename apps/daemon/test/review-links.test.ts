@@ -1,0 +1,473 @@
+import type { ChildProcess } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  ReviewGenerationState,
+  ReviewLinkState,
+  ReviewTunnelState,
+  type CreateReviewLinkAnswer,
+  type ProjectPatch,
+  type ReviewLinkId,
+} from '@10db/contracts';
+import { getReviewLink, listReviewGenerations, listReviewLinks, patchProject } from '@10db/db';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { ManualClock } from '../src/clock';
+import { createEventBus, type EventBus } from '../src/events';
+import { silentLogger } from '../src/log';
+import { createDoorHost, type DoorHost } from '../src/review-door';
+import {
+  createControlClient,
+  createRouterSettings,
+  createReviewLinks,
+  createRouterConnection,
+  type ReviewLinks,
+  type RouterConnection,
+} from '../src/review-links';
+import { createGuestPreview, type GuestPreview } from '../src/review-preview';
+import { createTunnel, type Tunnel } from '../src/review-tunnel';
+import { createGit } from '../src/git';
+import { createGateRunner } from '../src/verify';
+import { openPassWorld, type PassWorld, type WorldDeps } from './pass-world';
+import {
+  appHost,
+  doorGone,
+  enter,
+  idleCloudflared,
+  memoryKeychain,
+  openApp,
+  plainDoorLaunch,
+  sendTo,
+  standinLookup,
+  startStandinRouter,
+  type MemoryKeychain,
+  type RoadWorld,
+} from './review-road-flow';
+
+/**
+ * A review link's whole life through the real pipeline: a pass and its page in a real repository and
+ * database, the router's stand-in in its own process, the real door, the tunnel's supervisor with an idle
+ * process for `cloudflared`, the unsandboxed gate running a small Node server as the guest, and a stepped
+ * clock. The bind check's `ps` and `lsof` are read from what the guest server says it listens on. No
+ * Seatbelt, no real `cloudflared`, no Cloudflare.
+ */
+
+const DOMAIN = 'review.localhost';
+const PATH = process.env['PATH'] ?? '/usr/bin:/bin';
+/** The folder the guest server and its build write their pids and ports to. */
+const MARKS = 'TEST_GUEST_MARKS';
+
+const GUEST_SERVER = `
+import { createServer } from 'node:http';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const marks = process.env.${MARKS};
+const id = process.env.TENDB_GUEST_ID;
+const port = Number(new URL(process.env.TENDB_APP_URL).port);
+const server = createServer((request, response) => {
+  response.writeHead(200, { 'content-type': 'text/plain' });
+  response.end('guest ' + id);
+});
+server.listen(port, '127.0.0.1', () => {
+  writeFileSync(join(marks, String(process.pid)), String(port));
+  writeFileSync(join(marks, 'server-' + id), String(process.pid));
+});
+process.on('SIGTERM', () => process.exit(0));
+`;
+
+interface Mac {
+  readonly links: ReviewLinks;
+  readonly guest: GuestPreview;
+  readonly tunnel: Tunnel;
+  readonly door: DoorHost;
+  readonly connection: RouterConnection;
+  readonly road: RoadWorld;
+  /** As the daemon's shutdown: the links, the guest servers, then the road. */
+  stop(): Promise<void>;
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe('review links', () => {
+  let root: string;
+  let marks: string;
+  let script: string;
+  let router: ChildProcess;
+  let address: string;
+  let setupKey: string;
+  let port: number;
+  let w: PassWorld;
+  let keychain: MemoryKeychain;
+  let clock: ManualClock;
+  let mac: Mac | null = null;
+
+  beforeAll(async () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), '10db-links-')));
+    marks = join(root, 'marks');
+    mkdirSync(marks);
+    script = join(root, 'guest-server.mjs');
+    writeFileSync(script, GUEST_SERVER);
+    const started = await startStandinRouter(root);
+    ({ child: router, url: address, setupKey, port } = started);
+  }, 120_000);
+
+  afterAll(() => {
+    router.kill('SIGTERM');
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  afterEach(async () => {
+    await mac?.stop();
+    mac = null;
+    w.close();
+  });
+
+  /** The guest commands, as the project's API would set them. */
+  function setGuest(patch: ProjectPatch): void {
+    w.h.state.write((ctx) => patchProject(ctx, w.h.project.id, patch));
+  }
+
+  /** A pass world whose project serves the guest server, with loopback allowed. */
+  async function openWorld(): Promise<void> {
+    w = await openPassWorld();
+    keychain = memoryKeychain();
+    clock = new ManualClock(new Date());
+    setGuest({
+      sandboxLoopback: true,
+      guestBuildCommand: 'true',
+      guestStartCommand: `exec "${process.execPath}" "${script}"`,
+    });
+  }
+
+  /** What one daemon start makes of the review road, on `deps`'s database. */
+  function startMac(deps: WorldDeps, bus: EventBus): Mac {
+    const door = createDoorHost({
+      dir: join(root, 'door'),
+      launch: plainDoorLaunch,
+      ledgerDir: join(root, 'ledger'),
+      logger: silentLogger,
+    });
+    const tunnel = createTunnel({
+      dataDir: join(root, 'data'),
+      keychain,
+      door,
+      logger: silentLogger,
+      launch: idleCloudflared,
+      ensure: () => Promise.resolve(realpathSync(process.execPath)),
+      lookup: (host) =>
+        Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),
+    });
+    const client = createControlClient({ keychain, lookup: standinLookup });
+    const made: { links: ReviewLinks | null } = { links: null };
+    const connection = createRouterConnection({
+      state: deps.state,
+      keychain,
+      tunnel,
+      doorSocket: door.socketPath,
+      clock,
+      logger: silentLogger,
+      client,
+      endLinks: () => made.links?.endAll() ?? Promise.resolve(),
+    });
+    const guest = createGuestPreview({
+      state: deps.state,
+      git: deps.git,
+      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+      dependencies: w.h.ctx.dependencies,
+      worktreeRoot: w.h.worktreeRoot,
+      dataDir: w.h.dataDir,
+      clock,
+      sessionEnv: () => ({ PATH, [MARKS]: marks }),
+      rules: () => [],
+      checkouts: () => [w.h.repo],
+      logger: silentLogger,
+      ledgers: null,
+      // `ps` and `lsof` are child processes this test doesn't own: the server's own word stands in.
+      bind: {
+        table: () => Promise.resolve([]),
+        sockets: (pids) =>
+          Promise.resolve(
+            pids
+              .filter((pid) => existsSync(join(marks, String(pid))))
+              .map(
+                (pid) =>
+                  `p${String(pid)}\nf3\nPTCP\nn127.0.0.1:${readFileSync(join(marks, String(pid)), 'utf8')}\n`,
+              )
+              .join(''),
+          ),
+      },
+      onMoved: () => void tunnel.refresh(),
+      routerAddress: () => createRouterSettings(deps.state).read()?.address ?? null,
+    });
+    const links = createReviewLinks({
+      state: deps.state,
+      bus,
+      work: deps,
+      guest,
+      tunnel,
+      door,
+      client,
+      disconnecting: () => connection.disconnecting(),
+      clock,
+      logger: silentLogger,
+      freeBytes: () => null,
+      sandboxRefusal: () => null,
+    });
+    made.links = links;
+    const road: RoadWorld = {
+      connection,
+      keychain,
+      tunnel,
+      door,
+      address,
+      setupKey,
+      controlHost: new URL(address).hostname,
+      domain: DOMAIN,
+      shellOrigin: (label) => `http://${label}.${DOMAIN}:${String(port)}`,
+      send: sendTo(port),
+      test: (work) => work,
+    };
+    return {
+      links,
+      guest,
+      tunnel,
+      door,
+      connection,
+      road,
+      stop: async () => {
+        await links.stop();
+        await guest.stop();
+        await tunnel.stop();
+      },
+    };
+  }
+
+  /** A daemon start: the guest servers resumed, then the links. */
+  async function boot(deps: WorldDeps, bus: EventBus): Promise<Mac> {
+    const started = startMac(deps, bus);
+    mac = started;
+    await started.guest.resume();
+    await started.links.start();
+    return started;
+  }
+
+  /** A daemon stop and start on the same database and folder. */
+  async function restart(): Promise<Mac> {
+    await mac?.stop();
+    mac = null;
+    const deps = w.restart();
+    return boot({ ...deps, git: createGit({ worktreeRoot: w.h.worktreeRoot }) }, createEventBus());
+  }
+
+  /** Waits for `ok`, stepping the clock a second at a time while the road runs, as the road check waits. */
+  async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
+    const deadline = Date.now() + 90_000;
+    while (!(await ok())) {
+      if (Date.now() > deadline) {
+        const links = listReviewLinks(w.h.store.db, null).map((link) => ({
+          state: link.state,
+          failure: link.failure,
+          generations: listReviewGenerations(w.h.store.db, link.id).map((g) => g.state),
+        }));
+        throw new Error(`${what} did not happen: ${JSON.stringify(links)}`);
+      }
+      if (mac?.tunnel.status().state === ReviewTunnelState.Running && clock.pendingTimers() > 0)
+        clock.advance(1_000);
+      await delay(20);
+    }
+  }
+
+  const row = (id: ReviewLinkId) => {
+    const link = getReviewLink(w.h.store.db, id);
+    if (link === null) throw new Error(`no row for ${id}`);
+    return link;
+  };
+  const generation = (id: ReviewLinkId) => {
+    const [first] = listReviewGenerations(w.h.store.db, id);
+    if (first === undefined) throw new Error(`no generation for ${id}`);
+    return first;
+  };
+  const stateOf = (id: ReviewLinkId) => row(id).state;
+
+  function share(on: Mac, expiresInDays = 7): Promise<CreateReviewLinkAnswer> {
+    return on.links.create({
+      taskId: w.settings.id,
+      route: '/settings',
+      name: 'Mark',
+      stakeholderId: null,
+      expiresInDays,
+      password: null,
+    });
+  }
+
+  /** The link's page through the router and the door, with a preview cookie opened for it. */
+  async function page(on: Mac, made: CreateReviewLinkAnswer, preview?: string) {
+    const cookie =
+      preview ??
+      (await openApp(on.road, { label: made.link.label, secret: new URL(made.url).hash.slice(1) }))
+        .preview;
+    const answer = await on.road.send(appHost(on.road, made.link.label), '/settings', {
+      headers: { cookie },
+    });
+    return { ...answer, cookie };
+  }
+
+  const guestOf = (made: CreateReviewLinkAnswer) => `guest ${made.link.id}`;
+
+  it('serves a link once it is ready, again after a door restart, and never after Revoke or expiry', async () => {
+    await openWorld();
+    const on = await boot(w.deps, w.h.bus);
+    await on.connection.connect({ address, setupKey });
+
+    // Create answers at once with the URL, the secret in its fragment; the link is Ready once the road answers.
+    const made = await share(on);
+    expect(made.link.state).toBe(ReviewLinkState.Creating);
+    expect(made.url).toMatch(
+      new RegExp(
+        `^http://${made.link.label}\\.${DOMAIN.replace('.', '\\.')}:${String(port)}/#[A-Za-z0-9_-]{43}$`,
+      ),
+    );
+    await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
+    const served = await page(on, made);
+    expect([served.status, served.body]).toEqual([200, guestOf(made)]);
+
+    // The door dies under the live link: its restart serves it again from the rows.
+    const ledger = readFileSync(join(root, 'ledger', 'review-door.json'), 'utf8');
+    const { pgid } = z.object({ pgid: z.int() }).parse(JSON.parse(ledger));
+    process.kill(-pgid, 'SIGKILL');
+    await doorGone(on.door.socketPath);
+    await until(
+      'the restarted door serves the link',
+      async () => (await page(on, made, served.cookie)).body === guestOf(made),
+    );
+
+    // Revoke answers once the door refuses the link, and the router is told it ended. The test holds the
+    // road too, so the door stays up and it is the door's table that refuses.
+    const letGo = on.tunnel.hold();
+    const revoked = await on.links.revoke(made.link.id);
+    expect(revoked.state).toBe(ReviewLinkState.Ended);
+    // The door's own refusal is a 401; a door that is gone would be the router's asleep page.
+    const refused = await page(on, made, served.cookie);
+    expect([refused.status, refused.body]).toEqual([401, '']);
+    expect(refused.body).not.toBe(guestOf(made));
+    await until('the router is told', () => row(made.link.id).routerToldAt !== null);
+    const secret = new URL(made.url).hash.slice(1);
+    expect((await enter(on.road, made.link.label, { secret })).status).not.toBe(200);
+    expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
+
+    // A second link expires on the Mac's clock, with no request made to end it.
+    const second = await share(on, 1);
+    await until(
+      'the second link is ready',
+      () => stateOf(second.link.id) === ReviewLinkState.Ready,
+    );
+    const open = await page(on, second);
+    expect(open.body).toBe(guestOf(second));
+    clock.advance(Date.parse(second.link.expiresAt) - clock.now().getTime() + 1);
+    await until(
+      'the second link has ended',
+      () => stateOf(second.link.id) === ReviewLinkState.Ended,
+    );
+    await until(
+      'the door refuses the expired link',
+      async () => (await page(on, second, open.cookie)).status === 401,
+    );
+    await until(
+      'the router is told of the expiry',
+      () => row(second.link.id).routerToldAt !== null,
+    );
+    letGo();
+    await on.connection.disconnect();
+  }, 240_000);
+
+  it('finishes a link across a restart, ends a build on Revoke, cleans up a failure, and ends every link at Disconnect', async () => {
+    await openWorld();
+    let on = await boot(w.deps, w.h.bus);
+    await on.connection.connect({ address, setupKey });
+
+    // A guest build that fails: Failed, its worktree gone, no hold on the road, and the router told.
+    setGuest({ guestBuildCommand: 'echo no build here; exit 3' });
+    const failing = await share(on);
+    await until('the failing link is told', () => row(failing.link.id).routerToldAt !== null);
+    expect(row(failing.link.id)).toMatchObject({ state: ReviewLinkState.Failed });
+    expect(row(failing.link.id).failure).toContain('exit 3');
+    expect(generation(failing.link.id)).toMatchObject({
+      state: ReviewGenerationState.Ended,
+      worktree: null,
+    });
+    await on.tunnel.idle();
+
+    // A build that waits for its go: the daemon stops while it is Building, and the next start finishes it.
+    setGuest({
+      guestBuildCommand: `echo $$ > "${marks}/build-$TENDB_GUEST_ID"; while [ ! -e "${marks}/go-$TENDB_GUEST_ID" ]; do sleep 0.05; done`,
+    });
+    const kept = await share(on);
+    await until('the first build runs', () => existsSync(join(marks, `build-${kept.link.id}`)));
+    expect(generation(kept.link.id).state).toBe(ReviewGenerationState.Building);
+    on = await restart();
+    writeFileSync(join(marks, `go-${kept.link.id}`), '');
+    await until(
+      'the link is ready after the restart',
+      () => stateOf(kept.link.id) === ReviewLinkState.Ready,
+    );
+    expect((await page(on, kept)).body).toBe(guestOf(kept));
+
+    // A Ready link serves again after a restart, from its worktree.
+    on = await restart();
+    await until(
+      'the link serves after the restart',
+      async () => (await page(on, kept)).body === guestOf(kept),
+    );
+
+    // A Revoke during a build ends the build's process, then removes its worktree.
+    const revoked = await share(on);
+    const buildPid = join(marks, `build-${revoked.link.id}`);
+    await until('the second build runs', () => existsSync(buildPid));
+    const worktree = generation(revoked.link.id).worktree;
+    expect(worktree).not.toBeNull();
+    const pid = Number(readFileSync(buildPid, 'utf8').trim());
+    await on.links.revoke(revoked.link.id);
+    await until(
+      'the revoked build is cleaned up',
+      () => generation(revoked.link.id).state === ReviewGenerationState.Ended,
+    );
+    expect(alive(pid)).toBe(false);
+    expect(existsSync(worktree ?? '')).toBe(false);
+
+    // Disconnect with a Ready link: no hold, no guest server, no table and nothing the tick retries.
+    const server = Number(readFileSync(join(marks, `server-${kept.link.id}`), 'utf8'));
+    expect(alive(server)).toBe(true);
+    await on.connection.disconnect();
+    expect(on.tunnel.status().state).toBe(ReviewTunnelState.Stopped);
+    await doorGone(on.door.socketPath);
+    expect(alive(server)).toBe(false);
+    for (const link of listReviewLinks(w.h.store.db, null)) {
+      expect([link.id, link.state, link.routerToldAt === null]).toEqual([
+        link.id,
+        ReviewLinkState.Ended,
+        false,
+      ]);
+      expect(generation(link.id)).toMatchObject({
+        state: ReviewGenerationState.Ended,
+        worktree: null,
+      });
+    }
+  }, 300_000);
+});

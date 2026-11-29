@@ -182,6 +182,17 @@ import type {
   TrustPrecedentId,
   PrecedentScope,
   PrecedentState,
+  GuestAdapter,
+  ReviewGenerationId,
+  ReviewGenerationState,
+  ReviewLabel,
+  ReviewLinkId,
+  ReviewLinkMode,
+  ReviewLinkState,
+  ReviewNoteId,
+  ReviewNoteStatus,
+  ReviewPick,
+  ReviewSendId,
 } from '@10db/contracts';
 import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -353,6 +364,20 @@ export const projects = sqliteTable('projects', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
+  /** Builds a review link's commit in its worktree; a project without it shares no link. */
+  guestBuildCommand: text('guest_build_command'),
+  /** Serves a review link's build; a project without it shares no link. */
+  guestStartCommand: text('guest_start_command'),
+  guestTeardownCommand: text('guest_teardown_command'),
+  guestLoginCommand: text('guest_login_command'),
+  /** Gives the guest commands Docker, whatever `sandbox_docker` says. */
+  guestDocker: integer('guest_docker', { mode: 'boolean' }).notNull().default(false),
+  guestBrowserHosts: text('guest_browser_hosts', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  /** The declared adapter; null reads as the contract's defaults, so they can change for a project that never chose. */
+  guestAdapter: text('guest_adapter', { mode: 'json' }).$type<GuestAdapter>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -3039,4 +3064,129 @@ export const evalSweeps = sqliteTable(
     index('eval_sweeps_project_idx').on(t.projectId, t.suiteKey, t.startedAt),
     check('eval_sweeps_state', sql`${t.state} IN ('running', 'found', 'done', 'stopped')`),
   ],
+);
+
+/** The guest commands a link was built with, as the project had them at Create. */
+export interface ReviewLinkCommands {
+  build: string;
+  start: string;
+  teardown: string | null;
+  login: string | null;
+  docker: boolean;
+  browserHosts: string[];
+}
+
+/**
+ * A review link (review loop spec §3, §8): one page's work served behind the door to one reviewer. The secret
+ * is never stored, only its SHA-256. The byte quota is counted from `quota_from`: `bytes_run` is what the
+ * door has counted since then, and `bytes_used` what earlier counts came to.
+ */
+export const reviewLinks = sqliteTable(
+  'review_links',
+  {
+    id: text('id').$type<ReviewLinkId>().primaryKey(),
+    ownerAccountId: text('owner_account_id').$type<AccountId>(),
+    projectId: text('project_id').$type<ProjectId>().notNull(),
+    passId: text('pass_id').$type<PassId>().notNull(),
+    taskId: text('task_id').$type<TaskId>().notNull(),
+    route: text('route').notNull(),
+    /** The reviewer's name as the link shows it. */
+    name: text('name').notNull(),
+    stakeholderId: text('stakeholder_id')
+      .$type<PersonId>()
+      .references(() => people.id),
+    label: text('label').$type<ReviewLabel>().notNull().unique(),
+    hostname: text('hostname').notNull(),
+    /** Lower-case hex SHA-256 of the link's secret. */
+    secretHash: text('secret_hash').notNull(),
+    epoch: integer('epoch').notNull().default(0),
+    passwordSet: integer('password_set', { mode: 'boolean' }).notNull().default(false),
+    mode: text('mode').$type<ReviewLinkMode>().notNull().default('builder'),
+    guestDecides: integer('guest_decides', { mode: 'boolean' }).notNull().default(false),
+    following: integer('following', { mode: 'boolean' }).notNull().default(true),
+    state: text('state').$type<ReviewLinkState>().notNull(),
+    /** Why the link is Failed or Broken. */
+    failure: text('failure'),
+    liveGeneration: integer('live_generation'),
+    commands: text('commands', { mode: 'json' }).$type<ReviewLinkCommands>().notNull(),
+    adapter: text('adapter', { mode: 'json' }).$type<GuestAdapter>().notNull(),
+    triageActing: integer('triage_acting', { mode: 'boolean' }).notNull().default(false),
+    quotaFrom: text('quota_from').notNull(),
+    bytesUsed: integer('bytes_used').notNull().default(0),
+    bytesRun: integer('bytes_run').notNull().default(0),
+    expiresAt: text('expires_at').notNull(),
+    endedAt: text('ended_at'),
+    /** When the router last heard the link's end; null while it is owed. */
+    routerToldAt: text('router_told_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('review_links_state_idx').on(t.state)],
+);
+
+/** One build of a link's page, numbered from 1, served by its own guest server. */
+export const reviewGenerations = sqliteTable(
+  'review_generations',
+  {
+    id: text('id').$type<ReviewGenerationId>().primaryKey(),
+    linkId: text('link_id')
+      .$type<ReviewLinkId>()
+      .notNull()
+      .references(() => reviewLinks.id),
+    number: integer('number').notNull(),
+    /** The review commit the generation builds; null until it is made. */
+    reviewSha: text('review_sha'),
+    keptSha: text('kept_sha'),
+    throughTurn: text('through_turn')
+      .$type<PassTurnId>()
+      .references(() => passTurns.id),
+    state: text('state').$type<ReviewGenerationState>().notNull(),
+    port: integer('port'),
+    /** The `Host` the guest server is sent. */
+    host: text('host'),
+    /** Host-only `Set-Cookie` values the sign-in gave, which the door's `open` sends. */
+    cookies: text('cookies', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    worktree: text('worktree'),
+    builtAt: text('built_at'),
+    liveAt: text('live_at'),
+    endedAt: text('ended_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('review_generations_link_number').on(t.linkId, t.number)],
+);
+
+/** A note a reviewer sent, keyed by the router's id, so a note pulled twice is stored once. */
+export const reviewNotes = sqliteTable(
+  'review_notes',
+  {
+    id: text('id').$type<ReviewNoteId>().primaryKey(),
+    linkId: text('link_id')
+      .$type<ReviewLinkId>()
+      .notNull()
+      .references(() => reviewLinks.id),
+    sendId: text('send_id').$type<ReviewSendId>().notNull(),
+    generation: integer('generation').notNull(),
+    route: text('route').notNull(),
+    pick: text('pick', { mode: 'json' }).$type<ReviewPick>(),
+    text: text('text').notNull(),
+    cropId: text('crop_id'),
+    state: text('state').$type<ReviewNoteStatus>().notNull(),
+    routedTo: text('routed_to'),
+    owns: text('owns'),
+    triageStep: text('triage_step'),
+    messageId: text('message_id'),
+    turnId: text('turn_id'),
+    statusSentAt: text('status_sent_at'),
+    /** Arrived after its link ended on the Mac. */
+    late: integer('late', { mode: 'boolean' }).notNull().default(false),
+    receivedAt: text('received_at').notNull(),
+    closedAt: text('closed_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('review_notes_link_received_idx').on(t.linkId, t.receivedAt)],
 );

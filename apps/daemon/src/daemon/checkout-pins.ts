@@ -4,7 +4,9 @@ import {
   deleteAppSetting,
   findBatchByWorktreePath,
   findChatByWorktreePath,
+  findReviewGenerationByWorktree,
   getAppSetting,
+  getReviewLink,
   getProject,
   listProjects,
   setAppSetting,
@@ -15,6 +17,7 @@ import {
   chatWorktreePinKey,
   CheckoutPin,
   projectPinKey,
+  reviewWorktreePinKey,
   worktreePinKey,
   type PinStore,
 } from '../git';
@@ -27,7 +30,7 @@ function realOrNull(path: string): string | null {
   }
 }
 
-/** The project whose checkout is at `repo`, a real path, or whose batch or chat has a worktree there. */
+/** The project whose checkout is at `repo`, a real path, or whose batch, chat or review link has a worktree there. */
 export function projectAt(db: DbReader, repo: string): ProjectDto | undefined {
   return pinOwner(db, repo)?.project;
 }
@@ -42,12 +45,16 @@ function pinOwner(
   const batch = findBatchByWorktreePath(db, repo);
   if (batch) return { project: getProject(db, batch.projectId), key: worktreePinKey(batch.id) };
   const chat = findChatByWorktreePath(db, repo);
-  if (!chat) return undefined;
-  return { project: getProject(db, chat.projectId), key: chatWorktreePinKey(chat.id) };
+  if (chat) return { project: getProject(db, chat.projectId), key: chatWorktreePinKey(chat.id) };
+  // A review link's worktree is pinned for its generation, so a restart can start its server again.
+  const generation = findReviewGenerationByWorktree(db, repo);
+  const link = generation ? getReviewLink(db, generation.linkId) : null;
+  if (!generation || !link) return undefined;
+  return { project: getProject(db, link.projectId), key: reviewWorktreePinKey(generation.id) };
 }
 
 /**
- * Pins that persist in the database, one per project checkout and one per batch and chat worktree, so a
+ * Pins that persist in the database, one per project checkout and one per batch, chat and review worktree, so a
  * restart keeps trusting only what the builder trusted. A checkout no project or batch uses keeps
  * its pin in `fallback`.
  */
