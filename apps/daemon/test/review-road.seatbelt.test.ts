@@ -1,7 +1,7 @@
-import type { ChildProcess } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { get } from 'node:http';
+import { createServer as createHttpServer, get } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../src/review-door';
+import { cloudflaredProfile } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
 
 /**
@@ -46,10 +47,10 @@ process.stdout.write(JSON.stringify(result) + '\\n');
 server.close();
 `;
 
-const listen = (server: Server): Promise<number> =>
+const listen = (server: Server, port = 0, host = '127.0.0.1'): Promise<number> =>
   new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, host, () => {
       const address = server.address();
       resolve(typeof address === 'object' && address !== null ? address.port : 0);
     });
@@ -145,5 +146,96 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
     } finally {
       await probe.dispose();
     }
+  }, 60_000);
+});
+
+/** What a client run under a profile got: its exit status and what it printed. */
+const underProfile = (
+  profile: string,
+  file: string,
+  args: readonly string[],
+): Promise<{ status: number; text: string }> =>
+  new Promise((resolve) => {
+    execFile(
+      '/usr/bin/sandbox-exec',
+      ['-f', profile, file, ...args],
+      { timeout: 20_000 },
+      (error, stdout, stderr) => {
+        const status = error === null ? 0 : typeof error.code === 'number' ? error.code : -1;
+        resolve({ status, text: `${stdout}${stderr}` });
+      },
+    );
+  });
+
+describe.skipIf(!SEATBELT)("cloudflared's profile (Seatbelt)", () => {
+  const token = randomBytes(8).toString('hex');
+  let root: string;
+  const servers: Server[] = [];
+
+  beforeAll(() => {
+    // Under home, outside every path the profile opens.
+    root = realpathSync(mkdtempSync(join(homedir(), '.10db-tunnel-')));
+    writeFileSync(join(root, 'canary'), `canary-${token}\n`);
+  });
+
+  afterAll(() => {
+    for (const server of servers) server.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("reaches the door's socket and no loopback listener, and reads no file in the home folder", async () => {
+    const answer = (): Server => {
+      const server = createServer((socket) => {
+        socket.on('error', () => undefined);
+        socket.end('ok');
+      });
+      servers.push(server);
+      return server;
+    };
+    const v4 = await listen(answer());
+    const v6 = await listen(answer(), 0, '::1');
+    await listen(answer(), 7844);
+    const doorSocket = join(root, 'door.sock');
+    const door = createHttpServer((_request, response) => response.end(`door-${token}`));
+    servers.push(door);
+    await new Promise<void>((resolve) => door.listen(doorSocket, resolve));
+
+    const profileFor = (executable: string): string => {
+      const file = join(root, `${executable.split('/').pop() ?? 'client'}.sb`);
+      writeFileSync(file, cloudflaredProfile({ doorSocket, executable }));
+      return file;
+    };
+    const nc = profileFor('/usr/bin/nc');
+    const curl = profileFor('/usr/bin/curl');
+    const dial = (profile: string, ...args: string[]) =>
+      underProfile(profile, '/usr/bin/nc', ['-v', '-z', '-w', '5', ...args]);
+
+    // Outside the profile every listener answers, so a refusal inside it is the profile's.
+    writeFileSync(join(root, 'open.sb'), '(version 1)\n(allow default)\n');
+    expect((await dial(join(root, 'open.sb'), '127.0.0.1', '7844')).status).toBe(0);
+
+    for (const [host, port] of [
+      ['127.0.0.1', String(v4)],
+      ['::1', String(v6)],
+      ['127.0.0.1', '7844'],
+    ] as const) {
+      const got = await dial(nc, host, port);
+      expect(got.status, `${host} port ${port}`).not.toBe(0);
+      expect(got.text).toContain('Operation not permitted');
+    }
+    const home = await underProfile(curl, '/usr/bin/curl', [
+      '-sS',
+      `file://${join(root, 'canary')}`,
+    ]);
+    expect(home.text).not.toContain(`canary-${token}`);
+    const reached = await underProfile(curl, '/usr/bin/curl', [
+      '-sS',
+      '--max-time',
+      '5',
+      '--unix-socket',
+      doorSocket,
+      'http://door/',
+    ]);
+    expect(reached.text).toBe(`door-${token}`);
   }, 60_000);
 });
