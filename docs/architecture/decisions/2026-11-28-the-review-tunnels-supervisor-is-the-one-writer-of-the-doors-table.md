@@ -13,8 +13,10 @@ with `Tunnel.serve(links)`, a function of `doorStarted` (true for the first tabl
 - `Tunnel.refresh()` runs on the supervisor's chain, one step at a time with the door's starts and stops: with
   the door up it bumps the version, writes `source(false)` and resolves once the door reports it; with no door,
   or when the door went away meanwhile, it resolves at once, and the next start writes the links.
-- A table the door doesn't report in time (it kept its old one) stops the door and starts it again, so the start
-  reads the source; `refresh` resolves once that table is reported, or the start fails.
+- A source that throws, or a table the door doesn't report in time (it kept its old one), fails closed: the door
+  stops, so no stale link is served, and starts again, so the start reads the source; `refresh` resolves once
+  that table is reported, or the start fails. A start that serves no first table while the road is held backs
+  off and tries again rather than halting the road.
 
 The door counts a link's bytes by label from the table's `quotaFrom` and reports them in `used` lines, at most
 once every 10 s and for every label before each `table` line, so the source can carry a count across a restart.

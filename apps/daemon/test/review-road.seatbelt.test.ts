@@ -181,7 +181,8 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
     try {
       await vi.waitFor(
         () => {
-          expect(tunnel.status().refusal).toContain('sandbox-exec is missing');
+          // The launch's own words may name a path, so the refusal gives a code instead.
+          expect(tunnel.status().refusal).toBe('cloudflared did not start (Error)');
         },
         { timeout: 30_000, interval: 50 },
       );

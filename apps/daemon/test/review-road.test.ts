@@ -227,7 +227,11 @@ describe('the review road', () => {
         doorLink(world, a.label, appPorts[0] ?? 0),
         doorLink(world, b.label, appPorts[1] ?? 0),
       ];
-      tunnel.serve(() => links);
+      let unreadable = false;
+      tunnel.serve(() => {
+        if (unreadable) throw new Error('the link rows could not be read');
+        return links;
+      });
       await tunnel.refresh();
 
       // A ticket opens the app once, and only once.
@@ -276,17 +280,31 @@ describe('the review road', () => {
       const { pgid } = z.object({ pgid: z.int() }).parse(JSON.parse(ledger));
       process.kill(-pgid, 'SIGKILL');
       await doorGone(world.door.socketPath);
-      const deadline = Date.now() + 30_000;
       const served = () =>
         world.send(appHost(world, a.label), '/page', { headers: { cookie: preview } });
-      let again = await served();
-      while (again.body !== 'a') {
-        if (Date.now() > deadline)
-          throw new Error(`the link is not served: ${String(again.status)}`);
-        await delay(50);
-        again = await served();
-      }
-      expect(again.status).toBe(200);
+      const serves = async () => {
+        const deadline = Date.now() + 30_000;
+        let again = await served();
+        while (again.body !== 'a') {
+          if (Date.now() > deadline)
+            throw new Error(`the link is not served: ${String(again.status)}`);
+          await delay(50);
+          again = await served();
+        }
+        expect(again.status).toBe(200);
+      };
+      await serves();
+
+      // A source that can't be read fails closed: the door keeps no table it was not given.
+      unreadable = true;
+      await tunnel.refresh();
+      seen.a.length = 0;
+      expect((await served()).body).not.toBe('a');
+      expect(seen.a).toEqual([]);
+      expect(tunnel.status().refusal ?? '').not.toContain('link rows');
+      // The road is still held, so the door is tried again and serves the links once they read.
+      unreadable = false;
+      await serves();
       letGo();
     });
   });
