@@ -50,8 +50,12 @@ async function leaveWith(cmd: string, args: Record<string, unknown>): Promise<vo
   }
 }
 
-export async function readHostState(): Promise<HostState> {
-  return HostState.parse(await hostCommand('host_state'));
+/**
+ * The shell's hosts. A Keychain refusal is kept for the shell's launch, so asking again shows no dialog;
+ * `retry` (Pair Again's Retry) forgets it and asks the Keychain again.
+ */
+export async function readHostState(options: { retry?: boolean } = {}): Promise<HostState> {
+  return HostState.parse(await hostCommand('host_state', { retry: options.retry ?? false }));
 }
 
 /** Keeps a newly paired host's token in the Keychain and lists it, selects it, then reloads onto it. */

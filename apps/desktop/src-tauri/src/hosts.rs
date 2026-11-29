@@ -62,6 +62,10 @@ pub fn host_url(address: &str) -> Result<String, HostError> {
     let Some(rest) = address.strip_prefix("https://") else {
         return refuse("10db reaches another Mac over https only.");
     };
+    // A backslash is a path separator to the url crate, which would move it out of the authority.
+    if rest.contains('\\') {
+        return refuse("a host's address has no path, query or fragment.");
+    }
     let (authority, tail) = rest
         .find(['/', '?', '#'])
         .map_or((rest, ""), |end| rest.split_at(end));
@@ -71,11 +75,14 @@ pub fn host_url(address: &str) -> Result<String, HostError> {
     if authority.contains('@') {
         return refuse("a host's address has no user name.");
     }
-    let (name, port) = match authority.rsplit_once(':') {
+    let (name, port) = match authority.split_once(':') {
         Some((name, port)) => (name, Some(port)),
         None => (authority, None),
     };
-    if port.is_some_and(|port| port.parse::<u16>() != Ok(SHARE_PORT)) {
+    // Digits only: `u16::from_str` takes a leading `+`, and a second `:` is no port at all.
+    if port.is_some_and(|port| {
+        !port.bytes().all(|byte| byte.is_ascii_digit()) || port.parse::<u16>() != Ok(SHARE_PORT)
+    }) {
         return refuse("10db reaches another Mac on port 4319 only.");
     }
     let Ok(parsed) = url::Url::parse(&format!("https://{name}")) else {
@@ -188,6 +195,9 @@ mod tests {
             "https://studio.tail1a2b.ts.net:443",
             "https://studio.tail1a2b.ts.net:8443",
             "https://studio.tail1a2b.ts.net:10000",
+            r"https://studio.tail1a2b.ts.net\devices:4319",
+            "https://studio.tail1a2b.ts.net:443:4319",
+            "https://studio.tail1a2b.ts.net:+4319",
             "studio.tail1a2b.ts.net",
             "",
         ] {

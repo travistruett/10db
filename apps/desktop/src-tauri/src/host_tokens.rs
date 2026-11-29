@@ -1,5 +1,8 @@
 //! A host's device token: a generic password in the login Keychain, read once per launch and kept in
-//! the shell's memory. A token never goes into `window-hosts.json`, a log line or an error's text.
+//! the shell's memory. Whether a host is paired is asked of the item's attributes, which shows no
+//! dialog; only the selected host's secret is read. A refusal is kept until the window asks to retry,
+//! so a denied dialog never comes back by itself. A token never goes into `window-hosts.json`, a log
+//! line or an error's text.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,6 +14,8 @@ use crate::hosts::{HostError, HostList, host_url};
 
 /// Where a host's token is kept, by url. The Keychain is the boundary; nothing else implements it in the app.
 pub trait TokenStore: Send + Sync {
+    /// Whether an item exists, from its attributes alone, which shows no dialog. `Err`: the store refused.
+    fn exists(&self, url: &str) -> Result<bool, HostError>;
     /// `Ok(None)`: no item. `Err`: the store refused, which is never read as "no item".
     fn read(&self, url: &str) -> Result<Option<String>, HostError>;
     fn write(&self, url: &str, token: &str) -> Result<(), HostError>;
@@ -36,6 +41,7 @@ impl LoginKeychain {
 #[cfg(target_os = "macos")]
 mod keychain {
     use security_framework::base::Error;
+    use security_framework::item::{ItemClass, ItemSearchOptions};
     use security_framework::passwords::{
         PasswordOptions, delete_generic_password, generic_password, set_generic_password,
     };
@@ -51,6 +57,21 @@ mod keychain {
     }
 
     impl TokenStore for LoginKeychain {
+        fn exists(&self, url: &str) -> Result<bool, HostError> {
+            let found = ItemSearchOptions::new()
+                .class(ItemClass::generic_password())
+                .service(&self.service)
+                .account(url)
+                .load_attributes(true)
+                .limit(1)
+                .search();
+            match found {
+                Ok(items) => Ok(!items.is_empty()),
+                Err(error) if error.code() == ITEM_NOT_FOUND => Ok(false),
+                Err(error) => Err(refused(error)),
+            }
+        }
+
         fn read(&self, url: &str) -> Result<Option<String>, HostError> {
             match generic_password(PasswordOptions::new_generic_password(&self.service, url)) {
                 Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
@@ -76,6 +97,10 @@ mod keychain {
 
 #[cfg(not(target_os = "macos"))]
 impl TokenStore for LoginKeychain {
+    fn exists(&self, _url: &str) -> Result<bool, HostError> {
+        Err(HostError::Store("There is no Keychain here.".to_owned()))
+    }
+
     fn read(&self, _url: &str) -> Result<Option<String>, HostError> {
         Err(HostError::Store("There is no Keychain here.".to_owned()))
     }
@@ -108,11 +133,35 @@ pub struct HostState {
     pub keychain_error: Option<String>,
 }
 
-/// The hosts' tokens for this launch, each read from its store at most once until it answers.
+/// What this launch knows of one host's item.
+#[derive(Debug, Clone)]
+enum Item {
+    /// The secret, read once.
+    Token(String),
+    /// Its attributes were found; the secret is not read yet.
+    Present,
+    Absent,
+    /// The Keychain's own words, kept until a retry.
+    Refused(String),
+}
+
+impl Item {
+    fn from_read(read: Result<Option<String>, HostError>) -> Self {
+        match read {
+            Ok(Some(token)) => Self::Token(token),
+            Ok(None) => Self::Absent,
+            Err(error) => Self::Refused(error.to_string()),
+        }
+    }
+}
+
+/// The hosts' tokens for this launch. Each item is asked of the store at most once until a retry, and
+/// `known` is never held while the store answers, which may wait on a dialog.
 pub struct HostTokens {
     store: Box<dyn TokenStore>,
-    /// By url: `Some` a token, `None` no item. A refusal is not kept, so the next read asks again.
-    known: Mutex<HashMap<String, Option<String>>>,
+    known: Mutex<HashMap<String, Item>>,
+    /// Held while the store is asked, so two callers never raise two dialogs for one item.
+    asking: Mutex<()>,
 }
 
 impl HostTokens {
@@ -121,46 +170,100 @@ impl HostTokens {
         Self {
             store,
             known: Mutex::new(HashMap::new()),
+            asking: Mutex::new(()),
         }
     }
 
-    fn known(&self) -> MutexGuard<'_, HashMap<String, Option<String>>> {
+    fn known(&self) -> MutexGuard<'_, HashMap<String, Item>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The token for `url`, from memory or else the store.
+    fn get(&self, url: &str) -> Option<Item> {
+        self.known().get(url).cloned()
+    }
+
+    /// Asks the store when `stale` says what is known is not enough, and keeps its answer unless a save
+    /// or forget wrote one meanwhile.
+    fn ask(
+        &self,
+        url: &str,
+        stale: fn(Option<&Item>) -> bool,
+        query: impl FnOnce() -> Item,
+    ) -> Item {
+        let _asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(item) = self.get(url).filter(|item| !stale(Some(item))) {
+            return item;
+        }
+        let answer = query();
+        let mut known = self.known();
+        match known.get(url) {
+            Some(item) if !stale(Some(item)) => item.clone(),
+            _ => {
+                known.insert(url.to_owned(), answer.clone());
+                answer
+            }
+        }
+    }
+
+    /// Whether `url` has an item, from memory or else its attributes. `Err`: the Keychain's refusal.
+    fn paired(&self, url: &str) -> Result<bool, String> {
+        let item = self.ask(
+            url,
+            |item| item.is_none(),
+            || match self.store.exists(url) {
+                Ok(true) => Item::Present,
+                Ok(false) => Item::Absent,
+                Err(error) => Item::Refused(error.to_string()),
+            },
+        );
+        match item {
+            Item::Token(_) | Item::Present => Ok(true),
+            Item::Absent => Ok(false),
+            Item::Refused(words) => Err(words),
+        }
+    }
+
+    /// The token for `url`, from memory or else the store, which may show the Keychain's dialog.
     ///
     /// # Errors
     ///
-    /// `Store` when the store refuses.
+    /// `Store` when the store refuses, now or earlier in this launch with no retry since.
     pub fn token(&self, url: &str) -> Result<Option<String>, HostError> {
-        let mut known = self.known();
-        if let Some(token) = known.get(url) {
-            return Ok(token.clone());
+        let item = self.ask(
+            url,
+            |item| matches!(item, None | Some(Item::Present)),
+            || Item::from_read(self.store.read(url)),
+        );
+        match item {
+            Item::Token(token) => Ok(Some(token)),
+            Item::Absent => Ok(None),
+            Item::Refused(words) => Err(HostError::Store(words)),
+            Item::Present => Err(HostError::Store(
+                "The Keychain item for this host could not be read.".to_owned(),
+            )),
         }
-        let token = self.store.read(url)?;
-        known.insert(url.to_owned(), token.clone());
-        Ok(token)
     }
 
-    /// The list in `dir`, each host's pairing and the Keychain's refusal of the selected one.
+    /// The list in `dir`, each host's pairing and the Keychain's refusal of the selected one. `retry`
+    /// forgets the refusals, so the Keychain is asked again.
     #[must_use]
-    pub fn state(&self, dir: &Path) -> HostState {
+    pub fn state(&self, dir: &Path, retry: bool) -> HostState {
+        if retry {
+            self.known()
+                .retain(|_, item| !matches!(item, Item::Refused(_)));
+        }
         let list = HostList::read(dir);
         let mut keychain_error = None;
         let hosts = list
             .hosts
             .into_iter()
             .map(|host| {
-                let paired = match self.token(&host.url) {
-                    Ok(token) => token.is_some(),
-                    Err(error) => {
-                        if list.selected.as_deref() == Some(host.url.as_str()) {
-                            keychain_error = Some(error.to_string());
-                        }
-                        false
+                let paired = self.paired(&host.url).unwrap_or_else(|words| {
+                    if list.selected.as_deref() == Some(host.url.as_str()) {
+                        keychain_error = Some(words);
                     }
-                };
+                    false
+                });
                 HostEntry {
                     name: host.name,
                     url: host.url,
@@ -199,7 +302,8 @@ impl HostTokens {
             return Err(HostError::Store(format!("{name} gave this Mac no token.")));
         }
         self.store.write(&url, token)?;
-        self.known().insert(url.clone(), Some(token.to_owned()));
+        self.known()
+            .insert(url.clone(), Item::Token(token.to_owned()));
         let mut list = HostList::read(dir);
         list.upsert(name, &url);
         list.write(dir)?;
@@ -215,7 +319,7 @@ impl HostTokens {
     /// `Store` when the Keychain refuses.
     pub fn forget(&self, url: &str) -> Result<(), HostError> {
         self.store.delete(url)?;
-        self.known().insert(url.to_owned(), None);
+        self.known().insert(url.to_owned(), Item::Absent);
         Ok(())
     }
 
@@ -240,6 +344,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const STUDIO: &str = "https://studio.tail1a2b.ts.net:4319";
     const TOKEN: &str = "tdb_dev01_c2VjcmV0LXRoYXQtbXVzdC1zdGF5LWluLXRoZS1rZXljaGFpbg";
@@ -248,10 +353,17 @@ mod tests {
     struct Memory {
         items: Mutex<HashMap<String, String>>,
         refuse_reads: bool,
+        /// Every query that would show the Keychain's dialog.
+        asked: AtomicUsize,
     }
 
     impl TokenStore for Arc<Memory> {
+        fn exists(&self, url: &str) -> Result<bool, HostError> {
+            self.read(url).map(|token| token.is_some())
+        }
+
         fn read(&self, url: &str) -> Result<Option<String>, HostError> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
             if self.refuse_reads {
                 return Err(HostError::Store(
                     "User interaction is not allowed.".to_owned(),
@@ -296,7 +408,7 @@ mod tests {
         assert!(!bytes.contains(TOKEN));
         assert!(!bytes.contains("c2VjcmV0"));
         assert_eq!(
-            tokens.state(&dir),
+            tokens.state(&dir, false),
             HostState {
                 hosts: vec![HostEntry {
                     name: "studio".to_owned(),
@@ -326,7 +438,7 @@ mod tests {
         list.upsert("studio", STUDIO);
         list.select(Some(STUDIO)).expect("select");
         list.write(&dir).expect("write");
-        let state = HostTokens::new(Box::new(Arc::clone(&refusing))).state(&dir);
+        let state = HostTokens::new(Box::new(Arc::clone(&refusing))).state(&dir, false);
         assert_eq!(
             state.keychain_error.as_deref(),
             Some("User interaction is not allowed.")
@@ -335,5 +447,32 @@ mod tests {
         assert_eq!(state.selected.as_deref(), Some(STUDIO));
         assert_eq!(refusing.items.lock().expect("items").len(), 1);
         assert_eq!(HostList::read(&dir), list);
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
+    }
+
+    fn selected_studio(dir: &Path) {
+        let mut list = HostList::default();
+        list.upsert("studio", STUDIO);
+        list.select(Some(STUDIO)).expect("select");
+        list.write(dir).expect("write");
+    }
+
+    #[test]
+    fn a_refusal_is_kept_until_a_retry() {
+        let dir = scratch("refusal");
+        selected_studio(&dir);
+        let refusing = Arc::new(Memory {
+            refuse_reads: true,
+            ..Memory::default()
+        });
+        let tokens = HostTokens::new(Box::new(Arc::clone(&refusing)));
+        assert!(tokens.state(&dir, false).keychain_error.is_some());
+        let asked = refusing.asked.load(Ordering::SeqCst);
+        assert!(tokens.state(&dir, false).keychain_error.is_some());
+        assert!(tokens.token(STUDIO).is_err());
+        assert_eq!(refusing.asked.load(Ordering::SeqCst), asked);
+        assert!(tokens.state(&dir, true).keychain_error.is_some());
+        assert!(refusing.asked.load(Ordering::SeqCst) > asked);
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
     }
 }
