@@ -12,7 +12,7 @@ import { parseRenderParams } from './screens/render-params';
 const VALUE_CAPS = [80, 40, 24, 12, 4];
 /** The most a refusal's reason may be: the daemon refuses a longer one, and the host cuts it. */
 const REASON_MAX = ScreenRefusalInput.shape.reason.maxLength ?? 300;
-const ADVICE = 'Need daemon=http://127.0.0.1:<port> and valid project, screen, shape, task ids.';
+const ADVICE = 'Need daemon=http://127.0.0.1:<port>, or https://*.ts.net:4319 with render=window.';
 
 function cut(value: string, cap: number): string {
   return value.length > cap ? `${value.slice(0, cap)}…` : value;

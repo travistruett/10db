@@ -19,6 +19,8 @@ export interface DaemonConnection {
   readonly host?: HostRef;
   /** A screen being drawn for a session (Shape spec §5.5): the client sends reads only. */
   readonly readOnly?: boolean;
+  /** A frame drawing a screen over the window's own token: the daemon holds it to a screen's reads. */
+  readonly screenRead?: boolean;
   /** The fetch every call of this connection goes through, when it is not the page's own (the phone's, which watches for a 401). */
   readonly fetch?: typeof fetch;
 }

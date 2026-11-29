@@ -113,6 +113,11 @@ export async function startTlsStandIn(target: {
       if (res.headersSent) res.destroy();
       else res.writeHead(502).end();
     });
+    // A request the browser gave up on is given up on upstream too, as \`tailscale serve\` does: a window's long
+    // poll for a screen otherwise stays open in the daemon after a reload, and a screen goes to the dead ask.
+    res.on('close', () => {
+      if (!res.writableFinished) upstream.destroy();
+    });
     req.pipe(upstream);
   });
   // The event stream: forward the upgrade by hand with the same headers.
