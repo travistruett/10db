@@ -13,7 +13,7 @@ export function useLiveWords(
   // A task finished long ago is in no default list: it is named, so it still reads as done and not as removed.
   const reach = useNamedReach(projectId, row.converted === null ? [] : row.converted.taskIds);
   const tasks = useTasks(projectId, reach);
-  const workstreams = useWorkstreams({ active: false });
+  const workstreams = useWorkstreams({ active: false }, reach);
   if ((row.kind !== 'goal' && row.kind !== 'task') || row.converted === null) return null;
   const byId = new Map((tasks.data ?? []).map((t) => [t.id, t]));
   const runs = new Map((workstreams.data ?? []).map((w) => [w.id, w]));
