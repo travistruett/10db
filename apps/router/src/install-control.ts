@@ -70,7 +70,6 @@ async function check(
       doorKey === null
         ? null
         : {
-            install: ReviewInstallId.parse(at.install.id),
             doorKey,
             link:
               label === null || link === null
