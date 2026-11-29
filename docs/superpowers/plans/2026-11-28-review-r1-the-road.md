@@ -48,7 +48,7 @@ rest are this plan's.
 4. **The password check stays at 100,000 iterations on the free plan** (coordinator). Measured live it takes 17
    to 21 ms of CPU, about twice the 10 ms limit, and all 60 calls still answered. Cost: if Cloudflare starts
    holding the limit, a sign-in with a password fails until you move to the $5 plan; Test reports it. A link
-   lasts at most 7 days, so a lower count later changes only new links.
+   lasts at most 7 days, so a lower count later changes only new links. (R2b: a link now lasts up to 30 days.)
 5. **Node speaks HTTP/1.1 only,** to `cloudflared` and to Cloudflare's API. Cost: none measured.
 6. **The sandbox is the boundary, not the tunnel's configuration:** whoever can write the tunnel's ingress can
    repoint `cloudflared`, and only the profile stops it. Cost: a claim narrowed, nothing built.
