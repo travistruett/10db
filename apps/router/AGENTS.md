@@ -51,6 +51,13 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   script adds the one route, `*.<DOMAIN>/*`, and fills the empty variables; the four secrets (`LABEL_KEY`,
   `SESSION_KEY`, `SETUP_KEY`, `CF_API_TOKEN`) are set with `wrangler secret`, never in a file. The
   compatibility date stays at 2024-11-11 or later, where `cache: 'no-store'` on a fetch works.
+- **The deploy** (`scripts/deploy.ts`, `node apps/router/scripts/deploy.ts --account <id> --domain <name>`;
+  the builder's steps are `docs/review-router-setup.md`) is the only code in the repo that reads a Cloudflare
+  API token: the login Keychain's `cloudflare-review`/`api-token`, passed only in the environment of the
+  `wrangler` child and in its own API calls. It makes the proxied `AAAA 100::` records `*` and `control` when
+  missing, deploys with the one route, sets each of the three keys only when the Worker has none (`--rotate
+<name>` replaces one) and sets `CF_API_TOKEN` every run: `router-token` when stored, else the deploy token,
+  with a warning. It prints the setup key only when it makes one.
 - `wrangler`, `miniflare` and `workerd` are pinned together: `miniflare` at the version this `wrangler`
   depends on, so one `workerd` runs in `wrangler dev` and in the tests. `workerd`'s install script is allowed
   in `pnpm-workspace.yaml`.
