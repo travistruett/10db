@@ -408,12 +408,14 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         expect(allowRead).not.toContain(open);
       expect(allowRead.filter((path) => path.startsWith(join(mise, 'downloads')))).toEqual([]);
       expect(allowRead.filter((path) => path.startsWith(join(version, 'etc')))).toEqual([]);
-      expect(denyRead).toEqual(
-        expect.arrayContaining([
-          join(version, 'etc', 'npmrc'),
-          join(home, '.config', 'mise', 'age.txt'),
-        ]),
-      );
+      // Nothing opens them, so the `/` deny closes them without a listed entry.
+      for (const secret of [
+        join(version, 'etc', 'npmrc'),
+        join(home, '.config', 'mise', 'age.txt'),
+      ]) {
+        expect(allowRead.some((path) => isEqualOrUnder(secret, path))).toBe(false);
+        expect(denyRead).not.toContain(secret);
+      }
       // Nothing under the toolchains is writable: mise's state and installs stay read-only.
       expect(allowWrite.some((path) => isEqualOrUnder(path, home))).toBe(false);
     });

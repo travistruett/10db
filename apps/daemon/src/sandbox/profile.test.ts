@@ -119,8 +119,9 @@ describe('buildLaneProfile', () => {
     symlinkSync(checkout, link);
     const gitDir = join(root, 'main', '.git', 'worktrees', 'w');
     const gitdirFile = join(gitDir, 'gitdir');
-    const inReach = [join(home, '.cargo', 'bin', 'etc', 'npmrc'), '/usr/local/etc/npmrc'];
-    const outOfReach = join(home, '.cargo', 'credentials.toml');
+    // Fixed paths: a temp dir is itself a system read (`/tmp`, `/var`), which would reach anything in it.
+    const inReach = ['/usr/local/etc/npmrc', '/usr/local/lib/node_modules/npm/npmrc'];
+    const outOfReach = '/Users/nobody/.cargo/credentials.toml';
     const given = input({
       checkout: link,
       extraReads: [gitDir],

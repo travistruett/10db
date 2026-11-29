@@ -831,9 +831,12 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect(allowRead).not.toContain(open);
       expect(allowRead.filter((path) => path.startsWith(join(mise, 'downloads')))).toEqual([]);
       expect(allowRead.filter((path) => path.startsWith(join(version, 'etc')))).toEqual([]);
-      expect(denyRead).toEqual(
-        expect.arrayContaining([join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')]),
-      );
+      // Nothing opens them, so the `/` deny closes them; the file tools' rules still name them.
+      for (const secret of [join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')]) {
+        expect(allowRead.some((path) => isEqualOrUnder(secret, path))).toBe(false);
+        expect(denyRead).not.toContain(secret);
+        expect(readAccess(secret, session.fileAccess).access).toBe('protected');
+      }
       expect(allowWrite).toEqual([session.tmpDir]);
     } finally {
       await session.dispose();
