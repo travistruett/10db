@@ -26,8 +26,17 @@ the shell's list and Keychain, and the window's store of them.
   addresses.
 - A token lives only in the Keychain, the shell's memory and the window's memory: never a file, web storage, a URL,
   a log line or an error's text.
-- Add Host (`add-host-modal.tsx`, in Settings › Devices) and Pair Again (`pair-again.tsx`) pair through
+- Add Host (`add-host-modal.tsx`, in Settings › Host and the switcher) and Pair Again (`pair-again.tsx`) pair through
   `pair-host.ts`: `POST /devices/pair` with no credential, then `saveHost`. `main.tsx` reads `host_state` before
   it mounts and shows Pair Again in place of the app for an unpaired selection; with `keychainError` it offers
   Retry (`retry: true`) and Use This Mac, no code. A host connection's fetch is `watchedHostFetch`, and
   `/events/head` checks its token once at load.
+- `host-switcher.tsx` is the menu of Macs (This Mac, each host, an unpaired one marked Pair Again, Add Host), in the
+  rail's foot once a host is saved and in Settings › Host. Leaving This Mac while tasks run (`useBusyLaneCount`, the
+  tray's count) asks first. Remove of the shown host passes `revoke` (`DELETE /devices/me`, best effort) to
+  `removeHost`, which runs it once the watcher stands down; another host gets no request, so its confirm says to
+  revoke this Mac in that host's Devices.
+- For a paired host `main.tsx` gives the provider `connectingScreen`: `host-unreachable.tsx` says "Connecting to
+  <name>…", then from the first failed attempt that it is unreachable, for how long, Details, Retry and Use This
+  Mac (`use-this-mac.tsx`), never "Starting 10db…". Reconnecting names the host and offers Use This Mac; a
+  protocol mismatch says which side is older and offers it too.
