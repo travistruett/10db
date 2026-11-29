@@ -49,5 +49,6 @@ export function loadedLine(loaded: Loaded): string | null {
   if (parts.length === 0 && loaded.leftOut.length === 0) return null;
   const line = `Loaded for you: ${parts.length === 0 ? 'nothing' : parts.join(', ')}.`;
   if (loaded.leftOut.length === 0) return line;
-  return `${line} Left out: ${loaded.leftOut.map((item) => item.what).join(', ')}, see the note at the end.`;
+  const count = loaded.leftOut.length;
+  return `${line} Left out: ${String(count)} item${count === 1 ? '' : 's'}, see the note at the end.`;
 }

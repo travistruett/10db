@@ -2,7 +2,9 @@
 
 - `session-setup/` finds what comes along into a session (Settings › Trust): the project's `AGENTS.md`,
   `CLAUDE.md` and `.claude/rules/*.md` and the builder's `~/.claude/CLAUDE.md` as one instructions text
-  (`readInstructions`), with what it left out and why (`leftOutNote`). It reads checkout files only through
+  (`readInstructions`), with what it left out and why (`leftOutNote`: one line per item, the reasons the
+  builder would expect, `isExpectedReason`, folded into one line that names those items; the brief's
+  `loadedLine` gives only their count, so no path is named twice). It reads checkout files only through
   the safe reader (`readRepoConfigFile` from `sessions`), never by following a link; the builder's own file may
   be a link, but never into ground a lane can write.
 - The builder's own MCP servers (`your-mcp-*.ts`): `readYourMcpConfig` reads `~/.claude.json`, `~/.codex/config.toml`
