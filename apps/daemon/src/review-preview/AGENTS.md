@@ -26,7 +26,8 @@ Designed: promotion, Held and Draining (R3).
 - Unknown 11, measured 2026-11-28 on an M2 Pro (10 cores, 32 GB), Apple Git 2.50.1, pnpm 12.16.1, on a clone of
   this repository: a pass branch with two pages' kept commits (`Git.keepWork`) and one unlanded shared change
   (`Git.chainCommit`), each page's review commit (`Git.keepReview`) in a detached worktree
-  (`Git.addDetachedWorktree`), `pnpm install --frozen-lockfile --offline`, then `pnpm --filter @10db/desktop build`.
+  (`Git.addDetachedWorktree`), `pnpm install --frozen-lockfile --offline`, then
+  `pnpm --filter @10db/desktop build`.
   - The review commits built where the folder did (exit 0), and a page whose file imports the shared change
     failed with that change left out (rolldown `MISSING_EXPORT`): the shared layer is what makes it build.
   - One build: 13.4 s wall, 2.98 GB peak resident (`/usr/bin/time -l`, the largest child). Two at once: 13.1
@@ -62,16 +63,19 @@ Designed: promotion, Held and Draining (R3).
     budget, or on a failed bind check (every 30 s on the injected clock), the server is ended, its worktree
     kept, the teardown run with Docker on (a container would keep the port), and `onLost` fires. A
     stopped server gets SIGTERM, its group's kill 3 s on, then the ledger's end.
-  - `end` aborts the running build or sign-in and waits for it, stops the server, runs
-    `guestTeardownCommand` (2 minutes; a failure is logged and passed over) while the worktree exists,
+  - `end` aborts the running build or sign-in and waits for it, waits for a loss in flight, stops the
+    server, runs `guestTeardownCommand` (2 minutes; a failure is logged and passed over) while the
+    worktree exists, unless a loss already ran it and no server started since (a teardown already
+    running is joined, never started beside it),
     removes the worktree, deletes the review ref and the logs, then marks the generation Ended. Each step
     is skipped once done, so a failed `end` is safe to repeat. `stop` aborts builds and ends every server.
     A folder at the worktree path is removed by hand only when git lists no worktree there.
   - `resume` relies on the daemon's start having reaped every ledger an earlier daemon left (the lane
-    ledger sweep), and removes the sign-in logs a stopped daemon left. It waits for the first `onLost`
+    ledger sweep), and removes the sign-in logs a stopped daemon left (a failure to is logged). It waits for the first `onLost`
     listener, then for each generation, one at a time and each on its own (a throw is that one's
     `onLost`): Building is set Queued; a Live generation of a Creating or Ready link starts again in its
-    worktree (steps 3 to 5, no build), the teardown first with Docker on; a gone worktree is `onLost`.
+    worktree (steps 3 to 5, no build), the teardown first with Docker on; a gone worktree is `onLost`,
+    and a start that fails is a loss (the teardown run with Docker on, then `onLost`).
   - A review worktree's pin persists under `reviewWorktreePinKey(generation)` (`daemon/checkout-pins.ts`,
     found by `findReviewGenerationByWorktree`), so the gate's `gitDirs` trusts it after a restart. The row's
     `worktree` is a real path, written before the worktree is made and cleared after it is removed.
@@ -85,15 +89,24 @@ Designed: promotion, Held and Draining (R3).
   - Every socket of the server's tree (its group and its descendants) that receives from anyone (a TCP
     listener, or a UDP socket with a port and no peer) must be on `127.0.0.1`, `[::1]` or `localhost`, and
     a TCP listener of the tree must hold the guest's port (srt's own proxy listens in the tree too). An
-    unreadable or failed reading fails.
+    unreadable or failed reading fails. An unconnected UDP socket the kernel bound on its own (a `sendto`
+    with no `bind`, as a statsd client sends) reads as one bound to `0.0.0.0` and can't be told from it,
+    so it is judged too, and a server with one fails the check.
   - A stray, a process that may have left the tree (a new session and a second fork hand it to launchd),
-    is one whose line up to launchd started no earlier than the generation's row was made, kept across
-    restarts and resume, so one that left during the build or an earlier run counts. No program is spared:
-    `ps` shows the name a process gives itself, and Apple's folders hold interpreters. A stray's TCP listeners are judged, its UDP sockets not, since an app the builder opens uses
-    them for its own traffic. The cost: a TCP listener beyond loopback of an app the builder opens while a
-    link is live breaks the link. Every reason names the program (its open `txt` file, read with `lsof`
-    for that pid alone, not the name `ps` shows) and pid that listened and where, and
-    for a stray or a Docker holder says it may still be listening: 10db ends only the server's group.
+    is one whose line up to launchd started no earlier than the generation's line (`strayLine`), kept
+    across restarts, so one that left during the build or an earlier run counts. The line is when the
+    generation's row was made; for a row made before this boot (`sysctl -n kern.boottime`), since nothing a
+    guest ran survives a reboot, it is the first launch of its server in this boot, taken at `resume`
+    before its teardown and serve and kept in its log folder (`stray-line.json`) for a later daemon of
+    this boot. Else every launchd child of the login (`rapportd` on `*:65247`, AirPlay Receiver on
+    `*:5000` and `*:7000`) would break the link after a restart. A boot time or kept line that can't be
+    read keeps the row's line. No program is spared: `ps` shows the name a process gives itself, and
+    Apple's folders hold interpreters. A stray's TCP listeners are judged, its UDP sockets not, since an
+    app the builder opens uses them for its own traffic. The cost: a TCP listener beyond loopback of an
+    app the builder opens while a link is live breaks the link. Every reason names the program (its open
+    `txt` file, read with `lsof` for that pid alone, not the name `ps` shows) and pid that listened and
+    where, and for a stray or a Docker holder says it may still be listening: 10db ends only the
+    server's group.
   - With `guestDocker` on, the tree need not hold the port; instead every listener on the guest's port
     across the Mac (`lsof -nP -iTCP:<port> -sTCP:LISTEN`) must be on loopback, which catches a container
     published on `0.0.0.0` (Docker Desktop, Colima, OrbStack); none at all fails closed.

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { z } from 'zod';
 import type { ProcessRow, ProcessTable } from '../sandbox';
 
 // Review loop spec §3.5 (Promotion) and the bind check of `2026-11-27-10db-review-links-design.md` §5.4:
@@ -35,6 +36,10 @@ export type BindVerdict =
 
 class UnreadableSockets extends Error {
   override readonly name = 'UnreadableSockets';
+}
+
+class UnreadableBootTime extends Error {
+  override readonly name = 'UnreadableBootTime';
 }
 
 /**
@@ -192,10 +197,10 @@ function treeOf(table: readonly ProcessRow[], leader: number): Set<number> {
 /**
  * Processes that may have left the tree: a process that starts a session of its own and forks again is
  * handed to launchd, so its line no longer leads to the leader. Every process whose line up to launchd
- * started no earlier than the generation began is one, whatever its program: a process names itself in
- * `ps`, and Apple's folders hold interpreters. A start time `ps` printed unreadably counts as after it. This takes in an app the builder opens meanwhile too: what it
- * costs is a link ended for a listener that wasn't the guest's, named in the reason, never a guest's
- * listener let by.
+ * started no earlier than `since` (`strayLine`) is one, whatever its program: a process names itself in
+ * `ps`, and Apple's folders hold interpreters. A start time `ps` printed unreadably counts as after it.
+ * This takes in an app the builder opens meanwhile too: what it costs is a link ended for a listener
+ * that wasn't the guest's, named in the reason, never a guest's listener let by.
  */
 function straysOf(
   table: readonly ProcessRow[],
@@ -223,6 +228,50 @@ function straysOf(
     .filter((row) => !tree.has(row.pid) && bornSince(row.pid, new Set()))
     .map((row) => row.pid);
 }
+
+/**
+ * The line a generation's strays are judged from, epoch ms: when its row was made. Nothing a guest ran
+ * survives a reboot, so for a row made before this boot the line is instead this boot's first launch of
+ * its server (`kept`, when a daemon of this boot set one) or this launch: what launchd starts at login
+ * (`rapportd`, AirPlay Receiver) predates it, and a guest's escapee can't.
+ */
+export function strayLine(input: {
+  readonly madeAt: number;
+  readonly bootedAt: number;
+  readonly kept: number | null;
+  readonly launchedAt: number;
+}): number {
+  if (input.madeAt >= input.bootedAt) return input.madeAt;
+  return input.kept !== null && input.kept >= input.bootedAt ? input.kept : input.launchedAt;
+}
+
+/** When this Mac booted, epoch ms. Rejects when it can't be read. */
+export type BootedAt = () => Promise<number>;
+
+/** `sysctl -n kern.boottime`: `{ sec = 1795206441, usec = 901458 } Fri Nov 20 12:27:21 2026`. */
+const BOOT_TIME = /^\{ sec = (\d+), usec = (\d+) \}/;
+const BootTime = z.object({
+  sec: z.coerce.number().int().positive(),
+  usec: z.coerce.number().int().min(0).max(999_999),
+});
+
+export const systemBootedAt: BootedAt = () =>
+  new Promise((resolve, reject) => {
+    execFile(
+      '/usr/sbin/sysctl',
+      ['-n', 'kern.boottime'],
+      { timeout: LSOF_TIMEOUT_MS, env: {} },
+      (error, stdout) => {
+        const [, sec, usec] = BOOT_TIME.exec(stdout) ?? [];
+        const parsed = BootTime.safeParse({ sec, usec });
+        if (error !== null || !parsed.success) {
+          reject(new UnreadableBootTime('sysctl kern.boottime'));
+          return;
+        }
+        resolve(parsed.data.sec * 1_000 + Math.floor(parsed.data.usec / 1_000));
+      },
+    );
+  });
 
 /** `lsof`'s listening TCP and its UDP sockets of these processes, as `-F pPn` prints them. Rejects when it can't run. */
 export type ListeningSockets = (pids: readonly number[]) => Promise<string>;
@@ -272,6 +321,8 @@ export interface BindCheckDeps {
   readonly portHolders?: PortHolders;
   /** Read for the process a failure names; the Mac's by default. */
   readonly programOf?: ProgramOf;
+  /** Read when a generation's server starts again at the daemon's start; the Mac's by default. */
+  readonly bootedAt?: BootedAt;
 }
 
 export interface BindCheckInput {
@@ -280,8 +331,8 @@ export interface BindCheckInput {
   /** The loopback port the server was given. */
   readonly port: number;
   /**
-   * When the generation began, epoch ms, kept across its restarts: a process born since may be one
-   * that left the tree, during the build as much as the server's run.
+   * The generation's line for strays (`strayLine`), epoch ms, kept across its restarts: a process born
+   * since may be one that left the tree, during the build as much as the server's run.
    */
   readonly since: number;
   /** With Docker on the port's holders across the Mac are read too, and the tree need not hold it. */
