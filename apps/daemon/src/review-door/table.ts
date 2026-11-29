@@ -1,4 +1,4 @@
-import { ReviewLabel } from '@10db/contracts';
+import { LinkRoute, ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The table's file name in the door's folder; the daemon replaces it whole, by rename. */
@@ -33,8 +33,10 @@ export interface DoorLink {
   label: ReviewLabel;
   epoch: number;
   expiresAt: string;
-  /** What the link may still send, in answer bytes. */
+  /** What the link may still send, in answer bytes, counted from `quotaFrom`. */
   quotaBytesLeft: number;
+  /** ISO time: the door counts a label's bytes from zero whenever this changes. */
+  quotaFrom: string;
   /** The review shell's origin, which `framing: rewrite` lets frame the app. */
   shellOrigin: string;
   adapter: { framing: Framing; serviceWorker: ServiceWorkerRule };
@@ -62,12 +64,8 @@ const Generation = z.strictObject({
     .string()
     .max(260)
     .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
-  // `open` sends it as `Location`; `//host` or a backslash, which a browser reads as a slash,
-  // would leave the app's host.
-  route: z
-    .string()
-    .max(2048)
-    .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/),
+  // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
+  route: LinkRoute,
   cookies: z.array(HostOnlyCookie).max(32),
 });
 
@@ -76,6 +74,7 @@ const Link = z.strictObject({
   epoch: z.int().nonnegative(),
   expiresAt: z.iso.datetime(),
   quotaBytesLeft: z.int().nonnegative(),
+  quotaFrom: z.iso.datetime(),
   // It goes into a CSP header, so it holds no space, comma or semicolon.
   shellOrigin: z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/),
   adapter: z.strictObject({

@@ -1,4 +1,4 @@
-import { DoorFrame, REVIEW_V, type ReviewLabel } from '@10db/contracts';
+import { DOOR_REFUSED_HEADER, DoorFrame, REVIEW_V, type ReviewLabel } from '@10db/contracts';
 import { PREVIEW_COOKIE, cookiesForTheMac, sessionCookie } from './cookies';
 import { doorFetch } from './door-request';
 import { originOf, shellHost, type Env, type RouterConfig } from './env';
@@ -21,8 +21,11 @@ const doorKeys = new Map<string, { key: string; until: number }>();
 const OWN_PATH = '/__10db';
 /** Rounds of percent-decoding before a path that still changes counts as the door's own. */
 const DECODE_ROUNDS = 4;
-/** The door's answer to a request it can't verify, the signature included. */
+/** The door's answer to a request it can't verify, the signature included, when it carries its mark. */
 const DOOR_REFUSED = 401;
+
+const refusedByDoor = (answer: Response | null): answer is Response =>
+  answer?.status === DOOR_REFUSED && answer.headers.has(DOOR_REFUSED_HEADER);
 
 /**
  * `/__10db` or a path under it in any spelling a server might read it as: percent escapes decoded,
@@ -106,7 +109,8 @@ async function forward(input: {
       body: hasBody ? request.body : null,
     });
   let answer = await send(doorKey.key);
-  if (answer?.status === DOOR_REFUSED && doorKey.cached) {
+  // Only the door's own 401 (its mark) asks for the key again: an app's 401 is streamed as it is.
+  if (refusedByDoor(answer) && doorKey.cached) {
     // A refusal under a cached key may be a rotation: ask the object again rather than wait out the
     // cache, and send once more when the key changed and there is no body already spent.
     const current = await doorKeyOf(install, input.stub, true);
@@ -120,6 +124,7 @@ async function forward(input: {
     return asleepPage(shellOrigin, extra);
   }
   const response = new Response(answer.body, answer);
+  response.headers.delete(DOOR_REFUSED_HEADER);
   if (input.setCookie !== null) response.headers.append('set-cookie', input.setCookie);
   return response;
 }

@@ -181,14 +181,12 @@ describe.skipIf(!live)('the review road, live', () => {
       await roadRunning(tunnel);
       const a = await newLink(world, null);
       const b = await newLink(world, null);
-      await world.door.setTable({
-        v: 1,
-        version: 1_000,
-        links: [
-          doorLink(world, a.label, appPorts[0] ?? 0),
-          doorLink(world, b.label, appPorts[1] ?? 0),
-        ],
-      });
+      const links = [
+        doorLink(world, a.label, appPorts[0] ?? 0),
+        doorLink(world, b.label, appPorts[1] ?? 0),
+      ];
+      tunnel.serve(() => links);
+      await tunnel.refresh();
       const previews = {
         a: (await openApp(world, a)).preview,
         b: (await openApp(world, b)).preview,

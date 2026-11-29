@@ -440,7 +440,7 @@ export const REVIEW_SHELL_ORIGIN_VARIABLE = 'TENDB_REVIEW_SHELL_ORIGIN';
  * Where a link opens: the door's rule for a generation's route, which `open` sends as `Location`. No
  * leading `//` and no backslash anywhere, which a browser reads as a slash, so it stays on the app's host.
  */
-const LinkRoute = z
+export const LinkRoute = z
   .string()
   .max(REVIEW_ROUTE_MAX)
   .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/, 'expected a path on the page, with no // or \\');

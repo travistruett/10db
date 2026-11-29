@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import {
   createServer,
   request as httpRequest,
@@ -22,6 +22,7 @@ import { createRouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel, type TunnelLaunch } from '../src/review-tunnel';
 import {
   appHost,
+  doorGone,
   doorLink,
   enter,
   memoryKeychain,
@@ -222,14 +223,12 @@ describe('the review road', () => {
       await roadRunning(tunnel);
       const a = await newLink(world, null);
       const b = await newLink(world, 'correct horse');
-      await world.door.setTable({
-        v: 1,
-        version: 1_000,
-        links: [
-          doorLink(world, a.label, appPorts[0] ?? 0),
-          doorLink(world, b.label, appPorts[1] ?? 0),
-        ],
-      });
+      const links = [
+        doorLink(world, a.label, appPorts[0] ?? 0),
+        doorLink(world, b.label, appPorts[1] ?? 0),
+      ];
+      tunnel.serve(() => links);
+      await tunnel.refresh();
 
       // A ticket opens the app once, and only once.
       const { ticket, preview } = await openApp(world, a);
@@ -271,6 +270,23 @@ describe('the review road', () => {
       expect([wrong.status, wrong.header('retry-after')]).toEqual([401, '1']);
       const early = await enter(world, b.label, { secret: b.secret, password: 'correct horse' });
       expect(early.status).toBe(401);
+
+      // The door dies under a live link: its restart writes the links again from the source.
+      const ledger = readFileSync(join(root, 'ledger', 'review-door.json'), 'utf8');
+      const { pgid } = z.object({ pgid: z.int() }).parse(JSON.parse(ledger));
+      process.kill(-pgid, 'SIGKILL');
+      await doorGone(world.door.socketPath);
+      const deadline = Date.now() + 30_000;
+      const served = () =>
+        world.send(appHost(world, a.label), '/page', { headers: { cookie: preview } });
+      let again = await served();
+      while (again.body !== 'a') {
+        if (Date.now() > deadline)
+          throw new Error(`the link is not served: ${String(again.status)}`);
+        await delay(50);
+        again = await served();
+      }
+      expect(again.status).toBe(200);
       letGo();
     });
   });

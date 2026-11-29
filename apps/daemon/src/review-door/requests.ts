@@ -1,7 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { DOOR_NO_LINK, REVIEW_V, type DoorFrame, type DoorHello } from '@10db/contracts';
+import {
+  DOOR_NO_LINK,
+  DOOR_REFUSED_HEADER,
+  REVIEW_V,
+  type DoorFrame,
+  type DoorHello,
+} from '@10db/contracts';
 import { FIXED_HEADERS, adaptAnswerHeaders, refusesServiceWorker } from './adapter';
 import { forward, type OpenAnswer } from './forward';
 import type { LinkLimits } from './limits';
@@ -61,9 +67,11 @@ function fixed(): string[] {
   return FIXED_HEADERS.flatMap(([name, value]) => [name, value]);
 }
 
+/** A 401 is always the door's refusal of a frame, so it carries the mark the router reads. */
 function refuse(response: ServerResponse, id: string, status: number, reason: string): void {
   log(id, `refused ${String(status)}: ${reason}`);
-  response.writeHead(status, [...fixed(), 'Content-Length', '0']);
+  const mark = status === 401 ? [DOOR_REFUSED_HEADER, '1'] : [];
+  response.writeHead(status, [...fixed(), ...mark, 'Content-Length', '0']);
   response.end();
 }
 
@@ -173,6 +181,12 @@ export function answerRequest(
   }
   if (request.headers.upgrade !== undefined) {
     refuse(response, id, 501, 'an upgrade');
+    return;
+  }
+  // A length past what a number holds exactly would reach the guest as another length.
+  const length = request.headers['content-length'];
+  if (length !== undefined && !(/^\d+$/.test(length) && Number.isSafeInteger(Number(length)))) {
+    refuse(response, id, 400, 'a Content-Length that is not a safe integer');
     return;
   }
   const signed = checkSignature({

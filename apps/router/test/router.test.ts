@@ -1,12 +1,21 @@
 import {
   CreateInstallAnswer,
   CreateLinkAnswer,
+  DOOR_FRAME_HEADERS,
+  DOOR_HEADER,
+  DOOR_REFUSED_HEADER,
+  DoorFrame,
   MailBatch,
   ShellSendAnswer,
   ShellState,
+  doorSigningInput,
+  parseDoorHeader,
 } from '@10db/contracts';
-import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { createServer, type IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startStandin, type Standin } from './standin.ts';
 
@@ -43,16 +52,34 @@ async function control(token: string, method: string, path: string, body?: unkno
   });
 }
 
-async function connect(): Promise<string> {
-  const made = await control(standin.setupKey, 'POST', '/installs', {
-    v: 1,
-    doorSocket: '/nowhere/door.sock',
-  });
+async function connect(doorSocket = '/nowhere/door.sock'): Promise<string> {
+  const made = await control(standin.setupKey, 'POST', '/installs', { v: 1, doorSocket });
   expect(made.status).toBe(200);
   const { controlToken } = CreateInstallAnswer.parse(await made.json());
   const key = randomBytes(32).toString('base64');
   expect((await control(controlToken, 'PUT', '/door-key', { v: 1, key })).status).toBe(204);
   return controlToken;
+}
+
+/** Which of `keys` signed a request the Worker sent the door, or null for none of them. */
+function signedWith(request: IncomingMessage, keys: readonly string[]): string | null {
+  const header = (name: string) => String(request.headers[name] ?? '');
+  const signed = parseDoorHeader(header(DOOR_HEADER));
+  const frame = DoorFrame.safeParse({
+    v: 1,
+    time: signed?.time,
+    method: request.method,
+    label: header(DOOR_FRAME_HEADERS.label),
+    epoch: Number(header(DOOR_FRAME_HEADERS.epoch)),
+    path: request.url,
+    generation: Number(header(DOOR_FRAME_HEADERS.generation)),
+    session: header(DOOR_FRAME_HEADERS.session),
+  });
+  if (signed === null || !frame.success) return null;
+  const input = doorSigningInput(frame.data);
+  const mac = (key: string) =>
+    createHmac('sha256', Buffer.from(key, 'base64')).update(input).digest('hex');
+  return keys.find((key) => mac(key) === signed.mac) ?? null;
 }
 
 async function newLink(token: string, password?: string) {
@@ -277,5 +304,64 @@ describe('the router', () => {
       [refused, 'undelivered'],
       [waiting, 'sent'],
     ]);
+  });
+
+  it("streams an app's own 401 as it is, and sends again only on the door's own under a rotated key", async () => {
+    const dir = await mkdtemp(join(tmpdir(), '10db-router-door-'));
+    const keys = [1, 2, 3].map(() => randomBytes(32).toString('base64'));
+    const [k1 = '', k2 = '', k3 = ''] = keys;
+    // The door's side: its key, and each request the tunnel brought, with the key that signed it.
+    let doorKey = k1;
+    const fetched: [string | undefined, string | null][] = [];
+    const door = createServer((request, response) => {
+      const key = signedWith(request, keys);
+      fetched.push([request.url, key]);
+      if (key !== doorKey) {
+        response.writeHead(401, { [DOOR_REFUSED_HEADER]: '1', 'content-length': '0' });
+        response.end();
+      } else if (request.url === '/app-401') {
+        response.writeHead(401, { 'content-length': '6' });
+        response.end('no you');
+      } else response.end('page');
+    });
+    const socket = join(dir, 'door.sock');
+    await new Promise<void>((done) => door.listen(socket, done));
+    try {
+      const token = await connect(socket);
+      expect((await control(token, 'PUT', '/door-key', { v: 1, key: k1 })).status).toBe(204);
+      const { label, secret } = await newLink(token);
+      expect((await control(token, 'PUT', `/links/${label}`, { v: 1, generation: 1 })).status).toBe(
+        204,
+      );
+      const preview = (await signIn(label, secret)).replace(/^[^=]+=/, '__Host-tendb-preview=');
+      const app = async (path: string) => {
+        const answer = await standin.fetch(`${appOrigin(label)}${path}`, {
+          headers: { cookie: preview },
+        });
+        return [answer.status, answer.headers.get(DOOR_REFUSED_HEADER), await answer.text()];
+      };
+      // The first request reads the key and keeps it.
+      expect(await app('/page')).toEqual([200, null, 'page']);
+      // The router's key moves on: an app's 401 under the kept one is the app's, so it is not sent again.
+      expect((await control(token, 'PUT', '/door-key', { v: 1, key: k2 })).status).toBe(204);
+      fetched.length = 0;
+      expect(await app('/app-401')).toEqual([401, null, 'no you']);
+      expect(fetched).toEqual([['/app-401', k1]]);
+      // The door's own 401 under the kept key: the key is read again, and the request sent once more.
+      doorKey = k2;
+      fetched.length = 0;
+      expect(await app('/page')).toEqual([200, null, 'page']);
+      expect(fetched).toEqual([
+        ['/page', k1],
+        ['/page', k2],
+      ]);
+      // A door's 401 the Worker answers itself carries no mark.
+      doorKey = k3;
+      expect(await app('/page')).toEqual([401, null, '']);
+    } finally {
+      door.closeAllConnections();
+      await new Promise((done) => door.close(done));
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
