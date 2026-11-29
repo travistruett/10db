@@ -25,3 +25,11 @@ export function onPicksFocus(listener: (taskId: TaskId) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+/**
+ * The page whose picks were asked for just before the workspace mounted (Open in Workbench goes to the
+ * Workbench and asks in one breath, so no listener existed yet); null when no ask is held.
+ */
+export function pendingPicksFocus(now = Date.now()): TaskId | null {
+  return asked !== null && asked.until > now ? asked.taskId : null;
+}
