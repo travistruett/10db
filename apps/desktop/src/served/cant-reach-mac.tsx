@@ -9,6 +9,11 @@ import classes from './served-frame.module.css';
 
 /** How long the phone must have failed to reach the Mac before it says so: a blip is ridden out by the pill. */
 export const CANT_REACH_AFTER_MS = 10_000;
+/**
+ * How long the connecting screen waits before adding the help to a failed first connection. Shorter than the
+ * banner's wait: a phone opening the app has the worker's 3 s page wait before this, and the help is due within 15 s.
+ */
+export const CONNECTING_HELP_AFTER_MS = 6_000;
 /** Set just before the phone reloads itself while stuck, so the next page shows its help at once. */
 export const RELOADED_STUCK_KEY = 'tendb.reloadedStuck';
 /** The space the list sheet leaves at its foot for the banner (`served-frame.module.css`). */
