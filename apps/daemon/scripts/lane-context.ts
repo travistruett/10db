@@ -456,8 +456,16 @@ function setupItems(m: Measured, usage: Usage | null): string[] {
     ...m.usage.agents.map(
       (a) => `| Agent ${a.agentType} (${a.source}) | ${String(a.tokens)} | 0 | - |`,
     ),
-    ...m.usage.memoryFiles.map((f) => `| Memory file ${f.path} | ${String(f.tokens)} | 0 | - |`),
+    ...m.usage.memoryFiles.map(
+      (f) => `| Memory file ${underHome(f.path)} | ${String(f.tokens)} | 0 | - |`,
+    ),
   ];
+}
+
+/** The note is public, so a path under the builder's home is written from `~`. */
+function underHome(path: string): string {
+  const home = homedir();
+  return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
 function writeOut(

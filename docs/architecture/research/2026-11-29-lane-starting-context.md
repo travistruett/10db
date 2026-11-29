@@ -140,8 +140,8 @@ Measured on the login's default model,auto mode, 2026-11-29; per day at 5051 cal
 | Skill skill-creator (syncedSkills)                                                        |                         118 |            0 |                 0 |
 | Skill anthropic-skills:socratic-tutor (syncedSkills)                                      |                          11 |            0 |                 0 |
 | Skill xlsx (syncedSkills)                                                                 |                         324 |            0 |                 0 |
-| Memory file /Users/travistruett/.claude/CLAUDE.md                                         |                          31 |            0 |                 - |
-| Memory file /Users/travistruett/Projects/agent-os/instructions/AGENTS.md                  |                        2517 |            0 |                 - |
+| Memory file ~/.claude/CLAUDE.md                                                           |                          31 |            0 |                 - |
+| Memory file ~/Projects/agent-os/instructions/AGENTS.md                                    |                        2517 |            0 |                 - |
 
 <!-- lane-context:end -->
 
