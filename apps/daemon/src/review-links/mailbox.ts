@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   countReviewLinkSends,
+  closeReviewNotes,
   countReviewSendNotes,
   deleteReviewLink,
   getReviewLinkByLabel,
@@ -24,6 +25,7 @@ import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import type { ControlClient } from './control-client';
+import { raiseFeedbackCard, settleFeedbackCard } from './feedback-card';
 import { createRouterSettings } from './router-settings';
 
 // The Mac's pull of the notes its router holds (spec 4.1 Pull, 6. Untrusted input). Every note is
@@ -87,6 +89,7 @@ export function createMailbox(deps: {
         receivedAt: deps.clock.now().toISOString(),
         late: link.state === ReviewLinkState.Ended,
       });
+      raiseFeedbackCard(w, link);
       return { id, answer: MailAnswer.Applied };
     });
   }
@@ -169,6 +172,9 @@ export function createMailbox(deps: {
     for (const link of gone) {
       try {
         deps.state.write((w) => {
+          // The notes go with the link, so the card that counts them is resolved in the same write.
+          closeReviewNotes(w, link.id, 'all');
+          settleFeedbackCard(w, link, 'The link and its notes were deleted');
           deleteReviewLink(w, link.id);
         });
         log.info({ link: link.id }, 'ended review link deleted');

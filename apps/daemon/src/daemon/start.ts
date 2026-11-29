@@ -196,6 +196,7 @@ import {
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
 import {
   createControlClient,
+  applyFeedbackAnswer,
   createMailbox,
   createReviewLinks,
   createRouterConnection,
@@ -1284,6 +1285,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
