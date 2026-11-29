@@ -169,8 +169,7 @@ these stores. Add a line here when a migration adds or changes a store.
 
 ## Review links
 
-- Review links (`store/review-links.ts`, review loop spec §8; migration 0128 is provisional on the integration
-  branch and is generated again before it reaches `main`): `review_links`, one row per link a builder shared:
+- Review links, migration 0128 (generated; `store/review-links.ts`, review loop spec §8): `review_links`, one row per link a builder shared:
   its page (`project_id`, `pass_id`, `task_id`, `route`), the router's `label` (unique) and `hostname`,
   `secret_hash` (the lower-case hex SHA-256 of the link's secret; the store never sees a secret), `state`
   (`creating`, `ready`, `failed`, `broken`, `ended`) with its `failure`, the guest `commands` and `adapter` as
@@ -178,7 +177,7 @@ these stores. Add a line here when a migration adds or changes a store.
   came to (`foldReviewLinkQuota` adds one to the other when a new count begins; `setReviewLinkBytesRun` ignores a
   count for an earlier `quota_from`). `router_told_at` stays null until the router has heard the link ended.
   `review_generations`: a link's builds, unique `(link_id, number)` from 1, each with its review commit, guest
-  server port, `Host`, sign-in cookies and worktree. `review_notes`: notes pulled from the router, keyed by the
+  server port, `Host`, sign-in cookies and worktree (`findReviewGenerationByWorktree` finds a worktree's pin owner). `review_notes`: notes pulled from the router, keyed by the
   router's id so `insertReviewNote` stores a note pulled twice once and answers whether it was new; `late` marks
   one that arrived after its link ended. `deleteReviewLink` removes a link's notes, generations and row.
   Ended is final: `setReviewLinkState` and `setReviewGeneration` leave an ended row as it is and answer whether
