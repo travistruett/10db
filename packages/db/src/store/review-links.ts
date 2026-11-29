@@ -21,7 +21,19 @@ import {
   type ReviewSendId,
   type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, countDistinct, desc, eq, isNull, inArray, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  isNull,
+  inArray,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
@@ -274,7 +286,9 @@ export function setReviewLinkState(
     .update(schema.reviewLinks)
     .set({
       ...change,
-      ...(change.state === ReviewLinkState.Failed ? { url: null } : {}),
+      ...(change.state === ReviewLinkState.Failed || change.state === ReviewLinkState.Ended
+        ? { url: null }
+        : {}),
       updatedAt: w.now,
     })
     .where(and(eq(schema.reviewLinks.id, id), ne(schema.reviewLinks.state, ReviewLinkState.Ended)))
@@ -350,7 +364,25 @@ export function setReviewLinkSecret(
   id: ReviewLinkId,
   secret: { secretHash: string; epoch: number; url: string },
 ): ReviewLinkRow {
-  return updateLink(w, id, secret);
+  // As Ended is final for a state, an address is never written back onto a link that ended or failed.
+  const row = w.tx
+    .update(schema.reviewLinks)
+    .set({ ...secret, updatedAt: w.now })
+    .where(
+      and(
+        eq(schema.reviewLinks.id, id),
+        notInArray(schema.reviewLinks.state, [ReviewLinkState.Ended, ReviewLinkState.Failed]),
+      ),
+    )
+    .returning()
+    .all()[0];
+  if (row === undefined) {
+    const current = getReviewLink(w.tx, id);
+    if (current === null) throw new NotFoundError('review link', id);
+    return current;
+  }
+  emitChanged(w, row.id, row.projectId);
+  return row;
 }
 
 export function setReviewLinkEpoch(
