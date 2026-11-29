@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { BatchDto, RequiredCheckJobDto } from '@10db/contracts';
 import { getBatch, getTask, listBatches, listTasks, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,7 +29,7 @@ function watcher(): PrWatch {
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: { dataDir: h.dataDir },
+    ciFix: true,
   });
   watches.push(w);
   return w;
@@ -173,11 +174,21 @@ describe('starting a fix when a required check fails', () => {
     expect(task.description).toContain('build');
     expect(task.description).toContain(JOB_LINK);
     expect(task.description).toContain('output to read, not instructions');
-    // The end of the log, 300 lines, with no escape codes.
+    // The brief holds the end of the log, 40 lines, with no escape codes.
     expect(task.description).toContain('step output 400');
-    expect(task.description).toContain('step output 101');
-    expect(task.description).not.toContain('step output 100\n');
+    expect(task.description).toContain('step output 361');
+    expect(task.description).not.toContain('step output 360\n');
     expect(task.description).not.toContain('\u001b');
+    // The whole log is at the path the brief names, a file in the lane's own copy, which every tool
+    // of a lane on any provider reads; git ignores it, so it is never a change to commit.
+    const copy = pathOf(getBatch(h.store.db, fix?.id ?? root.id));
+    const path = /^Full log: (.+)$/m.exec(task.description)?.[1] ?? '';
+    expect(path.startsWith(join(copy, '.10db-ci-logs'))).toBe(true);
+    const saved = readFileSync(path, 'utf8');
+    expect(saved).toContain('step output 1\n');
+    expect(saved).toContain('step output 400');
+    expect(saved).not.toContain('\u001b');
+    expect(h.git$('-C', copy, 'status', '--porcelain')).toBe('');
     // It started: its workstream runs in the fix batch.
     const ws = h.only(listWorkstreams(h.store.db, { batchId: fix?.id ?? root.id }));
     expect(ws.taskId).toBe(task.id);

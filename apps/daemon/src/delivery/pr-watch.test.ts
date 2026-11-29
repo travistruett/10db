@@ -251,7 +251,7 @@ describe('the pull request watch', () => {
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
-      ciFix: { dataDir: h.dataDir },
+      ciFix: true,
     });
     watches.push(w);
     w.start();
