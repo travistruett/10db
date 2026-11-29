@@ -335,6 +335,77 @@
         "null"
       ]
     },
+    "guestBuildCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "guestStartCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "guestTeardownCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "guestLoginCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "guestDocker": {
+      "type": "boolean"
+    },
+    "guestBrowserHosts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "guestAdapter": {
+      "type": "object",
+      "properties": {
+        "framing": {
+          "default": "rewrite",
+          "type": "string",
+          "enum": [
+            "app",
+            "rewrite"
+          ]
+        },
+        "picker": {
+          "default": "inject",
+          "type": "string",
+          "enum": [
+            "inject",
+            "off"
+          ]
+        },
+        "serviceWorker": {
+          "default": "refuse",
+          "type": "string",
+          "enum": [
+            "refuse",
+            "allow"
+          ]
+        },
+        "data": {
+          "default": "perGeneration",
+          "type": "string",
+          "enum": [
+            "perGeneration",
+            "shared"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "screens": {
       "type": "object",
       "properties": {
@@ -1385,6 +1456,13 @@
     "previewCommand",
     "appStartCommand",
     "migrateCommand",
+    "guestBuildCommand",
+    "guestStartCommand",
+    "guestTeardownCommand",
+    "guestLoginCommand",
+    "guestDocker",
+    "guestBrowserHosts",
+    "guestAdapter",
     "screens",
     "leftOutPages",
     "createdAt",

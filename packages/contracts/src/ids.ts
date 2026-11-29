@@ -78,6 +78,8 @@ const ID_SCHEMAS = {
   PushSubscription: idSchema(['psh'], 'PushSubscriptionId'),
   EvalLiveRun: idSchema(['elr'], 'EvalLiveRunId'),
   EvalSweep: idSchema(['esw'], 'EvalSweepId'),
+  ReviewLink: idSchema(['rl'], 'ReviewLinkId'),
+  ReviewGeneration: idSchema(['rg'], 'ReviewGenerationId'),
 } as const;
 
 const ID_PREFIX = {
@@ -141,6 +143,8 @@ const ID_PREFIX = {
   PushSubscription: 'psh',
   EvalLiveRun: 'elr',
   EvalSweep: 'esw',
+  ReviewLink: 'rl',
+  ReviewGeneration: 'rg',
 } as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -285,6 +289,10 @@ export const EvalLiveRunId = ID_SCHEMAS.EvalLiveRun;
 export type EvalLiveRunId = IdOf<'EvalLiveRun'>;
 export const EvalSweepId = ID_SCHEMAS.EvalSweep;
 export type EvalSweepId = IdOf<'EvalSweep'>;
+export const ReviewLinkId = ID_SCHEMAS.ReviewLink;
+export type ReviewLinkId = IdOf<'ReviewLink'>;
+export const ReviewGenerationId = ID_SCHEMAS.ReviewGeneration;
+export type ReviewGenerationId = IdOf<'ReviewGeneration'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;

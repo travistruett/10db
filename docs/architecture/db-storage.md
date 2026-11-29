@@ -166,3 +166,21 @@ these stores. Add a line here when a migration adds or changes a store.
   started to discuss (`store/goal-discussion.ts`: `recordGoalDiscussion`, `discussedGoalOfPlan`, read through zod),
   so its additions may name that goal (`decisions/2026-11-28-a-session-started-to-discuss-a-goal-may-add-tasks-under-it.md`).
   Keys are never deleted.
+
+## Review links
+
+- Review links (`store/review-links.ts`, review loop spec §8; migration 0128 is provisional on the integration
+  branch and is generated again before it reaches `main`): `review_links`, one row per link a builder shared:
+  its page (`project_id`, `pass_id`, `task_id`, `route`), the router's `label` (unique) and `hostname`,
+  `secret_hash` (the lower-case hex SHA-256 of the link's secret; the store never sees a secret), `state`
+  (`creating`, `ready`, `failed`, `broken`, `ended`) with its `failure`, the guest `commands` and `adapter` as
+  built, and the byte quota: `bytes_run` is the door's count since `quota_from`, `bytes_used` what earlier counts
+  came to (`foldReviewLinkQuota` adds one to the other when a new count begins; `setReviewLinkBytesRun` ignores a
+  count for an earlier `quota_from`). `router_told_at` stays null until the router has heard the link ended.
+  `review_generations`: a link's builds, unique `(link_id, number)` from 1, each with its review commit, guest
+  server port, `Host`, sign-in cookies and worktree. `review_notes`: notes pulled from the router, keyed by the
+  router's id so `insertReviewNote` stores a note pulled twice once and answers whether it was new; `late` marks
+  one that arrived after its link ended. `deleteReviewLink` removes a link's notes, generations and row.
+- `projects` gains the guest settings: `guest_build_command`, `guest_start_command`, `guest_teardown_command`,
+  `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
+  project declares one; `toProjectDto` reads null, or a field left out, as the contract's defaults).
