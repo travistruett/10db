@@ -119,6 +119,7 @@ beforeEach(() => {
           claims += 1;
           return broker.claim(signal, ask);
         },
+        release: (id) => broker.release(id),
         deliver: () => false,
         refuse: () => false,
         tokenValid: (token) => token === RENDER || broker.tokenValid(token),

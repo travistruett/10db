@@ -3892,6 +3892,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {
       claim: (signal, ask) => screenBroker.claim(signal, ask),
+      release: (id) => screenBroker.release(id),
       deliver: (id, image) => screenBroker.deliver(id, image),
       refuse: (id, reason) => screenBroker.refuse(id, reason),
       tokenValid: (token) => screenBroker.tokenValid(token),

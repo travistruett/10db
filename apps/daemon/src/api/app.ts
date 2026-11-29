@@ -239,6 +239,8 @@ export interface ScreenRoutes {
     signal: AbortSignal,
     ask: { readonly visible: boolean },
   ): Promise<ScreenRenderRequest | null>;
+  /** Puts a claimed request back for another window. */
+  release(id: string): boolean;
   deliver(id: string, image: ScreenImageInput): boolean;
   refuse(id: string, reason: string): boolean;
   tokenValid(token: string): boolean;
@@ -1346,28 +1348,40 @@ export function createApp(deps: ApiDeps) {
         if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
         const principal = c.var.principal;
         const shared = listenerOf(c.env) === Listener.Share;
+        const device = shared && principal.kind === 'device' ? principal.deviceId : null;
+        // Whether the device may still be handed a screen: not revoked, and the share listener still serving.
+        const live = (): boolean =>
+          device === null || (deps.devices.isActive(device) && deps.share.allowlists() !== null);
         // A device's ask ends when the device is revoked or sharing stops, as its sockets do, so a revoked
-        // device is never handed a request it is still waiting on.
+        // device is never handed a request it is still waiting on. A revoke between the credential check and
+        // this registration closed no socket of this ask, so liveness is read again once it is registered.
         const ended = new AbortController();
         const forget =
-          shared && principal.kind === 'device'
-            ? deps.sockets.add(
-                { scope: TicketScope.Full, deviceId: principal.deviceId, listener: Listener.Share },
+          device === null
+            ? () => undefined
+            : deps.sockets.add(
+                { scope: TicketScope.Full, deviceId: device, listener: Listener.Share },
                 {
                   close: () => {
                     ended.abort();
                   },
                 },
-              )
-            : () => undefined;
-        let request: ScreenRenderRequest | null;
+              );
+        let request: ScreenRenderRequest | null = null;
         try {
-          request = await deps.screens.claim(
-            AbortSignal.any([c.req.raw.signal, ended.signal]),
-            c.req.valid('json'),
-          );
+          if (live())
+            request = await deps.screens.claim(
+              AbortSignal.any([c.req.raw.signal, ended.signal]),
+              c.req.valid('json'),
+            );
+          else ended.abort();
         } finally {
           forget();
+        }
+        if (request !== null && !live()) {
+          // Handed over as the device went: the next window to ask draws it instead.
+          deps.screens.release(request.id);
+          return c.json({ error: 'unauthorized' }, 401);
         }
         if (ended.signal.aborted) return c.json({ error: 'unauthorized' }, 401);
         if (request === null) return c.body(null, 204);
