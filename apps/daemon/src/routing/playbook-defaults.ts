@@ -1,11 +1,11 @@
 import {
+  Effort,
   FixBy,
   ModelTier,
   Rigor,
   Ships,
   StepRole,
   type CellSetting,
-  type Effort,
 } from '@10db/contracts';
 import { effortAbove } from './pools';
 import { ROLE_DEFAULT } from './role-defaults';
@@ -71,32 +71,41 @@ export const DEFAULT_PROCESS: Readonly<Record<Rigor, RowProcess>> = {
 };
 
 /**
- * The role's own persona, any effort, and the cheapest model that scores at least `minimum` on the
- * Intelligence Index. The minimums below are 10db's own thresholds, not data from the index.
+ * The role's own persona, the effort, and the cheapest model that scores at least `minimum` on the
+ * Intelligence Index at that effort. The minimums below are 10db's own thresholds, not data from the index.
+ * A default never names an effort above high: extra effort is not a stand-in for a bigger model, so a step
+ * that needs more climbs to a stronger model, and only an escalation reaches xhigh or max.
  */
-const atLeast = (minimum: number): CellSetting => ({
+const atLeast = (minimum: number, effort: Effort): CellSetting => ({
   personaId: null,
   model: { kind: 'automatic', minimum },
-  effort: null,
+  effort,
 });
 
 type RoleCells = Readonly<Partial<Record<StepRole, CellSetting>>>;
 
-/** The cells each rigor starts with: one for each role its row runs. */
+/**
+ * The cells each rigor starts with: one for each role its row runs. Standard runs at medium effort on a
+ * minimum a Balanced model reaches there, as a trial of Claude's guidance that repeated agent work belongs on
+ * the Balanced tier at medium (`decisions/2026-11-29-the-playbooks-default-picks-follow-claudes-effort-guidance.md`).
+ */
 export const DEFAULT_CELLS: Readonly<Record<Rigor, RoleCells>> = {
-  [Rigor.Light]: { [StepRole.Implement]: atLeast(35) },
-  [Rigor.Standard]: { [StepRole.Implement]: atLeast(40), [StepRole.Review]: atLeast(40) },
+  [Rigor.Light]: { [StepRole.Implement]: atLeast(28, Effort.Medium) },
+  [Rigor.Standard]: {
+    [StepRole.Implement]: atLeast(32, Effort.Medium),
+    [StepRole.Review]: atLeast(32, Effort.Medium),
+  },
   [Rigor.Careful]: {
-    [StepRole.Plan]: atLeast(45),
-    [StepRole.Implement]: atLeast(45),
-    [StepRole.Review]: atLeast(48),
+    [StepRole.Plan]: atLeast(45, Effort.Medium),
+    [StepRole.Implement]: atLeast(45, Effort.Medium),
+    [StepRole.Review]: atLeast(48, Effort.Medium),
   },
   [Rigor.Critical]: {
-    [StepRole.Plan]: atLeast(50),
-    [StepRole.PlanReview]: atLeast(52),
-    [StepRole.Implement]: atLeast(50),
-    [StepRole.Review]: atLeast(52),
-    [StepRole.Qa]: atLeast(35),
+    [StepRole.Plan]: atLeast(50, Effort.Medium),
+    [StepRole.PlanReview]: atLeast(52, Effort.High),
+    [StepRole.Implement]: atLeast(50, Effort.Medium),
+    [StepRole.Review]: atLeast(52, Effort.High),
+    [StepRole.Qa]: atLeast(35, Effort.Medium),
   },
 };
 
@@ -111,7 +120,8 @@ type RoleRungs = Readonly<Partial<Record<StepRole, FallbackRung>>>;
 
 /**
  * Light and Standard run the role's default tier and effort; Careful the same one effort up; Critical
- * the top of Capable and Frontier together, one effort up.
+ * the top of Capable and Frontier together, one effort up. The role defaults are one effort lower than the
+ * rungs once ran, so no rung reaches xhigh.
  */
 function fallbackFor(rigor: Rigor, role: StepRole): FallbackRung {
   const base = ROLE_DEFAULT[role];
