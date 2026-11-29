@@ -176,6 +176,15 @@ export function ShareGone({
   );
 }
 
+/** The day a link works until, with the time when that is within a day. */
+function expiryText(expiresAt: string, now: number): string {
+  const at = new Date(expiresAt);
+  const day = at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return at.getTime() - now < 24 * 60 * 60 * 1000
+    ? `${day}, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+    : day;
+}
+
 function Ok({ children }: { readonly children: ReactNode }) {
   return (
     <Group gap="xs">
@@ -201,6 +210,7 @@ export function ShareReady({
   readonly onDone: () => void;
 }) {
   const address = useReviewLinkUrl(link.id, true);
+  const now = useNow();
   const ended = address.error instanceof DaemonRequestError && address.error.status === 409;
   const url = address.data ?? null;
   return (
@@ -239,7 +249,7 @@ export function ShareReady({
             </Text>
           ) : null}
           <Text size="sm" c="dimmed">
-            {`Send it to ${link.name}. It works until ${new Date(link.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, and their notes come to your Inbox. You can copy it again from Settings › Remote Access.`}
+            {`Send it to ${link.name}. It works until ${expiryText(link.expiresAt, now)}, and their notes come to your Inbox. You can copy it again from Settings › Remote Access.`}
           </Text>
         </>
       )}

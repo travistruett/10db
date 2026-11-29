@@ -28,7 +28,6 @@ import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
 import { SandboxAlert } from '../settings/sandbox-alert';
 import { SettingsSectionKey } from '../settings/sections';
-import { WaysToLimitModal } from '../settings/ways-to-limit-modal';
 
 /** The page the dialog is for. */
 export interface ShareTarget {
@@ -115,12 +114,18 @@ function Refusal({
 export function ShareForm({
   target,
   check,
+  checkError,
   onMade,
+  onWaysToLimit,
   onClose,
 }: {
   readonly target: ShareTarget;
   /** What Share would refuse now; null while it is being read. */
   readonly check: ShareCheckDto | null;
+  /** Why the check could not be read; null while it is being read or once it was. */
+  readonly checkError: string | null;
+  /** Opens Ways to limit this, which the dialog draws beside itself so Escape closes only that. */
+  readonly onWaysToLimit: (reviewer: string | null) => void;
   readonly onMade: (id: ReviewLinkId) => void;
   readonly onClose: () => void;
 }) {
@@ -130,7 +135,6 @@ export function ShareForm({
   const [name, setName] = useState('');
   const [expiresIn, setExpiresIn] = useState<ReviewLinkExpiry>(ReviewLinkExpiry.Week);
   const [password, setPassword] = useState('');
-  const [limits, setLimits] = useState(false);
   const own = target.route ?? '/';
   const [route, setRoute] = useState(own);
   const routes = [
@@ -162,10 +166,17 @@ export function ShareForm({
       <Text size="sm" c="dimmed">
         {`${reviewer ?? 'The reviewer'} gets their own copy of ${target.pageLabel} as it is right now, your uncommitted changes included. Your dev server is not touched.`}
       </Text>
+      {checkError === null ? null : (
+        <Text size="sm" c="red">
+          {checkError}
+        </Text>
+      )}
       {refusal === null ? null : (
         <Refusal words={refusal.words} fix={fixOf(refusal.code)} onClose={onClose} />
       )}
-      {made === null ? null : <Refusal words={made.message} fix={null} onClose={onClose} />}
+      {made === null || refusal !== null ? null : (
+        <Refusal words={made.message} fix={null} onClose={onClose} />
+      )}
       <Stack gap="sm">
         <Autocomplete
           label="Reviewer"
@@ -220,14 +231,7 @@ export function ShareForm({
       <SandboxAlert
         reviewer={reviewer ?? 'the reviewer'}
         onWaysToLimit={() => {
-          setLimits(true);
-        }}
-      />
-      <WaysToLimitModal
-        opened={limits}
-        reviewer={reviewer}
-        onClose={() => {
-          setLimits(false);
+          onWaysToLimit(reviewer);
         }}
       />
       {create.isError && made === null ? (

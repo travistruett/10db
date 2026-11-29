@@ -23,6 +23,8 @@ const NoteList = z.array(ReviewNoteDto);
 export const reviewLinkKeys = {
   all: ['review-links'] as const,
   list: ['review-links', 'list'] as const,
+  /** Where a query with no link to read sits; it is never enabled. */
+  none: ['review-links-none'] as const,
   one: (id: ReviewLinkId) => ['review-links', 'one', id] as const,
   share: (taskId: TaskId) => ['review-links', 'share', taskId] as const,
   url: (id: ReviewLinkId) => ['review-links', 'url', id] as const,
@@ -42,7 +44,7 @@ export function useReviewLinks() {
 export function useReviewLink(id: ReviewLinkId | null) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.one(id),
+    queryKey: id === null ? reviewLinkKeys.none : reviewLinkKeys.one(id),
     enabled: id !== null,
     queryFn: async () =>
       id === null
@@ -75,7 +77,7 @@ export async function readLinkUrl(client: DaemonClient, id: ReviewLinkId): Promi
 export function useReviewLinkUrl(id: ReviewLinkId | null, enabled: boolean) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.url(id),
+    queryKey: id === null ? reviewLinkKeys.none : reviewLinkKeys.url(id),
     enabled: id !== null && enabled,
     gcTime: 0,
     retry: false,
@@ -94,6 +96,8 @@ export function useCreateReviewLink() {
   const after = useAfter();
   return useMutation({
     meta: { quiet: true },
+    // The answer holds the address, so the cache lets go of it at once.
+    gcTime: 0,
     mutationFn: async (body: CreateReviewLinkBody) =>
       readJson(await client['review-links'].$post({ json: body }), CreateReviewLinkAnswer),
     onSettled: () => {
