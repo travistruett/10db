@@ -13,7 +13,10 @@ the table, forwarding, the adapter's headers and the limits. Not built: the pick
   counted. stdin: `{"kind":"key","key":<base64>}` once, then `{"kind":"reload","version":n}`. stdout:
   `{"kind":"table","version":n}` once the door serves table `n`, `{"kind":"mail"}`, and
   `{"kind":"used","label":…,"quotaFrom":…,"bytes":n}`: a label whose count changed, at most once every 10 s,
-  and every label (and each count a table ended) before each `table` line; `onUsed` hears it. The key reaches the
+  and every label (and each count a table ended) before each `table` line, and every label's at a stop
+  (stdin's end or SIGTERM) before the door exits; `onUsed` hears it, and `stop` reads to the door's last line.
+  A label that leaves the table and comes back in one run counts from zero again, so a reader adds the
+  ended count to the next. The key reaches the
   door on stdin only, never argv, env or a file. The door binds its socket on the key line, and answers a
   reload only once it listens, so a reported table means a bound socket. It exits when stdin closes.
 - The folder is `~/.10db/review-door/` (0700), or `<TENDB_DATA_DIR>/review-door` when that is set; the
@@ -72,7 +75,7 @@ the table, forwarding, the adapter's headers and the limits. Not built: the pick
   included; a request with `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies
   stream, never read.
 - `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted by label in memory from the
-  table's `quotaFrom` and started from zero only when a table names another `quotaFrom`, never for a new
+  table's `quotaFrom` and started from zero only when a table names another `quotaFrom` instant (`…00Z` is `…00.000Z`), never for a new
   epoch or amount; what is left is `quotaBytesLeft` less the count. A chunk that doesn't fit uses up the rest. An answer whose
   `Content-Length` is over what is left gets 429; one that runs past it is cut.
 - A reload serves the new table first, then ends every open answer whose link (label and epoch) or

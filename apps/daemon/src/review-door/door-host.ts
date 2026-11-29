@@ -20,7 +20,10 @@ export interface DoorHost {
   /** Writes the table by rename, tells the door, and resolves once the door reports that version. */
   setTable(table: DoorTable): Promise<void>;
   onMail(listener: () => void): () => void;
-  /** A label's answer bytes since its `quotaFrom`, as the door counts them in this run. */
+  /**
+   * A label's answer bytes since its `quotaFrom`, as the door counts them in this run. A label that
+   * left the table and came back restarts from zero, so a listener adds a count a table ended.
+   */
   onUsed(
     listener: (used: { label: ReviewLabel; quotaFrom: string; bytes: number }) => void,
   ): () => void;
@@ -123,6 +126,8 @@ interface Running {
   readonly pgid: number;
   readonly dispose: () => Promise<void>;
   exited: boolean;
+  /** Its stdout and stderr have ended, so every line it wrote was read. */
+  closed: boolean;
   stopping: boolean;
   /** The last table version written to this run; each `setTable` must name a higher one. */
   requested: number;
@@ -229,8 +234,10 @@ export function createDoorHost(deps: {
 
   /** A line from one run's stdout; a run that is no longer the running one is not listened to. */
   function onStdout(run: Running, text: string): void {
-    if (running !== run) return;
+    // A run being stopped still reports its last counts; nothing else of it is listened to.
+    if (running !== run && !run.stopping) return;
     const line = parseLine(DoorOutLine, text);
+    if (running !== run && line?.kind !== 'used') return;
     if (line === null) {
       drop();
       return;
@@ -275,6 +282,9 @@ export function createDoorHost(deps: {
       );
     // A write after the door went away is reported by its exit, not here.
     child.stdin?.on('error', () => undefined);
+    child.once('close', () => {
+      run.closed = true;
+    });
     child.once('exit', (code, signal) => {
       run.exited = true;
       if (run.stopping) return;
@@ -301,6 +311,8 @@ export function createDoorHost(deps: {
     settle(run, new DoorHostError('the review door was stopped'));
     run.child.stdin?.end();
     await endGroup(run.pgid, () => run.exited && !groupAlive(run.pgid));
+    // Its last `used` lines are read before the stop returns.
+    await until(() => run.closed, KILL_AFTER_MS);
     await run.dispose();
     await rm(ledger, { force: true });
   }
@@ -331,6 +343,7 @@ export function createDoorHost(deps: {
           pgid,
           dispose: () => launched.dispose(),
           exited: false,
+          closed: false,
           stopping: false,
           requested: -1,
           reported: -1,

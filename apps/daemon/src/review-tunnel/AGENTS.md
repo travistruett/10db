@@ -26,16 +26,19 @@ when the entry point gives `reviewRoad`, and Test (`review-links/`) is its one h
   60 s (reset after a run of 60 s or a new first hold); a door exit ends `cloudflared` and restarts both after
   the same backoff, which starts over when the door had stayed up 60 s. A `cloudflared` start that fails while
   the door is down (its socket gone) is that exit, not a halt. A door that won't start, a launch
-  that throws, or a missing secret, stops the road with the reason in `refusal` (a raw fs error becomes a
-  `TunnelError` naming its code, never its path) until the next hold (any
+  that throws, or a missing secret, stops the road with the reason in `refusal` (a `TunnelError`'s own words,
+  else a fixed phrase and a code, never a path: the refusal is served to paired devices) until the next hold (any
   hold, not only the first) or `prepare()`; a refused copy is `refused` until the same. `prepare()` (Connect)
   runs `ensurePinned` with `replaceRefused`, so a bad copy is replaced; a hold only refuses it. The two
   `ensure` calls run one at a time, so neither removes a copy the other is installing.
 - The tunnel is the door table's one writer
   (`docs/architecture/decisions/2026-11-28-the-review-tunnels-supervisor-is-the-one-writer-of-the-doors-table.md`):
   `refresh()` runs on the chain and writes `source(false)` with the door up, resolving once the door reports it;
-  with no door it resolves at once. A table the door didn't report in time stops the door (`DoorHost.stop`
-  fires no `onExit`, so the tunnel sets it down and runs a step), and the restart writes the source.
+  with no door it resolves at once. A source that throws, or a table the door didn't report in time, fails
+  closed: the door stops (`DoorHost.stop` fires no `onExit`, so the tunnel sets it down and runs a step), and
+  the restart writes the source. A door that starts but serves no first table (the source throws, the door
+  dies, the table times out) is not a halt while held: it is stopped and retried after the backoff, with no
+  `refusal`; the source's own words only reach the log. `onRunning` listeners that throw are logged.
   `onRunning` fires each time `cloudflared` reaches Running. `idle()` resolves once no hold is out and the
   chain has stopped both processes; it closes nothing, so a later hold starts the road again. The data
   dir, door socket and executable go into the profile as real paths: Seatbelt matches resolved paths.

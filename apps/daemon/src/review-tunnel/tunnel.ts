@@ -72,17 +72,24 @@ interface Running {
   stopping: boolean;
 }
 
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** An error's code for a refusal: a system error's (`ENOENT`), else its class's name. */
+function codeOf(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const code = 'code' in error ? error.code : undefined;
+  return typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : error.name;
+}
 
 /**
- * The words a refusal shows: a raw fs error becomes a `TunnelError` naming its code, never its path,
- * since the refusal is served to paired devices.
+ * The words a refusal shows, served to paired devices: a `TunnelError`'s own, which name no path;
+ * anything else (a system error, the door host's, the pinned install's) a fixed phrase and a code.
  */
-function typed(error: unknown): Error {
-  if (!(error instanceof Error)) return new TunnelError(words(error));
-  const code = 'code' in error ? error.code : undefined;
-  if (!('syscall' in error) || typeof code !== 'string') return error;
-  return new TunnelError(`a file the review road needs could not be used (${code})`);
+function refusalOf(error: unknown, phrase: string): string {
+  return error instanceof TunnelError ? error.message : `${phrase} (${codeOf(error)})`;
+}
+
+/** A door that started but did not serve its first table; its start is tried again after a backoff. */
+class DoorTableError extends Error {
+  override readonly name = 'DoorTableError';
 }
 
 /** `/usr/bin/sandbox-exec` with the profile, written beside the tunnel's other files, in its own group. */
@@ -259,7 +266,13 @@ export function createTunnel(deps: {
     }
   }
 
+  /** Read through calls: these change across a step's awaits, where TypeScript keeps a narrowing. */
+  const doorRuns = (): boolean => doorUp;
+  const stillHeld = (): boolean => holds > 0 && !closed;
+
+  /** One backoff at a time: a second cause while one waits joins it. */
   function startBackoff(): void {
+    if (timer !== null) return;
     state = ReviewTunnelState.Backoff;
     const wait = backoffMs;
     backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
@@ -349,34 +362,39 @@ export function createTunnel(deps: {
     doorUp = true;
     doorStartedAt = Date.now();
     // Every start writes the links from the source, so a restarted door serves what the last one did.
-    tableVersion += 1;
-    await deps.door.setTable({ v: 1, version: tableVersion, links: [...(source?.(true) ?? [])] });
+    try {
+      const links = [...(source?.(true) ?? [])];
+      tableVersion += 1;
+      await deps.door.setTable({ v: 1, version: tableVersion, links });
+    } catch (error) {
+      log.warn({ err: error }, 'the review door did not serve its first table');
+      throw new DoorTableError('the review door did not serve its first table');
+    }
+  }
+
+  /** Stops a door whose table can't be trusted; `stop` fires no `onExit`, so it is set down here. */
+  async function setDoorDown(): Promise<void> {
+    if (!doorUp) return;
+    doorUp = false;
+    await deps.door.stop().catch((error: unknown) => {
+      log.warn({ err: error }, 'the review door did not stop cleanly');
+    });
   }
 
   /** The table from the source, on the chain; a table the door didn't take restarts it. */
   async function refreshTable(): Promise<void> {
-    // Read through a call: `doorUp` changes across the awaits below.
-    const doorRuns = (): boolean => doorUp;
     if (!doorRuns() || closed) return;
-    let links: DoorLink[];
     try {
-      links = [...(source?.(false) ?? [])];
-    } catch (error) {
-      log.warn({ err: error }, "the review door's links could not be read");
-      return;
-    }
-    tableVersion += 1;
-    try {
+      const links = [...(source?.(false) ?? [])];
+      tableVersion += 1;
       await deps.door.setTable({ v: 1, version: tableVersion, links });
     } catch (error) {
       // A door that went away is written the links at its next start.
       if (!doorRuns()) return;
-      // It kept its old table: restart it, so the start writes the source. `stop` fires no `onExit`.
-      log.warn({ err: error }, 'the review door did not take its table; restarting it');
-      doorUp = false;
-      await deps.door.stop().catch((stopError: unknown) => {
-        log.warn({ err: stopError }, 'the review door did not stop cleanly');
-      });
+      // Unread links or a table the door kept fail closed: the door stops, so no stale link is served,
+      // and its restart writes the source.
+      log.warn({ err: error }, 'the review door was not given its table; restarting it');
+      await setDoorDown();
       await step();
     }
   }
@@ -441,7 +459,7 @@ export function createTunnel(deps: {
       });
     } catch (error) {
       await removeTokens();
-      throw new TunnelError(`cloudflared did not start: ${words(error)}`);
+      throw new TunnelError(`cloudflared did not start (${codeOf(error)})`);
     }
     const run: Running = { child, startedAt: Date.now(), exited: false, stopping: false };
     running = run;
@@ -454,16 +472,22 @@ export function createTunnel(deps: {
     } catch (error) {
       if (running === run) running = null;
       await removeTokens();
-      throw new TunnelError(`cloudflared did not start: ${words(error)}`);
+      throw new TunnelError(`cloudflared did not start (${codeOf(error)})`);
     }
     const { pid } = child;
     const row =
       pid === undefined ? undefined : (await systemProcessTable()).find((r) => r.pid === pid);
     if (row !== undefined && running === run && !run.exited)
       await writeLedger({ pid: row.pid, startedAt: row.startedAt });
-    if (mine === epoch && running === run && !run.stopping) {
+    if (mine === epoch && running === run && !run.stopping && doorRuns()) {
       state = ReviewTunnelState.Running;
-      for (const listener of runningListeners) listener();
+      for (const listener of runningListeners) {
+        try {
+          listener();
+        } catch (error) {
+          log.warn({ err: error }, 'a review road listener failed');
+        }
+      }
     }
   }
 
@@ -480,7 +504,7 @@ export function createTunnel(deps: {
         (error: unknown) => {
           if (mine !== epoch) return;
           state = ReviewTunnelState.Refused;
-          refusal = typed(error).message;
+          refusal = refusalOf(error, 'the pinned cloudflared was refused');
           log.warn({ err: error }, 'the pinned cloudflared was refused');
         },
       )
@@ -493,7 +517,7 @@ export function createTunnel(deps: {
   function halt(error: unknown): void {
     halted = true;
     state = ReviewTunnelState.Stopped;
-    refusal = typed(error).message;
+    refusal = refusalOf(error, 'the review road did not start');
     log.warn({ err: error }, 'the review road did not start');
   }
 
@@ -516,6 +540,12 @@ export function createTunnel(deps: {
       try {
         await startDoor();
       } catch (error) {
+        // A door that started but served no table is tried again: the road's links stay held.
+        if (error instanceof DoorTableError) {
+          await setDoorDown();
+          if (mine === epoch && stillHeld()) startBackoff();
+          return;
+        }
         if (mine === epoch) halt(error);
         schedule();
         return;
@@ -550,7 +580,7 @@ export function createTunnel(deps: {
     }
     // A door that stayed up starts the backoff over, so occasional exits don't ratchet it up.
     if (Date.now() - doorStartedAt >= MAX_BACKOFF_MS) backoffMs = FIRST_BACKOFF_MS;
-    if (timer === null) startBackoff();
+    startBackoff();
   });
 
   function release(): void {
@@ -601,7 +631,7 @@ export function createTunnel(deps: {
       } catch (error) {
         if (holds === 0 || state === ReviewTunnelState.Refused) {
           state = ReviewTunnelState.Refused;
-          refusal = typed(error).message;
+          refusal = refusalOf(error, 'the pinned cloudflared was refused');
         }
         throw error;
       }
