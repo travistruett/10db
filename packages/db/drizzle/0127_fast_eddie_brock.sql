@@ -1,0 +1,1 @@
+CREATE INDEX `events_notice_idx` ON `events` (`type`,`seq`) WHERE "events"."type" = 'notice.posted';
