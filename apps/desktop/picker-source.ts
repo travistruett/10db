@@ -11,11 +11,11 @@ const ID = 'virtual:picker-source';
 const RESOLVED = `\0${ID}`;
 
 /** Bundles one picker entry into one minified IIFE and the absolute paths it read. */
-async function bundlePicker(entryFile: string): Promise<{ code: string; inputs: string[] }> {
+async function bundlePicker(entryUrl: URL): Promise<{ code: string; inputs: string[] }> {
   // Loaded here, not at the top: a config read under jsdom (a test of the window's policy) can't load it,
   // nor read its own folder, which isn't a file URL there.
   const { build } = await import('esbuild');
-  const entry = fileURLToPath(new URL(entryFile, import.meta.url));
+  const entry = fileURLToPath(entryUrl);
   const here = fileURLToPath(new URL('.', import.meta.url));
   const result = await build({
     absWorkingDir: here,
@@ -42,7 +42,7 @@ export function pickerSource(): Plugin {
     resolveId: (id) => (id === ID ? RESOLVED : null),
     async load(id) {
       if (id !== RESOLVED) return null;
-      const { code, inputs } = await bundlePicker('./src/picker/main.ts');
+      const { code, inputs } = await bundlePicker(new URL('./src/picker/main.ts', import.meta.url));
       for (const input of inputs) this.addWatchFile(input);
       return `export default ${JSON.stringify(code)};`;
     },
@@ -57,7 +57,9 @@ export function reviewPickerAsset(): Plugin {
   return {
     name: 'tendb-review-picker-asset',
     async generateBundle() {
-      const { code, inputs } = await bundlePicker('./src/picker/browser-main.ts');
+      const { code, inputs } = await bundlePicker(
+        new URL('./src/picker/browser-main.ts', import.meta.url),
+      );
       for (const input of inputs) this.addWatchFile(input);
       this.emitFile({ type: 'asset', fileName: 'review-picker.js', source: code });
     },
