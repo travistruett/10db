@@ -30,7 +30,7 @@ export function reviewNotesFence(reviewer: string, notes: readonly ReviewNoteDto
     return [
       head,
       `  route: ${note.route}`,
-      `  words: ${note.text.trim().replace(/\n/g, '\n         ')}`,
+      `  words: ${note.text.trim().replace(/\r\n?/g, '\n').replace(/\n/g, '\n         ')}`,
     ].join('\n');
   });
   return pickFence(
