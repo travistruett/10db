@@ -40,7 +40,7 @@ export function CantReachMacHelp() {
           : 'This phone reaches your Mac over Tailscale. Check Tailscale is connected on this phone, and that your Mac is awake with 10db running. 10db keeps trying.'}
       </Text>
       {platform === DevicePlatform.Android ? (
-        <Button component="a" href={OPEN_TAILSCALE_ANDROID} size="compact-sm" w="fit-content">
+        <Button component="a" href={OPEN_TAILSCALE_ANDROID} size="sm" mt="xs" w="fit-content">
           Open Tailscale
         </Button>
       ) : null}
@@ -60,7 +60,7 @@ export function CantReachMacCard({
   readonly className?: string | undefined;
 }) {
   return (
-    <Paper ref={ref} withBorder radius="md" p="sm" className={className} role="status">
+    <Paper ref={ref} withBorder radius="md" p="md" className={className} role="status">
       <CantReachMacHelp />
     </Paper>
   );
