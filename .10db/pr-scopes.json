@@ -2,6 +2,7 @@
   "scopes": {
     "daemon": ["apps/daemon"],
     "desktop": ["apps/desktop"],
+    "router": ["apps/router"],
     "contracts": ["packages/contracts"],
     "db": ["packages/db"],
     "harness": ["packages/harness"],
