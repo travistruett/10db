@@ -125,6 +125,8 @@ export type DoorHello = z.infer<typeof DoorHello>;
 
 export const REVIEW_NOTE_TEXT_MAX = 4_000;
 export const REVIEW_SEND_NOTES_MAX = 8;
+/** The Sends a link takes in all; the router and the Mac each count them. */
+export const REVIEW_LINK_SENDS_MAX = 50;
 export const REVIEW_ROUTE_MAX = 2_048;
 /** A Send's whole body; checked on the request's bytes by the Worker and the daemon, not here. */
 export const REVIEW_SEND_BYTES_MAX = 64 * 1024;
