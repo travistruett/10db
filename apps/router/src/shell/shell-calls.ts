@@ -1,5 +1,6 @@
 import type {
   REVIEW_NOTE_TEXT_MAX,
+  REVIEW_SEND_BYTES_MAX,
   REVIEW_SEND_NOTES_MAX,
   REVIEW_V,
   ReviewNoteStatus,
@@ -12,6 +13,7 @@ import type {
 export const V: typeof REVIEW_V = 1;
 export const NOTE_TEXT_MAX: typeof REVIEW_NOTE_TEXT_MAX = 4_000;
 export const SEND_NOTES_MAX: typeof REVIEW_SEND_NOTES_MAX = 8;
+const SEND_BYTES_MAX: typeof REVIEW_SEND_BYTES_MAX = 64 * 1024;
 
 const STATUSES = {
   sent: true,
@@ -46,7 +48,10 @@ export interface PendingSend {
   sentAt: string;
 }
 
-/** Every way a call ends. `reload` is an answer in a `v` this shell doesn't speak. */
+/**
+ * Every way a call ends. `reload` is an answer in a `v` this shell doesn't speak. `failed` never reached
+ * the router or met a 5xx, so the same call may be tried again; `refused` is any other 4xx, final.
+ */
 export type Answer<T> =
   | { kind: 'ok'; value: T }
   | { kind: 'password_required' }
@@ -54,6 +59,8 @@ export type Answer<T> =
   | { kind: 'ended' }
   | { kind: 'signed_out' }
   | { kind: 'over_limit' }
+  | { kind: 'too_large' }
+  | { kind: 'refused' }
   | { kind: 'reload' }
   | { kind: 'failed' };
 
@@ -122,7 +129,8 @@ function refused(
   retryAfter: string | null,
 ): Refused {
   if (status === 409) return { kind: 'reload' };
-  if (body === null) return { kind: 'failed' };
+  const otherwise: Refused = status >= 500 ? { kind: 'failed' } : { kind: 'refused' };
+  if (body === null) return otherwise;
   if (body.get('v') !== V) return { kind: 'reload' };
   switch (body.get('error')) {
     case 'password_required':
@@ -135,8 +143,10 @@ function refused(
       return { kind: 'signed_out' };
     case 'over_limit':
       return { kind: 'over_limit' };
+    case 'too_large':
+      return { kind: 'too_large' };
     default:
-      return { kind: 'failed' };
+      return otherwise;
   }
 }
 
@@ -193,6 +203,9 @@ export function send(pending: PendingSend): Promise<Answer<SentNote[]>> {
     notes: pending.texts.map((note) => ({ route: '/', pick: null, text: note })),
     sentAt: pending.sentAt,
   };
+  // The router counts the request's bytes; a body it would refuse isn't sent.
+  if (new TextEncoder().encode(JSON.stringify(body)).length > SEND_BYTES_MAX)
+    return Promise.resolve({ kind: 'too_large' });
   return call('/__10db/notes', body, (answer) => {
     const stored = answer.get('notes');
     if (!Array.isArray(stored)) return null;
