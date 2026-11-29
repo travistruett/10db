@@ -9,17 +9,22 @@ import {
   ReviewLinkExpiry,
   ReviewLinkState,
   reviewShellOrigin,
+  ShareRefusalCode,
   UpstreamError,
+  extendedExpiry,
   type CreateReviewLinkAnswer,
   type CreateReviewLinkBody,
   type DaemonEvent,
   type PassId,
   type ProjectDto,
   type ProjectId,
+  type PutLinkBody,
   type ReviewInstallId,
   type ReviewLinkDto,
   type ReviewLinkId,
+  type ReviewLinkUrlDto,
   type RouterCheckAnswer,
+  type ShareCheckDto,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -38,9 +43,13 @@ import {
   passHoldingTask,
   setReviewGeneration,
   setReviewLinkBytesRun,
+  setReviewLinkEpoch,
+  setReviewLinkExpiry,
+  setReviewLinkSecret,
   setReviewLinkState,
   toReviewLinkDto,
   type ReviewLinkRow,
+  type WriteContext,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
@@ -49,7 +58,13 @@ import type { PassWorkDeps } from '../pass';
 import type { DoorHost } from '../review-door';
 import { GUEST_DISK_FLOOR_BYTES, makeReviewCommit, type GuestPreview } from '../review-preview';
 import type { Tunnel } from '../review-tunnel';
-import { RouterLinkGoneError, RouterRefusedError, type ControlClient } from './control-client';
+import { postBrokenNotice } from './broken-notice';
+import {
+  RouterLinkGoneError,
+  RouterRefusedError,
+  RouterUnreachableError,
+  type ControlClient,
+} from './control-client';
 import { dayStart, doorLinks, linkServes } from './door-links';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
@@ -66,6 +81,18 @@ export interface ReviewLinks {
   get(id: ReviewLinkId): ReviewLinkDto;
   /** Answers once the door reports a table without the link. */
   revoke(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  /** What Create would refuse now for this page, and its link that is still building. Sends nothing. */
+  shareCheck(taskId: TaskId): ShareCheckDto;
+  /** The link's address; 409 once it has ended. */
+  url(id: ReviewLinkId): ReviewLinkUrlDto;
+  /** A new secret, address and epoch: the old address and every session get nothing from this Mac at once. */
+  newLink(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  /** The epoch goes up: every session ends, the address stays. */
+  endSessions(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  /** To `extendedExpiry`; a link it would not move is answered as it is. */
+  extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  /** Revokes every link that hasn't ended; answers once the door serves a table without them. */
+  revokeAll(): Promise<ReviewLinkDto[]>;
   /** Disconnect's: every link that hasn't ended, ended on the Mac. */
   endAll(): Promise<void>;
   start(): Promise<void>;
@@ -79,7 +106,7 @@ export interface ReviewLinksDeps {
   /** A review commit's work in the pass, as a sign-off's. */
   readonly work: PassWorkDeps;
   readonly guest: GuestPreview;
-  readonly tunnel: Pick<Tunnel, 'hold' | 'serve' | 'refresh' | 'status'>;
+  readonly tunnel: Pick<Tunnel, 'hold' | 'serve' | 'refresh' | 'status' | 'onRunning'>;
   readonly door: Pick<DoorHost, 'onUsed'>;
   readonly client: ControlClient;
   /** The router connection's: true while Disconnect runs. */
@@ -123,6 +150,13 @@ const FAILURE_TAIL_CHARS = 2_000;
 /** The only generation a link has until a link can be rebuilt. */
 const FIRST = 1;
 
+/** The router doesn't hold the link (404), or its install is gone (401): nothing is left to tell. */
+const routerForgot = (error: unknown): boolean =>
+  error instanceof RouterLinkGoneError ||
+  (error instanceof RouterRefusedError && error.status === 401);
+
+const OWED_WORDS = 'This Mac has made the change; the router will be told when it is next reached.';
+
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const counts = (link: ReviewLinkRow): boolean =>
@@ -135,6 +169,10 @@ const settled = (link: ReviewLinkRow): boolean =>
 
 function busy(): ConflictError {
   return new ConflictError('Busy: this Mac is disconnecting from its router. Share again after.');
+}
+
+function ended(): ConflictError {
+  return new ConflictError('This link has ended.');
 }
 
 function capReached(): ConflictError {
@@ -170,6 +208,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   const life = { stopped: true, over: false };
   /** Each link the router could not be told of: its failed tries and the earliest next one. */
   const owed = new Map<ReviewLinkId, { tries: number; next: number }>();
+  /** Each link the router was not told a change of (a new secret, epoch or expiry): sent again each minute. */
+  const pushOwed = new Set<ReviewLinkId>();
+  /** How many End Alls have begun: a Create that sees it move while it waits stores its row Ended. */
+  let revokeAlls = 0;
+  let stopRunning: (() => void) | null = null;
   let tickTimer: Timer | null = null;
   let expiryTimer: Timer | null = null;
   let quotaRefresh: Promise<void> | null = null;
@@ -244,10 +287,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       try {
         await client.putLink(current.address, current.install, link.label, { ended: true });
       } catch (error) {
-        const gone =
-          error instanceof RouterLinkGoneError ||
-          (error instanceof RouterRefusedError && error.status === 401);
-        if (!gone) {
+        if (!routerForgot(error)) {
           const tries = (before?.tries ?? 0) + 1;
           const wait = Math.min(TICK_MS * 2 ** (tries - 1), TELL_BACKOFF_MAX_MS);
           owed.set(id, { tries, next: now + wait });
@@ -302,29 +342,34 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     return serial(id, async () => {
       const link = row(id);
       if (link?.state !== ReviewLinkState.Ready) return;
-      state.write((ctx) =>
-        setReviewLinkState(ctx, id, { state: ReviewLinkState.Broken, failure: why }),
-      );
+      state.write((ctx) => {
+        if (setReviewLinkState(ctx, id, { state: ReviewLinkState.Broken, failure: why }))
+          postBrokenNotice(ctx, id, why);
+      });
       log.info({ linkId: id }, 'a review link broke');
       await tunnel.refresh();
       letGo(id);
     });
   }
 
-  /** Revoke's and expiry's: Ended in one write, then out of the table; the clean-up follows the answer. */
+  /** Revoke's and expiry's steps, inside the link's queue: Ended in one write, then out of the table. */
+  async function endNow(id: ReviewLinkId): Promise<ReviewLinkRow> {
+    const link = row(id);
+    if (link === null) throw new NotFoundError('review link', id);
+    if (link.state === ReviewLinkState.Ended) return link;
+    const wasFailed = link.state === ReviewLinkState.Failed;
+    const ended = state.write((ctx) => endReviewLink(ctx, id));
+    aborts.get(id)?.abort();
+    pushOwed.delete(id);
+    if (wasFailed) return ended;
+    await tunnel.refresh();
+    void serial(id, () => cleanUp(id));
+    return ended;
+  }
+
+  /** Revoke's and expiry's: the clean-up follows the answer. */
   function endOne(id: ReviewLinkId): Promise<ReviewLinkRow> {
-    return serial(id, async () => {
-      const link = row(id);
-      if (link === null) throw new NotFoundError('review link', id);
-      if (link.state === ReviewLinkState.Ended) return link;
-      const wasFailed = link.state === ReviewLinkState.Failed;
-      const ended = state.write((ctx) => endReviewLink(ctx, id));
-      aborts.get(id)?.abort();
-      if (wasFailed) return ended;
-      await tunnel.refresh();
-      void serial(id, () => cleanUp(id));
-      return ended;
-    });
+    return serial(id, () => endNow(id));
   }
 
   /**
@@ -579,6 +624,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         log.warn({ linkId: link.id, err: error }, 'an ended review link was not cleaned up');
       });
     }
+    if (pushOwed.size > 0) void resend([...pushOwed]);
     armExpiry();
   }
 
@@ -620,41 +666,61 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     return entries;
   });
 
-  /** Create's refusals, in their order; the connection that may be used. */
+  /**
+   * Create's refusals, in their order, for the dialog and Create both: the first one that holds, else the
+   * connection, project and pass a link may be made with.
+   */
+  function judge(
+    taskId: TaskId,
+  ):
+    | { refusal: { code: ShareRefusalCode; words: string } }
+    | { current: RouterSettingsValue; project: ProjectDto; passId: PassId } {
+    const refuse = (code: ShareRefusalCode, words: string) => ({ refusal: { code, words } });
+    if (deps.disconnecting()) return refuse(ShareRefusalCode.Busy, busy().message);
+    const current = settings.read();
+    if (current === null)
+      return refuse(
+        ShareRefusalCode.NoRouter,
+        'Connect this Mac to a review router first, in Settings › Remote Access.',
+      );
+    const unsandboxed = deps.sandboxRefusal();
+    if (unsandboxed !== null) return refuse(ShareRefusalCode.NoSandbox, unsandboxed);
+    const task = getTask(state.db, taskId);
+    const pass = passHoldingTask(state.db, task);
+    if (pass?.state !== PassState.Open || task.workstreamId === null)
+      return refuse(
+        ShareRefusalCode.NotInPass,
+        `${task.title} isn't a page of an open pass. Start a pass with it to share it.`,
+      );
+    const project = getProject(state.db, task.projectId);
+    if (project.guestBuildCommand === null || project.guestStartCommand === null)
+      return refuse(
+        ShareRefusalCode.NoGuestCommands,
+        "This project can't share a page yet. 10db doesn't know how to build it for a reviewer yet. Add the commands in Settings › App Preview › Review Builds.",
+      );
+    if (!project.sandboxLoopback)
+      return refuse(
+        ShareRefusalCode.NoLoopback,
+        `${project.name} doesn't allow loopback, which its guest server needs. Turn on Allow loopback in its settings.`,
+      );
+    const free = deps.freeBytes();
+    if (free !== null && free < GUEST_DISK_FLOOR_BYTES)
+      return refuse(
+        ShareRefusalCode.Disk,
+        `This Mac has ${(free / 1e9).toFixed(1)} GB free, under the ${(GUEST_DISK_FLOOR_BYTES / 1e9).toFixed(1)} GB a guest build needs. Free some space, then share again.`,
+      );
+    if (listUnendedReviewLinks(state.db).filter(counts).length >= LINK_CAP)
+      return refuse(ShareRefusalCode.ThreeLinks, capReached().message);
+    return { current, project, passId: pass.id };
+  }
+
   function refusals(body: CreateReviewLinkBody): {
     current: RouterSettingsValue;
     project: ProjectDto;
     passId: PassId;
   } {
-    if (deps.disconnecting()) throw busy();
-    const current = settings.read();
-    if (current === null)
-      throw new ConflictError(
-        'Connect this Mac to a review router first, in Settings › Remote Access.',
-      );
-    const unsandboxed = deps.sandboxRefusal();
-    if (unsandboxed !== null) throw new ConflictError(unsandboxed);
-    const task = getTask(state.db, body.taskId);
-    const pass = passHoldingTask(state.db, task);
-    if (pass?.state !== PassState.Open || task.workstreamId === null)
-      throw new ConflictError(
-        `${task.title} isn't a page of an open pass. Start a pass with it to share it.`,
-      );
-    const project = getProject(state.db, task.projectId);
-    if (project.guestBuildCommand === null || project.guestStartCommand === null)
-      throw new ConflictError(
-        `${project.name} has no guest build or start command. Set both in its settings to share a page.`,
-      );
-    if (!project.sandboxLoopback)
-      throw new ConflictError(
-        `${project.name} doesn't allow loopback, which its guest server needs. Turn on Allow loopback in its settings.`,
-      );
-    const free = deps.freeBytes();
-    if (free !== null && free < GUEST_DISK_FLOOR_BYTES)
-      throw new ConflictError(
-        `This Mac has ${(free / 1e9).toFixed(1)} GB free, under the ${(GUEST_DISK_FLOOR_BYTES / 1e9).toFixed(1)} GB a guest build needs. Free some space, then share again.`,
-      );
-    if (listUnendedReviewLinks(state.db).filter(counts).length >= LINK_CAP) throw capReached();
+    const judged = judge(body.taskId);
+    if ('refusal' in judged) throw new ConflictError(judged.refusal.words);
     if (body.stakeholderId !== null) {
       try {
         getPerson(state.db, body.stakeholderId);
@@ -666,7 +732,97 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         );
       }
     }
-    return { current, project, passId: pass.id };
+    return judged;
+  }
+
+  /** The link a change may be made to, inside its queue: it exists, has not ended, and no Disconnect runs. */
+  function changeable(id: ReviewLinkId): ReviewLinkRow {
+    if (deps.disconnecting()) throw busy();
+    const link = row(id);
+    if (link === null) throw new NotFoundError('review link', id);
+    if (settled(link)) throw ended();
+    return link;
+  }
+
+  /**
+   * `PUT /links/<label>` with `body`, inside the link's queue. A router that can't be reached leaves the link
+   * owed and throws; one that has forgotten the link ends it on the Mac.
+   */
+  async function push(id: ReviewLinkId, body: Omit<PutLinkBody, 'v'>): Promise<void> {
+    const current = settings.read();
+    const link = row(id);
+    if (current === null || link === null) {
+      pushOwed.add(id);
+      throw new RouterUnreachableError(OWED_WORDS);
+    }
+    try {
+      await client.putLink(current.address, current.install, link.label, body);
+      pushOwed.delete(id);
+    } catch (error) {
+      if (routerForgot(error)) {
+        await endNow(id);
+        throw new ConflictError('The router no longer holds this link, so it has ended.');
+      }
+      if (error instanceof RouterRefusedError) throw error;
+      pushOwed.add(id);
+      log.warn({ linkId: id, err: error }, 'the router was not told a review link changed');
+      throw new RouterUnreachableError(OWED_WORDS);
+    }
+  }
+
+  /**
+   * One change to a link, one at a time in its queue: the write (null changes nothing and calls nothing),
+   * the door's table, then the router.
+   */
+  function change(
+    id: ReviewLinkId,
+    write: (ctx: WriteContext, link: ReviewLinkRow) => ReviewLinkRow | null,
+    tell: (link: ReviewLinkRow) => Omit<PutLinkBody, 'v'>,
+  ): Promise<ReviewLinkDto> {
+    return serial(id, async () => {
+      const before = changeable(id);
+      const changed = state.write((ctx) => {
+        const fresh = getReviewLink(ctx.tx, id);
+        if (fresh === null || settled(fresh)) throw ended();
+        return write(ctx, fresh);
+      });
+      if (changed === null) return toReviewLinkDto(state.db, before);
+      armExpiry();
+      await tunnel.refresh();
+      await push(id, tell(changed));
+      return toReviewLinkDto(state.db, changed);
+    });
+  }
+
+  /** Tells the router each link's secret, epoch and expiry; the ones it can't be told stay owed. */
+  async function resend(ids: readonly ReviewLinkId[]): Promise<void> {
+    await Promise.all(
+      ids.map((id) =>
+        serial(id, async () => {
+          const link = row(id);
+          if (link === null || !counts(link)) {
+            pushOwed.delete(id);
+            return;
+          }
+          await push(id, {
+            epoch: link.epoch,
+            secretHash: link.secretHash,
+            expiresAt: link.expiresAt,
+          });
+        }).catch((error: unknown) => {
+          log.warn({ linkId: id, err: error }, 'a review link was not sent to the router again');
+        }),
+      ),
+    );
+  }
+
+  function resendAll(): Promise<void> {
+    if (settings.read() === null) return Promise.resolve();
+    return resend(
+      listUnendedReviewLinks(state.db)
+        .filter(counts)
+        .map((l) => l.id),
+    );
   }
 
   /** A link the router made that the Mac won't keep: the router is told it ended, if it can be. */
@@ -685,6 +841,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   return {
     async create(body) {
       const { current, project, passId } = refusals(body);
+      const began = revokeAlls;
       const secret = newLinkSecret();
       const password = body.password === null ? null : await hashLinkPassword(body.password);
       const expiresAt = new Date(clock.now().getTime() + EXPIRY_MS[body.expiresIn]).toISOString();
@@ -714,7 +871,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
               'This Mac left its review router meanwhile. Connect, then share again.',
             );
           if (listUnendedReviewLinks(ctx.tx).filter(counts).length >= LINK_CAP) throw capReached();
-          return insertReviewLink(ctx, {
+          const inserted = insertReviewLink(ctx, {
             projectId: project.id,
             passId,
             taskId: body.taskId,
@@ -736,11 +893,18 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
             adapter: project.guestAdapter,
             expiresAt,
             url,
-          }).link;
+          });
+          // An End All that began while the router was answering could not see this row: it ends here.
+          return revokeAlls === began ? inserted.link : endReviewLink(ctx, inserted.link.id);
         });
       } catch (error) {
         await abandon(current, label.data);
         throw error;
+      }
+      if (stored.state === ReviewLinkState.Ended) {
+        log.info({ linkId: stored.id }, 'a review link was ended as it was made');
+        await abandon(current, label.data);
+        return { link: toReviewLinkDto(state.db, stored), url };
       }
       log.info({ linkId: stored.id, projectId: project.id }, 'a review link was made');
       startJob(stored.id);
@@ -760,6 +924,75 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     },
     async revoke(id) {
       return toReviewLinkDto(state.db, await endOne(id));
+    },
+    shareCheck(taskId) {
+      const judged = judge(taskId);
+      const task = getTask(state.db, taskId);
+      const building = listReviewLinks(state.db, task.projectId)
+        .filter((l) => l.taskId === taskId && l.state === ReviewLinkState.Creating)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      return {
+        refusal: 'refusal' in judged ? judged.refusal : null,
+        building: building?.id ?? null,
+      };
+    },
+    url(id) {
+      const link = row(id);
+      if (link === null) throw new NotFoundError('review link', id);
+      if (settled(link) || link.url === null) throw ended();
+      return { url: link.url };
+    },
+    newLink(id) {
+      return change(
+        id,
+        (ctx, link) => {
+          const current = settings.read();
+          if (current === null)
+            throw new ConflictError('This Mac is not connected to a review router.');
+          const secret = newLinkSecret();
+          return setReviewLinkSecret(ctx, id, {
+            secretHash: secret.hash,
+            epoch: link.epoch + 1,
+            url: `${reviewShellOrigin(current.address, link.hostname)}/#${secret.secret}`,
+          });
+        },
+        (link) => ({ epoch: link.epoch, secretHash: link.secretHash }),
+      );
+    },
+    endSessions(id) {
+      return change(
+        id,
+        (ctx, link) => setReviewLinkEpoch(ctx, id, link.epoch + 1),
+        (link) => ({ epoch: link.epoch }),
+      );
+    },
+    extend(id) {
+      return change(
+        id,
+        (ctx, link) => {
+          const expiresAt = extendedExpiry(link, clock.now());
+          return Date.parse(expiresAt) === Date.parse(link.expiresAt)
+            ? null
+            : setReviewLinkExpiry(ctx, id, expiresAt);
+        },
+        (link) => ({ expiresAt: link.expiresAt }),
+      );
+    },
+    async revokeAll() {
+      if (deps.disconnecting()) throw busy();
+      revokeAlls += 1;
+      const rows: ReviewLinkRow[] = [];
+      const errors: unknown[] = [];
+      for (const link of listUnendedReviewLinks(state.db)) {
+        try {
+          rows.push(await endOne(link.id));
+        } catch (error) {
+          errors.push(error);
+          log.warn({ linkId: link.id, err: error }, 'a review link was not ended by End All');
+        }
+      }
+      if (errors.length > 0) throw errors[0];
+      return rows.map((link) => toReviewLinkDto(state.db, link));
     },
     async endAll() {
       const ended = state.write((ctx) =>
@@ -788,6 +1021,9 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     async start() {
       if (life.over) return;
       life.stopped = false;
+      stopRunning = tunnel.onRunning(() => {
+        if (!life.stopped) void resendAll();
+      });
       for (const link of listUnendedReviewLinks(state.db)) if (linkServes(link)) hold(link.id);
       await tunnel.refresh();
       // `stop()` may have run during the refresh.
@@ -796,10 +1032,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (link.state === ReviewLinkState.Creating) startJob(link.id);
       tick();
       scheduleTick();
+      void resendAll();
     },
     stop() {
       life.stopped = true;
       life.over = true;
+      stopRunning?.();
+      stopRunning = null;
       tickTimer?.cancel();
       tickTimer = null;
       expiryTimer?.cancel();

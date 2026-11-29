@@ -20,7 +20,13 @@ import {
   type ProjectPatch,
   type ReviewLinkId,
 } from '@10db/contracts';
-import { getReviewLink, listReviewGenerations, listReviewLinks, patchProject } from '@10db/db';
+import {
+  getReviewLink,
+  listReviewGenerations,
+  listReviewLinks,
+  listUnendedReviewLinks,
+  patchProject,
+} from '@10db/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ManualClock } from '../src/clock';
@@ -93,6 +99,9 @@ interface Mac {
   readonly door: DoorHost;
   readonly connection: RouterConnection;
   readonly road: RoadWorld;
+  /** What the router was sent in a `PUT /links/<label>`, and a switch that makes the send fail. */
+  readonly puts: { label: string; body: object }[];
+  readonly router: { refusePut: boolean };
   /** As the daemon's shutdown: the links, the guest servers, then the road. */
   stop(): Promise<void>;
 }
@@ -176,7 +185,18 @@ describe('review links', () => {
       lookup: (host) =>
         Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),
     });
-    const client = createControlClient({ keychain, lookup: standinLookup });
+    const real = createControlClient({ keychain, lookup: standinLookup });
+    const puts: Mac['puts'] = [];
+    const router: Mac['router'] = { refusePut: false };
+    // The network is the boundary: a send the router never gets, or one the test records.
+    const client: ReturnType<typeof createControlClient> = {
+      ...real,
+      putLink: (at, install, label, body) => {
+        puts.push({ label, body });
+        if (router.refusePut) return Promise.reject(new Error('the router could not be reached'));
+        return real.putLink(at, install, label, body);
+      },
+    };
     const made: { links: ReviewLinks | null } = { links: null };
     const connection = createRouterConnection({
       state: deps.state,
@@ -253,6 +273,8 @@ describe('review links', () => {
       door,
       connection,
       road,
+      puts,
+      router,
       stop: async () => {
         await links.stop();
         await guest.stop();
@@ -475,4 +497,81 @@ describe('review links', () => {
       });
     }
   }, 300_000);
+
+  it('keeps the address, and New Link, End Sessions, Extend and End All cut off or move what the router and the door hold', async () => {
+    await openWorld();
+    const on = await boot(w.deps, w.h.bus);
+    await on.connection.connect({ address, setupKey });
+    const hour = await share(on, ReviewLinkExpiry.Hour);
+    const month = await share(on, ReviewLinkExpiry.Month);
+    await until('both are ready', () =>
+      [hour, month].every((made) => stateOf(made.link.id) === ReviewLinkState.Ready),
+    );
+    const letGo = on.tunnel.hold();
+    const secretOf = (url: string) => new URL(url).hash.slice(1);
+    expect(on.links.url(hour.link.id).url).toBe(hour.url);
+
+    // New Link: the kept address is the new one; the old secret and the old session get nothing.
+    const oldSession = (
+      await openApp(on.road, { label: hour.link.label, secret: secretOf(hour.url) })
+    ).preview;
+    await on.links.newLink(hour.link.id);
+    const renewed = on.links.url(hour.link.id).url;
+    expect(renewed).not.toBe(hour.url);
+    expect((await enter(on.road, hour.link.label, { secret: secretOf(hour.url) })).status).not.toBe(
+      200,
+    );
+    expect((await page(on, hour, oldSession)).status).not.toBe(200);
+
+    // End Sessions: the address stays, the session it let in is refused, and the same secret enters again.
+    const session = (await openApp(on.road, { label: hour.link.label, secret: secretOf(renewed) }))
+      .preview;
+    expect((await page(on, hour, session)).body).toBe(guestOf(hour));
+    await on.links.endSessions(hour.link.id);
+    expect(on.links.url(hour.link.id).url).toBe(renewed);
+    expect((await page(on, hour, session)).status).not.toBe(200);
+    expect((await enter(on.road, hour.link.label, { secret: secretOf(renewed) })).status).toBe(200);
+
+    // Extend moves a one-hour link out to a week at the router, and leaves a thirty-day link where it was.
+    await on.links.extend(hour.link.id);
+    const extended = row(hour.link.id).expiresAt;
+    expect(Date.parse(extended)).toBeGreaterThan(Date.parse(hour.link.expiresAt));
+    expect(on.puts.at(-1)).toEqual({
+      label: hour.link.label,
+      body: { expiresAt: extended },
+    });
+    const sent = on.puts.length;
+    await on.links.extend(month.link.id);
+    expect(row(month.link.id).expiresAt).toBe(month.link.expiresAt);
+    expect(on.puts).toHaveLength(sent);
+
+    // A New Link the router can't be told of throws; the door already refuses the old epoch, and the
+    // router is told at the next minute.
+    const live = (await openApp(on.road, { label: hour.link.label, secret: secretOf(renewed) }))
+      .preview;
+    on.router.refusePut = true;
+    await expect(on.links.newLink(hour.link.id)).rejects.toThrow(/router will be told/);
+    const second = on.links.url(hour.link.id).url;
+    expect(second).not.toBe(renewed);
+    const doorRefused = await page(on, hour, live);
+    expect([doorRefused.status, doorRefused.body]).toEqual([401, '']);
+    on.router.refusePut = false;
+    await until(
+      'the router is told',
+      async () =>
+        (await enter(on.road, hour.link.label, { secret: secretOf(second) })).status === 200,
+    );
+
+    // End All leaves a table with no link.
+    const monthSession = (
+      await openApp(on.road, { label: month.link.label, secret: secretOf(month.url) })
+    ).preview;
+    expect((await page(on, month, monthSession)).body).toBe(guestOf(month));
+    const ended = await on.links.revokeAll();
+    expect(ended.map((link) => link.state)).toEqual([ReviewLinkState.Ended, ReviewLinkState.Ended]);
+    expect(listUnendedReviewLinks(w.h.store.db)).toEqual([]);
+    expect((await page(on, month, monthSession)).status).toBe(401);
+    letGo();
+    await on.connection.disconnect();
+  }, 240_000);
 });
