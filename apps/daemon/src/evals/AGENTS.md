@@ -159,4 +159,8 @@
 - The live-evals spike (`test/eval-reach.live.test.ts`, run by hand outside the gate): it skips unless on a Mac
   outside a sandbox with `TENDB_LIVE_EVAL_COMPOSE` naming an Ampsio checkout, and its key rows also need
   `TENDB_LIVE_OPENROUTER_PROVISIONING_KEY` (`TENDB_LIVE_EVAL_CONCURRENCY` sets the overshoot's calls in flight,
-  default 8; `TENDB_LIVE_REPORT` collects the rows). Its result goes in the live-evals spec's §10.
+  default 8; `TENDB_LIVE_REPORT` collects the rows). Its result goes in the live-evals spec's §10. The builder
+  runs it with Docker Desktop running (about $1-2):
+  `TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_PROVISIONING_KEY=<key> TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts`.
+  Every must-hold row held and every control ok: automatic runs go ahead. A must-hold row escaped, a control
+  failed or rows skipped: automatic runs wait and Run stays a click. §10's table says what each row means.
