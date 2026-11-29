@@ -84,6 +84,17 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `POST /mail/ack` answers the batch; a full batch of 400 pulls again. Its log line has counts and a pull id,
   never a note's text, route or pick. Disconnect awaits one pull, 10 s at most (`pullMail`). After each timed
   pull, an Ended link the router was told of is deleted with its notes 30 days after it ended.
+- `feedback-card.ts`: a link's one Feedback card (`raiseFeedbackCard` in the write that stores a note, `settleFeedbackCard`,
+  `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
+  Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
+  Its title and body hold only counts and the reviewer's name, never a note's words: `/inbox` is read by screens
+  and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
+  inside `reviewNotesFence` on a Send or Make Task. Make Task files one Icebox task with the page task's areas;
+  Dismiss and Make Task close every open note; either with no note left is a `ConflictError`. `notesSent`
+  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
+  Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
+  `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds an Ended link, two notes and the card
+  for the e2e.
 - **Nothing is cleaned up at the daemon's start.** The three items are in the login Keychain under service
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed
