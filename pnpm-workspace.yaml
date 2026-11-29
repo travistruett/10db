@@ -11,10 +11,15 @@ overrides:
   # The patched zod ships the same v3 API at zod/v3, the only entry sandbox-runtime imports:
   # decisions/2026-11-04-sandbox-runtime-gets-the-patched-zod.md
   '@anthropic-ai/sandbox-runtime>zod': 4.6.7
+  # The UI's axe checks drive the e2e's own Playwright; left free, the peer takes the daemon's newer
+  # playwright-core and its Page type no longer matches @playwright/test's.
+  '@axe-core/playwright>playwright-core': 1.64.1
 strictDepBuilds: true
 allowBuilds:
   # Its install script fetches the platform binary.
   esbuild: true
+  # Its install script fetches the platform binary of the Workers runtime that wrangler and miniflare run.
+  workerd: true
 # eslint-plugin-jsx-a11y 6.10.2 declares peer eslint up to ^9. eslint.config.js wraps it with
 # @eslint/compat's fixupPluginRules, which shims the context APIs ESLint 10 removed.
 peerDependencyRules:
