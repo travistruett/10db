@@ -3,7 +3,7 @@ import {
   SkipKind,
   WorkstreamState,
   type SkippedActionDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useRunSkippedCalls, useWorkstreamSkips } from '../../daemon/skip-queries';
@@ -44,7 +44,7 @@ export function TaskSkips({
   workstream,
   earlier = false,
 }: {
-  readonly workstream: WorkstreamDto | undefined;
+  readonly workstream: WorkstreamSummaryDto | undefined;
   /** An earlier run of the task than the one the drawer shows: its heading says so. */
   readonly earlier?: boolean;
 }) {

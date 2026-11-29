@@ -7,7 +7,7 @@ import {
   ShipReadiness,
   WorkstreamState,
   type BatchDto,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import {
   ActionIcon,
@@ -40,7 +40,7 @@ function joinNames(names: readonly string[]): string {
 export interface BatchPanelProps {
   readonly batch: BatchDto;
   /** Every workstream, so the batch's members decide whether it can ship anyway. */
-  readonly workstreams: readonly WorkstreamDto[];
+  readonly workstreams: readonly WorkstreamSummaryDto[];
   /** The project's gate command, named beside a failed gate's exit code. */
   readonly gateCommand: string | null;
   /** Opens the Workbench, from a Workbench pass's batch. */

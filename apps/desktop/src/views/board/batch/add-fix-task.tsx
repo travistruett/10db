@@ -3,7 +3,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { Alert, Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
@@ -12,7 +12,7 @@ import { useAddFixTask } from './use-start-work';
 
 export interface AddFixTaskProps {
   readonly batch: BatchDto;
-  readonly workstreams: readonly WorkstreamDto[];
+  readonly workstreams: readonly WorkstreamSummaryDto[];
   readonly opened: boolean;
   readonly onClose: () => void;
 }

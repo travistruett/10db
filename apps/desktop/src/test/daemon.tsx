@@ -222,6 +222,10 @@ export function baseHandlers(
       ),
     ),
     http.get(daemonUrl('/workstreams', base), () => HttpResponse.json([])),
+    // A run read on its own, for the steps the list leaves out; none until a test gives one.
+    http.get(daemonUrl('/workstreams/:id', base), () =>
+      HttpResponse.json({ error: 'not_found' }, { status: 404 }),
+    ),
     http.get(daemonUrl('/inbox', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/inbox/page', base), ({ request }) => {
       const params = new URL(request.url).searchParams;

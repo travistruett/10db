@@ -7,7 +7,7 @@ import {
   type ProjectId,
   type ProjectViewDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { Alert, Container, Stack } from '@mantine/core';
 import { ContentWidth } from '../../shell/content-width';
@@ -25,6 +25,7 @@ import {
   useTasksOfProjects,
   useWorkstreams,
 } from '../../daemon/queries';
+import { useRunSteps, type RunWithSteps } from '../../daemon/run-steps';
 import { EmptyState } from '../../shell/empty-state';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { useNow } from '../../shell/relative';
@@ -35,7 +36,7 @@ import { canCloseRun, canRetryRun } from '../board/task-state';
 import { useNewPlan } from '../sessions/start-fresh-tab';
 import { failureCauses, flatRows, waitsOnSomeoneElse } from './factory-summary';
 import { GlanceTiles } from './glance-tiles';
-import { LiveGroup, liveGroups } from './live-groups';
+import { LiveGroup, liveGroups, saysStep } from './live-groups';
 import { livePassesOf } from './live-passes';
 import { NeedsYouPanel, type WaitingPass } from './needs-you-panel';
 import { ProjectList, type BusyPass } from './project-list';
@@ -60,7 +61,7 @@ export function FactoryOverview({
   const navigate = useNavigate();
   const here = useNavigate({ from: '/factory' });
   // The run the builder is being asked to confirm cancelling, from the open task's drawer.
-  const [cancelling, setCancelling] = useState<WorkstreamDto | null>(null);
+  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   const newPlan = useNewPlan();
   const shown = filter === null ? projects : projects.filter((p) => p.id === filter);
   const runs = useWorkstreams({ active: false });
@@ -81,15 +82,16 @@ export function FactoryOverview({
       .flatMap((view) => view.pages.map((p) => p.taskId)),
   );
   const inView = (id: ProjectId): boolean => filter === null || id === filter;
-  const rows = flatRows(
-    liveGroups(
-      (runs.data ?? []).filter((ws) => inView(ws.projectId)),
-      tasks,
-      taskLists.every((q) => q.isSuccess),
-      heldByPass,
-      now,
-    ),
+  const groups = liveGroups(
+    (runs.data ?? []).filter((ws) => inView(ws.projectId)),
+    tasks,
+    taskLists.every((q) => q.isSuccess),
+    heldByPass,
+    now,
   );
+  // The run list leaves steps out; the lines of a working or failed run say its step, read from the run.
+  const runSteps = useRunSteps(groups.flatMap((g) => g.rows).filter(saysStep));
+  const rows = flatRows(groups, runSteps);
   const livePasses = livePassesOf(passes, inbox, now, inView);
   const waitingPasses: WaitingPass[] = livePasses
     .filter((p) => p.waiting > 0)
@@ -98,16 +100,16 @@ export function FactoryOverview({
 
   const nameOf = (id: ProjectId): string => projects.find((p) => p.id === id)?.name ?? '';
   // Retry shows only where the daemon takes it, as everywhere Retry is offered.
-  const canRetry = (ws: WorkstreamDto): boolean => {
+  const canRetry = (ws: WorkstreamSummaryDto): boolean => {
     const task = tasks.get(ws.taskId);
     const batch = ws.batchId === null ? undefined : batches.get(ws.batchId);
     return task !== undefined && canRetryRun(task, ws, batch);
   };
   // Close, as the task drawer offers it: the daemon closes a failed run's task and refuses any other.
-  const canClose = (ws: WorkstreamDto): boolean =>
+  const canClose = (ws: WorkstreamSummaryDto): boolean =>
     canCloseRun(ws, ws.batchId === null ? undefined : batches.get(ws.batchId));
   // A task opens in its drawer over Factory; the link keeps it, so Back and a shared URL work.
-  const open = (ws: WorkstreamDto): void => {
+  const open = (ws: WorkstreamSummaryDto): void => {
     void here({ search: (prev) => ({ ...prev, task: ws.taskId }) });
   };
   const closeTask = (): void => {
@@ -160,14 +162,14 @@ export function FactoryOverview({
     );
   }
 
-  const of = (group: LiveGroup): WorkstreamDto[] =>
+  const of = (group: LiveGroup): RunWithSteps[] =>
     rows.filter((r) => r.group === group).map((r) => r.run);
   const needsYou = of(LiveGroup.NeedsYou);
   const failed = of(LiveGroup.Failed);
   const waiting = of(LiveGroup.Waiting);
   const openCards = inbox.filter((card) => card.state === InboxState.Open);
   // A failed run whose task's failed card is open shows once, as that card's row, never also in a cause.
-  const failedCardOf = (ws: WorkstreamDto) =>
+  const failedCardOf = (ws: WorkstreamSummaryDto) =>
     openCards.find(
       (card) =>
         card.kind === InboxKind.Flag &&
@@ -180,7 +182,7 @@ export function FactoryOverview({
   });
   const causes = failureCauses(failed.filter((run) => failedCardOf(run) === undefined));
   // The card the run waits on names it: its next action's, else the first open card that targets it.
-  const cardFor = (ws: WorkstreamDto) => {
+  const cardFor = (ws: WorkstreamSummaryDto) => {
     const action = ws.nextAction;
     const named =
       action.kind === 'answer' ? openCards.find((card) => card.id === action.inboxId) : undefined;
