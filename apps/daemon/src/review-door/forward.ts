@@ -9,6 +9,8 @@ import type { DoorGeneration, DoorLink } from './table';
 
 /** The two review cookies, the router's own; the app's cookies go through. */
 const REVIEW_COOKIES = new Set(['__Host-tendb-review', '__Host-tendb-preview']);
+/** Lowercased: a browser matches the `__Host-` prefix in any case. */
+const REVIEW_COOKIE_PREFIX = '__host-tendb-';
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -87,6 +89,35 @@ export function inboundHeaders(raw: readonly string[], host: string): string[] {
   return out;
 }
 
+/** A `Set-Cookie` value the app may send: none of the router's, and none with a `Domain`. */
+function appSetCookie(value: string): string | null {
+  const [pair = '', ...attributes] = value.split(';');
+  const at = pair.indexOf('=');
+  const name = (at < 0 ? pair : pair.slice(0, at)).trim().toLowerCase();
+  if (name.startsWith(REVIEW_COOKIE_PREFIX)) return null;
+  const kept = attributes.filter((attribute) => {
+    const [attributeName = ''] = attribute.split('=');
+    return attributeName.trim().toLowerCase() !== 'domain';
+  });
+  return [pair, ...kept].join(';');
+}
+
+/**
+ * The app's answer headers as the edge gets them. The app can't set or clear the router's cookies,
+ * reach other hosts with a `Domain` cookie, or sign the reviewer out with `Clear-Site-Data`.
+ */
+export function outboundHeaders(raw: readonly string[]): string[] {
+  const kept = endToEnd(raw, (name) => name === 'clear-site-data');
+  const out: string[] = [];
+  for (let i = 0; i + 1 < kept.length; i += 2) {
+    const name = kept[i] ?? '';
+    let value: string | null = kept[i + 1] ?? '';
+    if (name.toLowerCase() === 'set-cookie') value = appSetCookie(value);
+    if (value !== null) out.push(name, value);
+  }
+  return out;
+}
+
 export function forward(input: {
   request: IncomingMessage;
   response: ServerResponse;
@@ -106,12 +137,20 @@ export function forward(input: {
       resolve();
     });
   });
+  // `Transfer-Encoding` is hop-by-hop, and Node frames a piped body by default only for some
+  // methods; without framing named here a body would be read by the guest as a request of its own.
+  const chunked =
+    request.headers['transfer-encoding'] !== undefined &&
+    request.headers['content-length'] === undefined;
+  const sized = request.headers['content-length'] !== undefined;
+  const headers = inboundHeaders(request.rawHeaders, generation.host);
+  if (chunked) headers.push('Transfer-Encoding', 'chunked');
   const upstream = httpRequest({
     host: '127.0.0.1',
     port: generation.port,
     method: request.method,
     path: request.url,
-    headers: inboundHeaders(request.rawHeaders, generation.host),
+    headers,
     setHost: false,
     agent: false,
   });
@@ -142,8 +181,32 @@ export function forward(input: {
     response.end();
   });
   upstream.on('response', (app: IncomingMessage) => {
+    try {
+      answerWith(app);
+    } catch {
+      // One request's failure answers that request; it never takes the door down.
+      app.destroy();
+      if (closed) return;
+      input.log('the answer could not be sent');
+      if (response.headersSent) response.destroy();
+      else {
+        response.writeHead(502, adaptAnswerHeaders([], link));
+        response.end();
+      }
+    }
+  });
+  const answerWith = (app: IncomingMessage): void => {
     if (closed) {
       app.destroy();
+      return;
+    }
+    // A final status is 200-999: a 1xx, 101 among them, or a status Node can't send is a 502.
+    const status = app.statusCode ?? 0;
+    if (status < 200 || status > 999) {
+      app.destroy();
+      input.log('the guest server sent a status that is not a final one');
+      response.writeHead(502, [...adaptAnswerHeaders([], link), 'Content-Length', '0']);
+      response.end();
       return;
     }
     // An answer that says it is longer than the quota left is refused before its head is sent.
@@ -155,11 +218,8 @@ export function forward(input: {
       response.end();
       return;
     }
-    const headers = adaptAnswerHeaders(
-      endToEnd(app.rawHeaders, () => false),
-      link,
-    );
-    response.writeHead(app.statusCode ?? 502, headers);
+    const headers = adaptAnswerHeaders(outboundHeaders(app.rawHeaders), link);
+    response.writeHead(status, headers);
     app.on('data', (chunk: Buffer) => {
       if (!limits.spend(link, chunk.length)) {
         input.log('the link used its byte quota');
@@ -171,6 +231,10 @@ export function forward(input: {
     response.on('drain', () => app.resume());
     app.once('end', () => response.end());
     app.once('error', () => response.destroy());
-  });
-  request.pipe(upstream);
+  };
+  if (chunked || sized) request.pipe(upstream);
+  else {
+    request.resume();
+    upstream.end();
+  }
 }

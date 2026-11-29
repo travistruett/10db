@@ -236,7 +236,7 @@ one SQLite-backed Durable Object class, `Install`, named by the install id.
 ```ts
 // table.ts: read from disk, so parsed with zod
 export const DoorTable: z.ZodType<DoorTable>; // { v, version, links: DoorLink[] }
-// DoorLink: { label, epoch, expiresAt, quotaBytesLeft, adapter: { framing, serviceWorker },
+// DoorLink: { label, epoch, expiresAt, quotaBytesLeft, shellOrigin, adapter: { framing, serviceWorker },
 //             generations: [{ number, state: 'live' | 'draining', port, host, route, cookies: string[] }] }
 
 // door-host.ts: the daemon's side
