@@ -1,0 +1,156 @@
+# Setting up a review router
+
+**Status:** built for R1 of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the router, the
+tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Making a link
+comes with R2. The design is
+`docs/architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`;
+what it trusts and what it doesn't is in `docs/security.md` ("Review links").
+
+A review router lets someone outside your network open a preview of your work from one link. It is a
+Cloudflare Worker you deploy to your own Cloudflare account, on a domain you own. Your Mac dials out to it
+through a sandboxed `cloudflared`; no port on your Mac or your network is opened. It takes about 20 minutes,
+most of it waiting for the domain.
+
+## 1. A Cloudflare account used for nothing else
+
+Make a new Cloudflare account (or ask Cloudflare for a second one under your login) and put nothing else in it:
+not your product's domain, not another project's Workers or tunnels.
+
+Why: the router holds a Cloudflare API token that can edit tunnels, and a token that can edit tunnels can edit
+**every** tunnel in its account. Kept alone, the worst a stolen router token can do is reach your own review
+previews.
+
+## 2. The preview domain
+
+Buy a domain for previews only into that account (Domain Registration › Register Domains), for example
+`yourname-review.page`. It must not be a domain your product uses: a reviewer's browser treats the router's
+pages and your app's preview as one site, so its cookies must not be your product's.
+
+Wait until the zone shows **Active**. The free plan is enough (step 6).
+
+## 3. The deploy token
+
+This token is for the deploy script only. Make it at **My Profile › API Tokens › Create Token › Custom token**,
+with **two policies**:
+
+| Policy                          | Resources                      | Permissions                                    |
+| ------------------------------- | ------------------------------ | ---------------------------------------------- |
+| Account resources › the account | the review account             | Workers Scripts: Edit; Cloudflare Tunnel: Edit |
+| Zone resources › the zone       | the preview zone, and no other | Zone: Read; DNS: Edit; Workers Routes: Edit    |
+
+Workers Scripts and Cloudflare Tunnel are **account** permissions: they have to be in the account policy. A
+zone-scoped policy lists them too and silently leaves them out, and the deploy then fails with "No access" at
+the upload. Give it no other permission; in particular not Account API Tokens, which nothing in 10db needs.
+
+Store it in your login Keychain, where the deploy script reads it. Paste it when asked; it stays out of your
+shell history:
+
+```sh
+security add-generic-password -U -s cloudflare-review -a api-token -w
+```
+
+## 4. The narrow token for the router (make it before the deploy)
+
+The Worker keeps its own token, which it uses only to make and delete each Mac's tunnel and its DNS name. Make
+a second custom token with exactly:
+
+| Policy                          | Resources                      | Permissions             |
+| ------------------------------- | ------------------------------ | ----------------------- |
+| Account resources › the account | the review account             | Cloudflare Tunnel: Edit |
+| Zone resources › the zone       | the preview zone, and no other | DNS: Edit               |
+
+No Workers Routes, no Workers Scripts, no Account API Tokens. Store it beside the first:
+
+```sh
+security add-generic-password -U -s cloudflare-review -a router-token -w
+```
+
+Never give the router the deploy token. The script falls back to it only when `router-token` is missing, and
+says so; Test then warns "wide token" until you store the narrow one and deploy again.
+
+## 5. Deploy, connect and test
+
+From a checkout of 10db, with `pnpm install` done:
+
+```sh
+node apps/router/scripts/deploy.ts --account <account id> --domain <preview domain>
+```
+
+The account id is on the account's home page (⋯ › Copy account ID). The script:
+
+- makes the two DNS records the Worker answers on, `*` and `control`, as proxied `AAAA 100::` (an address that
+  goes nowhere: Cloudflare answers every request itself), when they are missing;
+- builds the review shell and deploys the Worker `10db-review-router` with one route, `*.<domain>/*`;
+- makes its three keys (`LABEL_KEY`, `SESSION_KEY`, `SETUP_KEY`) the first time and keeps them after, and sets
+  the Worker's Cloudflare token (the narrow one);
+- prints the **setup key** once, then the router's address, `https://control.<domain>`.
+
+Keep the setup key in your password manager: it lets a Mac connect to the router and does nothing else. Running
+the script again redeploys and keeps the keys; it prints no setup key then.
+
+In 10db, open **Settings › Remote Access › Review Links**, enter the address and the setup key, and press
+**Connect This Mac**. The Mac gets its own tunnel and keeps its three secrets (the control token, the tunnel's
+token and the door key) in the login Keychain under `10db`. Connect, Test and Disconnect work only in the 10db
+window on the Mac itself, not from a paired phone or another Mac's window.
+
+Then press **Test**. It starts the tunnel, sends one signed request from the router through it to the door,
+and stops the tunnel again. What it can say:
+
+| Test says                                                      | What it means and what to do                                                                                               |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| The router didn't answer                                       | The address is wrong or the Worker isn't deployed. Check the address; run the deploy again                                 |
+| The router doesn't know this Mac any more                      | The router lost this Mac's install (a `LABEL_KEY` rotation, or the install was deleted). Disconnect, then Connect This Mac |
+| No answer came back through the tunnel in 20 seconds           | `cloudflared` didn't connect or the door didn't answer. Test again; if it repeats, the daemon's log names the reason       |
+| The door refused the router's signature                        | The door key at the router isn't this Mac's. Disconnect, then Connect This Mac                                             |
+| The password check ran over the free plan's CPU limit          | Cloudflare held the 10 ms limit (error 1102); see step 6                                                                   |
+| The router's clock and this Mac's are N seconds apart          | A signature is good for 60 s; set the Mac's clock to set automatically                                                     |
+| The router's Cloudflare token can do more than tunnels and DNS | The Worker holds the deploy token (or another wide one): store `router-token` (step 4) and deploy again                    |
+| The router's Cloudflare token lacks …                          | The Worker's token is missing the named policy; fix the narrow token and deploy again                                      |
+
+**Disconnect** deletes this Mac's tunnel and its DNS name at Cloudflare and removes the three Keychain items.
+When the router couldn't be told, it says what was left; step 8 removes it.
+
+## 6. The free plan
+
+Cloudflare's free plan carries the router: 100,000 Worker requests a day, and every page and file a reviewer
+loads is one. Its limit of 10 ms of CPU a request is the one that matters: a link's password check
+(PBKDF2-SHA-256 at 100,000 iterations) takes 17 to 21 ms of CPU. Cloudflare answered every one when this was
+measured, as it tolerates short bursts over the limit today. If it stops, sign-ins with a password fail with
+error 1102, Test says so, and the Workers Paid plan ($5 a month) removes the limit.
+
+## 7. Rotating
+
+As R1 offers it:
+
+- **This Mac's secrets:** Disconnect, then Connect This Mac. That makes a new control token, tunnel token and
+  door key at once.
+- **Sign every reviewer out:** `deploy.ts … --rotate SESSION_KEY`.
+- **A new setup key:** `deploy.ts … --rotate SETUP_KEY` prints it; the old one stops working. Connected Macs
+  are not affected.
+- **Everything:** `deploy.ts … --rotate LABEL_KEY` ends every link and every Mac's connection, and the script
+  says so before it does it. Each Mac then disconnects and connects again.
+- Rotating the door key alone (Rotate Door Key) is not built yet; Disconnect and Connect This Mac does it.
+
+## 8. Cleaning up by hand
+
+A Connect that failed half-way, or a Disconnect the router couldn't be told about, can leave a tunnel and its
+DNS name in the account. 10db says which (`t-<install>.<domain>`). To remove them:
+
+1. **Networking › Tunnels**: find the tunnel named `10db-<install>`. If it shows connections, quit 10db (or
+   Disconnect) first, then open the tunnel and delete it; Cloudflare asks to clear its connections when any
+   are left.
+2. **DNS › Records** of the preview zone: delete the `CNAME` named `t-<install>`, whose comment is
+   `10db review install <install>`.
+
+Leave the `*` and `control` records and the Worker: they are the router. An install the router still lists
+with no tunnel does nothing; the next Connect This Mac makes a fresh one.
+
+## Removing the router
+
+Disconnect every Mac first. Then delete the Worker `10db-review-router` (Workers & Pages), its route, the `*`
+and `control` records, and both tokens (My Profile › API Tokens), and remove them from the Keychain:
+
+```sh
+security delete-generic-password -s cloudflare-review -a api-token
+security delete-generic-password -s cloudflare-review -a router-token
+```
