@@ -23,6 +23,8 @@ spikes/agent-sdk/out/
 node_modules/
 dist/
 apps/desktop/dist-app/
+# wrangler's local state and bundles.
+.wrangler/
 coverage/
 .gate/
 apps/desktop/src-tauri/target/
