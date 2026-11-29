@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { installedSkillDir } from '../agent-skill';
 import { foldPathCase } from '../guard';
-import { OWN_SKILL_REASON, type LeftOut } from './left-out';
+import { OWN_SKILL_REASON, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 
 /** One of the builder's skill folders. */
 export interface SkillFolder {
@@ -61,11 +61,16 @@ function realPathOrNull(path: string): string | null {
 /**
  * The builder's skill folders under `~/.claude/skills` then `~/.agents/skills`, the first folder of a name
  * winning, names compared as the file system folds them. Real paths are not judged here: the lane sandbox judges each folder's and `SKILL.md`'s.
+ * A name `isOn` turns off is left out from every folder, any that folds to it included, so none loads in its place.
  */
-export function findBuilderSkills(home: string): { folders: SkillFolder[]; leftOut: LeftOut[] } {
+export function findBuilderSkills(
+  home: string,
+  isOn: (name: string) => boolean,
+): { folders: SkillFolder[]; leftOut: LeftOut[] } {
   const folders: SkillFolder[] = [];
   const leftOut: LeftOut[] = [];
   const firstFrom = new Map<string, string>();
+  const off = new Set<string>();
   const own = realPathOrNull(installedSkillDir(home));
   for (const [top, skills] of SKILL_DIRS) {
     for (const name of entries(join(home, top, skills))) {
@@ -82,12 +87,18 @@ export function findBuilderSkills(home: string): { folders: SkillFolder[]; leftO
         continue;
       }
       // Folded as the file system folds names: `Review` and `review` would be one link in the setup dir.
-      const first = firstFrom.get(foldPathCase(name));
+      const folded = foldPathCase(name);
+      if (off.has(folded) || !isOn(name)) {
+        off.add(folded);
+        leftOut.push({ what: shown, why: SWITCHED_OFF_REASON });
+        continue;
+      }
+      const first = firstFrom.get(folded);
       if (first !== undefined) {
         leftOut.push({ what: shown, why: `a skill named ${name} is already loaded from ${first}` });
         continue;
       }
-      firstFrom.set(foldPathCase(name), shown);
+      firstFrom.set(folded, shown);
       folders.push({ name, path, skillFile: found.skillFile });
     }
   }

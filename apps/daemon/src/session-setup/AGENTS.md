@@ -21,3 +21,13 @@
   (`claudePluginServerName`, carried as `claudeName`), because Claude Code files an MCP sign-in under
   `<registered name>|<sha256 of type, url and headers>`: under any other name the builder's own sign-in is not
   found and the server reads `needs-auth`. Its tools are `mcp__plugin_<plugin>_<server>__*` either way.
+- A project can switch one builder item off in Settings › Trust (`TrustSwitches.skills`, `plugins`, `mcpServers`,
+  `connectors`, keyed by skill folder name, plugin id, server key and the connector name Claude reports); every
+  item is on unless switched off. A switched-off item is left out with `SWITCHED_OFF_REASON`, and `leftOutNote`
+  folds those into the one line `- turned off in Settings › Trust: a, b`. An item off in its own source (a
+  plugin disabled in Claude Code) still drops without a line.
+- `findBuilderSkills` keeps a switched-off skill's name taken: a later folder of the same name, or one that folds
+  to it, is left out as switched off too, so turning `~/.claude/skills/x` off never loads `~/.agents/skills/x`.
+- Connectors are known only to the Claude session, so `planYourMcp` returns `connectorsOff` and
+  `sessions/claude-session.ts` names the turned-off ones the account has in its note. Codex and Bedrock or API
+  key accounts have no connectors; the switch is stored and does nothing there.

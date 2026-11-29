@@ -1,4 +1,4 @@
-import { InboxKind } from '@10db/contracts';
+import { InboxKind, InboxListState } from '@10db/contracts';
 import { Alert, Box, Stack } from '@mantine/core';
 import { CardContext } from './card-context';
 import { InboxEmpty } from './inbox-empty';
@@ -12,7 +12,7 @@ export type OpenCardProps = Omit<InboxCardProps, 'item' | 'count' | 'selected' |
 
 /**
  * The content beside the panel in Open: the selected row's card, with a notice above it when the card was
- * answered elsewhere, or "Nothing needs you" when no row is left.
+ * answered elsewhere, or the empty state when no row is left and the list is not a sheet over the content.
  */
 export function OpenContent({
   row,
@@ -25,9 +25,9 @@ export function OpenContent({
   /** The selected row; null when there is none. */
   readonly row: OpenRow | null;
   readonly notice: string | null;
-  /** Whether the list has loaded and holds nothing. */
+  /** Whether the content says the list is empty: it has loaded and holds nothing, and no sheet hides this pane. */
   readonly empty: boolean;
-  /** Whether a search or a filter narrows the list, so an empty one says "No matches". */
+  /** Whether a search or a filter narrows the list, so an empty one says "No cards match". */
   readonly narrowed: boolean;
   readonly onClearFilters: () => void;
   readonly card: OpenCardProps;
@@ -41,7 +41,7 @@ export function OpenContent({
         </Alert>
       )}
       {empty ? (
-        <InboxEmpty empty="Nothing needs you" narrowed={narrowed} onClear={onClearFilters} />
+        <InboxEmpty state={InboxListState.Open} narrowed={narrowed} onClear={onClearFilters} />
       ) : null}
       {row === null ? null : <Selected key={row.key} row={row} card={card} />}
     </Stack>

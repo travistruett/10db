@@ -435,6 +435,7 @@ export function createShapePreparer(
         projectMcpServers: { ...remote, ...sandboxed.mcpServers },
         yourMcpServers: yourServers(sandboxed.yourMcpServers),
         claudeConnectors: yours.connectorsOn,
+        claudeConnectorsOff: yours.connectorsOff,
         note:
           [
             problem,
@@ -535,6 +536,7 @@ export function createFullAccessPreparer(
       projectMcpServers: claude ? {} : (base?.projectMcpServers ?? {}),
       yourMcpServers: base?.yourMcpServers ?? {},
       claudeConnectors: base?.claudeConnectors ?? false,
+      claudeConnectorsOff: base?.claudeConnectorsOff ?? [],
       note: base?.note ?? relayNote,
       credentialsExpireAt: base?.credentialsExpireAt ?? null,
       instructions: base?.instructions ?? null,

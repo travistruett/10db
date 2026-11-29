@@ -14,6 +14,8 @@ export interface FrameSlots {
   readonly drawerHost: HTMLElement | null;
   /** Whether the frame draws the panel now: a column, or the sheet while it is open. */
   readonly panelShown: boolean;
+  /** Whether the panel is a sheet standing over the content now, so the content is not in view. */
+  readonly panelOverContent: boolean;
   /** Shows the panel: unfolds the column, or opens the sheet; does nothing when it is already shown or there is none. */
   readonly showPanel: () => void;
   /** Closes whatever sheet is open over the content, such as the panel's; does nothing when none is. */
@@ -32,6 +34,7 @@ export function useFrameSlots(): FrameSlots {
       panelHost: null,
       drawerHost: null,
       panelShown: false,
+      panelOverContent: false,
       showPanel: () => undefined,
       closeSheet: () => undefined,
       registerPanel: () => () => undefined,

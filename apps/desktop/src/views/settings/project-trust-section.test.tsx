@@ -26,6 +26,8 @@ function serve(initialGrants: readonly TrustGrantDto[]) {
     overrides: {},
     effective: effectiveTrust(TRUST_DEFAULTS, {}),
     preview: NOTHING,
+    skills: [],
+    connectors: null,
   };
   server.use(
     http.get(daemonUrl('/projects'), () => HttpResponse.json([project])),
