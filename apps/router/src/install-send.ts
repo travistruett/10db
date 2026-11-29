@@ -1,4 +1,10 @@
-import { REVIEW_V, ReviewNoteStatus, ShellSendAnswer, type ReviewSend } from '@10db/contracts';
+import {
+  REVIEW_LINK_SENDS_MAX,
+  REVIEW_V,
+  ReviewNoteStatus,
+  ShellSendAnswer,
+  type ReviewSend,
+} from '@10db/contracts';
 import { randomBase32 } from './encoding';
 import { standing, type Reviewer, type Standing } from './install-reviewer';
 import type { NoteRow } from './install-store';
@@ -8,7 +14,6 @@ import type { SessionClaims } from './session-token';
 // and 50 in all for the link.
 
 const SENDS_PER_HOUR = 10;
-const SENDS_PER_LINK = 50;
 
 export type SendResult = Standing<ShellSendAnswer> | { kind: 'over_limit' };
 
@@ -42,7 +47,7 @@ export function takeSend(at: Reviewer, claims: SessionClaims, send: ReviewSend):
       label,
     )
     .one();
-  if (counts.total >= SENDS_PER_LINK || counts.recent >= SENDS_PER_HOUR)
+  if (counts.total >= REVIEW_LINK_SENDS_MAX || counts.recent >= SENDS_PER_HOUR)
     return { kind: 'over_limit' };
   at.sql.exec(
     'INSERT INTO sends (label, send_id, at) VALUES (?, ?, ?)',
