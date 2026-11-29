@@ -31,6 +31,7 @@ function judge(
   return judgePreToolUse({
     judge: JudgeKind.Rules,
     coveredByAllowRule: false,
+    readOnly: false,
     ...extra,
     toolName,
     toolInput,
@@ -38,7 +39,6 @@ function judge(
     areas: [{ name: 'repo', globs: ['**'] }],
     hazards: DEFAULT_HAZARDS,
     claims,
-    readOnly: false,
     protectedPaths: protectedPaths({
       dataDir: data.path,
       home: homedir(),
@@ -212,6 +212,36 @@ describe('judgePreToolUse', () => {
       reason: expect.stringContaining('pnpm $SUB left-pad@1.3.0') as string,
       kind: 'unread_hazard',
     });
+  });
+
+  // A judged lane may chain plain commands with `&&`; each segment is judged as it is alone.
+  it('refuses a && chain as it refuses any segment of it alone, under every judge', () => {
+    const refusedAlone = [
+      'git commit -m x',
+      'git push',
+      'sudo ls',
+      'rm -rf .git',
+      'pnpm add left-pad@1.3.0',
+      'pnpm exec drizzle-kit generate',
+      'SUB=add; pnpm $SUB x',
+    ];
+    for (const judgeKind of [JudgeKind.Native, JudgeKind.Tendb]) {
+      for (const readOnly of [false, true]) {
+        const plain = readOnly ? 'grep -n a README.md' : 'pnpm exec tsc';
+        const lone = readOnly ? [...refusedAlone, 'pnpm test'] : refusedAlone;
+        for (const command of lone) {
+          const extra = { judge: judgeKind, readOnly };
+          const alone = judge('Bash', { command }, AREA, extra).decision;
+          const where = `${judgeKind}${readOnly ? ', read-only' : ''}: ${command}`;
+          expect.soft(alone, where).not.toBe('allow');
+          for (const chain of [`${plain} && ${command}`, `${command} && ${plain}`]) {
+            expect
+              .soft(judge('Bash', { command: chain }, AREA, extra).decision, `${where} in ${chain}`)
+              .toBe(alone);
+          }
+        }
+      }
+    }
   });
 
   it("keeps the guard's refusal over an ask", () => {
