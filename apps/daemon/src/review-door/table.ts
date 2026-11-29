@@ -1,15 +1,101 @@
+import { ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The table's file name in the door's folder; the daemon replaces it whole, by rename. */
 export const TABLE_FILE = 'table.json';
 
-/**
- * What the door may forward to, written by the daemon and read from disk by the door. It holds no
- * link yet; the links' fields arrive with the door's forwarding.
- */
-export const DoorTable = z.strictObject({
-  v: z.literal(1),
-  version: z.number().int().nonnegative(),
-  links: z.array(z.never()),
+/** Only Live and Draining generations are in the table; a Held one never is. */
+export const GenerationState = { Live: 'live', Draining: 'draining' } as const;
+export type GenerationState = (typeof GenerationState)[keyof typeof GenerationState];
+
+/** `app`: the guest build lets the shell frame it. `rewrite`: the door sets the framing headers. */
+export const Framing = { App: 'app', Rewrite: 'rewrite' } as const;
+export type Framing = (typeof Framing)[keyof typeof Framing];
+
+/** Whether a request for a service-worker script reaches the app. */
+export const ServiceWorkerRule = { Refuse: 'refuse', Allow: 'allow' } as const;
+export type ServiceWorkerRule = (typeof ServiceWorkerRule)[keyof typeof ServiceWorkerRule];
+
+export interface DoorGeneration {
+  number: number;
+  state: GenerationState;
+  /** The guest server's loopback port: the only place a request for this generation goes. */
+  port: number;
+  /** The `Host` the guest server is sent. */
+  host: string;
+  /** Where `open` sends the reviewer: a path on the app's host. */
+  route: string;
+  /** `Set-Cookie` values `open` sends as given; host-only, so no `Domain`. */
+  cookies: string[];
+}
+
+export interface DoorLink {
+  label: ReviewLabel;
+  epoch: number;
+  expiresAt: string;
+  /** What the link may still send, in answer bytes. */
+  quotaBytesLeft: number;
+  /** The review shell's origin, which `framing: rewrite` lets frame the app. */
+  shellOrigin: string;
+  adapter: { framing: Framing; serviceWorker: ServiceWorkerRule };
+  generations: DoorGeneration[];
+}
+
+export interface DoorTable {
+  v: 1;
+  version: number;
+  links: DoorLink[];
+}
+
+/** A `Set-Cookie` value: printable, named, and with no `Domain`, so it stays on the app's host. */
+const HostOnlyCookie = z
+  .string()
+  .max(4096)
+  .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+=[\x20-\x7e]*$/, 'expected a Set-Cookie value')
+  .refine((value) => !/;\s*domain\s*=/i.test(value), 'a cookie the door sets is host-only');
+
+const Generation = z.strictObject({
+  number: z.int().min(1),
+  state: z.enum([GenerationState.Live, GenerationState.Draining]),
+  port: z.int().min(1).max(65_535),
+  host: z
+    .string()
+    .max(260)
+    .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
+  route: z
+    .string()
+    .max(2048)
+    .regex(/^\/[\x21-\x7e]*$/),
+  cookies: z.array(HostOnlyCookie).max(32),
 });
-export type DoorTable = z.infer<typeof DoorTable>;
+
+const Link = z.strictObject({
+  label: ReviewLabel,
+  epoch: z.int().nonnegative(),
+  expiresAt: z.iso.datetime(),
+  quotaBytesLeft: z.int().nonnegative(),
+  // It goes into a CSP header, so it holds no space, comma or semicolon.
+  shellOrigin: z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/),
+  adapter: z.strictObject({
+    framing: z.enum([Framing.App, Framing.Rewrite]),
+    serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),
+  }),
+  generations: z
+    .array(Generation)
+    .refine(
+      (generations) => new Set(generations.map((g) => g.number)).size === generations.length,
+      'a generation is in a link once',
+    ),
+});
+
+/** What the door may forward to, written by the daemon and read from disk by the door. */
+export const DoorTable: z.ZodType<DoorTable> = z.strictObject({
+  v: z.literal(1),
+  version: z.int().nonnegative(),
+  links: z
+    .array(Link)
+    .refine(
+      (links) => new Set(links.map((link) => link.label)).size === links.length,
+      'a label is in the table once',
+    ),
+});

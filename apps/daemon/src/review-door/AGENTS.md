@@ -1,12 +1,14 @@
 # apps/daemon/src/review-door
 
 The review door: the process `cloudflared` hands the Worker's requests to, on a Unix socket in its own
-folder (spec "2.4 The door"). Built: its launch, its folder, the host and the line protocol. The door
-answers 401 to every request until it checks signatures.
+folder (spec "2.4 The door"). Built: its launch, its folder, the host, the line protocol, the signature,
+the table, forwarding, the adapter's headers and the limits. Not built: the picker's tag (R2b), carrying a
+link's byte count across a restart (R2a), WebSockets
+(`docs/architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
 
 - `main.ts` is the door's entry, bundled as `review-door.mjs` beside `daemon.mjs` (`scripts/build.ts`) and
   found by `resolveReviewDoor()` in `paths.ts` (from source, `src/review-door/main.ts` under tsx). It, and
-  every file it imports (`lines.ts`, `table.ts`), import only `node:*`, zod and `@10db/contracts`: no daemon
+  every file it imports, import only `node:*`, zod and `@10db/contracts`: no daemon
   module, no database, no daemon token. It never calls the daemon. It runs as `node <entry> <folder>`.
 - Lines are JSON, one a line, parsed with zod on both sides (`lines.ts`); an unreadable one is dropped and
   counted. stdin: `{"kind":"key","key":<base64>}` once, then `{"kind":"reload","version":n}`. stdout:
@@ -40,3 +42,28 @@ answers 401 to every request until it checks signatures.
   about them at most once per 10 s per kind. Each run has its own reported version and waiters, and a
   line from a run that is no longer the running one is ignored. `setTable` needs a version above the
   last one it gave that run.
+- `requests.ts` answers each request. Before the signature: a target that isn't origin-form gets 400,
+  `CONNECT` 405 and an `Upgrade` 501. `signature.ts` rebuilds the frame from the method, the target as
+  sent and the four `DOOR_FRAME_HEADERS`, and checks the header, 60 s of skew on the door's clock and the
+  HMAC (`timingSafeEqual`). Then the door's own paths, matched case-sensitively on `resolvedPath` (escapes
+  of unreserved characters decoded, repeated slashes collapsed, dot segments resolved), so `//__10db/mail`
+  is `mail` and `/__10DB/mail` is the app's: `hello` takes `-` at epoch and generation 0, or a label at
+  its epoch; `mail` only `-` with session `-`; `open` a link's generation, answered by a 302 to its
+  `route` with its `cookies`. Anything else under `/__10db/` is 404. A link's request needs its label in
+  the table, the table's epoch, an unexpired `expiresAt` and a generation in the link. Every refusal of a
+  frame is 401 with no body; the reason goes to stderr with a correlation id, never a path or a value.
+- `table.ts` is the table's schema. Beyond the plan's fields each link carries `shellOrigin`, which
+  `framing: rewrite` puts in `frame-ancestors`. Cookies may carry no `Domain`, labels and generation numbers
+  are unique.
+- `forward.ts` is the one road to a guest server: `127.0.0.1:<port>` of the frame's generation, `Host`
+  set to its `host`, no agent, no redirect followed. Removed on the way in: hop-by-hop headers and those
+  `Connection` names, `X-Forwarded-*`, `Cf-*`, `X-10db-*` and the two `__Host-tendb-` cookies; removed on
+  the way out: hop-by-hop headers. `adapter.ts` then applies `framing` and adds the two fixed headers
+  (`Referrer-Policy`, `X-Robots-Tag`) to every answer, the door's own included; a request with
+  `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies stream, never read.
+- `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted down in memory from
+  `quotaBytesLeft` and restarted only when a new table names another amount. An answer whose
+  `Content-Length` is over what is left gets 429; one that runs past it is cut.
+- A reload serves the new table first, then ends every open answer whose link (label and epoch) or
+  generation it no longer has, waits for those sockets to close, and only then reports the version.
+- `door.test.ts` runs the real door under a plain launch (tsx) against two stand-in apps.
