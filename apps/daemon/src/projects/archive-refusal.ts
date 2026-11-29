@@ -1,9 +1,16 @@
-import { ACTIVE_STATES, BatchState, ConflictError, type ProjectId } from '@10db/contracts';
+import {
+  ACTIVE_STATES,
+  BatchState,
+  ConflictError,
+  ReviewLinkState,
+  type ProjectId,
+} from '@10db/contracts';
 import {
   chatsWithLiveSession,
   findOpenPass,
   getProject,
   listActiveProjects,
+  listUnendedReviewLinks,
   listUnfinishedBatches,
   listWatchedPullRequests,
   listWorkstreams,
@@ -36,6 +43,11 @@ function runningInProject(db: DbReader, projectId: ProjectId): string[] {
   const chats = chatsWithLiveSession(db, projectId).length;
   if (chats > 0)
     running.push(plural(chats, 'chat with a live session', 'chats with a live session'));
+  const links = listUnendedReviewLinks(db).filter(
+    (link) => link.projectId === projectId && link.state !== ReviewLinkState.Failed,
+  ).length;
+  if (links > 0)
+    running.push(links === 1 ? 'a live review link' : `${String(links)} live review links`);
   const out = projectSlack(db, projectId).out;
   if (out > 0) running.push(plural(out, 'Slack question out', 'Slack questions out'));
   return running;

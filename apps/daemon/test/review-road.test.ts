@@ -1,14 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import {
-  createServer,
-  request as httpRequest,
-  type IncomingHttpHeaders,
-  type Server,
-} from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ReviewTunnelState, type ReviewRoadTestDto } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
@@ -17,21 +11,23 @@ import { z } from 'zod';
 import { ManualClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
 import { silentLogger } from '../src/log';
-import { createDoorHost, type DoorLaunch } from '../src/review-door';
+import { createDoorHost } from '../src/review-door';
 import { createRouterConnection } from '../src/review-links';
-import { createTunnel, type Tunnel, type TunnelLaunch } from '../src/review-tunnel';
+import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import {
   appHost,
   doorGone,
   doorLink,
   enter,
+  idleCloudflared,
   memoryKeychain,
   newLink,
   openApp,
+  plainDoorLaunch,
   roadFlow,
   roadRunning,
-  type RoadAnswer,
-  type RoadRequest,
+  sendTo,
+  startStandinRouter,
   type RoadWorld,
 } from './review-road-flow';
 
@@ -43,30 +39,7 @@ import {
  * no Cloudflare.
  */
 
-const daemonRoot = resolve(import.meta.dirname, '..');
-const routerRoot = resolve(daemonRoot, '../router');
 const DOMAIN = 'review.localhost';
-const PATH = process.env['PATH'] ?? '/usr/bin:/bin';
-
-/** The door's entry from source under tsx, in its own process group. */
-const plainLaunch: DoorLaunch = ({ entry, dir }) =>
-  Promise.resolve({
-    child: spawn(process.execPath, ['--import', 'tsx', entry, dir], {
-      cwd: daemonRoot,
-      detached: true,
-      stdio: 'pipe',
-      env: { PATH },
-    }),
-    dispose: () => Promise.resolve(),
-  });
-
-/** In place of `cloudflared`: a process that idles until it is signalled. */
-const idleLaunch: TunnelLaunch = () =>
-  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], {
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH },
-  });
 
 const listen = (server: Server): Promise<number> =>
   new Promise((done, fail) => {
@@ -76,41 +49,6 @@ const listen = (server: Server): Promise<number> =>
       done(typeof address === 'object' && address !== null ? address.port : 0);
     });
   });
-
-/** A request to the stand-in under one of the Worker's names, sent to its loopback port. */
-const sendTo =
-  (port: number) =>
-  (host: string, path: string, init: RoadRequest = {}): Promise<RoadAnswer> =>
-    new Promise((done, fail) => {
-      const sent = httpRequest(
-        {
-          host: '127.0.0.1',
-          port,
-          path,
-          method: init.method ?? 'GET',
-          headers: { ...init.headers, host: `${host}:${String(port)}` },
-        },
-        (response) => {
-          let body = '';
-          response.setEncoding('utf8');
-          response.on('data', (chunk: string) => (body += chunk));
-          response.on('end', () => {
-            const header = (name: string) => {
-              const value = response.headers[name.toLowerCase()];
-              return Array.isArray(value) ? value.join(', ') : (value ?? null);
-            };
-            const cookies = (response.headers['set-cookie'] ?? []).map(
-              (cookie) => cookie.split(';')[0] ?? '',
-            );
-            done({ status: response.statusCode ?? 0, header, cookies, body });
-          });
-        },
-      );
-      sent.on('error', fail);
-      sent.end(init.body);
-    });
-
-const StandinLine = z.object({ url: z.string(), setupKey: z.string() });
 
 describe('the review road', () => {
   const clock = new ManualClock(new Date());
@@ -141,21 +79,9 @@ describe('the review road', () => {
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), '10db-road-')));
-    router = spawn(process.execPath, [join(routerRoot, 'scripts', 'standin.ts')], {
-      cwd: routerRoot,
-      stdio: ['ignore', 'pipe', 'inherit'],
-      env: { PATH, HOME: process.env['HOME'] ?? root, TMPDIR: tmpdir() },
-    });
-    const stdout = router.stdout;
-    if (stdout === null) throw new Error('the stand-in has no stdout');
-    const line = await new Promise<string>((done, fail) => {
-      createInterface({ input: stdout }).once('line', done);
-      router.once('exit', () => {
-        fail(new Error('the stand-in router exited before it listened'));
-      });
-    });
-    const started = StandinLine.parse(JSON.parse(line));
-    const port = Number(new URL(started.url).port);
+    const started = await startStandinRouter(root);
+    router = started.child;
+    const port = started.port;
 
     apps = (['a', 'b'] as const).map((app) =>
       createServer((request, response) => {
@@ -171,7 +97,7 @@ describe('the review road', () => {
     const keychain = memoryKeychain();
     const door = createDoorHost({
       dir: join(root, 'door'),
-      launch: plainLaunch,
+      launch: plainDoorLaunch,
       ledgerDir: join(root, 'ledger'),
       logger: silentLogger,
     });
@@ -180,7 +106,7 @@ describe('the review road', () => {
       keychain,
       door,
       logger: silentLogger,
-      launch: idleLaunch,
+      launch: idleCloudflared,
       ensure: () => Promise.resolve(realpathSync(process.execPath)),
       lookup: (host) =>
         Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),

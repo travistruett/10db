@@ -198,6 +198,10 @@ import {
   PairRequest,
   PutSharingBody,
   ConnectReviewRouterBody,
+  CreateReviewLinkBody,
+  ReviewLinkId,
+  type CreateReviewLinkAnswer,
+  type ReviewLinkDto,
   type ReviewRoadTestDto,
   type ReviewRouterStatusDto,
   type SharingStatusDto,
@@ -219,7 +223,7 @@ import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '.
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
 import { Listener, listenerOf } from '../listeners';
-import { ticketScopeOf } from './principal';
+import { ticketScopeOf, type Principal } from './principal';
 import type { ApiEnv } from './request-context';
 import {
   hostGuard,
@@ -282,6 +286,17 @@ export interface ReviewRouterRoutes {
   disconnect(): Promise<ReviewRouterStatusDto>;
 }
 
+/**
+ * What the review links' routes call: Create, the list, one link and Revoke. Declared here, as
+ * `ReviewRouterRoutes` is; the review-links `ReviewLinks` fits it.
+ */
+export interface ReviewLinkRoutes {
+  create(body: CreateReviewLinkBody): Promise<CreateReviewLinkAnswer>;
+  list(projectId: ProjectId | null): ReviewLinkDto[];
+  get(id: ReviewLinkId): ReviewLinkDto;
+  revoke(id: ReviewLinkId): Promise<ReviewLinkDto>;
+}
+
 export interface ApiDeps {
   readonly startedAt: Date;
   /** Origins the UI is served from (Vite dev server, Tauri webview). */
@@ -305,6 +320,8 @@ export interface ApiDeps {
   readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
+  /** The review links on this Mac; the routes answer 501 without it. */
+  readonly reviewLinks?: ReviewLinkRoutes;
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
@@ -354,6 +371,13 @@ const deviceOnly = {
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
+} as const;
+/** The builder's own clients: the 10db window on this Mac, or a paired device. */
+const fromBuilder = (principal: Principal): boolean =>
+  principal.kind === 'this_mac' || principal.kind === 'device';
+const builderOnly = {
+  error: 'forbidden',
+  message: "Only the builder's own 10db app or paired devices can share or revoke a link",
 } as const;
 const OPEN_PATHS = new Set(['/health', '/mcp']);
 /** A page of a conversation's items starts after this `seq`. */
@@ -1517,6 +1541,40 @@ export function createApp(deps: ApiDeps) {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return deps.reviewRouter
         ? c.json(await deps.reviewRouter.disconnect())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    // Review links send a build of the builder's work out, so only the builder's clients make, read or
+    // revoke one (spec V6): the 10db window, or a paired device that shares from a laptop onto this Mac.
+    .post(
+      '/review-links',
+      async (c, next) => {
+        if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+        await next();
+        return undefined;
+      },
+      validator('json', (value) => CreateReviewLinkBody.parse(value)),
+      async (c) =>
+        deps.reviewLinks
+          ? c.json(await deps.reviewLinks.create(c.req.valid('json')), 202)
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/review-links', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      const projectId = c.req.query('projectId');
+      return deps.reviewLinks
+        ? c.json(deps.reviewLinks.list(projectId === undefined ? null : ProjectId.parse(projectId)))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .get('/review-links/:id', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(deps.reviewLinks.get(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .delete('/review-links/:id', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.revoke(ReviewLinkId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/devices', (c) =>
