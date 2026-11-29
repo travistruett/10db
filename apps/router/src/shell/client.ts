@@ -10,8 +10,12 @@ import { element } from './shell-markup';
 
 const POLL_MS = 30_000;
 const RELOAD = 'Reload this page to get the new version.';
-const UNREACHABLE = "Couldn't reach the review router. Reload this page to try again.";
 const OFFLINE = "Couldn't reach the review router. Trying again in 30 s.";
+const TURNED_DOWN = "The review router didn't answer as expected. Trying again in 30 s.";
+// The sign-in screen's: the fragment is cleared, so only the link itself can sign in again.
+const GATE_RELOAD = 'This preview has been updated. Open the link you were sent again.';
+const GATE_UNREACHABLE = "Couldn't reach the review router. Open the link you were sent again.";
+const GATE_REFUSED = "Couldn't open this preview. Open the link you were sent again.";
 
 // The secret is taken from the fragment, and the fragment cleared, before any request.
 const secret = new URLSearchParams(location.hash.slice(1)).get('s') ?? '';
@@ -37,6 +41,7 @@ let latest = 0;
 let ended = false;
 let outdated = false;
 let waitTimer = 0;
+let entering = false;
 
 function showGate(text: string, password = false): void {
   gate.hidden = false;
@@ -67,13 +72,18 @@ function standing(answer: Answer<unknown>): void {
       break;
     case 'reload':
       outdated = true;
-      if (review.hidden) showGate(RELOAD);
+      if (review.hidden) showGate(GATE_RELOAD);
       else say(RELOAD);
       break;
     case 'failed':
     case 'over_limit':
-      if (review.hidden) showGate(UNREACHABLE);
+      if (review.hidden) showGate(GATE_UNREACHABLE);
       else say(OFFLINE);
+      break;
+    case 'too_large':
+    case 'refused':
+      if (review.hidden) showGate(GATE_REFUSED);
+      else say(TURNED_DOWN);
       break;
     case 'ok':
     case 'password_required':
@@ -109,14 +119,25 @@ function begin(view: ShellView, first: string): void {
   frame.open(first);
 }
 
-/** A new ticket for the frame: a new version's reload, or a retry while the Mac is asleep. */
+/**
+ * A new ticket for the frame: a new version's reload, or a retry while the Mac is asleep. The ticket opens
+ * the link's live generation and doesn't name it, so the state read just before it is the pill's: at
+ * worst one older than the frame, which offers a reload that changes nothing rather than hiding one.
+ */
 async function reopen(): Promise<void> {
+  const now = await state();
+  if (now.kind !== 'ok') {
+    standing(now);
+    return;
+  }
+  apply(now.value);
+  if (ended) return;
   const answer = await ticket();
   if (answer.kind !== 'ok') {
     standing(answer);
     return;
   }
-  shown = latest;
+  shown = now.value.generation;
   renderVersion();
   frame.open(answer.value);
 }
@@ -148,7 +169,12 @@ function waitToRetry(seconds: number): void {
 }
 
 async function signIn(password?: string): Promise<void> {
+  if (entering) return;
+  entering = true;
+  openButton.disabled = true;
   const answer = await enter(secret, password);
+  entering = false;
+  openButton.disabled = false;
   switch (answer.kind) {
     case 'ok':
       begin(answer.value.view, answer.value.ticket);
@@ -165,6 +191,8 @@ async function signIn(password?: string): Promise<void> {
     case 'ended':
     case 'signed_out':
     case 'over_limit':
+    case 'too_large':
+    case 'refused':
     case 'reload':
     case 'failed':
       standing(answer);
