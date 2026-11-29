@@ -4,6 +4,7 @@ import type {
   AgentSkillInfo,
   AgentSkillStatus,
   CapacitySettingsDto,
+  CapacitySettingsInput,
   MachineFactsDto,
   ChatCreateInput,
   ChatDto,
@@ -913,7 +914,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   capacitySettings(): CapacitySettingsDto;
   /** Saves them; the gate limit changes at once, without stopping a running gate. */
-  setCapacitySettings(input: CapacitySettingsDto): CapacitySettingsDto;
+  setCapacitySettings(input: CapacitySettingsInput): CapacitySettingsDto;
   /** This Mac's cores and memory, and the limits suggested for them. */
   machineFacts(): MachineFactsDto;
   /** What holds new lanes and gates now, for Factory, and the readings behind it. */
