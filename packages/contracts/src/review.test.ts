@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ConnectReviewRouterBody,
   DoorFrame,
   PutDoorKeyBody,
+  ReviewNoteInput,
   ReviewSend,
   doorSigningInput,
   formatDoorHeader,
@@ -37,6 +39,40 @@ describe('a review Send', () => {
     expect(ReviewSend.safeParse(send(8, 'x'.repeat(4_000))).success).toBe(true);
     expect(ReviewSend.safeParse(send(1, 'x'.repeat(4_001))).success).toBe(false);
     expect(ReviewSend.safeParse(send(9)).success).toBe(false);
+  });
+});
+
+describe("a note's route", () => {
+  it('is a path on the page itself', () => {
+    const note = (route: string) =>
+      ReviewNoteInput.safeParse({ route, pick: null, text: 'x' }).success;
+    expect(note('/settings?tab=a#top')).toBe(true);
+    for (const refused of ['//evil.example', '/\\evil', '/a b', '/a\nb', 'settings'])
+      expect(note(refused)).toBe(false);
+  });
+});
+
+describe('a router address', () => {
+  it('is https, or http on a loopback host, with no userinfo, path, query or fragment', () => {
+    const address = (text: string) =>
+      ConnectReviewRouterBody.safeParse({ address: text, setupKey: 'k' }).success;
+    for (const taken of [
+      'https://control.10db.page',
+      'https://control.10db.page/',
+      'http://127.0.0.1:8787',
+      'http://localhost:8787',
+      'http://[::1]:8787',
+    ])
+      expect(address(taken)).toBe(true);
+    for (const refused of [
+      'http://control.10db.page',
+      'ftp://control.10db.page',
+      'https://user:pass@control.10db.page',
+      'https://control.10db.page/installs',
+      'https://control.10db.page?x=1',
+      'https://control.10db.page#x',
+    ])
+      expect(address(refused)).toBe(false);
   });
 });
 
