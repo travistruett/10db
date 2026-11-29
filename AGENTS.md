@@ -202,3 +202,6 @@ server is pinned to the Mantine version the UI uses; bump them together.
 The Artificial Analysis server is remote and signs in with OAuth (`/mcp` in Claude Code, `codex mcp
 login artificial-analysis` in Codex); never put a key or token in either file. Its terms allow reading
 its data for this work but not committing it: no AA numbers in the repo, fixtures or docs.
+
+The Cloudflare docs server (`cloudflare-docs`) is Cloudflare's public documentation, remote and with no
+credential; Cloudflare's account API server never goes in either file.
