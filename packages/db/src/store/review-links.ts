@@ -9,8 +9,10 @@ import {
   type ReviewLabel,
   type ReviewLinkDto,
   type ReviewLinkId,
+  type ReviewNoteId,
+  type ReviewSendId,
 } from '@10db/contracts';
-import { and, asc, countDistinct, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, eq, ne, sql } from 'drizzle-orm';
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
@@ -293,6 +295,31 @@ export function countReviewLinkSends(db: DbReader, linkId: ReviewLinkId): number
       .select({ n: countDistinct(schema.reviewNotes.sendId) })
       .from(schema.reviewNotes)
       .where(eq(schema.reviewNotes.linkId, linkId))
+      .get()?.n ?? 0
+  );
+}
+
+export function hasReviewNote(db: DbReader, id: ReviewNoteId): boolean {
+  return (
+    db
+      .select({ id: schema.reviewNotes.id })
+      .from(schema.reviewNotes)
+      .where(eq(schema.reviewNotes.id, id))
+      .get() !== undefined
+  );
+}
+
+/** How many notes of one Send the Mac holds for a link. */
+export function countReviewSendNotes(
+  db: DbReader,
+  linkId: ReviewLinkId,
+  sendId: ReviewSendId,
+): number {
+  return (
+    db
+      .select({ n: count() })
+      .from(schema.reviewNotes)
+      .where(and(eq(schema.reviewNotes.linkId, linkId), eq(schema.reviewNotes.sendId, sendId)))
       .get()?.n ?? 0
   );
 }

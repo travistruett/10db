@@ -194,7 +194,7 @@ import {
   startShareListener,
 } from '../sharing';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
-import { createRouterConnection } from '../review-links';
+import { createControlClient, createMailbox, createRouterConnection } from '../review-links';
 import { createTunnel } from '../review-tunnel';
 import {
   allCheckouts,
@@ -3908,6 +3908,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     // Made once: the tunnel ends what an earlier start left as it is made.
     const tunnel = createTunnel({ dataDir: opts.dataDir, keychain, door, logger: roadLog });
+    const client = createControlClient({ keychain });
+    // The router's notes are pulled at the door's hint, when the road comes up, and every 15 minutes.
+    const mailbox = createMailbox({ state, client, clock, logger: roadLog });
+    door.onMail(() => void mailbox.pull());
+    tunnel.onRunning(() => void mailbox.pull());
     const connection = createRouterConnection({
       state,
       keychain,
@@ -3915,8 +3920,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       doorSocket: door.socketPath,
       clock,
       logger: roadLog,
+      client,
+      pullMail: () => mailbox.pull(),
     });
-    return { tunnel, connection };
+    return { tunnel, connection, mailbox };
   }
   const slowWorkLog = logger.child({ component: 'slow-work' });
   const workMeter = createWorkMeter({
@@ -4181,6 +4188,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   }
   // After the main listener is up and recovery has run. It never throws, and a slow Tailscale CLI must not hold startup.
   void sharing.start();
+  reviewRoad?.mailbox.start();
   logger.info({ port, dataDir: opts.dataDir }, 'daemon started');
 
   async function shutdown(): Promise<void> {
@@ -4189,6 +4197,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     try {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
+      reviewRoad?.mailbox.stop();
       // `cloudflared` first, then the door: nothing reaches the Mac from outside while the rest stops.
       await reviewRoad?.tunnel.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'the review road did not stop cleanly');

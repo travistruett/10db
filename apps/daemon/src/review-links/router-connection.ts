@@ -14,7 +14,7 @@ import {
   type ReviewRouterStatusDto,
   type RouterCheckAnswer,
 } from '@10db/contracts';
-import type { Clock } from '../clock';
+import type { Clock, Timer } from '../clock';
 import {
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
@@ -45,6 +45,8 @@ export interface RouterConnection {
 const ROAD_WAIT_MS = 20_000;
 /** Between two checks: a tunnel that fails fast costs twenty probes, not two hundred. */
 const PROBE_GAP_MS = 1_000;
+/** How long Disconnect waits for the mailbox's last pull. */
+const MAIL_WAIT_MS = 10_000;
 /** A signature is good for 60 s of skew, so half of it is worth a warning. */
 const SKEW_WARNING_SECONDS = 30;
 const SECRET_ACCOUNTS = [
@@ -79,6 +81,8 @@ export function createRouterConnection(deps: {
   clock: Clock;
   logger: Logger;
   client?: ControlClient;
+  /** The mailbox's pull, run once before Disconnect takes the install away. */
+  pullMail?: () => Promise<void>;
 }): RouterConnection {
   const settings = createRouterSettings(deps.state);
   const client = deps.client ?? createControlClient({ keychain: deps.keychain });
@@ -290,9 +294,29 @@ export function createRouterConnection(deps: {
     return tested;
   }
 
+  /** The notes the router still holds, pulled once; Disconnect waits for it at most 10 s. */
+  async function lastPull(): Promise<void> {
+    if (deps.pullMail === undefined) return;
+    const wait: { timer?: Timer } = {};
+    const waited = new Promise<void>((resolve) => {
+      wait.timer = deps.clock.setTimeout(resolve, MAIL_WAIT_MS);
+    });
+    try {
+      await Promise.race([
+        deps.pullMail().catch((error: unknown) => {
+          log.warn({ err: error }, 'review mail not pulled before disconnect');
+        }),
+        waited,
+      ]);
+    } finally {
+      wait.timer?.cancel();
+    }
+  }
+
   async function disconnect(): Promise<ReviewRouterStatusDto> {
     const current = settings.read();
     if (current === null) return status();
+    await lastPull();
     // Test, the one hold in R1, runs one at a time with this, so the road is already let go of.
     let left: string | null = null;
     try {

@@ -4,7 +4,7 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
 "3.1 Share", as the R1 plan amends them). Built. R2a adds the link rows beside these files.
 
 - `control-client.ts` (`createControlClient`): one function a control call (`POST /installs`, `PUT /door-key`,
-  `DELETE /install`, `POST /check`), each through `outboundFetch` with a 10 s limit, sending and parsing the
+  `DELETE /install`, `POST /check`, `GET /mail`, `POST /mail/ack`), each through `outboundFetch` with a 10 s limit, sending and parsing the
   contract's schemas. A throw, a timeout, a 5xx or an answer of the wrong shape is `RouterUnreachableError`
   (502); a 4xx is `RouterRefusedError` (409) with the router's words and status; Cloudflare's error 1102 (a
   503 with `cf-error-type: 1102`) is `RouterCpuLimitError`. The address must be `https`, or `http` whose name
@@ -26,6 +26,15 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
   clock, 1 s apart; only the first call hashes a password, so only it reports `cpu_limit`. The door's 401
   is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. Disconnect deletes the install, then
   clears the Mac whatever the router said, and says what was left in Cloudflare when it couldn't be told.
+- `mailbox.ts` (`createMailbox`, made in `daemon/start.ts`'s review road): pulls `GET /mail` at the door's
+  `mail` line, the tunnel's `onRunning`, start and every 15 minutes, one pull at a time (a call during one owes
+  one more), only while connected with a link row. The envelope is read loosely and each note on its own: an
+  unreadable id is counted and never answered; then `malformed`, `unknown_link` (by label, in the Mac's rows),
+  an id already stored is `applied` with no write, `over_limit` (8 notes a Send, 50 Sends a link, counted from
+  the Mac's rows; the hourly rate is the router's alone), else one write, `late` when the link has Ended. One
+  `POST /mail/ack` answers the batch; a full batch of 400 pulls again. Its log line has counts and a pull id,
+  never a note's text, route or pick. Disconnect awaits one pull, 10 s at most (`pullMail`). After each timed
+  pull, an Ended link the router was told of is deleted with its notes 30 days after it ended.
 - **Nothing is cleaned up at the daemon's start.** The three items are in the login Keychain under service
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed
