@@ -1,6 +1,7 @@
 # 10db review loop: a reviewer marks up a page's work in progress from one link, and each note comes back with a status
 
-**Status:** 2026-11-28; designed, nothing built. **Sizes:** R0 a spike; R1 to R4 Core. It replaces §1 and §5 to §11
+**Status:** 2026-11-28; R1 built (the road: router, shell, tunnel, door, Connect This Mac); R2 to R4 designed.
+Where R0 and R1 changed this design, the sections below say what was built. **Sizes:** R0 a spike; R1 to R4 Core. It replaces §1 and §5 to §11
 of the review links spec (`2026-11-27-10db-review-links-design.md`); that spec's §2 to §4 (pages over the tailnet)
 stand and move to a later goal. Four old sections are carried, with the overrides in "Carried from the old spec"
 below. It builds on the Pick on Page spec (`2026-11-25-10db-pick-on-page-design.md`), the
@@ -196,16 +197,23 @@ Studio calls the Studio's link routes that way.
   pass through the Worker and are stored nowhere. One Worker secret is a Cloudflare API token scoped to tunnels
   and to the preview zone's DNS, used only to create and delete an install's tunnel.
 - **Labels are signed.** A label is `<install, 8><link, 10><tag, 8>` in lowercase base32; the tag is an HMAC of
-  the first 18 characters under a Worker secret. The Worker checks it before it touches a Durable Object, so a
-  scanner can't make objects. Any other host gets one page, "This link has ended".
+  the first 18 characters under a Worker secret (`LABEL_KEY`). The Worker checks it before it touches a Durable
+  Object, so a scanner can't make objects. The Mac's control token carries a tag the same way, under the same
+  key: 16 base32 characters, a label's 8. Any other host gets one page, "This link has ended".
 - **The Worker is the only thing that reads preview bytes, and it keeps none.** For an app host it checks the
   label, then the session token in the cookie (an HMAC over link, epoch, session, generation and a 15-minute
   expiry, checked with no storage read), signs the request (§2.4) and streams the tunnel's answer. The Durable Object is
   asked only to enter, refresh a token, take a Send, and answer state. No socket to it stays open.
 - **Hosts:** `<label>.<domain>` (the shell), `app-<label>.<domain>` (the app), `t-<install>.<domain>` (the
-  tunnel's public name, where an unsigned request gets the door's refusal), `control.<domain>` (the Mac). The
-  Worker's wildcard route must not take `t-*` or `control`: each has its own record and route, and R0 checks
-  that the wildcard doesn't swallow the tunnel's name.
+  tunnel's public name), `control.<domain>` (the Mac). **As built:** the Worker has one route, `*.<domain>/*`,
+  over two proxied records, `*` and `control` (`AAAA 100::`), and the route takes `t-*` too: R0 found a
+  `t-*.<domain>/*` pattern refused and an exact no-Worker route letting an outside request reach the door past
+  the router. So an unsigned request to the tunnel's name is answered "This link has ended" by the Worker and
+  never reaches the Mac. The Worker's own fetch of that name, on its own zone, goes to the origin (the tunnel)
+  and skips its route; a Durable Object's fetch does not (it comes back to the route), so only the Worker
+  fetches the tunnel. Each `t-<install>` is its own proxied CNAME, made at Connect; for up to tens of seconds
+  after, Cloudflare's edge can answer that name with a fast 522, most likely from the `*` record, so Test right
+  after Connect can read as `tunnel_down` (§10, row 3).
 
 ### 2.2 The review shell (served by the Worker at `<label>.<domain>`)
 
@@ -236,9 +244,16 @@ A small static page and script, about 450 lines, with no framework.
 - A `PinnedRelease` (`environment/agent-pins.ts`), fetched and checked as the pictures browser is, run with
   `--no-autoupdate` as the daemon's own child while a link is live, in a ledger, restarted with backoff. No
   launchd service.
-- **It runs under a sandbox profile whose only local destination is the door's socket.** Loopback TCP is
-  denied, the socket is the one entry in the profile's Unix-socket allowlist (`allowUnixSockets`,
-  `sandbox/profile.ts`), and the only hosts are Cloudflare's edge. So whatever ingress Cloudflare's side sends
+- **It runs under a sandbox profile whose only local destination is the door's socket.** **As built** (R0
+  item 1, `review-tunnel/profile.ts`): a raw `sandbox-exec` profile of its own, not `LaneSandboxSettings`,
+  because srt's proxy can't carry `cloudflared`'s edge link and Seatbelt names no host but `localhost` or `*`.
+  It allows the door's socket, outbound TCP to **any host on port 7844**, then denies every `localhost` address
+  (the later deny wins, which also covers the Mac's own LAN address), and allows its metrics listener's local
+  inbound; no UDP, no Mach service, no read under home but its copy, the socket and the token file. It runs
+  `--protocol http2 --edge-ip-version 4` with two `--edge <ip>:7844` the daemon resolved outside the sandbox and
+  checked against Cloudflare's published ranges (QUIC never answered under the profile, and its own resolver
+  would need UDP 53). So a device on any network the Mac is on that listens on 7844 stays reachable by a
+  repointed tunnel; `docs/security.md` says so, and a forwarder outside the sandbox is the follow-up. So whatever ingress Cloudflare's side sends
   it, a tunnel can reach nothing on the Mac or its network but the door. **The ship rule:** R0 proves this with
   the hostile case, the ingress pointed from Cloudflare's side at two targets, and both requests must fail: a
   loopback port, and an address on the home network. If R0 can't prove both, R1 does not ship `cloudflared` and
@@ -248,15 +263,17 @@ A small static page and script, about 450 lines, with no framework.
 - The router creates the tunnel and its DNS name through Cloudflare's API and hands the Mac the tunnel's
   credentials once, at Connect This Mac. The Mac never holds a Cloudflare API token, but for the first run's
   deploy token, which is removed after the deploy. The credentials go in the
-  login Keychain (`environment/keychain.ts`) and reach the child in its environment; `~/.cloudflared` becomes a
-  protected read.
+  login Keychain (`environment/keychain.ts`) and reach the child as a 0600 file passed with `--token-file`,
+  never its environment, which a sandboxed command can read (§10, row 10); `~/.cloudflared` and the tunnel's
+  folder are protected reads.
 - **Connect This Mac** (Settings › Remote Access › Review links) takes the router's address and the setup key
   its deploy printed. The daemon calls `POST /installs` on `control.<domain>` with that key and gets its install
   id, a control token and the tunnel's credentials; it then sends the door key. The setup key makes installs and
   nothing else.
-- **The ingress is also written on the Mac** where Cloudflare allows it: one rule, everything to `unix:<door
-  socket>`, then `http_status:404`. It is a second layer, not the guarantee: a Cloudflare-side configuration
-  may override it, which is why the profile above carries the claim.
+- **No ingress is written on the Mac** (R0 item 7): a Cloudflare-side configuration replaces a local one. The
+  router writes the one rule, `t-<install>` to `unix:<door socket>`, then `http_status:404`. Whoever can write
+  the tunnel's configuration can repoint `cloudflared`, so the profile above, not the configuration, is the
+  boundary.
 - **A dedicated Cloudflare account.** A token that can edit tunnels can edit every tunnel in its account, so
   the router's account holds nothing else: not `10db.app`, not another product. The setup guide requires it.
 
@@ -282,17 +299,19 @@ and zod.
   from a request is ever used. It follows no redirect, refuses absolute-form targets and `CONNECT`, pins `Host`
   to the instance's, and strips hop-by-hop headers, `X-Forwarded-*`, `Cf-*`, `X-10db-Door` and the review
   cookies. Only Live and Draining generations are in the table; a Held one never is.
-- **The preview adapter** (§3.4) is applied here: the picker tag first in `<head>` of an HTML answer (with the
+- **The preview adapter** (§3.4) is applied here (R1 builds the framing headers, the service-worker refusal and
+  the two fixed headers; the picker's tag comes with its browser build in R2b): the picker tag first in `<head>` of an HTML answer (with the
   page's nonce when it has one), `Accept-Encoding` removed on document requests only, non-HTML untouched, the
   framing headers, service-worker scripts refused unless the project allows them. Every answer gets
   `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex`.
-- **Enforces on the Mac what the router also enforces:** expiry, the link's state, at most 64 connections and 4
-  WebSockets a link, a byte quota a link a day (2 GB unless changed). A link that leaves the table has its open
+- **Enforces on the Mac what the router also enforces:** expiry, the link's state, at most 64 connections a
+  link (no WebSockets in the first version: `cloudflared` can't upgrade to a Unix socket, so the door answers an
+  `Upgrade` with 501, `decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`), a byte quota a link a day (2 GB unless changed). A link that leaves the table has its open
   streams ended before Revoke answers.
 - **Takes one other signed request,** `POST /__10db/mail`: it writes one line to stdout, which the daemon reads
   as "pull now". It never calls the daemon.
-- It runs under the gate's sandbox if the runner can take a process whose folder isn't a project's (R1's first
-  card, as the old spec's §5.1 had it); else as a plain child, and the docs say so.
+- It runs under the gate's sandbox (srt and Seatbelt): the runner takes a process whose folder isn't a
+  project's (§10, row 9, settled by R1's first card), reading only its folder, node and its own program.
 
 ### 2.5 The daemon's modules
 
@@ -589,7 +608,9 @@ status. A reply an agent drafts is a promise in the builder's name and is cut fo
 
 ### 4.6 The Mac asleep or off
 
-The Worker gives a tunnel fetch 4 s for a response head; on a timeout or Cloudflare's no-connector error the app frame gets a small page that tells the shell, and the
+The Worker gives a tunnel fetch 4 s for a response head; on a timeout or Cloudflare's no-connector error the app frame gets a small page that tells the shell
+(R0: a clean stop answers 530 within a second; a frozen connector hangs 10 to 20 s before a 502, so the 4 s limit is
+what shows the asleep page), and the
 shell shows "<Builder>'s Mac is asleep. The preview is back when it is." with Mark's notes and statuses from
 the Durable Object. A Send still lands and is pulled on wake. The shell tries the frame again each 30 s. A page
 that takes over 4 s to start answering gets the same page, which is wrong for a slow render and right for a
@@ -632,7 +653,9 @@ Mapped onto `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-age
   preview (its own VM) is later work.
 - **What "nothing listens" means now.** No port on the Mac is opened and nothing on the home network changes.
   `cloudflared` dials out, from a sandbox that can reach the door's socket and nothing else on the Mac; the door
-  takes only requests the Worker signed. A guest server can still knock on the daemon's main port, where it
+  takes only requests the Worker signed. Off the Mac it can reach port 7844 on any host (§2.3), so a device on
+  any network the Mac is on that listens on 7844 is reachable by a repointed tunnel; every other port and
+  every loopback address are closed. A guest server can still knock on the daemon's main port, where it
   holds no token.
 - **A router or Cloudflare account that is broken into** can read live previews, serve its own script to Mark on
   the review hosts, forge notes, and sign requests to the door, which reach registered guest servers only. It
@@ -717,8 +740,13 @@ projects            + the guest commands, guest_docker, guest_browser_hosts, gue
   (a triage message never joins an open turn); the promote-or-hold rule over turn rows, a signed-off page's
   included; Publish's 409; the contracts parse (a note's oversize text, an unknown `v`) and the fence.
 - **The migrations,** through the existing migration tests.
-- **e2e:** R1 extends the flow that covers Settings › Remote Access (`network-hosts.spec.ts`) with Connect This
-  Mac and Test against the Worker under miniflare. R2b extends `workbench.spec.ts`: it shares a page with a stand-in guest command, opens the link through
+- **e2e:** R1, as built: the e2e can't run Connect (it would write the login Keychain and call out, and Linux
+  has no Seatbelt), so `stakeholder-questions.spec.ts` shows the Review Links card and a refusal made before
+  anything is sent. The daemon's road test (`apps/daemon/test/review-road.test.ts`) runs Connect, Test and
+  Disconnect against the real Worker under miniflare and the real door, and the live test
+  (`review-road.live.test.ts`, only with `TENDB_LIVE_REVIEW_ROUTER` and `TENDB_LIVE_REVIEW_SETUP_KEY`, on a Mac)
+  repeats it on Cloudflare with the pinned `cloudflared`, two links and one cacheable path; the Seatbelt test
+  (`review-road.seatbelt.test.ts`) holds both profiles against the kernel. R2b extends `workbench.spec.ts`: it shares a page with a stand-in guest command, opens the link through
   the real Worker under miniflare and a stand-in `cloudflared` given by path (`TENDB_CLOUDFLARED`, as
   `TENDB_TAILSCALE_CLI` names the fake Tailscale), sends one note and sees the card and the chip. R4 extends the
   same flow with a triaged note and Publish. No component test. The real tunnel is checked by hand in R0 and at
@@ -741,22 +769,22 @@ projects            + the guest commands, guest_docker, guest_browser_hosts, gue
 
 | #   | Unknown                                                                                                                                         | Settled by                                                                                              |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 1   | How the router creates a tunnel, its DNS name and its credentials by API; whether "Tunnels for Platforms" is generally available               | R0, on a real account                                                                                   |
-| 2   | Whether `cloudflared` serves a `unix:` origin and runs under a profile that denies loopback TCP and the home network and allows one Unix socket and Cloudflare's edge. The check most likely to fail: Seatbelt may not deny address ranges, and the edge connection may not pass the proxy allowlist. Also whether an ingress written on the Mac survives a Cloudflare-side one | R0, with the hostile case at both targets (a loopback port, a LAN address). Not both proven: R1 ships no `cloudflared` and the run stops; loopback alone is the builder's call (§2.3) |
-| 3   | A Worker fetching the tunnel's hostname on its own zone: streaming, a 5 MB asset, server-sent events, an app's WebSocket                        | R0. If WebSockets fail, the first version has none and the shell says so                                |
-| 4   | How fast a sleeping laptop's tunnel reads as down, and what the Worker gets                                                                     | R0, with the connector stopped; closing the lid waits for the builder                                   |
-| 5   | Worker CPU on the free plan for the label and token checks, and PBKDF2's iteration cap in `workerd`                                             | R0 measures; over the limit means the $5 plan                                                           |
-| 6   | Cookies in a same-site, cross-origin, sandboxed frame in Safari, Chrome and Firefox; the `open` exchange                                        | R0 in Playwright's Chromium, Firefox and WebKit; real Safari waits for the builder                      |
-| 7   | Framing a real app: its own `frame-ancestors` and `X-Frame-Options`, and the picker under its policy and Trusted Types                          | R0, against one real project's guest build with each `framing` value                                    |
-| 8   | Whether `workerd` runs in CI's `ubuntu-24.04` shards and the Playwright image                                                                   | one CI run in R0                                                                                        |
-| 9   | Whether the gate runner can sandbox the door (a folder that isn't a project's, a Unix socket to listen on, loopback)                             | R1's first card                                                                                         |
-| 10  | Whether a sandboxed lane can read another process's environment, and so the tunnel's credentials                                                | R1's tunnel card (the old spec's §11)                                                                   |
+| 1   | How the router creates a tunnel, its DNS name and its credentials by API; whether "Tunnels for Platforms" is generally available               | **R0: pass.** A remote-managed tunnel (`config_src: cloudflare`), its `unix:` ingress and a proxied CNAME by API in 1.7 s; its run token by `GET …/token`. Tunnels for Platforms not needed |
+| 2   | Whether `cloudflared` serves a `unix:` origin and runs under a profile that denies loopback TCP and the home network and allows one Unix socket and Cloudflare's edge. The check most likely to fail: Seatbelt may not deny address ranges, and the edge connection may not pass the proxy allowlist. Also whether an ingress written on the Mac survives a Cloudflare-side one | **R0: pass**, with HTTP/2 only, the edge given as addresses and a local inbound allow for metrics; hostile ingress to a loopback port, the LAN gateway and the Mac's own LAN address all failed `operation not permitted`. Port 7844 stays open to any host (§2.3). A Cloudflare-side ingress replaces a local one |
+| 3   | A Worker fetching the tunnel's hostname on its own zone: streaming, a 5 MB asset, server-sent events, an app's WebSocket                        | **R0: pass except WebSockets** (5 MB in 2.3 s, a stream and server-sent events as sent; a WebSocket to a `unix:` origin fails, so none in the first version). **R1 live:** two links fetching one cacheable path each got their own bytes and each app counted two requests; a Durable Object's fetch of the tunnel's name comes back to the router's route, so only the Worker fetches it; right after Connect the edge answers the new `t-` name with 522 for seconds to over a minute on some runs (most likely the `*` record answering before the CNAME has spread; unconfirmed), so Test can read `tunnel_down` then |
+| 4   | How fast a sleeping laptop's tunnel reads as down, and what the Worker gets                                                                     | **R0: pass.** A clean stop answers 502 at once, then 530 (1033) from 0.6 s; a frozen connector takes 10 to 20 s to a 502, so the Worker's 4 s limit shows the asleep page. Closing the lid waits for the builder |
+| 5   | Worker CPU on the free plan for the label and token checks, and PBKDF2's iteration cap in `workerd`                                             | **R0, live:** label and token checks 0 ms of CPU; PBKDF2 at 100,000 is 17 to 21 ms, over the free plan's 10 ms, and every call answered. Kept at 100,000 (`decisions/2026-11-28-a-links-password-is-checked-at-100000-pbkdf2-iterations-on-the-free-plan.md`); Test reports error 1102 |
+| 6   | Cookies in a same-site, cross-origin, sandboxed frame in Safari, Chrome and Firefox; the `open` exchange                                        | **R0:** pass in Chromium and WebKit; Firefox not run; real Safari waits for the builder |
+| 7   | Framing a real app: its own `frame-ancestors` and `X-Frame-Options`, and the picker under its policy and Trusted Types                          | **R0:** pass; 10db's own UI isn't Trusted Types clean, which the health check reports as the app's |
+| 8   | Whether `workerd` runs in CI's `ubuntu-24.04` shards and the Playwright image                                                                   | **R0:** pass on the `ubuntu-24.04` runner and the Playwright image |
+| 9   | Whether the gate runner can sandbox the door (a folder that isn't a project's, a Unix socket to listen on, loopback)                             | **R1, settled: yes.** The door runs under the gate's sandbox with its folder as the checkout, loopback, an empty env and `ownFolder`; the Seatbelt test holds it |
+| 10  | Whether a sandboxed lane can read another process's environment, and so the tunnel's credentials                                                | **R1, settled: yes.** A sandboxed command read a node process's environment through `KERN_PROCARGS2`, so the tunnel's token goes in a 0600 file passed with `--token-file` |
 | 11  | The review commit: that the tip with a page's files and its shared changes laid on builds for a real pass, and what a guest build costs twice over on a laptop | R2a's first card; measured on 10db's own UI and one Next app                              |
 | 12  | Whether the pictures camera can scroll to a selector and clip, in a fresh profile                                                               | R2b (the old spec's §11)                                                                                |
 | 13  | How well the judge sorts hostile notes                                                                                                          | thirty written notes as an eval before R4 acts, then the shadow week                                    |
 | 14  | Cloudflare's terms for proxying previews (scripts, images, video) through a Worker and a tunnel                                                 | read the Service-Specific Terms before any hosted service; personal use is small                        |
 | 15  | Tenants on one registrable domain, for a hosted service: a Public Suffix List entry would make the shell and the app cross-site                 | decided with the hosted service; two-level names need a paid certificate                                |
-| 16  | `next build` in a worktree, and the right checksum for the pinned `cloudflared`                                                                 | R2a's guest card; R1's pin card                                                                         |
+| 16  | `next build` in a worktree, and the right checksum for the pinned `cloudflared`                                                                 | `next build`: R2a's guest card. **The checksum, settled by R1's pin card:** `cloudflared` 2026.11.2's published SHA-256 for darwin-arm64 and darwin-amd64 is in `review-tunnel/cloudflared-pin.ts`, and the copy is checked against it |
 
 **If R0 fails on 1 to 4** the run stops and reports. The fallback, the same router logic as a small relay on Fly
 that the Mac dials, with the door, the shell and everything on the Mac unchanged (second opinions, "Not
