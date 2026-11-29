@@ -1,0 +1,188 @@
+import {
+  CreateInstallBody,
+  CreateLinkBody,
+  MailAckBody,
+  PutDoorKeyBody,
+  PutLinkBody,
+  PutNoteStatusBody,
+  REVIEW_V,
+  ReviewInstallId,
+  ReviewNoteId,
+  ReviewSessionId,
+  RouterCheckBody,
+  type CreateInstallAnswer,
+} from '@10db/contracts';
+import type { z } from 'zod';
+import { CloudflareApiError, createInstallTunnel, deleteInstallTunnel } from './cloudflare-api';
+import { sameSecret, sha256Hex } from './digests';
+import { tunnelHost } from './door-request';
+import { randomBase32 } from './encoding';
+import type { Env, RouterConfig } from './env';
+import type { ControlCall } from './install-control';
+import { json, readJsonBody, refusal, type BodyRefusal } from './json-body';
+import { checkControlToken, checkLabel, installOf, mintControlToken } from './label';
+
+// `control.<domain>`, the Mac's API. `POST /installs` takes the setup key; every other call takes the
+// control token, whose tag is checked here before the install's object is touched. The object then
+// compares the token's SHA-256 in constant time.
+
+const CONTROL_BODY_MAX = 256 * 1024;
+
+function bearer(request: Request): string | null {
+  const header = request.headers.get('authorization') ?? '';
+  return header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
+}
+
+function badBody(reason: BodyRefusal): Response {
+  switch (reason) {
+    case 'content_type':
+      return refusal(415, reason);
+    case 'too_large':
+      return refusal(413, reason);
+    case 'malformed':
+      return refusal(400, reason);
+    case 'version':
+      return refusal(400, 'unknown_version');
+  }
+}
+
+async function createInstall(request: Request, env: Env, config: RouterConfig): Promise<Response> {
+  const key = bearer(request);
+  if (key === null || !(await sameSecret(key, config.setupKey)))
+    return refusal(401, 'unauthorized');
+  const body = await readJsonBody(request, CreateInstallBody, CONTROL_BODY_MAX);
+  if (!body.ok) return badBody(body.reason);
+  const install = ReviewInstallId.parse(randomBase32(8));
+  const hostname = tunnelHost(install, config.domain);
+  let tunnel;
+  try {
+    tunnel = await createInstallTunnel(config, {
+      install,
+      hostname,
+      doorSocket: body.value.doorSocket,
+    });
+  } catch (error) {
+    if (!(error instanceof CloudflareApiError)) throw error;
+    return json(502, { v: REVIEW_V, error: 'cloudflare', message: error.message });
+  }
+  const controlToken = await mintControlToken(config.labelKey, install);
+  const created = await env.INSTALL.get(env.INSTALL.idFromName(install)).create({
+    install,
+    tokenHash: await sha256Hex(controlToken),
+    tunnelId: tunnel.tunnelId,
+    dnsRecordId: tunnel.dnsRecordId,
+    hostname,
+  });
+  if (!created) {
+    await deleteInstallTunnel(config, tunnel);
+    return refusal(409, 'install_taken');
+  }
+  const answer: CreateInstallAnswer = {
+    v: REVIEW_V,
+    install,
+    controlToken,
+    domain: config.domain,
+    tunnel: { id: tunnel.tunnelId, hostname, token: tunnel.token },
+  };
+  return json(200, answer);
+}
+
+type Route = { call: ControlCall } | { response: Response };
+
+/** The call a request names, its body parsed; a label must be the token's install's. */
+async function route(
+  request: Request,
+  path: string[],
+  install: ReviewInstallId,
+  config: RouterConfig,
+): Promise<Route> {
+  const method = request.method;
+  const body = async <T>(schema: z.ZodType<T>) => readJsonBody(request, schema, CONTROL_BODY_MAX);
+  const notFound = { response: refusal(404, 'not_found') };
+  const [first, second, third, fourth] = path;
+  if (path.length === 1 && first === 'door-key' && method === 'PUT') {
+    const parsed = await body(PutDoorKeyBody);
+    return parsed.ok
+      ? { call: { kind: 'putDoorKey', key: parsed.value.key } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 1 && first === 'install' && method === 'DELETE')
+    return { call: { kind: 'deleteInstall' } };
+  if (path.length === 1 && first === 'check' && method === 'POST') {
+    const parsed = await body(RouterCheckBody);
+    return parsed.ok
+      ? { call: { kind: 'check', password: parsed.value.password, label: null } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 1 && first === 'links' && method === 'POST') {
+    const parsed = await body(CreateLinkBody);
+    return parsed.ok
+      ? { call: { kind: 'createLink', body: parsed.value } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 1 && first === 'mail' && method === 'GET') return { call: { kind: 'mail' } };
+  if (path.length === 2 && first === 'mail' && second === 'ack' && method === 'POST') {
+    const parsed = await body(MailAckBody);
+    return parsed.ok
+      ? { call: { kind: 'ack', body: parsed.value } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 3 && first === 'notes' && third === 'status' && method === 'PUT') {
+    const id = ReviewNoteId.safeParse(second);
+    if (!id.success) return notFound;
+    const parsed = await body(PutNoteStatusBody);
+    return parsed.ok
+      ? { call: { kind: 'noteStatus', id: id.data, body: parsed.value } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (first !== 'links' || second === undefined) return notFound;
+  const label = await checkLabel(config.labelKey, second);
+  if (label === null || installOf(label) !== install) return notFound;
+  if (path.length === 2 && method === 'PUT') {
+    const parsed = await body(PutLinkBody);
+    return parsed.ok
+      ? { call: { kind: 'putLink', label, body: parsed.value } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 3 && third === 'check' && method === 'POST') {
+    const parsed = await body(RouterCheckBody);
+    return parsed.ok
+      ? { call: { kind: 'check', password: parsed.value.password, label } }
+      : { response: badBody(parsed.reason) };
+  }
+  if (path.length === 3 && third === 'sessions' && method === 'GET')
+    return { call: { kind: 'listSessions', label } };
+  if (path.length === 4 && third === 'sessions' && method === 'DELETE') {
+    const session = ReviewSessionId.safeParse(fourth);
+    return session.success
+      ? { call: { kind: 'endSession', label, session: session.data } }
+      : notFound;
+  }
+  return notFound;
+}
+
+export async function controlRoutes(
+  request: Request,
+  env: Env,
+  config: RouterConfig,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.split('/').slice(1);
+  if (path.length === 1 && path[0] === 'installs') {
+    return request.method === 'POST' ? createInstall(request, env, config) : refusal(405, 'method');
+  }
+  const token = bearer(request);
+  const install = token === null ? null : await checkControlToken(config.labelKey, token);
+  if (token === null || install === null) return refusal(401, 'unauthorized');
+  const found = await route(request, path, install, config);
+  if ('response' in found) return found.response;
+  const stub = env.INSTALL.get(env.INSTALL.idFromName(install));
+  const answer = await stub.control(await sha256Hex(token), found.call);
+  return new Response(answer.json, {
+    status: answer.status,
+    headers:
+      answer.json === null
+        ? {}
+        : { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+}
