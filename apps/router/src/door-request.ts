@@ -15,7 +15,10 @@ import { fromBase64, hex } from './encoding';
 // Every request the Worker sends the Mac: signed under the install's door key and fetched from
 // `https://t-<install>.<domain>`, the one host the Worker fetches besides Cloudflare's API. Every link of an
 // install shares that name and the label rides in headers, outside any cache key, so every fetch here is
-// `cache: 'no-store'`: the runtime neither looks in the cache nor stores the answer.
+// `cache: 'no-store'`: the runtime neither looks in the cache nor stores the answer. Only the Worker calls
+// these, never the install object: the Worker's fetch of a name on its own zone goes to the origin (the
+// tunnel), while an object's goes in through Cloudflare's front door, to this Worker's route, which
+// answers "This link has ended".
 
 /** How long the Mac gets to start answering; past it the shell shows the asleep page. */
 export const DOOR_HEAD_TIMEOUT_MS = 4_000;
