@@ -61,6 +61,8 @@ export function ConnectServiceButton({
   // A Codex account's page opens on the host; a Claude Code account's sign-in is a terminal's.
   const opensOn =
     host !== null && account !== undefined && harnessOf(account) === 'codex' ? host : null;
+  // A remote window says where a sign-in opens before it starts, so it waits to know the account's harness.
+  const kindUnknown = host !== null && account === undefined;
 
   // A Codex account is done once its sign-in is; the daemon has run the service's follow-on by then.
   const done =
@@ -175,7 +177,12 @@ export function ConnectServiceButton({
             Open Trust
           </Button>
         ) : null}
-        <Button size="compact-sm" loading={connect.isPending} onClick={press}>
+        <Button
+          size="compact-sm"
+          loading={connect.isPending}
+          disabled={kindUnknown}
+          onClick={press}
+        >
           {connect.isError ? 'Try Again' : `Connect ${label}`}
         </Button>
       </Group>

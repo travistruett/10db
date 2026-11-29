@@ -257,6 +257,15 @@ const rows = (): Row[] => [
       }),
   },
   {
+    row: '6 share: a device token may not get a certificate, which runs tailscale cert on the Mac',
+    status: 403,
+    run: async () =>
+      call(Listener.Share, '/sharing/certificate', {
+        method: 'POST',
+        headers: { ...shareHost, ...bearer((await pair()).token), Origin: PHONE },
+      }),
+  },
+  {
     row: '1 main: the UI token reaches Turn on Tailscale (no CLI here, so the service refuses)',
     status: 409,
     run: () =>
