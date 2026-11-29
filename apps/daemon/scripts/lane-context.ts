@@ -475,6 +475,7 @@ async function main(): Promise<void> {
       checkout: REPO_ROOT,
       switches: TRUST_DEFAULTS,
       laneWritable: [],
+      scope: null,
     });
     const prompt = setupPromptText(plan.instructions.text, []);
     if (prompt !== null) {
