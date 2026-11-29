@@ -969,6 +969,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           projectMcpServers: ready?.projectMcpServers ?? {},
           yourMcpServers: ready?.yourMcpServers ?? {},
           claudeConnectors,
+          claudeConnectorsOff: ready?.claudeConnectorsOff ?? [],
           canUseTool: (req) =>
             ready === null
               ? Promise.resolve({ behavior: 'deny', message: NOTHING_TO_ASK, by: DeniedBy.TenDb })

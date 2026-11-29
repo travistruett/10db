@@ -1,5 +1,7 @@
 import {
+  AccountKind,
   ConflictError,
+  harnessOf,
   InvalidError,
   JudgeDecision,
   NotFoundError,
@@ -45,6 +47,7 @@ import {
 } from '../sandbox';
 import type { AgentAdapter } from '../sessions';
 import {
+  findBuilderSkills,
   InstalledPluginsError,
   isExpectedReason,
   planSessionSetup,
@@ -127,7 +130,7 @@ export function createTrustServices(deps: {
   /** Judges the preview's real paths; null (no sandbox) shows the plan alone. */
   readonly laneSandbox: LaneSandbox | null;
   /** Says what judges each account's calls. */
-  readonly adapter: Pick<AgentAdapter, 'capabilities'>;
+  readonly adapter: Pick<AgentAdapter, 'capabilities' | 'cachedConnectorNames'>;
   /** Says whether 10db's judge can answer, for the accounts it judges. */
   readonly judge: Pick<Judge, 'ready'>;
   /** Told each stored switch that reads as off for not being a shape 10db reads. */
@@ -325,6 +328,19 @@ export function createTrustServices(deps: {
     };
   };
 
+  /** The connectors the project's account last read; null on an account that has none or before a read. */
+  const connectorNames = (projectId: ProjectId): string[] | null => {
+    const account = getAccountRow(db, getProject(db, projectId).accountId);
+    const harness = harnessOf(account);
+    if (account.kind !== AccountKind.ClaudeSubscription || harness === null) return null;
+    const names = deps.adapter.cachedConnectorNames?.({
+      id: account.id,
+      kind: account.kind,
+      harness,
+    });
+    return names === undefined || names === null ? null : [...names].sort();
+  };
+
   const projectTrust = async (projectId: ProjectId): Promise<ProjectTrustDto> => {
     getProject(db, projectId);
     const effective = trustSwitchesFor(db, projectId, onInvalid);
@@ -332,6 +348,10 @@ export function createTrustServices(deps: {
       overrides: projectTrustOverrides(db, projectId, onInvalid),
       effective,
       preview: await preview(projectId, effective),
+      skills: [
+        ...new Set(findBuilderSkills(deps.builderHome, () => true).folders.map((s) => s.name)),
+      ],
+      connectors: connectorNames(projectId),
     };
   };
 

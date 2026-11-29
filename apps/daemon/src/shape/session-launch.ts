@@ -119,6 +119,8 @@ export interface ShapePrepared {
   readonly yourMcpServers: Readonly<Record<string, YourSessionServer>>;
   /** Whether the Your MCP servers switch is on, so a plan session may take the builder's claude.ai connectors. */
   readonly claudeConnectors?: boolean;
+  /** The connectors the builder turned off for the project, which the session never takes. */
+  readonly claudeConnectorsOff?: readonly string[];
   /** A line for the prompt naming what was left out (servers, the sandbox) and why, or null. */
   readonly note: string | null;
   /** When the first AWS credentials a server was given expire (ISO), or null: the session moves on before. */

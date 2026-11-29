@@ -2699,6 +2699,58 @@ describe('flows', () => {
         'flag',
       );
     });
+
+    it('files a follow-up once when a later review session under the same opId words it differently', async () => {
+      // A session that reuses an opId writes its follow-ups afresh, without the first one's text.
+      const withFollowUps = (
+        verdict: 'approve' | 'reject',
+        followUps: { title: string; description: string }[],
+      ) => ({
+        do: 'mcp' as const,
+        tool: 'complete_step',
+        args: { opId: 'op-review-reworded', summary: 'Notes.', verdict, followUps },
+      });
+      engine = await createTestEngine({
+        Alpha: [
+          implement('op-flow-0031'),
+          [
+            withFollowUps('reject', [
+              {
+                title: 'The review card names the findings it was raised for',
+                description: 'The card body is empty when the notes have no numbering.',
+              },
+            ]),
+            turn,
+          ],
+          implement('op-flow-0032'),
+          [
+            withFollowUps('approve', [
+              {
+                title: 'The review card lists the findings it was raised for',
+                description: 'An empty card body when notes are not numbered.',
+              },
+              {
+                title: 'The sandbox profile allows a write nobody asked for',
+                description: 'Seatbelt lets the lane write outside its copy.',
+              },
+            ]),
+            turn,
+          ],
+        ],
+      });
+      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      await until(workstream.id, (s) => s === 'DONE');
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(
+        listTasks(engine.store.db, engine.project.id)
+          .filter((t) => t.id !== task.id)
+          .map((t) => t.title)
+          .sort(),
+      ).toEqual([
+        'The review card names the findings it was raised for',
+        'The sandbox profile allows a write nobody asked for',
+      ]);
+    });
   });
 
   describe('a review session that runs low on context', () => {
