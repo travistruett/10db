@@ -14,6 +14,7 @@ const PUBLIC_RESEARCH = [
   '2026-11-18-core-test-cut.md',
   '2026-11-18-non-core-test-cut.md',
   '2026-11-18-runner-and-delivery-test-merges.md',
+  '2026-11-29-lane-starting-context.md',
   'delivery-test-timings.md',
   'external-research.md',
   'external-research-recheck.md',

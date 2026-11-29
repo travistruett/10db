@@ -217,4 +217,6 @@ It runs the base commit's command in an eval sandbox:
 - it stays under a per-project spend grant;
 - it records the before/after verdict with 10db's keep rule.
 
-It waits on the builder's call on unattended spend.
+The builder made the call on unattended spend: a daily eval allowance lets 10db run it
+(`decisions/2026-11-28-a-daily-eval-allowance-lets-10db-run-live-evals-unattended.md`). The design is
+`2026-11-28-10db-live-evals-design.md`.
