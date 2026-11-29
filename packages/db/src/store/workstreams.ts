@@ -243,9 +243,15 @@ export function listWorkstreams(
     /** The runs of any of these batches, read together; an empty list picks none. */
     batchIds?: readonly BatchId[];
     taskId?: TaskId;
+    /** Only these runs, read together; an empty list picks none. */
+    ids?: readonly WorkstreamId[];
   } = {},
 ): WorkstreamDto[] {
   const where: SQL[] = [];
+  if (filter.ids) {
+    if (filter.ids.length === 0) return [];
+    where.push(inArray(schema.workstreams.id, [...filter.ids]));
+  }
   if (filter.states) where.push(inArray(schema.workstreams.state, [...filter.states]));
   if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
   if (filter.taskId) where.push(eq(schema.workstreams.taskId, filter.taskId));

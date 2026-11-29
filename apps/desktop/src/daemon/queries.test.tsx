@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, renderWithDaemon, server } from '../test/daemon';
 import { inboxItemDto } from '../test/fixtures';
-import { useAnswerInbox, useWorkstreams } from './queries';
+import { useAnswerInbox, useInbox } from './queries';
 
 const CARD = inboxItemDto();
 
 function Answer() {
-  const history = useWorkstreams({ active: false });
+  const history = useInbox();
   const answer = useAnswerInbox();
   const [done, setDone] = useState(false);
   return (
@@ -44,7 +44,7 @@ describe('useAnswerInbox', () => {
       http.post(daemonUrl('/inbox/:id/answer'), () =>
         HttpResponse.json(inboxItemDto({ ...CARD, state: 'RESOLVED' })),
       ),
-      http.get(daemonUrl('/workstreams'), async () => {
+      http.get(daemonUrl('/inbox'), async () => {
         reads += 1;
         if (reads > 1) {
           rereadStarted = true;

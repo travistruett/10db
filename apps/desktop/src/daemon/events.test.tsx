@@ -1,11 +1,19 @@
 import { EventsHead, type DaemonEvent } from '@10db/contracts';
 import { screen, waitFor } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { http, HttpResponse, type HttpHandler } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { baseHandlers, daemonUrl, eventStream, renderWithDaemon, server } from '../test/daemon';
-import { daemonEvent } from '../test/fixtures';
-import { eventStreamUrl, invalidationsFor, useEventStream } from './events';
-import { useProjects } from './queries';
+import { daemonEvent, workstreamDto } from '../test/fixtures';
+import {
+  EVENT_INVALIDATIONS,
+  eventStreamUrl,
+  INVALIDATIONS,
+  invalidationsFor,
+  useEventStream,
+} from './events';
+import { useProjects, useWorkstreams } from './queries';
+import { runsOf } from './run-live';
 
 function Stream({ onEvent }: { readonly onEvent?: (event: DaemonEvent) => void }) {
   useEventStream(onEvent);
@@ -15,6 +23,11 @@ function Stream({ onEvent }: { readonly onEvent?: (event: DaemonEvent) => void }
 function ProjectCount() {
   const projects = useProjects();
   return <p data-testid="count">{projects.data?.length ?? '-'}</p>;
+}
+
+function RunState() {
+  const runs = useWorkstreams({ active: false });
+  return <p>{runs.data?.map((run) => run.state).join(',') ?? '-'}</p>;
 }
 
 /**
@@ -134,6 +147,75 @@ describe('useEventStream', () => {
       { timeout: 15_000 },
     );
     expect(new URL(urls[1] ?? 'ws://missing').searchParams.get('after')).toBe('42');
+  });
+
+  it('patches a changed run into the run list and reads no run list again', async () => {
+    const run = workstreamDto({ state: 'RUNNING' });
+    let listReads = 0;
+    const sockets: { send: (data: string) => void }[] = [];
+    server.use(
+      eventStream.addEventListener('connection', ({ client }) => {
+        sockets.push(client);
+      }),
+      http.get(daemonUrl('/workstreams'), () => {
+        listReads += 1;
+        return HttpResponse.json([run]);
+      }),
+      http.get(daemonUrl('/workstreams/:id'), () =>
+        HttpResponse.json({ ...run, state: 'WAITING_HUMAN' }),
+      ),
+      ...baseHandlers(),
+    );
+    renderWithDaemon(
+      <>
+        <Stream />
+        <RunState />
+      </>,
+    );
+    await screen.findByText('RUNNING');
+    // The stream's first open reads what is on screen once more; the event comes after it.
+    await waitFor(() => {
+      expect(sockets).toHaveLength(1);
+      expect(listReads).toBe(2);
+    });
+    sockets[0]?.send(
+      JSON.stringify(
+        daemonEvent({
+          seq: 9,
+          type: 'workstream.changed',
+          entityType: 'workstream',
+          entityId: run.id,
+          data: { from: 'RUNNING', to: 'WAITING_HUMAN', reason: null },
+        }),
+      ),
+    );
+    await screen.findByText('WAITING_HUMAN');
+    expect(listReads).toBe(2);
+  });
+
+  it('names a run for a session only when it starts or ends, never per tool call', () => {
+    const run = workstreamDto();
+    const queryClient = new QueryClient();
+    const ofSession = (type: DaemonEvent['type']) =>
+      runsOf(
+        queryClient,
+        daemonEvent({
+          type,
+          entityType: 'session',
+          entityId: 'ses_1',
+          data: { workstreamId: run.id },
+        }),
+        [],
+      );
+    expect(ofSession('session.started')).toEqual([run.id]);
+    expect(ofSession('session.ended')).toEqual([run.id]);
+    expect(ofSession('session.activity')).toEqual([]);
+    expect(ofSession('session.context')).toEqual([]);
+  });
+
+  it('names no run list for any event: a run changes by patching its row', () => {
+    const named = [...Object.values(INVALIDATIONS), ...Object.values(EVENT_INVALIDATIONS)].flat();
+    expect(named.filter((key) => key[0] === 'workstreams')).toEqual([]);
   });
 
   it('reads no task or goal list again for an event a session sends once per tool call', () => {

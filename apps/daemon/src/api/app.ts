@@ -20,6 +20,7 @@ import {
   KnowledgeReason,
   ListReachQuery,
   readListReach,
+  WorkstreamListQuery,
   PrincipleEdit,
   PrincipleId,
   PrincipleWrite,
@@ -2529,11 +2530,16 @@ export function createApp(deps: ApiDeps) {
     )
     .get(
       '/workstreams',
-      validator('query', (query): { active?: string } =>
-        typeof query['active'] === 'string' ? { active: query['active'] } : {},
-      ),
-      (c) =>
-        c.json(deps.services.listWorkstreams({ active: c.req.valid('query').active !== 'false' })),
+      validator('query', (value): WorkstreamListQuery => WorkstreamListQuery.parse(value)),
+      (c) => {
+        const query = c.req.valid('query');
+        return c.json(
+          deps.services.listWorkstreams({
+            active: query.active !== 'false',
+            reach: readListReach(query),
+          }),
+        );
+      },
     )
     .get('/workstreams/:id', (c) =>
       c.json(deps.services.readWorkstream(WorkstreamId.parse(c.req.param('id')))),
