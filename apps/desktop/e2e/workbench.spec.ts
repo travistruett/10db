@@ -650,7 +650,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   const share = page.getByRole('dialog', { name: 'Share for Review' });
   await expect(share.getByText(/router/i).first()).toBeVisible();
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
-  await share.getByRole('link', { name: 'Settings › Remote Access' }).click();
+  await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
   const links = page.getByRole('group', { name: 'Links' });
   await expect(links.getByText('No links yet.')).toBeVisible();

@@ -48,24 +48,33 @@ const EXPIRY = [
 
 const PASSWORD_MIN = 8;
 
-/** Where the one fix for a refusal is, or null when there is none. */
+/**
+ * Where the one fix for a refusal is, or null when there is none. Where the dialog links the fix, it says the
+ * problem in its own words (`words`, or the daemon's when null) and names the place only once, in the link.
+ */
 function fixOf(code: ShareRefusalCode) {
   switch (code) {
     case ShareRefusalCode.NoRouter:
-      return { section: SettingsSectionKey.RemoteAccess, label: 'Settings › Remote Access' };
+      return {
+        section: SettingsSectionKey.RemoteAccess,
+        label: 'Open Remote Access',
+        words: 'Connect this Mac to a review router first.',
+      };
     case ShareRefusalCode.NoGuestCommands:
       return {
         section: SettingsSectionKey.PagesAndPictures,
-        label: 'Settings › App Preview › Review Builds',
+        label: 'Add them in Review Builds',
+        words: "10db doesn't know how to build this project for a reviewer yet.",
       };
     case ShareRefusalCode.NoLoopback:
     case ShareRefusalCode.NoSandbox:
-      return { section: SettingsSectionKey.NetworkHosts, label: 'Settings › Sandbox' };
-    case ShareRefusalCode.ThreeLinks:
       return {
-        section: SettingsSectionKey.RemoteAccess,
-        label: 'Your links in Settings › Remote Access',
+        section: SettingsSectionKey.NetworkHosts,
+        label: 'Open Sandbox settings',
+        words: null,
       };
+    case ShareRefusalCode.ThreeLinks:
+      return { section: SettingsSectionKey.RemoteAccess, label: 'See your links', words: null };
     case ShareRefusalCode.Busy:
     case ShareRefusalCode.NotInPass:
     case ShareRefusalCode.Disk:
@@ -85,7 +94,7 @@ function Refusal({
   return (
     <Alert variant="light" color="yellow" icon={<IconAlertTriangle size={16} />} p="sm">
       <Stack gap={4}>
-        <Text size="sm">{words}</Text>
+        <Text size="sm">{fix?.words ?? words}</Text>
         {fix === null ? null : (
           <Anchor
             size="sm"
