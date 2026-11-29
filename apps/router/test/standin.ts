@@ -17,7 +17,9 @@ import { forwardToSocket } from './unix-forward.ts';
 
 const ROUTER = fileURLToPath(new URL('..', import.meta.url));
 export const STANDIN_DOMAIN = 'review.localhost';
-const CONTROL_HOST = '127.0.0.1';
+const LOOPBACK = '127.0.0.1';
+/** The control API's name, which reaches it only through a lookup or a `Host` header. */
+const CONTROL_HOST = `control.${STANDIN_DOMAIN}`;
 
 export interface StandinOptions {
   /** Answers every fetch of the tunnel's name instead of the socket its ingress names. */
@@ -31,7 +33,7 @@ export interface StandinRequest {
 }
 
 export interface Standin {
-  /** The control API's origin, `http://127.0.0.1:<port>`. */
+  /** The control API's origin by name, `http://control.review.localhost:<port>`, served on 127.0.0.1. */
   url: string;
   setupKey: string;
   domain: string;
@@ -93,7 +95,7 @@ async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
-    server.listen(0, CONTROL_HOST, () => {
+    server.listen(0, LOOPBACK, () => {
       const address = server.address();
       const port = typeof address === 'object' && address !== null ? address.port : 0;
       server.close(() => {
@@ -135,7 +137,7 @@ export async function startStandin(options: StandinOptions = {}): Promise<Standi
 
   const miniflare = new Miniflare(
     convertV4MiniflareOptions({
-      host: CONTROL_HOST,
+      host: LOOPBACK,
       port,
       modules: [{ type: 'ESModule', path: join(ROUTER, 'worker.js'), contents: script }],
       compatibilityDate: date,

@@ -12,7 +12,7 @@ import { ManualClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
 import { silentLogger } from '../src/log';
 import { createDoorHost } from '../src/review-door';
-import { createRouterConnection } from '../src/review-links';
+import { createControlClient, createRouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import {
   appHost,
@@ -27,6 +27,7 @@ import {
   roadFlow,
   roadRunning,
   sendTo,
+  standinLookup,
   startStandinRouter,
   type RoadWorld,
 } from './review-road-flow';
@@ -119,13 +120,14 @@ describe('the review road', () => {
         doorSocket: door.socketPath,
         clock,
         logger: silentLogger,
+        client: createControlClient({ keychain, lookup: standinLookup }),
       }),
       keychain,
       tunnel,
       door,
       address: started.url,
       setupKey: started.setupKey,
-      controlHost: '127.0.0.1',
+      controlHost: new URL(started.url).hostname,
       domain: DOMAIN,
       shellOrigin: (label) => `http://${label}.${DOMAIN}:${String(port)}`,
       send: sendTo(port),
