@@ -87,6 +87,26 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
         : current.appStartCommand,
     migrateCommand:
       current.migrateCommand === seed.migrateCommand ? next.migrateCommand : current.migrateCommand,
+    guestBuildCommand:
+      current.guestBuildCommand === seed.guestBuildCommand
+        ? next.guestBuildCommand
+        : current.guestBuildCommand,
+    guestStartCommand:
+      current.guestStartCommand === seed.guestStartCommand
+        ? next.guestStartCommand
+        : current.guestStartCommand,
+    guestLoginCommand:
+      current.guestLoginCommand === seed.guestLoginCommand
+        ? next.guestLoginCommand
+        : current.guestLoginCommand,
+    guestTeardownCommand:
+      current.guestTeardownCommand === seed.guestTeardownCommand
+        ? next.guestTeardownCommand
+        : current.guestTeardownCommand,
+    guestDocker: current.guestDocker === seed.guestDocker ? next.guestDocker : current.guestDocker,
+    guestBrowserHosts: sameList(current.guestBrowserHosts, seed.guestBrowserHosts)
+      ? next.guestBrowserHosts
+      : current.guestBrowserHosts,
     screens:
       JSON.stringify(current.screens) === JSON.stringify(seed.screens)
         ? next.screens

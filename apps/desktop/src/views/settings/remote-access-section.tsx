@@ -23,6 +23,7 @@ import { AlwaysOnHostCard } from './always-on-host-card';
 import { AfterRestartCard, StayOnCard } from './host-power-cards';
 import { REMOTE_ACCESS_GUIDE, RemoteAccessGuide } from './remote-access-guide';
 import { ReviewLinksCard } from './review-links-card';
+import { ReviewLinksTable } from './review-links-table';
 import { SettingsSectionKey } from './sections';
 import { SettingsCard } from './setting-row';
 import { SettingsPageHeader } from './settings-page';
@@ -453,6 +454,7 @@ function RemoteAccessHere() {
         </>
       )}
       <ReviewLinksCard />
+      <ReviewLinksTable />
       <RemoteAccessGuide guide={guide} />
     </Stack>
   );

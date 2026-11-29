@@ -1,0 +1,164 @@
+import {
+  CreateReviewLinkAnswer,
+  ReviewLinkDto,
+  ReviewLinkUrlDto,
+  ShareCheckDto,
+  type CreateReviewLinkBody,
+  type ReviewLinkId,
+  type TaskId,
+} from '@10db/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { readJson, type DaemonClient } from './client';
+import { useDaemon } from './provider';
+
+const LinkList = z.array(ReviewLinkDto);
+
+/** Prefix of everything about review links; `review_link.changed` invalidates by it. */
+export const reviewLinkKeys = {
+  all: ['review-links'] as const,
+  list: ['review-links', 'list'] as const,
+  one: (id: ReviewLinkId) => ['review-links', 'one', id] as const,
+  share: (taskId: TaskId) => ['review-links', 'share', taskId] as const,
+  url: (id: ReviewLinkId) => ['review-links', 'url', id] as const,
+};
+
+/** Every link the builder's clients can see, newest first as the daemon lists them. */
+export function useReviewLinks() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: reviewLinkKeys.list,
+    queryFn: async () => readJson(await client['review-links'].$get(), LinkList),
+  });
+}
+
+/** One link; null reads nothing. */
+export function useReviewLink(id: ReviewLinkId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.one(id),
+    enabled: id !== null,
+    queryFn: async () =>
+      id === null
+        ? null
+        : readJson(await client['review-links'][':id'].$get({ param: { id } }), ReviewLinkDto),
+  });
+}
+
+/** What Share would refuse for the page now, and its link that is still building. Read afresh at each open. */
+export function useShareCheck(taskId: TaskId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: reviewLinkKeys.share(taskId),
+    gcTime: 0,
+    queryFn: async () =>
+      readJson(await client['review-share'].$get({ query: { taskId } }), ShareCheckDto),
+  });
+}
+
+/** Reads a link's address. It is never kept: the caller copies or shows it and lets go. */
+export async function readLinkUrl(client: DaemonClient, id: ReviewLinkId): Promise<string> {
+  const answer = await readJson(
+    await client['review-links'][':id'].url.$get({ param: { id } }),
+    ReviewLinkUrlDto,
+  );
+  return answer.url;
+}
+
+/** The address while `enabled`, read again at each change and dropped with the dialog (`gcTime: 0`). */
+export function useReviewLinkUrl(id: ReviewLinkId | null, enabled: boolean) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.url(id),
+    enabled: id !== null && enabled,
+    gcTime: 0,
+    retry: false,
+    queryFn: async () => (id === null ? null : readLinkUrl(client, id)),
+  });
+}
+
+function useAfter() {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries({ queryKey: reviewLinkKeys.all });
+}
+
+/** Make Link. The address in its answer is never read: the dialog reads it from the route once the link is Ready. */
+export function useCreateReviewLink() {
+  const { client } = useDaemon();
+  const after = useAfter();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: CreateReviewLinkBody) =>
+      readJson(await client['review-links'].$post({ json: body }), CreateReviewLinkAnswer),
+    onSettled: () => {
+      void after();
+    },
+  });
+}
+
+/** One action on one link: New Link, End Sessions, Extend, or Revoke. */
+export const LinkAction = {
+  NewLink: 'new-link',
+  EndSessions: 'end-sessions',
+  Extend: 'extend',
+  Revoke: 'revoke',
+} as const;
+export type LinkAction = (typeof LinkAction)[keyof typeof LinkAction];
+
+export function useLinkAction() {
+  const { client } = useDaemon();
+  const after = useAfter();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async ({
+      id,
+      action,
+    }: {
+      readonly id: ReviewLinkId;
+      readonly action: LinkAction;
+    }) => {
+      const param = { param: { id } };
+      const link = client['review-links'][':id'];
+      switch (action) {
+        case LinkAction.NewLink:
+          return readJson(await link['new-link'].$post(param), ReviewLinkDto);
+        case LinkAction.EndSessions:
+          return readJson(await link['end-sessions'].$post(param), ReviewLinkDto);
+        case LinkAction.Extend:
+          return readJson(await link.extend.$post(param), ReviewLinkDto);
+        case LinkAction.Revoke:
+          return readJson(await link.$delete(param), ReviewLinkDto);
+      }
+    },
+    onSettled: () => {
+      void after();
+    },
+  });
+}
+
+/** Stop in the dialog, which is Revoke of the link that is building. */
+export function useRevokeLink() {
+  const { client } = useDaemon();
+  const after = useAfter();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (id: ReviewLinkId) =>
+      readJson(await client['review-links'][':id'].$delete({ param: { id } }), ReviewLinkDto),
+    onSettled: () => {
+      void after();
+    },
+  });
+}
+
+/** End All: every link that hasn't ended. */
+export function useRevokeAll() {
+  const { client } = useDaemon();
+  const after = useAfter();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () => readJson(await client['review-links']['revoke-all'].$post(), LinkList),
+    onSettled: () => {
+      void after();
+    },
+  });
+}

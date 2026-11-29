@@ -1,0 +1,60 @@
+import { ReviewLinkState, type ReviewLinkId } from '@10db/contracts';
+import { Loader, Modal, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
+import { useReviewLink, useShareCheck } from '../../daemon/review-link-queries';
+import { ShareForm, type ShareTarget } from './share-form';
+import { ShareBuilding, ShareGone, ShareReady } from './share-progress';
+
+/**
+ * Share for Review: the form, the four steps while the link builds, and the address once it is Ready. A link of
+ * the page that is still building opens straight on its steps. The dialog follows the link by
+ * `review_link.changed`; closing it stops nothing.
+ */
+export function ShareForReview({
+  target,
+  onClose,
+}: {
+  readonly target: ShareTarget;
+  readonly onClose: () => void;
+}) {
+  const check = useShareCheck(target.taskId);
+  // The link this dialog made or follows; 'form' is Try Again after a failure.
+  const [own, setOwn] = useState<ReviewLinkId | 'form' | null>(null);
+  // The page's building link, kept once seen: it stops being the page's building link when it turns Ready, and
+  // the dialog must stay on it then.
+  const [building, setBuilding] = useState<ReviewLinkId | null>(null);
+  const current = check.data?.building ?? null;
+  if (current !== null && building !== current) setBuilding(current);
+  const followed = own === 'form' ? null : (own ?? building);
+  const found = useReviewLink(followed);
+  const link = followed === null ? null : (found.data ?? null);
+  return (
+    <Modal opened onClose={onClose} title="Share for Review" size={520} centered>
+      <Stack gap="md">
+        {followed === null ? (
+          <ShareForm target={target} check={check.data ?? null} onMade={setOwn} onClose={onClose} />
+        ) : link === null ? (
+          found.isError ? (
+            <Text size="sm" c="red">
+              {found.error.message}
+            </Text>
+          ) : (
+            <Loader size="sm" />
+          )
+        ) : link.state === ReviewLinkState.Creating || link.state === ReviewLinkState.Failed ? (
+          <ShareBuilding
+            link={link}
+            onStopped={onClose}
+            onTryAgain={() => {
+              setOwn('form');
+            }}
+          />
+        ) : link.state === ReviewLinkState.Ready ? (
+          <ShareReady link={link} onDone={onClose} />
+        ) : (
+          <ShareGone link={link} onDone={onClose} />
+        )}
+      </Stack>
+    </Modal>
+  );
+}

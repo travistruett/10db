@@ -1,0 +1,251 @@
+import { ReviewLinkProgress, ReviewLinkState, type ReviewLinkDto } from '@10db/contracts';
+import {
+  Box,
+  Button,
+  CopyButton,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  TextInput,
+  ThemeIcon,
+} from '@mantine/core';
+import { IconCheck, IconCircleDashed, IconCopy, IconX } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
+import { DaemonRequestError } from '../../daemon/client';
+import { useReviewLinkUrl, useRevokeLink } from '../../daemon/review-link-queries';
+import { useNow } from '../../shell/relative';
+import { ShareStepState, shareSteps } from './share-steps';
+
+function StepIcon({ state }: { readonly state: ShareStepState }) {
+  switch (state) {
+    case ShareStepState.Done:
+      return (
+        <ThemeIcon size={18} radius="xl" color="teal" variant="light">
+          <IconCheck size={12} />
+        </ThemeIcon>
+      );
+    case ShareStepState.Running:
+      return <Loader size={16} />;
+    case ShareStepState.Failed:
+      return (
+        <ThemeIcon size={18} radius="xl" color="red" variant="light">
+          <IconX size={12} />
+        </ThemeIcon>
+      );
+    case ShareStepState.Waiting:
+      return <IconCircleDashed size={18} stroke={1.5} color="var(--mantine-color-dimmed)" />;
+  }
+}
+
+function Step({
+  state,
+  label,
+  detail,
+}: {
+  readonly state: ShareStepState;
+  readonly label: string;
+  readonly detail: string | null;
+}) {
+  return (
+    <Group gap="sm" wrap="nowrap" align="flex-start">
+      <Box w={18} style={{ flex: 'none' }}>
+        <StepIcon state={state} />
+      </Box>
+      <Stack gap={0}>
+        <Text
+          size="sm"
+          {...(state === ShareStepState.Waiting ? { c: 'dimmed' } : {})}
+          {...(state === ShareStepState.Failed ? { c: 'red' } : {})}
+        >
+          {label}
+        </Text>
+        {detail === null ? null : (
+          <Text size="xs" c={state === ShareStepState.Failed ? 'red' : 'dimmed'}>
+            {detail}
+          </Text>
+        )}
+      </Stack>
+    </Group>
+  );
+}
+
+function Subtitle({ link }: { readonly link: ReviewLinkDto }) {
+  return (
+    <Text size="sm" c="dimmed">
+      {`${link.name} gets their own copy of ${link.pageLabel} as it is right now, your uncommitted changes included. Your dev server is not touched.`}
+    </Text>
+  );
+}
+
+/** The four steps of a link being made, from `progress`; a failure turns the step it stopped at red. */
+export function ShareBuilding({
+  link,
+  onStopped,
+  onTryAgain,
+}: {
+  readonly link: ReviewLinkDto;
+  readonly onStopped: () => void;
+  readonly onTryAgain: () => void;
+}) {
+  const stop = useRevokeLink();
+  const now = useNow(1000);
+  const failed = link.state === ReviewLinkState.Failed;
+  // A failed link no longer reports where it was, so the last step seen stands.
+  const [seen, setSeen] = useState<{ readonly at: ReviewLinkProgress; readonly since: number }>(
+    () => ({ at: link.progress ?? ReviewLinkProgress.Copying, since: now }),
+  );
+  if (link.progress !== null && link.progress !== seen.at)
+    setSeen({ at: link.progress, since: now });
+  const steps = shareSteps(link.name, seen.at, failed);
+  const seconds = Math.max(0, Math.round((now - seen.since) / 1000));
+  return (
+    <>
+      <Subtitle link={link} />
+      <Stack gap="xs">
+        {steps.map((step) => (
+          <Step
+            key={step.progress}
+            state={step.state}
+            label={step.label}
+            detail={
+              step.state === ShareStepState.Running
+                ? `${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'} so far`
+                : step.state === ShareStepState.Failed
+                  ? (link.failure ?? 'It stopped.')
+                  : null
+            }
+          />
+        ))}
+      </Stack>
+      {failed ? null : (
+        <Text size="xs" c="dimmed">
+          This takes a minute or two. You can close this window: the link appears in Settings ›
+          Remote Access when it's ready.
+        </Text>
+      )}
+      {stop.isError ? (
+        <Text size="xs" c="red">
+          {stop.error.message}
+        </Text>
+      ) : null}
+      <Group justify="flex-end" gap="xs">
+        {failed ? (
+          <>
+            <Button variant="default" onClick={onStopped}>
+              Done
+            </Button>
+            <Button onClick={onTryAgain}>Try Again</Button>
+          </>
+        ) : (
+          <Button
+            variant="default"
+            loading={stop.isPending}
+            onClick={() => {
+              stop.mutate(link.id, { onSuccess: onStopped });
+            }}
+          >
+            Stop
+          </Button>
+        )}
+      </Group>
+    </>
+  );
+}
+
+/** What the dialog says of a link that has ended or broken while it was open. */
+export function ShareGone({
+  link,
+  onDone,
+}: {
+  readonly link: ReviewLinkDto;
+  readonly onDone: () => void;
+}) {
+  return (
+    <>
+      <Subtitle link={link} />
+      <Text size="sm">
+        {link.state === ReviewLinkState.Broken
+          ? `This link broke: ${link.failure ?? 'it stopped serving.'}`
+          : 'This link was ended.'}
+      </Text>
+      <Group justify="flex-end">
+        <Button onClick={onDone}>Done</Button>
+      </Group>
+    </>
+  );
+}
+
+function Ok({ children }: { readonly children: ReactNode }) {
+  return (
+    <Group gap="xs">
+      <ThemeIcon size={20} radius="xl" color="teal" variant="light">
+        <IconCheck size={13} />
+      </ThemeIcon>
+      <Text size="sm" fw={500}>
+        {children}
+      </Text>
+    </Group>
+  );
+}
+
+/**
+ * The address, read from the route and again at each change, so a New Link from the list shows the new one.
+ * It is never kept: the query is dropped with the dialog.
+ */
+export function ShareReady({
+  link,
+  onDone,
+}: {
+  readonly link: ReviewLinkDto;
+  readonly onDone: () => void;
+}) {
+  const address = useReviewLinkUrl(link.id, true);
+  const ended = address.error instanceof DaemonRequestError && address.error.status === 409;
+  const url = address.data ?? null;
+  return (
+    <>
+      <Subtitle link={link} />
+      {ended ? (
+        <Text size="sm">This link was ended.</Text>
+      ) : (
+        <>
+          <Ok>{`${link.name} can open it now.`}</Ok>
+          <Group gap="xs" wrap="nowrap">
+            <TextInput
+              aria-label="Link address"
+              value={url ?? ''}
+              readOnly
+              style={{ flex: 1 }}
+              styles={{
+                input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 },
+              }}
+            />
+            <CopyButton value={url ?? ''}>
+              {({ copied, copy }) => (
+                <Button
+                  disabled={url === null}
+                  leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                  onClick={copy}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+              )}
+            </CopyButton>
+          </Group>
+          {address.isError ? (
+            <Text size="xs" c="red">
+              {address.error.message}
+            </Text>
+          ) : null}
+          <Text size="sm" c="dimmed">
+            {`Send it to ${link.name}. It works until ${new Date(link.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, and their notes come to your Inbox. You can copy it again from Settings › Remote Access.`}
+          </Text>
+        </>
+      )}
+      <Group justify="flex-end">
+        <Button onClick={onDone}>Done</Button>
+      </Group>
+    </>
+  );
+}
