@@ -169,7 +169,7 @@ test('answering a question with a digit and Enter selects the next row and lower
 test('an acceptance card shows what it could not confirm and what Looks Done does', async ({
   page,
 }) => {
-  const title = 'Check these criteria: Greet by name';
+  const title = "10db couldn't confirm this is done: Greet by name";
   execFileSync(
     'pnpm',
     [
