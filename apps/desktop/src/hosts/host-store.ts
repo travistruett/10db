@@ -76,15 +76,20 @@ export async function forgetHostToken(url: string): Promise<void> {
 }
 
 /**
- * Deletes the host's entry and token, then reloads onto This Mac when it was the one shown.
- * @public
+ * Deletes the host's entry and token, then reloads onto This Mac when it was the one shown. For the shown host,
+ * `revoke` (its `DELETE /devices/me`) runs once the 401 watcher stands down; its failure never stops the removal.
  */
-export async function removeHost(url: string): Promise<void> {
+export async function removeHost(
+  url: string,
+  options: { revoke?: () => Promise<void> } = {},
+): Promise<void> {
   const { selected } = await readHostState();
   if (selected !== url) {
     await hostCommand('remove_host', { url });
     return;
   }
+  leaving = true;
+  await options.revoke?.().catch(() => undefined);
   await leaveWith('remove_host', { url });
   window.location.reload();
 }

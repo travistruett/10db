@@ -34,8 +34,11 @@ maps `mac.e2e.ts.net`, `ignoreHTTPSErrors`) at 412 x 915 pairs on `/app/pair#cod
 Inbox, and checks the Mac's dialog closed and the card is gone. It then ends with a second window, another Mac's
 app: its own Chromium (`--host-resolver-rules=MAP mac.e2e.ts.net:4319 127.0.0.1:<port>`) on a second stand-in
 that sends `Origin: tauri://localhost` (`windowOrigin`), with the shell's host list and token held in the spec's
-process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by name and code, checks every request
-then goes to the host and no URL or web storage holds the token, and Revoke on the main page brings up Pair Again.
+process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by name and code in Settings › Host, checks every request
+then goes to the host and no URL or web storage holds the token, and that the rail names the host. The switcher's This
+Mac reloads onto this Mac's daemon with no request to the host; with the stand-in closed, choosing the host shows
+it unreachable with Retry and Use This Mac; a faked newer `/health` shows which side is older. Revoke on the main
+page brings up Pair Again. The window's screenshots are attached to the test.
 `prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
