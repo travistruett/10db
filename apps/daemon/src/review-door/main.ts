@@ -12,8 +12,9 @@ import type { Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
+import { FIXED_HEADERS } from './adapter';
 import type { OpenAnswer } from './forward';
-import { LinkLimits } from './limits';
+import { LinkLimits, type LabelUse } from './limits';
 import { DoorInLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { answerRequest, refuseConnect, refuseUpgrade } from './requests';
 import { DoorTable, TABLE_FILE } from './table';
@@ -26,6 +27,8 @@ const MAX_HEADER_BYTES = 64 * 1024;
 const CHECK_INTERVAL_MS = 1_000;
 /** A kept-alive socket with no next request for this long is closed. */
 const KEEP_ALIVE_MS = 5_000;
+/** The shortest time between two reports of the counts that changed. */
+const USED_EVERY_MS = 10_000;
 
 const dir = process.argv[2];
 if (dir === undefined || !isAbsolute(dir)) {
@@ -40,8 +43,29 @@ let key: Buffer | null = null;
 let table: DoorTable | null = null;
 let dropped = 0;
 let listening: Promise<void> | null = null;
-const limits = new LinkLimits();
 const answers = new Set<OpenAnswer>();
+let usedTimer: NodeJS.Timeout | null = null;
+let usedAt = 0;
+
+function writeUse(use: readonly LabelUse[]): void {
+  for (const { label, quotaFrom, bytes } of use)
+    process.stdout.write(lineOf({ kind: 'used', label, quotaFrom, bytes }));
+}
+
+/** A count changed: its `used` line goes out at most once every 10 s. */
+function countChanged(): void {
+  if (usedTimer !== null) return;
+  usedTimer = setTimeout(
+    () => {
+      usedTimer = null;
+      usedAt = Date.now();
+      writeUse(limits.takeUse(false));
+    },
+    Math.max(0, usedAt + USED_EVERY_MS - Date.now()),
+  );
+}
+
+const limits = new LinkLimits(countChanged);
 
 function serve(request: IncomingMessage, response: ServerResponse): void {
   // The socket binds only on the key line, so a request never comes without a key.
@@ -66,7 +90,11 @@ function serve(request: IncomingMessage, response: ServerResponse): void {
     process.stderr.write('review door: a request failed\n');
     if (response.headersSent) response.destroy();
     else {
-      response.writeHead(502, { 'Content-Length': '0' });
+      response.writeHead(502, [
+        ...FIXED_HEADERS.flatMap(([name, value]) => [name, value]),
+        'Content-Length',
+        '0',
+      ]);
       response.end();
     }
   }
@@ -144,8 +172,10 @@ async function reload(folder: string, version: number): Promise<void> {
     return;
   }
   table = read;
-  limits.setTable(read);
+  const ended = limits.setTable(read);
   await endGone(read);
+  // Every count goes out before the table, so the daemon holds them all once it is reported.
+  writeUse([...ended, ...limits.takeUse(true)]);
   process.stdout.write(lineOf({ kind: 'table', version }));
 }
 

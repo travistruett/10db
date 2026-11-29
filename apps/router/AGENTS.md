@@ -26,8 +26,10 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   the object hands the check's `hello` back to the Worker (`ControlAnswer.hello`) and the shell's Send leaves the
   mail hint to the Worker. Only the head is timed (4 s); a timeout, 502 or 530 is the asleep page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host, in any
   spelling: the guard decodes escapes, collapses slashes, resolves dot segments and ignores case. The door
-  key is kept per isolate for 60 s; a 401 under a cached key asks the object again and, when the key changed
-  and the request has no body, sends once more, so a rotation doesn't wait out the cache.
+  key is kept per isolate for 60 s; the door's own 401 (it carries `DOOR_REFUSED_HEADER`) under a cached key
+  asks the object again and, when the key changed and the request has no body, sends once more, so a rotation
+  doesn't wait out the cache. An app's 401 is streamed as it is, with no object read, and the mark is removed
+  from every answer the Worker sends.
 - **Origins** come only from `DOMAIN`, `CONTROL_HOST`, `PUBLIC_SCHEME` and `PUBLIC_PORT` (`env.ts`); an empty
   variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
   answers the reload page (409).

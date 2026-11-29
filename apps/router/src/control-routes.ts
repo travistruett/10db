@@ -201,8 +201,13 @@ async function route(
 }
 
 /** A check's door half, sent from the Worker: the install object's own fetch can't reach the tunnel. */
-async function withHello(json: string, ask: HelloAsk, config: RouterConfig): Promise<string> {
-  const hello = await doorHello({ domain: config.domain, ...ask });
+async function withHello(
+  json: string,
+  install: ReviewInstallId,
+  ask: HelloAsk,
+  config: RouterConfig,
+): Promise<string> {
+  const hello = await doorHello({ domain: config.domain, install, ...ask });
   const checked: RouterCheckAnswer = {
     ...RouterCheckAnswer.parse(JSON.parse(json)),
     ok: hello.status === 200 && hello.doorTime !== null,
@@ -233,7 +238,7 @@ export async function controlRoutes(
   const body =
     answer.hello === null || answer.json === null
       ? answer.json
-      : await withHello(answer.json, answer.hello, config);
+      : await withHello(answer.json, install, answer.hello, config);
   return new Response(body, {
     status: answer.status,
     headers:

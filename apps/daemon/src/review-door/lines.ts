@@ -1,3 +1,4 @@
+import { ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The socket's file name in the door's folder. */
@@ -18,6 +19,13 @@ export const DoorOutLine = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('table'), version: z.number().int().nonnegative() }),
   /** A signed `POST /__10db/mail` came in: the daemon pulls notes now. */
   z.strictObject({ kind: z.literal('mail') }),
+  /** The answer bytes a label has sent since its `quotaFrom`, in this run of the door. */
+  z.strictObject({
+    kind: z.literal('used'),
+    label: ReviewLabel,
+    quotaFrom: z.iso.datetime(),
+    bytes: z.int().nonnegative(),
+  }),
 ]);
 export type DoorOutLine = z.infer<typeof DoorOutLine>;
 
