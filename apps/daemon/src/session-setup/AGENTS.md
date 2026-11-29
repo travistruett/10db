@@ -7,6 +7,13 @@
   `loadedLine` gives only their count, so no path is named twice). It reads checkout files only through
   the safe reader (`readRepoConfigFile` from `sessions`), never by following a link; the builder's own file may
   be a link, but never into ground a lane can write.
+- It reads them as Claude Code does: block HTML comments are dropped (`stripBlockComments`; not inside a code
+  fence, not one that opens mid-line), a rule's frontmatter is never inlined, and a rule whose `paths:` globs
+  overlap none of the task's area globs (`scope`, by `globsOverlap`) is left out with `OUT_OF_SCOPE_REASON`.
+  A task with no known area, and every caller but the runner, passes `scope: null`, which loads every rule.
+  Because 10db inlines them, a lane's env sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS`
+  (`sessions/claude-query-options.ts`), so an unsandboxed lane, which loads `project` settings, does not
+  load CLAUDE.md and the rules a second time.
 - The builder's own MCP servers (`your-mcp-*.ts`): `readYourMcpConfig` reads `~/.claude.json`, `~/.codex/config.toml`
   and the enabled plugins' servers; `yourMcpConfigHash` is what an approval covers (secret-named env values and
   URLs with userinfo are masked); `planYourMcp` and `yourMcpForSession` plan one session's servers from the

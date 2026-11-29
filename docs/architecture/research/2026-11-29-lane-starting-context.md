@@ -24,6 +24,11 @@
   `ENABLE_TOOL_SEARCH=true` themselves (`laneToolSearchEnv`), so a lane on Bedrock, an API key or a gateway
   defers its tools as the plan does, and run with auto memory off, as you decided (`autoMemoryEnabled:
 false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpanded.
+- **Instructions read as Claude Code reads them.** A rule with `paths:` loads only in a lane whose areas
+  it names, block HTML comments are dropped, and an unsandboxed lane no longer gets CLAUDE.md and the
+  rules twice. The root `AGENTS.md` is 176 lines, its git-guard detail moved to `tests/repo/AGENTS.md`.
+  Instructions per lane call: 8,238 tokens measured before, about 7,500 after (an estimate; see
+  [Instructions per lane call](#instructions-per-lane-call)).
 - **How to turn an item off.** Settings › a project › Trust has a card each for Your Skills, Your Plugins,
   Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
   Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
@@ -228,6 +233,34 @@ instructions and no agents, so they keep the task's character counts and stay ou
 
 The brief measured is the newest lane's brief in the transcripts, with its left-out text in the old
 form and in the new one. The 10db tools' "after" figure includes the names of the deferred tools.
+
+## Instructions per lane call
+
+The `prompt_snapshot` row: `readInstructions` over this repo with the default switches, then
+`setupPromptText`.
+
+| When   | Tokens per call | How                                                                 |
+| ------ | --------------: | ------------------------------------------------------------------- |
+| Before |           8,238 | measured (`measure:lane-context`, the plan login)                   |
+| After  |     about 7,500 | estimate: the root `AGENTS.md` fell from 16,927 to 13,968 bytes, /4 |
+
+- **Where the cut comes from.** Only `AGENTS.md`: its git-guard detail (the discard and `branch -D`
+  exceptions, how a bare push is judged, the subagent and away denies, the guard's other asks and its
+  off switch) moved verbatim to `tests/repo/AGENTS.md`, which 10db's reader does not inline and Codex
+  loads only for work under `tests/repo`. This repo's two rules have no `paths:` and no file has a block
+  comment, so those two changes cut nothing here; they cut a project whose rules are path-scoped.
+- **The estimate is replaced by the next run.** A lane can't read the Claude login, so the after
+  figure is bytes / 4. The builder's next `measure:lane-context --usage --write` measures it.
+- **An unsandboxed lane loaded the rules twice.** It passes `settingSources: ['project']`, so Claude Code
+  loaded CLAUDE.md and `.claude/rules` itself, on top of 10db's inlined text and even with the Project
+  instructions switch off. Here that was the two rules, 5,522 bytes (about 1,400 tokens) more per call.
+  A lane's env now sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`; a sandboxed lane loads no settings and was
+  never affected.
+- **The `@` import stays unexpanded.** The builder's `~/.claude/CLAUDE.md` is one `@` line naming their
+  agent-os `AGENTS.md` (about 2,500 tokens). 10db's reader does not expand imports, so a lane gets the
+  pointer only. Expanding it adds those tokens to every call, so it is the builder's call.
+- **Codex** reads the same filtered text through `codexDeveloperInstructions`, and loads no `AGENTS.md`
+  of its own in an untrusted lane, so it gets the same cut.
 
 ## What is not cut, and why
 
