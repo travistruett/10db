@@ -233,7 +233,7 @@ export function createStallSweep(deps: {
       const at = getAppSetting(db, stallKeptKey(batchStallKey(batch.id)));
       return typeof at === 'string' && now.getTime() - Date.parse(at) <= STALL.batchMovingMs;
     };
-    const batches = listBatches(db, {
+    const watched = listBatches(db, {
       states: [BatchState.Open, BatchState.Shipping, BatchState.Cutting],
     })
       .filter(inLive)
@@ -243,11 +243,19 @@ export function createStallSweep(deps: {
         named.add(batchStallKey(batch.id));
         return false;
       })
-      .filter((batch) => !kept(batch))
-      .map((batch) => ({
-        batch,
-        members: latestPerTask(listWorkstreams(db, { batchId: batch.id })),
-      }));
+      .filter((batch) => !kept(batch));
+    // One read of every watched batch's runs, in the order `listWorkstreams` gives, grouped by batch.
+    const runsOf = new Map<BatchId, WorkstreamDto[]>();
+    for (const run of listWorkstreams(db, { batchIds: watched.map((batch) => batch.id) })) {
+      if (run.batchId === null) continue;
+      const runs = runsOf.get(run.batchId) ?? [];
+      runs.push(run);
+      runsOf.set(run.batchId, runs);
+    }
+    const batches = watched.map((batch) => ({
+      batch,
+      members: latestPerTask(runsOf.get(batch.id) ?? []),
+    }));
     const open = new Map(
       cardsResolvedByEvent(db, null).flatMap(({ item, when }) => {
         if (when.event !== 'stall_cleared') return [];

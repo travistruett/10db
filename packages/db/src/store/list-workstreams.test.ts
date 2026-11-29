@@ -2,9 +2,11 @@ import {
   EvidenceKind,
   LEFT_OUT_NOTICE_KEY,
   REVERT_COMMIT_LINE,
+  type BatchId,
   type WorkstreamId,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { insertBatch } from './batches';
 import { insertEvidence } from './evidence';
 import { insertSession } from './sessions';
 import type { Store } from './store';
@@ -93,16 +95,42 @@ describe('listWorkstreams', () => {
     expect(ids.map((id) => byId.get(id)?.revertTold)).toEqual([true, false, false, false]);
     expect(byId.get(plain)).toMatchObject({ sessionCount: 1, taskTitle: 'plain' });
 
-    const queries = (): number => {
+    const queries = (filter: Parameters<typeof listWorkstreams>[1] = {}): number => {
       const prepare = vi.spyOn(store.db.$client, 'prepare');
-      listWorkstreams(store.db);
+      listWorkstreams(store.db, filter);
       const count = prepare.mock.calls.length;
       prepare.mockRestore();
       return count;
     };
+    // The stall sweep reads every watched batch's runs together, and the Linear reporter one task's.
+    const runInBatch = (title: string): BatchId =>
+      store.write((ctx) => {
+        const batch = insertBatch(ctx, {
+          projectId: project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: `/w/${title}`,
+        });
+        const task = insertTask(ctx, project.id, {
+          title,
+          acceptanceCriteria: ['x'],
+          areas: ['api'],
+        });
+        insertWorkstream(ctx, task.id, { batchId: batch.id, first });
+        return batch.id;
+      }).value;
+    const plainTask = getWorkstream(store.db, plain).taskId;
+    const firstBatch = runInBatch('first batch');
     const few = queries();
+    const fewByBatch = queries({ batchIds: [firstBatch] });
+    const fewByTask = queries({ projectId: project.id, taskId: plainTask });
     expect(few).toBeGreaterThan(0);
+    const moreBatches = [firstBatch, runInBatch('second batch'), runInBatch('third batch')];
     for (let n = 0; n < 10; n++) record(run(`More ${String(n)}`), EvidenceKind.Builder, told);
     expect(queries()).toBe(few);
+    expect(queries({ batchIds: moreBatches })).toBe(fewByBatch);
+    expect(queries({ projectId: project.id, taskId: plainTask })).toBe(fewByTask);
+    expect(listWorkstreams(store.db, { batchIds: moreBatches })).toHaveLength(3);
+    expect(listWorkstreams(store.db, { projectId: project.id, taskId: plainTask })).toHaveLength(1);
   });
 });
