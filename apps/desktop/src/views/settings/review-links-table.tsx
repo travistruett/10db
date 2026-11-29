@@ -23,9 +23,18 @@ import { fromNow, useNow } from '../../shell/relative';
 import { MenuAction } from '../workbench/menu-action';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 
-/** A link ended on this Mac stays until the router has been told; one it has been told of leaves. */
+/**
+ * A link ended on this Mac stays until the router has been told; one it has been told of leaves. A failed link
+ * is not listed: the dialog showed its failure.
+ */
 function listed(link: ReviewLinkDto): boolean {
+  if (link.state === ReviewLinkState.Failed) return false;
   return link.state !== ReviewLinkState.Ended || link.routerToldAt === null;
+}
+
+/** What End All ends: the links still serving or being made. */
+function endable(link: ReviewLinkDto): boolean {
+  return link.state !== ReviewLinkState.Ended;
 }
 
 function stateOf(link: ReviewLinkDto): { readonly tone: ConnectionTone; readonly line: string } {
@@ -145,6 +154,7 @@ export function ReviewLinksTable() {
   const [ending, setEnding] = useState(false);
   const [note, setNote] = useState<RowNote | null>(null);
   const rows = (links.data ?? []).filter(listed);
+  const endableCount = rows.filter(endable).length;
   const run = (link: ReviewLinkDto, action: LinkAction, done: () => void = () => undefined) => {
     setNote(null);
     act.mutate(
@@ -162,7 +172,14 @@ export function ReviewLinksTable() {
     setNote(null);
     try {
       // Read for the copy and let go: the address is held nowhere.
-      await navigator.clipboard.writeText(await readLinkUrl(client, link.id));
+      // The item holds a promise, so the write starts inside the click; WebKit refuses one made after an await.
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': readLinkUrl(client, link.id).then(
+            (u) => new Blob([u], { type: 'text/plain' }),
+          ),
+        }),
+      ]);
       setNote({ id: link.id, text: 'Link copied', failed: false });
     } catch (error) {
       setNote({
@@ -177,9 +194,9 @@ export function ReviewLinksTable() {
     <Stack gap="xs" role="group" aria-label="Links">
       <Group justify="space-between">
         <Text fw={600}>Links</Text>
-        {rows.length === 0 ? null : (
+        {endableCount === 0 ? null : (
           <Button
-            variant="default"
+            variant="light"
             size="xs"
             color="red"
             onClick={() => {
@@ -261,8 +278,7 @@ export function ReviewLinksTable() {
                       <Text size="sm">{fromNow(link.expiresAt, now)}</Text>
                     </Table.Td>
                     <Table.Td>
-                      {link.state === ReviewLinkState.Ended ||
-                      link.state === ReviewLinkState.Failed ? null : (
+                      {link.state === ReviewLinkState.Ended ? null : (
                         <LinkMenu
                           link={link}
                           now={now}
@@ -319,7 +335,7 @@ export function ReviewLinksTable() {
           });
         }}
       >
-        {`${String(rows.length)} ${rows.length === 1 ? 'link stops' : 'links stop'} working at once. Notes already sent still arrive.`}
+        {`${String(endableCount)} ${endableCount === 1 ? 'link stops' : 'links stop'} working at once. Notes already sent still arrive.`}
       </ConfirmModal>
     </Stack>
   );
