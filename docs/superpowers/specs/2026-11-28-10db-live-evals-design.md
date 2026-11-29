@@ -4,8 +4,8 @@
 which waited on one product call: may a spend limit let 10db run live evals unattended? The builder answered yes
 (`decisions/2026-11-28-a-daily-eval-allowance-lets-10db-run-live-evals-unattended.md`).
 
-**Status: ready to plan once its round-2 review clears.** Round 1 (Fable 5.2) found 22 findings, ten blocking; this
-text answers them. Round 2 reviews this text.
+**Status: ready to plan.** Round 1 (Fable 5.2) found 22 findings, ten blocking, answered here; round 2 (Fable 5.2)
+found none blocking. The task review's one, what makes a suite run by itself, is settled in §4: the builder confirms.
 
 ## Brief
 
@@ -17,9 +17,9 @@ to you. Spend stays under a daily eval allowance per project ($5, Settings › B
 skipped, not waited for: the task goes on with "Eval not run: today's allowance is spent · Run", and one Inbox item
 a day says how many were skipped.
 
-**What the Ampsio document-facts task will show.** Today, nothing: it needs slices 0–4 here and a small Ampsio
-task that gives its calibration eval a report 10db can read (§9). After that, a task that changes document-facts
-extraction gets one line on its card, most often:
+**What the Ampsio document-facts task will show.** Today, nothing: it needs slices 0–4 here, a small Ampsio
+task that gives its calibration eval a report 10db can read (§9), and your one click confirming that run path.
+After that, a task that changes document-facts extraction gets one line on its card, most often:
 
 > Document facts · **No drop seen** · 24 cases · can only see ~25 pts · $0.31 (the cost is an example)
 
@@ -38,10 +38,13 @@ once the Ampsio task adds passages the lane never sees. To see smaller drops Amp
 **What you need to decide.**
 1. **The cut** (the table at the end): slices 0–4 and the Ampsio task are marked needed; replay, direct Anthropic
    and OpenAI keys, and Bedrock are marked later. Say if any should move.
-2. **Whether to give 10db an OpenRouter provisioning key**, once, in Settings › Billing. Nothing runs by itself
-   without it; the spike (slice 0) is the first use.
+2. **Two things only you can give.** An OpenRouter provisioning key, once, in Settings › Billing (the spike, slice 0,
+   is its first use). And **Let It Run By Itself** on each suite's live preview (Evals page) once you've read its run
+   path: for document facts, after Ampsio's task lands. The assessor only proposes one; your click lapses when the
+   run path changes on main, until you click again. Nothing runs by itself without both.
 3. **Five calls made for you, which stand unless you say otherwise:**
-   - On by default at $5 a day per project. *If wrong:* up to $5 a day you didn't expect.
+   - On by default at $5 a day per project, for the suites you've confirmed. *If wrong:* up to $5 a day you didn't
+     expect.
    - Skip, never wait, when the allowance is spent. *If wrong:* a change reaches acceptance without live
      evidence on a busy day; Run is one click.
    - OpenRouter first; direct Anthropic, OpenAI and Bedrock suites stay a click and say what they lack.
@@ -72,7 +75,7 @@ once the Ampsio task adds passages the lane never sees. To see smaller drops Amp
 ```mermaid
 flowchart TD
   A[Lane changes code] --> G[Gate passes, free arm included]
-  G --> C{Changed files match a suite<br/>whose mode is auto and ready?}
+  G --> C{Changed files match a suite<br/>whose mode is auto and ready,<br/>the builder having confirmed it?}
   C -- no --> R[Review and delivery as today]
   C -- yes --> E{Estimate fits today's<br/>eval allowance?}
   E -- no --> K[Skipped: card line with Run;<br/>one Inbox item a day] --> R
@@ -92,17 +95,18 @@ flowchart TD
 ## 1. When an eval starts
 
 - **Trigger.** After a run's gate passes, `evalCoverageAfter` matches the run's changed files against the snapshot
-  taken at the run's start (unchanged). Each matched suite whose mode is **auto** and whose row is **ready** (§3)
+  taken at the run's start (unchanged). Each matched suite whose mode is **auto** and whose row is **ready** (below)
   gets one eval of the run's head. The run's next step waits for every eval of that head, in **Evaluating**, with
   the suite and its spend so far.
 - **Ready for auto:** live settings, a `liveCommand`, `timeoutMinutes` ≤ 60, `live.keys` naming an OpenRouter key,
-  a non-empty `live.harnessPaths`, a `live.since` on the base branch (§4), an OpenRouter provisioning key in
-  Keychain, and Docker on for a Docker suite.
-  The row names what's missing.
+  a non-empty `live.harnessPaths`, the builder's confirmation of those settings, still current (§4), an OpenRouter
+  provisioning key in Keychain, and Docker on for a Docker suite. The row names what's missing, with **Let It Run
+  By Itself** when the confirmation is.
 - **Where it runs.** No lane slot: the unslotted gate runner, as Run is today. One live run per project at a time
   (`busy`), shared with sweeps and the builder's Run; evals queue in the scheduler's order.
 - **Modes per suite:** `auto` (default once ready), `click` (Run only, today's behavior), `off`. The project switch
-  "Run live evals by themselves" (Settings › Billing, on by default), turned off, turns every suite to click.
+  "Run live evals by themselves" (Settings › Billing, on by default), turned off, turns every suite to click. On,
+  it runs only suites the builder has confirmed.
 - **The builder's Run is never counted or held** (the daily ceiling's rule), and stays today's run on the builder's
   checkout with its env files.
 
@@ -170,18 +174,20 @@ proxy (later)". Slice 6's eval proxy (its own Core design) must:
 ## 4. Base and head
 
 - **Base** = merge-base(head, the base branch's tip) at the eval's start, fixed for that eval.
-- **Base must hold the run path the manifest names.** The manifest is read as it stands now, the harness from base,
-  and base can be any age: an old base's `liveCommand` may still be the one that execs into the builder's stack on
-  the builder's key (§9). So the suite's live settings record `live.since`: the HEAD the assessor read when
-  `liveCommand`, `live.keys` or `harnessPaths` last changed, taken only when that commit is on the base branch
-  (until then the row says "the run path isn't on the base branch yet" and the suite isn't ready; an assessment on
-  the base branch sets it when the stored one isn't there). It is set anew when the builder confirms the live
-  settings after a change under `harnessPaths` on the base branch, and a suite never turns ready from an assessor's
-  proposal alone. A paired eval runs only
-  when `live.since` is an ancestor of base. Otherwise it is skipped before any command runs, and before the
-  allowance is checked: "Eval not run: this branch is older than the eval's run path · merge the base branch first". That
-  line carries no Run, and Run Paired Eval (§2) is refused the same way from any line; the Evals page's Run on the
-  builder's own checkout (§1) is unchanged.
+- **The builder confirms the run path, and base must hold it.** The manifest is read as it stands now and the
+  harness from base. A model proposed both (10db's assessor, or an agent's `evals` command) and base can be any age,
+  so a `liveCommand` may exec into the builder's stack on the builder's key (§9). An agent can drive that, so the
+  default stays safe: a suite turns ready only on the builder's **Let It Run By Itself** (§7). No manifest write
+  confirms anything, the builder's Assess included.
+  - Offered once the manifest's recorded commit is on the base branch (until then: "the run path isn't on <branch>
+    yet"), it stores a confirm hash (today's `previewHash` with no picks, plus `live.keys`, `harnessPaths` and
+    `live.holdout`) and records `live.since` = the base branch's tip.
+  - It lapses when the stored settings no longer hash as confirmed or a commit on the base branch after `live.since`
+    touches `harnessPaths` (checked on the row and at each eval's start), until the builder confirms again (§8).
+  - A paired eval runs only when `live.since` is an ancestor of base. Otherwise it is skipped before any command
+    runs, and before the allowance is checked: "Eval not run: this branch is older than the eval's run path · merge
+    the base branch first". That line carries no Run, and Run Paired Eval (§2) is refused the same way from any
+    line; the Evals page's Run on the builder's own checkout (§1) is unchanged.
 - **Both arms run in throwaway detached worktrees** in the eval's own temp dir under `laneTempRoot()`, removed after,
   never the lane's copy: code under test can't write into the copy, and reports land outside it.
   - Base arm: base's tree.
@@ -256,7 +262,9 @@ suite. One look per eval; added trials wait for slice 5 (at most 3 looks at α =
   cost and model, the held-out line, eval-changed, the fix rounds and the report.
 - **Acceptance card line:** "Document facts · No drop seen · 24 cases · can only see ~25 pts · $0.31".
 - **Settings › Billing:** the eval allowance and today's eval spend, the project switch, the provisioning key.
-- **Evals page:** each suite's mode (Auto, Click, Off), its readiness, and evals 10db ran, marked by their task.
+- **Evals page:** each suite's mode (Auto, Click, Off), its readiness, and evals 10db ran, marked by their task. Run's
+  live preview gains **Let It Run By Itself** (§4) and also shows the key's env name, `harnessPaths`, `live.holdout`
+  and the base branch tip it will record; a confirmed row says "Runs by itself since <sha>" until Click or Off.
 - **Inbox:** "n evals skipped today", one per project and day, naming each reason. No card per verdict.
 
 ## 8. States
@@ -269,7 +277,9 @@ Evals are rows (`eval_live_evals`: queued, running, settling, ended), so the que
 | Stop, archive or takeover | Aborted, own teardown, key disabled; Can't tell | Yes |
 | New head while the old head's eval is queued or running | Old one cancelled (running: aborted, teardown, key disabled; its spend counts); the new head is queued | No, the new head's eval runs |
 | Switch turned off or the suite's mode changed | Queued: skipped. Running: aborted, Can't tell | Yes, for that suite |
-| Manifest changed | Running keeps its snapshot; queued re-reads at its start and is skipped if no longer auto and ready | Only if skipped |
+| A matched suite the builder hasn't confirmed (§4) | No eval, and no Run Paired Eval; the task's "<suite> · not run" line adds "Let It Run By Itself on Evals to run it by itself" | — (never enters it) |
+| After the confirmation, the live settings change or a commit on the base branch touches `harnessPaths` | The confirmation ends: the row says "The run path changed on <branch> at <sha> · Let It Run By Itself", and later matches are treated as unconfirmed. Running keeps its snapshot; queued is skipped at its start | Only a queued one, skipped |
+| Any other manifest change | Running keeps its snapshot; queued re-reads at its start and is skipped if no longer auto and ready | Only if skipped |
 | Docker off or provisioning key gone at start | Skipped; the day's Inbox item names why | Yes, for that suite |
 | Provisioning key gone mid-run | The eval goes on; the key can't be revoked, so it lapses at its expiry; the Inbox item says so | No |
 | Minted key refused (401) mid-run | Aborted, Can't tell; Inbox item | Yes, for that suite |
@@ -315,7 +325,7 @@ gets its own:
 - a gate report with `cases`, `source_case` and `dataset_fingerprint` from `run_document_value_calibration`, which
   prints a `CalibrationReport` to stdout today;
 - new held-out passages, untracked; the tracked `HOLDOUT` becomes practice;
-- the suite's `harnessPaths` and live settings recorded.
+- the suite's `harnessPaths` and live settings, recorded by an assessment once it merges, then confirmed (§4).
 
 ## 10. Spike (slice 0)
 
@@ -326,8 +336,8 @@ On Docker Desktop with Ampsio's compose and a real provisioning key:
 - `COMPOSE_PROJECT_NAME` wins over `name: amps`; `docker compose -p <name> down` works without the compose files;
 - teardown never touches `amps`; a head edit adding `-p amps` or `name:` in a harness or compose file is replaced by
   base, and the `.name` check refuses one that slips through;
-- whether today's `make eval`, run under `COMPOSE_PROJECT_NAME=tendb-eval-x`, reaches `amps`: the case `live.since`
-  (§4) keeps from ever running, measured so the risk is known.
+- whether today's `make eval`, run under `COMPOSE_PROJECT_NAME=tendb-eval-x`, reaches `amps`. If it does, the
+  design stands: the confirmation and `live.since` (§4) keep that run path from running by itself.
 
 If in-flight calls pass `limit` by more than max($0.50, 20% of the cap) at Ampsio's concurrency, automatic evals
 stop here and stay a click. Otherwise the measured overshoot is added to each unsettled key in "spent today" (§2).
@@ -338,7 +348,7 @@ stop here and stay a click. Otherwise the measured overshoot is added to each un
 | --- | --- | --- | --- |
 | 0 | Spike (§10) | Core | Needed |
 | 1 | Minted key and provisioning key, base harness, throwaway worktrees, held-out reads | Core | Needed |
-| 2 | Trigger, modes, allowance, skip, the states (§8) | Core | Needed |
+| 2 | Trigger, modes, the builder's confirmation (§4), allowance, skip, the states (§8) | Core | Needed |
 | 3 | Base cache, results store, verdict, drawer and card lines | Core | Needed |
 | 4 | Fix rounds, the lane's digest, eval-changed | Core | Needed |
 | — | Ampsio's run path (§9), in Ampsio | Feature | Needed for the document-facts goal |
