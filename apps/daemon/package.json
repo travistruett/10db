@@ -12,7 +12,8 @@
     "generate:codex": "tsx scripts/codex-generate.ts",
     "drift": "tsx scripts/codex-stamp-check.ts",
     "seed:factory": "tsx scripts/seed-factory-demo.ts",
-    "measure:lane-context": "tsx scripts/lane-context.ts"
+    "measure:lane-context": "tsx scripts/lane-context.ts",
+    "measure:lane-calls": "tsx scripts/lane-calls.ts"
   },
   "dependencies": {
     "@10db/contracts": "workspace:*",
