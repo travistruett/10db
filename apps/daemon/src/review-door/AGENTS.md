@@ -37,6 +37,7 @@ answers 401 to every request until it checks signatures.
   sent no request 10 s after it connected; `connectionsCheckingInterval` is 1 s, so the limit holds to
   about a second, and a kept-alive socket with no next request closes after 5 s.
 - The host reads the door's stdout and stderr in lines of at most 4 KB (`capped-lines.ts`), and warns
-  about them at most once per 10 s per kind. Each run has its own reported version and waiters, and a
+  about them at most once per 10 s per kind (`rate-limited-warn.ts`); the entry exports both for the
+  tunnel. Each run has its own reported version and waiters, and a
   line from a run that is no longer the running one is ignored. `setTable` needs a version above the
   last one it gave that run.
