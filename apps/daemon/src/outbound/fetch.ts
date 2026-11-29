@@ -32,7 +32,7 @@ type LookupCallback = (
 ) => void;
 
 /** A `fetch` whose connections go to fixed addresses; `close` ends them. */
-export interface PinnedFetch {
+interface PinnedFetch {
   fetch: typeof fetch;
   close(): void;
 }
