@@ -195,6 +195,53 @@ every time. What still holds:
 The decision is
 `architecture/decisions/2026-11-16-open-in-terminal-runs-the-agents-own-tui-outside-the-sandbox-holding-your-folder.md`.
 
+## Review links
+
+**Built in R1** (`docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`): the road a reviewer's browser
+will take to a preview, set up in Settings › Remote Access › Review Links. Making a link comes with R2. The
+setup is `docs/review-router-setup.md`; the design is
+`architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`.
+
+A reviewer's request goes **router → tunnel → door → the preview's server**:
+
+- **The router** is a Cloudflare Worker you deploy in a Cloudflare account used for nothing else. It checks
+  every host by name and every label's signature before it touches anything, signs each request it sends on,
+  and keeps no preview bytes. It holds a Cloudflare token that makes and deletes tunnels and DNS names, which is
+  why the account holds nothing else.
+- **The tunnel** is `cloudflared`, a pinned and checked copy, run by the daemon only while something holds it
+  (in R1, only Test). It dials out; no port on the Mac or the network is opened.
+- **The door** is a small process of 10db's own on a Unix socket in `~/.10db/review-door/`. It forwards only
+  requests the router signed under the door key, only to a server its table names, and never calls the daemon.
+  It runs under the same kernel sandbox as the gate.
+
+**What Cloudflare and the router see:** every preview byte a reviewer loads, the notes they send, and the names
+of the links. They never see a 10db token, the database, source that isn't served, or a model key. The Mac keeps
+the control token, the tunnel's token and the door key in the login Keychain and nowhere else; the Mac holds no
+Cloudflare API token (the deploy script reads one from the Keychain only to deploy). Someone who broke into the
+router or the Cloudflare account could read live previews and sign requests to the door, which reach only the
+servers a live link names; they can't reach the daemon, its API or another port.
+
+**The sandbox is the boundary, not the tunnel's configuration.** Whoever can write a tunnel's configuration on
+Cloudflare's side can point `cloudflared` anywhere, so `cloudflared` runs under its own Seatbelt profile
+(`architecture/decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
+it can reach the door's socket and outbound port 7844, and listen on loopback for its own metrics. Loopback is closed on every port, and
+so is every other port on every other host.
+
+**The hole: port 7844 is open to any host.** Seatbelt can't name Cloudflare's edge, so the profile allows port
+7844 to any address. A device on any network the Mac is on (the home network, a tailnet, a VPN) that listens on
+7844 is reachable by a tunnel someone repointed from Cloudflare's side. Nothing else on those networks is. The
+follow-up that closes it is a forwarder outside the sandbox that dials only Cloudflare's published addresses,
+with the profile allowing only that forwarder.
+
+**No WebSockets yet.** `cloudflared` can't upgrade a connection to a Unix socket, so the door answers an
+`Upgrade` with 501
+(`architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`); an app that
+needs one shows without it.
+
+Connect, Test and Disconnect work only in the 10db window on the Mac itself: connecting hands a router the means
+to reach this Mac's previews, so a paired device, another Mac's window and the dev UI are refused. No agent can
+call them.
+
 ## Reporting a problem
 
 If you find a way out, please report it privately as described in [SECURITY.md](../SECURITY.md).

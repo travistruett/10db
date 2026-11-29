@@ -13,7 +13,7 @@ export { Install } from './install';
 // "This link has ended" with no object touched and no fetch made.
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const config = readConfig(env);
     if (config === null) {
       return new Response("The router isn't configured.\n", {
@@ -30,7 +30,7 @@ export default {
         const label = await checkLabel(config.labelKey, host.label);
         if (label === null) return endedPage();
         return host.kind === 'shell'
-          ? shellRoutes(request, env, config, label)
+          ? shellRoutes(request, env, ctx, config, label)
           : appProxy(request, env, config, label);
       }
       case 'other':

@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -155,6 +163,10 @@ describe.skipIf(!live)('the review road, live', () => {
     await Promise.all(apps.map((app) => new Promise((done) => app.close(done))));
     closeStore();
     release();
+    // The pinned copy's folder is read-only, and a folder that can't be written keeps its files.
+    const tools = join(root, 'data', 'tools');
+    if (existsSync(tools))
+      for (const copy of readdirSync(tools)) chmodSync(join(tools, copy), 0o700);
     rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
