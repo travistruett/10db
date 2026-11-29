@@ -47,6 +47,7 @@ import {
   openApp,
   plainDoorLaunch,
   sendTo,
+  standinLookup,
   startStandinRouter,
   type MemoryKeychain,
   type RoadWorld,
@@ -172,7 +173,7 @@ describe('review links', () => {
       lookup: (host) =>
         Promise.resolve(host.startsWith('region1') ? ['198.41.192.7'] : ['198.41.200.13']),
     });
-    const client = createControlClient({ keychain });
+    const client = createControlClient({ keychain, lookup: standinLookup });
     const made: { links: ReviewLinks | null } = { links: null };
     const connection = createRouterConnection({
       state: deps.state,
@@ -235,7 +236,7 @@ describe('review links', () => {
       door,
       address,
       setupKey,
-      controlHost: '127.0.0.1',
+      controlHost: new URL(address).hostname,
       domain: DOMAIN,
       shellOrigin: (label) => `http://${label}.${DOMAIN}:${String(port)}`,
       send: sendTo(port),

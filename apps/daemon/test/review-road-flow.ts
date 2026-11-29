@@ -78,6 +78,13 @@ export async function startStandinRouter(
   return { child, ...started, port: Number(new URL(started.url).port) };
 }
 
+/**
+ * The control client's lookup for the stand-in's `.localhost` names: what macOS answers, IPv6 first, on
+ * every OS a test runs on. The stand-in listens on 127.0.0.1 only.
+ */
+export const standinLookup = (): Promise<readonly string[]> =>
+  Promise.resolve(['::1', '127.0.0.1']);
+
 /** A request to the stand-in under one of the Worker's names, sent to its loopback port. */
 export const sendTo =
   (port: number) =>
