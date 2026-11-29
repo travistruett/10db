@@ -190,6 +190,13 @@ size="xs"` with a Tabler `sparkles` icon and an × to dismiss, at most two at on
 - **Alerts:** an `Alert` is for something the builder must act on, such as a missing tool or a
   refused key. A condition that clears on its own, such as a rate-limited sync, is a dimmed
   `xs` line with an icon in the header of the view it affects.
+- **Startup screen:** until the daemon first answers, the window is the 10db wordmark at about 760 px on a 1440 px
+  window (scaling with it): "10" solid and "db" in cyan, an outline that traces while 10db starts and fills on the
+  first answer, with one quiet line under it naming the step. A Show Steps text button opens the boot list in place
+  (each step with its time, kept for next time). After 4 s it says it is taking longer and keeps trying, with Details;
+  when the daemon exited the outline turns red and still, the reason shows and Try Again and Open Log offer the way
+  on; after a self-update relaunch it says it is installing the update. Reduced motion stops the trace and nothing else
+  (`apps/desktop/src/startup/AGENTS.md`).
 - **Lost daemon connection:** one quiet pill in the title row, before the view's actions, on every view
   (`shell/reconnecting-indicator.tsx`): a gray light `Badge` with a yellow dot and "Reconnecting…", shown only after
   5 s without the daemon so a restart doesn't flash it, and "Reconnecting · 3m" from two minutes on. Its hover card

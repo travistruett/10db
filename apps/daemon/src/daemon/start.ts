@@ -546,6 +546,7 @@ import {
   refusedTrustCheckouts,
 } from './git-refusal';
 import { acquireInstanceLock } from './instance-lock';
+import { startBootSteps } from './boot-steps';
 import { takeFrozenKill } from './frozen-kill';
 import { devUiToken, removeRuntimeFiles, writeRuntimeFiles } from '../runtime-files';
 import { createAnswerWriter } from './answer-writer-launch';
@@ -831,6 +832,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const clock = opts.clock ?? systemClock;
   const startedAt = clock.now();
   mkdirSync(join(opts.dataDir, 'logs'), { recursive: true });
+  // The desktop shell shows these on its startup screen while the API is not up yet.
+  const bootSteps = startBootSteps(opts.dataDir, () => clock.now().getTime());
+  bootSteps.reached('Taking the data folder');
   // On the system clock, not the injected one: the waits here are for another process.
   const lock = await acquireInstanceLock(opts.dataDir);
   const logPath = join(opts.dataDir, 'logs', 'daemon.log');
@@ -849,6 +853,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger.warn({ err: error }, 'could not empty the connector probe folder');
   });
 
+  bootSteps.reached('Opening the database');
   const db = openDatabase(
     join(opts.dataDir, '10db.sqlite'),
     opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {},
@@ -856,6 +861,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const migrationsDir = opts.migrationsDir ?? DB_MIGRATIONS_DIR;
   const backupsDir = join(opts.dataDir, 'backups');
   if (hasPendingMigrations(db, migrationsDir)) {
+    bootSteps.reached('Backing up and updating the database');
     const { removed, failed } = await backupBeforeMigrating(
       db,
       backupsDir,
@@ -2697,6 +2703,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       'the app killed the previous daemon as frozen or stuck starting; runs are not charged for the restart',
     );
   }
+  bootSteps.reached('Recovering interrupted work');
   await recoverOnStartup({
     state,
     inbox,
@@ -4015,6 +4022,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
   mcpUrl = `${url}/mcp`;
+  bootSteps.reached('Opening the API');
   writeRuntimeFiles(
     opts.dataDir,
     {
