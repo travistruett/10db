@@ -59,10 +59,14 @@ const INBOX_READ_ATTEMPTS = 3;
 /** Workstreams that hold a lane or wait on the builder: what the menu bar counts as running. */
 const BUSY_STATES: readonly WorkstreamState[] = [...LANE_STATES, WorkstreamState.WaitingHuman];
 
-/** How many tasks are running here: the count the menu bar shows, and what stops when this Mac's daemon does. */
-export function useBusyLaneCount(): number {
+/**
+ * How many tasks are running here: the count the menu bar shows, and what stops when this Mac's daemon does.
+ * Null until the workstreams are read, or when the read failed.
+ */
+export function useBusyLaneCount(): number | null {
   return (
-    useWorkstreams({ active: true }).data?.filter((w) => BUSY_STATES.includes(w.state)).length ?? 0
+    useWorkstreams({ active: true }).data?.filter((w) => BUSY_STATES.includes(w.state)).length ??
+    null
   );
 }
 
@@ -75,7 +79,7 @@ export function useDesktopSync(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { select } = useSelectedProject();
-  const lanes = useBusyLaneCount();
+  const lanes = useBusyLaneCount() ?? 0;
   const inbox = useOpenInboxCount();
   const keepAwake = useKeepAwake().data?.active ?? false;
 
