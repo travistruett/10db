@@ -1,6 +1,6 @@
 import {
+  failedRunSubject,
   InboxKind,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
   type InboxItemDto,
   type ProjectId,
   type WorkstreamSummaryDto,
@@ -531,11 +531,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                 <FailedRun
                   key={run.id}
                   run={run}
-                  title={
-                    card.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX)
-                      ? card.title.slice(WORKSTREAM_FAILED_TITLE_PREFIX.length)
-                      : card.title
-                  }
+                  title={failedRunSubject(card.title)}
                   props={props}
                   retrying={retryingKey === run.id}
                   onRetry={(runs) => {

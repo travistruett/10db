@@ -234,7 +234,7 @@ describe('watcher', () => {
     // A path on the guardrail list is a card with the file's text, and Keep or Revert.
     const guarded = open.find((card) => card.body === '.github/workflows/x.yml');
     expect(guarded).toMatchObject({
-      title: 'A lane edited your CI workflows',
+      title: 'A task edited your CI workflows',
       targets: [{ workstreamId: workstream.id, sessionId: null }],
     });
     expect(guarded?.detail).toMatchObject({ path: '.github/workflows/x.yml' });

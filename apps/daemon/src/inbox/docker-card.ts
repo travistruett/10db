@@ -54,20 +54,20 @@ export function raiseDockerOnNote(
     urgency: Urgency.Low,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `Docker is on for ${input.project.name}'s gate and lanes`,
+    title: `Docker is on for ${input.project.name}'s checks and tasks`,
     body: [
       REASON[input.why],
-      'A container can mount any folder on this Mac and reach every local port, so a gate or lane with Docker can reach outside the sandbox, past Allow localhost too.',
+      'A container can mount any folder on this Mac and reach every local port, so a check or task with Docker can reach outside the sandbox, past Allow localhost too.',
       'Settings › Sandbox has the switch; if you turn it off, 10db will not turn it on again.',
     ].join('\n'),
     options: [
       {
         label: DockerChoice.Keep,
-        description: 'The gate and every lane in this project can use docker compose',
+        description: 'Checks and every task in this project can use docker compose',
       },
       {
         label: DockerChoice.TurnOff,
-        description: 'Gates and lanes get the Docker refusal again; 10db does not turn it back on',
+        description: 'Checks and tasks get the Docker refusal again; 10db does not turn it back on',
       },
     ],
     recommendation: DockerChoice.Keep,
@@ -111,18 +111,18 @@ export function raiseDockerMayBeNeededNote(
     title: `${input.project.name} may need Docker`,
     body: [
       'A gate ran docker, which the sandbox refused, and the gate failed. The gate asked for Docker.',
-      'Docker is off for this project. It can mount any host folder into a container, so a gate or lane with Docker can reach outside the sandbox, and 10db does not turn it on because a gate asked.',
+      'Docker is off for this project. It can mount any host folder into a container, so a check or task with Docker can reach outside the sandbox, and 10db does not turn it on because a check asked.',
       'Settings › Sandbox has the switch, or answer here.',
     ].join('\n'),
     options: [
       {
         label: DockerNeededChoice.TurnOn,
-        description: 'The gate and every lane in this project can use docker compose',
+        description: 'Checks and every task in this project can use docker compose',
       },
       {
         label: DockerNeededChoice.KeepOff,
         description:
-          'Gates and lanes keep the Docker refusal; 10db does not turn it on or ask again',
+          'Checks and tasks keep the Docker refusal; 10db does not turn it on or ask again',
       },
     ],
     recommendation: null,

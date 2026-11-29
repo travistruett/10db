@@ -65,7 +65,7 @@ function shippingBatch() {
   });
   const open = (prefix: string) =>
     listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith(prefix));
-  return { batch, sweep, stuck: () => open('Stuck:'), waitCards: () => open('Batch "') };
+  return { batch, sweep, stuck: () => open('Stuck:'), waitCards: () => open('"') };
 }
 
 describe('a shipping batch past the stall threshold', () => {

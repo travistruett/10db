@@ -3606,7 +3606,7 @@ describe('a step that ends with changes in its claims', () => {
     engine = await createTestEngine(book);
     const failedCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) =>
-        i.title.startsWith('Workstream failed'),
+        i.title.startsWith('Task failed'),
       );
     const { task, workstream } = engine.addTask('Alpha');
     // A run that a start left behind: a new workstream of the same task.
@@ -3632,7 +3632,7 @@ describe('a step that ends with changes in its claims', () => {
     const [card, ...more] = failedCards();
     expect(more).toEqual([]);
     expect(card).toMatchObject({
-      title: 'Workstream failed: Alpha (3 runs)',
+      title: 'Task failed: Alpha (3 runs)',
       targets: [{ workstreamId: third.id, sessionId: null }],
     });
 
@@ -6634,7 +6634,7 @@ describe('without a gate command', () => {
     expectWaitingForTheBuilder(id, 'Alpha', 1);
     expect(countLanes(engine.store.db).byProject.get(task.projectId) ?? 0).toBe(0);
     expect(openChecks()[0]?.body).toBe(
-      '1 commit is ready. Approve and Finish lands it, or send it back with a note.',
+      '1 commit is ready. Land it if it looks right, or send it back with a note.',
     );
     neverDone(id, task.id);
   };
@@ -6924,7 +6924,7 @@ describe('without a gate command', () => {
       expect(activeClaims(engine.store.db, workstream.id)).toEqual([]);
       expect(getTask(engine.store.db, task.id).status).not.toBe('done');
       expect(
-        listInbox(engine.store.db, {}).filter((i) => i.title.startsWith('Workstream failed')),
+        listInbox(engine.store.db, {}).filter((i) => i.title.startsWith('Task failed')),
       ).toHaveLength(1);
     });
 

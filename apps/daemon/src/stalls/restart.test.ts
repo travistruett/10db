@@ -231,7 +231,7 @@ describe('a stalled active run', () => {
       OutOfMovesChoice.Drop,
     ]);
     expect(card?.body).toContain('10db restarted it once from its handoff, and it stalled again.');
-    expect(card?.body).toContain('It holds its lane and its claims (api).');
+    expect(card?.body).toContain('It holds its session and its claims (api).');
     if (card === undefined) return;
     // Change the Task needs a note, and nothing happens without one.
     expect(() => {

@@ -166,10 +166,10 @@ test('answering a question with a digit and Enter selects the next row and lower
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('an acceptance card shows what it could not confirm and what Accept Without Proof does', async ({
+test('an acceptance card shows what it could not confirm and what Looks Done does', async ({
   page,
 }) => {
-  const title = 'Check these criteria: Greet by name';
+  const title = "10db couldn't confirm this is done: Greet by name";
   execFileSync(
     'pnpm',
     [
@@ -205,16 +205,16 @@ test('an acceptance card shows what it could not confirm and what Accept Without
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=acceptance'));
   await rowsOf(page).filter({ hasText: title }).click();
-  // On the Mac's pane the fold starts open under its counts; the met criterion is not listed.
-  await expect(page.getByRole('button', { name: '2 unconfirmed, 1 extra' })).toBeVisible();
+  // On the Mac's pane the fold starts open under its counts; the met check is not listed.
+  await expect(page.getByRole('button', { name: '2 not confirmed, 1 extra' })).toBeVisible();
   await expect(page.getByText('The greeting names the user')).toBeVisible();
   await expect(page.getByText('It is one line')).toHaveCount(0);
   await expect(
     page.getByText(
-      'Already shipped. Accept Without Proof changes nothing. Send Back files a fix task.',
+      'Already shipped. Looks Done leaves it as it is. Needs Work files a task to fix it.',
     ),
   ).toBeVisible();
-  await page.getByRole('button', { name: /^Accept Without Proof/ }).click();
+  await page.getByRole('button', { name: /^Looks Done/ }).click();
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
 });
 
@@ -224,7 +224,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const root = join(E2E_DIR, `${PROJECT_NAME}-repo`);
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
-  const title = 'A lane edited your CI workflows';
+  const title = 'A task edited your CI workflows';
   execFileSync(
     'pnpm',
     [
@@ -384,7 +384,7 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
   return id;
 }
 
-test('a ship gate out of moves asks Spend More Attempts, Change the Task or Drop It, and More files another fix', async ({
+test('a ship gate out of moves asks Keep Trying, Change the Task or Give Up, and More files another fix', async ({
   page,
   request,
 }) => {
@@ -425,10 +425,10 @@ test('a ship gate out of moves asks Spend More Attempts, Change the Task or Drop
   ).toBeVisible();
   // The answers are the card's options, drawn as radios (each name starts with its key hint), sent by Send Answer.
   await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Drop It/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Abandon', exact: true })).toHaveCount(0);
-  await page.getByRole('radio', { name: /Spend More Attempts/ }).click();
+  await expect(page.getByRole('radio', { name: /Give Up/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Give Up', exact: true })).toHaveCount(0);
+  await page.getByRole('radio', { name: /Keep Trying/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   // The gate runs again and fails as before; with more allowed, a second fix task reopens the batch.
   await expect.poll(fixes, { timeout: 60_000 }).toHaveLength(2);
@@ -448,7 +448,7 @@ test('a ship gate out of moves asks Spend More Attempts, Change the Task or Drop
     .toBe(true);
 });
 
-test('a run that stalled again asks Spend More Attempts, Change the Task or Drop It, and Drop It closes the card', async ({
+test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and Give Up closes the card', async ({
   page,
 }) => {
   const title = 'Greet in the e2e again';
@@ -474,9 +474,9 @@ test('a run that stalled again asks Spend More Attempts, Change the Task or Drop
   await expect(
     page.getByText('This looks like a 10db defect; the report could not be filed here.'),
   ).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Spend More Attempts/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
-  await page.getByRole('radio', { name: /Drop It/ }).click();
+  await page.getByRole('radio', { name: /Give Up/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);
 });

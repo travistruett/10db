@@ -146,9 +146,9 @@ export function usageLimitCard(
     },
     decision: decidedByBuilder(BuilderOwns.Money),
     title: `${account.label} usage limit reached`,
-    body: `Every lane on ${account.label} is paused ${paused}${
+    body: `Every task on ${account.label} is paused ${paused}${
       moves.length > 0
-        ? ` Or continue ${project.name} on another account now: each lane's next session runs there from its latest handoff, and 10db moves it back by itself once ${account.label} is available again.`
+        ? ` Or continue ${project.name} on another account now: each task's next session runs there from its latest handoff, and 10db moves it back by itself once ${account.label} is available again.`
         : ''
     }`,
     foldKey: accountFoldKey(account.id, AccountPauseReason.UsageLimit),
@@ -240,7 +240,7 @@ export function usageHighCard(
         : `${account.label} ${standing(report, models)}`,
     body: `A session on ${account.label} reported that it ${standing(report, models)}.${resets} ${
       moves.length > 0
-        ? `Moving asks each lane of ${project.name} on ${account.label} to hand off, then runs its next sessions on the account you pick, and 10db moves it back by itself once the limit resets.`
+        ? `Moving asks each running task of ${project.name} on ${account.label} to hand off, then runs its next sessions on the account you pick, and 10db moves it back by itself once the limit resets.`
         : `No other account can take ${project.name} now, so it stays on ${account.label} until the limit.`
     }`,
     foldKey: accountFoldKey(account.id, USAGE_HIGH_CARD),
@@ -268,14 +268,14 @@ export function movedCard(
   models: readonly NamedModel[] = [],
 ): AccountCard {
   const handedOff =
-    report.status === 'rejected' ? '' : ' after asking its running lanes to hand off';
+    report.status === 'rejected' ? '' : ' after asking its running tasks to hand off';
   return {
     tier: CardTier.Ask,
     urgency: Urgency.Low,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Money),
     title: `${project.name} moved to ${fallback.label}: ${account.label} ${standing(report, models)}`,
-    body: `A session on ${account.label} reported that it ${standing(report, models)}. ${project.name} names ${accountDisplayName(fallback)} as its fallback, so 10db moved it there${handedOff}. Each lane's next session runs on ${fallback.label} from its latest handoff; work neither committed nor handed off stays behind. 10db moves it back by itself once ${account.label}'s limit resets, unless you choose Stay.`,
+    body: `A session on ${account.label} reported that it ${standing(report, models)}. ${project.name} names ${accountDisplayName(fallback)} as its fallback, so 10db moved it there${handedOff}. Each task's next session runs on ${fallback.label} from its latest handoff; work neither committed nor handed off stays behind. 10db moves it back by itself once ${account.label}'s limit resets, unless you choose Stay.`,
     foldKey: accountFoldKey(account.id, MOVED_CARD),
     detail: detail(account, null, null, null, {
       moves: [{ choice: AccountCardChoice.MoveBack, accountId: account.id }],
@@ -312,7 +312,7 @@ export function moveBackCard(
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Money),
     title: `${from.label} is available again: move ${project.name} back?`,
-    body: `${project.name} moved to ${current.label} when ${from.label} reached its usage limit, and ${reset}. Move it back, and each lane's next session runs on ${from.label} from its latest handoff; or stay on ${current.label}.`,
+    body: `${project.name} moved to ${current.label} when ${from.label} reached its usage limit, and ${reset}. Move it back, and each task's next session runs on ${from.label} from its latest handoff; or stay on ${current.label}.`,
     foldKey: accountFoldKey(from.id, MOVE_BACK_CARD),
     detail: detail(from, null, null, null, {
       moves: [{ choice: AccountCardChoice.MoveBack, accountId: from.id }],

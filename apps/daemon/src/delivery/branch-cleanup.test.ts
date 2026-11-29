@@ -190,10 +190,10 @@ describe('an abandoned task whose branch holds commits', () => {
     expect(existsSync(wt)).toBe(false);
     expect(cardsAbout(batch.branch)).toEqual([]);
     const notice = h.only(h.notices().filter((n) => n.key === `branch-deleted:${batch.id}`));
-    expect(notice.line).toBe(`Batch "${batch.title}" abandoned: ${batch.branch ?? ''} deleted`);
+    expect(notice.line).toBe(`"${batch.title}" given up: ${batch.branch ?? ''} deleted`);
     expect(notice.body).toContain('no commits');
     // 10db removed the worktree (the check above), so the notice says it went with the branch.
-    expect(notice.body).toContain("deleted it along with the batch's worktree");
+    expect(notice.body).toContain('deleted it along with its worktree');
     expect(notice.tone).toBe('info');
     expect(notice.taskId).toBeNull();
 

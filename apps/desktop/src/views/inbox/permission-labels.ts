@@ -1,8 +1,11 @@
 import {
+  AcceptanceChoice,
+  CheckChoice,
   InboxKind,
   MCP_TOOL_GRANT_DETAIL,
   McpToolGrant,
   PermissionChoice,
+  PlanChoice,
   PrincipleVerdict,
   type InboxItemDto,
   type InboxOption,
@@ -17,7 +20,7 @@ import {
 /** The daemon stores permission choices as stable values; the builder reads words. */
 export const PERMISSION_LABELS: Readonly<Record<PermissionChoice, string>> = {
   [PermissionChoice.AllowOnce]: 'Allow Once',
-  [PermissionChoice.AllowWorkstream]: 'Allow for This Workstream',
+  [PermissionChoice.AllowWorkstream]: 'Allow for This Task',
   [PermissionChoice.AllowProject]: 'Always Allow in This Project',
   [PermissionChoice.AllowChat]: 'For this command in this turn',
   // A card names its server (`permissionWords`); this is the reading when it does not.
@@ -28,7 +31,7 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionChoice, string>> = {
 
 /** A permission choice in words; the server choice names the server its card carries. */
 function permissionWords(item: InboxItemDto, choice: PermissionChoice): string {
-  // A conversation's session is the span a grant covers: "workstream" is the lane's word.
+  // A conversation's session is the span a grant covers; a task's run is the span otherwise.
   if (
     choice === PermissionChoice.AllowWorkstream &&
     typeof item.detail?.['conversationId'] === 'string'
@@ -63,6 +66,29 @@ export const KIND_LABELS: Readonly<Record<InboxKind, string>> = {
   [InboxKind.Watchpoint]: 'Look',
 };
 
+/** An answer card's stored choices, by kind, in the words the builder reads on its buttons and in its history. */
+const ANSWER_WORDS: Readonly<Partial<Record<InboxKind, Readonly<Record<string, string>>>>> = {
+  [InboxKind.Acceptance]: {
+    [AcceptanceChoice.Accept]: 'Looks Done',
+    [AcceptanceChoice.Drop]: 'Not Needed',
+    [AcceptanceChoice.SendBack]: 'Needs Work',
+  },
+  [InboxKind.Check]: { [CheckChoice.Approve]: 'Looks Good', [CheckChoice.SendBack]: 'Needs Work' },
+  [InboxKind.Plan]: { [PlanChoice.Approve]: 'Start Building', [PlanChoice.SendBack]: 'Re-plan' },
+};
+
+/**
+ * Stored choices that name 10db's own machinery, in the words a builder would say. The stored values stay as
+ * they are, since cards already answered by them read them back.
+ */
+const CHOICE_WORDS: Readonly<Record<string, string>> = {
+  'Spend More Attempts': 'Keep Trying',
+  'Drop It': 'Give Up',
+  'Abandon batch': 'Give Up',
+  Retry: 'Try Again',
+  'Retry start': 'Try Again',
+};
+
 function isPermissionChoice(label: string): label is PermissionChoice {
   return Object.hasOwn(PERMISSION_LABELS, label);
 }
@@ -94,5 +120,5 @@ export function optionLabel(
       ? `${words} (${area})`
       : words;
   }
-  return option.label;
+  return ANSWER_WORDS[item.kind]?.[option.label] ?? CHOICE_WORDS[option.label] ?? option.label;
 }

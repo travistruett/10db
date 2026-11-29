@@ -583,7 +583,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       const [last] = members(w.tx, batch.id)
         .filter((m) => m.state === WorkstreamState.Done)
         .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
-      if (!last) return { why: 'the batch has no finished task to send them to' };
+      if (!last) return { why: 'this work has no finished task to send them to' };
       const task = getTask(w.tx, last.taskId);
       if (task.status !== TaskStatus.Done)
         return {
@@ -718,7 +718,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         if (getBatch(w.tx, batch.id).state !== BatchState.Shipping) return 'moved';
         const tasks = members(w.tx, batch.id).map((m) => getTask(w.tx, m.taskId));
         const [first] = tasks;
-        if (!first) return { why: 'the batch has no task to work beside' };
+        if (!first) return { why: 'this work has no task to work beside' };
         const reason = `the ${check} failed in the batch's change; a fix task joins the batch`;
         transitionBatch(w, batch.id, {
           to: BatchState.Failed,
@@ -2137,13 +2137,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
             batch,
             attempt,
             reverted,
-            `The batch became ${state.toLowerCase()} while the answer ran, so its notices were not written.`,
+            `The work became ${state.toLowerCase()} while the answer ran, so its notices were not written.`,
             state,
           )
         : leftOutCards.notStarted(
             { ...batch, state },
             attempt,
-            `the batch is ${state.toLowerCase()}`,
+            `the work is ${state.toLowerCase()}`,
             false,
           );
     };
@@ -2186,7 +2186,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     // Whatever changed since the card was answered, the answer no longer fits: nothing moves, and a card says why.
     const unfinished = unfinishedWork(batch);
     const refusal: { readonly why: string; readonly answerable: boolean } | null = !answerable
-      ? { why: `the batch is ${batch.state.toLowerCase()}`, answerable: false }
+      ? { why: `the work is ${batch.state.toLowerCase()}`, answerable: false }
       : member.state !== WorkstreamState.Failed
         ? {
             why: `${member.taskTitle} is ${member.state.toLowerCase()}, not failed`,
@@ -2216,9 +2216,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           return;
         }
         if (whole === 'refused') {
-          stopWith(
-            leftOutCards.failed(batch, attempt, "the batch's worktree could not be made whole"),
-          );
+          stopWith(leftOutCards.failed(batch, attempt, 'the worktree could not be made whole'));
           return;
         }
       }
@@ -2228,7 +2226,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           leftOutCards.failed(
             batch,
             attempt,
-            `The checkout is on ${current ?? 'a detached HEAD'}, the batch branch is ${branch ?? '(not cut)'}`,
+            `The checkout is on ${current ?? 'a detached HEAD'}, the work's branch is ${branch ?? '(not cut)'}`,
           ),
         );
         return;

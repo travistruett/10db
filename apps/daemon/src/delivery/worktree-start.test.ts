@@ -620,7 +620,7 @@ describe('fix tasks in worktree mode', () => {
     );
     const card = h.only(h.cards());
     expect(card.title).toContain(
-      `checkout is on a detached HEAD, the batch branch is ${batch.branch ?? ''}`,
+      `checkout is on a detached HEAD, the work's branch is ${batch.branch ?? ''}`,
     );
     expect(card.body).toContain(pathOf(batch));
   });

@@ -495,7 +495,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         waitedMs: waitingSince === null ? 0 : drainingSince.getTime() - waitingSince.getTime(),
         forced,
       },
-      'an update is waiting: holding new lanes, sessions, gates and ships until it installs',
+      'an update is waiting: holding new tasks, sessions, checks and ships until it installs',
     );
     deps.drain.begin(drainingSince);
   }
@@ -584,7 +584,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     deps.status.hold(SHAPE_HOLD_STATUS_KEY, {
       kind: StatusKind.UpdateHold,
       label: 'Update waiting on a shaping turn',
-      line: `Holding new lanes: an update waits for ${names}`,
+      line: `Holding new tasks: an update waits for ${names}`,
       details: shapeHoldDetails(names, drainingSince),
       busiest: [],
       culprits: [],

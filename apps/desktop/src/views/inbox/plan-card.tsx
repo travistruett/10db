@@ -71,7 +71,7 @@ export function PlanCard({
           pending: answer.pending,
         }}
         primary={{
-          label: 'Approve',
+          label: 'Start Building',
           loading: answer.pending,
           onClick: () => {
             answer.respond({ choice: PlanChoice.Approve });

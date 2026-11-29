@@ -61,33 +61,33 @@ function bodyOf(
   ];
   if (kind === AcceptanceCardKind.Hands)
     return [
-      `${where}. Only you can prove ${open.length === 1 ? 'this criterion' : 'these criteria'}:`,
+      `${where}. 10db can't check ${open.length === 1 ? 'this' : 'these'} itself, only you can:`,
       ...open.map((c) => `- ${proofNeedsHands(c.criterion) ?? `${c.criterion} (${c.note})`}`),
       ...extra,
       '',
-      'Accept it once it holds, send it back with what you saw, or drop the criterion.',
+      'Say it looks done once it holds, say what needs work, or say it is not needed.',
     ].join('\n');
   return [
-    `${where}. 10db sent it back for proof as often as its fix budget allows and could not prove ${open.length === 1 ? 'this criterion' : 'these criteria'}:`,
+    `${where}. 10db asked for fixes as often as it could and still couldn't confirm ${open.length === 1 ? 'this is' : 'these are'} done:`,
     ...open.map((c) => `- ${c.criterion} (${c.note})`),
     ...extra,
     '',
-    'Accept without proof of it, drop it from the task, or send the work back with a note.',
+    'Say it looks done, say it is not needed, or send the work back with a note.',
   ].join('\n');
 }
 
 const OPTIONS: readonly InboxOption[] = [
   {
     label: AcceptanceChoice.Accept,
-    description: 'Accept the criteria without proof: the work stays as it is',
+    description: 'It looks done to me: the work stays as it is',
   },
   {
     label: AcceptanceChoice.Drop,
-    description: 'Take the criteria off the task, so nothing asks for their proof again',
+    description: 'This is not needed: the task stops asking for it',
   },
   {
     label: AcceptanceChoice.SendBack,
-    description: 'Send it back with a note: files a follow-up task',
+    description: 'It needs work: files a follow-up task with your note',
   },
 ];
 
@@ -114,8 +114,8 @@ export function raiseAcceptanceCard(
   const body = bodyOf(input.detail, input.reviewFollows, input.evalLines, kind);
   const title =
     kind === AcceptanceCardKind.Hands
-      ? `Needs your hands: ${input.taskTitle}`
-      : `Accept without proof, or drop: ${input.taskTitle}`;
+      ? `Only you can check this is done: ${input.taskTitle}`
+      : `10db couldn't confirm this is done: ${input.taskTitle}`;
   const detail = { ...input.detail, [ACCEPTANCE_REVIEW_FOLLOWS_KEY]: input.reviewFollows };
   if (live) return updateInboxItem(ctx, live.id, { title, body, options: OPTIONS, detail });
   return insertInboxItem(ctx, {

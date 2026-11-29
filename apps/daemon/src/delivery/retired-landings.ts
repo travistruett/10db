@@ -42,7 +42,7 @@ function movedNotice(
     key: `retired-landings:${names.join(',')}`,
     tone: 'info',
     line: `${String(moved.length)} task${moved.length === 1 ? '' : 's'} moved off ${branches}, which no longer exists`,
-    body: `Origin has no branch named ${branches} and no open batch is based on it, so ${project.name} tasks that landed there could not be built or join a batch. They now land where the project's tasks land by default:\n${lines.join('\n')}`,
+    body: `Origin has no branch named ${branches} and no work in progress is based on it, so ${project.name} tasks that landed there could not be built or join other work. They now land where the project's tasks land by default:\n${lines.join('\n')}`,
   };
 }
 

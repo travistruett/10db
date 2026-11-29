@@ -59,7 +59,7 @@ export function useBatchActions(
   const buttons: BarButton[] = [];
   if (offer.retry)
     buttons.push({
-      label: 'Retry',
+      label: 'Try Again',
       loading: ship.isPending,
       onClick: () => {
         abandon.reset();
@@ -68,7 +68,7 @@ export function useBatchActions(
     });
   if (offer.abandon)
     buttons.push({
-      label: 'Abandon',
+      label: 'Give Up',
       color: 'red',
       loading: abandon.isPending,
       onClick: () => {

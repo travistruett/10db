@@ -39,7 +39,7 @@ export function liveCheckCard(db: DbReader, workstreamId: WorkstreamId): InboxIt
 
 function checkBody(check: BuilderCheck): string {
   return [
-    `${commitsReady(check.commits.length)} Approve and Finish lands it, or send it back with a note.`,
+    `${commitsReady(check.commits.length)} Land it if it looks right, or send it back with a note.`,
     ...coverageSection(check.evalLines),
   ].join('\n');
 }
@@ -73,8 +73,8 @@ export function raiseBuilderCheck(ctx: WriteContext, check: BuilderCheck): Inbox
     title: `Ready for you to check: ${check.taskTitle}`,
     body: checkBody(check),
     options: [
-      { label: CheckChoice.Approve, description: 'The work is right' },
-      { label: CheckChoice.SendBack, description: 'It needs more work' },
+      { label: CheckChoice.Approve, description: 'It looks right: land it and finish the task' },
+      { label: CheckChoice.SendBack, description: 'It needs work: send it back with a note' },
     ],
     recommendation: null,
     category: 'product',

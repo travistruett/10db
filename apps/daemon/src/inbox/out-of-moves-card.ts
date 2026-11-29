@@ -62,7 +62,7 @@ function options(input: {
           description: `Files up to ${count(input.more, 'more fix task', 'more fix tasks')}`,
         },
         { label: OutOfMovesChoice.Change, description: 'Files one fix task with your note' },
-        { label: OutOfMovesChoice.Drop, description: 'Abandons the batch; nothing is merged' },
+        { label: OutOfMovesChoice.Drop, description: 'Gives up the work; nothing is merged' },
       ];
     case OutOfMovesKind.Ci:
       return [
@@ -98,7 +98,7 @@ function options(input: {
           description:
             input.batchId === null
               ? "Cancels the task's run"
-              : "Leaves this task out and ships the batch's finished tasks; with none finished, cancels it and abandons the batch",
+              : 'Leaves this task out and ships the finished tasks; with none finished, cancels it and gives up the work',
         },
       ];
   }

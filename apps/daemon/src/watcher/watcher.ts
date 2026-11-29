@@ -116,6 +116,7 @@ import {
   guardrailDiffOf,
   guardrailStrayOptions,
   guardrailStrayTitle,
+  isGuardrailStrayTitle,
   type GuardrailDiff,
 } from '../inbox';
 import { guardrailOf } from '../guardrails';
@@ -220,8 +221,6 @@ export interface Watcher {
 }
 
 const STRAY_TITLE = 'Write outside every claim';
-/** The title of the card for one write to a path on the guardrail list: "A lane edited your <label>". */
-const isGuardrailStrayTitle = (title: string): boolean => title.startsWith(guardrailStrayTitle(''));
 /** The title of a card for one stray write. */
 const isSingleStrayTitle = (title: string): boolean =>
   title === STRAY_TITLE || isGuardrailStrayTitle(title);
@@ -882,7 +881,7 @@ export function createWatcher(deps: {
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.Guardrails),
-          title: "Write inside another workstream's claim",
+          title: "Write inside another task's claim",
           body: labelled(site, path),
           detail: {
             path,
@@ -905,7 +904,7 @@ export function createWatcher(deps: {
         urgency: Urgency.High,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.Guardrails),
-        title: `${String(ordinary.length)} writes inside another workstream's claim`,
+        title: `${String(ordinary.length)} writes inside another task's claim`,
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(ordinary.length - listed.length)} more`,
         detail: { count: ordinary.length, paths: listed, candidates: running },
         foldKey: foreignBulkFoldKey(site.scope),
@@ -1262,7 +1261,7 @@ export function createWatcher(deps: {
         const path = item.detail?.['path'];
         if (typeof path !== 'string' || !covered([path])) continue;
         if (withoutVersion(item.body) !== labelled(site, path)) continue;
-        deps.inbox.resolve(item.id, 'The lane it names now holds a claim covering it.');
+        deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
       }
       const listed = item.detail?.['paths'];
@@ -1272,7 +1271,7 @@ export function createWatcher(deps: {
       const lines = listed.map((p) => labelled(site, p));
       if (!item.body.startsWith(lines.join('\n'))) continue;
       if (count > listed.length && !(await noStraysNow())) continue;
-      deps.inbox.resolve(item.id, 'The lane it names now holds a claim covering every write.');
+      deps.inbox.resolve(item.id, 'The task it names now holds a claim covering every write.');
     }
   }
 
