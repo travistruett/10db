@@ -8,6 +8,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import type { Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DoorInLine, lineOf, parseLine, SOCKET_FILE } from './lines';
@@ -17,6 +18,10 @@ import { DoorTable, TABLE_FILE } from './table';
 const MAX_CONNECTIONS = 256;
 const HEADERS_TIMEOUT_MS = 10_000;
 const MAX_HEADER_BYTES = 64 * 1024;
+/** How often Node checks the header limit; its default of 30 s would hold a silent socket that long. */
+const CHECK_INTERVAL_MS = 1_000;
+/** A kept-alive socket with no next request for this long is closed. */
+const KEEP_ALIVE_MS = 5_000;
 
 const dir = process.argv[2];
 if (dir === undefined || !isAbsolute(dir)) {
@@ -32,8 +37,14 @@ let dropped = 0;
 let listening: Promise<void> | null = null;
 
 const server: Server = createServer(
-  { maxHeaderSize: MAX_HEADER_BYTES, headersTimeout: HEADERS_TIMEOUT_MS },
-  (_request, response) => {
+  {
+    maxHeaderSize: MAX_HEADER_BYTES,
+    headersTimeout: HEADERS_TIMEOUT_MS,
+    connectionsCheckingInterval: CHECK_INTERVAL_MS,
+    keepAliveTimeout: KEEP_ALIVE_MS,
+  },
+  (request, response) => {
+    clearTimeout(firstHeaders.get(request.socket));
     response.writeHead(401, {
       'Content-Type': 'text/plain; charset=utf-8',
       'Referrer-Policy': 'no-referrer',
@@ -43,6 +54,16 @@ const server: Server = createServer(
   },
 );
 server.maxConnections = MAX_CONNECTIONS;
+// Node's header limit starts with the first byte, so a socket that sends none would stay open: each
+// gets the same limit from its connection until its first request.
+const firstHeaders = new WeakMap<Socket, NodeJS.Timeout>();
+server.on('connection', (socket: Socket) => {
+  const timer = setTimeout(() => socket.destroy(), HEADERS_TIMEOUT_MS);
+  firstHeaders.set(socket, timer);
+  socket.once('close', () => {
+    clearTimeout(timer);
+  });
+});
 
 function listen(folder: string): Promise<void> {
   return new Promise((resolve, reject) => {

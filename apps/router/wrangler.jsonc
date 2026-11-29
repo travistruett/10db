@@ -7,6 +7,8 @@
   // 2024-11-11 or later: before it, `cache: 'no-store'` on a fetch throws.
   "compatibility_date": "2026-11-27",
   "workers_dev": false,
+  // The review shell's files, built by `node scripts/build-shell.ts` before a deploy.
+  "alias": { "10db:shell-assets": "./dist/shell/assets.js" },
   "durable_objects": {
     "bindings": [{ "name": "INSTALL", "class_name": "Install" }],
   },
