@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { mintId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
 import { createGit, lockedOwner, reviewWorktreeLock, type Git } from './index';
@@ -9,7 +10,8 @@ import { createGit, lockedOwner, reviewWorktreeLock, type Git } from './index';
 // and the shared changes it needs laid on, kept at its own ref, and builds it in a detached worktree.
 
 const BRANCH = '10db/polish-abc123';
-const REF = 'refs/10db/review/rl_0a1/1';
+const LINK = mintId('ReviewLink');
+const REF = `refs/10db/review/${LINK}/1`;
 let repo: TempDir;
 let root: TempDir;
 let git: Git;
@@ -137,12 +139,12 @@ describe('keepReview', () => {
     raw('reflog', 'expire', '--expire=now', '--all');
     raw('gc', '-q', '--prune=now');
     expect(() => raw('cat-file', '-e', kept)).toThrow();
-    const path = join(root.path, 'review-rl_0a1-1');
+    const path = join(root.path, `review-${LINK}-1`);
     const head = await git.addDetachedWorktree({
       repo: repo.path,
       path,
       commit: made.sha,
-      lockReason: reviewWorktreeLock('rl_0a1'),
+      lockReason: reviewWorktreeLock(LINK),
     });
 
     expect(head).toBe(made.sha);
@@ -152,7 +154,7 @@ describe('keepReview', () => {
     const entry = (await git.listWorktrees(repo.path)).find((e) => e.head === made.sha);
     expect(entry && { branch: entry.branch, owner: lockedOwner(entry) }).toEqual({
       branch: null,
-      owner: { kind: 'review', id: 'rl_0a1' },
+      owner: { kind: 'review', id: LINK },
     });
     expect(existsSync(hookRan)).toBe(false);
     expect(folder()).toBe(before);

@@ -4,6 +4,7 @@ import {
   type PassDto,
   type PassHoldDto,
   type PassTurnId,
+  type ReviewLinkId,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -45,7 +46,7 @@ export type ReviewCommit =
   | { kind: 'none'; reason: string }; // the page is out of its pass
 
 /** Where a link's generation keeps its review commit. */
-export const reviewRef = (linkId: string, generation: number): string =>
+export const reviewRef = (linkId: ReviewLinkId, generation: number): string =>
   `refs/10db/review/${linkId}/${String(generation)}`;
 
 type Layer = KeepReviewInput['layers'][number];
@@ -76,7 +77,7 @@ function sharedLayers(db: DbReader, pass: PassDto, upTo: number): Layer[] {
 
 async function reviewCommitSteps(
   deps: PassWorkDeps,
-  input: { linkId: string; generation: number; taskId: TaskId },
+  input: { linkId: ReviewLinkId; generation: number; taskId: TaskId },
 ): Promise<ReviewCommit> {
   const db = deps.state.db;
   const task = getTask(db, input.taskId);
@@ -126,7 +127,7 @@ async function reviewCommitSteps(
  */
 export function makeReviewCommit(
   deps: PassWorkDeps,
-  input: { linkId: string; generation: number; taskId: TaskId },
+  input: { linkId: ReviewLinkId; generation: number; taskId: TaskId },
 ): Promise<ReviewCommit> {
   const task = getTask(deps.state.db, input.taskId);
   return new Promise<ReviewCommit>((resolve, reject) => {
