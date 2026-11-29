@@ -1,8 +1,8 @@
 # Setting up a review router
 
 **Status:** built for R1 of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the router, the
-tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Making a link
-comes with R2. The design is
+tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Links are
+made in a Workbench page's Share for Review (R2a and R2b). The design is
 `docs/architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`;
 what it trusts and what it doesn't is in `docs/security.md` ("Review links").
 
@@ -113,6 +113,15 @@ and stops the tunnel again. What it can say:
 
 **Disconnect** deletes this Mac's tunnel and its DNS name at Cloudflare and removes the three Keychain items.
 When the router couldn't be told, it says what was left; step 8 removes it.
+
+### Redeploying for R2b (the coordinator's step)
+
+R2b changes the Worker: the shell takes the picker's messages, and the Worker's path serves what the picker
+needs. A Worker deployed before R2b keeps working for a link without the picker, but Select on Page does nothing
+on it. Redeploy with the same command as above, after updating 10db on the Mac (a newer Worker tells the door's
+own refusal from the app's by a mark an older door doesn't add). The keys are kept, no setup key is printed, and
+the deploy token is the one in step 3; re-set the narrow token for the Worker as step 4 says and revoke the wide
+one afterwards. No card of the build deploys: it is one command by the person who holds the token.
 
 ## 6. The free plan
 
