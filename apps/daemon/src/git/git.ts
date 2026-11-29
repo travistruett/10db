@@ -4312,13 +4312,11 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   /**
-   * The checks on a new 10db worktree's path, under the repo lock: nothing is there yet, it lies under the
-   * worktree root (checked before its parent is made, so none outside is), and Spotlight is kept out.
+   * The checks on a new 10db worktree's path, under the repo lock: nothing is there yet, it lies under
+   * `root` (checked before its parent is made, so none outside is), and Spotlight is kept out.
    * Answers the path with its parent read through links.
    */
-  function newWorktreeTarget(path: string): string {
-    const root = opts.worktreeRoot;
-    if (!root) throw new InvalidError('No worktree root is configured');
+  function newWorktreeTarget(root: string, path: string): string {
     if (existsAsEntry(path)) throw new InvalidError(`${path} already exists`);
     if (!equalOrUnder(realisticPath(dirname(path)), realisticPath(root)))
       throw new InvalidError(`${path} is not under 10db's worktree root`);
@@ -4336,6 +4334,7 @@ export function createGit(opts: GitOptions = {}): Git {
    * with its HEAD; on failure the entry, its directory and its pin are gone.
    */
   async function addFilledWorktree(
+    repo: string,
     main: Pinned,
     target: string,
     lockReason: string,
@@ -4385,7 +4384,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const dirs = { gitDir, commonDir };
       const mainDirs = { gitDir: main.dirs.commonDir, commonDir: main.dirs.commonDir };
       if (checkoutIdentity({ gitDir: commonDir, commonDir }) !== checkoutIdentity(mainDirs))
-        throw new InvalidError(`${target} does not share ${main.real}'s repository`);
+        throw new InvalidError(`${target} does not share ${repo}'s repository`);
       const pin: CheckoutPin = {
         ...dirs,
         id: checkoutIdentity(dirs),
@@ -4417,9 +4416,11 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function addWorktree(input: AddWorktreeInput): Promise<string> {
+    const root = opts.worktreeRoot;
+    if (!root) throw new InvalidError('No worktree root is configured');
     return withRepoLock(realpathSync(input.repo), async () => {
       const main = await pinned(input.repo);
-      const target = newWorktreeTarget(input.path);
+      const target = newWorktreeTarget(root, input.path);
       const ref = `refs/heads/${input.branch}`;
       let made: string | null = null;
       if (input.startPoint !== null) {
@@ -4439,7 +4440,14 @@ export function createGit(opts: GitOptions = {}): Git {
         throw new InvalidError(`Branch ${input.branch} does not exist`);
       }
       try {
-        return await addFilledWorktree(main, target, input.lockReason, input.branch, false);
+        return await addFilledWorktree(
+          input.repo,
+          main,
+          target,
+          input.lockReason,
+          input.branch,
+          false,
+        );
       } catch (error) {
         // Leave nothing behind: a branch this call made goes too.
         if (made !== null) await git(main, ['update-ref', '-d', ref, made]).catch(() => undefined);
@@ -4454,12 +4462,14 @@ export function createGit(opts: GitOptions = {}): Git {
     commit: string;
     lockReason: string;
   }): Promise<string> {
+    const root = opts.worktreeRoot;
+    if (!root) throw new InvalidError('No worktree root is configured');
     return withRepoLock(realpathSync(input.repo), async () => {
       const main = await pinned(input.repo);
-      const target = newWorktreeTarget(input.path);
+      const target = newWorktreeTarget(root, input.path);
       const sha = await revParse(main, `${input.commit}^{commit}`);
       if (sha === null) throw new InvalidError(`${input.commit} names no commit`);
-      return addFilledWorktree(main, target, input.lockReason, sha, true);
+      return addFilledWorktree(input.repo, main, target, input.lockReason, sha, true);
     });
   }
 
