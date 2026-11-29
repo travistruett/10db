@@ -99,6 +99,7 @@ beforeEach(() => {
     client: createControlClient({ keychain, fetch: fetchFn }),
     clock: new ManualClock(new Date('2026-11-28T10:00:00.000Z')),
     logger: silentLogger,
+    crops: { wake: () => undefined },
   });
 });
 afterEach(() => {
