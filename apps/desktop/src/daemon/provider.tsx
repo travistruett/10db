@@ -87,6 +87,8 @@ export type DaemonStatus =
   | {
       readonly kind: 'mismatch';
       readonly daemonVersion: number;
+      /** The commit the answering daemon was built from; null for a source run. */
+      readonly commit: string | null;
       /** The Mac whose daemon answered, when it is not this one. */
       readonly host?: HostRef;
     };
@@ -288,6 +290,7 @@ export function DaemonProvider({
             : {
                 kind: 'mismatch',
                 daemonVersion: health.protocolVersion,
+                commit: health.commit,
                 ...(active.connection.host ? { host: active.connection.host } : {}),
               },
         );
@@ -350,6 +353,10 @@ export function DaemonProvider({
       <StatusContext value={status}>
         <VersionMismatch
           daemonVersion={status.daemonVersion}
+          commit={status.commit}
+          onRetry={() => {
+            retryNow.current();
+          }}
           {...(status.host ? { host: status.host } : {})}
         />
       </StatusContext>
