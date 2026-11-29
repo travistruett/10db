@@ -4,7 +4,7 @@ This Mac's connection to its review router: Connect This Mac, Test and Disconnec
 "3.1 Share", as the R1 plan amends them). Built. R2a adds the link rows beside these files.
 
 - `control-client.ts` (`createControlClient`): one function a control call (`POST /installs`, `PUT /door-key`,
-  `DELETE /install`, `POST /check`, `GET /mail`, `POST /mail/ack`), each through `outboundFetch` with a 10 s limit, sending and parsing the
+  `DELETE /install`, `POST /check`, `GET /mail`, `POST /mail/ack`), each through `outboundFetch` with a 10 s limit (`GET /mail` 120 s, for a backlog), sending and parsing the
   contract's schemas. A throw, a timeout, a 5xx or an answer of the wrong shape is `RouterUnreachableError`
   (502); a 4xx is `RouterRefusedError` (409) with the router's words and status; Cloudflare's error 1102 (a
   503 with `cf-error-type: 1102`) is `RouterCpuLimitError`. The address must be `https`, or `http` whose name

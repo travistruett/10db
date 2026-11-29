@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   MailAnswer,
   MailRefusal,
+  REVIEW_LINK_SENDS_MAX,
   REVIEW_MAIL_MAX,
   REVIEW_SEND_NOTES_MAX,
   ReviewLinkState,
@@ -40,8 +41,6 @@ export interface Mailbox {
 const PERIOD_MS = 15 * 60_000;
 /** An Ended link the router has been told of is deleted, with its notes, this long after it ended. */
 const RETAIN_MS = 30 * 24 * 60 * 60_000;
-/** Sends a link takes in all, as the router counts them (`apps/router/src/install-send.ts`). */
-const SENDS_PER_LINK = 50;
 
 const EntryId = z.object({ id: ReviewNoteId });
 
@@ -75,7 +74,7 @@ export function createMailbox(deps: {
       if (hasReviewNote(w.tx, id)) return { id, answer: MailAnswer.Applied };
       const inSend = countReviewSendNotes(w.tx, link.id, note.sendId);
       if (inSend >= REVIEW_SEND_NOTES_MAX) return refuse(MailRefusal.OverLimit);
-      if (inSend === 0 && countReviewLinkSends(w.tx, link.id) >= SENDS_PER_LINK)
+      if (inSend === 0 && countReviewLinkSends(w.tx, link.id) >= REVIEW_LINK_SENDS_MAX)
         return refuse(MailRefusal.OverLimit);
       insertReviewNote(w, {
         id,
@@ -141,21 +140,23 @@ export function createMailbox(deps: {
         again = false;
       }
     }
+    // Cleared here, where the loop's last check ran, so a call that comes after it starts a new pull.
+    running = null;
   }
 
   /** One pull at a time; a call during one owes one more, and resolves when the owed one ends. */
   function pull(): Promise<void> {
+    // Stopped, `drain` would end before `running` is set and leave it set for good.
+    if (stopped) return Promise.resolve();
     if (running !== null) {
       owed = true;
       return running;
     }
-    running = drain().finally(() => {
-      running = null;
-    });
+    running = drain();
     return running;
   }
 
-  /** Deletes each Ended link the router has been told of, 30 days after it ended. */
+  /** Deletes each Ended link the router has been told of, 30 days after it ended, each on its own. */
   function retain(): void {
     const before = deps.clock.now().getTime() - RETAIN_MS;
     const gone = listReviewLinks(deps.state.db, null).filter(
@@ -165,11 +166,16 @@ export function createMailbox(deps: {
         link.endedAt !== null &&
         Date.parse(link.endedAt) < before,
     );
-    if (gone.length === 0) return;
-    deps.state.write((w) => {
-      for (const link of gone) deleteReviewLink(w, link.id);
-    });
-    log.info({ links: String(gone.length) }, 'ended review links deleted');
+    for (const link of gone) {
+      try {
+        deps.state.write((w) => {
+          deleteReviewLink(w, link.id);
+        });
+        log.info({ link: link.id }, 'ended review link deleted');
+      } catch (error) {
+        log.warn({ link: link.id, err: error }, 'ended review link not deleted');
+      }
+    }
   }
 
   async function tick(): Promise<void> {

@@ -21,6 +21,8 @@ import { outboundFetch } from '../outbound';
 // a typed error. The control token is read from the Keychain for each call and never kept.
 
 const CALL_LIMIT_MS = 10_000;
+/** `GET /mail`'s limit, which covers reading a backlog of up to 400 notes on a slow link. */
+const MAIL_LIMIT_MS = 120_000;
 /** The longest answer read; the router's are a few hundred bytes. */
 const ANSWER_MAX = 64 * 1024;
 /** The longest `GET /mail` read: 400 notes of 4,000 characters, each escaped at worst. */
@@ -85,9 +87,9 @@ export class RouterTokenMismatchError extends DomainError {
 const SENDABLE = /^[\x21-\x7e]+$/;
 
 /** Why a call failed, with no part of what was sent: a fetch's own words can quote a header. */
-function failureOf(error: unknown): string {
+function failureOf(error: unknown, limitMs: number): string {
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
-    return `no answer in ${String(CALL_LIMIT_MS / 1000)} s`;
+    return `no answer in ${String(limitMs / 1000)} s`;
   const cause: unknown = error instanceof Error ? error.cause : undefined;
   const code =
     typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string'
@@ -235,6 +237,7 @@ export function createControlClient(deps: {
     bearer: string,
     body: object | null,
     max = ANSWER_MAX,
+    limitMs = CALL_LIMIT_MS,
   ): Promise<string> {
     const base = await checkAddress(address);
     if (!SENDABLE.test(bearer))
@@ -253,12 +256,12 @@ export function createControlClient(deps: {
         ...(body === null ? {} : { body: JSON.stringify(body) }),
         redirect: 'manual',
         cache: 'no-store',
-        signal: AbortSignal.timeout(CALL_LIMIT_MS),
+        signal: AbortSignal.timeout(limitMs),
       });
       text = await readCapped(response, max);
     } catch (error) {
       throw new RouterUnreachableError(
-        `The router at ${base.origin} didn't answer: ${failureOf(error)}.`,
+        `The router at ${base.origin} didn't answer: ${failureOf(error, limitMs)}.`,
         true,
       );
     }
@@ -335,7 +338,7 @@ export function createControlClient(deps: {
     },
     async mail(address, install) {
       const token = await controlToken(install);
-      const text = await call(address, 'GET', '/mail', token, null, MAIL_ANSWER_MAX);
+      const text = await call(address, 'GET', '/mail', token, null, MAIL_ANSWER_MAX, MAIL_LIMIT_MS);
       return parse(MailEnvelope, text, 'the mail pull');
     },
     async ackMail(address, install, answers) {
