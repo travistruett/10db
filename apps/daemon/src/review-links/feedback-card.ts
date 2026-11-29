@@ -195,7 +195,7 @@ export function applyFeedbackAnswer(
 
 /**
  * The task's description: a line naming the page and route, then the notes in their fence. Past the length a
- * task message may have, the newest notes that fit stay and one line says how many are left on the card.
+ * task message may have, the newest notes that fit stay and one line says how many older notes stay with the link.
  */
 function describeNotes(page: string, link: ReviewLinkRow, open: readonly ReviewNoteRow[]): string {
   const build = (kept: number): string => {
@@ -204,7 +204,9 @@ function describeNotes(page: string, link: ReviewLinkRow, open: readonly ReviewN
       `Notes a reviewer left on ${page} (${link.route}).`,
       reviewNotesFence(link.name, open.slice(left).map(toReviewNoteDto)),
       ...(left > 0
-        ? [`${String(left)} more ${left === 1 ? 'note is' : 'notes are'} on the card.`]
+        ? [
+            `${String(left)} older ${left === 1 ? 'note' : 'notes'} didn't fit here; the link keeps them for 30 days after it ends.`,
+          ]
         : []),
     ].join('\n\n');
   };
