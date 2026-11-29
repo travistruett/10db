@@ -30,7 +30,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createInboxService, type InboxService } from '../inbox';
-import { applyAcceptanceAnswer } from './card';
+import { applyAcceptanceAnswer, raiseAcceptanceCard } from './card';
 import { raiseTryItCards, type TryItDeps } from './try-it';
 
 const CRITERION = 'The phone app says Tailscale is off on your phone instead of loading forever';
@@ -62,7 +62,7 @@ function depsWith(installed: boolean | null): TryItDeps {
 }
 
 /** A run whose acceptance check left one criterion only the builder can check, with no Review after it. */
-function seedRun(opts: { batched: boolean }) {
+function seedRun(opts: { batched: boolean; alsoUnmet?: string }) {
   const project = seedProject(base);
   const batch = opts.batched
     ? base.write((ctx) =>
@@ -72,7 +72,7 @@ function seedRun(opts: { batched: boolean }) {
   const task = base.write((ctx) =>
     insertTask(ctx, project.id, {
       title: 'Say Tailscale is off',
-      acceptanceCriteria: [CRITERION],
+      acceptanceCriteria: [CRITERION, ...(opts.alsoUnmet === undefined ? [] : [opts.alsoUnmet])],
       areas: ['api'],
     }),
   ).value;
@@ -83,7 +83,18 @@ function seedRun(opts: { batched: boolean }) {
     }),
   ).value;
   const detail: AcceptanceDetail = {
-    criteria: [{ criterion: CRITERION, verdict: AcceptanceVerdict.Unclear, note: 'unclear' }],
+    criteria: [
+      { criterion: CRITERION, verdict: AcceptanceVerdict.Unclear, note: 'unclear' },
+      ...(opts.alsoUnmet === undefined
+        ? []
+        : [
+            {
+              criterion: opts.alsoUnmet,
+              verdict: AcceptanceVerdict.NotMet,
+              note: 'read as not met',
+            },
+          ]),
+    ],
     unasked: null,
     sentBack: false,
     reviewFollows: false,
@@ -164,6 +175,43 @@ describe('the card that asks the builder to try a change', () => {
     expect(card?.body).toContain(CRITERION);
     expect(`${card?.title ?? ''} ${card?.body ?? ''}`).not.toMatch(/review|proof|criteri/i);
     expect(getBatch(state.db, batch.id).state).toBe(BatchState.Shipped);
+  });
+
+  it('leaves a criterion only the builder can check off the card raised at the gate, and asks it once landed', async () => {
+    const other = 'The settings page saves the port';
+    const { run, project, task } = seedRun({ batched: false, alsoUnmet: other });
+    const detail: AcceptanceDetail = {
+      criteria: [
+        { criterion: CRITERION, verdict: AcceptanceVerdict.Unclear, note: 'unclear' },
+        { criterion: other, verdict: AcceptanceVerdict.NotMet, note: 'read as not met' },
+      ],
+      unasked: null,
+      sentBack: false,
+      reviewFollows: false,
+      tryIt: false,
+    };
+    const gateCard = state.write((ctx) =>
+      raiseAcceptanceCard(ctx, {
+        workstreamId: run.id,
+        projectId: project.id,
+        taskTitle: task.title,
+        detail,
+        reviewFollows: false,
+        evalLines: [],
+      }),
+    );
+    if (gateCard === null) throw new Error('no card was raised for the other criterion');
+    expect(gateCard.body).toContain(other);
+    expect(gateCard.body).not.toContain(CRITERION);
+
+    // Looks Done on that card accepts only what it listed.
+    inbox.answer(gateCard.id, { choice: AcceptanceChoice.Accept }, Answerer.Builder);
+    finish(run.id);
+    expect(await raiseTryItCards(depsWith(null), [run.id])).toBe(1);
+    const [card, ...rest] = openCards();
+    expect(rest).toEqual([]);
+    expect(card?.body).toContain(CRITERION);
+    expect(card?.body).not.toContain(other);
   });
 
   it('keeps the effects of the answers: works keeps, still broken files a fix, skip drops the criterion', async () => {

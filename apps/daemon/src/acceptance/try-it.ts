@@ -24,9 +24,8 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { acceptedCriteria, onlyBuilderCanCheck } from './card';
+import { acceptedCriteria, criteriaOnlyBuilderCanCheck } from './card';
 import { tryItStep } from './hands';
-import { unprovenResults } from './read';
 
 /** Where the change stands for the builder, when they are able to try it. */
 export const TryItPlace = {
@@ -89,8 +88,8 @@ function landed(batch: BatchDto): boolean {
 
 /**
  * The criteria a run still owes the builder a try of, with the batch that carries the run's change (null for a run
- * delivered in place): those its last acceptance check left unproven, all of them ones only the builder can check,
- * that the builder has not already accepted or dropped. Null when there is nothing to ask or no card is due.
+ * delivered in place): those its last acceptance check left unproven that only the builder can check, whatever
+ * else it left, that the builder has not already accepted or dropped. Null when there is nothing to ask or no card is due.
  */
 function owedTry(
   db: DbReader,
@@ -112,8 +111,8 @@ function owedTry(
       .filter((c) => named.has(c.criterion))
       .map((c) => (accepted.has(c.criterion) ? { ...c, verdict: AcceptanceVerdict.Met } : c)),
   };
-  if (!onlyBuilderCanCheck(detail, read.reviewFollows)) return null;
-  const criteria = unprovenResults(detail.criteria, read.reviewFollows).map((c) => c.criterion);
+  const criteria = criteriaOnlyBuilderCanCheck(detail, read.reviewFollows);
+  if (criteria.length === 0) return null;
   if (row.batchId === null)
     return row.state === WorkstreamState.Done ? { criteria, batch: null } : null;
   const batch = getBatch(db, row.batchId);

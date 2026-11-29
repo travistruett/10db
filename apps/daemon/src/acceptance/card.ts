@@ -27,13 +27,16 @@ import {
 } from '@10db/db';
 
 /**
- * Whether every unproven criterion is one only the builder can check (a device, the host, a sign-in). Such a
- * criterion is never asked while the work is still on its way: it waits until the builder can try the change
- * (`try-it.ts`).
+ * The unproven criteria only the builder can check (a device, the host, a sign-in). Such a criterion is never
+ * asked while the work is still on its way: it waits until the builder can try the change (`try-it.ts`).
  */
-export function onlyBuilderCanCheck(detail: AcceptanceDetail, reviewFollows: boolean): boolean {
-  const unproven = unprovenResults(detail.criteria, reviewFollows);
-  return unproven.length > 0 && unproven.every((c) => proofNeedsHands(c.criterion) !== null);
+export function criteriaOnlyBuilderCanCheck(
+  detail: AcceptanceDetail,
+  reviewFollows: boolean,
+): string[] {
+  return unprovenResults(detail.criteria, reviewFollows)
+    .filter((c) => proofNeedsHands(c.criterion) !== null)
+    .map((c) => c.criterion);
 }
 
 function bodyOf(
@@ -77,8 +80,8 @@ const OPTIONS: readonly InboxOption[] = [
 /**
  * Tells the builder which criteria the acceptance check could not settle on a run that went on. A workstream has
  * one live acceptance card: a second pass updates it. The run never waits on it. Criteria only the builder can
- * check raise no card here: they are asked once the change is in the builder's hands (`raiseTryItCards`), so this
- * returns null for them.
+ * check are left off this card: they are asked once the change is in the builder's hands (`raiseTryItCards`), so
+ * this returns null when they are all there is to ask.
  */
 export function raiseAcceptanceCard(
   ctx: WriteContext,
@@ -92,13 +95,20 @@ export function raiseAcceptanceCard(
     evalLines: readonly string[];
   },
 ): InboxItemDto | null {
-  if (onlyBuilderCanCheck(input.detail, input.reviewFollows)) return null;
+  const later = new Set(criteriaOnlyBuilderCanCheck(input.detail, input.reviewFollows));
+  const asked: AcceptanceDetail = {
+    ...input.detail,
+    criteria: input.detail.criteria.filter((c) => !later.has(c.criterion)),
+  };
+  if (later.size > 0 && unprovenResults(asked.criteria, input.reviewFollows).length === 0)
+    return null;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
   );
-  const body = bodyOf(input.detail, input.reviewFollows, input.evalLines);
+  const body = bodyOf(asked, input.reviewFollows, input.evalLines);
   const title = `10db couldn't confirm this is done: ${input.taskTitle}`;
-  const detail = { ...input.detail, reviewFollows: input.reviewFollows };
+  // The stored detail lists only what the card asks, so Looks Done never accepts a criterion it left off.
+  const detail = { ...asked, reviewFollows: input.reviewFollows };
   if (live) return updateInboxItem(ctx, live.id, { title, body, options: OPTIONS, detail });
   return insertInboxItem(ctx, {
     projectId: input.projectId,
