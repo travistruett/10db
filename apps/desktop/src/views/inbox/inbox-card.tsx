@@ -24,6 +24,7 @@ import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { AcceptanceCard } from './acceptance-card';
 import { WatchpointCard } from './watchpoint-card';
+import { FeedbackCard } from './feedback-card';
 import { CheckCard } from './check-card';
 import { PlanCard } from './plan-card';
 import { isPrecedentCard, PrecedentCard } from './precedent-card';
@@ -264,6 +265,17 @@ export function InboxCard({
         note={sendBackNote}
         onNote={onSendBackNote}
         {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
+        header={header()}
+      />
+    );
+  }
+
+  if (item.kind === InboxKind.Feedback) {
+    return (
+      <FeedbackCard
+        item={item}
+        framed={framed}
+        onAnsweredElsewhere={onAnsweredElsewhere}
         header={header()}
       />
     );

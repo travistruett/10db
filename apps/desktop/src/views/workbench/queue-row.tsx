@@ -1,6 +1,7 @@
-import { Group, Text, UnstyledButton } from '@mantine/core';
+import { Badge, Group, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { StatusDot } from '../factory/status-dot';
+import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 import type { QueueRow as Row } from './queue-rows';
 import { CodeSpans } from '../../shell/code-spans';
 import classes from './queue-row.module.css';
@@ -18,10 +19,13 @@ export interface QueueRowProps {
 
 /**
  * One page of the queue, drawn as an Inbox row: a status dot, the page's name, heavier when it waits on the
- * builder, and its state line under the name. A hairline parts it from the next; the page shown is on the
+ * builder, its "n notes" badge while reviewer's notes wait in its draft, and its state line under the name. A hairline parts it from the next; the page shown is on the
  * selected fill; its menu and link to the page in the browser show on hover, on the shown row and with focus; a row that needs nothing is dimmed.
  */
 export function QueueRow({ row, current, onSelect, menu }: QueueRowProps) {
+  // A reviewer's notes waiting in the page's draft, until they are sent or dropped.
+  const [draft] = useSessionDraft(draftKey.task(row.page.taskId));
+  const notes = draft.reviewNotes?.length ?? 0;
   return (
     <div className={classes['item']} data-current={current ? '' : undefined}>
       <UnstyledButton
@@ -48,6 +52,11 @@ export function QueueRow({ row, current, onSelect, menu }: QueueRowProps) {
           >
             {row.page.label}
           </Text>
+          {notes === 0 ? null : (
+            <Badge size="xs" color="grape" variant="light" style={{ flex: 'none' }}>
+              {notes} {notes === 1 ? 'note' : 'notes'}
+            </Badge>
+          )}
         </Group>
         {/* The state goes under the name, beside the dot's column, so it has the row's width and wraps
             there: "Working · 4 min · median 6" outgrows the queue beside a name. */}
