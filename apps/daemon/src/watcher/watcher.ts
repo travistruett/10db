@@ -116,6 +116,7 @@ import {
   guardrailDiffOf,
   guardrailStrayOptions,
   guardrailStrayTitle,
+  isGuardrailStrayTitle,
   type GuardrailDiff,
 } from '../inbox';
 import { guardrailOf } from '../guardrails';
@@ -220,8 +221,6 @@ export interface Watcher {
 }
 
 const STRAY_TITLE = 'Write outside every claim';
-/** The title of the card for one write to a path on the guardrail list: "A lane edited your <label>". */
-const isGuardrailStrayTitle = (title: string): boolean => title.startsWith(guardrailStrayTitle(''));
 /** The title of a card for one stray write. */
 const isSingleStrayTitle = (title: string): boolean =>
   title === STRAY_TITLE || isGuardrailStrayTitle(title);

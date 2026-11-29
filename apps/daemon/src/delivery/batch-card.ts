@@ -46,21 +46,21 @@ const OPTIONS: readonly InboxOption[] = [
     // The card is not rewritten when the task's placement changes, and `BatchStarter.retry` refuses
     // a task that moved, so the offer says so itself.
     description:
-      "Run this workstream again in its batch. Refused if the task has since been set to work somewhere else: set it back, or start it over from the task's drawer",
+      "Run this task again with the rest of the work. Refused if the task has since been set to work somewhere else: set it back, or start it over from the task's drawer",
   },
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      'Ship the batch once the rest is done or cancelled. This task failed, but its commits will be in the pull request',
+      'Ship the work once the rest is done or cancelled. This task failed, but its commits will be in the pull request',
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      'Reverts its commits on the batch branch in one revert commit, then ships the finished tasks. Every other task that failed in this batch is left out too, so no rejected commits ship. If the revert conflicts, nothing ships and a card names the files. Needs another finished task',
+      "Reverts its commits on the work's branch in one revert commit, then ships the finished tasks. Every other task that failed in this work is left out too, so no rejected commits ship. If the revert conflicts, nothing ships and a card names the files. Needs another finished task",
   },
   {
     label: BatchCardChoice.Later,
-    description: "Leave the batch open; decide later in the task's drawer",
+    description: "Leave the work open; decide later in the task's drawer",
   },
 ];
 
@@ -83,7 +83,7 @@ const REVERTED_OPTIONS: readonly InboxOption[] = [
   {
     label: BatchCardChoice.Later,
     description:
-      "Close this card and leave the batch open, with the revert on the branch. The task's drawer offers Ship anyway, not Ship without it",
+      "Close this card and leave the work open, with the revert on the branch. The task's drawer offers Ship anyway, not Ship without it",
   },
 ];
 

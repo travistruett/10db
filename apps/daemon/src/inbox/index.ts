@@ -29,6 +29,7 @@ export {
   guardrailPrTitle,
   guardrailStrayOptions,
   guardrailStrayTitle,
+  isGuardrailStrayTitle,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
 export { applyRuleAsksAnswer } from './rule-asks-card';

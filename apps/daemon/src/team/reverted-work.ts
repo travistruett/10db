@@ -241,7 +241,7 @@ export function revertedWorkNotice(revert: string): Notice {
     key: REVERTED_NOTICE_KEY,
     tone: 'warning',
     line: 'Its earlier commits were reverted: only new commits are in the pull request',
-    body: `You chose Ship without it for this run, so 10db reverted its commits on the batch's branch, then you retried it. The revert is still on the branch. The pull request has this task's work only if the run commits again, and 10db lists the task as not done there when it does not.\n\n${revertCommitLine(revert)}`,
+    body: `You chose Ship without it for this run, so 10db reverted its commits on the work's branch, then you retried it. The revert is still on the branch. The pull request has this task's work only if the run commits again, and 10db lists the task as not done there when it does not.\n\n${revertCommitLine(revert)}`,
   };
 }
 

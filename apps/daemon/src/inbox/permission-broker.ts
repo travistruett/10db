@@ -247,7 +247,7 @@ function permissionOptions(storable: boolean): InboxOption[] {
     { label: PermissionChoice.AllowOnce, description: 'Allow this call once' },
     {
       label: PermissionChoice.AllowWorkstream,
-      description: storable ? 'Allow for the rest of this workstream' : ONLY_ONCE,
+      description: storable ? 'Allow for the rest of this task' : ONLY_ONCE,
     },
     {
       label: PermissionChoice.AllowProject,

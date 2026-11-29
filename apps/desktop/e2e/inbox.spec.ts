@@ -224,7 +224,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const root = join(E2E_DIR, `${PROJECT_NAME}-repo`);
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
-  const title = 'A lane edited your CI workflows';
+  const title = 'A task edited your CI workflows';
   execFileSync(
     'pnpm',
     [
