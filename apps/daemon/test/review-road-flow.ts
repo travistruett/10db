@@ -1,5 +1,10 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   CreateLinkAnswer,
@@ -11,21 +16,100 @@ import {
   type ReviewRoadTestDto,
 } from '@10db/contracts';
 import { expect } from 'vitest';
+import { z } from 'zod';
 import {
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,
   REVIEW_TUNNEL_TOKEN_ACCOUNT,
   type Keychain,
 } from '../src/environment';
-import type { DoorHost } from '../src/review-door';
+import type { DoorHost, DoorLaunch } from '../src/review-door';
 import type { RouterConnection } from '../src/review-links';
-import type { Tunnel } from '../src/review-tunnel';
+import type { Tunnel, TunnelLaunch } from '../src/review-tunnel';
 
 /**
  * The review road's one flow, shared by the road test (the router's stand-in) and the live check (a
  * deployed router): Connect with a wrong setup key, then the right one, Test, what the world checks
  * while connected, Test against a door with another key, and Disconnect.
  */
+
+const daemonRoot = resolve(import.meta.dirname, '..');
+const routerRoot = resolve(daemonRoot, '../router');
+const PATH = process.env['PATH'] ?? '/usr/bin:/bin';
+
+/** The door's entry from source under tsx, in its own process group. */
+export const plainDoorLaunch: DoorLaunch = ({ entry, dir }) =>
+  Promise.resolve({
+    child: spawn(process.execPath, ['--import', 'tsx', entry, dir], {
+      cwd: daemonRoot,
+      detached: true,
+      stdio: 'pipe',
+      env: { PATH },
+    }),
+    dispose: () => Promise.resolve(),
+  });
+
+/** In place of `cloudflared`: a process that idles until it is signalled. */
+export const idleCloudflared: TunnelLaunch = () =>
+  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH },
+  });
+
+const StandinLine = z.object({ url: z.string(), setupKey: z.string() });
+
+/** The router's stand-in (the built Worker under Miniflare) in its own process, once it listens. */
+export async function startStandinRouter(
+  root: string,
+): Promise<{ child: ChildProcess; url: string; setupKey: string; port: number }> {
+  const child = spawn(process.execPath, [join(routerRoot, 'scripts', 'standin.ts')], {
+    cwd: routerRoot,
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { PATH, HOME: process.env['HOME'] ?? root, TMPDIR: tmpdir() },
+  });
+  const line = await new Promise<string>((done, fail) => {
+    createInterface({ input: child.stdout }).once('line', done);
+    child.once('exit', () => {
+      fail(new Error('the stand-in router exited before it listened'));
+    });
+  });
+  const started = StandinLine.parse(JSON.parse(line));
+  return { child, ...started, port: Number(new URL(started.url).port) };
+}
+
+/** A request to the stand-in under one of the Worker's names, sent to its loopback port. */
+export const sendTo =
+  (port: number) =>
+  (host: string, path: string, init: RoadRequest = {}): Promise<RoadAnswer> =>
+    new Promise((done, fail) => {
+      const sent = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path,
+          method: init.method ?? 'GET',
+          headers: { ...init.headers, host: `${host}:${String(port)}` },
+        },
+        (response) => {
+          let body = '';
+          response.setEncoding('utf8');
+          response.on('data', (chunk: string) => (body += chunk));
+          response.on('end', () => {
+            const header = (name: string) => {
+              const value = response.headers[name.toLowerCase()];
+              return Array.isArray(value) ? value.join(', ') : (value ?? null);
+            };
+            const cookies = (response.headers['set-cookie'] ?? []).map(
+              (cookie) => cookie.split(';')[0] ?? '',
+            );
+            done({ status: response.statusCode ?? 0, header, cookies, body });
+          });
+        },
+      );
+      sent.on('error', fail);
+      sent.end(init.body);
+    });
 
 export interface MemoryKeychain extends Keychain {
   accounts(): string[];

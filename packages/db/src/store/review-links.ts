@@ -260,6 +260,15 @@ export function foldReviewLinkQuota(
   });
 }
 
+/** A new day's count: nothing used, and the door counts the label from zero at `quotaFrom`. */
+export function restartReviewLinkQuota(
+  w: WriteContext,
+  id: ReviewLinkId,
+  quotaFrom: string,
+): ReviewLinkRow {
+  return updateLink(w, id, { bytesUsed: 0, bytesRun: 0, quotaFrom });
+}
+
 /**
  * The door's count for the run that began at `quotaFrom`. A count for an earlier run, or one lower than a
  * count already stored, changes nothing; answers whether the count is for the current run.
