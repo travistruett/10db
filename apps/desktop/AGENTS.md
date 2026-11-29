@@ -30,6 +30,10 @@ tokens; the app still uses the main listener.
   window's `img-src` (read from `src-tauri/tauri.conf.json` by `window-csp.ts`, so the two cannot drift), so an image
   or stylesheet `url()` from elsewhere is stopped there as in the app. Only `img-src`: Vite needs inline scripts and
   its own websocket. `e2e/window-csp.spec.ts` checks it in WebKit; jsdom has no CSP.
+- The window's `connect-src` reaches IPC, loopback and `https://*.ts.net:4319` (and `wss`), the share port
+  (`SHARE_PORT_DEFAULT`) on a tailnet name. No other port: one would also reach other people's Funnel hosts, which
+  answer on 443, 8443 and 10000. `window-csp.test.ts` checks every source; `e2e/window-csp.spec.ts` that WebKit lets
+  4319 through and stops 443, 8443 and any other origin.
 - MSW 3 intercepts jsdom's `WebSocket` as is; no extra environment option is needed.
 - Hooks, query keys and fixtures are scoped per backend entity (`daemon/<entity>-queries.ts`, `test/<entity>-fixtures.ts`), accounts first. An account secret is sent by `daemon/account-secret.ts`, never through TanStack Query, and never kept in UI state.
 - Server state lives in TanStack Query; routes are code-based TanStack Router in `src/router.tsx`.
