@@ -15,6 +15,14 @@ import { sameToken } from '../same-token';
 // polling `POST /screens/claim`, draws the screen in a hidden frame, and answers with the picture or
 // a reason it could not. Nothing here is stored: a request lives in memory until it is answered, so
 // asking for a screen writes no row.
+//
+// More than one window may ask: this Mac's own, which is hidden at login, and a paired laptop's. A hidden
+// window can only refuse, so a request goes to a visible (or silent) window first. With only hidden ones
+// asking, it is held for the grace, and for as long as a visible window is drawing another request, so the
+// visible window's next ask takes it; only then does a hidden window get it.
+
+/** How long a request waits for a visible window's ask before a hidden window may take it. */
+export const VISIBLE_WINDOW_GRACE_MS = 3_000;
 
 export interface ScreenSpec {
   readonly shapeId: ShapeId;
@@ -43,8 +51,14 @@ export interface ScreenBrokerOptions {
 export interface ScreenBroker {
   /** Asks the window to draw `spec` and answers with its picture, or why there is none. */
   request(spec: ScreenSpec): Promise<ScreenOutcome>;
-  /** The window's ask: the next request, or null once the wait ends or `signal` aborts. */
-  claim(signal?: AbortSignal): Promise<ScreenRenderRequest | null>;
+  /**
+   * The window's ask: the next request, or null once the wait ends or `signal` aborts. `ask` says whether
+   * the window is in sight; a window that says nothing is taken as one that is.
+   */
+  claim(
+    signal?: AbortSignal,
+    ask?: { readonly visible: boolean },
+  ): Promise<ScreenRenderRequest | null>;
   /** The window's picture for a request; false for one already answered or never made. */
   deliver(id: string, image: ScreenImageInput): boolean;
   /** The window's reason it could not draw a request; false for one already answered. */
@@ -53,13 +67,20 @@ export interface ScreenBroker {
   tokenValid(token: string): boolean;
 }
 
+const Claimed = { No: 'no', Visible: 'visible', Hidden: 'hidden' } as const;
+type Claimed = (typeof Claimed)[keyof typeof Claimed];
+
 interface Open {
   readonly request: ScreenRenderRequest;
   readonly settle: (outcome: ScreenOutcome) => void;
-  claimed: boolean;
+  claimed: Claimed;
+  /** Whether a hidden window may take it: the grace has passed with no visible ask. */
+  graceOver: boolean;
+  grace: ReturnType<typeof setTimeout> | undefined;
 }
 
 interface Waiter {
+  readonly visible: boolean;
   readonly resolve: (request: ScreenRenderRequest | null) => void;
 }
 
@@ -74,20 +95,38 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
   const waiters: Waiter[] = [];
   let lastAsk = Number.NEGATIVE_INFINITY;
 
-  const unclaimed = (): Open | undefined => [...open.values()].find((o) => !o.claimed);
-
-  const hand = (): void => {
-    for (;;) {
-      const next = unclaimed();
-      const waiter = waiters.shift();
-      if (next === undefined || waiter === undefined) {
-        if (waiter !== undefined) waiters.unshift(waiter);
-        return;
-      }
-      next.claimed = true;
-      waiter.resolve(next.request);
-    }
+  const startGrace = (entry: Open): void => {
+    entry.graceOver = false;
+    clearTimeout(entry.grace);
+    entry.grace = setTimeout(() => {
+      entry.grace = undefined;
+      entry.graceOver = true;
+      hand();
+    }, VISIBLE_WINDOW_GRACE_MS);
   };
+
+  /** The oldest request a waiter may take, and the oldest waiter that may take it. */
+  const nextPair = (): { readonly entry: Open; readonly at: number } | null => {
+    const visible = waiters.findIndex((w) => w.visible);
+    const hidden = waiters.findIndex((w) => !w.visible);
+    const drawing = [...open.values()].some((o) => o.claimed === Claimed.Visible);
+    for (const entry of open.values()) {
+      if (entry.claimed !== Claimed.No) continue;
+      if (visible >= 0) return { entry, at: visible };
+      if (hidden >= 0 && entry.graceOver && !drawing) return { entry, at: hidden };
+    }
+    return null;
+  };
+
+  function hand(): void {
+    for (let pair = nextPair(); pair !== null; pair = nextPair()) {
+      const [waiter] = waiters.splice(pair.at, 1);
+      if (waiter === undefined) return;
+      pair.entry.claimed = waiter.visible ? Claimed.Visible : Claimed.Hidden;
+      clearTimeout(pair.entry.grace);
+      waiter.resolve(pair.entry.request);
+    }
+  }
 
   return {
     request(spec) {
@@ -118,15 +157,27 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
         }, renderTimeoutMs);
         const settle = (outcome: ScreenOutcome): void => {
           clearTimeout(timer);
+          clearTimeout(entry.grace);
           open.delete(id);
+          // A visible window has finished drawing: what it held back waits a grace for its next ask.
+          if (entry.claimed === Claimed.Visible)
+            for (const held of open.values()) if (held.claimed === Claimed.No) startGrace(held);
           resolve(outcome);
         };
-        open.set(id, { request, settle, claimed: false });
+        const entry: Open = {
+          request,
+          settle,
+          claimed: Claimed.No,
+          graceOver: false,
+          grace: undefined,
+        };
+        open.set(id, entry);
+        startGrace(entry);
         hand();
       });
     },
 
-    claim(signal) {
+    claim(signal, ask) {
       lastAsk = Date.now();
       return new Promise<ScreenRenderRequest | null>((resolve) => {
         if (signal?.aborted === true) {
@@ -134,6 +185,7 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
           return;
         }
         const waiter: Waiter = {
+          visible: ask?.visible ?? true,
           resolve: (request) => {
             clearTimeout(timer);
             signal?.removeEventListener('abort', onAbort);
