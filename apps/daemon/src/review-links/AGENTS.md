@@ -32,11 +32,23 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
 - `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
-  `this_mac` and `device`). Create's refusals are 409s, in order: Disconnect running ("Busy"), no router, no gate
+  `this_mac` and `device`). Create's refusals are 409s, in order (`shareCheck` runs the same function, which
+  answers a code and a sentence for the dialog; a stakeholder check is Create's alone): Disconnect running ("Busy"), no router, no gate
   sandbox, not a page of an open pass, no guest build or start command or no Allow loopback, the disk under
   `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken; a `stakeholderId` that names no person is a 404. Then `POST /links` (a 502 leaves no row); one
   write checks Disconnect, the connection and the cap again and stores the row, or the router is told `ended`.
-  The secret (`link-secret.ts`) is answered once, in the URL's fragment, and never stored.
+  The secret (`link-secret.ts`) is never stored, only its hash; the address that holds it in its fragment is
+  kept in `review_links.url` (null once the link has ended or failed) and leaves the Mac only through
+  Create's answer and `GET /review-links/:id/url`. It is in no DTO, event, log line or notice.
+  - New Link (a fresh secret, address and epoch + 1), End Sessions (epoch + 1) and Extend
+    (`extendedExpiry`; one that moves nothing writes nothing and calls nothing) each run in the link's queue:
+    refused 409 for an Ended or Failed link and during Disconnect, one write, `refresh()`, then `PUT
+/links/<label>`. A `PUT` that can't be sent leaves the link owed (`RouterUnreachableError`, the change is
+    kept); a 404 or 401 ends the link. What is owed, and every Creating, Ready or Broken link, is sent again
+    (epoch, hash and expiry, read inside the link's queue) at `start()`, at each tunnel `onRunning` and each
+    minute while owed.
+  - `revokeAll` revokes each unended link in turn and answers the rows; a Create whose row is written after one
+    began stores it Ended. A link turning Broken posts one notice keyed by the link (`broken-notice.ts`).
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
     next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
     `refresh()`, `PUT` generation 1, the road check (1 s apart for 20 s on the clock, 60 s while it sees only

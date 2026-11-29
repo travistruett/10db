@@ -53,6 +53,7 @@ export function pinnedFetch(addresses: readonly string[]): PinnedFetch {
     else callback(null, first.address, first.family);
   };
   const agent = new Agent({ allowH2: false, connect: { lookup, autoSelectFamily: true } });
+  // The cast is the first one's: Node's `dispatcher` type and the npm package's differ in declarations only.
   return {
     fetch: fetchThrough(agent as unknown as Dispatcher),
     close: () => void agent.destroy().catch(() => undefined),
