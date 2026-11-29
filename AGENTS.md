@@ -14,15 +14,16 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 
 ## Layout
 
-| Path                   | Holds                                               |
-| ---------------------- | --------------------------------------------------- |
-| `apps/daemon`          | the TypeScript daemon: the only database writer     |
-| `apps/desktop`         | the React + Mantine UI and its Tauri 2 shell        |
-| `packages/agent-skill` | the `10db-task` agent skill: its files and CLI      |
-| `packages/contracts`   | zod schemas: the source of API, event and MCP types |
-| `packages/db`          | Drizzle schema, migrations, repositories            |
-| `packages/harness`     | the plugin dir injected into managed sessions       |
-| `tests/repo`           | tests that enforce these rules                      |
+| Path                   | Holds                                                                   |
+| ---------------------- | ----------------------------------------------------------------------- |
+| `apps/daemon`          | the TypeScript daemon: the only database writer                         |
+| `apps/desktop`         | the React + Mantine UI and its Tauri 2 shell                            |
+| `apps/router`          | the review router: a Cloudflare Worker and a Durable Object per install |
+| `packages/agent-skill` | the `10db-task` agent skill: its files and CLI                          |
+| `packages/contracts`   | zod schemas: the source of API, event and MCP types                     |
+| `packages/db`          | Drizzle schema, migrations, repositories                                |
+| `packages/harness`     | the plugin dir injected into managed sessions                           |
+| `tests/repo`           | tests that enforce these rules                                          |
 
 ## Rules
 
@@ -113,7 +114,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   `apps/desktop/src-tauri` builds Rust; its `target/` is 1-3 GB.
   The worktrees 10db makes for its own lanes live under `~/.10db/worktrees/`.
 - Commit messages are Conventional Commits with an optional scope, for example
-  `fix(daemon): close the db on shutdown` or `fix: close the db on shutdown`. Allowed scopes: `daemon`, `desktop`, `contracts`, `db`,
+  `fix(daemon): close the db on shutdown` or `fix: close the db on shutdown`. Allowed scopes: `daemon`, `desktop`, `router`, `contracts`, `db`,
   `harness`, `repo`, `ci`, `docs`, `deps`. The subject starts lowercase. `commitlint.config.js`
   is the source of truth.
 - Name every path, in one command: `git add path/a path/b && git commit -m '...'`. A commit in its
