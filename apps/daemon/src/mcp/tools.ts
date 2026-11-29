@@ -148,6 +148,7 @@ import {
 } from './claim-wait';
 import { queuedBehind } from './claim-deadlock-pairs';
 import { reportClaimDeadlock } from './claim-deadlock-report';
+import { matchEarlierFollowUps } from './follow-up-match';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes } from './report-pages';
 import type { LinearReporter } from '../linear';
@@ -271,6 +272,21 @@ function leavesIn(
     leaves: false,
     why: "Nothing was left uncommitted: this copy is this task's alone, so every change in it is this task's. Commit it, or undo it if it doesn't belong.",
   };
+}
+
+/**
+ * What an earlier complete_step call said about a follow-up it filed, without the line naming the task it
+ * was found in, which every follow-up of the step shares. Empty when the task row is gone.
+ */
+function filedDescription(db: DbReader, taskId: TaskId): string {
+  try {
+    const description = getTask(db, taskId).description;
+    const at = description.indexOf('\n\n');
+    return at === -1 ? description : description.slice(at + 2);
+  } catch (error) {
+    if (error instanceof NotFoundError) return '';
+    throw error;
+  }
 }
 
 type In<K extends McpToolName> = z.output<(typeof McpToolInputs)[K]>;
@@ -1440,18 +1456,20 @@ export function createToolHandlers(
           // most MAX_FOLLOW_UPS in all, however many times it is called or by which session.
           const kept = filedFollowUpLines(step.result?.summary ?? '');
           // An earlier session that used this opId has already filed its follow-ups. This call is a
-          // retry or a rerun of it, so a follow-up with the title of one of those is that one: the reply
-          // names it again but it is not filed twice. Each earlier follow-up matches at most one input.
+          // retry or a rerun of it, so a follow-up that repeats one of those, by its title or by its words
+          // when a session that never saw the first one's text reworded it, is that one: the reply names
+          // it again but it is not filed twice. Each earlier follow-up matches at most one input.
           const alreadyFiled = earlier
             ? McpToolOutputs.complete_step.parse(earlier.result).followUps
             : [];
-          const unmatched = [...alreadyFiled];
-          const toFile = input.followUps.filter((followUp) => {
-            const at = unmatched.findIndex((f) => f.title === followUp.title);
-            if (at === -1) return true;
-            unmatched.splice(at, 1);
-            return false;
-          });
+          const repeats = matchEarlierFollowUps(
+            input.followUps,
+            alreadyFiled.map((f) => ({
+              title: f.title,
+              description: filedDescription(ctx.tx, f.taskId),
+            })),
+          );
+          const toFile = input.followUps.filter((_, n) => repeats[n] === -1);
           // Only a call that files something is bounded. The list is read back from the notes, so notes that
           // hold their own "Follow-up tasks filed:" lines can make it look longer than what was filed; a
           // call that files nothing must still be able to replace such a result.
