@@ -11,6 +11,7 @@ import { CardActions } from './card-actions';
 import { CardSurface } from './card-surface';
 import { acceptanceCounts, decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
+import { isTryItCard } from './permission-labels';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
 
@@ -64,11 +65,20 @@ export function AcceptanceCard({
   // Read before the first paint, so the fold mounts open or shut and never springs open.
   const wide = useMediaQuery(WIDE_QUERY, true, { getInitialValueInEffect: false });
 
+  // A try-it card asks for a quick test of a change that is in the builder's hands: its body says what to do, and
+  // it has no evidence to show.
+  const tryIt = isTryItCard(item);
+
   return (
     <CardSurface framed={framed}>
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
-        {open.length === 0 && !extra ? null : (
+        {tryIt ? (
+          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {item.body}
+          </Text>
+        ) : null}
+        {tryIt || (open.length === 0 && !extra) ? null : (
           // The header says the counts and the line by the buttons says what each answer does; a phone folds the
           // evidence away under them.
           <Accordion
@@ -109,8 +119,8 @@ export function AcceptanceCard({
         error={answer.failure}
         decision={decisionLine(item)}
         sendBack={{
-          label: 'What Needs to Change',
-          buttonLabel: 'Needs Work',
+          label: tryIt ? 'What Is Still Broken' : 'What Needs to Change',
+          buttonLabel: tryIt ? 'Still Broken' : 'Needs Work',
           description: 'A new task to fix it gets this note.',
           note,
           onNote,
@@ -123,7 +133,7 @@ export function AcceptanceCard({
           item.options.some((o) => o.label === AcceptanceChoice.Drop)
             ? [
                 {
-                  label: 'Not Needed',
+                  label: tryIt ? 'Skip' : 'Not Needed',
                   disabled: answer.pending,
                   onClick: () => {
                     answer.respond({ choice: AcceptanceChoice.Drop });
@@ -133,7 +143,7 @@ export function AcceptanceCard({
             : []
         }
         primary={{
-          label: 'Looks Done',
+          label: tryIt ? 'Works' : 'Looks Done',
           loading: answer.pending,
           onClick: () => {
             answer.respond({ choice: AcceptanceChoice.Accept });

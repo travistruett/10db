@@ -1,6 +1,6 @@
 export { readBuildInfo, type BuildInfo } from './build-info';
 export { cannotUpdate } from './blocker';
-export { githubHeadOfMain, githubMainIsAhead } from './head';
+export { githubHeadOfMain, githubMainIsAhead, githubPullIsIn } from './head';
 export { createScriptInstaller, type ScriptInstaller } from './script-installer';
 export { createSelfUpdate, createSelfUpdateCardAnswers, type SelfUpdate } from './self-update';
 export { midSessionWork } from './mid-session';
