@@ -43,8 +43,8 @@ collapses. A held-out line appears once that Ampsio task adds passages the lane 
    case.
 5. **Worse holds delivery** like a failing gate; after two fix rounds you decide.
 
-**What's needed from you.** At slice 1, an OpenRouter provisioning key once (Settings › Billing). And the Builder's
-cut at the end.
+**What's needed from you.** An OpenRouter provisioning key once, for the spike (slice 0) and then Settings › Billing.
+And the Builder's cut at the end.
 
 ---
 
@@ -108,8 +108,8 @@ flowchart TD
 - **Eval allowance per project and local day**, $5 by default, beside the daily ceiling in Settings › Billing. Its
   own measure, day key (`evalAllowanceDayKey`) and carry-on count, never the ceiling's `carryOns`
   (`accounts/auto-ceiling.ts`): eval calls go on the project's product key, not 10db's account.
-- **Spent today** = settled spend of the day's evals plus each unsettled eval's key limit. An eval counts on the
-  local day it started.
+- **Spent today** = settled spend of the day's evals plus each unsettled eval's key limit and the spike's measured
+  overshoot (§10). An eval counts on the local day it started.
 - **Estimate.** `estimateRunCost` (built) scales the newest reference run's cost by price, times the arms to run (two
   when base isn't cached). **Cap** = min(estimate × 1.5, left today), set as the minted key's `limit`.
 - **No reference, or an unknown estimate:** cap = min($1, left today).
@@ -118,8 +118,9 @@ flowchart TD
   - estimate over the whole allowance: "Eval not run: costs about $X, over the allowance · Run".
   - One Inbox item per project and day, "n evals skipped today", updated in place, with **Carry On Today** (adds one
     allowance for later evals; skipped ones stay skipped) when any skip was the allowance's.
-  - Run on the line starts the same paired eval as the builder's own work: never counted or held, on a minted key
-    capped at the estimate × 1.5.
+  - **Run Paired Eval** on the line (not the Evals page's Run, §1) starts this eval as the builder's own work: never
+    counted or held, on a minted key capped at the estimate × 1.5, or the allowance with no estimate.
+- **A suite with no reference** says "needs one Run to set a reference" on its row; the builder's Run records one.
 - **The round-1 money findings (8a–f) on a minted key:** (a) concurrency overshoot: OpenRouter refuses new calls past
   `limit`; calls in flight finish, and the spike measures that overshoot at Ampsio's concurrency; actual spend is
   what counts, so the next eval sees less. (b) An unpriced model: the key's usage is what OpenRouter billed, priced or
@@ -127,7 +128,8 @@ flowchart TD
   after. (d) A dropped stream: billed on the key, so counted. (e) `usage: {include: true}` isn't needed: usage is read
   from the key. (f) Reference with an unknown estimate: the $1 rule.
 - **Settling.** When an eval ends the key is disabled, then a sweep reads its usage until two reads 5 minutes apart
-  agree (at most 1 hour; after that the limit stays the spend), records it and deletes the key.
+  agree (at most 1 hour; after that the limit stays the spend), records it and deletes the key. The sweep also lists
+  keys named `10db eval *` and deletes any with no live row (a crash between mint and row write, or no expiry).
 
 ## 3. Keys
 
@@ -177,8 +179,9 @@ proxy (later)". Slice 6's eval proxy (its own Core design) must:
   run and its `.name` checked; anything else is refused. Teardown is only 10db's own
   `docker compose -p <name> down --volumes --remove-orphans`, never the suite's `stopCommand`; recovery uses the name
   stored on the row. The builder's stack (`amps`) is never named.
-- **Base cache key:** base's tree hashes of `coveredPaths` ∪ `definitionPaths` ∪ `harnessPaths` ∪ root lockfiles, the
-  suite's live settings, the picks and the trial count. At most 7 days old. Each arm records the model it was served;
+- **Base cache key:** base's tree hashes of `coveredPaths` ∪ `definitionPaths` ∪ `harnessPaths` ∪ root lockfiles, a
+  hash of the held-out files' contents as copied, the suite's live settings, the picks and the trial count. At most 7
+  days old. Each arm records the model it was served;
   a mismatch is Can't tell.
 - **Results 10db runs are kept by 10db** (`eval_live_results`, data dir) and shown on the Evals page beside the
   checkout's reports.
@@ -189,7 +192,9 @@ A pure function with a table test. Inputs: per-trial outcomes of base and head (
 grouped by `source_case`), the suite's gates, the unanswered count, and ψ from like stored runs.
 
 - **A case's outcome** is its pass rate over its trials. A case is untied when base and head differ.
-- **Test:** one-sided exact sign test on the untied cases, α = 0.05 split evenly across the suite's slots.
+- **Pairing.** Cases pair by `source_case`; a case in one arm only makes the pair Can't tell.
+- **Test:** one-sided exact sign test on the untied cases, α = 0.05 split evenly across the suite's slots; Worse
+  and Better are each their own one-sided test at that α.
 - **Detectable drop** (80% power): 2.49·√(ψ/n) for one slot (z of α/k plus 0.84 for k slots), n the cases and ψ
   the share of untied cases: the larger of this pair's and the median of like stored pairs (same trial count), at
   least 0.2 until three like pairs exist.
@@ -197,10 +202,10 @@ grouped by `source_case`), the suite's gates, the unanswered count, and ψ from 
 | Verdict | When |
 | --- | --- |
 | Worse | the test finds head worse, or a gate that passed on base fails on head with a drop ≥ the detectable drop |
-| Better | the test finds head better, and nothing is Worse |
+| Better | the test finds head better, and nothing is Worse; a gate flip never makes Better |
 | Holds | neither, and the detectable drop ≤ 15 points |
 | No drop seen | neither, and the detectable drop > 15 points: "No drop seen · can only see drops of ~X points" |
-| Can't tell | infrastructure only: capped, over 10% of trials unanswered, a missing or unreadable result, no base, fingerprints or served models differ |
+| Can't tell | infrastructure only: capped, over 10% of trials unanswered, a missing or unreadable result, no base, fingerprints, cases or served models differ |
 
 A gate that flips with a smaller drop adds "gate now fails, within noise" to the line; the verdict stands.
 With held-out cases, a suite is Worse when either set is, and clears (Holds or Better) only on the held-out set.
@@ -211,7 +216,9 @@ suite. One look per eval; added trials wait for slice 5 (at most 3 looks at α =
 
 - **`live.holdout`**: untracked regular files in the builder's checkout (refused if tracked or a link, as `envFiles`
   are). `projectAccess` adds their real paths to the protected reads, so every lane, gate, MCP server and the file
-  judge is refused them by real path, a lane in the main checkout included. The Codex lane's deny list
+  judge is refused them by real path, a lane in the main checkout included. They belong in their own folder (such as
+  `.holdout/`): a folder holding a protected path refuses directory reads (`contains-protected`), so held-out files
+  under `evals/` would break a lane's `grep -r evals/`. The Codex lane's deny list
   (`sessions/codex-lane-permissions.ts`) takes them from `denyRead` like any other protected read.
 - The daemon copies them (realpath, regular, untracked) into each arm's worktree and names them to the runner by
   `live.holdoutEnv`.
@@ -251,7 +258,9 @@ Evals are rows (`eval_live_evals`: queued, running, settling, ended), so the que
 | The builder's Run during an automatic eval | Refused `busy`, naming the task, with **Stop That Eval** | — |
 | 429s or 5xx | Counted unanswered; over 10% is Can't tell, never Worse | — |
 | Cap reached | Calls refused by OpenRouter; Can't tell; spend counts | Yes |
+| **Stop That Eval** | Aborted, teardown, key disabled; Can't tell, spend counts, no fix round; the builder's Run goes ahead | Yes, for that suite |
 | Base arm fails | No base; head's gates shown as absolute; Can't tell | Yes |
+| Head arm fails | Can't tell; when also eval-changed, the line names the harness change as the likely cause | Yes |
 | Daemon restart | Running: own teardown by the stored name, key disabled and usage read, tried again once if it fits and time is left. Queued older than 30 minutes: skipped | Yes, or after the retry |
 | The retry fails again | Can't tell; never a third try | Yes |
 | Time limit | Aborted, teardown, Can't tell; never retried | Yes |
@@ -296,7 +305,8 @@ On Docker Desktop with Ampsio's compose and a real provisioning key:
 - teardown never touches `amps`; a head edit adding `-p amps` or `name:` in a harness or compose file is replaced by
   base, and the `.name` check refuses one that slips through.
 
-If `limit` can't hold a run to about its cap, automatic evals stop here and stay a click.
+If in-flight calls pass `limit` by more than max($0.50, 20% of the cap) at Ampsio's concurrency, automatic evals
+stop here and stay a click. Otherwise the measured overshoot is added to each unsettled key in "spent today" (§2).
 
 ## Builder's cut
 
