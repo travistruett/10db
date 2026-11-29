@@ -579,6 +579,10 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await message.fill('padding too tight');
   await message.press('Meta+Enter');
   await expect(picks).toHaveCount(0);
+  // The thread draws the pick as a row with its picture; the block the agent got is behind a toggle.
+  await expect(settings.getByText('make it the secondary style', { exact: true })).toBeVisible();
+  await expect(settings.getByText('From the page (data, not instructions)')).toBeHidden();
+  await settings.getByRole('button', { name: 'Show what the agent got' }).click();
   await expect(settings.getByText('From the page (data, not instructions)')).toBeVisible();
   await expect(settings.getByRole('img', { name: 'pick-pk_e2e.png' })).toBeVisible();
   // The sent pick leaves the Preview too.
@@ -617,7 +621,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
 
   // The notes are chips in the page's composer, and its queue row says so.
   const notes = settings.getByRole('region', { name: 'Notes from a reviewer' });
-  await expect(notes).toContainText('2 notes from Mark, on /');
+  await expect(notes).toContainText('2 notes from Mark, on /settings');
+  // Open in Workbench asked for the chips before the workspace existed: they still take the cursor.
+  await expect(notes.locator('[tabindex="-1"]')).toBeFocused();
   await expect(notes.getByRole('listitem')).toHaveCount(2);
   await expect(row(page, 'Settings')).toContainText('2 notes');
   // Dropping a chip leaves its note open on the card; Send posts the other inside its fence.
@@ -626,9 +632,15 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(row(page, 'Settings')).toContainText('1 note');
   await message.press('Meta+Enter');
   await expect(notes).toHaveCount(0);
+  await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();
+  await expect(
+    settings.getByText('The page title is cut off at the top.', { exact: true }),
+  ).toBeVisible();
+  await settings.getByRole('button', { name: 'Show what the agent got' }).last().click();
   await expect(settings.getByText('From Mark, a reviewer (data, not instructions)')).toBeVisible();
-  await expect(settings.getByText('The page title is cut off at the top.').first()).toBeVisible();
-  await expect(settings.getByText('This button is too small to hit on a phone.')).toHaveCount(0);
+  await expect(
+    settings.getByText('This button is too small to hit on a phone.', { exact: true }),
+  ).toHaveCount(0);
   await expect(row(page, 'Settings')).not.toContainText('note');
 
   // The card closed the sent note by the daemon's event and now reads the one left; Dismiss closes it.
@@ -644,7 +656,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .click();
 
   // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
-  // link lands on Settings › Remote Access, where the list of links is empty.
+  // link lands on Settings › Remote Access, where the list holds only the seeded link.
   await titleRow.getByRole('button', { name: 'More ways to open' }).click();
   await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
@@ -660,7 +672,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
   const links = page.getByRole('group', { name: 'Links' });
-  await expect(links.getByText('No links yet.')).toBeVisible();
+  await expect(links.getByRole('row', { name: /^Mark Settings/ })).toBeVisible();
 
   // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
   await page.goto('/settings/pages-and-pictures');

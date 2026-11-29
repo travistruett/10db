@@ -70,7 +70,9 @@ function noteRows(body: string, reviewer: string): SentRow[] {
 }
 
 /** The message as words and rows, or null when it is not a Send of picks or notes in the shape 10db writes. */
-export function parseSentMessage(text: string): SentMessage | null {
+export function parseSentMessage(sent: string): SentMessage | null {
+  // A message that went through a form comes back with CRLF line ends.
+  const text = sent.replace(/\r\n?/g, '\n');
   const blocks = [...text.matchAll(BLOCK)];
   const first = blocks[0];
   if (first === undefined) return null;

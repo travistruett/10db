@@ -131,6 +131,8 @@ export function PickChips({ projectId, route, picks, onRemove, headRef }: PickCh
 
 export interface ReviewNoteChipsProps {
   readonly notes: readonly DraftReviewNote[];
+  /** The page's route, which the header names. */
+  readonly route: string | null;
   readonly onRemove: (noteId: DraftReviewNote['note']['id']) => void;
   /** Where the cursor goes when the Inbox's Open in Workbench brings the page forward. */
   readonly headRef?: RefObject<HTMLDivElement | null> | undefined;
@@ -148,7 +150,7 @@ function noteTitle(entry: DraftReviewNote): string {
  * then a chip a note with its words and 10db's crop of its element. × drops the note from the draft only;
  * its card keeps it open. Words are the reviewer's, drawn as text.
  */
-export function ReviewNoteChips({ notes, onRemove, headRef }: ReviewNoteChipsProps) {
+export function ReviewNoteChips({ notes, route, onRemove, headRef }: ReviewNoteChipsProps) {
   const groups = new Map<string, DraftReviewNote[]>();
   for (const entry of notes) {
     groups.set(entry.note.linkId, [...(groups.get(entry.note.linkId) ?? []), entry]);
@@ -172,7 +174,7 @@ export function ReviewNoteChips({ notes, onRemove, headRef }: ReviewNoteChipsPro
               />
               <Text size="xs" c="dimmed">
                 {group.length} note{group.length === 1 ? '' : 's'} from {head?.reviewer ?? ''}, on{' '}
-                {head?.note.route ?? 'the page'}
+                {route ?? 'the page'}
               </Text>
             </Group>
             <Stack gap={4} component="ul" m={0} p={0}>
