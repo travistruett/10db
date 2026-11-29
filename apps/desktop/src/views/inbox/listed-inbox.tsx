@@ -22,11 +22,6 @@ import { ResolvedContent } from './resolved-content';
 import { useInboxKeys } from './use-inbox-keys';
 import { WaitingContent } from './waiting-content';
 
-const EMPTY_WORDS: Record<'waiting' | 'resolved', string> = {
-  waiting: 'Nothing is waiting on anyone',
-  resolved: 'Nothing resolved yet',
-};
-
 function Rows({
   state,
   search,
@@ -41,7 +36,7 @@ function Rows({
   const now = useNow();
   const list = inboxList(search, new Date(now));
   const rows = useInboxRows(list);
-  const { closeSheet } = useFrameSlots();
+  const { closeSheet, panelOverContent } = useFrameSlots();
   const shown: OpenRow[] = rows.rows.map(inboxRowOf);
   const keys = shown.map((row) => row.key);
 
@@ -142,22 +137,22 @@ function Rows({
     />
   );
 
+  // An empty list is told where the eye is: in the sheet when one covers the content, else in the content.
+  const listEmpty = !rows.isPending && shown.length === 0;
+  const empty = <InboxEmpty state={state} narrowed={narrowed(search)} onClear={onClearFilters} />;
+
   return (
     <>
-      {listHost === null ? null : createPortal(picker, listHost)}
+      {listHost === null
+        ? null
+        : createPortal(listEmpty && panelOverContent ? empty : picker, listHost)}
       <Stack gap="md" style={{ flex: 1 }}>
         {rows.error ? (
           <Alert color="red" title="Couldn't load the inbox">
             {rows.error.message}
           </Alert>
         ) : null}
-        {!rows.isPending && shown.length === 0 ? (
-          <InboxEmpty
-            empty={EMPTY_WORDS[state]}
-            narrowed={narrowed(search)}
-            onClear={onClearFilters}
-          />
-        ) : null}
+        {listEmpty && !panelOverContent ? empty : null}
         {item === null ? null : state === InboxListState.Waiting ? (
           <WaitingContent key={item.id} item={item} />
         ) : (
