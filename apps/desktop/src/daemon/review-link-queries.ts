@@ -2,10 +2,14 @@ import {
   CreateReviewLinkAnswer,
   ReviewLinkDto,
   ReviewLinkUrlDto,
+  ReviewNoteDto,
   ShareCheckDto,
   type CreateReviewLinkBody,
   type ReviewLinkId,
+  type ReviewNotesSentBody,
+  type ReviewNoteId,
   type TaskId,
+  type TaskScreenId,
 } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -13,6 +17,7 @@ import { readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 
 const LinkList = z.array(ReviewLinkDto);
+const NoteList = z.array(ReviewNoteDto);
 
 /** Prefix of everything about review links; `review_link.changed` invalidates by it. */
 export const reviewLinkKeys = {
@@ -21,6 +26,7 @@ export const reviewLinkKeys = {
   one: (id: ReviewLinkId) => ['review-links', 'one', id] as const,
   share: (taskId: TaskId) => ['review-links', 'share', taskId] as const,
   url: (id: ReviewLinkId) => ['review-links', 'url', id] as const,
+  notes: (id: ReviewLinkId) => ['review-links', 'notes', id] as const,
 };
 
 /** Every link the builder's clients can see, newest first as the daemon lists them. */
@@ -161,4 +167,65 @@ export function useRevokeAll() {
       void after();
     },
   });
+}
+
+/** A link's notes, oldest first as the daemon lists them: open and closed. */
+export async function readReviewNotes(
+  client: DaemonClient,
+  id: ReviewLinkId,
+): Promise<ReviewNoteDto[]> {
+  return readJson(await client['review-links'][':id'].notes.$get({ param: { id } }), NoteList);
+}
+
+/** A card's notes while `enabled`; `review_link.changed` reads them again. */
+export function useReviewNotes(id: ReviewLinkId | null, enabled = true) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.notes(id),
+    enabled: id !== null && enabled,
+    queryFn: async () => (id === null ? [] : readReviewNotes(client, id)),
+  });
+}
+
+/** 10db's picture of a note's element, as the file a draft carries; null when it can't be read. */
+export async function readCropFile(
+  client: DaemonClient,
+  note: ReviewNoteDto,
+): Promise<File | null> {
+  if (note.crop !== 'taken' || note.cropScreenId === null) return null;
+  const screenId: TaskScreenId = note.cropScreenId;
+  const res: Response = await client.screens[':screenId'].$get({ param: { screenId } });
+  if (!res.ok) return null;
+  return new File([await res.blob()], `note-${note.id}.png`, { type: 'image/png' });
+}
+
+/**
+ * The builder sent these notes to the page's agent: tells the daemon, which closes them and the card when
+ * none is left. A failure is tried once more and then left; the card stays for Dismiss.
+ */
+export function useNotesSent(): (
+  notes: readonly { readonly linkId: ReviewLinkId; readonly id: ReviewNoteId }[],
+) => Promise<void> {
+  const { client } = useDaemon();
+  return async (notes) => {
+    const byLink = new Map<ReviewLinkId, ReviewNoteId[]>();
+    for (const { linkId, id } of notes) byLink.set(linkId, [...(byLink.get(linkId) ?? []), id]);
+    for (const [id, noteIds] of byLink) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await readJson(
+            // `init.headers` would replace the client's, token included, so only the body is set.
+            await client['review-links'][':id'].notes.sent.$post(
+              { param: { id } },
+              { init: { body: JSON.stringify({ noteIds } satisfies ReviewNotesSentBody) } },
+            ),
+            ReviewLinkDto,
+          );
+          break;
+        } catch {
+          // Tried once more; after that the card stays open for Dismiss.
+        }
+      }
+    }
+  };
 }

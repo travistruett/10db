@@ -2,10 +2,12 @@ import type { ProjectId } from '@10db/contracts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Composer } from '../../conversation/composer';
 import { hasTyped, type Draft, type DraftChange } from '../../conversation/drafts';
+import { useNotesSent } from '../../daemon/review-link-queries';
 import { dropPreviewPicks } from '../../desktop/preview';
 import { PAGE_IMAGES } from './page-images';
-import { PickChips } from './pick-chips';
-import { picksMessage, withoutPick } from './pick-message';
+import { PickChips, ReviewNoteChips } from './pick-chips';
+import { messageTooLong, reviewNotesMessage, withoutPick, withoutReviewNote } from './pick-message';
+import { useClosedNotesDropped } from './use-closed-notes-dropped';
 import { pageComposerPhase, pagePhase } from './page-composer-phase';
 import { focusIsPreviews } from './preview-focus';
 import type { PageStatus } from './page-status';
@@ -65,9 +67,14 @@ export function PageComposer({
   // holding it, so Send stays the primary.
   const [sending, setSending] = useState(0);
   const picks = draft.picks ?? [];
+  const reviewNotes = draft.reviewNotes ?? [];
+  const notesSent = useNotesSent();
+  useClosedNotesDropped(draft, onDraft);
+  const tooLong = messageTooLong(draft);
+  // A reviewer's notes, like picks, never turn Stop into Stop and Redo: only the builder's words do.
   const { phase } = pageComposerPhase(pagePhase(status), {
     typed: hasTyped(draft) || sending > 0,
-    picks: picks.length > 0,
+    picks: picks.length > 0 || reviewNotes.length > 0,
     label,
     firstMessage,
   });
@@ -80,12 +87,15 @@ export function PageComposer({
     else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }, [picksFocus]);
   // A pick sent leaves the Preview too; one whose send failed comes back into the draft with its badge.
+  // Only once the message is posted are the notes it carried told to their links.
   const settle = async (sent: Draft, go: (message: Draft) => Promise<void>) => {
-    await go(picksMessage(sent));
+    await go(reviewNotesMessage(sent));
     void dropPreviewPicks(
       projectId,
       (sent.picks ?? []).map((p) => p.pick.id),
     );
+    const carried = (sent.reviewNotes ?? []).map((n) => ({ linkId: n.note.linkId, id: n.note.id }));
+    if (carried.length > 0) void notesSent(carried);
   };
   return (
     <Composer
@@ -93,19 +103,28 @@ export function PageComposer({
       onDraft={onDraft}
       capabilities={{ images: PAGE_IMAGES }}
       phase={phase}
-      disabledReason={null}
+      disabledReason={tooLong ? 'Too long for one message: drop some, or Make Task' : null}
       error={error}
       locked={disabled}
       pending={
-        <PickChips
-          projectId={projectId}
-          route={route}
-          picks={picks}
-          headRef={picksHead}
-          onRemove={(pickId) => {
-            onDraft((now) => withoutPick(now, pickId));
-          }}
-        />
+        <>
+          <PickChips
+            projectId={projectId}
+            route={route}
+            picks={picks}
+            headRef={picksHead}
+            onRemove={(pickId) => {
+              onDraft((now) => withoutPick(now, pickId));
+            }}
+          />
+          <ReviewNoteChips
+            notes={reviewNotes}
+            headRef={picks.length === 0 ? picksHead : undefined}
+            onRemove={(noteId) => {
+              onDraft((now) => withoutReviewNote(now, noteId));
+            }}
+          />
+        </>
       }
       onSend={async (sent) => {
         setSending((n) => n + 1);
