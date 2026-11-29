@@ -20,6 +20,7 @@ export {
   createGit,
   KeptRefMovedError,
   PassFolderOffBranchError,
+  UNLISTED_WORKTREE,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,

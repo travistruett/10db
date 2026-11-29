@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BEYOND_LOOPBACK, bindVerdict, NO_LISTENER, UNREADABLE_SOCKETS } from './bind-check';
+import {
+  BEYOND_LOOPBACK,
+  bindVerdict,
+  holdersVerdict,
+  NO_HOLDER,
+  NO_LISTENER,
+  UNREADABLE_SOCKETS,
+} from './bind-check';
 
 /** `lsof -F pPn` lines: a process, then each socket's descriptor, protocol and name. */
 const proc = (pid: number): string => `p${String(pid)}\n`;
@@ -70,9 +77,48 @@ describe('bindVerdict', () => {
     ],
     ['a name with no port', proc(41) + tcp('127.0.0.1'), false, UNREADABLE_SOCKETS],
     ['garbage', 'garbage', false, UNREADABLE_SOCKETS],
+    ['an unbound UDP socket', proc(41) + tcp('127.0.0.1:3000') + udp('*:*'), false, true],
+    [
+      'a UDP socket with a peer, on a LAN address',
+      proc(41) + tcp('127.0.0.1:3000') + udp('192.168.1.20:6000->192.168.1.1:53'),
+      false,
+      true,
+    ],
+    // With Docker on the port's holders are read as well (holdersVerdict); the tree's sockets still count.
+    ['a UDP socket on every address, Docker on', proc(41) + udp('*:5353'), true, BEYOND_LOOPBACK],
   ])('%s', (_name, output, docker, expected) => {
     // 41 and 42 are the server's tree, given port 3000; 77 is a process that may have left the tree.
     const verdict = bindVerdict(output, { tree: new Set([41, 42]), port: 3000, docker });
-    expect(verdict.ok ? true : verdict.why).toBe(expected);
+    expect(verdict.ok ? true : verdict.why.slice(0, String(expected).length)).toBe(expected);
+  });
+
+  it("names the program and pid that listened, and that a stray isn't ended", () => {
+    const verdict = bindVerdict(proc(41) + tcp('127.0.0.1:3000') + proc(77) + tcp('*:4000'), {
+      tree: new Set([41]),
+      port: 3000,
+      docker: false,
+      programs: new Map([[77, '/usr/local/bin/node']]),
+    });
+    expect(verdict).toEqual({
+      ok: false,
+      why: "The guest server listened beyond this Mac: /usr/local/bin/node (pid 77) listened on *:4000. It may still be listening: 10db ends only the guest server's own processes.",
+    });
+  });
+});
+
+describe('holdersVerdict', () => {
+  it.each<[string, string, true | string]>([
+    ['a container published on loopback', proc(90) + tcp('127.0.0.1:3000'), true],
+    [
+      'published on every address',
+      proc(90) + tcp('127.0.0.1:3000') + tcp('*:3000'),
+      BEYOND_LOOPBACK,
+    ],
+    ['published on the IPv6 wildcard', proc(90) + tcp('[::]:3000'), BEYOND_LOOPBACK],
+    ['nothing holds the port', '', NO_HOLDER],
+    ['garbage', 'garbage', UNREADABLE_SOCKETS],
+  ])('%s', (_name, output, expected) => {
+    const verdict = holdersVerdict(output);
+    expect(verdict.ok ? true : verdict.why.slice(0, String(expected).length)).toBe(expected);
   });
 });
