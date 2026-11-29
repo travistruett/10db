@@ -126,12 +126,14 @@ async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
 }
 
 /// The hosts, which one the window shows and whether each is paired. Never fails: a Keychain refusal
-/// is answered in `keychainError`.
+/// is answered in `keychainError` and kept until the window asks again with `retry`.
 #[tauri::command]
-async fn host_state(app: AppHandle) -> Result<HostState, String> {
+async fn host_state(app: AppHandle, retry: Option<bool>) -> Result<HostState, String> {
     blocking(move || {
         let dir = app.state::<Sidecar>().data_dir.clone();
-        Ok(app.state::<HostTokens>().state(&dir))
+        Ok(app
+            .state::<HostTokens>()
+            .state(&dir, retry.unwrap_or(false)))
     })
     .await
 }
