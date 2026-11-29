@@ -25,8 +25,18 @@ export const AcceptanceDetail = z.object({
   unasked: z.string().nullable(),
   /** True only on the pass that sent the run back: the one row that is fix evidence. */
   sentBack: z.boolean(),
+  /** Whether a Review followed the run when the check read it; null on a row stored before it was recorded. */
+  reviewFollows: z.boolean().nullable().default(null),
+  /**
+   * True on a card that asks the builder to try the change once it is in their hands: the criteria it lists are
+   * ones only they can check, and the card says what to do. False on every other acceptance card.
+   */
+  tryIt: z.boolean().default(false),
 });
 export type AcceptanceDetail = z.infer<typeof AcceptanceDetail>;
+
+/** What the acceptance check read, before the run's move and the plan around it are known. */
+export type AcceptanceRead = Omit<AcceptanceDetail, 'sentBack' | 'reviewFollows' | 'tryIt'>;
 
 /**
  * The answers to an acceptance card: accept the criteria without proof, send the work back with a note, or drop
