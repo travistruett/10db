@@ -19,6 +19,42 @@ async function pruneAssets() {
   }
 }
 
+// How long the page's request to the Mac may take before the kept shell opens instead. With Tailscale off the phone
+// still holds the Mac's address and nothing answers, so the request would otherwise wait for the OS to give up (a
+// minute or more) while the installed app shows only its launch screen, and the app's own "can't reach your Mac" help
+// never runs. Keep it short enough that the help still shows within the app's 15 s.
+const PAGE_WAIT_MS = 3_000;
+
+// The page itself comes from the network, so a new build is seen at once; the kept copy is for no signal, a
+// failed request, or a Mac that does not answer within `PAGE_WAIT_MS`.
+async function openPage(request) {
+  let gaveUp = false;
+  const fresh = fetch(request).then(async (response) => {
+    // A page that came after the kept one was opened is not kept: its hashed files were never fetched, so
+    // opening it with no signal later would find a shell with nothing to run.
+    if (response.ok && !gaveUp) await (await caches.open(SHELL)).put(SHELL_URL, response.clone());
+    return response;
+  });
+  const kept = await caches.match(SHELL_URL);
+  if (!kept) return fresh;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      gaveUp = true;
+      resolve(kept);
+    }, PAGE_WAIT_MS);
+    fresh.then(
+      (response) => {
+        clearTimeout(timer);
+        resolve(response);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(kept);
+      },
+    );
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -28,16 +64,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/app/') &&
     url.pathname !== '/app/pair'
   ) {
-    // The page itself comes from the network, so a new build is seen at once; the kept copy is for no signal.
-    event.respondWith(
-      fetch(request).then(
-        async (response) => {
-          if (response.ok) (await caches.open(SHELL)).put(SHELL_URL, response.clone());
-          return response;
-        },
-        async () => (await caches.match(SHELL_URL)) ?? Response.error(),
-      ),
-    );
+    event.respondWith(openPage(request));
     return;
   }
   if (url.pathname.startsWith('/app/assets/')) {
