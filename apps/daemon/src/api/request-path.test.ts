@@ -162,6 +162,36 @@ afterEach(() => {
   close();
 });
 
+const REVIEW_LINK = mintId('ReviewLink');
+/** Each route's method, the path it is called on, and its name in a row. */
+const REVIEW_LINK_ROUTES = [
+  ['POST', '/review-links', '/review-links'],
+  ['GET', `/review-links?projectId=${mintId('Project')}`, '/review-links?projectId='],
+  ['GET', `/review-links/${REVIEW_LINK}`, '/review-links/:id'],
+  ['DELETE', `/review-links/${REVIEW_LINK}`, '/review-links/:id'],
+] as const;
+/** A Create's body is a valid one, so a refusal is the guard's and not the body's. */
+const reviewLinkInit = (
+  method: string,
+  host: Record<string, string>,
+  token: string,
+): { method: string; headers: Record<string, string>; body?: string } => ({
+  method,
+  headers: { ...host, ...bearer(token), 'Content-Type': 'application/json' },
+  ...(method === 'POST'
+    ? {
+        body: JSON.stringify({
+          taskId: mintId('Task'),
+          route: '/',
+          name: 'Mark',
+          stakeholderId: null,
+          expiresInDays: 1,
+          password: null,
+        }),
+      }
+    : {}),
+});
+
 interface Row {
   readonly row: string;
   readonly status: number;
@@ -277,6 +307,42 @@ const rows = (): Row[] => [
         body: JSON.stringify({ address: 'https://router.example', setupKey: 'key' }),
       }),
   })),
+  // A link sends a build of the builder's work out: no token code an agent may edit holds reaches one.
+  ...REVIEW_LINK_ROUTES.flatMap(([method, path, named]) =>
+    (
+      [
+        ['the dev-UI token', DEV_UI, 403],
+        ['a render token', RENDER, 403],
+        ['an MCP session token', MCP_SESSION, 401],
+      ] as const
+    ).map(([name, token, status]): Row => ({
+      row: `1 main: ${name} gets no ${method} ${named}`,
+      status,
+      run: () => call(Listener.Main, path, reviewLinkInit(method, mainHost, token)),
+    })),
+  ),
+  // The builder's clients pass the guard; the test app has no links, so the route answers 501.
+  ...REVIEW_LINK_ROUTES.flatMap(([method, path, named]): Row[] => [
+    {
+      row: `1 main: the UI token passes ${method} ${named}`,
+      status: 501,
+      run: () => {
+        const init = reviewLinkInit(method, mainHost, UI);
+        return call(Listener.Main, path, {
+          ...init,
+          headers: { ...init.headers, Origin: 'http://localhost:1420' },
+        });
+      },
+    },
+    {
+      row: `6 share: a device token passes ${method} ${named}`,
+      status: 501,
+      run: async () => {
+        const init = reviewLinkInit(method, shareHost, (await pair()).token);
+        return call(Listener.Share, path, { ...init, headers: { ...init.headers, Origin: PHONE } });
+      },
+    },
+  ]),
   {
     row: '6 share: a device token may not get a certificate, which runs tailscale cert on the Mac',
     status: 403,

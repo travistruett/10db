@@ -194,7 +194,13 @@ import {
   startShareListener,
 } from '../sharing';
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
-import { createControlClient, createMailbox, createRouterConnection } from '../review-links';
+import {
+  createControlClient,
+  createMailbox,
+  createReviewLinks,
+  createRouterConnection,
+  type ReviewLinks,
+} from '../review-links';
 import { createGuestPreview } from '../review-preview';
 import { createTunnel } from '../review-tunnel';
 import {
@@ -3004,30 +3010,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         : null,
   });
   const previewNow = preview;
-  // A review link's build and server: in a worktree of its own at the review commit, under the gate's
-  // sandbox, its processes in a ledger as the preview's are. The start reaped what an earlier daemon
-  // left; resuming starts each live link's server again, in the background, so no health check holds
-  // the start.
-  const guestPreview = createGuestPreview({
-    state,
-    git,
-    gate: gateRunner,
-    dependencies: delivery.dependencies,
-    worktreeRoot,
-    dataDir: opts.dataDir,
-    clock,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
-    logger: logger.child({ component: 'guest-preview' }),
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
-  });
-  void guestPreview.resume().catch((error: unknown) => {
-    logger.error({ err: error }, 'the review links’ guest servers could not be resumed');
-  });
   // The project's own start command brings its dev stack up when a picture or the dev login finds the
   // app address down, run under the gate's sandbox with Docker allowed.
   const appStartNow = createAppStart({
@@ -3905,6 +3887,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keys: vapidKeys,
     log: logger.child({ component: 'push' }),
   });
+  // A review link's build and server: in a worktree of its own at the review commit, under the gate's
+  // sandbox, its processes in a ledger as the preview's are. The start reaped what an earlier daemon
+  // left; resuming starts each live link's server again once the links listen for a lost one.
+  const guestPreview = createGuestPreview({
+    state,
+    git,
+    gate: gateRunner,
+    dependencies: delivery.dependencies,
+    worktreeRoot,
+    dataDir: opts.dataDir,
+    clock,
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+    logger: logger.child({ component: 'guest-preview' }),
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
+    // Each restart signs in again, so the door's table takes the new port and cookies.
+    onMoved: () => void reviewRoad?.tunnel.refresh(),
+  });
   const reviewRoad = opts.reviewRoad ? makeReviewRoad(opts.reviewRoad.doorDir) : null;
   function makeReviewRoad(doorDir: string) {
     const roadLog = logger.child({ component: 'review-road' });
@@ -3938,6 +3942,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const mailbox = createMailbox({ state, client, clock, logger: roadLog });
     door.onMail(() => void mailbox.pull());
     tunnel.onRunning(() => void mailbox.pull());
+    const links: { current: ReviewLinks | null } = { current: null };
     const connection = createRouterConnection({
       state,
       keychain,
@@ -3947,9 +3952,39 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger: roadLog,
       client,
       pullMail: () => mailbox.pull(),
+      endLinks: () => links.current?.endAll() ?? Promise.resolve(),
     });
-    return { tunnel, connection, mailbox };
+    // Its guest commands run under the gate's sandbox, as the door does, so a daemon with none makes no link.
+    links.current = createReviewLinks({
+      state,
+      bus,
+      work: passWork,
+      guest: guestPreview,
+      tunnel,
+      door,
+      client,
+      disconnecting: () => connection.disconnecting(),
+      clock,
+      logger: roadLog.child({ component: 'review-links' }),
+      freeBytes: opts.disk ? (opts.disk.freeBytes ?? systemFreeBytes(worktreeRoot)) : () => null,
+      sandboxRefusal: () =>
+        opts.sandbox && sandboxRoots?.refusal === null && runtime
+          ? null
+          : "This daemon runs without the gate's sandbox, so it can't run a guest build.",
+    });
+    return { tunnel, connection, mailbox, links: links.current };
   }
+  // The links listen for a lost guest server before the servers are started again, then take up where
+  // the last daemon left them.
+  void guestPreview
+    .resume()
+    .catch((error: unknown) => {
+      logger.error({ err: error }, 'the review links’ guest servers could not be resumed');
+    })
+    .then(() => reviewRoad?.links.start())
+    .catch((error: unknown) => {
+      logger.error({ err: error }, 'the review links could not be started');
+    });
   const slowWorkLog = logger.child({ component: 'slow-work' });
   const workMeter = createWorkMeter({
     now: () => performance.now(),
@@ -3974,7 +4009,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
-    ...(reviewRoad ? { reviewRouter: reviewRoad.connection } : {}),
+    ...(reviewRoad ? { reviewRouter: reviewRoad.connection, reviewLinks: reviewRoad.links } : {}),
     appDir: opts.appDir ?? null,
     push: pushService,
     devices,
@@ -4223,6 +4258,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
       reviewRoad?.mailbox.stop();
+      await reviewRoad?.links.stop();
       // A guest build is aborted and waited for, and every guest server ended, before the road stops.
       await guestPreview.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'the guest servers did not stop cleanly');
