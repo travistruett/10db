@@ -23,41 +23,37 @@ import {
   type PassId,
   type ProjectId,
   type ProjectDto,
-  type TaskDto,
   type WorkstreamDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
   acquireClaims,
-  claimConflict,
   acquireLease,
   claimRequestsForTask,
   copyHazardNames,
   copyInProgressOf,
   getLocalCopy,
   countLanes,
-  dependencyWaits,
-  findOpenPass,
   getBatch,
-  getAccountRow,
   getProject,
   getTask,
   getTaskMessageRow,
+  getWorkstream,
   getWorkstreamRow,
   lastTakeOut,
   listBatches,
-  listActiveProjects,
-  listSessions,
   listWorkstreams,
   liveWorkstreamIds,
   latestPassTurn,
-  passHoldingFolder,
   passHoldingTask,
   renewClaimLeases,
   renewLeases,
   setWorkstreamNotice,
   transitionWorkstream,
   passAreasOf,
+  type claimConflict,
+  type QueuedTask,
+  type WorkstreamRow,
 } from '@10db/db';
 import {
   isChecked,
@@ -69,13 +65,14 @@ import {
 } from '../accounts';
 import type { AutoCeilingCards, WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
-import { batchLaunchVerdict, claimScopeOf, LaunchVerdict } from '../delivery';
+import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict } from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import { existsAsEntry, GitTrustError } from '../git';
 import type { Logger } from '../log';
 import { folderCardOpen, folderSeenOn } from '../pass';
 import { endTurn, queuingPairs, turnOver } from '../mcp';
+import { createTickReads, type TickReads } from './tick-reads';
 import { untakenMessages } from '../runner';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
@@ -216,11 +213,11 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * over another notice: a parked, left-out or reverted run's notice says what the builder must know,
    * and the run's card says it waits.
    */
-  function waitForPass(id: WorkstreamId, pass: PassDto): void {
+  function waitForPass(id: WorkstreamId, noticeNow: WorkstreamDto['notice'], pass: PassDto): void {
     const line = pass.state === PassState.Closed ? PASS_PR_WAIT_LINE : PASS_FOLDER_WAIT_LINE;
     const stale = (notice: WorkstreamDto['notice']): boolean =>
       notice === null || (notice.key === PASS_FOLDER_WAIT_NOTICE_KEY && notice.line !== line);
-    if (!stale(getWorkstreamRow(db, id).notice)) return;
+    if (!stale(noticeNow)) return;
     opts.state.write((ctx) => {
       if (!stale(getWorkstreamRow(ctx.tx, id).notice)) return;
       setWorkstreamNotice(ctx, id, {
@@ -237,8 +234,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * and from this tick's read of Your folder's branch, never from its next action.
    */
   function passPageRuns(
-    ws: WorkstreamDto,
-    task: TaskDto,
+    ws: WorkstreamRow,
+    task: QueuedTask,
     pass: PassDto,
     project: ProjectDto,
     snapshot: CheckoutSnapshot,
@@ -275,10 +272,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * once the folder is back on it, whatever its pages wait for. A folder this tick did not read
    * changes nothing.
    */
-  function showPassFolders(snapshot: CheckoutSnapshot, folderHeld: ReadonlySet<PassId>): void {
-    for (const project of listActiveProjects(db)) {
-      const pass = findOpenPass(db, project.id);
-      if (pass?.state !== PassState.Open || !snapshot.branches.has(project.repoPath)) continue;
+  function showPassFolders(
+    reads: TickReads,
+    snapshot: CheckoutSnapshot,
+    folderHeld: ReadonlySet<PassId>,
+  ): void {
+    for (const { pass, project } of reads.openPasses()) {
+      if (pass.state !== PassState.Open || !snapshot.branches.has(project.repoPath)) continue;
       const found = snapshot.branches.get(project.repoPath) ?? null;
       const on = found === getBatch(db, pass.batchId).branch;
       if (on || folderHeld.has(pass.id) || folderCardOpen(db, pass))
@@ -320,12 +320,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * logged once per change of holder.
    */
   function waitForClaim(
+    reads: TickReads,
     id: WorkstreamId,
+    notice: WorkstreamDto['notice'],
     conflict: NonNullable<ReturnType<typeof claimConflict>>,
   ): void {
-    const notice = getWorkstreamRow(db, id).notice;
     if (notice !== null && notice.key !== CLAIM_WAIT_NOTICE_KEY) return;
-    const holder = getTask(db, getWorkstreamRow(db, conflict.heldBy).taskId);
+    const holder = reads.holder(conflict.heldBy);
     const line = `Waits for ${holder.title} to finish with ${conflict.name}`;
     if (notice?.line === line) return;
     opts.state.write((ctx) => {
@@ -359,6 +360,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   /** Shows on a task that it waits for a chat's turn to finish with Your folder, naming the holder. */
   function waitForFolder(
     id: WorkstreamId,
+    noticeNow: WorkstreamDto['notice'],
     projectId: ProjectId,
     blockers: readonly FolderBlocker[],
   ): void {
@@ -377,7 +379,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         : `Waits for ${[...words, `the pass \u2018${opening}\u2019, opening`].join(' and ')}`;
     const stale = (notice: WorkstreamDto['notice']): boolean =>
       notice === null || (notice.key === FOLDER_HOLD_WAIT_NOTICE_KEY && notice.line !== line);
-    if (!stale(getWorkstreamRow(db, id).notice)) return;
+    if (!stale(noticeNow)) return;
     opts.state.write((ctx) => {
       if (!stale(getWorkstreamRow(ctx.tx, id).notice)) return;
       setWorkstreamNotice(ctx, id, {
@@ -410,12 +412,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
 
   /** What a run would ask to claim at its launch. */
   function claimAskOf(
-    ws: WorkstreamDto,
-    task: ReturnType<typeof getTask>,
-    project: ReturnType<typeof getProject>,
+    reads: TickReads,
+    ws: WorkstreamRow,
+    task: QueuedTask,
+    project: ProjectDto,
     inPass: PassDto | null,
   ) {
-    const areaScope = claimScopeOf(db, ws);
+    const areaScope = claimScopeOfBatch(reads.batch(ws.batchId));
     // A page holds its pass's areas for its life; one that waited at the open for a page another
     // task held claims it at its launch, and runs only once it has it.
     const requests = inPass
@@ -433,12 +436,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     };
   }
 
-  function claimWait(conflict: NonNullable<ReturnType<typeof claimConflict>>): FoundWait {
-    const holder = getWorkstreamRow(db, conflict.heldBy);
+  function claimWait(
+    reads: TickReads,
+    conflict: NonNullable<ReturnType<typeof claimConflict>>,
+  ): FoundWait {
+    const holder = reads.holder(conflict.heldBy);
     return queueWait.claim({
       name: conflict.name,
-      holderTitle: getTask(db, holder.taskId).title,
-      holder: { taskId: holder.taskId, workstreamId: holder.id },
+      holderTitle: holder.title,
+      holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderEnded: isTerminal(holder.state),
     });
   }
@@ -456,19 +462,18 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * The wait of a queued run that can't end by itself, if it has one: a dependency that ended or
    * waits for this run, a batch that is over, or a claim a finished run still holds.
    */
-  function endlessWait(ws: WorkstreamDto): FoundWait | null {
-    const dependency = queueWait.dependency(dependencyWaits(db, ws.taskId), ws.batchId);
+  function endlessWait(reads: TickReads, ws: WorkstreamRow): FoundWait | null {
+    const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId);
     if (dependency?.endless) return dependency;
-    const copy = queueWait.copy(ws.batchId ? getBatch(db, ws.batchId) : null);
+    const copy = queueWait.copy(reads.batch(ws.batchId));
     if (copy.endless) return copy;
-    const task = getTask(db, ws.taskId);
-    const project = getProject(db, ws.projectId);
-    const conflict = claimConflict(
-      db,
-      claimAskOf(ws, task, project, passHoldingTask(db, task) ?? null),
+    const task = reads.task(ws.taskId);
+    const project = reads.project(ws.projectId);
+    const conflict = reads.claimConflict(
+      claimAskOf(reads, ws, task, project, reads.passOf(task) ?? null),
     );
     if (conflict === null) return null;
-    const claim = claimWait(conflict);
+    const claim = claimWait(reads, conflict);
     return claim.endless ? claim : null;
   }
 
@@ -477,7 +482,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * what changed. A run whose runner is still unwinding keeps the wait it had.
    */
   function launchQueued(snapshot: CheckoutSnapshot): number {
-    const queued = listWorkstreams(db, { states: [WorkstreamState.Queued] });
+    const reads = createTickReads(db);
+    const queued = reads.runs;
     const launchedIds = new Set<WorkstreamId>();
     const byId = new Map(queued.map((ws) => [ws.id, ws]));
     // A wait that can't end is the one to say, whichever check passed the run over first: a full lane
@@ -485,7 +491,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const found = (id: WorkstreamId, wait: FoundWait): void => {
       if (!opts.waits) return;
       const ws = byId.get(id);
-      opts.waits.record(id, wait.endless || !ws ? wait : (endlessWait(ws) ?? wait));
+      opts.waits.record(id, wait.endless || !ws ? wait : (endlessWait(reads, ws) ?? wait));
     };
     try {
       if (opts.held?.()) {
@@ -493,7 +499,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
-      return launchLine(queued, snapshot, found, launchedIds);
+      return launchLine(reads, snapshot, found, launchedIds);
     } finally {
       if (opts.waits) {
         opts.waits.retain(queued.map((w) => w.id).filter((id) => !launchedIds.has(id)));
@@ -503,7 +509,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   }
 
   function launchLine(
-    queued: readonly WorkstreamDto[],
+    reads: TickReads,
     snapshot: CheckoutSnapshot,
     found: (id: WorkstreamId, wait: FoundWait) => void,
     launchedIds: Set<WorkstreamId>,
@@ -533,6 +539,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       return reached;
     };
+    // Who holds each project's folder is read once a tick, however many first starts wait on it; the
+    // launch's own write reads it again.
+    const folderHolders = new Map<ProjectId, FolderBlocker[]>();
+    const chatHoldersThisTick = (projectId: ProjectId): FolderBlocker[] => {
+      const known = folderHolders.get(projectId) ?? chatHolders(projectId);
+      folderHolders.set(projectId, known);
+      return known;
+    };
     let launched = 0;
     // Read once a tick, when work first has no room; a session asked to close leaves it.
     let warm: WarmLane[] | null = null;
@@ -546,7 +560,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     ): void => {
       const full = {
         global: global >= opts.caps.global,
-        account: (byAccount.get(ask.accountId) ?? 0) >= getAccountRow(db, ask.accountId).laneCap,
+        account: (byAccount.get(ask.accountId) ?? 0) >= reads.account(ask.accountId).laneCap,
         pass: ask.pass !== null && (byPass.get(ask.pass.id) ?? 0) >= ask.pass.pageCap,
       };
       warm ??= warmLanes();
@@ -573,7 +587,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    const line = queued.toSorted(queueOrder);
+    const line = reads.runs.toSorted(queueOrder);
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
@@ -584,7 +598,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         !overCaps &&
         global >= opts.caps.global &&
         (warm ??= warmLanes()).length === 0 &&
-        !passHoldingTask(db, getTask(db, ws.taskId))
+        !reads.passOf(reads.task(ws.taskId))
       ) {
         if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.lane());
         continue;
@@ -592,44 +606,50 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // A runner that just re-queued this row is still unwinding; launch() would refuse it and
       // leave it STARTING with a lane. Its lane-freed callback ticks again once it has exited.
       if (opts.runner.isRunning(ws.id)) continue;
-      const task = getTask(db, ws.taskId);
-      const project = getProject(db, ws.projectId);
+      const task = reads.task(ws.taskId);
+      const project = reads.project(ws.projectId);
       // A pass task runs a turn only when its pass's rows say so (Workbench spec §5.5), while the
       // pass holds it.
-      const inPass = passHoldingTask(db, task) ?? null;
+      const inPass = reads.passOf(task) ?? null;
       if (inPass && !passPageRuns(ws, task, inPass, project, snapshot, folderHeld)) {
         found(ws.id, queueWait.pass('for its next turn in the UI Workbench'));
         continue;
       }
-      const batch = ws.batchId ? getBatch(db, ws.batchId) : null;
+      const batch = reads.batch(ws.batchId);
+      // The run's notice as the waits below leave it: one that no longer applies is taken down.
+      let notice = ws.notice;
       // Nothing else runs in Your folder while a pass holds it (W9): the task waits, saying so.
       const holding =
-        inPass === null && batch?.worktreePath == null
-          ? passHoldingFolder(db, project.id)
-          : undefined;
+        inPass === null && batch?.worktreePath == null ? reads.folderPass(project.id) : undefined;
       if (holding) {
-        waitForPass(ws.id, holding);
+        waitForPass(ws.id, notice, holding);
         found(
           ws.id,
           queueWait.pass(`for the UI Workbench pass ‘${holding.name}’ to give back Your folder`),
         );
         continue;
       }
-      if (ws.notice?.key === PASS_FOLDER_WAIT_NOTICE_KEY) endPassWait(ws.id);
+      if (notice?.key === PASS_FOLDER_WAIT_NOTICE_KEY) {
+        endPassWait(ws.id);
+        notice = null;
+      }
       // A task's first start in Your folder waits for a chat's turn, or a chat waiting for the folder; a task
       // already started goes on between its steps.
       const firstInFolder =
-        inPass === null && batch?.worktreePath == null && listSessions(db, ws.id).length === 0;
+        inPass === null && batch?.worktreePath == null && !reads.hasSession(ws.id);
       if (firstInFolder) {
-        const held = chatHolders(project.id);
+        const held = chatHoldersThisTick(project.id);
         if (held.length > 0) {
-          waitForFolder(ws.id, project.id, held);
+          waitForFolder(ws.id, notice, project.id, held);
           found(ws.id, queueWait.folder(held.map((b) => holderWords(b.holder)).join(' and ')));
           continue;
         }
       }
-      if (ws.notice?.key === FOLDER_HOLD_WAIT_NOTICE_KEY) endFolderWait(ws.id);
-      const account = getAccountRow(db, project.accountId);
+      if (notice?.key === FOLDER_HOLD_WAIT_NOTICE_KEY) {
+        endFolderWait(ws.id);
+        notice = null;
+      }
+      const account = reads.account(project.accountId);
       if (account.id === signingIn) {
         found(ws.id, queueWait.account('signing in'));
         continue;
@@ -665,10 +685,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // 10db's own work for a project at today's ceiling waits for tomorrow or a Carry On Today; the
       // builder's own runs, and every check above, are not touched by it.
       if (opts.ceiling) {
-        const row = getWorkstreamRow(db, ws.id);
-        if (isChecked(row) && ceilingReached(project.id)) {
+        if (isChecked(ws) && ceilingReached(project.id)) {
           const waiting = ceilingHeld.get(project.id) ?? [];
-          waiting.push({ title: task.title, rerun: !row.selfStarted });
+          waiting.push({ title: task.title, rerun: !ws.selfStarted });
           ceilingHeld.set(project.id, waiting);
           found(ws.id, queueWait.ceiling());
           continue;
@@ -751,7 +770,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           }
         }
       }
-      const dependency = queueWait.dependency(dependencyWaits(db, ws.taskId), ws.batchId);
+      const dependency = queueWait.dependency(reads.dependencyWaits(ws.taskId), ws.batchId);
       if (dependency !== null) {
         found(ws.id, dependency);
         continue;
@@ -767,29 +786,29 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         continue;
       }
       const leaseUntil = new Date(opts.clock.now().getTime() + opts.leaseMs).toISOString();
-      const ask = claimAskOf(ws, task, project, inPass);
+      const ask = claimAskOf(reads, ws, task, project, inPass);
       // Last, just before the claim, and only with the claim free: a put-back starts only for a run
       // that would launch now, and never writes where another lane holds the area.
       // A task queued behind the one it deadlocked with twice waits its turn; the launch ends a turn that is over.
-      const turn = queuingPairs(db, ws.id).find((pair) => !turnOver(db, pair))?.queued ?? null;
+      const turn = reads.queuingPairs(ws.id).find((pair) => !turnOver(db, pair))?.queued ?? null;
       if (turn !== null) {
-        const other = getTask(db, getWorkstreamRow(db, turn.behind).taskId);
+        const other = reads.holder(turn.behind);
         found(
           ws.id,
           queueWait.turn({
             title: other.title,
-            on: { taskId: other.id, workstreamId: turn.behind },
+            on: { taskId: other.taskId, workstreamId: turn.behind },
           }),
         );
         continue;
       }
-      const conflict = claimConflict(db, ask);
+      const conflict = reads.claimConflict(ask);
       if (conflict !== null) {
-        waitForClaim(ws.id, conflict);
-        found(ws.id, claimWait(conflict));
+        waitForClaim(reads, ws.id, notice, conflict);
+        found(ws.id, claimWait(reads, conflict));
         continue;
       }
-      if (!opts.keptWork.ready(ws)) {
+      if (!opts.keptWork.ready(getWorkstream(db, ws.id))) {
         found(ws.id, queueWait.keptWork());
         continue;
       }
@@ -811,8 +830,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         });
         return f;
       });
+      // The launch's write took claims and ended turns: the next run reads them as they now stand.
+      reads.launched();
       if (fence === null) continue;
-      if (ws.notice?.key === FREE_SESSION_WAIT_KEY || ws.notice?.key === CLAIM_WAIT_NOTICE_KEY)
+      if (notice?.key === FREE_SESSION_WAIT_KEY || notice?.key === CLAIM_WAIT_NOTICE_KEY)
         opts.state.write((ctx) => {
           setWorkstreamNotice(ctx, ws.id, null);
         });
@@ -825,7 +846,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       opts.runner.launch(ws.id, fence);
     }
     for (const [projectId, waiting] of ceilingHeld) opts.ceiling?.raise(projectId, waiting);
-    showPassFolders(snapshot, folderHeld);
+    showPassFolders(reads, snapshot, folderHeld);
     return launched;
   }
 
@@ -837,14 +858,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   async function branchSnapshot(): Promise<CheckoutSnapshot> {
     const checkouts = new Set<string>();
     const missing = new Set<string>();
-    for (const ws of listWorkstreams(db, { states: [WorkstreamState.Queued] })) {
-      const project = getProject(db, ws.projectId);
+    const reads = createTickReads(db);
+    for (const ws of reads.runs) {
+      const project = reads.project(ws.projectId);
       // A pass's page runs only while Your folder names the pass's branch, on any delivery.
-      if (passHoldingTask(db, getTask(db, ws.taskId))) {
+      if (reads.passOf(reads.task(ws.taskId))) {
         checkouts.add(project.repoPath);
         continue;
       }
-      const batch = ws.batchId ? getBatch(db, ws.batchId) : null;
+      const batch = reads.batch(ws.batchId);
       if (project.delivery !== Delivery.PullRequest && batch?.worktreePath == null) continue;
       if (batch?.worktreePath == null) {
         checkouts.add(project.repoPath);
@@ -856,9 +878,8 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       else missing.add(batch.worktreePath);
     }
     // A pass's folder card is withdrawn once Your folder is back, though no page of it is queued.
-    for (const project of listActiveProjects(db)) {
-      const pass = findOpenPass(db, project.id);
-      if (pass?.state === PassState.Open && folderCardOpen(db, pass))
+    for (const { pass, project } of reads.openPasses()) {
+      if (pass.state === PassState.Open && folderCardOpen(db, pass))
         checkouts.add(project.repoPath);
     }
     const branches = new Map<string, string | null>();
