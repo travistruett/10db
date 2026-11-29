@@ -20,7 +20,8 @@ Read the index's Brief, Global Constraints and the state table "A link's Feedbac
 // feedback-card.ts
 /** In the write that stored a note: opens the link's Feedback card, or recounts the open one. */
 export function raiseFeedbackCard(ctx: WriteContext, link: ReviewLinkRow): InboxItemDto;
-/** Closes the card when the link has no open note left; recounts it otherwise. */
+/** Closes the card when the link has no open note left, writing `resolution` to `detail[CARD_RESOLUTION]` as
+ *  `InboxService` does for a card it closes; recounts it otherwise. */
 export function settleFeedbackCard(ctx: WriteContext, link: ReviewLinkRow, resolution: string): void;
 /** `InboxService.answer`'s hook for a Feedback card: Make Task or Dismiss, in the answer's write. */
 export function applyFeedbackAnswer(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
@@ -42,8 +43,8 @@ notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   `detail.linkId` among open Feedback cards. Title: "<reviewer> left <n> note(s) on <page label>". Body, one
   sentence: "The page is still open in the Workbench. Send these to its agent, or make a task for later."
   (task 8 swaps it when the page is gone). `detail` is `FeedbackCardDetail`; it holds no note text. Options:
-  `make_task`, `dismiss`. It targets the link's project and task and holds nothing: no task, lane or page
-  waits on it.
+  `make_task`, `dismiss`. Its `targets` is `[]`: a target needs a workstream, and the card has none. It names the link's project,
+  and its task only in `detail`, and holds nothing: no task, lane or page waits on it.
 - **In the mailbox's write** that inserts a note (a late one too), `raiseFeedbackCard` runs: no open card
   opens one (`inbox.opened`, so it notifies once); an open one has its title and `detail.notes` rewritten in
   place with `updateInboxItem` and publishes no `inbox.opened`. `review_link.changed` is the store's, from

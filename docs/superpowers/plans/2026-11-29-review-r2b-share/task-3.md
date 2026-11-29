@@ -33,7 +33,7 @@ export interface ReviewLinks { // gains
 
 **What to build.**
 
-- **The address is kept.** Create writes `url` with the row. `url(id)` answers it; an Ended or Failed link is
+- **The address is kept.** Create writes `url` with the row, in its one write (`NewReviewLink.url`, task 1). `url(id)` answers it; an Ended or Failed link is
   a 409. The address is logged nowhere, and `AGENTS.md`'s "never stored" line is rewritten.
 - **`shareCheck`** runs Create's refusals, in Create's order, through one function both call, so the dialog
   and Create can't disagree. Each refusal has a `ShareRefusalCode` and one plain sentence; write them with the
@@ -51,7 +51,9 @@ export interface ReviewLinks { // gains
   `serial(id)` queue and reads the row there (epoch, hash, expiry), so it never carries what a New Link
   queued behind it replaced. It is safe to repeat; a restart between the write and the PUT heals here.
 - **`revokeAll`** runs R2a's `revoke` for each unended link in turn, collecting errors, and answers the rows.
-  It is not `endAll`, which is Disconnect's and tells the router nothing.
+  It is not `endAll`, which is Disconnect's and tells the router nothing. It notes when it began; Create
+  checks, inside its row's write, for a `revokeAll` that began after Create did, and stores the row Ended at
+  once, so End All can't miss a link whose Create sat between the router's answer and its write.
 - **The event** is the store's (task 1). Check, don't publish: every write in `links.ts`, `door-links.ts` and
   `review-preview/guest-preview.ts` that changes a link or a generation goes through a store function that
   emits; move one that doesn't.

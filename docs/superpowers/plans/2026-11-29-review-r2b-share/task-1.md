@@ -21,7 +21,7 @@ runs beside task 2, which merges after it. About 210 lines.
   `views/factory/needs-you-panel.tsx`). `grep -rn 'InboxKind.Watchpoint'` lists them.
 - `apps/desktop/src/views/workbench/pick-message.ts`: imports `fenceFor` from contracts; its own copy goes.
 - `apps/daemon/src/review-links/links.ts` and `apps/daemon/test/review-links.test.ts`: `expiresIn` in place of
-  `expiresInDays`, and the row's `url` written at Create so later tasks' tests have it; nothing more.
+  `expiresInDays`, and `url` in `NewReviewLink`, so Create stores the address in its one write; nothing more.
 
 **Implements:** the index's "Contracts (task 1)" and "Rows (task 1)", as written there.
 

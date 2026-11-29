@@ -275,6 +275,8 @@ default `none`).
  *  the task's page area, `openNotes` by count, `feedbackCardId` from the link's open Feedback card. */
 export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto;
 /** The hash, the epoch and the address in one write. */
+/** `NewReviewLink` gains `url`, so Create stores the address in the one write that stores the row. */
+export function insertReviewLink(w: WriteContext, link: NewReviewLink): ReviewLinkRow;
 export function setReviewLinkSecret(w: WriteContext, id: ReviewLinkId,
   secret: { secretHash: string; epoch: number; url: string }): ReviewLinkRow;
 export function setReviewLinkEpoch(w: WriteContext, id: ReviewLinkId, epoch: number): ReviewLinkRow;
@@ -359,7 +361,8 @@ reached."
 // feedback-card.ts
 /** In the write that stored a note: opens the link's Feedback card, or recounts the open one. */
 export function raiseFeedbackCard(ctx: WriteContext, link: ReviewLinkRow): InboxItemDto;
-/** Closes the card when the link has no open note left; recounts it otherwise. */
+/** Closes the card when the link has no open note left, writing `resolution` to `detail[CARD_RESOLUTION]` as
+ *  `InboxService` does for a card it closes; recounts it otherwise. */
 export function settleFeedbackCard(ctx: WriteContext, link: ReviewLinkRow, resolution: string): void;
 /** `InboxService.answer`'s hook for a Feedback card: Make Task or Dismiss, in the answer's write. */
 export function applyFeedbackAnswer(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
@@ -421,6 +424,7 @@ the note's builder-only row.
 | Ready, Broken, Creating | a `PUT` is owed | sent again at `start()`, at each `onRunning` and each minute while owed, inside the link's `serial(id)` queue, reading the row (epoch, hash, expiry) there, so it never carries what a New Link behind it replaced; a 404 ends the link on the Mac |
 | Ended, Failed | any of the four, or the address | 409 "This link has ended." |
 | any | End All | Revoke for each unended link, one at a time, as R2a's Revoke; an error on one doesn't stop the rest |
+| (none) | End All runs while a Create sits between the router's answer and its row's write | Create checks, inside that write, for an End All that began after it did, and stores the row Ended at once (the router is then told `ended`); its answer is the ended link |
 | any | End All or New Link while Disconnect runs | 409 "Busy" |
 | Ready | the guest is lost for good, or its entry fails the door's schema | Broken (R2a), and one notice, keyed by the link, naming the page and the reason |
 
