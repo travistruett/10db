@@ -5,6 +5,7 @@ import {
   REVIEW_V,
   RouterCheckAnswer,
   type CreateInstallBody,
+  type ReviewInstallId,
   type PutDoorKeyBody,
   type RouterCheckBody,
 } from '@10db/contracts';
@@ -23,8 +24,11 @@ const ANSWER_MAX = 64 * 1024;
 /** The router could not be reached, timed out, or failed on its side (5xx); the API answers 502. */
 export class RouterUnreachableError extends DomainError {
   override readonly name: string = 'RouterUnreachableError';
-  constructor(message: string) {
+  /** No answer, or one this 10db can't read: the router may have done what it was asked. */
+  readonly mayHaveActed: boolean;
+  constructor(message: string, mayHaveActed = false) {
     super('upstream', message);
+    this.mayHaveActed = mayHaveActed;
   }
 }
 
@@ -42,6 +46,40 @@ export class RouterRefusedError extends DomainError {
     super('conflict', message);
     this.status = status;
   }
+}
+
+/** A setup key or token no header can carry; its words are never repeated. */
+export class RouterCredentialError extends DomainError {
+  override readonly name = 'RouterCredentialError';
+  constructor(message: string) {
+    super('invalid', message);
+  }
+}
+
+/** The Keychain's control token is another install's: another 10db on this Mac connected since. */
+export class RouterTokenMismatchError extends DomainError {
+  override readonly name = 'RouterTokenMismatchError';
+  constructor() {
+    super(
+      'conflict',
+      "Another 10db on this Mac has connected to a router since, so the Keychain's token is its own. It was left alone.",
+    );
+  }
+}
+
+/** What a header may carry: visible ASCII. */
+const SENDABLE = /^[\x21-\x7e]+$/;
+
+/** Why a call failed, with no part of what was sent: a fetch's own words can quote a header. */
+function failureOf(error: unknown): string {
+  if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
+    return `no answer in ${String(CALL_LIMIT_MS / 1000)} s`;
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+  const code =
+    typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string'
+      ? cause.code
+      : null;
+  return code === null ? 'no connection' : `no connection (${code})`;
 }
 
 /** An address Connect may not call: not `https`, nor `http` to this Mac; the API answers 400. */
@@ -104,8 +142,6 @@ async function readCapped(response: Response, max: number): Promise<string | nul
   }
 }
 
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 export interface ControlClient {
   /** Refuses an address no call may go to, before anything is sent. */
   checkAddress(address: string): Promise<void>;
@@ -116,14 +152,15 @@ export interface ControlClient {
     doorSocket: string,
   ): Promise<CreateInstallAnswer>;
   /** `PUT /door-key`: sets or rotates the key the Worker signs the door's requests with. */
-  putDoorKey(address: string, key: string): Promise<void>;
+  putDoorKey(address: string, install: ReviewInstallId, key: string): Promise<void>;
   /**
    * `DELETE /install`: the tunnel, its DNS name and the install's storage. `token` is for Connect's undo,
-   * which may run before the token reached the Keychain; otherwise it is read from there.
+   * which may run before the token reached the Keychain; otherwise it is read from there and must be
+   * `install`'s.
    */
-  deleteInstall(address: string, token?: string): Promise<void>;
+  deleteInstall(address: string, install: ReviewInstallId, token?: string): Promise<void>;
   /** `POST /check`: one signed `hello` through the tunnel, with one password hash first when asked. */
-  check(address: string, password: boolean): Promise<RouterCheckAnswer>;
+  check(address: string, install: ReviewInstallId, password: boolean): Promise<RouterCheckAnswer>;
 }
 
 export function createControlClient(deps: {
@@ -160,13 +197,15 @@ export function createControlClient(deps: {
     return url;
   }
 
-  async function controlToken(): Promise<string> {
+  /** The Keychain's control token, refused when it is not `install`'s (`rc1.<install>.…`). */
+  async function controlToken(install: ReviewInstallId): Promise<string> {
     const token = await deps.keychain.readAsync(REVIEW_CONTROL_TOKEN_ACCOUNT);
     if (token === null)
       throw new RouterRefusedError(
         401,
         'This Mac has no token for its router. Disconnect and connect again.',
       );
+    if (token.split('.')[1] !== install) throw new RouterTokenMismatchError();
     return token;
   }
 
@@ -179,6 +218,10 @@ export function createControlClient(deps: {
     body: object | null,
   ): Promise<string> {
     const base = await checkAddress(address);
+    if (!SENDABLE.test(bearer))
+      throw new RouterCredentialError(
+        "The key holds a space or a character that is not printable; copy it again from the deploy's output.",
+      );
     let response: Response;
     let text: string | null;
     try {
@@ -196,12 +239,14 @@ export function createControlClient(deps: {
       text = await readCapped(response, ANSWER_MAX);
     } catch (error) {
       throw new RouterUnreachableError(
-        `The router at ${base.origin} didn't answer: ${words(error)}`,
+        `The router at ${base.origin} didn't answer: ${failureOf(error)}.`,
+        true,
       );
     }
     if (text === null)
       throw new RouterUnreachableError(
         `The router at ${base.origin} sent an answer too long to read.`,
+        true,
       );
     if (
       response.status === 503 &&
@@ -228,11 +273,14 @@ export function createControlClient(deps: {
     try {
       value = JSON.parse(text);
     } catch {
-      throw new RouterUnreachableError(`The router's answer to ${what} isn't JSON.`);
+      throw new RouterUnreachableError(`The router's answer to ${what} isn't JSON.`, true);
     }
     const parsed = schema.safeParse(value);
     if (!parsed.success)
-      throw new RouterUnreachableError(`The router's answer to ${what} isn't one this 10db reads.`);
+      throw new RouterUnreachableError(
+        `The router's answer to ${what} isn't one this 10db reads.`,
+        true,
+      );
     return parsed.data;
   }
 
@@ -242,19 +290,28 @@ export function createControlClient(deps: {
     },
     async createInstall(address, setupKey, doorSocket) {
       const body: CreateInstallBody = { v: REVIEW_V, doorSocket };
-      const text = await call(address, 'POST', '/installs', setupKey, body);
-      return parse(CreateInstallAnswer, text, 'the new install');
+      try {
+        const text = await call(address, 'POST', '/installs', setupKey, body);
+        return parse(CreateInstallAnswer, text, 'the new install');
+      } catch (error) {
+        if (error instanceof RouterUnreachableError && error.mayHaveActed)
+          throw new RouterUnreachableError(
+            `${error.message} An install may be left in the router's Cloudflare account; the setup guide's clean-up section says how to find and delete it.`,
+            true,
+          );
+        throw error;
+      }
     },
-    async putDoorKey(address, key) {
+    async putDoorKey(address, install, key) {
       const body: PutDoorKeyBody = { v: REVIEW_V, key };
-      await call(address, 'PUT', '/door-key', await controlToken(), body);
+      await call(address, 'PUT', '/door-key', await controlToken(install), body);
     },
-    async deleteInstall(address, token) {
-      await call(address, 'DELETE', '/install', token ?? (await controlToken()), null);
+    async deleteInstall(address, install, token) {
+      await call(address, 'DELETE', '/install', token ?? (await controlToken(install)), null);
     },
-    async check(address, password) {
+    async check(address, install, password) {
       const body: RouterCheckBody = { v: REVIEW_V, password };
-      const text = await call(address, 'POST', '/check', await controlToken(), body);
+      const text = await call(address, 'POST', '/check', await controlToken(install), body);
       return parse(RouterCheckAnswer, text, 'the check');
     },
   };
