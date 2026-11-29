@@ -99,6 +99,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A review link names a link's hostname and who it was shared with, kept to the builder's clients.",
   '/review-links/:id/url':
     "A review link's address is the key to the build, kept to the builder's clients.",
+  '/review-links/:id/notes':
+    "A reviewer's notes are words a person wrote about the build, kept to the builder's clients.",
   '/review-share':
     "What stops a page being shared names the project's settings, kept to the builder's clients.",
   '/devices': 'The paired devices are kept to the 10db app.',
