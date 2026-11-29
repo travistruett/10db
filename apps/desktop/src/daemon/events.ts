@@ -8,6 +8,7 @@ import {
   TaskId,
   GithubLoginEndedData,
   WorkstreamId,
+  type InboxItemDto,
 } from '@10db/contracts';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
@@ -49,6 +50,7 @@ import {
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
 import { queryKeys, writeWorkstreamContext } from './queries';
+import { createRunPatcher, runsOf } from './run-live';
 import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
@@ -70,9 +72,12 @@ const STREAM_STALE_AFTER_MS = 30_000;
 /** How long the head fetch may take before the stream retries. */
 const HEAD_TIMEOUT_MS = 2_000;
 
-/** A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. */
+/**
+ * A goal's status, progress and rows are read from its tasks' runs and cards, so they follow these. The run
+ * lists are not here: an event that changes a run's row names the run, which is read and patched into every
+ * list (`run-live.ts`), so no list is read whole.
+ */
 const WORK: readonly QueryKey[] = [
-  ['workstreams'],
   // A run's steps, read for its own view; the context updates of `PER_CALL_INVALIDATIONS` leave them be.
   queryKeys.runs,
   ['tasks'],
@@ -177,9 +182,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   evidence: [...WORK, watchpointKeys.hits, watchpointKeys.allStats, evalMarkerKeys.all],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all],
+  // A card opening or closing moves its runs through their own events, which patch the run lists.
   inbox: [
     queryKeys.inbox,
-    ['workstreams'],
     queryKeys.runs,
     goalKeys.all,
     humanTouchKeys.all,
@@ -198,7 +203,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],
   stakeholder_timers: [TIMERS_KEY],
   // A send going out or coming back changes how many questions a project has out, which its Slack Select reads.
-  stakeholder_send: [queryKeys.inbox, ['workstreams'], goalKeys.all, PROJECT_INTEGRATIONS_KEY],
+  // The runs its card targets show who the question is out with (`waitingOn`), so they are patched, not listed.
+  stakeholder_send: [queryKeys.inbox, goalKeys.all, PROJECT_INTEGRATIONS_KEY],
   // The Models page lists profiles and what each account offers.
   model_profile: [CANDIDATES, modelKeys.all],
   account_models: [modelKeys.all],
@@ -306,6 +312,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
     let waiting = false;
     let hiddenAt: number | null = null;
     const invalidations = createInvalidationBatch(queryClient);
+    const runPatches = createRunPatcher(queryClient, client);
 
     function receive(raw: unknown): void {
       if (typeof raw !== 'string') return;
@@ -329,6 +336,12 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       lastSeq.current = event.seq;
       invalidations.add(invalidationsFor(event));
       applyInboxEvent(queryClient, client, event);
+      for (const run of runsOf(
+        queryClient,
+        event,
+        queryClient.getQueryData<InboxItemDto[]>(queryKeys.inbox) ?? [],
+      ))
+        runPatches.add(run);
       // A lane's design check, or its verdict, was kept: only that task's drawer asks again.
       if (event.type === EventType.TaskChanged && typeof event.data['designCheckId'] === 'string')
         void queryClient.invalidateQueries({
@@ -446,6 +459,7 @@ export function useEventStream(onEvent?: (event: DaemonEvent) => void): void {
       stopped = true;
       clearTimeout(timer);
       invalidations.cancel();
+      runPatches.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onVisibility);
       window.removeEventListener('pageshow', onVisibility);

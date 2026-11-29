@@ -16,6 +16,7 @@ import {
   CatalogueAttempt,
   type AccountDto,
   type AccountId,
+  type ListReach,
   type CatalogueStatusDto,
   type BatchId,
   ConflictError,
@@ -127,6 +128,7 @@ import {
   listTasks,
   listTaskThread,
   listSkipsForWorkstream,
+  listWorkstreamPlaces,
   listWorkstreams,
   moveTask,
   openPassTurn,
@@ -164,7 +166,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
-import { windowBatches, windowTasks } from './list-window';
+import { windowBatches, windowRunIds, windowTasks } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -285,6 +287,21 @@ import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
 
 /** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
+/**
+ * What the run list reads: the runs of the tasks each live project's task list sends (`windowTasks`, same
+ * `reach`), so a view that reads both finds a task's run; every run on request for all of history.
+ */
+function runListFilter(
+  db: DbReader,
+  live: ReadonlySet<ProjectId>,
+  reach: ListReach,
+): { readonly ids?: readonly WorkstreamId[] } {
+  if (reach.history === true) return {};
+  const listed = [...live].map((projectId) => listTasks(db, projectId));
+  const windowed = listed.flatMap((tasks) => windowTasks(tasks, reach));
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), listed.flat(), windowed, reach)] };
+}
+
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
   const account = getAccount(db, id);
   if (account.archived) throw new NotFoundError('account', id);
@@ -993,10 +1010,10 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active }) {
+    listWorkstreams({ active, reach }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
       return (
-        listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
+        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
           .filter((w) => live.has(w.projectId))
           // The summary schema drops the step rows: the list stays small and a run's own read carries them.
           .map((run) =>

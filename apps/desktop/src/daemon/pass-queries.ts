@@ -360,7 +360,7 @@ export function usePostTaskMessage(taskId: TaskId) {
 /** Retry Turn: answers the failed turn's flag, which sends the builder's last message again. */
 export function useRetryTurn() {
   const { client } = useDaemon();
-  const refetch = useRefetchAfter(queryKeys.inbox, ['workstreams']);
+  const refetch = useRefetchAfter(queryKeys.inbox);
   return useMutation({
     mutationFn: async (itemId: InboxItemId) =>
       readJson(
