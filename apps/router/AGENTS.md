@@ -15,12 +15,17 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
 - **Enter** compares the secret's SHA-256 in constant time first; only a right secret reaches PBKDF2 at 100,000
   (`decisions/2026-11-28-a-links-password-is-checked-at-100000-pbkdf2-iterations-on-the-free-plan.md`). It runs
   inside `blockConcurrencyWhile`, so a wrong password's wait (1, 2, 4 … at most 30 s) can't be raced past.
+  A link keeps at most 20 sessions and a session 8 unspent tickets (`REVIEWER_CAPS` in `install-reviewer.ts`);
+  past either the least recently used goes, so a leaked link can't grow the object. A token never outlives
+  its link's expiry.
 - **The proxy** (`app-proxy.ts`) checks the session token with no storage read; an expired one goes to the
   object to be refreshed for the live generation. It takes out every `x-10db-*` header and the router's own
   cookies, signs, and fetches `https://t-<install>.<domain>` with `cache: 'no-store'` (`door-request.ts`, which
   every fetch of the tunnel goes through). Only the head is timed (4 s); a timeout, 502 or 530 is the asleep
-  page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host. The door
-  key is kept per isolate for 60 s, so a rotation lands within a minute.
+  page. No `/__10db/*` path but `open` (and the asleep page's own script) is served on the app's host, in any
+  spelling: the guard decodes escapes, collapses slashes, resolves dot segments and ignores case. The door
+  key is kept per isolate for 60 s; a 401 under a cached key asks the object again and, when the key changed
+  and the request has no body, sends once more, so a rotation doesn't wait out the cache.
 - **Origins** come only from `DOMAIN`, `CONTROL_HOST`, `PUBLIC_SCHEME` and `PUBLIC_PORT` (`env.ts`); an empty
   variable takes its default. The shell's three POSTs need its exact `Origin`; an unknown `v` from the shell
   answers the reload page (409).
@@ -29,7 +34,9 @@ part of the review loop that runs off the Mac. Spec: `docs/superpowers/specs/202
   or in memory for the stand-in). `shell.html` takes `%APP_ORIGIN%`, replaced per link. `src/shell/` has its own
   tsconfig with the DOM.
 - **Cloudflare's API** (`cloudflare-api.ts`): an install's tunnel, its one-rule ingress, its CNAME and token,
-  each undone on a failure. Shapes are from Cloudflare's docs, not memory.
+  each undone on a failure. Shapes are from Cloudflare's docs, not memory. Every failure (no answer, a wrong
+  shape) is a `CloudflareApiError`; a failed delete keeps the install's ids, and a failed undo answers 502
+  naming what is left in the account. The object's tables are made again after `DELETE /install` wipes it.
 - `wrangler.jsonc` has no route, no Custom Domain and no `global_fetch_strictly_public` flag. The deploy
   script adds the one route, `*.<DOMAIN>/*`, and fills the empty variables; the four secrets (`LABEL_KEY`,
   `SESSION_KEY`, `SETUP_KEY`, `CF_API_TOKEN`) are set with `wrangler secret`, never in a file. The

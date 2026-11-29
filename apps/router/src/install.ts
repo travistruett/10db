@@ -102,6 +102,8 @@ export class Install extends DurableObject<Env> {
         wipe: async () => {
           await this.ctx.storage.deleteAlarm();
           await this.ctx.storage.deleteAll();
+          // The instance outlives the wipe, so its tables are made again for the next call.
+          for (const statement of SCHEMA) this.ctx.storage.sql.exec(statement);
         },
       },
       call,
