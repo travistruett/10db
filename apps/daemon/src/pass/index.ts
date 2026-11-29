@@ -4,7 +4,10 @@ export {
   keepTurnWork,
   keptRef,
   keptWorkFacts,
+  pageMatcher,
+  passBranch,
   passKeptRef,
+  readKeptRef,
   type KeptWork,
   type PassWorkDeps,
 } from './kept-work';
@@ -37,6 +40,7 @@ export {
   keepCommitToolPaths,
   keepHold,
   landSharedChanges,
+  sharedNeeded,
 } from './shared-chain';
 export {
   askSignOff,
