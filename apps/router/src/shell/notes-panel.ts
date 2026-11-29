@@ -52,6 +52,8 @@ export interface NotesPanel {
   link(frame: PickerLink): void;
   /** A message from the app's picker, its fields already checked. */
   fromFrame(message: PickerMessage): void;
+  /** A pick whose fields failed their check: its badge goes, which also ends the picker's wait. */
+  refusePick(id: string): void;
   /** The frame loaded a document. */
   frameLoaded(): void;
 }
@@ -290,6 +292,9 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
         renderPicker();
       }, READY_WITHIN_MS);
     },
+    refusePick(id) {
+      drop([id]);
+    },
     fromFrame(message) {
       switch (message.kind) {
         case 'ready':
@@ -306,7 +311,10 @@ export function notesPanel(standing: (answer: Answer<unknown>) => void): NotesPa
           route = message.route;
           break;
         case 'picked':
-          if (!selecting) break;
+          if (!selecting) {
+            drop([message.id]);
+            break;
+          }
           if (drafts.length >= SEND_NOTES_MAX) {
             sendText.textContent = FULL;
             drop([message.id]);

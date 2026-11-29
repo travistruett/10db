@@ -105,7 +105,8 @@ export function startBrowserPicker(shellOrigin: string): void {
 
   function pick(element: Element): void {
     const reply: ReviewPick = {
-      selector: selectorOf(element),
+      // A selector that can't be made exactly falls back to the tag, which is true if not unique.
+      selector: selectorOf(element) ?? element.tagName.toLowerCase(),
       text: textOf(element),
       tag: element.tagName.toLowerCase().slice(0, 40),
       box: rectOf(element),
@@ -148,8 +149,16 @@ export function startBrowserPicker(shellOrigin: string): void {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
+  // A touch's `preventDefault` stops the browser sending the click a tap becomes, so a tap would pick nothing:
+  // touches are only kept from the page's handlers, and the click that follows is swallowed above.
+  const hold = (event: Event) => {
+    if (selecting) event.stopImmediatePropagation();
+  };
   for (const name of SWALLOWED)
-    window.addEventListener(name, swallow, { capture: true, passive: false });
+    window.addEventListener(name, name.startsWith('touch') ? hold : swallow, {
+      capture: true,
+      passive: false,
+    });
   window.addEventListener(
     'click',
     (event) => {
