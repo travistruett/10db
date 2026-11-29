@@ -12,6 +12,15 @@ export const KEYCHAIN_SERVICE = '10db';
 export const AA_KEY_ACCOUNT = 'artificial-analysis-api-key';
 /** The Keychain account of the builder's OpenRouter key. */
 export const OPENROUTER_KEY_ACCOUNT = 'openrouter-api-key';
+/**
+ * The Keychain account of the token that signs this Mac's calls to its review router.
+ * @public
+ */
+export const REVIEW_CONTROL_TOKEN_ACCOUNT = 'review-control-token';
+/** The Keychain account of the token `cloudflared` runs this Mac's review tunnel with. */
+export const REVIEW_TUNNEL_TOKEN_ACCOUNT = 'review-tunnel-token';
+/** The Keychain account of the key the review door checks the router's signatures with (base64). */
+export const REVIEW_DOOR_KEY_ACCOUNT = 'review-door-key';
 /** The Keychain account an earlier 10db kept the Slack bot token under, before tokens were kept by workspace. */
 export const LEGACY_SLACK_BOT_ACCOUNT = 'slack-bot';
 /** The Keychain account of one Slack workspace's bot token. */
