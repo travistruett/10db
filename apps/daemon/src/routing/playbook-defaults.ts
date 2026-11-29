@@ -87,7 +87,7 @@ type RoleCells = Readonly<Partial<Record<StepRole, CellSetting>>>;
 /**
  * The cells each rigor starts with: one for each role its row runs. Standard runs at medium effort on a
  * minimum a Balanced model reaches there, as a trial of Claude's guidance that repeated agent work belongs on
- * Sonnet at medium (`decisions/2026-11-29-the-playbooks-default-picks-follow-claudes-effort-guidance.md`).
+ * the Balanced tier at medium (`decisions/2026-11-29-the-playbooks-default-picks-follow-claudes-effort-guidance.md`).
  */
 export const DEFAULT_CELLS: Readonly<Record<Rigor, RoleCells>> = {
   [Rigor.Light]: { [StepRole.Implement]: atLeast(28, Effort.Medium) },
