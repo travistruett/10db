@@ -41,7 +41,8 @@ share listener. It reaches only what a paired device may (`api/auth-matrix.ts`).
   once the first connection has failed and 6 s have passed (`CONNECTING_HELP_AFTER_MS`; `App`'s `connectingHelp`,
   passed to `DaemonProvider`).
 - `sw.js` waits at most 3 s (`PAGE_WAIT_MS`) for the Mac to answer a page load, then opens the kept shell and drops
-  that answer unkept (its hashed files were never fetched). With Tailscale off the phone still holds the Mac's
+  that answer unkept (its hashed files were never fetched). Whichever of the answer and the wait comes first decides
+  once; a page that wins is stored without being waited for, and a failed store never costs the page. With Tailscale off the phone still holds the Mac's
   address and the request hangs for the OS's TCP timeout, so without the bound the installed app shows only its
   launch screen and the help above never runs. `service-worker.test.ts` runs the worker's source against a fake scope.
 - `push-banner.tsx`: on the Inbox, while push is Off (not blocked or unsupported), a card sits

@@ -29,13 +29,17 @@ type FetchHandler = (event: {
 }) => void;
 
 /** Runs the worker's source against a fake scope: the kept shell, the network, and the fetch listener. */
-function loadWorker(network: () => Promise<FakeResponse>) {
+function loadWorker(
+  network: () => Promise<FakeResponse>,
+  keeping: () => Promise<void> = () => Promise.resolve(),
+) {
   const kept = new Map<string, FakeResponse>();
   const handlers = new Map<string, FetchHandler>();
   const cache = {
-    put: (key: string, value: FakeResponse) => {
+    // Storing a page finishes once `keeping` does, as it does only after the whole body is read.
+    put: async (key: string, value: FakeResponse) => {
+      await keeping();
       kept.set(key, value);
-      return Promise.resolve();
     },
     keys: () => Promise.resolve([]),
     delete: () => Promise.resolve(true),
@@ -116,10 +120,40 @@ describe('the phone app worker opening the page', () => {
     expect(worker.kept.get(SHELL_URL)?.label).toBe('new build');
   });
 
-  it('opens the kept shell at once when the request fails', async () => {
-    const worker = loadWorker(() => Promise.reject(new Error('offline')));
+  it('does not let a slow keeping of the page it opened be undone by the wait running out', async () => {
+    // The Mac's page arrives just inside the wait; storing it takes past it (a long body on a slow route).
+    let finishKeeping: () => void = () => undefined;
+    const worker = loadWorker(
+      () =>
+        new Promise<FakeResponse>((resolve) =>
+          setTimeout(() => {
+            resolve(response('new build'));
+          }, 2_900),
+        ),
+      () =>
+        new Promise<void>((resolve) => {
+          finishKeeping = resolve;
+        }),
+    );
     worker.kept.set(SHELL_URL, response('kept shell'));
 
-    expect((await worker.open()).label).toBe('kept shell');
+    const opened = worker.open();
+    await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS);
+    expect((await opened).label).toBe('new build');
+
+    // The page opened is the one kept, so the files it fetches are the ones its shell names.
+    finishKeeping();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.kept.get(SHELL_URL)?.label).toBe('new build');
+  });
+
+  it('opens the Mac’s page even when keeping it fails', async () => {
+    const worker = loadWorker(
+      () => Promise.resolve(response('new build')),
+      () => Promise.reject(new Error('quota')),
+    );
+    worker.kept.set(SHELL_URL, response('kept shell'));
+
+    expect((await worker.open()).label).toBe('new build');
   });
 });

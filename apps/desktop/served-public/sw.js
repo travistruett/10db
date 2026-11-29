@@ -27,32 +27,48 @@ const PAGE_WAIT_MS = 3_000;
 
 // The page itself comes from the network, so a new build is seen at once; the kept copy is for no signal, a
 // failed request, or a Mac that does not answer within `PAGE_WAIT_MS`.
-async function openPage(request) {
-  let gaveUp = false;
-  const fresh = fetch(request).then(async (response) => {
-    // A page that came after the kept one was opened is not kept: its hashed files were never fetched, so
-    // opening it with no signal later would find a shell with nothing to run.
-    if (response.ok && !gaveUp) await (await caches.open(SHELL)).put(SHELL_URL, response.clone());
-    return response;
-  });
-  const kept = await caches.match(SHELL_URL);
-  if (!kept) return fresh;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      gaveUp = true;
-      resolve(kept);
-    }, PAGE_WAIT_MS);
-    fresh.then(
-      (response) => {
-        clearTimeout(timer);
-        resolve(response);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(kept);
-      },
-    );
-  });
+// Whichever of the Mac's answer and the wait comes first decides, once; only a page that won is kept. A page that
+// comes after the kept one was opened is not kept: its hashed files were never fetched, so opening it with no signal
+// later would find a shell with nothing to run.
+function openPage(request) {
+  const network = fetch(request);
+  network.catch(() => undefined);
+  return caches.match(SHELL_URL).then(
+    (kept) =>
+      new Promise((resolve, reject) => {
+        let decided = false;
+        const timer = kept
+          ? setTimeout(() => {
+              decided = true;
+              resolve(kept);
+            }, PAGE_WAIT_MS)
+          : undefined;
+        network.then(
+          (response) => {
+            if (decided) return;
+            decided = true;
+            clearTimeout(timer);
+            // Kept without being waited for, and a failure to keep it never costs the page the Mac sent.
+            if (response.ok) keepShell(response.clone());
+            resolve(response);
+          },
+          (error) => {
+            if (decided) return;
+            decided = true;
+            clearTimeout(timer);
+            if (kept) resolve(kept);
+            else reject(error);
+          },
+        );
+      }),
+  );
+}
+
+function keepShell(copy) {
+  caches
+    .open(SHELL)
+    .then((cache) => cache.put(SHELL_URL, copy))
+    .catch(() => undefined);
 }
 
 self.addEventListener('fetch', (event) => {
