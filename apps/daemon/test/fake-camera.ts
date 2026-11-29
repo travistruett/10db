@@ -1,6 +1,5 @@
 import type {
   BrowserStatus,
-  CropInput,
   DrawInput,
   PageCamera,
   ShootInput,
@@ -18,9 +17,6 @@ export class FakeCamera implements PageCamera {
   readonly shotWhile: string[] = [];
   readonly drawn: DrawInput[] = [];
   readonly signIns: string[] = [];
-  readonly crops: CropInput[] = [];
-  /** What the next crops answer: a reason makes the crop fail with it. */
-  cropFailure: string | null = null;
   /** Told of each shot as it is asked, before it is answered. */
   onShoot: ((input: ShootInput) => void) | null = null;
   /** The app's look: changes the bytes a clean shot answers. */
@@ -98,10 +94,8 @@ export class FakeCamera implements PageCamera {
       cameraFailed,
     };
   }
-  /** An element cropped: a small PNG, or `cropFailure`. */
-  crop(input: CropInput): Promise<{ png: Uint8Array | null; reason: string | null }> {
-    this.crops.push(input);
-    if (this.cropFailure !== null) return Promise.resolve({ png: null, reason: this.cropFailure });
+  /** An element cropped: a small PNG. */
+  crop(): Promise<{ png: Uint8Array | null; reason: string | null }> {
     return Promise.resolve({ png: pngOfSize(320, 120, this.version), reason: null });
   }
   /** A mock-up drawn: always clean, sized as asked. */
