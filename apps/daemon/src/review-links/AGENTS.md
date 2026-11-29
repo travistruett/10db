@@ -120,3 +120,5 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `routeUrl` is the only thing between it and the browser, and the picture is kept under the link's own route,
   never the note's. `links.ts` calls `cancel(linkId)` before a link's guest servers end and when it breaks, so
   no load meets a port another process has taken. Logs name a note by its id and the outcome only.
+  A browser that is `off` is not prepared yet: crops ask for it (`prepare`) and wait up to 60 s as for a fetch.
+  `cancel` waits for the load it aborts, which may sit behind another shot's deadline (up to about 100 s).

@@ -118,7 +118,7 @@ export interface ReviewLinksDeps {
   readonly work: PassWorkDeps;
   readonly guest: GuestPreview;
   /** A link's crop load is cancelled before its guest server ends, so none meets a port another process took. */
-  readonly crops: Pick<ReviewCrops, 'cancel'>;
+  readonly crops: Pick<ReviewCrops, 'cancel' | 'wake'>;
   readonly tunnel: Pick<Tunnel, 'hold' | 'serve' | 'refresh' | 'status' | 'onRunning'>;
   readonly door: Pick<DoorHost, 'onUsed'>;
   readonly client: ControlClient;
@@ -350,6 +350,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       });
       if (!wrote) return;
       log.info({ linkId: id }, 'a review link failed');
+      await deps.crops.cancel(id);
       await tunnel.refresh();
       await cleanUp(id);
     });
@@ -365,9 +366,9 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           postBrokenNotice(ctx, id, why);
       });
       log.info({ linkId: id }, 'a review link broke');
+      await deps.crops.cancel(id);
       await tunnel.refresh();
       letGo(id);
-      await deps.crops.cancel(id);
     });
   }
 
@@ -577,6 +578,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       setReviewLinkState(ctx, id, { state: ReviewLinkState.Ready, failure: null }),
     );
     log.info({ linkId: id }, 'a review link is ready');
+    // Notes sent while it was Checking wait Pending until it serves.
+    deps.crops.wake();
   }
 
   function startJob(id: ReviewLinkId): void {
