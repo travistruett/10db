@@ -20,9 +20,15 @@
   instruction still reaches it.
 - **Calls you might disagree with.** Index-mode briefs stay off until their eval runs. The sandbox
   profile's text is Core work, so it has its own follow-up. Your own setup (skills, plugins, servers,
-  claude.ai connectors) is measured, not turned off.
-- **Needed from you.** Nothing. Your session ran the script on the plan login, because a lane's sandbox
-  can't read 10db's pinned Claude Code, the Claude login or `~/.claude/projects`. To measure again:
+  claude.ai connectors) all comes along unless you turn an item off.
+- **How to turn an item off.** Settings › a project › Trust has a card each for Your Skills, Your Plugins,
+  Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
+  Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
+  Settings › Trust". Connectors exist only on Claude plan accounts, and their list shows once a Claude plan
+  session has read it. The "Saving per call" column below is what each item costs a call while it is on.
+- **Needed from you.** One run of the script in your own session, to fill the "Saving per call" column
+  and the real skill call counts; a lane's sandbox can't read 10db's pinned Claude Code, the Claude login
+  or `~/.claude/projects`. To measure:
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --write
@@ -153,7 +159,9 @@ How to read the tables:
   instructions and a longer brief; that is a guess.
 - **A deferred server costs its tool names, not its schemas.** "49,526 deferred" is what Figma's schemas
   would cost if they loaded. With tool search on they don't, and each call pays only for the list of
-  names. The 10,766 for the whole setup is measured; its split per server is not.
+  names. The 10,766 for the whole setup is measured. The script now splits it per server: one more run
+  per server with `disallowedTools: ['mcp__<server>']`, against the setup run, gives the "Saving per
+  call" column. A skill's saving is its listing's tokens.
 - **The skill and memory counts are Claude Code's own count of each listing.** They add up to more than
   10,766, because the built-in skills (2,210) are probably already in the built-in tools row. That
   split is a guess.
@@ -201,8 +209,8 @@ form and in the new one. The 10db tools' "after" figure includes the names of th
 - **The index-mode brief** (`TENDB_LANE_BRIEF=index`) stays off. Its decision says it waits for the
   Careful eval to hold, and that eval needs a real model run. A follow-up runs it.
 - **The builder's setup.** AGENTS.md says the builder's setup comes along by default and the builder
-  turns things off. The script measures each item and how often lanes called it, and a follow-up adds a
-  per-project way to leave unused ones out of lanes.
+  turns things off. The script measures each item and how often lanes called it, and Settings › Trust
+  switches each one off for a project (see the brief).
 - **The tool descriptions' and the brief's wording.** Rewording them needs the eval. Deferring tools
   needs none, because the text that loads is unchanged.
 
