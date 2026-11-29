@@ -41,8 +41,15 @@ describe('lint rules fire', () => {
     }
 
     it('keeps engine code from importing one and names the narrow query', async () => {
-      const [message] = await messagesFor('apps/daemon/src/scheduler/queue-waits.ts');
-      expect(message).toContain('listWorkstreamPlaces');
+      for (const file of [
+        'apps/daemon/src/scheduler/scheduler.ts',
+        'apps/daemon/src/watcher/watcher.ts',
+        'apps/daemon/src/inbox/service.ts',
+        'apps/daemon/src/trust/index.ts',
+      ]) {
+        const [message] = await messagesFor(file);
+        expect(message, file).toContain('listWorkstreamPlaces');
+      }
     });
 
     it('lets the API list routes and tests import one', async () => {

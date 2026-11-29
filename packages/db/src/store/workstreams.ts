@@ -257,6 +257,34 @@ export function listWorkstreams(
   return readWorkstreams(db, and(...where));
 }
 
+/**
+ * The runs the filter picks as their stored rows, oldest first as `listWorkstreams` orders them, in one
+ * query: for a caller that needs a run's own columns (its state, notice, next action) but not the task
+ * title, session count or revert facts a DTO adds.
+ */
+export function listWorkstreamRows(
+  db: DbReader,
+  filter: { readonly states: readonly WorkstreamState[] },
+): WorkstreamRow[] {
+  return db
+    .select()
+    .from(schema.workstreams)
+    .where(inArray(schema.workstreams.state, [...filter.states]))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all();
+}
+
+/** How many runs are in any of `states`: one count, no rows read. */
+export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[]): number {
+  return (
+    db
+      .select({ n: count() })
+      .from(schema.workstreams)
+      .where(inArray(schema.workstreams.state, [...states]))
+      .get()?.n ?? 0
+  );
+}
+
 /** Where a run works and what its task is, without the rest of its DTO. */
 export interface WorkstreamPlace {
   readonly id: WorkstreamId;
@@ -291,6 +319,7 @@ export function listWorkstreamPlaces(
   filter: {
     readonly states?: readonly WorkstreamState[];
     readonly projectId?: ProjectId;
+    readonly batchId?: BatchId;
     readonly ids?: readonly WorkstreamId[];
   } = {},
 ): WorkstreamPlace[] {
@@ -298,6 +327,7 @@ export function listWorkstreamPlaces(
   const where: SQL[] = [];
   if (filter.states) where.push(inArray(schema.workstreams.state, [...filter.states]));
   if (filter.projectId) where.push(eq(schema.workstreams.projectId, filter.projectId));
+  if (filter.batchId) where.push(eq(schema.workstreams.batchId, filter.batchId));
   if (filter.ids) where.push(inArray(schema.workstreams.id, [...filter.ids]));
   return db
     .select(placeColumns)
