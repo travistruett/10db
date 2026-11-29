@@ -86,7 +86,9 @@ export const DoorFrame = z.strictObject({
 export type DoorFrame = z.infer<typeof DoorFrame>;
 
 /** The exact bytes both sides sign: the frame's fields in that order, one per line. */
-export function doorSigningInput(frame: DoorFrame): string {
+export function doorSigningInput(input: DoorFrame): string {
+  // Parsed again here, so no caller's field can carry a line break into the signed bytes.
+  const frame = DoorFrame.parse(input);
   return [
     String(frame.v),
     String(frame.time),
@@ -206,7 +208,11 @@ export const ReviewControlToken = z
 
 export const CreateInstallBody = z.strictObject({
   v: V,
-  doorSocket: z.string().min(2).max(1_024).startsWith('/'),
+  /** Visible ASCII, at most 100 characters: macOS caps a socket's path at 104 bytes. */
+  doorSocket: z
+    .string()
+    .max(100)
+    .regex(/^\/[\x21-\x7e]+$/),
 });
 export type CreateInstallBody = z.infer<typeof CreateInstallBody>;
 
@@ -446,7 +452,9 @@ export const ConnectReviewRouterBody = z.strictObject({
     .refine(
       isRouterAddress,
       "Enter the router's https address with no path; http works only for a router on this Mac.",
-    ),
+    )
+    // The URL parser forgives spaces, a missing `//` and a `/..` path; what is kept is the origin alone.
+    .transform((text) => new URL(text).origin),
   setupKey: z.string().min(1).max(200),
 });
 export type ConnectReviewRouterBody = z.infer<typeof ConnectReviewRouterBody>;
