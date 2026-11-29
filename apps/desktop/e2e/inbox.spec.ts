@@ -605,7 +605,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
   page,
   request,
   baseURL,
-}) => {
+}, testInfo) => {
   // Measured on a Mac: 34 s with the phone alone, 59 s with the laptop's window; the default 120 s scaled by that.
   test.setTimeout(210_000);
   const fqdn = 'mac.e2e.ts.net';
@@ -740,7 +740,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       ).map((device) => device.id);
     const devicesBefore = await deviceIds();
 
-    // This Mac makes a code; the window, on its own Mac, opens Add Host.
+    // This Mac makes a code; the window, on its own Mac, opens Add Host in Settings › Host.
     await page.goto('/settings/devices');
     await page.getByRole('button', { name: 'Pair a Device' }).click();
     const pairDialog = page.getByRole('dialog', { name: 'Pair a Device' });
@@ -750,7 +750,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       .replace(/^Pairing code /, '')
       .replace(' ', '');
     expect(hostCode).toMatch(/^[0-9A-Z]{8}$/);
-    await laptop.goto('/settings/devices');
+    await laptop.goto('/settings/host');
     await laptop.getByRole('button', { name: 'Add Host' }).click();
     const addHost = laptop.getByRole('dialog', { name: 'Add Host' });
     await addHost.getByLabel('Host Name').fill(fqdn);
@@ -769,7 +769,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await addHost.getByRole('button', { name: 'Add Host' }).click();
     await expect.poll(() => shell.state().selected).toBe(hostUrl);
     await expect.poll(() => loads).toBeGreaterThan(loadsBeforePairing);
-    await expect(laptop.getByRole('heading', { name: 'Devices' })).toBeVisible();
+    await expect(laptop.getByRole('heading', { name: 'Host', exact: true })).toBeVisible();
     await laptop.goto(inboxUrl('&kind=question'));
     await expect(laptop.getByText(stays).first()).toBeVisible();
     // Since the reload, every API request and the stream go to the host, and none to this Mac's own daemon.
@@ -792,6 +792,87 @@ test("a card is answered from a phone paired from the bar's Remote access card",
         .join('\n'),
     );
     expect(stored).not.toContain('tdb_');
+    // Shown to the builder with the pull request, not asserted on.
+    const shot = async (name: string) => {
+      const path = testInfo.outputPath(`${name}.png`);
+      await laptop.screenshot({ path });
+      await testInfo.attach(name, { path, contentType: 'image/png' });
+    };
+
+    // The rail names the host, and its switcher lists This Mac, the host and Add Host.
+    const rail = laptop.getByRole('navigation', { name: 'Sections' });
+    await rail.getByRole('button', { name: 'Host: mac' }).click();
+    const menu = laptop.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: 'This Mac' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'mac', exact: true })).toBeVisible();
+    await shot('switcher');
+    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
+    await expect(laptop.getByRole('dialog', { name: 'Add Host' })).toBeVisible();
+    await shot('add-host-from-switcher');
+    await laptop.keyboard.press('Escape');
+    await laptop.goto('/settings/host');
+    await expect(laptop.getByText('Connected to mac')).toBeVisible();
+    await shot('settings-host');
+    // A host whose 10db speaks a newer protocol says this app is the older side.
+    const health = z
+      .looseObject({ protocolVersion: z.number() })
+      .parse(
+        await (await request.get(`${daemonUrl}/health`, { headers: auth, maxRetries: 2 })).json(),
+      );
+    const newer = { ...health, protocolVersion: health.protocolVersion + 1 };
+    await laptop.route(`${hostUrl}/health`, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            json: newer,
+            headers: {
+              'access-control-allow-origin': appOrigin,
+              'content-type': 'application/json',
+            },
+          })
+        : route.continue(),
+    );
+    await laptop.reload();
+    await expect(laptop.getByText("This app is older than mac's 10db.")).toBeVisible();
+    await shot('version-mismatch');
+    await laptop.unroute(`${hostUrl}/health`);
+
+    // The switcher's This Mac reloads onto this Mac's own daemon: the rail no longer names the host, and from
+    // then on no request goes to it.
+    await laptop.goto(inboxUrl('&kind=question'));
+    await rail.getByRole('button', { name: 'Host: mac' }).click();
+    const loadsBeforeThisMac = loads;
+    await menu.getByRole('menuitem', { name: 'This Mac' }).click();
+    await expect.poll(() => shell.state().selected).toBeNull();
+    await expect.poll(() => loads).toBeGreaterThan(loadsBeforeThisMac);
+    await expect(laptop.getByText(stays).first()).toBeVisible();
+    await expect(rail.getByRole('button', { name: 'Host: This Mac' })).toBeVisible();
+    await expect(laptop.getByText('mac', { exact: true })).toHaveCount(0);
+    const sinceThisMac = () => seen.filter((sent) => sent.load > loadsBeforeThisMac);
+    expect(sinceThisMac().some((sent) => sent.url.startsWith(`${daemonUrl}/inbox`))).toBe(true);
+
+    // With the stand-in closed, a load onto the host says it is unreachable, never "Starting 10db…".
+    const standInPort = laptopStandIn.port;
+    await laptopStandIn.close();
+    laptopStandIn = undefined;
+    expect(sinceThisMac().filter((sent) => onHost(sent.url))).toEqual([]);
+    await rail.getByRole('button', { name: 'Host: This Mac' }).click();
+    await menu.getByRole('menuitem', { name: 'mac', exact: true }).click();
+    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
+    await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
+    await shot('host-unreachable');
+    // Back on the same port, the window reaches the host again.
+    laptopStandIn = await startTlsStandIn({
+      fqdn,
+      sharePort,
+      login: 'e2e@example.com',
+      windowOrigin: appOrigin,
+      port: standInPort,
+    });
+    await laptop.getByRole('button', { name: 'Retry' }).click();
+    await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+
     // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
     // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.
     await expect(pairDialog).toBeHidden();

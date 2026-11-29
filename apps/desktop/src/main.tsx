@@ -3,7 +3,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { resolveConnection, type HostRef } from './daemon/connection';
+import type { ConnectingState } from './daemon/provider';
 import { hostsAvailable, readHostState, type HostState } from './hosts/host-store';
+import { HostUnreachable } from './hosts/host-unreachable';
 import { PairAgain } from './hosts/pair-again';
 import { createAppRouter } from './router';
 import { Root } from './root';
@@ -21,29 +23,39 @@ interface Unpaired {
   readonly keychainError: string | null;
 }
 
-function unpairedHost(state: HostState): Unpaired | null {
+/** What the window shows: This Mac, a paired host, or a host it must pair again with. */
+type Shown =
+  | { readonly kind: 'this-mac' }
+  | { readonly kind: 'host'; readonly host: HostRef }
+  | ({ readonly kind: 'unpaired' } & Unpaired);
+
+function shownMac(state: HostState): Shown {
   const url = state.selected;
-  if (url === null) return null;
+  if (url === null) return { kind: 'this-mac' };
   const entry = state.hosts.find((host) => host.url === url);
-  if (entry?.paired === true) return null;
-  return { host: { name: entry?.name ?? url, url }, keychainError: state.keychainError };
+  const host = { name: entry?.name ?? url, url };
+  if (entry?.paired === true) return { kind: 'host', host };
+  return { kind: 'unpaired', host, keychainError: state.keychainError };
 }
 
-/** The app, or Pair Again in its place when the selected host can't be reached with a token. */
-function mount(unpaired: Unpaired | null): void {
+/** The app, with the host's unreachable screen before it connects, or Pair Again in its place. */
+function mount(shown: Shown): void {
+  const Unreachable = (state: ConnectingState) =>
+    shown.kind === 'host' ? <HostUnreachable host={shown.host} {...state} /> : null;
   createRoot(mountPoint).render(
     <StrictMode>
       <Root
         search={window.location.search}
         app={() =>
-          unpaired === null ? (
+          shown.kind === 'unpaired' ? (
+            <PairAgain host={shown.host} keychainError={shown.keychainError} />
+          ) : (
             <App
               router={createAppRouter()}
               queryClient={new QueryClient()}
               resolve={resolveConnection}
+              {...(shown.kind === 'host' ? { connectingScreen: Unreachable } : {})}
             />
-          ) : (
-            <PairAgain host={unpaired.host} keychainError={unpaired.keychainError} />
           )
         }
       />
@@ -55,12 +67,12 @@ if (hostsAvailable()) {
   // A shell that can't answer leaves the app to say so through its connecting screen.
   readHostState().then(
     (state) => {
-      mount(unpairedHost(state));
+      mount(shownMac(state));
     },
     () => {
-      mount(null);
+      mount({ kind: 'this-mac' });
     },
   );
 } else {
-  mount(null);
+  mount({ kind: 'this-mac' });
 }

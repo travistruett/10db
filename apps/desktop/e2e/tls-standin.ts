@@ -74,6 +74,8 @@ export async function startTlsStandIn(target: {
    * served: requests go on with the app's origin, and an answer that allows it comes back allowing this one.
    */
   readonly windowOrigin?: string;
+  /** The port to listen on, so a stand-in started again is reached where the browser's resolver rule points. */
+  readonly port?: number;
 }): Promise<TlsStandIn> {
   const dir = mkdtempSync(join(tmpdir(), 'tendb-e2e-tls-'));
   const host = `${target.fqdn}:${String(target.sharePort)}`;
@@ -134,7 +136,7 @@ export async function startTlsStandIn(target: {
     upstream.on('error', () => socket.destroy());
     socket.on('error', () => upstream.destroy());
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(target.port ?? 0, '127.0.0.1', resolve));
   return {
     port: portOf(server.address()),
     close: () =>
