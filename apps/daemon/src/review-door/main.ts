@@ -179,9 +179,21 @@ async function reload(folder: string, version: number): Promise<void> {
   process.stdout.write(lineOf({ kind: 'table', version }));
 }
 
+/** How long a last `used` line may take to leave before the door exits anyway. */
+const LAST_LINE_MS = 1_000;
+let shuttingDown = false;
+
+/** Sends every label's count, so a stop loses no counted byte, then exits. */
 function shutdown(code: number): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
   server.close();
-  process.exit(code);
+  const lines = limits
+    .takeUse(true)
+    .map(({ label, quotaFrom, bytes }) => lineOf({ kind: 'used', label, quotaFrom, bytes }));
+  // A pipe's writes are asynchronous on macOS: exit once the lines are out, or the daemon is gone.
+  setTimeout(() => process.exit(code), LAST_LINE_MS);
+  process.stdout.write(lines.join(''), () => process.exit(code));
 }
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
