@@ -35,6 +35,11 @@ export function homeProtectedReads(home: string): string[] {
     join(home, '.codex'),
     join(home, '.agents'),
     join(home, 'Library', 'Keychains'),
+    // The review door's folder (its socket and table) and the tunnel's, with cloudflared's own
+    // credentials: a command that read them could reach the door or run the tunnel as this Mac.
+    join(home, '.10db', 'review-door'),
+    join(home, '.10db', 'review-tunnel'),
+    join(home, '.cloudflared'),
     // Denying the tool doesn't stop it running under srt (the gate); the denied Keychains dir is the
     // barrier, and this deny only refuses reading the binary where the engine honours it.
     '/usr/bin/security',
