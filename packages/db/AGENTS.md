@@ -50,9 +50,16 @@ only process that writes the database.
 - `pageActivity` (`src/store/activity.ts`, `decisions/2026-11-17-every-card-has-a-tier.md`) reads `notice.posted`
   rows of `events` newest first by keyset on `seq`, in chunks, and `groupNotices` folds repeats. A task's notice is
   read by `events_entity_idx`; a project's adds its tasks' through `tasks.project_id`. `hasNoticeKey` reads one
-  project's notices for a key. No index was added: medians of 20 on 250,000 events, in ms, dense (10,000 notices) and
-  sparse (20): first page 2.21 and 24.76, middle page 1.13 and 4.16, one project 4.01 and 0.17, one task 0.19 and
-  0.07. A read past 50 ms would need an index, which is a migration.
+  project's notices for a key. The all-projects page and `ruleStats` (`store/rule-record.ts`) walk the partial
+  index `events_notice_idx` (`events(type, seq) WHERE type = 'notice.posted'`, migration 0127,
+  `decisions/2026-11-28-activity-and-rule-stats-read-notices-through-a-partial-index.md`), and only through the
+  literal term `isPostedNotice`. Every read by entity (a task's or project's page, `noticesByKey`,
+  `hasNoticeKey`) states the type as `isPostedNoticeByEntity`, a cast SQLite can't match to the index's WHERE, and
+  stays on `events_entity_idx`. A bare bound `eq(events.type, 'notice.posted')` is matched to the partial index once
+  bound, and then a read of several ids or a quiet project's page walks every notice in the log instead.
+  Medians of 20 on 250,000 synthetic events with 888 notices, before and after, in ms: first page 3.06 and 0.63,
+  `ruleStats` 20.6 and 0.91; with 10,497 notices `ruleStats` is 24.6 and 15.3, since it reads every notice, not
+  only the window's.
 - A project patch with `areaSplits` (`store/projects.ts`) splits an area in the same write as the new area list:
   it is refused while a claim names the split area, and every open task that names it names each of its parts
   instead, written to `tasks.areas` directly (not through `patchTask`, whose guards would refuse a superset that
