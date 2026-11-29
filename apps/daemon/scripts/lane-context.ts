@@ -8,7 +8,7 @@
  *   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context [--model m] [--mode auto|default]
  *     [--brief file] [--usage] [--write]
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -32,6 +32,7 @@ import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
 import { leftOutNote, planSessionSetup } from '../src/session-setup';
 import { ClaudeAutoModeSettings, claudeQueryOptions, setupPromptText } from '../src/sessions';
+import { laneTranscripts, linesOf, textOf } from './lane-transcripts';
 
 class LaneContextError extends Error {
   override readonly name = 'LaneContextError';
@@ -44,7 +45,6 @@ const END = '<!-- lane-context:end -->';
 const PROMPT = 'Reply with OK.';
 /** Lane calls a day in the builder's transcripts of the last 24 hours, used until `--usage` counts them. */
 const TRANSCRIPT_CALLS_PER_DAY = 5200;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const Whose = { ClaudeCode: 'Claude Code', TenDb: '10db', Builder: "builder's setup" } as const;
 type Whose = (typeof Whose)[keyof typeof Whose];
@@ -156,70 +156,9 @@ async function serveLaneTools(defer: boolean): Promise<{ url: string; close: () 
   });
 }
 
-const TranscriptLine = z.looseObject({
-  type: z.string(),
-  timestamp: z.string().optional(),
-  message: z
-    .looseObject({
-      id: z.string().optional(),
-      content: z.union([
-        z.string(),
-        z.array(
-          z.looseObject({
-            type: z.string(),
-            text: z.string().optional(),
-            name: z.string().optional(),
-            input: z.unknown().optional(),
-          }),
-        ),
-      ]),
-    })
-    .optional(),
-});
-type TranscriptLine = z.infer<typeof TranscriptLine>;
-
-/** The last day's lane transcripts, newest first: a lane's worktree lives under `~/.10db/worktrees`. */
-function laneTranscripts(): string[] {
-  const root = join(homedir(), '.claude', 'projects');
-  const since = Date.now() - DAY_MS;
-  return readdirSync(root)
-    .filter((slug) => slug.includes('10db-worktrees'))
-    .flatMap((slug) =>
-      readdirSync(join(root, slug))
-        .filter((f) => f.endsWith('.jsonl'))
-        .map((f) => join(root, slug, f)),
-    )
-    .map((path) => ({ path, mtime: statSync(path).mtimeMs }))
-    .filter((t) => t.mtime >= since)
-    .sort((a, b) => b.mtime - a.mtime)
-    .map((t) => t.path);
-}
-
-function linesOf(path: string): TranscriptLine[] {
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      if (line.trim() === '') return [];
-      try {
-        const parsed = TranscriptLine.safeParse(JSON.parse(line));
-        return parsed.success ? [parsed.data] : [];
-      } catch {
-        return [];
-      }
-    });
-}
-
-function textOf(line: TranscriptLine): string | null {
-  const content = line.message?.content;
-  if (content === undefined) return null;
-  if (typeof content === 'string') return content;
-  const texts = content.flatMap((b) => (b.type === 'text' && b.text ? [b.text] : []));
-  return texts.length > 0 ? texts.join('\n') : null;
-}
-
 /** The newest lane's brief: its transcript's first user prompt. */
 function newestBrief(): string {
-  for (const path of laneTranscripts()) {
+  for (const { path } of laneTranscripts(1)) {
     const first = linesOf(path).find((l) => l.type === 'user');
     const text = first === undefined ? null : textOf(first);
     if (text?.includes('You are working on one task')) return text;
@@ -267,7 +206,7 @@ function laneUsage(): Usage {
   const bySkill = new Map<string, number>();
   const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
   let calls = 0;
-  for (const path of laneTranscripts()) {
+  for (const { path } of laneTranscripts(1)) {
     const ids = new Set<string>();
     for (const line of linesOf(path)) {
       if (line.type !== 'assistant' || line.message === undefined) continue;
