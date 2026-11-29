@@ -577,11 +577,15 @@ function signedOutText(name: string, where: McpSignInWhere): string {
   }
 }
 
-/** A line saying the claude.ai connectors didn't load, or naming those that need a sign-in on claude.ai. */
+/**
+ * A line saying the claude.ai connectors didn't load, naming those that need a sign-in on claude.ai, and those
+ * the builder turned off for the project, said as the setup's own note says it.
+ */
 function connectorsNote(
   missing: boolean,
   needAuth: readonly string[],
   refusedPath: string | null,
+  turnedOff: readonly string[],
 ): string {
   const missingLine =
     refusedPath === null
@@ -592,6 +596,11 @@ function connectorsNote(
     ...needAuth.map(
       (name) => `Note from 10db: ${name} needs you to sign in to it on claude.ai. ${NOT_HERE}`,
     ),
+    ...(turnedOff.length > 0
+      ? [
+          `Note from 10db: claude.ai connectors turned off in Settings › Trust: ${turnedOff.join(', ')}. They are not in this session; don't look for their tools.`,
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -1066,6 +1075,7 @@ function startSession(
     let connectors: readonly ClaudeConnector[] = [];
     let connectorsMissing = false;
     let connectorsRefusedPath: string | null = null;
+    let connectorsTurnedOff: string[] = [];
     // Only a plan account has a claude.ai login; a keyed one never reads connectors, whatever the flag says.
     if (
       spec.claudeConnectors === true &&
@@ -1082,11 +1092,17 @@ function startSession(
         connectorsRefusedPath = opts.connectors.refusedPath(spec.account.accountId);
         log.warn({}, 'claude.ai connectors were not read for this session');
       } else {
-        connectors = connectorsForSession(read, [
-          ...Object.keys(spec.projectMcpServers),
-          ...registeredYourNames(spec.yourMcpServers).keys(),
-          CLAUDE_MCP_SERVER,
-        ]);
+        const off = spec.claudeConnectorsOff ?? [];
+        connectors = connectorsForSession(
+          read,
+          [
+            ...Object.keys(spec.projectMcpServers),
+            ...registeredYourNames(spec.yourMcpServers).keys(),
+            CLAUDE_MCP_SERVER,
+          ],
+          off,
+        );
+        connectorsTurnedOff = read.filter((c) => off.includes(c.name)).map((c) => c.name);
       }
       if (halted()) {
         resolvePreflight(false);
@@ -1145,8 +1161,15 @@ function startSession(
     if (yourNeedAuth.length > 0) log.warn({ servers: yourNeedAuth }, 'your mcp servers need OAuth');
     const notes = [
       ...(repoLeftOut.length > 0 ? [rules.failedServersNote(repoLeftOut)] : []),
-      ...(connectorsMissing || connectorsNeedAuth.length > 0
-        ? [connectorsNote(connectorsMissing, connectorsNeedAuth, connectorsRefusedPath)]
+      ...(connectorsMissing || connectorsNeedAuth.length > 0 || connectorsTurnedOff.length > 0
+        ? [
+            connectorsNote(
+              connectorsMissing,
+              connectorsNeedAuth,
+              connectorsRefusedPath,
+              connectorsTurnedOff,
+            ),
+          ]
         : []),
       ...(yourFailed.length + yourNeedAuth.length > 0
         ? [

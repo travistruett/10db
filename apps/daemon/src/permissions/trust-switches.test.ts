@@ -96,6 +96,8 @@ describe('trust switches', () => {
       plugins: {},
       yourMcpServers: false,
       mcpServers: {},
+      skills: {},
+      connectors: {},
     });
     expect(onInvalid).toHaveBeenCalledWith('trust', 'on');
     test.close();

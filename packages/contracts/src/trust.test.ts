@@ -36,6 +36,18 @@ describe('effectiveTrust', () => {
       { mcpServers: { [b]: true, [c]: false } },
       { ...app, mcpServers: { [a]: true, [b]: true, [c]: false } },
     ],
+    [
+      'skills merge key by key, the override’s winning',
+      { ...app, skills: { x: false, y: false } },
+      { skills: { y: true, z: false } },
+      { ...app, skills: { x: false, y: true, z: false } },
+    ],
+    [
+      'connectors merge key by key, the override’s winning',
+      { ...app, connectors: { 'claude.ai Gmail': false } },
+      { connectors: { 'claude.ai Gmail': true, 'claude.ai Linear': false } },
+      { ...app, connectors: { 'claude.ai Gmail': true, 'claude.ai Linear': false } },
+    ],
   ])('%s', (_name, base, overrides, expected) => {
     expect(effectiveTrust(base, overrides)).toEqual(expected);
   });
