@@ -10,7 +10,9 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   (502); a 4xx is `RouterRefusedError` (409) with the router's words and status; Cloudflare's error 1102 (a
   503 with `cf-error-type: 1102`) is `RouterCpuLimitError`. The address must be `https`, or `http` whose name
   resolves only to loopback addresses (`RouterAddressError`, 400): the schema lets `*.localhost` through by
-  name, so the client checks the address, and fetches the first address it checked with `Host` set to the name. The control token is read from the Keychain for each call
+  name, so the client checks the addresses and calls through `pinnedFetch` (`../outbound`), which connects only to
+  them, each in turn, while the URL and `Host` keep the name the Worker picks its control API by. Node's `fetch`
+  drops a `host` header, and `localhost` resolves to `::1` first on a Mac. The control token is read from the Keychain for each call
   and used only when its `rc1.<install>` is this install's: another 10db on the Mac may have connected since
   (`RouterTokenMismatchError`), and Disconnect then leaves its install and secrets alone. A key or token
   outside visible ASCII is refused before the call, and a failed fetch is named by its timeout or socket

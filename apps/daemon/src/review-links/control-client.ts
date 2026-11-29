@@ -18,7 +18,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { REVIEW_CONTROL_TOKEN_ACCOUNT, type Keychain } from '../environment';
-import { outboundFetch } from '../outbound';
+import { outboundFetch, pinnedFetch } from '../outbound';
 
 // The daemon's side of the router's control API (`control.<domain>`): one function a call, each through
 // `outboundFetch` with a 10 s limit, sending and parsing the contract's schemas. Anything else becomes
@@ -217,6 +217,7 @@ export interface ControlClient {
 
 export function createControlClient(deps: {
   keychain: Keychain;
+  /** The network for `https` routers; an `http` one on this Mac is called through `pinnedFetch`. */
   fetch?: typeof fetch;
   lookup?: AddressLookup;
 }): ControlClient {
@@ -225,17 +226,19 @@ export function createControlClient(deps: {
 
   /**
    * `https`, or `http` whose name resolves only to this Mac: a `.localhost` name is checked by address.
-   * For `http`, `via` is the first address the check passed, so the call goes where the check looked
-   * rather than resolving the name again.
+   * For `http`, `pin` is the addresses the check passed, so the call connects where the check looked
+   * rather than resolving the name again, and still names the router in its URL and `Host`.
    */
-  async function checkAddress(address: string): Promise<{ base: URL; via: URL }> {
+  async function checkAddress(
+    address: string,
+  ): Promise<{ base: URL; pin: readonly string[] | null }> {
     let url: URL;
     try {
       url = new URL(address);
     } catch {
       throw new RouterAddressError("That isn't a router address; enter its https address.");
     }
-    if (url.protocol === 'https:') return { base: url, via: url };
+    if (url.protocol === 'https:') return { base: url, pin: null };
     if (url.protocol !== 'http:') throw new RouterAddressError("Enter the router's https address.");
     const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
     let addresses: readonly string[];
@@ -246,14 +249,11 @@ export function createControlClient(deps: {
         `${url.hostname} doesn't resolve; http works only for a router on this Mac.`,
       );
     }
-    const [first] = addresses;
-    if (first === undefined || !addresses.every(isLoopbackAddress))
+    if (addresses.length === 0 || !addresses.every(isLoopbackAddress))
       throw new RouterAddressError(
         `${url.hostname} isn't this Mac; use the router's https address.`,
       );
-    const via = new URL(url.href);
-    via.hostname = first.includes(':') ? `[${first}]` : first;
-    return { base: url, via };
+    return { base: url, pin: addresses };
   }
 
   /** The Keychain's control token, refused when it is not `install`'s (`rc1.<install>.…`). */
@@ -278,18 +278,18 @@ export function createControlClient(deps: {
     max = ANSWER_MAX,
     limitMs = CALL_LIMIT_MS,
   ): Promise<string> {
-    const { base, via } = await checkAddress(address);
+    const { base, pin } = await checkAddress(address);
     if (!SENDABLE.test(bearer))
       throw new RouterCredentialError(
         "The key holds a space or a character that is not printable; copy it again from the deploy's output.",
       );
+    const pinned = pin === null ? null : pinnedFetch(pin);
     let response: Response;
     let text: string | null;
     try {
-      response = await fetchFn(new URL(path, via), {
+      response = await (pinned?.fetch ?? fetchFn)(new URL(path, base), {
         method,
         headers: {
-          ...(via.host === base.host ? {} : { host: base.host }),
           authorization: `Bearer ${bearer}`,
           ...(body === null ? {} : { 'content-type': 'application/json' }),
         },
@@ -304,6 +304,8 @@ export function createControlClient(deps: {
         `The router at ${base.origin} didn't answer: ${failureOf(error, limitMs)}.`,
         true,
       );
+    } finally {
+      pinned?.close();
     }
     if (text === null)
       throw new RouterUnreachableError(
