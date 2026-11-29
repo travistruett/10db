@@ -30,7 +30,7 @@ export function VersionMismatch({
             {`This window speaks protocol version ${String(PROTOCOL_VERSION)}; ${host.name}'s 10db speaks version ${String(daemonVersion)}.`}
           </Text>
           {reason === null ? null : (
-            <Alert color="red" title="Still on this host">
+            <Alert color="red" title="Couldn't Use This Mac">
               {reason}
             </Alert>
           )}

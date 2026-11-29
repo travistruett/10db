@@ -66,7 +66,7 @@ export function HostUnreachable({
           </Stack>
         )}
         {reason === null ? null : (
-          <Alert color="red" title="Still on this host">
+          <Alert color="red" title="Couldn't Use This Mac">
             {reason}
           </Alert>
         )}
