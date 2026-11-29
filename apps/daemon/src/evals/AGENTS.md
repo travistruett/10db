@@ -156,3 +156,7 @@
   Stop, the time limit, daemon stop and archive abort it and then run the suite's `stopCommand` (2 minutes) in the
   same ledger; a start after a crash marks `running` rows `interrupted` and runs the stop command (in the background after start; a Run is refused `busy` until they settle) only when the
   suite still hashes as the row did. Exit 0 is `passed`: the suite's verdict is the result file it writes.
+- The live-evals spike (`test/eval-reach.live.test.ts`, run by hand outside the gate): it skips unless on a Mac
+  outside a sandbox with `TENDB_LIVE_EVAL_COMPOSE` naming an Ampsio checkout, and its key rows also need
+  `TENDB_LIVE_OPENROUTER_PROVISIONING_KEY` (`TENDB_LIVE_EVAL_CONCURRENCY` sets the overshoot's calls in flight,
+  default 8; `TENDB_LIVE_REPORT` collects the rows). Its result goes in the live-evals spec's §10.
