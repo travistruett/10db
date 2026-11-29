@@ -23,11 +23,14 @@ import {
   type ReviewLinkDto,
   type ReviewLinkId,
   type ReviewLinkUrlDto,
+  type ReviewNoteDto,
+  type ReviewNotesSentBody,
   type RouterCheckAnswer,
   type ShareCheckDto,
   type TaskId,
 } from '@10db/contracts';
 import {
+  closeReviewNotes,
   endReviewLink,
   getAccount,
   getPerson,
@@ -37,6 +40,7 @@ import {
   getTask,
   insertReviewLink,
   listReviewGenerations,
+  listReviewNotes,
   listReviewLinks,
   listUnendedReviewLinks,
   markReviewLinkRouterTold,
@@ -66,6 +70,8 @@ import {
   type ControlClient,
 } from './control-client';
 import { dayStart, doorLinks, linkServes } from './door-links';
+import { settleFeedbackCard } from './feedback-card';
+import { toReviewNoteDto } from './note-dto';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
@@ -93,6 +99,10 @@ export interface ReviewLinks {
   extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** Revokes every link that hasn't ended; answers once the door serves a table without them. */
   revokeAll(): Promise<ReviewLinkDto[]>;
+  /** Every note of the link, open first, oldest first. */
+  notes(id: ReviewLinkId): ReviewNoteDto[];
+  /** Closes the named notes that are the link's and open, passes over the rest, and settles its Feedback card. */
+  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   /** Disconnect's: every link that hasn't ended, ended on the Mac. */
   endAll(): Promise<void>;
   start(): Promise<void>;
@@ -150,7 +160,11 @@ const FAILURE_TAIL_CHARS = 2_000;
 /** The only generation a link has until a link can be rebuilt. */
 const FIRST = 1;
 
-/** The router doesn't hold the link (404), or its install is gone (401): nothing is left to tell. */
+/**
+ * The router doesn't hold the link (404), or its install is gone (401): nothing is left to tell. A 401 ends
+ * the link on purpose: a changed control token goes through Disconnect and Connect, which end every link
+ * anyway.
+ */
 const routerForgot = (error: unknown): boolean =>
   error instanceof RouterLinkGoneError ||
   (error instanceof RouterRefusedError && error.status === 401);
@@ -764,9 +778,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         await endNow(id);
         throw new ConflictError('The router no longer holds this link, so it has ended.');
       }
-      if (error instanceof RouterRefusedError) throw error;
       pushOwed.add(id);
-      log.warn({ linkId: id, err: error }, 'the router was not told a review link changed');
+      if (error instanceof RouterRefusedError) throw error;
       throw new RouterUnreachableError(OWED_WORDS);
     }
   }
@@ -784,7 +797,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const before = changeable(id);
       const changed = state.write((ctx) => {
         const fresh = getReviewLink(ctx.tx, id);
-        if (fresh === null || settled(fresh)) throw ended();
+        // A link past its expiry is the tick's to end: a change in the gap must not bring it back.
+        if (
+          fresh === null ||
+          settled(fresh) ||
+          Date.parse(fresh.expiresAt) <= clock.now().getTime()
+        )
+          throw ended();
         return write(ctx, fresh);
       });
       if (changed === null) return toReviewLinkDto(state.db, before);
@@ -922,6 +941,21 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
       return toReviewLinkDto(state.db, link);
+    },
+    notes(id) {
+      if (row(id) === null) throw new NotFoundError('review link', id);
+      return listReviewNotes(state.db, id)
+        .map(toReviewNoteDto)
+        .sort((a, b) => Number(a.closed) - Number(b.closed));
+    },
+    notesSent(id, body) {
+      return state.write((ctx) => {
+        const link = getReviewLink(ctx.tx, id);
+        if (link === null) throw new NotFoundError('review link', id);
+        closeReviewNotes(ctx, id, body.noteIds);
+        settleFeedbackCard(ctx, link, "Sent to the page's agent");
+        return toReviewLinkDto(ctx.tx, link);
+      });
     },
     async revoke(id) {
       return toReviewLinkDto(state.db, await endOne(id));

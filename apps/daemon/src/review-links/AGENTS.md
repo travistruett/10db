@@ -42,9 +42,9 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   Create's answer and `GET /review-links/:id/url`. It is in no DTO, event, log line or notice.
   - New Link (a fresh secret, address and epoch + 1), End Sessions (epoch + 1) and Extend
     (`extendedExpiry`; one that moves nothing writes nothing and calls nothing) each run in the link's queue:
-    refused 409 for an Ended or Failed link and during Disconnect, one write, `refresh()`, then `PUT
-/links/<label>`. A `PUT` that can't be sent leaves the link owed (`RouterUnreachableError`, the change is
-    kept); a 404 or 401 ends the link. What is owed, and every Creating, Ready or Broken link, is sent again
+    refused 409 for an Ended or Failed link and during Disconnect, one write, `refresh()`, then `PUT /links/<label>`. A `PUT` that can't be sent leaves the link owed (`RouterUnreachableError`, the change is
+    kept; any other failure, a refusal included, leaves it owed too); a 404 ends the link, and so does a 401
+    (the install is gone; a changed control token goes through Disconnect and Connect, which end every link). What is owed, and every Creating, Ready or Broken link, is sent again
     (epoch, hash and expiry, read inside the link's queue) at `start()`, at each tunnel `onRunning` and each
     minute while owed.
   - `revokeAll` revokes each unended link in turn and answers the rows; a Create whose row is written after one
@@ -84,10 +84,23 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `POST /mail/ack` answers the batch; a full batch of 400 pulls again. Its log line has counts and a pull id,
   never a note's text, route or pick. Disconnect awaits one pull, 10 s at most (`pullMail`). After each timed
   pull, an Ended link the router was told of is deleted with its notes 30 days after it ended.
+- `feedback-card.ts`: a link's one Feedback card (`raiseFeedbackCard` in the write that stores a note, `settleFeedbackCard`,
+  `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
+  Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
+  Its title and body hold only counts and the reviewer's name, never a note's words: `/inbox` is read by screens
+  and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
+  inside `reviewNotesFence` on a Send or Make Task. Make Task files one Icebox task with the page task's areas;
+  Dismiss and Make Task close every open note; either with no note left is a `ConflictError`. `notesSent`
+  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
+  Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
+  `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds an Ended link, two notes and the card
+  for the e2e.
 - **Nothing is cleaned up at the daemon's start.** The three items are in the login Keychain under service
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed
   by the next Connect, which overwrites the items.
+- The `onRunning` resend is wired in `start()`, but `test/review-links.test.ts` drives the resend through the
+  one-minute tick: its idle `cloudflared` can't fire `onRunning`.
 - `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
   small Node server as the guest: Ready, a door restart, Revoke, expiry, a daemon restart mid-build and while
   Ready, a Revoke mid-build, a failed build and Disconnect.
