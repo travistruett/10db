@@ -105,7 +105,7 @@ async function watch(asked: PullRequestLanding): Promise<void> {
     ctx: h.ctx,
     clock: new ManualClock(),
     intervalMs: 120_000,
-    ciFix: { dataDir: h.dataDir },
+    ciFix: true,
     landing: asked,
   });
   w.start();

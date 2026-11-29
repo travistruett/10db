@@ -128,7 +128,7 @@ keyed by the root, so none is raised twice. The required checks are stored as `p
 | every required check `pass` or `skipping`         | `passing`           |                                                                |
 | any `pending`, or `cancel`, and none `fail`       | `pending`           | a cancelled run is usually one a newer push replaced           |
 | any `fail`                                        | `failing`           | the failing jobs, with links                                   |
-| "no required checks reported" (exit 1, on stderr) | `none`              | a base with checks but none of them required |
+| "no required checks reported" (exit 1, on stderr) | `none`              | a base with checks but none of them required                   |
 | "no checks reported" (exit 1, on stderr)          | `none`              | the head has no checks: before GitHub lists the runs, or no CI |
 | any other error                                   | unchanged           | the watch's unknown read, as today                             |
 
@@ -154,8 +154,10 @@ decision model can later take over (§9); today it is these rules:
    stops, but from the cut itself (below). See "Stopping".
 3. **Read each failing job's log**: `gh run view --job <id> -R <repo> --log-failed`, the job id taken from the
    check's link (`…/actions/runs/R/job/J`). If gh says the run is still in progress, no fix this round; the next
-   round reads again. ANSI codes are stripped; the full log goes to `dataDir/logs/ci/<job>-<job id>-<sha>.log` and the last
-   300 lines, at most 64 KiB, are kept for the task.
+   round reads again. ANSI codes are stripped; the full log is staged under `<worktree root>/ci-logs/<fix batch id>/` and the cut of the fix batch copies it
+   to `<copy>/.10db-ci-logs/<job>-<job id>-<sha>.log`, beside a `.gitignore` of `*` so it is never a change. A lane
+   reads its own copy with every tool on every provider, which it can't do with the data directory or the worktree
+   root. The task carries the copy's path and the last 40 lines, at most 8 KiB.
 4. **Make the fix, in one write**: a task "Fix CI: <job> on <pull request title>", with the failing job's name, its
    link and the excerpt in its description, acceptance criterion "<job> passes on the pull request", and the root
    batch's tasks' areas; and its fix batch, a worktree batch with `branch` = the root's branch, `base_branch` and
@@ -226,14 +228,14 @@ and delivery recovery already handle. Stopping is one write with its card.
 #156's one pull request line on the card and in the drawer takes its checks part from `pr_required` when it is not
 null and not `none`:
 
-| State                                   | Line                                                  | Colour | Link                     |
-| --------------------------------------- | ----------------------------------------------------- | ------ | ------------------------ |
-| `pending`                               | Pull request open · CI running                        | blue   | first pending job        |
-| `passing`, open (a hold batch)          | Pull request open · CI passed                         | green  | `<prUrl>/checks`         |
-| `failing`, fix running                  | Pull request open · CI failed: <job> · fixing in "<fix task>" | red | the failing job    |
-| `failing`, stopped                      | Pull request open · CI failed: <job> · stopped after <n> fixes | red | the failing job   |
-| merged                                  | Merged · CI passed                                    | green  | `<prUrl>/checks`         |
-| `pr_merge_blocked` set, open            | Pull request open · conflicts with <base> / behind <base> | red | the pull request       |
+| State                          | Line                                                           | Colour | Link              |
+| ------------------------------ | -------------------------------------------------------------- | ------ | ----------------- |
+| `pending`                      | Pull request open · CI running                                 | blue   | first pending job |
+| `passing`, open (a hold batch) | Pull request open · CI passed                                  | green  | `<prUrl>/checks`  |
+| `failing`, fix running         | Pull request open · CI failed: <job> · fixing in "<fix task>"  | red    | the failing job   |
+| `failing`, stopped             | Pull request open · CI failed: <job> · stopped after <n> fixes | red    | the failing job   |
+| merged                         | Merged · CI passed                                             | green  | `<prUrl>/checks`  |
+| `pr_merge_blocked` set, open   | Pull request open · conflicts with <base> / behind <base>      | red    | the pull request  |
 
 A pull request with `pr_required` null or `none` keeps #156's line from the rollup. Links open github.com pages
 only, as the watch's cards do. A fix task's card shows the same line for the same pull request.
@@ -260,16 +262,16 @@ must treat that answer as armed, not raise the refused card).
 
 **Build tasks**, each about one pull request, landing per the project default:
 
-| #   | Task                                                                                                                                                                                                                                                                                                                         | Depends on |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| T1  | Contracts and db: the columns and index above, the DTO fields, the migration, the Blocked rule. | — |
-| T2  | `make precheck` for this repository: `check-changed.mjs --precheck` (knip for any change and the architecture-docs and agent-docs rule tests for a docs or agent file, no other tests, Rust or e2e; the same steps over every package where it cannot place a file), its timing measured on four kinds of change idle and under load, each under two minutes. | — |
-| T3  | gh: the spike, then `prRequiredChecks`, `jobLog`, `rerunFailed`, `mergeStateStatus`, with parsers and fixtures. | — |
-| T4  | The pre-check in the daemon and Settings: the setting and its refusal, the per-step check and ship step 2 running it, its failure card, the safety net on "clean status" (which reads `prRequiredChecks`), the pull request body line, `docs/architecture/02-batch-delivery.md`. | T1, T3 |
-| T5  | The watch: one read per pull request grouped by `pr_url`, `pr_state` recorded on every batch sharing it, cards keyed by the root, `pr_required` and `pr_merge_blocked` stored on the root, and the card line of §5 on the desktop. | T1, T3 |
-| T6  | A fix batch's cut and ship: the cut on the root's existing branch fast-forwarded to `H` (no start point, `made.branch` false), and the ship's two checks (merged or closed → `CLOSED`; no non-merge commits since `H` → `CLOSED`), tested against a real repo with a bare origin. | T1 |
-| T7  | Starting a fix: `ciFailureAction`, the log read and excerpt (and waiting while the run is in progress), the task and fix batch in one write under the unique index, a refused fix cut stopping with `no_cut`. | T5, T6 |
-| T8  | Stopping and ending a fix: the stop card with its rerun Retry, Blocked, clearing it; on merge or close, `runner.cancel` then `shipper.abandon`; the fix in `docs/architecture/02-batch-delivery.md`; the open-items line removed. | T7 |
+| #   | Task                                                                                                                                                                                                                                                                                                                                                          | Depends on |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| T1  | Contracts and db: the columns and index above, the DTO fields, the migration, the Blocked rule.                                                                                                                                                                                                                                                               | —          |
+| T2  | `make precheck` for this repository: `check-changed.mjs --precheck` (knip for any change and the architecture-docs and agent-docs rule tests for a docs or agent file, no other tests, Rust or e2e; the same steps over every package where it cannot place a file), its timing measured on four kinds of change idle and under load, each under two minutes. | —          |
+| T3  | gh: the spike, then `prRequiredChecks`, `jobLog`, `rerunFailed`, `mergeStateStatus`, with parsers and fixtures.                                                                                                                                                                                                                                               | —          |
+| T4  | The pre-check in the daemon and Settings: the setting and its refusal, the per-step check and ship step 2 running it, its failure card, the safety net on "clean status" (which reads `prRequiredChecks`), the pull request body line, `docs/architecture/02-batch-delivery.md`.                                                                              | T1, T3     |
+| T5  | The watch: one read per pull request grouped by `pr_url`, `pr_state` recorded on every batch sharing it, cards keyed by the root, `pr_required` and `pr_merge_blocked` stored on the root, and the card line of §5 on the desktop.                                                                                                                            | T1, T3     |
+| T6  | A fix batch's cut and ship: the cut on the root's existing branch fast-forwarded to `H` (no start point, `made.branch` false), and the ship's two checks (merged or closed → `CLOSED`; no non-merge commits since `H` → `CLOSED`), tested against a real repo with a bare origin.                                                                             | T1         |
+| T7  | Starting a fix: `ciFailureAction`, the log read and excerpt (and waiting while the run is in progress), the task and fix batch in one write under the unique index, a refused fix cut stopping with `no_cut`.                                                                                                                                                 | T5, T6     |
+| T8  | Stopping and ending a fix: the stop card with its rerun Retry, Blocked, clearing it; on merge or close, `runner.cancel` then `shipper.abandon`; the fix in `docs/architecture/02-batch-delivery.md`; the open-items line removed.                                                                                                                             | T7         |
 
 **After T6 merges and is installed** (the builder, not a task): set this project's pre-check to `make precheck`,
 set its default landing back to merge into main, retire `next`, and open the third lane.
@@ -296,9 +298,9 @@ Red first in each task. The table-driven cases that matter most:
 
 **Security.** The pre-check runs under the gate sandbox as any gate does. A fix session is a lane in its own copy.
 The log excerpt is text a job printed: it goes into the task description inside a fenced block one backtick longer
-than the longest run in it, under a line saying it is output to read, not instructions, capped at 300 lines and
-64 KiB. Only https github.com links are kept. The full log is written by the daemon under `dataDir`, never by a
-lane. Every gh call uses the builder's own account; no token is added.
+than the longest run in it, under a line saying it is output to read, not instructions, capped at 40 lines and
+8 KiB. Only https github.com links are kept. The full log is written by the daemon, never by a lane, and sits in
+the fix batch's own copy. Every gh call uses the builder's own account; no token is added.
 
 ## 8. Calls to review
 

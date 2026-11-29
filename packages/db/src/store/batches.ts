@@ -29,6 +29,7 @@ import {
   desc,
   eq,
   exists,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -272,6 +273,19 @@ export function listBatchIds(db: DbReader, states: readonly BatchState[]): Batch
     .select({ id: schema.batches.id })
     .from(schema.batches)
     .where(inArray(schema.batches.state, [...states]))
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map((r) => r.id);
+}
+
+/** The ids of the batches that shipped since `sinceIso` (by `updatedAt`), oldest first: no DTO built. */
+export function listShippedBatchIdsSince(db: DbReader, sinceIso: string): BatchId[] {
+  return db
+    .select({ id: schema.batches.id })
+    .from(schema.batches)
+    .where(
+      and(eq(schema.batches.state, BatchState.Shipped), gte(schema.batches.updatedAt, sinceIso)),
+    )
     .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
     .all()
     .map((r) => r.id);

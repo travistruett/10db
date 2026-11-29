@@ -64,6 +64,7 @@ import { ReportedMode } from '../trust';
 import { renderClaudeAutoMode } from './claude-auto-mode';
 import { claudeQueryOptions, fullAccessOptions } from './claude-query-options';
 import { fullAccessEnv } from './full-access';
+import { laneToolSearchEnv } from './lane-tool-search';
 import {
   canUseToolBridge,
   createHookCalls,
@@ -302,7 +303,12 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
     model: spec.model,
     effort: spec.effort,
     ...(spec.resumeProviderSessionId ? { resume: spec.resumeProviderSessionId } : {}),
-    env: { ...spec.env, ...sandboxEnv, ...AUTOUPDATE_OFF },
+    env: {
+      ...spec.env,
+      ...laneToolSearchEnv(spec.env, spec.model),
+      ...sandboxEnv,
+      ...AUTOUPDATE_OFF,
+    },
     pathToClaudeCodeExecutable: deps.claudePath,
     ...profileOptions,
     canUseTool: canUseToolBridge({

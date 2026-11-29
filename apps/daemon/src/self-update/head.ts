@@ -61,3 +61,41 @@ export function githubMainIsAhead(
     return status === 'ahead';
   };
 }
+
+const PULL_NUMBER = /\/pull\/(\d+)(?:\/|$)/;
+
+/**
+ * Whether the commit a pull request merged as is in `running`: GitHub names the merge commit, then compares it with
+ * the running one, where `running` is identical to it or ahead. False for a pull request that has no merge commit
+ * yet or a commit GitHub cannot compare. Rejects when GitHub can't be asked or answers something else, so the check
+ * is tried again.
+ */
+export function githubPullIsIn(
+  exec: GhExec,
+  call: () => GhCall,
+): (repo: string, prUrl: string, running: string) => Promise<boolean> {
+  return async (repo, prUrl, running) => {
+    if (!REPOSITORY.test(repo)) throw new Error(`'${repo}' is not a GitHub repository name`);
+    const number = PULL_NUMBER.exec(prUrl)?.[1];
+    if (number === undefined || !CommitSha.safeParse(running).success) return false;
+    const pull = ['api', `repos/${repo}/pulls/${number}`, '--jq', '.merge_commit_sha // ""'];
+    const found = await exec(pull, call());
+    if (found.exitCode !== 0) throw ghFailureOf(pull, found);
+    const merged = CommitSha.safeParse(found.stdout.trim());
+    if (!merged.success) return false;
+    const compare = ['api', `repos/${repo}/compare/${merged.data}...${running}`, '--jq', '.status'];
+    const result = await exec(compare, call());
+    if (result.exitCode !== 0) {
+      if (UNKNOWN_COMMIT.test(result.stderr)) return false;
+      throw ghFailureOf(compare, result);
+    }
+    const status = result.stdout.trim();
+    if (!COMPARISON.has(status)) {
+      throw new GhError(
+        GhFailure.Failed,
+        `GitHub answered something that is not a comparison for ${repo}`,
+      );
+    }
+    return status === 'ahead' || status === 'identical';
+  };
+}

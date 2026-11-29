@@ -35,7 +35,7 @@ function watching(): { asked: string[]; w: PrWatch } {
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: { dataDir: h.dataDir },
+    ciFix: true,
     landing: {
       catchUp: (id) => asked.push(`catch-up ${id}`),
       catchUpToBase: () => true,

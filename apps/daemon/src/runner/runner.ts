@@ -16,6 +16,7 @@ import {
   AcceptanceVerdict,
   EvidenceKind,
   type AcceptanceDetail,
+  type AcceptanceRead,
   type EvalCoverageDetail,
   type WatchpointDetail,
   effectiveWatchpoints,
@@ -1809,7 +1810,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     row: WorkstreamRow,
     checkout: string,
     gate: { command: string; summary: string },
-  ): Promise<Omit<AcceptanceDetail, 'sentBack'> | typeof ACCEPTANCE_STOPPED | null> {
+  ): Promise<AcceptanceRead | typeof ACCEPTANCE_STOPPED | null> {
     const now = withCurrentPlan(db, id, ctl.accountId);
     const task = getTask(db, row.taskId);
     if (
@@ -5574,7 +5575,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     row: WorkstreamRow,
     current: WorkstreamRow,
     plan: readonly WorkstreamStep[],
-    read: Omit<AcceptanceDetail, 'sentBack'>,
+    read: AcceptanceRead,
     commitShas: readonly string[],
   ): boolean {
     const task = getTask(ctx.tx, row.taskId);
@@ -5600,7 +5601,13 @@ export function createRunner(opts: RunnerOptions): Runner {
       atLimit: atRoundLimit(step.acceptanceSentBack ?? 0, reviewRounds),
     });
     const sentBack = move === AcceptanceMove.SendBack;
-    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, sentBack };
+    const detail: AcceptanceDetail = {
+      criteria,
+      unasked: read.unasked,
+      sentBack,
+      reviewFollows: reviewFollows(plan, current.stepIndex),
+      tryIt: false,
+    };
     const count = (v: AcceptanceVerdict): number => criteria.filter((c) => c.verdict === v).length;
     const counted = [
       `${String(count(AcceptanceVerdict.NotMet))} of ${String(criteria.length)} criteria not met`,
