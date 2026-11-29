@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   ConflictError,
   DomainError,
+  ReviewLinkState,
   ReviewRoadFailure,
   ReviewRoadWarning,
   ReviewRouterState,
@@ -14,6 +15,7 @@ import {
   type ReviewRouterStatusDto,
   type RouterCheckAnswer,
 } from '@10db/contracts';
+import { listUnendedReviewLinks } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import {
   REVIEW_CONTROL_TOKEN_ACCOUNT,
@@ -31,7 +33,7 @@ import {
   RouterTokenMismatchError,
   type ControlClient,
 } from './control-client';
-import { createRouterSettings } from './router-settings';
+import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
 /** What Connect, Test and Disconnect do for the 10db window (`/review-router`). */
 export interface RouterConnection {
@@ -39,6 +41,8 @@ export interface RouterConnection {
   connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto>; // RouterRefusedError → 409
   test(): Promise<ReviewRoadTestDto>;
   disconnect(): Promise<ReviewRouterStatusDto>;
+  /** True from the start of a Disconnect to its end; a link's Create is refused meanwhile. */
+  disconnecting(): boolean;
 }
 
 /** How long Test waits for one signed `hello` to come back through the tunnel. */
@@ -47,6 +51,8 @@ const ROAD_WAIT_MS = 20_000;
 const PROBE_GAP_MS = 1_000;
 /** How long Disconnect waits for the mailbox's last pull. */
 const MAIL_WAIT_MS = 10_000;
+/** How long Disconnect waits for the road to stop once the links have let go of it. */
+const IDLE_WAIT_MS = 10_000;
 /** A signature is good for 60 s of skew, so half of it is worth a warning. */
 const SKEW_WARNING_SECONDS = 30;
 const SECRET_ACCOUNTS = [
@@ -83,11 +89,14 @@ export function createRouterConnection(deps: {
   client?: ControlClient;
   /** The mailbox's pull, run once before Disconnect takes the install away. */
   pullMail?: () => Promise<void>;
+  /** Ends every link on the Mac, telling the router nothing (`ReviewLinks.endAll`). */
+  endLinks?: () => Promise<void>;
 }): RouterConnection {
   const settings = createRouterSettings(deps.state);
   const client = deps.client ?? createControlClient({ keychain: deps.keychain });
   const log = deps.logger;
   let busy = false;
+  let disconnecting = false;
   let lastTest: ReviewRoadTestDto | null = null;
   /** Why the last Connect, Test or Disconnect fell short, with what to do next. */
   let problem: string | null = null;
@@ -177,6 +186,11 @@ export function createRouterConnection(deps: {
   async function connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto> {
     if (settings.read() !== null)
       throw new ConflictError('This Mac is connected to a router already. Disconnect first.');
+    // A link left from an earlier router would be served under this one's names.
+    if (listUnendedReviewLinks(deps.state.db).some((l) => l.state !== ReviewLinkState.Failed))
+      throw new ConflictError(
+        'This Mac still has review links that have not ended. Revoke them, then connect.',
+      );
     problem = null;
     lastTest = null;
     try {
@@ -297,27 +311,50 @@ export function createRouterConnection(deps: {
   /** The notes the router still holds, pulled once; Disconnect waits for it at most 10 s. */
   async function lastPull(): Promise<void> {
     if (deps.pullMail === undefined) return;
+    await within(
+      deps.pullMail().catch((error: unknown) => {
+        log.warn({ err: error }, 'review mail not pulled before disconnect');
+      }),
+      MAIL_WAIT_MS,
+    );
+  }
+
+  /** `work`, waited for at most `ms` on the clock. */
+  async function within(work: Promise<void>, ms: number): Promise<void> {
     const wait: { timer?: Timer } = {};
     const waited = new Promise<void>((resolve) => {
-      wait.timer = deps.clock.setTimeout(resolve, MAIL_WAIT_MS);
+      wait.timer = deps.clock.setTimeout(resolve, ms);
     });
     try {
-      await Promise.race([
-        deps.pullMail().catch((error: unknown) => {
-          log.warn({ err: error }, 'review mail not pulled before disconnect');
-        }),
-        waited,
-      ]);
+      await Promise.race([work, waited]);
     } finally {
       wait.timer?.cancel();
     }
   }
 
+  /** Every link ended on the Mac; a failure is logged, and the next step goes on. */
+  async function endLinks(): Promise<void> {
+    await deps.endLinks?.().catch((error: unknown) => {
+      log.warn({ err: error }, 'the review links were not all ended before disconnect');
+    });
+  }
+
   async function disconnect(): Promise<ReviewRouterStatusDto> {
     const current = settings.read();
     if (current === null) return status();
+    disconnecting = true;
+    try {
+      return await disconnectSteps(current);
+    } finally {
+      disconnecting = false;
+    }
+  }
+
+  async function disconnectSteps(current: RouterSettingsValue): Promise<ReviewRouterStatusDto> {
     await lastPull();
-    // Test, the one hold in R1, runs one at a time with this, so the road is already let go of.
+    await endLinks();
+    // The road stops before its tunnel is deleted: Test runs one at a time with this, and the links let go.
+    await within(deps.tunnel.idle(), IDLE_WAIT_MS);
     let left: string | null = null;
     try {
       await client.deleteInstall(current.address, current.install);
@@ -325,6 +362,7 @@ export function createRouterConnection(deps: {
       if (error instanceof RouterTokenMismatchError) {
         // The Keychain's items are the other 10db's now: its install and its secrets are left as they are.
         settings.clear();
+        await endLinks();
         lastTest = null;
         problem = `${error.message} This Mac's own install ${current.install} and its tunnel ${current.tunnelHostname} are still at the router; the setup guide says how to delete them by hand.`;
         log.warn({ install: current.install }, 'review router disconnect found another install');
@@ -334,6 +372,8 @@ export function createRouterConnection(deps: {
     }
     const failures = removeSecrets(SECRET_ACCOUNTS);
     settings.clear();
+    // A link a racing Create stored before Disconnect began.
+    await endLinks();
     lastTest = null;
     problem =
       [
@@ -349,5 +389,6 @@ export function createRouterConnection(deps: {
     connect: (body) => oneAtATime(() => connect(body)),
     test: () => oneAtATime(test),
     disconnect: () => oneAtATime(disconnect),
+    disconnecting: () => disconnecting,
   };
 }

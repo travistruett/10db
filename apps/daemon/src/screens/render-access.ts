@@ -93,6 +93,10 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/review-router':
     "The review router's status names the router and the tunnel's hostname, kept to the 10db app.",
+  '/review-links':
+    "A review link names a link's hostname and who it was shared with, kept to the builder's clients.",
+  '/review-links/:id':
+    "A review link names a link's hostname and who it was shared with, kept to the builder's clients.",
   '/devices': 'The paired devices are kept to the 10db app.',
   '/push/key': "The host's push key is for a paired phone's subscribe, not for a screen.",
   '/app': "The phone app's page is served to the share listener's devices, not to a screen.",
