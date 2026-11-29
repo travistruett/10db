@@ -1,12 +1,12 @@
 import {
   AcceptanceChoice,
-  AcceptanceDetail,
   AcceptanceVerdict,
   BatchState,
   EvidenceKind,
   InboxKind,
   PullRequestState,
   WorkstreamState,
+  type AcceptanceDetail,
   type BatchDto,
   type InboxOption,
   type WorkstreamId,
@@ -18,8 +18,8 @@ import {
   getWorkstreamRow,
   hasCardByFoldKey,
   insertInboxItem,
-  listBatches,
-  listWorkstreams,
+  listShippedBatchIdsSince,
+  listWorkstreamIdsInBatches,
   newestEvidenceOfKind,
   type DbReader,
   type WriteContext,
@@ -185,8 +185,6 @@ export async function raiseTryItCards(
 
 /** The runs of the batches that shipped within the window, for the sweeps that look for a card now due. */
 export function recentlyShippedRuns(db: DbReader, nowMs: number): WorkstreamId[] {
-  const batchIds = listBatches(db, { states: [BatchState.Shipped] })
-    .filter((b) => nowMs - Date.parse(b.updatedAt) <= TRY_IT_WINDOW_MS)
-    .map((b) => b.id);
-  return listWorkstreams(db, { batchIds }).map((w) => w.id);
+  const since = new Date(nowMs - TRY_IT_WINDOW_MS).toISOString();
+  return listWorkstreamIdsInBatches(db, listShippedBatchIdsSince(db, since));
 }

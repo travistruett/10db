@@ -280,6 +280,21 @@ export function listWorkstreamRows(
     .all();
 }
 
+/** The ids of the runs in any of `batchIds`, oldest first: one read, no DTO built. */
+export function listWorkstreamIdsInBatches(
+  db: DbReader,
+  batchIds: readonly BatchId[],
+): WorkstreamId[] {
+  if (batchIds.length === 0) return [];
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(inArray(schema.workstreams.batchId, [...batchIds]))
+    .orderBy(asc(schema.workstreams.createdAt), asc(schema.workstreams.id))
+    .all()
+    .map((r) => r.id);
+}
+
 /** How many runs are in any of `states`: one count, no rows read. */
 export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[]): number {
   return (

@@ -19,10 +19,17 @@
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`), and `acceptedCriteria` ignores a stored answer an agent or rule gave.
 - A criterion only the builder can prove (a device, the host, a sign-in: `proofNeedsHands` in `hands.ts`, a closed
-  pattern table) is never sent back, since no round could prove it. It raises the one "Only you can check this is done" card, whose
-  body says what to do. When the budget is spent the one card is "10db couldn't confirm this is done". Both offer
-  Looks Done (stored `accept`), Not Needed (`drop`; `dropTaskCriteria` takes the criteria off the task) and Needs Work
-  (`send_back`), and never recommend one. The stored values never change; only the words the builder reads do.
+  pattern table) is never sent back, since no round could prove it, and `raiseAcceptanceCard` raises no card for it at
+  the run's gate: the change is not landed yet, so the builder has nothing to try. The acceptance evidence row records
+  `reviewFollows`, and `raiseTryItCards` (`try-it.ts`) raises one "Try it" card per run (fold key `try-it:<run>`) once
+  the run's batch shipped with its pull request merged (or the run was delivered in place and is done), and, for 10db's
+  own repository, once the running build holds the merge commit (`githubPullIsIn`). It runs on `batch.updated`, on a
+  run's Done, at daemon start (an update restarts onto the new build) and hourly. Its body is the steps taken from the
+  criteria (`tryItStep`) and "Did it work?", with no word of review, proof or criteria; `detail.tryIt` is true.
+  `resolveShippedReviewCards` never closes it. When the budget is spent the one card is "10db couldn't confirm this is
+  done". Both offer a stored `accept`, `drop` (`dropTaskCriteria` takes the criteria off the task) and `send_back`, and
+  never recommend one. The stored values never change; only the words the builder reads do (Looks Done, Not Needed,
+  Needs Work; on the try-it card Works, Skip, Still Broken).
 
 ## In the runner
 

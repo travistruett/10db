@@ -74,7 +74,7 @@ import {
   getTask,
   listPermissionRules,
   listActiveProjects,
-  listWorkstreams,
+  listWorkstreamIdsInBatches,
   listProjects,
   migrateDatabase,
   openDatabase,
@@ -2814,7 +2814,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) {
-        askToTryIt(listWorkstreams(state.db, { batchId: batchId.data }).map((w) => w.id));
+        askToTryIt(listWorkstreamIdsInBatches(state.db, [batchId.data]));
         reviewRejectedAgain(batchId.data);
       }
     } else if (
@@ -2827,7 +2827,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');
       });
       const ended = WorkstreamId.safeParse(event.entityId);
-      if (ended.success) reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
+      if (ended.success) {
+        reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
+        // A run delivered in place has no batch to ship: its change is in the builder's hands once it is done.
+        if (event.data['to'] === WorkstreamState.Done) askToTryIt([ended.data]);
+      }
     }
   });
   const unsubscribeSkipped = bus.subscribe((event) => {
