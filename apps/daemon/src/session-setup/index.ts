@@ -1,5 +1,6 @@
+export { findBuilderSkills } from './builder-skills';
 export { projectInstructionsLoaded } from './instructions';
-export { isExpectedReason, leftOutNote } from './left-out';
+export { isExpectedReason, leftOutNote, SWITCHED_OFF_REASON } from './left-out';
 export { loadedLine } from './loaded-line';
 export {
   InstalledPluginsError,
