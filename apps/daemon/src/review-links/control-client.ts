@@ -80,6 +80,30 @@ function wordsOf(text: string): string | null {
   }
 }
 
+/** The answer's text, read as it arrives; null, with the rest cancelled, once it passes `max` bytes. */
+async function readCapped(response: Response, max: number): Promise<string | null> {
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (declared > max) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (response.body === null) return '';
+  const reader: ReadableStreamDefaultReader<Uint8Array> = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > max) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export interface ControlClient {
@@ -156,7 +180,7 @@ export function createControlClient(deps: {
   ): Promise<string> {
     const base = await checkAddress(address);
     let response: Response;
-    let text: string;
+    let text: string | null;
     try {
       response = await fetchFn(new URL(path, base), {
         method,
@@ -169,13 +193,13 @@ export function createControlClient(deps: {
         cache: 'no-store',
         signal: AbortSignal.timeout(CALL_LIMIT_MS),
       });
-      text = await response.text();
+      text = await readCapped(response, ANSWER_MAX);
     } catch (error) {
       throw new RouterUnreachableError(
         `The router at ${base.origin} didn't answer: ${words(error)}`,
       );
     }
-    if (text.length > ANSWER_MAX)
+    if (text === null)
       throw new RouterUnreachableError(
         `The router at ${base.origin} sent an answer too long to read.`,
       );
