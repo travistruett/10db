@@ -8,10 +8,19 @@ import { SettingRow, SettingsCard } from './setting-row';
 const OPEN_AT_LOGIN_KEY = ['open-at-login'] as const;
 const AUTORESTART_COMMAND = 'sudo pmset -a autorestart 1';
 
+/** The shell's login item, read only where the installed app has one. */
+export function useOpenAtLogin() {
+  return useQuery({
+    queryKey: OPEN_AT_LOGIN_KEY,
+    queryFn: readOpenAtLogin,
+    enabled: openAtLoginAvailable(),
+  });
+}
+
 /** The shell's login item for this app; shown in the installed app only. */
 function OpenAtLoginRow() {
   const queryClient = useQueryClient();
-  const current = useQuery({ queryKey: OPEN_AT_LOGIN_KEY, queryFn: readOpenAtLogin });
+  const current = useOpenAtLogin();
   const set = useMutation({
     mutationFn: async (on: boolean) => {
       await setOpenAtLogin(on);
