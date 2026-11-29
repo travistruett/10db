@@ -43,7 +43,7 @@ export const systemCaffeinate: CaffeinateSpawner = (daemonPid) => {
 export interface KeepAwake {
   status(): KeepAwakeStatus;
   setMode(mode: KeepAwakeMode): KeepAwakeStatus;
-  /** Starts or stops caffeinate to match the mode and the running lanes. */
+  /** Starts or stops caffeinate to match the mode, the running lanes and Stay Reachable. */
   refresh(): void;
   stop(): void;
 }
@@ -55,6 +55,8 @@ export function createKeepAwake(deps: {
   readonly spawn: CaffeinateSpawner;
   readonly daemonPid: number;
   readonly logger: Logger;
+  /** True while Stay Reachable is on and sharing is enabled: held whatever the mode. */
+  readonly reachable: () => boolean;
 }): KeepAwake {
   let held: CaffeinateProcess | null = null;
   let stopped = false;
@@ -65,6 +67,7 @@ export function createKeepAwake(deps: {
   };
 
   const wanted = (): boolean => {
+    if (deps.reachable()) return true;
     const current = mode();
     if (current === KeepAwakeMode.Always) return true;
     return current === KeepAwakeMode.WhileRunning && countLanes(deps.state.db).global > 0;
@@ -96,7 +99,7 @@ export function createKeepAwake(deps: {
   };
 
   return {
-    status: () => ({ mode: mode(), active: held !== null }),
+    status: () => ({ mode: mode(), active: held !== null, reachable: deps.reachable() }),
     setMode(next) {
       deps.state.write((ctx) => {
         setAppSetting(ctx, KEEP_AWAKE_SETTING, next);
@@ -108,7 +111,7 @@ export function createKeepAwake(deps: {
         });
       });
       refresh();
-      return { mode: mode(), active: held !== null };
+      return { mode: mode(), active: held !== null, reachable: deps.reachable() };
     },
     refresh,
     stop() {

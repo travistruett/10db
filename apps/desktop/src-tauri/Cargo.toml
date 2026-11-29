@@ -20,6 +20,7 @@ tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-notification = "=2.8.0"
 tauri-plugin-opener = "=2.7.2"
 tauri-plugin-dialog = "=2.8.4"
+tauri-plugin-autostart = "=2.7.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 url = "=2.5.9"
@@ -32,6 +33,7 @@ objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSValue", "NSGeometry"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
 block2 = "=0.6.2"
+security-framework = { version = "=3.7.0", default-features = false }
 
 [lints.rust]
 # Denied, not forbidden: dictation.rs and snapshot.rs allow their AppKit and WebKit calls.

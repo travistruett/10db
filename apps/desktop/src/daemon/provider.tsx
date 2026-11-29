@@ -1,5 +1,13 @@
 import { HealthResponse, PROTOCOL_VERSION } from '@10db/contracts';
-import { createContext, use, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { VersionMismatch } from '../shell/version-mismatch';
 import { StartupScreen } from '../startup/startup-screen';
 import {
@@ -8,7 +16,7 @@ import {
   type ShellStartupReader,
 } from '../startup/startup-steps';
 import { createDaemonClient, readJson, type DaemonClient } from './client';
-import type { ConnectionResolver, DaemonConnection } from './connection';
+import type { ConnectionResolver, DaemonConnection, HostRef } from './connection';
 
 /** How often a connected UI checks the daemon is still there. */
 export const HEALTH_INTERVAL_MS = 5_000;
@@ -66,7 +74,12 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 export type DaemonStatus =
-  | { readonly kind: 'connecting'; readonly lastError: string | null }
+  | {
+      readonly kind: 'connecting';
+      readonly lastError: string | null;
+      /** When the first attempt failed; null until one has. */
+      readonly since: number | null;
+    }
   | {
       readonly kind: 'connected';
       readonly startedAt: string;
@@ -75,7 +88,21 @@ export type DaemonStatus =
       readonly devUiOrigin: string | null;
     }
   | { readonly kind: 'reconnecting'; readonly since: number }
-  | { readonly kind: 'mismatch'; readonly daemonVersion: number };
+  | {
+      readonly kind: 'mismatch';
+      readonly daemonVersion: number;
+      /** The commit the answering daemon was built from; null for a source run. */
+      readonly commit: string | null;
+      /** The Mac whose daemon answered, when it is not this one. */
+      readonly host?: HostRef;
+    };
+
+/** What a connecting screen draws from: the last failure, since when, and a way to try again at once. */
+export interface ConnectingState {
+  readonly lastError: string | null;
+  readonly since: number | null;
+  readonly retry: () => void;
+}
 
 interface DaemonValue {
   readonly client: DaemonClient;
@@ -83,7 +110,11 @@ interface DaemonValue {
 }
 
 const DaemonContext = createContext<DaemonValue | null>(null);
-const StatusContext = createContext<DaemonStatus>({ kind: 'connecting', lastError: null });
+const StatusContext = createContext<DaemonStatus>({
+  kind: 'connecting',
+  lastError: null,
+  since: null,
+});
 
 export interface DaemonProviderProps {
   readonly resolve: ConnectionResolver;
@@ -92,6 +123,8 @@ export interface DaemonProviderProps {
   readonly connectingHelp?: ReactNode;
   /** Counted from when the connecting screen shows; `CONNECTING_HELP_AFTER_MS` by default. */
   readonly connectingHelpAfterMs?: number;
+  /** Drawn in place of the startup screen until the first connection: a host's window says the host is unreachable. */
+  readonly connectingScreen?: ComponentType<ConnectingState>;
   /** What the desktop shell knows about the daemon's start; the app's own by default, and nothing in a browser. */
   readonly readShell?: ShellStartupReader;
   readonly children: ReactNode;
@@ -129,11 +162,17 @@ export function DaemonProvider({
   intervals = DEFAULT_INTERVALS,
   connectingHelp,
   connectingHelpAfterMs = CONNECTING_HELP_AFTER_MS,
+  connectingScreen: Connecting,
   readShell = readShellStartup,
   children,
 }: DaemonProviderProps) {
   const [value, setValue] = useState<DaemonValue | null>(null);
-  const [status, setStatus] = useState<DaemonStatus>({ kind: 'connecting', lastError: null });
+  const [status, setStatus] = useState<DaemonStatus>({
+    kind: 'connecting',
+    lastError: null,
+    since: null,
+  });
+  const retryNow = useRef<() => void>(() => undefined);
   const [loadedAt] = useState(() => Date.now());
   const [tries, setTries] = useState<readonly ConnectionAttempt[]>([]);
   // Set once the startup screen has let go: at the first answer, or after the mark has filled.
@@ -227,7 +266,12 @@ export function DaemonProvider({
                 commit: health.commit,
                 devUiOrigin: health.devUiOrigin,
               }
-            : { kind: 'mismatch', daemonVersion: health.protocolVersion },
+            : {
+                kind: 'mismatch',
+                daemonVersion: health.protocolVersion,
+                commit: health.commit,
+                ...(active.connection.host ? { host: active.connection.host } : {}),
+              },
         );
       } catch (error) {
         if (stopped) return;
@@ -238,7 +282,7 @@ export function DaemonProvider({
         setStatus(
           everConnected
             ? { kind: 'reconnecting', since: downSince }
-            : { kind: 'connecting', lastError: reason },
+            : { kind: 'connecting', lastError: reason, since: downSince },
         );
       }
       // Both branches above return when the effect stopped during an await; nothing since can stop it.
@@ -262,6 +306,9 @@ export function DaemonProvider({
       if (document.visibilityState !== 'visible') return;
       void tick();
     };
+    retryNow.current = () => {
+      void tick();
+    };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('pageshow', wake);
     window.addEventListener('online', wake);
@@ -282,11 +329,31 @@ export function DaemonProvider({
   if (status.kind === 'mismatch') {
     return (
       <StatusContext value={status}>
-        <VersionMismatch daemonVersion={status.daemonVersion} />
+        <VersionMismatch
+          daemonVersion={status.daemonVersion}
+          commit={status.commit}
+          onRetry={() => {
+            retryNow.current();
+          }}
+          {...(status.host ? { host: status.host } : {})}
+        />
       </StatusContext>
     );
   }
-  if (value === null || !revealed)
+  // A host's window draws its own screen until the host answers, then the app at once: this Mac's startup
+  // screen and its shell steps say nothing about another Mac.
+  if (Connecting !== undefined) {
+    if (value === null)
+      return (
+        <Connecting
+          lastError={status.kind === 'connecting' ? status.lastError : null}
+          since={status.kind === 'connecting' ? status.since : null}
+          retry={() => {
+            retryNow.current();
+          }}
+        />
+      );
+  } else if (value === null || !revealed)
     return (
       <StartupScreen
         loadedAt={loadedAt}

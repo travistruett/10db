@@ -109,9 +109,15 @@ were made.
 - A **render token** is the one other token the routes take. The daemon mints one for each screen a Shape session
   asks to see (Shape spec §5.5), and it dies when that request is answered. It reads the `GET` routes named in
   `screens/render-access.ts` and nothing else, every other request answering 403 (`/mcp` answers 401: it is no
-  session's token). `/screens/*` takes the UI token only, so a frame can't claim, answer or refuse a screen, and
-  a frame can't read a kept screenshot (`GET /shapes/:id/screens/:name`). The allowed reads write nothing, and
-  one runs a command: `GET /shapes/:id` lists the checkout's tracked files with `git ls-files`.
+  session's token). `/screens/*` takes a window's token only (the UI token, or a paired device's on the share
+  listener), so a render token can't claim, answer or refuse a screen or read a kept screenshot
+  (`GET /shapes/:id/screens/:name`). The allowed reads write nothing, and one runs a command: `GET /shapes/:id`
+  lists the checkout's tracked files with `git ls-files`. A render token never leaves the daemon: a claim on
+  the share listener carries `token: 'window'`, and a device's frame holds the window's full device token. Its
+  requests carry `Tendb-Screen-Read: 1`, which on every route gets the render principal and the same limits;
+  a frame that left the header off would reach what its window reaches, no more. A device's waiting claim ends
+  when the device is revoked
+  ([the decision](decisions/2026-11-28-a-paired-devices-visible-window-draws-screens.md)).
 - Its risk is being a confused deputy for a lane (§5).
 
 ### 4.2 The desktop app

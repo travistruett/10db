@@ -185,6 +185,7 @@ import {
 } from '../devices';
 import {
   createSharingService,
+  createSharingSettings,
   createTailscaleRun,
   findTailscaleCli,
   readTailnetName,
@@ -337,6 +338,7 @@ import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
 import { createKeepAwake, systemCaffeinate, type CaffeinateSpawner } from '../keep-awake';
 import {
   capacitySettings,
+  savedGateSlots,
   createDiskHold,
   createLaneTempDirs,
   createLoadMonitor,
@@ -1659,7 +1661,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     },
   );
-  const gateSlots = createGateSlots(limits.gateSlots);
+  // A limit saved in Settings › Capacity wins over `TENDB_GATE_SLOTS`, which wins over one at a time.
+  const gateSlots = createGateSlots(savedGateSlots(state.db) ?? limits.gateSlots);
   // A suite's live arm, run only when the builder presses Run: the unslotted runner (a paid eval never
   // holds or waits for a gate slot), its processes in a ledger. What a crash left is stopped here, after
   // the ledger reap above and before any route serves.
@@ -1977,11 +1980,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           clock,
           watch: opts.watch ?? systemWatch,
         });
+  const sharingSettings = createSharingSettings(state);
   const keepAwake = createKeepAwake({
     state,
     spawn: opts.caffeinate ?? systemCaffeinate,
     daemonPid: process.pid,
     logger,
+    reachable: () => sharingSettings.enabled() && sharingSettings.stayReachable(),
   });
   const accountPauses = createAccountPauses({
     state,
@@ -3134,12 +3139,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const unsubscribePrWatch = subscribePrWatch(bus, prWatch);
   answerGhCard = createGhCardAnswers(prWatch);
 
-  // Lanes start and stop through workstream events; keep-awake and the watcher follow them.
+  // Lanes start and stop through workstream events; keep-awake and the watcher follow them. Keep-awake also follows
+  // `sharing.changed`, which Share, Stop and Stay Reachable each publish.
   const unsubscribeLanes = bus.subscribe((event) => {
     if (event.type === EventType.WorkstreamCreated || event.type === EventType.WorkstreamChanged) {
       keepAwake.refresh();
       watcher?.sync();
     }
+    if (event.type === EventType.SharingChanged) keepAwake.refresh();
   });
   // A task waiting for a chat's turn, and a put-back that waited for it, start once the folder frees.
   const unsubscribeFolderHold = bus.subscribe((event) => {
@@ -3407,6 +3414,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     keepAwake,
     agentSkill,
     admission,
+    gateSlots,
     status,
     systemCheck: () =>
       opts.systemCheck
@@ -3907,7 +3915,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     taskRemoval: services,
     builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {
-      claim: (signal) => screenBroker.claim(signal),
+      claim: (signal, ask) => screenBroker.claim(signal, ask),
+      release: (id) => screenBroker.release(id),
       deliver: (id, image) => screenBroker.deliver(id, image),
       refuse: (id, reason) => screenBroker.refuse(id, reason),
       tokenValid: (token) => screenBroker.tokenValid(token),

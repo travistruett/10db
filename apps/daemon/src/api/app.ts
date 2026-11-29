@@ -131,8 +131,11 @@ import {
   PassRename,
   PassTurnId,
   SmallProposalLimitDto,
+  SCREEN_READ_HEADER,
+  ScreenClaimInput,
   ScreenImageInput,
   ScreenRefusalInput,
+  WINDOW_READS,
   ShapeConvertInput,
   ShapeStartCountsQuery,
   ShapeDismissInput,
@@ -189,12 +192,14 @@ import {
   ConversationFilesQuery,
   SessionsSettingsDto,
   SessionsSettingsPatch,
-  CapacitySettingsDto,
+  CapacitySettingsInput,
   TicketScope,
   EventTicketDto,
   PairRequest,
   PutSharingBody,
   type SharingStatusDto,
+  StayReachableBody,
+  type PowerFactsDto,
   DeviceId,
 } from '@10db/contracts';
 import { serveApp } from './app-static';
@@ -233,7 +238,12 @@ const PICTURE_HEADERS = {
 
 /** What the screen routes need from the screens module: the broker's window side and the kept pictures. */
 export interface ScreenRoutes {
-  claim(signal: AbortSignal): Promise<ScreenRenderRequest | null>;
+  claim(
+    signal: AbortSignal,
+    ask: { readonly visible: boolean },
+  ): Promise<ScreenRenderRequest | null>;
+  /** Puts a claimed request back for another window. */
+  release(id: string): boolean;
   deliver(id: string, image: ScreenImageInput): boolean;
   refuse(id: string, reason: string): boolean;
   tokenValid(token: string): boolean;
@@ -254,6 +264,8 @@ export interface SharingRoutes {
   set(body: PutSharingBody): Promise<SharingStatusDto>;
   requestCertificate(): Promise<SharingStatusDto>;
   connect(): Promise<SharingStatusDto>;
+  setStayReachable(body: StayReachableBody): SharingStatusDto;
+  power(): Promise<PowerFactsDto>;
 }
 
 export interface ApiDeps {
@@ -526,7 +538,7 @@ export function createApp(deps: ApiDeps) {
           ? origin
           : null;
       },
-      allowHeaders: ['Authorization', 'Content-Type', ANSWERER_HEADER],
+      allowHeaders: ['Authorization', 'Content-Type', ANSWERER_HEADER, SCREEN_READ_HEADER],
     }),
   );
   base.use('*', hostGuard(guards));
@@ -930,8 +942,13 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    // A paired device never opens an app on this Mac's screen: it gets the command, whatever the setting.
     .post('/conversations/:conversationId/takeover', async (c) =>
-      c.json(await deps.services.openTakeover(ConversationId.parse(c.req.param('conversationId')))),
+      c.json(
+        await deps.services.openTakeover(ConversationId.parse(c.req.param('conversationId')), {
+          copyOnly: c.var.principal.kind === 'device',
+        }),
+      ),
     )
     .post('/conversations/:conversationId/takeover/command', async (c) =>
       c.json(
@@ -1330,12 +1347,65 @@ export function createApp(deps: ApiDeps) {
   // The chain is cut in two statements: one chain of every route is deeper than the linter's parser can read.
   const app = routes
     // Screens (§5.5): the window asks for a screen to draw, and answers with the picture or a reason.
-    // They are the UI token's alone; a render token reaches none of them.
-    .post('/screens/claim', async (c) => {
-      if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
-      const request = await deps.screens.claim(c.req.raw.signal);
-      return request === null ? c.body(null, 204) : c.json(request);
-    })
+    // A window's token reaches them: this Mac's on the main listener, a paired device's on the share one.
+    // A render token answers nothing: its reads are held to GETs.
+    .post(
+      '/screens/claim',
+      // A window that says nothing, with no body, asks as a visible one.
+      validator('json', (value): ScreenClaimInput =>
+        ScreenClaimInput.partial()
+          .transform(({ visible }) => ({ visible: visible ?? true }))
+          .parse(value),
+      ),
+      async (c) => {
+        if (!deps.screens) return c.json({ error: 'not_implemented' }, 501);
+        const principal = c.var.principal;
+        const shared = listenerOf(c.env) === Listener.Share;
+        const device = shared && principal.kind === 'device' ? principal.deviceId : null;
+        // Whether the device may still be handed a screen: not revoked, and the share listener still serving.
+        const live = (): boolean =>
+          device === null || (deps.devices.isActive(device) && deps.share.allowlists() !== null);
+        // A device's ask ends when the device is revoked or sharing stops, as its sockets do, so a revoked
+        // device is never handed a request it is still waiting on. A revoke between the credential check and
+        // this registration closed no socket of this ask, so liveness is read again once it is registered.
+        const ended = new AbortController();
+        const forget =
+          device === null
+            ? () => undefined
+            : deps.sockets.add(
+                { scope: TicketScope.Full, deviceId: device, listener: Listener.Share },
+                {
+                  close: () => {
+                    ended.abort();
+                  },
+                },
+              );
+        let request: ScreenRenderRequest | null = null;
+        try {
+          if (live())
+            request = await deps.screens.claim(
+              AbortSignal.any([c.req.raw.signal, ended.signal]),
+              c.req.valid('json'),
+            );
+          else ended.abort();
+        } finally {
+          forget();
+        }
+        if (ended.signal.aborted || !live()) {
+          // Handed over as the ask ended: the next window to ask draws it instead.
+          if (request !== null) deps.screens.release(request.id);
+          // Only a revoke is a 401, which the window reads as Pair Again; sharing that stopped or changed its
+          // name ends the ask as empty, and the window asks again.
+          return device !== null && !deps.devices.isActive(device)
+            ? c.json({ error: 'unauthorized' }, 401)
+            : c.body(null, 204);
+        }
+        if (request === null) return c.body(null, 204);
+        // The render token never leaves this Mac: a frame on the share listener reads over its window's own
+        // token, which the daemon holds to a screen's reads by the frame's header.
+        return c.json(shared ? { ...request, token: WINDOW_READS } : request);
+      },
+    )
     .post(
       '/screens/:requestId/image',
       validator('json', (value): ScreenImageInput => ScreenImageInput.parse(value)),
@@ -1370,11 +1440,13 @@ export function createApp(deps: ApiDeps) {
           ? c.json(await deps.remote.sharing.set(c.req.valid('json')))
           : c.json({ error: 'not_implemented' }, 501),
     )
-    .post('/sharing/certificate', async (c) =>
-      deps.remote
+    // Runs Tailscale's cert on the Mac, so only the 10db window may, as with connect below.
+    .post('/sharing/certificate', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.remote
         ? c.json(await deps.remote.sharing.requestCertificate())
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+        : c.json({ error: 'not_implemented' }, 501);
+    })
     // Runs a command on the Mac, so only the 10db window may: a paired device's token passes the share listener's
     // API row, and is refused here.
     .post('/sharing/connect', async (c) => {
@@ -1383,6 +1455,22 @@ export function createApp(deps: ApiDeps) {
         ? c.json(await deps.remote.sharing.connect())
         : c.json({ error: 'not_implemented' }, 501);
     })
+    // Keeps the Mac awake, a setting of the Mac itself, so only the 10db window on it may change it.
+    .put(
+      '/sharing/stay-reachable',
+      validator('json', (value) => StayReachableBody.parse(value)),
+      (c) => {
+        if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+        return deps.remote
+          ? c.json(deps.remote.sharing.setStayReachable(c.req.valid('json')))
+          : c.json({ error: 'not_implemented' }, 501);
+      },
+    )
+    .get('/sharing/power', async (c) =>
+      deps.remote
+        ? c.json(await deps.remote.sharing.power())
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .get('/devices', (c) =>
       deps.remote ? c.json(deps.remote.devices.list()) : c.json({ error: 'not_implemented' }, 501),
     )
@@ -2750,9 +2838,10 @@ export function createApp(deps: ApiDeps) {
       c.json({ ...deps.services.agentSkillInfo(), appCommit: deps.commit ?? null }),
     )
     .get('/settings/capacity', (c) => c.json(deps.services.capacitySettings()))
+    .get('/settings/capacity/machine', (c) => c.json(deps.services.machineFacts()))
     .put(
       '/settings/capacity',
-      validator('json', (value): CapacitySettingsDto => CapacitySettingsDto.parse(value)),
+      validator('json', (value): CapacitySettingsInput => CapacitySettingsInput.parse(value)),
       (c) => c.json(deps.services.setCapacitySettings(c.req.valid('json'))),
     )
     .get('/admission', (c) => c.json(deps.services.admission()))

@@ -1,7 +1,116 @@
 import { PROTOCOL_VERSION } from '@10db/contracts';
-import { Center, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, Center, Code, CopyButton, Group, Stack, Text, Title } from '@mantine/core';
+import { useState } from 'react';
+import type { HostRef } from '../daemon/connection';
+import { UseThisMac } from '../hosts/use-this-mac';
 
-export function VersionMismatch({ daemonVersion }: { readonly daemonVersion: number }) {
+/** `make install-app` prints the commit it installs to 12 characters, so the host's is shown the same way. */
+const SHORT_COMMIT = 12;
+
+/** The command that installs main's newest finished build; it refuses while 10db runs. */
+const INSTALL_COMMAND = 'make install-app';
+
+/** A line with something to copy beside it. */
+function CopyLine({
+  text,
+  copy,
+  label,
+}: {
+  readonly text: string;
+  readonly copy: string;
+  readonly label: string;
+}) {
+  return (
+    <Group gap="xs" wrap="nowrap">
+      <Code>{text}</Code>
+      <CopyButton value={copy}>
+        {({ copied, copy: write }) => (
+          <Button size="compact-sm" variant="default" onClick={write}>
+            {copied ? 'Copied' : label}
+          </Button>
+        )}
+      </CopyButton>
+    </Group>
+  );
+}
+
+/**
+ * This app is older than the host's 10db: the host's commit, to compare with the one `make install-app`
+ * prints (the script takes a branch or tag, never a commit), and the two ways to update this app.
+ */
+function AppIsOlder({ host, commit }: { readonly host: HostRef; readonly commit: string | null }) {
+  return (
+    <Stack gap="sm" align="flex-start">
+      {commit === null ? (
+        <Text size="sm">{`${host.name} runs a build from source, with no commit to compare.`}</Text>
+      ) : (
+        <Group gap="xs">
+          <Text size="sm">{`${host.name} runs`}</Text>
+          <CopyLine text={commit.slice(0, SHORT_COMMIT)} copy={commit} label="Copy" />
+        </Group>
+      )}
+      <Text size="sm">1. Quit 10db, then run this in your 10db checkout:</Text>
+      <CopyLine text={INSTALL_COMMAND} copy={INSTALL_COMMAND} label="Copy Command" />
+      <Text size="sm" c="dimmed">
+        {`It installs main's newest finished build and prints its commit; compare it with ${host.name}'s.`}
+      </Text>
+      <Text size="sm">
+        {`2. Use This Mac. When Settings › Updates is on there, this Mac's own 10db updates this app from main within minutes; Install Now in Settings › Updates starts it at once. Switch back to ${host.name} after.`}
+      </Text>
+    </Stack>
+  );
+}
+
+export function VersionMismatch({
+  daemonVersion,
+  commit,
+  host,
+  onRetry,
+}: {
+  readonly daemonVersion: number;
+  /** The commit the answering daemon was built from; null for a source run. */
+  readonly commit: string | null;
+  /** The Mac whose daemon answered, when it is not this one. */
+  readonly host?: HostRef;
+  /** Asks the daemon's health again at once. */
+  readonly onRetry: () => void;
+}) {
+  const [reason, setReason] = useState<string | null>(null);
+  if (host !== undefined) {
+    // Which side is older: the one with the lower protocol version.
+    const appIsOlder = daemonVersion > PROTOCOL_VERSION;
+    return (
+      <Center h="100vh">
+        <Stack align="center" maw={520}>
+          <Title order={2}>{`Can't Show ${host.name}`}</Title>
+          <Text ta="center">
+            {appIsOlder
+              ? `This app is older than ${host.name}'s 10db.`
+              : `${host.name}'s 10db is older than this app.`}
+          </Text>
+          <Text size="sm" c="dimmed" ta="center">
+            {`This window speaks protocol version ${String(PROTOCOL_VERSION)}; ${host.name}'s 10db speaks version ${String(daemonVersion)}.`}
+          </Text>
+          {appIsOlder ? (
+            <AppIsOlder host={host} commit={commit} />
+          ) : (
+            <Text size="sm" ta="center">
+              {`${host.name}'s 10db updates itself from main. Install Now is in Settings › Updates there.`}
+            </Text>
+          )}
+          {reason === null ? null : (
+            <Alert color="red" title="Couldn't Use This Mac">
+              {reason}
+            </Alert>
+          )}
+          <Group>
+            {appIsOlder ? null : <Button onClick={onRetry}>Retry</Button>}
+            <UseThisMac onError={setReason} />
+          </Group>
+        </Stack>
+      </Center>
+    );
+  }
   return (
     <Center h="100vh">
       <Stack align="center" maw={480}>

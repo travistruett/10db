@@ -42,8 +42,18 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
     "Who answers your projects' questions, and how 10db reaches each one.",
   [SettingsSectionKey.RemoteAccess]: "Reach this Mac's 10db from your phone, privately.",
   [SettingsSectionKey.Devices]: 'Paired phones and Macs; each has full access.',
+  [SettingsSectionKey.Host]:
+    'The Mac this window shows: this one, or another 10db you paired with.',
   [SettingsSectionKey.Capacity]: 'How much this Mac runs at once, and the disk it keeps free.',
   [SettingsSectionKey.Updates]: 'How 10db and the agents it runs stay up to date.',
   [SettingsSectionKey.AgentSkill]:
     'Lets a Claude Code or Codex session in any repo work with 10db.',
 };
+
+/** The bylines that name this Mac, as a window showing another Mac words them with that Mac's name. */
+export const HOST_BYLINES: Readonly<Partial<Record<SettingsSectionKey, (host: string) => string>>> =
+  {
+    [SettingsSectionKey.RemoteAccess]: (host) => `Reach ${host}'s 10db from your phone, privately.`,
+    [SettingsSectionKey.Capacity]: (host) =>
+      `How much ${host} runs at once, and the disk it keeps free.`,
+  };

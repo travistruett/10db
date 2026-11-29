@@ -11,14 +11,26 @@ import { z } from 'zod';
 
 const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
 
-/** The `img-src` directive of a CSP string. Throws when it has none, so a page is never served without. */
-export function windowImgSrc(csp: string): string {
+function directive(csp: string, name: string): string {
   const found = csp
     .split(';')
-    .map((directive) => directive.trim())
-    .find((directive) => /^img-src(\s|$)/.test(directive));
-  if (found === undefined) throw new Error('The window CSP has no img-src directive');
+    .map((entry) => entry.trim())
+    .find((entry) => entry === name || entry.startsWith(`${name} `));
+  if (found === undefined) throw new Error(`The window CSP has no ${name} directive`);
   return found;
+}
+
+/** The `img-src` directive of a CSP string. Throws when it has none, so a page is never served without. */
+export function windowImgSrc(csp: string): string {
+  return directive(csp, 'img-src');
+}
+
+/**
+ * The `connect-src` directive of a CSP string: the origins the window may fetch or open a socket to. Tailnet
+ * names are allowed on the share port only; any other port would reach other people's Funnel hosts.
+ */
+export function windowConnectSrc(csp: string): string {
+  return directive(csp, 'connect-src');
 }
 
 /** The window's img-src, read from the shell's config so the two cannot drift. */

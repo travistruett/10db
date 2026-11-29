@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GATE_SLOTS_MAX } from '@10db/contracts';
 import { LaneBrief } from './briefing';
 
 export const LogLevel = {
@@ -37,7 +38,7 @@ const DaemonEnv = z.object({
   TENDB_WORKTREE_ROOT: z.string().startsWith('/').optional(),
   // How many gates (a lane's verify gate, a batch's ship gate) run at once on this machine; the rest
   // wait their turn. Each gate is a whole test suite, so more than one at a time overloads a Mac.
-  TENDB_GATE_SLOTS: z.coerce.number().int().min(1).max(64).optional(),
+  TENDB_GATE_SLOTS: z.coerce.number().int().min(1).max(GATE_SLOTS_MAX).optional(),
   // Set by the lane-pipeline eval runner: the days Claude Code keeps each lane's transcript, set inline
   // over the builder's own cleanupPeriodDays so a run's transcripts are still there for its report.
   TENDB_LANE_TRANSCRIPT_DAYS: z.coerce.number().int().min(1).max(3650).optional(),

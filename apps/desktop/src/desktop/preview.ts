@@ -7,6 +7,7 @@ import {
 } from '@10db/contracts';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { remoteHost } from '../hosts/remote-host';
 import { isTauri } from './tauri';
 
 // Pick on Page spec §2, §5: the main window's side of the Preview window. It opens the preview with the
@@ -22,8 +23,8 @@ export interface PreviewTarget {
   readonly repoPath: string;
 }
 
-/** Whether this window can open a Preview: only the desktop app has one. */
-export const previewAvailable = (): boolean => isTauri();
+/** Whether this window can open a Preview: only the desktop app has one, and only on This Mac, where the app runs. */
+export const previewAvailable = (): boolean => isTauri() && remoteHost() === null;
 
 /** Opens, or reuses, the project's Preview on the page's route; its picks go to that page's draft. */
 export async function openPreview(target: PreviewTarget): Promise<void> {

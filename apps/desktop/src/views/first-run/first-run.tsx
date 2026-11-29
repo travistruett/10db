@@ -8,6 +8,7 @@ import { AddAccountModal } from '../settings/accounts/add-account-modal';
 import { useProjectSetup } from '../project-setup/project-setup';
 import { useGithubLoginEnd } from '../../daemon/github-queries';
 import { useRecheckSystem } from '../../daemon/queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { GithubSignIn } from '../settings/sign-ins/github-sign-in';
 import { SetupItem, SetupSection } from './setup-check';
 import { useSetupCheck } from './use-setup-check';
@@ -143,6 +144,7 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
   const [active, setActive] = useState(WELCOME);
   const check = useSetupCheck(active >= CHECK);
   const setup = useProjectSetup(onCreated);
+  const host = useRemoteHost();
 
   const canContinue =
     active === WELCOME ||
@@ -179,7 +181,10 @@ export function FirstRun({ onCreated }: { readonly onCreated: (project: ProjectD
           >
             <Stepper.Step label="Welcome" description="What 10db does" />
             <Stepper.Step label="Check Your Setup" description="Agents, git, gh" />
-            <Stepper.Step label="Add a Project" description="A repository on this Mac" />
+            <Stepper.Step
+              label="Add a Project"
+              description={`A repository on ${host?.name ?? 'this Mac'}`}
+            />
           </Stepper>
         </Stack>
 

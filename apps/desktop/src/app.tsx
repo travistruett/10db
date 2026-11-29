@@ -8,11 +8,11 @@ import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
 import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider, type AnyRouter } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { LinkConfirmHost } from './conversation/link-confirm';
 import { shikiAdapter } from './conversation/shiki';
 import type { ConnectionResolver } from './daemon/connection';
-import { DaemonProvider, type DaemonIntervals } from './daemon/provider';
+import { DaemonProvider, type ConnectingState, type DaemonIntervals } from './daemon/provider';
 import { cssVariablesResolver, theme } from './theme';
 
 export interface AppProps {
@@ -24,6 +24,8 @@ export interface AppProps {
   /** What the connecting screen adds when the first connection keeps failing: the phone's way to fix it. */
   readonly connectingHelp?: ReactNode;
   readonly connectingHelpAfterMs?: number;
+  /** Drawn in place of the connecting screen: a host's window says the host is unreachable. */
+  readonly connectingScreen?: ComponentType<ConnectingState>;
 }
 
 export function App({
@@ -33,6 +35,7 @@ export function App({
   intervals,
   connectingHelp,
   connectingHelpAfterMs,
+  connectingScreen,
 }: AppProps) {
   return (
     <MantineProvider
@@ -47,6 +50,7 @@ export function App({
             {...(intervals ? { intervals } : {})}
             {...(connectingHelp === undefined ? {} : { connectingHelp })}
             {...(connectingHelpAfterMs === undefined ? {} : { connectingHelpAfterMs })}
+            {...(connectingScreen === undefined ? {} : { connectingScreen })}
           >
             <RouterProvider router={router} />
             <LinkConfirmHost />
