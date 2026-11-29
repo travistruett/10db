@@ -7,6 +7,7 @@ import {
   useFigmaPress,
   useOpenFigmaFrame,
 } from '../../../../daemon/shape-queries';
+import { useRemoteHost } from '../../../../hosts/remote-host';
 import { AttachmentView } from './attachment-view';
 
 // Shape spec §10.3: an opened row shows what the session attached to it, each rendered inert. The
@@ -250,6 +251,8 @@ function FigmaButtons({
 }) {
   const press = useFigmaPress(shapeId);
   const open = useOpenFigmaFrame(shapeId);
+  // The daemon opens the frame with the host's own browser, so a window showing another Mac names it.
+  const host = useRemoteHost();
   const send = (): void => {
     press.mutate({ attachmentId: attachment.id, action: 'open' });
   };
@@ -314,7 +317,7 @@ function FigmaButtons({
                   open.mutate(attachment.id);
                 }}
               >
-                Open Frame in Figma
+                {host === null ? 'Open Frame in Figma' : `Open Frame in Figma on ${host.name}`}
               </Menu.Item>
               <Menu.Item
                 onClick={() => {

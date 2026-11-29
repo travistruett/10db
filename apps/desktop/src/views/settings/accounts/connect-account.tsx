@@ -1,14 +1,17 @@
-import type { AccountDto } from '@10db/contracts';
+import { AccountKind, type AccountDto } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   accountLoginKey,
   useAccountLoginEnd,
+  useAccountSignInLink,
   useCancelConnect,
   useConnectAccount,
   useConnectingAccount,
 } from '../../../daemon/account-queries';
+import { useRemoteHost } from '../../../hosts/remote-host';
+import { HostCodexSteps, HostCodexWaiting } from './host-sign-in';
 
 const WRAP = { overflowWrap: 'anywhere' } as const;
 
@@ -18,7 +21,8 @@ const WRAP = { overflowWrap: 'anywhere' } as const;
  * end arrives as an event. Whether a sign-in is waiting is the daemon's answer, not this component's
  * memory, so a drawer opened later, in another window or after a restart shows the truth. The login is
  * written by the agent; 10db never sees it. A finished sign-in calls `onConnected`, which runs the
- * identity check.
+ * identity check. In a window showing another Mac, a ChatGPT plan's page calls back to that Mac, so
+ * Connect opens nothing and the drawer says where and how to finish (`host-sign-in.tsx`).
  */
 export function ConnectAccount({
   account,
@@ -34,6 +38,9 @@ export function ConnectAccount({
   const { isError: connectError, reset: resetConnect } = connect;
   const { reset: resetCancel } = cancel;
   const ended = useAccountLoginEnd(account.id);
+  const link = useAccountSignInLink(account.id);
+  const remote = useRemoteHost();
+  const host = remote !== null && account.kind === AccountKind.CodexSignin ? remote : null;
   const [confirming, setConfirming] = useState(false);
   // Set at the click: the mutation's own pending state is not visible to a second click in the same tick.
   const starting = useRef(false);
@@ -75,9 +82,13 @@ export function ConnectAccount({
   if (waiting)
     return (
       <Stack gap="xs" align="flex-start">
-        <Text size="sm" style={WRAP}>
-          Waiting for you to sign in in your browser. This page updates when you are done.
-        </Text>
+        {host === null ? (
+          <Text size="sm" style={WRAP}>
+            Waiting for you to sign in in your browser. This page updates when you are done.
+          </Text>
+        ) : (
+          <HostCodexWaiting host={host} link={link} />
+        )}
         <Button
           variant="default"
           loading={stopping}
@@ -128,6 +139,7 @@ export function ConnectAccount({
 
   return (
     <Stack gap="xs" align="flex-start">
+      {host === null ? null : <HostCodexSteps host={host} />}
       {elsewhere === null ? null : (
         <Stack gap="xs" align="flex-start">
           <Text size="sm" style={WRAP}>
