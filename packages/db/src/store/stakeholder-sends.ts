@@ -17,6 +17,7 @@ import {
 } from '@10db/contracts';
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import * as schema from '../schema';
+import { cardRunIds } from './card-runs';
 import type { DbReader, WriteContext } from './store';
 
 /** Stands in `text_sha256` of a draft the builder edited, until a post replaces it with the text's hash. */
@@ -65,6 +66,10 @@ export interface OpenSendRow {
   readonly loneReplyPendingSince: string | null;
 }
 
+function personInput(p: typeof schema.stakeholderSendPeople.$inferSelect): SendPersonInput {
+  return { userId: p.userId, personId: p.personId, name: p.name, recipient: p.recipient };
+}
+
 function peopleOf(db: DbReader, sendId: StakeholderSendId): SendPersonInput[] {
   return db
     .select()
@@ -72,21 +77,16 @@ function peopleOf(db: DbReader, sendId: StakeholderSendId): SendPersonInput[] {
     .where(eq(schema.stakeholderSendPeople.sendId, sendId))
     .orderBy(asc(schema.stakeholderSendPeople.position))
     .all()
-    .map((p) => ({
-      userId: p.userId,
-      personId: p.personId,
-      name: p.name,
-      recipient: p.recipient,
-    }));
+    .map(personInput);
 }
 
-function toDto(db: DbReader, row: SendRow): StakeholderSendDto {
+function toDto(row: SendRow, people: readonly SendPersonInput[]): StakeholderSendDto {
   return {
     id: row.id,
     inboxItemId: row.inboxItemId,
     teamId: row.teamId,
     state: row.state,
-    people: peopleOf(db, row.id),
+    people: [...people],
     text: row.text,
     hits: row.hits,
     permalink: row.permalink,
@@ -149,6 +149,7 @@ function change(
     entityId: row.id,
     data: {
       inboxItemId: row.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, row.inboxItemId),
       state: set.state ?? row.state,
       // Only the change that starts a return says so: a question asked on an already returned send does not.
       ...(row.returnedAt === null && typeof set.returnedAt === 'string' ? { returned: true } : {}),
@@ -220,9 +221,13 @@ export function insertDraft(
     type: EventType.StakeholderSendChanged,
     entityType: 'stakeholder_send',
     entityId: id,
-    data: { inboxItemId: input.inboxItemId, state: row.state },
+    data: {
+      inboxItemId: input.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, input.inboxItemId),
+      state: row.state,
+    },
   });
-  return toDto(ctx.tx, row);
+  return toDto(row, peopleOf(ctx.tx, row.id));
 }
 
 export function updateDraft(
@@ -569,9 +574,23 @@ export function dropDraft(ctx: WriteContext, id: StakeholderSendId): void {
     type: EventType.StakeholderSendChanged,
     entityType: 'stakeholder_send',
     entityId: id,
-    data: { inboxItemId: row.inboxItemId, state: 'dropped' },
+    data: {
+      inboxItemId: row.inboxItemId,
+      workstreamIds: cardRunIds(ctx.tx, row.inboxItemId),
+      state: 'dropped',
+    },
   });
 }
+
+/** A card's live send sorts before any other; then the newest. */
+const SEND_PREFERENCE = [
+  sql`CASE WHEN ${schema.stakeholderSends.state} IN ('draft', 'sending', 'sent') THEN 0 ELSE 1 END`,
+  desc(schema.stakeholderSends.createdAt),
+  desc(schema.stakeholderSends.id),
+] as const;
+
+/** Cards per read of `sendsForCards`, so no read binds more variables than SQLite allows. */
+const CARDS_PER_READ = 500;
 
 /** The card's live send, or its latest if none is live: a card may get a new one after a Take Back. */
 export function sendForCard(db: DbReader, inboxItemId: InboxItemId): StakeholderSendDto | null {
@@ -579,13 +598,55 @@ export function sendForCard(db: DbReader, inboxItemId: InboxItemId): Stakeholder
     .select()
     .from(schema.stakeholderSends)
     .where(eq(schema.stakeholderSends.inboxItemId, inboxItemId))
-    .orderBy(
-      sql`CASE WHEN ${schema.stakeholderSends.state} IN ('draft', 'sending', 'sent') THEN 0 ELSE 1 END`,
-      desc(schema.stakeholderSends.createdAt),
-      desc(schema.stakeholderSends.id),
-    )
+    .orderBy(...SEND_PREFERENCE)
     .get();
-  return row ? toDto(db, row) : null;
+  return row ? toDto(row, peopleOf(db, row.id)) : null;
+}
+
+/**
+ * `sendForCard` for many cards in a fixed number of reads: the sends of all of them, then the people of
+ * the chosen ones. A card with no send is absent from the map.
+ */
+export function sendsForCards(
+  db: DbReader,
+  inboxItemIds: readonly InboxItemId[],
+): Map<InboxItemId, StakeholderSendDto> {
+  const chosen = new Map<InboxItemId, SendRow>();
+  for (let from = 0; from < inboxItemIds.length; from += CARDS_PER_READ) {
+    const rows = db
+      .select()
+      .from(schema.stakeholderSends)
+      .where(
+        inArray(
+          schema.stakeholderSends.inboxItemId,
+          inboxItemIds.slice(from, from + CARDS_PER_READ),
+        ),
+      )
+      .orderBy(...SEND_PREFERENCE)
+      .all();
+    // Rows come best first, so the first of a card is the one `sendForCard` would pick.
+    for (const row of rows) if (!chosen.has(row.inboxItemId)) chosen.set(row.inboxItemId, row);
+  }
+  const people = new Map<StakeholderSendId, SendPersonInput[]>();
+  const sendIds = [...chosen.values()].map((row) => row.id);
+  for (let from = 0; from < sendIds.length; from += CARDS_PER_READ) {
+    const rows = db
+      .select()
+      .from(schema.stakeholderSendPeople)
+      .where(
+        inArray(schema.stakeholderSendPeople.sendId, sendIds.slice(from, from + CARDS_PER_READ)),
+      )
+      .orderBy(asc(schema.stakeholderSendPeople.position))
+      .all();
+    for (const row of rows) {
+      const of = people.get(row.sendId);
+      if (of) of.push(personInput(row));
+      else people.set(row.sendId, [personInput(row)]);
+    }
+  }
+  return new Map(
+    [...chosen].map(([card, row]) => [card, toDto(row, people.get(row.id) ?? [])] as const),
+  );
 }
 
 function toOpen(db: DbReader, row: SendRow): OpenSendRow | null {

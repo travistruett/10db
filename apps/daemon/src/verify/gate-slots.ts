@@ -19,14 +19,22 @@ export interface GateSlot {
   release(): void;
 }
 
-/** A fixed number of gate slots for the whole daemon, in memory. */
+/** The gate slots for the whole daemon, in memory; Settings › Capacity changes their number. */
 export interface GateSlots {
+  /** How many gates may hold a slot at once. */
+  readonly limit: number;
   /** Gates holding a slot. */
   readonly busy: number;
   /** Gates waiting for one. */
   readonly waiting: number;
   /** Stops granting slots: every waiter, and every later caller, gets null. For shutdown. */
   close(): void;
+  /**
+   * Changes how many gates may run at once. More slots grant waiters at once, in `acquire`'s order;
+   * fewer let running gates finish and grant none until fewer run than the new limit. Throws
+   * `GateSlotLimitError` for a limit `createGateSlots` refuses.
+   */
+  setLimit(limit: number): void;
   /**
    * Resolves with a slot, in the order callers asked, except that an `Advice` caller waits behind
    * every `Decides` caller (the default). `onWait` is called at once, with the number of gates that
@@ -53,8 +61,13 @@ export class GateSlotLimitError extends Error {
   }
 }
 
-export function createGateSlots(limit: number): GateSlots {
+function checkLimit(limit: number): void {
   if (!Number.isInteger(limit) || limit < 1) throw new GateSlotLimitError(limit);
+}
+
+export function createGateSlots(initialLimit: number): GateSlots {
+  checkLimit(initialLimit);
+  let limit = initialLimit;
   let busy = 0;
   let closed = false;
   const queue: Waiter[] = [];
@@ -67,13 +80,23 @@ export function createGateSlots(limit: number): GateSlots {
         if (!held) return;
         held = false;
         busy--;
-        const next = queue.shift();
-        if (next) next.grant(take());
+        grantWaiters();
       },
     };
   }
 
+  function grantWaiters(): void {
+    while (busy < limit) {
+      const next = queue.shift();
+      if (!next) return;
+      next.grant(take());
+    }
+  }
+
   return {
+    get limit() {
+      return limit;
+    },
     get busy() {
       return busy;
     },
@@ -83,6 +106,11 @@ export function createGateSlots(limit: number): GateSlots {
     close() {
       closed = true;
       for (const waiter of queue.splice(0)) waiter.refuse();
+    },
+    setLimit(next) {
+      checkLimit(next);
+      limit = next;
+      if (!closed) grantWaiters();
     },
     acquire(signal, onWait, priority = GatePriority.Decides) {
       if (closed || signal?.aborted) return Promise.resolve(null);

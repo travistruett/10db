@@ -76,7 +76,7 @@ function toPullRequestStatus(row: BatchRow): PullRequestStatusDto | null {
 }
 
 /** The gate pid and the checkout's return place stay internal: only delivery reads them. */
-function toBatchDto(row: BatchRow): BatchDto {
+export function toBatchDto(row: BatchRow): BatchDto {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -264,6 +264,17 @@ export function listCheckoutReturns(db: DbReader): BatchRow[] {
 export function findBatchByWorktreePath(db: DbReader, path: string): BatchDto | undefined {
   const row = db.select().from(schema.batches).where(eq(schema.batches.worktreePath, path)).get();
   return row ? toBatchDto(row) : undefined;
+}
+
+/** The ids of the batches in any of `states`, oldest first: one indexed read, no DTO built. */
+export function listBatchIds(db: DbReader, states: readonly BatchState[]): BatchId[] {
+  return db
+    .select({ id: schema.batches.id })
+    .from(schema.batches)
+    .where(inArray(schema.batches.state, [...states]))
+    .orderBy(asc(schema.batches.createdAt), asc(schema.batches.id))
+    .all()
+    .map((r) => r.id);
 }
 
 export function listBatches(

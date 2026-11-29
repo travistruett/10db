@@ -2,6 +2,7 @@ import {
   BuilderOwns,
   CARD_RESOLUTION,
   ConflictError,
+  DISMISS_CHOICES,
   InboxState,
   InvalidError,
   LimitName,
@@ -24,6 +25,8 @@ import {
   approvePrecedent,
   findOpenByFoldKey,
   getProject,
+  listAnsweredByFoldKey,
+  listDoubtSkips,
   listPrecedentStops,
   listPrecedents,
   setPrecedent,
@@ -98,9 +101,33 @@ function resolveInWrite(ctx: WriteContext, item: InboxItemDto, reason: string): 
 }
 
 /**
+ * The candidates the builder has not already waved off. A dismissed card means "not now" for the skips it showed,
+ * so a kind comes back only with a skip of its key made after the newest dismissal; the same skips seen again
+ * (a restart's sweep, an hourly refresh) raise nothing.
+ */
+function withoutDismissed(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  candidates: readonly PrecedentCandidateDto[],
+): readonly PrecedentCandidateDto[] {
+  if (candidates.length === 0) return candidates;
+  const dismissed = listAnsweredByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId)).find(
+    (c) => DISMISS_CHOICES.includes(c.answer?.choice ?? ''),
+  );
+  if (dismissed === undefined) return candidates;
+  const fresh = new Set(
+    listDoubtSkips(ctx.tx, projectId, dismissed.updatedAt)
+      .filter((s) => s.limitName === null && s.createdAt > dismissed.updatedAt)
+      .map((s) => s.programKey),
+  );
+  return candidates.filter((c) => fresh.has(c.programKey));
+}
+
+/**
  * Raises, rewords in place, or resolves the project's proposal card for `candidates`. Every candidate whose key
  * and scope have a row in any state is dropped first, read inside this write, so a refresh computed before an
- * answer can't offer a kind that answer settled. A card that already says what it would say is left alone.
+ * answer can't offer a kind that answer settled; so is every kind with no skip since the card was last
+ * dismissed. A card that already says what it would say is left alone.
  */
 export function refreshPrecedentCard(
   ctx: WriteContext,
@@ -108,7 +135,9 @@ export function refreshPrecedentCard(
   candidates: readonly PrecedentCandidateDto[],
 ): void {
   const rows = listPrecedents(ctx.tx, projectId);
-  const offered = candidates.filter((c) => !rows.some((r) => sameKind(r, c)));
+  const offered = withoutDismissed(ctx, projectId, candidates).filter(
+    (c) => !rows.some((r) => sameKind(r, c)),
+  );
   const existing = findOpenByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId));
   if (offered.length === 0) {
     if (existing !== undefined) resolveInWrite(ctx, existing, 'Nothing is left to make routine.');

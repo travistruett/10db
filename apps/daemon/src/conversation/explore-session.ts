@@ -16,6 +16,7 @@ import { cacheReadPriceOf } from '../catalogue';
 import type { Clock } from '../clock';
 import type { LiveFrames, StateStore } from '../events';
 import type { Logger } from '../log';
+import { measureWork, WorkKind } from '../slow-work';
 import type { AgentCommand, SessionEvent, SessionHandle } from '../sessions';
 import type { ExploreLaunch } from './explore-hooks';
 import { createItemRecorder } from './item-recorder';
@@ -195,7 +196,9 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     try {
       for await (const event of deps.handle.events) {
         try {
-          onEvent(event);
+          measureWork(WorkKind.SessionEvent, `explore session event ${event.type}`, () => {
+            onEvent(event);
+          });
         } catch (error) {
           deps.log.error({ err: error, conversationId }, 'an explore session event failed');
         }

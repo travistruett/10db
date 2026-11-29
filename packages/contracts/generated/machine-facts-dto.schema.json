@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "cores": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "memoryBytes": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "suggested": {
+      "type": "object",
+      "properties": {
+        "machineLaneCap": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "gateSlots": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "machineLaneCap",
+        "gateSlots"
+      ]
+    }
+  },
+  "required": [
+    "cores",
+    "memoryBytes",
+    "suggested"
+  ]
+}

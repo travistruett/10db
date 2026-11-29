@@ -10,6 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::connection::read_runtime_info;
+use crate::startup_status::{
+    ExitReport, StartupStatus, describe_exit, log_tail, now_ms, read_boot_steps, updating_to,
+};
 
 /// The first restart delay after a crash; each further crash doubles it.
 pub const BACKOFF_BASE: Duration = Duration::from_millis(500);
@@ -325,6 +328,15 @@ struct Shared {
     quitting: bool,
     /// True between deciding to spawn and storing the child, so `stop` can't miss a daemon mid-spawn.
     spawning: bool,
+    /// True while the run loop is alive; it ends when the shell is quitting or the daemon can't be
+    /// restarted, and `retry` starts it again.
+    running: bool,
+    /// When the latest daemon was spawned, in ms since the epoch: what the startup screen counts from.
+    started_at_ms: Option<u64>,
+    /// Daemons in a row that ended before they came up.
+    failed_starts: u32,
+    /// Why the daemon is not coming up, once that is certain enough to tell the builder.
+    exit: Option<ExitReport>,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -335,7 +347,20 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 #[derive(Debug, Clone)]
 pub struct Supervisor {
     shared: Arc<Mutex<Shared>>,
+    resource_dir: PathBuf,
+    data_dir: PathBuf,
     log_dir: PathBuf,
+}
+
+/// Runs the supervision loop on its own thread, and notes when it has ended.
+fn spawn_run_loop(shared: &Arc<Mutex<Shared>>, resource_dir: PathBuf, data_dir: PathBuf) {
+    let worker = Arc::clone(shared);
+    let log_dir = data_dir.join(LOGS_DIR);
+    lock(shared).running = true;
+    thread::spawn(move || {
+        run_loop(&worker, &resource_dir, &data_dir, &log_dir);
+        lock(&worker).running = false;
+    });
 }
 
 impl Supervisor {
@@ -345,11 +370,55 @@ impl Supervisor {
     #[must_use]
     pub fn start(resource_dir: PathBuf, data_dir: PathBuf) -> Self {
         let shared = Arc::new(Mutex::new(Shared::default()));
-        let worker = Arc::clone(&shared);
         let log_dir = data_dir.join(LOGS_DIR);
-        let worker_log_dir = log_dir.clone();
-        thread::spawn(move || run_loop(&worker, &resource_dir, &data_dir, &worker_log_dir));
-        Self { shared, log_dir }
+        spawn_run_loop(&shared, resource_dir.clone(), data_dir.clone());
+        Self {
+            shared,
+            resource_dir,
+            data_dir,
+            log_dir,
+        }
+    }
+
+    /// What the window's startup screen shows of the daemon's start.
+    #[must_use]
+    pub fn startup_status(&self) -> StartupStatus {
+        let (started_at, exit) = {
+            let guard = lock(&self.shared);
+            (guard.started_at_ms, guard.exit.clone())
+        };
+        StartupStatus {
+            daemon_started_at: started_at,
+            steps: started_at.map_or_else(Vec::new, |since| read_boot_steps(&self.data_dir, since)),
+            exit,
+            updating_to: updating_to(&self.data_dir, std::time::SystemTime::now()),
+        }
+    }
+
+    /// Where the sidecar's output is kept.
+    #[must_use]
+    pub fn sidecar_log(&self) -> PathBuf {
+        self.log_dir.join(SIDECAR_LOG)
+    }
+
+    /// Starts the daemon again after the supervisor gave up on it. A supervisor still running is
+    /// already trying, so there is nothing to do then.
+    pub fn retry(&self) {
+        {
+            let mut guard = lock(&self.shared);
+            if guard.running || guard.quitting {
+                return;
+            }
+            guard.failed_starts = 0;
+            guard.exit = None;
+            // Claimed here, under the same lock that checked it, so two clicks start one loop.
+            guard.running = true;
+        }
+        spawn_run_loop(
+            &self.shared,
+            self.resource_dir.clone(),
+            self.data_dir.clone(),
+        );
     }
 
     /// Stops restarting, sends SIGTERM so the daemon stops its sessions cleanly, and waits for
@@ -439,6 +508,8 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
                     // Stored under the same lock that clears `spawning`: a concurrent `stop` sees the child.
                     guard.stdin = child.stdin.take();
                     guard.child = Some(child);
+                    guard.started_at_ms = Some(now_ms());
+                    guard.exit = None;
                     drop(guard);
                     wait_for_exit(
                         shared,
@@ -464,7 +535,11 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
             hung_starts = 0;
         }
         let quitting = lock(shared).quitting;
-        match exit_policy(end.code, quitting) {
+        let policy = exit_policy(end.code, quitting);
+        if !quitting {
+            note_exit(shared, log_dir, &end, policy);
+        }
+        match policy {
             ExitPolicy::Stop => return,
             ExitPolicy::WaitForHolder => {
                 // The wait is the delay: no backoff on top of it.
@@ -478,6 +553,31 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
             backoff.reset();
         }
         thread::sleep(backoff.next_delay());
+    }
+}
+
+/// Records for the startup screen how a daemon that ended without the shell quitting ended. A daemon
+/// that came up and later went away is no start failure. One that never came up is told to the builder
+/// once it can't be restarted by the shell (or another daemon holds the data folder), or a second one in
+/// a row fails, so a single crash that the restart mends never shows.
+fn note_exit(shared: &Mutex<Shared>, log_dir: &Path, end: &ChildEnd, policy: ExitPolicy) {
+    let mut guard = lock(shared);
+    if end.served {
+        guard.failed_starts = 0;
+        guard.exit = None;
+        return;
+    }
+    guard.failed_starts = guard.failed_starts.saturating_add(1);
+    if policy != ExitPolicy::Restart || guard.failed_starts >= 2 {
+        let reason = if end.killed_as_start_hung {
+            "The daemon did not finish starting in time.".to_owned()
+        } else {
+            describe_exit(end.code)
+        };
+        guard.exit = Some(ExitReport {
+            reason,
+            detail: log_tail(&log_dir.join(SIDECAR_LOG)),
+        });
     }
 }
 

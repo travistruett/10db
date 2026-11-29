@@ -142,6 +142,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
     "Trust's preview runs git in every checkout and lists the builder's home.",
   '/health': 'Open to every caller; it needs no token.',
   '/sharing': "Sharing's status names the tailnet name and the host's login, kept to the 10db app.",
+  '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/review-router':
     "The review router's status names the router and the tunnel's hostname, kept to the 10db app.",
   '/devices': 'The paired devices are kept to the 10db app.',
@@ -162,6 +163,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/chat-models': 'Only Sessions draws it, in the 10db app.',
   '/settings/sessions': 'Only Settings draws it, in the 10db app.',
   '/settings/capacity': 'Only Settings draws it, in the 10db app.',
+  '/settings/capacity/machine': "This Mac's cores and memory are for the 10db app's Settings.",
   '/admission': "The machine's load, free disk and lane count are for the 10db app.",
 };
 

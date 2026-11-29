@@ -1,4 +1,5 @@
-import { WorkstreamState, type ProjectId, type WorkstreamDto } from '@10db/contracts';
+import { WorkstreamState, type ProjectId, type WorkstreamSummaryDto } from '@10db/contracts';
+import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
 import { LiveGroup, lastMoment } from './live-groups';
 
 /** The parts of a stacked bar, in the order they are drawn: merged work on the left, waiting work on the right. */
@@ -35,13 +36,17 @@ const PART_OF: Readonly<Record<LiveGroup, BarPart>> = {
 /** One run in the section `liveGroups` put it in. */
 export interface LiveRow {
   readonly group: LiveGroup;
-  readonly run: WorkstreamDto;
+  readonly run: RunWithSteps;
 }
 
+/** The sections' runs in one list, each with the steps read for it (a run not read yet has none). */
 export function flatRows(
-  groups: readonly { readonly group: LiveGroup; readonly rows: readonly WorkstreamDto[] }[],
+  groups: readonly { readonly group: LiveGroup; readonly rows: readonly WorkstreamSummaryDto[] }[],
+  steps: RunSteps,
 ): LiveRow[] {
-  return groups.flatMap(({ group, rows }) => rows.map((run) => ({ group, run })));
+  return groups.flatMap(({ group, rows }) =>
+    rows.map((run) => ({ group, run: withSteps(run, steps) })),
+  );
 }
 
 export function barCounts(rows: readonly LiveRow[]): BarCounts {
@@ -106,18 +111,18 @@ export interface FailureCause {
   readonly key: string;
   readonly projectId: ProjectId;
   /** Newest first. */
-  readonly runs: readonly WorkstreamDto[];
+  readonly runs: readonly RunWithSteps[];
 }
 
-function causeKey(run: WorkstreamDto): string {
+function causeKey(run: RunWithSteps): string {
   const step = run.steps[run.stepIndex]?.role ?? '';
   return [run.projectId, run.failureKind ?? '', step].join('\u0000');
 }
 
 /** Groups failed runs by project, failure kind and failed step; the cause with the newest failure first. */
-export function failureCauses(failed: readonly WorkstreamDto[]): FailureCause[] {
-  const at = (run: WorkstreamDto): number => new Date(lastMoment(run)).getTime();
-  const by = new Map<string, { projectId: ProjectId; runs: WorkstreamDto[] }>();
+export function failureCauses(failed: readonly RunWithSteps[]): FailureCause[] {
+  const at = (run: RunWithSteps): number => new Date(lastMoment(run)).getTime();
+  const by = new Map<string, { projectId: ProjectId; runs: RunWithSteps[] }>();
   for (const run of [...failed].sort((a, b) => at(b) - at(a))) {
     const key = causeKey(run);
     const cause = by.get(key);
@@ -128,6 +133,6 @@ export function failureCauses(failed: readonly WorkstreamDto[]): FailureCause[] 
 }
 
 /** A run waiting on a question someone other than the builder holds. */
-export function waitsOnSomeoneElse(run: WorkstreamDto): boolean {
+export function waitsOnSomeoneElse(run: WorkstreamSummaryDto): boolean {
   return run.state === WorkstreamState.WaitingHuman && run.waitingOn !== null;
 }

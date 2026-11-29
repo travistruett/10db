@@ -129,7 +129,7 @@ export function createChatApiServices(deps: {
     sessionsSettings: () => sessionsSettings(state.db),
     setSessionsSettings: (input) => setSessionsSettings(state, input),
     patchSessionsSettings: (input) => patchSessionsSettings(state, input),
-    openTakeover: (id) => deps.takeover.open(id),
+    openTakeover: (id, ask) => deps.takeover.open(id, ask),
     takeoverCommand: (id) => deps.takeover.command(id),
     handBack: (id) => deps.takeover.handBack(id),
     takeoverOf(id) {

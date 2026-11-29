@@ -79,7 +79,7 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
     [RouteClass.Health]: every(AuthVerdict.Pass),
     [RouteClass.Mcp]: every(AuthVerdict.NotFound),
     [RouteClass.BuilderMcp]: every(AuthVerdict.NotFound),
-    [RouteClass.ScreensClaim]: every(AuthVerdict.NotFound),
+    [RouteClass.ScreensClaim]: pass(Credential.Device),
     [RouteClass.Stream]: pass(Credential.Ticket),
     [RouteClass.Ticket]: pass(Credential.Device),
     [RouteClass.Pair]: pass(Credential.None),

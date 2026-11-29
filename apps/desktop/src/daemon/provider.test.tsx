@@ -1,9 +1,10 @@
 import { PROTOCOL_VERSION } from '@10db/contracts';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse, ws } from 'msw';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { baseHandlers, daemonUrl, renderWithDaemon, server, TEST_CONNECTION } from '../test/daemon';
 import { daemonEvent } from '../test/fixtures';
+import type { ShellStartupReader } from '../startup/startup-steps';
 import type { ConnectionResolver, DaemonConnection } from './connection';
 import { useEventStream } from './events';
 import { HEALTH_TIMEOUT_MS, useDaemon, useDaemonStatus } from './provider';
@@ -33,6 +34,52 @@ describe('DaemonProvider', () => {
     fireEvent.mouseEnter(note);
     expect((await screen.findByRole('tooltip')).textContent).toMatch(/Set VITE_DAEMON_TOKEN/);
     expect(screen.queryByTestId('probe')).toBeNull();
+  });
+
+  it('shows the steps behind a control, in the order they happened, and remembers the choice', async () => {
+    const failing: ConnectionResolver = () => Promise.reject(new Error('no daemon yet'));
+    const readShell: ShellStartupReader = () =>
+      Promise.resolve({
+        daemonStartedAt: Date.now(),
+        steps: [{ label: 'Updating the database', at: Date.now() }],
+        exit: null,
+        updatingTo: null,
+      });
+    const first = renderWithDaemon(<StatusProbe />, { resolve: failing, readShell });
+    expect(await screen.findByText('Updating the database…')).toBeTruthy();
+    expect(screen.queryByText('Window loaded')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Steps' }));
+    expect(await screen.findByText('Window loaded')).toBeTruthy();
+    expect(screen.getByText('Daemon started')).toBeTruthy();
+    expect(await screen.findByText(/Asked the daemon, try 1/)).toBeTruthy();
+    // A new window opens on the list again.
+    cleanup();
+    first.queryClient.clear();
+    renderWithDaemon(<StatusProbe />, { resolve: failing, readShell });
+    expect(await screen.findByText('Window loaded')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Steps' }));
+    expect(screen.queryByText('Window loaded')).toBeNull();
+  });
+
+  it.each([
+    [
+      'the daemon exited',
+      { exit: { reason: 'It exited with code 1.', detail: 'boom' }, updatingTo: null },
+      ['10db couldn’t start.', 'It exited with code 1.', 'boom'],
+    ],
+    [
+      'the app was relaunched to install an update',
+      { exit: null, updatingTo: 'abcdef0123456789' },
+      ['Installing the update to abcdef0…'],
+    ],
+  ])('says so when %s', async (_name, signal, words) => {
+    const failing: ConnectionResolver = () => Promise.reject(new Error('no daemon yet'));
+    const readShell: ShellStartupReader = () =>
+      Promise.resolve({ daemonStartedAt: null, steps: [], ...signal });
+    renderWithDaemon(<StatusProbe />, { resolve: failing, readShell });
+    for (const word of words) expect(await screen.findByText(word)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try Again' }) !== null).toBe(signal.exit !== null);
+    expect(screen.queryByRole('button', { name: 'Open Log' }) !== null).toBe(signal.exit !== null);
   });
 
   it('renders the app once the daemon answers', async () => {

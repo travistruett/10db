@@ -39,6 +39,17 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   next tick. A timeout means Tailscale waits on a sign-in; it and a non-zero exit refuse with the CLI's own words
   (`SharingRefusedError`, 409). The route runs a command on the Mac, so it takes only the window's UI token: a paired
   device passes the share listener's API row in the auth matrix and is refused in the route (403).
+- **Stay Reachable** (`sharing.stayReachable`, off until turned on) is set by `PUT /sharing/stay-reachable`, which
+  takes only the window's UI token, as `connect` does. While it and `sharing.enabled` are both on, keep-awake holds
+  `caffeinate -i` whatever its mode (`reachable` in `start.ts`); every Share, Stop and Stay Reachable change publishes
+  `sharing.changed`, and `start.ts` refreshes keep-awake on it.
+- `PUT /sharing` (Share and Stop) takes a device's token too. A remote window hides the switch (Remote Access is
+  set on the host itself), and the phone's own page calls nothing there, so the route doesn't refuse one.
+  `POST /sharing/certificate` runs `tailscale cert` on the Mac, so it refuses a device (403), as `connect` does.
+- `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
+  `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. Null means unreadable, or for restart
+  after a power failure, no `autorestart` line (a laptop). Deferred FileVault enablement reads as on. 10db never
+  runs `sudo`; Remote Access shows the `pmset` command to copy.
 - A daemon that is not sharing (no listener, not enabled) neither unserves its port on Stop or shutdown nor records an owed
   unserve: the port's mapping may be another daemon's (`notSharing` in `sharing-service.ts`). An unserve an earlier Stop
   owed is still retried by the monitor and at start.
@@ -61,6 +72,8 @@ mapping of 4399 to a header-recording listener, removed afterwards (`serve statu
   (forwarded as the client sent it), and `Origin` passes through unchanged. Serve adds `X-Forwarded-For`,
   `X-Forwarded-Host`, `X-Forwarded-Proto`, `Tailscale-Headers-Info`, `Tailscale-User-Login`, `Tailscale-User-Name`
   and `Tailscale-User-Profile-Pic` to every request from an untagged peer.
+- **The `Origin` a built app's WKWebView sends** to a host's share listener (`tauri://localhost` is the one
+  allowed for it): not yet checked against a built app.
 - **Forged headers are replaced:** a request sent with its own `X-Forwarded-For` and `Tailscale-User-Login` arrived
   with serve's values only.
 - **`serve status --json` with no mapping** is `{}`.

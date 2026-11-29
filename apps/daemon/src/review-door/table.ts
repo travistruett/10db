@@ -62,10 +62,12 @@ const Generation = z.strictObject({
     .string()
     .max(260)
     .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
+  // `open` sends it as `Location`; `//host` or a backslash, which a browser reads as a slash,
+  // would leave the app's host.
   route: z
     .string()
     .max(2048)
-    .regex(/^\/[\x21-\x7e]*$/),
+    .regex(/^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/),
   cookies: z.array(HostOnlyCookie).max(32),
 });
 

@@ -16,6 +16,7 @@ import {
   CatalogueAttempt,
   type AccountDto,
   type AccountId,
+  type ListReach,
   type CatalogueStatusDto,
   type BatchId,
   ConflictError,
@@ -50,6 +51,7 @@ import {
   TaskMessageKind,
   type TaskLanding,
   type WorkstreamId,
+  WorkstreamSummaryDto,
   type FigmaSignInsDto,
   type LinearSignInsDto,
   effectiveWatchpoints,
@@ -124,8 +126,10 @@ import {
   listProjectViews,
   listRoutingRules,
   listTasks,
+  listTaskWindowPlaces,
   listTaskThread,
   listSkipsForWorkstream,
+  listWorkstreamPlaces,
   listWorkstreams,
   moveTask,
   openPassTurn,
@@ -163,6 +167,7 @@ import {
   type McpSignIns,
 } from '../accounts';
 import type { Clock } from '../clock';
+import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
 import {
@@ -239,7 +244,8 @@ import type { KeepAwake } from '../keep-awake';
 import { releaseReplacedLaneRun, type Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { StatusService } from '../status';
-import { capacitySettings, setCapacitySettings } from '../load';
+import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
+import type { GateSlots } from '../verify';
 import { ProjectMcpError, readRepoMcp, type RepoMcp } from '../sessions';
 import {
   allowFoundHosts,
@@ -281,6 +287,25 @@ import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 import { suggestSettings } from './suggest-settings';
 import { checkoutConflictsWithRoot } from './worktree-root';
+
+/**
+ * What the run list reads: the runs `windowRunIds` keeps of the tasks each live project's task list sends
+ * (`windowTaskIds`, same `reach`), so a view that reads both finds a task's run; every run for all of history.
+ * It reads each task's window place, not its whole row.
+ */
+function runListFilter(
+  db: DbReader,
+  live: ReadonlySet<ProjectId>,
+  reach: ListReach,
+): { readonly ids?: readonly WorkstreamId[] } {
+  if (reach.history === true) return {};
+  const windowed = [...live].flatMap((projectId) => {
+    const places = listTaskWindowPlaces(db, projectId);
+    const kept = windowTaskIds(places, reach);
+    return places.filter((t) => kept.has(t.id));
+  });
+  return { ids: [...windowRunIds(listWorkstreamPlaces(db), windowed, reach)] };
+}
 
 /** An account that is still in use: an archived one is as good as unknown to a read that prices on it. */
 function liveAccount(db: DbReader, id: AccountId): AccountDto {
@@ -359,6 +384,8 @@ export function createServices(deps: {
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
   readonly admission: Pick<Admission, 'status'>;
+  /** The daemon's gate slots, whose limit Settings › Capacity reads and sets. */
+  readonly gateSlots: Pick<GateSlots, 'limit' | 'setLimit'>;
   readonly status: Pick<StatusService, 'current'>;
   /** Probes the tools and gh's login; the services keep its last answer. */
   readonly systemCheck: () => Promise<SystemCheckDto>;
@@ -642,6 +669,10 @@ export function createServices(deps: {
       return project;
     },
     listTasks: (projectId) => listTasks(db, projectId),
+    listTaskWindow(projectId, reach) {
+      const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
+      return listTasks(db, projectId).filter((t) => kept.has(t.id));
+    },
     createTask: makeTask,
     async newEvalTask(projectId, request) {
       const project = getProject(db, projectId);
@@ -749,7 +780,19 @@ export function createServices(deps: {
       return deps.starter.startBatch(projectId, input);
     },
     // The store lists oldest first; the API answers newest first.
-    listBatches: (projectId) => listBatches(db, { projectId }).reverse(),
+    listBatchWindow(projectId, reach) {
+      if (reach.history === true)
+        return windowBatches(listBatches(db, { projectId }), [], new Set(), reach);
+      const places = listTaskWindowPlaces(db, projectId);
+      const inWindow = windowTaskIds(places, reach);
+      const leftOut = new Set(places.filter((t) => !inWindow.has(t.id)).map((t) => t.id));
+      return windowBatches(
+        listBatches(db, { projectId }),
+        listWorkstreamPlaces(db, { projectId }),
+        leftOut,
+        reach,
+      );
+    },
     openPass(projectId, input) {
       refuseArchived(db, projectId);
       return openWhenBusy(deps.openWhenBusy, {
@@ -978,12 +1021,18 @@ export function createServices(deps: {
     adoptGoal: (projectId, input) => adoptGoal(deps, projectId, input),
     getGoal: (id) => getGoal(db, id),
     updateGoal: (id, patch) => deps.state.write((ctx) => updateGoal(ctx, id, patch)),
-    listWorkstreams({ active }) {
+    listWorkstreams({ active, reach }) {
       const live = new Set(listActiveProjects(db).map((p) => p.id));
-      return listWorkstreams(db, active ? { states: ACTIVE_STATES } : {})
-        .filter((w) => live.has(w.projectId))
-        .map((w) => ({ ...w, wait: deps.waits.get(w.id) ?? null }));
+      return (
+        listWorkstreams(db, active ? { states: ACTIVE_STATES } : runListFilter(db, live, reach))
+          .filter((w) => live.has(w.projectId))
+          // The summary schema drops the step rows: the list stays small and a run's own read carries them.
+          .map((run) =>
+            WorkstreamSummaryDto.parse({ ...run, wait: deps.waits.get(run.id) ?? null }),
+          )
+      );
     },
+    readWorkstream: (id) => ({ ...getWorkstream(db, id), wait: deps.waits.get(id) ?? null }),
     async cancelWorkstream(id) {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);
@@ -1113,13 +1162,16 @@ export function createServices(deps: {
     agentSkill: () => deps.agentSkill.status(),
     setAgentSkill: (enabled) => deps.agentSkill.setEnabled(enabled),
     agentSkillInfo: () => ({ version: deps.agentSkill.shippedVersion() }),
-    capacitySettings: () => capacitySettings(db),
+    capacitySettings: () => ({ ...capacitySettings(db), gateSlots: deps.gateSlots.limit }),
     setCapacitySettings(input) {
       const saved = setCapacitySettings(deps.state, input);
+      // A body without the gate limit, from an app older than it, keeps the limit in effect.
+      if (input.gateSlots !== undefined) deps.gateSlots.setLimit(input.gateSlots);
       // A higher cap launches queued work at once rather than on the next tick.
       deps.scheduler.requestTick();
-      return saved;
+      return { ...saved, gateSlots: deps.gateSlots.limit };
     },
+    machineFacts,
     admission: () => deps.admission.status(),
     status: () => deps.status.current(),
     lanePermissions: () => ({ autoMode: laneAutoMode(db) }),

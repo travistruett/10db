@@ -2,16 +2,18 @@ import {
   BatchState,
   BoardStatus,
   Delivery,
+  LIST_SETTLED_WINDOW,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
   type BatchId,
   type GoalId,
+  type ListReach,
   type ProjectId,
   type ProjectViewDto,
   type TaskDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
   type WorkstreamId,
 } from '@10db/contracts';
 import { Alert, Button, Group, Menu, Select, Stack, Text } from '@mantine/core';
@@ -26,11 +28,13 @@ import {
   useBatches,
   useBoardColumns,
   useCloseTask,
+  useNamedReach,
   useReopenTask,
   useRetryWorkstream,
   useTasks,
   useWorkstreams,
 } from '../../daemon/queries';
+import { useRunSteps, withSteps } from '../../daemon/run-steps';
 import { CreateButton } from '../../shell/create-button';
 import { PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
@@ -97,10 +101,10 @@ const UNSHIPPED_BATCH_STATES: readonly BatchState[] = [BatchState.Shipping, Batc
 /** The workstream a card says something about: a live or failed one, or finished work that is not shipped. */
 function cardWorkstream(
   task: TaskDto,
-  ws: WorkstreamDto | undefined,
+  ws: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
   batches: readonly BatchDto[],
-): WorkstreamDto | undefined {
+): WorkstreamSummaryDto | undefined {
   if (!ws) return undefined;
   if (SHOWN_STATES.includes(ws.state)) return ws;
   // A reopened task is open again; its finished run and that run's pull request are history.
@@ -118,7 +122,7 @@ function cardWorkstream(
  */
 function closedPullRequestAwaits(
   task: TaskDto,
-  ws: WorkstreamDto | undefined,
+  ws: WorkstreamSummaryDto | undefined,
   batch: BatchDto | undefined,
 ): boolean {
   if (!pullRequestClosed(batch)) return false;
@@ -146,10 +150,10 @@ const isReady = (column: LayoutColumn) =>
 interface BoardColumnsProps {
   readonly projectId: ProjectId;
   readonly layout: readonly LayoutColumn[];
-  readonly workstreamById: ReadonlyMap<WorkstreamId, WorkstreamDto>;
+  readonly workstreamById: ReadonlyMap<WorkstreamId, WorkstreamSummaryDto>;
   readonly batchById: ReadonlyMap<BatchId, BatchDto>;
   /** Every workstream, for the drawer's batch actions. */
-  readonly workstreams: readonly WorkstreamDto[];
+  readonly workstreams: readonly WorkstreamSummaryDto[];
   readonly project: ProjectViewDto;
   readonly peers: ReadonlyMap<
     TaskId,
@@ -163,6 +167,10 @@ interface BoardColumnsProps {
   readonly linkedId: TaskId | null;
   /** Each goal's title, for the label on its tasks' cards. */
   readonly goalTitles: ReadonlyMap<GoalId, string>;
+  /** Whether the Done column shows every finished task rather than its newest. */
+  readonly showAllDone: boolean;
+  /** Asks for the project's whole history, which the Done column then shows. */
+  readonly onShowAllDone: () => void;
 }
 
 /** The columns and their cards, with drag and drop; split out so the actions hook gets a project. */
@@ -178,6 +186,8 @@ function BoardColumns({
   onAddTask,
   linkedId,
   goalTitles,
+  showAllDone,
+  onShowAllDone,
 }: BoardColumnsProps) {
   const actions = useBoardActions(projectId);
   const evalMarkers = useEvalMarkers(projectId);
@@ -188,11 +198,10 @@ function BoardColumns({
   const navigate = useNavigate();
   const guard = useUnsavedGuard();
   // The run the builder is being asked to confirm cancelling, from a card's menu or the drawer.
-  const [cancelling, setCancelling] = useState<WorkstreamDto | null>(null);
+  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
   const stepCheck =
     project.gateCommand === null ? null : (project.changedCheckCommand ?? project.gateCommand);
-  const [showAllDone, setShowAllDone] = useState(false);
   const { collapsed, toggle: toggleCollapsed } = useCollapsedColumns(projectId);
   // The task whose details are open, by ID, so the drawer follows the task as the board refetches.
   // The link opens its task's drawer without a state change, so it works once the board has moved to
@@ -202,7 +211,7 @@ function BoardColumns({
   const setOpenId = (id: TaskId | null) => {
     setChoice({ id });
   };
-  const batchOf = (ws: WorkstreamDto | undefined) =>
+  const batchOf = (ws: WorkstreamSummaryDto | undefined) =>
     ws?.batchId ? batchById.get(ws.batchId) : undefined;
   const runOf = (task: TaskDto) => {
     const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;
@@ -212,6 +221,21 @@ function BoardColumns({
   // A CI fix batch finds the root that holds the pull request's required checks among all of them.
   // The CI line names a fix by its task's title (CI-decides spec §5), so a fix batch carries that.
   const allBatches = withFixTaskTitles([...batchById.values()], workstreams);
+  // The steps a card's lines are said from are in the run, which the run list leaves out: read for the cards
+  // that say something about their run.
+  const cardRuns = layout
+    .flatMap((c) => c.tasks)
+    .flatMap((task) => {
+      const { workstream: ws, batch } = runOf(task);
+      const run = cardWorkstream(task, ws, batch, allBatches);
+      return run === undefined ? [] : [run];
+    });
+  const runSteps = useRunSteps(cardRuns);
+  const cardRunOf = (task: TaskDto) => {
+    const { workstream: ws, batch } = runOf(task);
+    const run = cardWorkstream(task, ws, batch, allBatches);
+    return run === undefined ? undefined : withSteps(run, runSteps);
+  };
   // Local delivery has no pull request to place.
   const pullRequests = project.delivery === Delivery.PullRequest;
   const landingOf = (task: TaskDto, batch: BatchDto | undefined): string | undefined =>
@@ -293,14 +317,11 @@ function BoardColumns({
                 : {})}
               footer={
                 isDone(column) && !showAllDone && column.tasks.length > DONE_LIMIT ? (
-                  <Button
-                    variant="subtle"
-                    size="xs"
-                    onClick={() => {
-                      setShowAllDone(true);
-                    }}
-                  >
-                    {`Show all ${String(column.tasks.length)}`}
+                  <Button variant="subtle" size="xs" onClick={onShowAllDone}>
+                    {/* The list holds only the newest finished tasks, so a full column may have more behind it. */}
+                    {column.tasks.length >= LIST_SETTLED_WINDOW
+                      ? 'Show all'
+                      : `Show all ${String(column.tasks.length)}`}
                   </Button>
                 ) : isReady(column) ? (
                   // Hovered, it takes a card's tone, the column's own step up.
@@ -320,7 +341,7 @@ function BoardColumns({
             return (
               <TaskCard
                 task={task}
-                workstream={cardWorkstream(task, ws, batch, allBatches)}
+                workstream={cardRunOf(task)}
                 batch={batch}
                 batches={allBatches}
                 gateCommand={stepCheck}
@@ -344,7 +365,7 @@ function BoardColumns({
             const { workstream: ws, batch } = runOf(task);
             return cardSummary(
               task,
-              cardWorkstream(task, ws, batch, allBatches),
+              cardRunOf(task),
               peers,
               batch,
               stepCheck,
@@ -482,12 +503,18 @@ function BoardColumns({
 
 export function BoardView() {
   const { projects, project, select } = useSelectedProject();
-  const tasks = useTasks(project?.id ?? null);
-  const columns = useBoardColumns(project?.id ?? null);
-  const workstreams = useWorkstreams({ active: false });
-  const batches = useBatches(project?.id ?? null);
   const navigate = useNavigate();
   const { task, goal: linkedGoalId, newTask } = useSearch({ from: '/board' });
+  // The project whose whole history the Done column was asked for; the list holds the newest finished
+  // tasks until then, and a task a link names, however old.
+  const [historyOf, setHistoryOf] = useState<ProjectId | null>(null);
+  const showAllDone = historyOf !== null && historyOf === project?.id;
+  const linkedReach = useNamedReach(project?.id ?? null, task === undefined ? [] : [task]);
+  const reach: ListReach | undefined = showAllDone ? { history: true } : linkedReach;
+  const tasks = useTasks(project?.id ?? null, reach);
+  const columns = useBoardColumns(project?.id ?? null);
+  const workstreams = useWorkstreams({ active: false }, reach);
+  const batches = useBatches(project?.id ?? null, reach);
   const linked = useLinkedTask(task, projects.data ?? [], project?.id ?? null, select);
   const [taskOpen, taskModal] = useDisclosure(false);
   // The title a link asked New Task to open with; the link is dropped once it has been read.
@@ -685,6 +712,10 @@ export function BoardView() {
           onAddTask={taskModal.open}
           linkedId={task ?? null}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
+          showAllDone={showAllDone}
+          onShowAllDone={() => {
+            setHistoryOf(project.id);
+          }}
         />
       ) : null}
 

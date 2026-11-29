@@ -5,7 +5,7 @@ import {
   type ProjectId,
   type ProjectViewDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -21,6 +21,7 @@ import {
 } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
+import type { RunWithSteps } from '../../daemon/run-steps';
 import { ProjectTile } from '../../shell/project-tile';
 import { useSelectedProject } from '../../shell/selected-project';
 import {
@@ -71,10 +72,10 @@ export interface ProjectListProps {
   readonly goalOf: ReadonlyMap<TaskId, GoalId | null>;
   readonly now: number;
   /** Whether the daemon takes a retry of this failed run. */
-  readonly canRetry: (ws: WorkstreamDto) => boolean;
+  readonly canRetry: (ws: WorkstreamSummaryDto) => boolean;
   /** Whether the daemon closes this failed run's task. */
-  readonly canClose: (ws: WorkstreamDto) => boolean;
-  readonly onOpen: (ws: WorkstreamDto) => void;
+  readonly canClose: (ws: WorkstreamSummaryDto) => boolean;
+  readonly onOpen: (ws: WorkstreamSummaryDto) => void;
   readonly onOpenPass: (projectId: ProjectId) => void;
 }
 
@@ -132,14 +133,14 @@ function Work({
   readonly rows: readonly LiveRow[];
   readonly passes: readonly BusyPass[];
   readonly now: number;
-  readonly canRetry: (ws: WorkstreamDto) => boolean;
-  readonly canClose: (ws: WorkstreamDto) => boolean;
-  readonly onOpen: (ws: WorkstreamDto) => void;
+  readonly canRetry: (ws: WorkstreamSummaryDto) => boolean;
+  readonly canClose: (ws: WorkstreamSummaryDto) => boolean;
+  readonly onOpen: (ws: WorkstreamSummaryDto) => void;
   readonly onOpenPass: (projectId: ProjectId) => void;
 }) {
-  const of = (group: LiveGroup): WorkstreamDto[] =>
+  const of = (group: LiveGroup): RunWithSteps[] =>
     rows.filter((r) => r.group === group).map((r) => r.run);
-  const line = (run: WorkstreamDto, group: LiveGroup) => {
+  const line = (run: RunWithSteps, group: LiveGroup) => {
     const failed = group === LiveGroup.Failed;
     return (
       <TaskLine

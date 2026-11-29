@@ -18,8 +18,8 @@ Drawers), spec `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md`.
   by the panel's hairline; a column's hairline crosses the bar as a short divider centred in it, 12 px clear above
   and below (`--shell-bar-divider-inset`), for the labelled rail and the panel. Sheets draw their own edges and
   stand over the box. The traffic lights sit at y 20, centred on the bar with the button in the installed app.
-  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent download's status and
-  Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
+  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent download's status, the host
+  switcher once a host is saved (`hosts/host-switcher.tsx`, right above Settings) and Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
   the window's height less the bar and the gutter and scrolls inside it, and it is its own stacking context so a
   sheet always stands over it.
   Rail widths (200 labelled, 60 icons only) and the title row's height (44 px) are constants there.
@@ -28,11 +28,13 @@ Drawers), spec `docs/superpowers/specs/2026-11-17-10db-app-shell-design.md`.
   two minutes on) and a hover card saying work keeps running. The title host (`.titleHost`) is `display: contents`,
   so a view's parts are the row's own flex items; the pill takes `order: 1`, the sharing icon `order: 2` and
   `TitleRow`'s actions (`data-title-actions`) `order: 3`, so both land between the spacer and the actions and nothing else moves when it
-  shows. There is no reconnect button: the provider already retries every second.
+  shows. There is no reconnect button: the provider already retries every second. On a host the pill and card name it and
+  the card offers Use This Mac.
 - `SharingIndicator` (`sharing-indicator.tsx`) is the frame's other part of the title row: a phone icon (what
   sharing is for today) just before the view's actions (`order: 2`; the actions keep the row's end, where a click leaves
   the pointer, so the card never opens under a resting pointer over the page), shown whenever Tailscale is there to
   read (`steps.length > 0`): green when shared, orange when paused, grey otherwise, its name `Remote access: <state>`.
+  A window showing another Mac (`useRemoteHost()`) draws none: its switch would cut the window off.
   It stays in place in every state, so nothing moves when sharing changes; sharing never draws in the rail. Its hover
   card (a group named Remote access; opened by a hover, a tap or keyboard focus; kept mounted, so a pending Turn on
   Tailscale and its error survive the pointer leaving; the Pair a Device dialog sits beside the card, not in it,

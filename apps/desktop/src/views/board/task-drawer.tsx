@@ -18,7 +18,7 @@ import {
   type TaskDto,
   type TaskId,
   type TaskKind,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import {
   ActionIcon,
@@ -39,6 +39,7 @@ import {
 } from '@mantine/core';
 import { useState } from 'react';
 import { useTaskNotices } from '../../daemon/activity-queries';
+import { useRunSteps, withSteps, type RunWithSteps } from '../../daemon/run-steps';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
@@ -119,13 +120,13 @@ export interface TaskDrawerProps {
   readonly columnName: string;
   readonly peers: ReadonlyMap<TaskId, Pick<TaskDto, 'title'>>;
   /** The task's workstream, when it has one; its state shows above the fields. */
-  readonly workstream?: WorkstreamDto;
+  readonly workstream?: WorkstreamSummaryDto;
   /** The batch the workstream ships in; its branch, pull request and actions show in the drawer. */
   readonly batch?: BatchDto;
   /** Every batch of the project: a CI fix batch finds the root that holds the required checks. */
   readonly batches?: readonly BatchDto[];
   /** Every workstream, so the batch knows its members; used for Ship anyway and fix tasks. */
-  readonly workstreams?: readonly WorkstreamDto[];
+  readonly workstreams?: readonly WorkstreamSummaryDto[];
   /**
    * Whether the project delivers by pull request, the only delivery where a task can run in a
    * separate copy; the placement control shows only then, and only while the placement is open.
@@ -138,7 +139,7 @@ export interface TaskDrawerProps {
   /** Starts the task afresh: offered when a failed run shipped anyway and its pull request closed. */
   readonly onStart?: () => void;
   /** Cancels the task's run once the builder confirms; the board holds the confirm. */
-  readonly onCancelRun?: (workstream: WorkstreamDto) => void;
+  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
   /** A queued task's place in line, counting from 1. */
   readonly place?: number;
   /**
@@ -167,7 +168,7 @@ export function TaskDrawer({
   task,
   columnName,
   peers,
-  workstream,
+  workstream: listedRun,
   batch,
   batches = [],
   workstreams = [],
@@ -184,6 +185,10 @@ export function TaskDrawer({
   onOpenBoard,
   onClose,
 }: TaskDrawerProps) {
+  // The run list leaves out a run's steps: the plan, the review rounds and what shipped at the limit are
+  // read from the run itself.
+  const runSteps = useRunSteps(listedRun === undefined ? [] : [listedRun]);
+  const workstream = listedRun === undefined ? undefined : withSteps(listedRun, runSteps);
   const patch = usePatchTask();
   // The placement is saved on its own the moment it is chosen, so its refusal stays beside it.
   const placementPatch = usePatchTask();
@@ -771,10 +776,10 @@ function StatusLine({
   onClosed,
   onCancelRun,
 }: {
-  readonly onCancelRun?: (workstream: WorkstreamDto) => void;
+  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
   readonly task: TaskDto;
   readonly columnName: string;
-  readonly workstream: WorkstreamDto | undefined;
+  readonly workstream: RunWithSteps | undefined;
   /** Hold for a started task that has not run, or why it can't be held; null when there is nothing to hold. */
   readonly holdable: HoldOption | null;
   readonly batch: BatchDto | undefined;

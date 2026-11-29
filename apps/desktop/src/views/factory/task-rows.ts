@@ -8,9 +8,10 @@ import {
   type GoalProgress,
   type TaskDto,
   type TaskId,
-  type WorkstreamDto,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
+import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
 import { canRetryRun, taskState } from '../board/task-state';
 
 const S = WorkstreamState;
@@ -46,7 +47,7 @@ export interface TaskRow {
   /** The first ready task the digest names as next. */
   readonly next: boolean;
   /** The task's failed latest run, which the Needs you block offers Retry on. */
-  readonly failed: WorkstreamDto | null;
+  readonly failed: RunWithSteps | null;
   /** Whether `retryWorkstream` would accept a retry of `failed`; when not, the row offers no Retry and promises none. */
   readonly retryable: boolean;
   /** The pull request link; a branch several tasks share shows it on its first row only. */
@@ -56,22 +57,27 @@ export interface TaskRow {
   readonly activity: string | null;
   /** Where the task is in the bar. */
   readonly bucket: 'merged' | 'in_review' | 'in_progress' | 'ready' | 'not_started';
-  readonly workstream: WorkstreamDto | undefined;
+  readonly workstream: RunWithSteps | undefined;
 }
 
 export interface TaskRowsInput {
   /** The goal's tasks, in the goal's order. */
   readonly tasks: readonly TaskDto[];
   /** Workstreams of those tasks, any run. */
-  readonly workstreams: readonly WorkstreamDto[];
+  readonly workstreams: readonly WorkstreamSummaryDto[];
+  /** The steps read for the runs whose rows say a step (`saysStep`); a run not read yet says what it can without. */
+  readonly steps: RunSteps;
   readonly batches: readonly BatchDto[];
   /** The digest's next task, when it is ready now. */
   readonly nextTaskId: TaskId | null;
   readonly gateCommand: string | null;
 }
 
-function latestRuns(workstreams: readonly WorkstreamDto[]): Map<TaskId, WorkstreamDto> {
-  const latest = new Map<TaskId, WorkstreamDto>();
+/** Each task's latest run: the runs that rows say a step of are these. */
+export function latestRuns(
+  workstreams: readonly WorkstreamSummaryDto[],
+): Map<TaskId, WorkstreamSummaryDto> {
+  const latest = new Map<TaskId, WorkstreamSummaryDto>();
   for (const ws of workstreams) {
     const seen = latest.get(ws.taskId);
     if (!seen || seen.createdAt <= ws.createdAt) latest.set(ws.taskId, ws);
@@ -79,7 +85,7 @@ function latestRuns(workstreams: readonly WorkstreamDto[]): Map<TaskId, Workstre
   return latest;
 }
 
-function runningStep(ws: WorkstreamDto): string {
+function runningStep(ws: RunWithSteps): string {
   const step = ws.steps[ws.stepIndex];
   if (!step) return `Building · ${ws.model}`;
   return `${STEP_LABEL[step.role]} ${String(ws.stepIndex + 1)}/${String(ws.steps.length)} · ${step.model}`;
@@ -106,7 +112,9 @@ const BUCKET: Readonly<Record<BoardStatus, TaskRow['bucket']>> = {
  * it: a failure is said in Needs you, a step only on a row that is running.
  */
 export function taskRows(input: TaskRowsInput): TaskRow[] {
-  const runs = latestRuns(input.workstreams);
+  const runs = new Map(
+    [...latestRuns(input.workstreams)].map(([id, run]) => [id, withSteps(run, input.steps)]),
+  );
   const batchById = new Map(input.batches.map((b) => [b.id, b] as const));
   const open = input.tasks.filter((t) => t.status !== TaskStatus.Cancelled);
   const unmet = (task: TaskDto): number =>

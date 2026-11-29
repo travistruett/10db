@@ -14,6 +14,7 @@ import {
 import { Link, useRouterState } from '@tanstack/react-router';
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { firstAppSection } from '../views/settings/sections';
+import { HostSwitcher } from '../hosts/host-switcher';
 import { AgentDownloadStatus } from './agent-download-status';
 import { FactoryStatusDot } from './factory-status';
 import { ProjectSwitcher } from './project-switcher';
@@ -182,7 +183,8 @@ function moveWithArrows(event: KeyboardEvent<HTMLElement>): void {
 }
 
 /**
- * The rail: global sections, the project, its sections, then the download status and Settings. Labelled it is
+ * The rail: global sections, the project, its sections, then the download status, the host switcher once a host is
+ * saved, and Settings. Labelled it is
  * 200 px wide and the foot is one row; icons only it is 60 px, every name in a tooltip, and the foot stacks.
  */
 export function Rail({ labels }: { readonly labels: boolean }) {
@@ -193,7 +195,10 @@ export function Rail({ labels }: { readonly labels: boolean }) {
   const rest = RAIL_ORDER.slice(foot);
   const settings = rest.filter((entry) => entry.kind === 'item');
   const controls = rest.filter((entry) => entry.kind === 'download-status');
-  const footEntries = labels ? [...settings, ...controls] : [...controls, ...settings];
+  const entries = (list: readonly RailEntry[]) =>
+    list.map((entry, index) => (
+      <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
+    ));
   return (
     <RailModeContext value={{ labels }}>
       {/* The group shares one delay, so scanning down the icons does not wait at each. */}
@@ -210,14 +215,12 @@ export function Rail({ labels }: { readonly labels: boolean }) {
             <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
           ))}
           <div className={classes['spacer']} />
+          {/* The host switcher sits right above Settings in both modes. */}
           <div className={classes['foot']}>
-            {footEntries.map((entry, index) => (
-              <RailEntryView
-                key={`${entry.kind}-${String(index)}`}
-                entry={entry}
-                current={current}
-              />
-            ))}
+            {labels ? null : entries(controls)}
+            <HostSwitcher place="rail" />
+            {entries(settings)}
+            {labels ? entries(controls) : null}
           </div>
         </nav>
       </Tooltip.Group>

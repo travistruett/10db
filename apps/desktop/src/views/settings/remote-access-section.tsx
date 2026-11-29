@@ -18,6 +18,9 @@ import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SharingIcon } from '../../shell/sharing-indicator';
+import { useRemoteHost } from '../../hosts/remote-host';
+import { AlwaysOnHostCard } from './always-on-host-card';
+import { AfterRestartCard, StayOnCard } from './host-power-cards';
 import { REMOTE_ACCESS_GUIDE, RemoteAccessGuide } from './remote-access-guide';
 import { ReviewLinksCard } from './review-links-card';
 import { SettingsSectionKey } from './sections';
@@ -390,10 +393,29 @@ function ReadyView({ status }: { readonly status: SharingStatusDto }) {
 }
 
 /**
- * Settings › Remote Access: Tailscale's steps read live, then Share, and Stop Sharing in the header while it is on.
- * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own.
+ * Settings › Remote Access: Tailscale's steps read live, then Share, and Stop Sharing in the header while it is on;
+ * below them the Always-On Host list, Open at Login, Stay Reachable and what the Mac does after a restart.
+ * Whether it is shared is the frame's sharing icon's to say, so the page draws no state of its own. A window
+ * showing another Mac gets one line instead: Stop Sharing there would cut the window off, and Open at Login and
+ * Stay Reachable are that Mac's own.
  */
 export function RemoteAccessSection() {
+  const host = useRemoteHost();
+  return host === null ? <RemoteAccessHere /> : <RemoteAccessOnHost name={host.name} />;
+}
+
+function RemoteAccessOnHost({ name }: { readonly name: string }) {
+  return (
+    <Stack gap="md">
+      <SettingsPageHeader sectionKey={SettingsSectionKey.RemoteAccess} />
+      <Text size="sm">
+        {`Remote Access is set on ${name} itself, with Open at Login, Stay Reachable and the Always-On Host checks.`}
+      </Text>
+    </Stack>
+  );
+}
+
+function RemoteAccessHere() {
   const sharing = useSharingPolled();
   const status = sharing.data;
   const guide = usePageGuide(REMOTE_ACCESS_GUIDE);
@@ -421,6 +443,14 @@ export function RemoteAccessSection() {
         <ReadyView key={status.port} status={status} />
       ) : (
         <Checklist key={status.port} status={status} />
+      )}
+      {/* Set before Share too: every state but no Tailscale. */}
+      {status === undefined || missing ? null : (
+        <>
+          <AlwaysOnHostCard status={status} />
+          <StayOnCard status={status} />
+          <AfterRestartCard />
+        </>
       )}
       <ReviewLinksCard />
       <RemoteAccessGuide guide={guide} />

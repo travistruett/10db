@@ -8,6 +8,7 @@ import {
   NotFoundError,
   PARK_TASK_CHOICE,
   type RecordedAnswer,
+  type StakeholderSendDto,
   type InboxItemDto,
   type InboxItemId,
   type InboxKind,
@@ -25,8 +26,9 @@ import {
 import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
+import { cardRunIds, runIdsOf } from './card-runs';
 import { assigneesFor } from './routing-rules';
-import { sendForCard } from './stakeholder-sends';
+import { sendForCard, sendsForCards } from './stakeholder-sends';
 import type { DbReader, WriteContext } from './store';
 import { BUILDER_HANDLE, findPersonByHandle } from './team';
 
@@ -84,6 +86,28 @@ export function toInboxItemDto(
   db: DbReader,
   row: typeof schema.inboxItems.$inferSelect,
 ): InboxItemDto {
+  return inboxItemDto(row, sendForCard(db, row.id));
+}
+
+/**
+ * `toInboxItemDto` for many rows, reading their sends together: a list reads a fixed number of times
+ * however many cards it holds, where one read per card made the Inbox list's cost grow with the log.
+ */
+export function toInboxItemDtos(
+  db: DbReader,
+  rows: readonly (typeof schema.inboxItems.$inferSelect)[],
+): InboxItemDto[] {
+  const sends = sendsForCards(
+    db,
+    rows.map((row) => row.id),
+  );
+  return rows.map((row) => inboxItemDto(row, sends.get(row.id) ?? null));
+}
+
+function inboxItemDto(
+  row: typeof schema.inboxItems.$inferSelect,
+  send: StakeholderSendDto | null,
+): InboxItemDto {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -100,7 +124,7 @@ export function toInboxItemDto(
     routedBy: row.routedBy,
     routeSuggestion: row.routeSuggestion,
     copyFor: copyForOf(row),
-    send: sendForCard(db, row.id),
+    send,
     detail: row.detail,
     answer: row.answer,
     targets: row.targets,
@@ -170,11 +194,16 @@ export function insertInboxItem(ctx: WriteContext, newItem: NewInboxItem): Inbox
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.inboxItems).values(row).run();
+  // A run's state and `waitingOn` follow its open cards, so the event names the runs a client patches.
   ctx.emit({
     type: EventType.InboxOpened,
     entityType: 'inbox',
     entityId: row.id,
-    data: { kind: item.kind, projectId: item.projectId },
+    data: {
+      kind: item.kind,
+      projectId: item.projectId,
+      workstreamIds: runIdsOf(item.targets),
+    },
   });
   return toInboxItemDto(ctx.tx, row);
 }
@@ -212,18 +241,20 @@ export function listInbox(
           .orderBy(desc(schema.inboxItems.updatedAt), desc(schema.inboxItems.id))
           .limit(filter.recent)
           .all();
-  return rows.map((row) => toInboxItemDto(db, row));
+  return toInboxItemDtos(db, rows);
 }
 
 /** Every card still marked as waiting for triage, in any state: the start sweep settles them. */
 export function listPendingTriage(db: DbReader): InboxItemDto[] {
-  return db
-    .select()
-    .from(schema.inboxItems)
-    .where(eq(schema.inboxItems.routedBy, RoutedBy.TriagePending))
-    .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
-    .all()
-    .map((row) => toInboxItemDto(db, row));
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(eq(schema.inboxItems.routedBy, RoutedBy.TriagePending))
+      .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
+      .all(),
+  );
 }
 
 /** The few columns the start sweep reads of an open flag card; `InboxItemDto` carries no fold key. */
@@ -347,19 +378,21 @@ export function listAnsweredByFoldKey(
   projectId: ProjectId,
   foldKey: string,
 ): InboxItemDto[] {
-  return db
-    .select()
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
-      ),
-    )
-    .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
-    .all()
-    .map((row) => toInboxItemDto(db, row));
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          eq(schema.inboxItems.projectId, projectId),
+          eq(schema.inboxItems.foldKey, foldKey),
+          inArray(schema.inboxItems.state, ANSWERED_STATES),
+        ),
+      )
+      .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
+      .all(),
+  );
 }
 
 export function updateInboxItem(
@@ -382,6 +415,8 @@ export function updateInboxItem(
 ): InboxItemDto {
   // Drizzle's `.set()` wants a mutable array, so `targets` and `options` are copied rather than spread through.
   const { targets, options, ...rest } = patch;
+  // A card moved to other runs leaves the old ones too: both are named, so a client patches each.
+  const before = targets ? cardRunIds(ctx.tx, id) : [];
   const set = {
     ...rest,
     ...(targets ? { targets: [...targets] } : {}),
@@ -399,7 +434,10 @@ export function updateInboxItem(
     type: EventType.InboxChanged,
     entityType: 'inbox',
     entityId: id,
-    data: { state: item.state },
+    data: {
+      state: item.state,
+      workstreamIds: [...new Set([...before, ...runIdsOf(item.targets)])],
+    },
   });
   return item;
 }
@@ -466,18 +504,20 @@ export function setInboxRecipients(
 }
 
 export function openItemsForWorkstream(db: DbReader, workstreamId: WorkstreamId): InboxItemDto[] {
-  return db
-    .select()
-    .from(schema.inboxItems)
-    .where(
-      and(
-        inArray(schema.inboxItems.state, LIVE_STATES),
-        sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
-      ),
-    )
-    .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
-    .all()
-    .map((row) => toInboxItemDto(db, row));
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          inArray(schema.inboxItems.state, LIVE_STATES),
+          sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
+        ),
+      )
+      .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
+      .all(),
+  );
 }
 
 /** The cards of one kind that target the workstream and that the builder answered, oldest first. */
@@ -486,19 +526,21 @@ export function answeredItemsForWorkstream(
   workstreamId: WorkstreamId,
   kind: InboxKind,
 ): InboxItemDto[] {
-  return db
-    .select()
-    .from(schema.inboxItems)
-    .where(
-      and(
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
-        eq(schema.inboxItems.kind, kind),
-        sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
-      ),
-    )
-    .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
-    .all()
-    .map((row) => toInboxItemDto(db, row));
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          eq(schema.inboxItems.kind, kind),
+          sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
+        ),
+      )
+      .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
+      .all(),
+  );
 }
 
 /** A card the builder answered, as a reviewer of its task is shown it. */
