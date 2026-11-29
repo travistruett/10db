@@ -12,6 +12,7 @@ import {
   describe,
   describeNow,
   elementTitle,
+  engineOf,
   type PagePickInput,
   type PickElementInput,
 } from './pick';
@@ -265,7 +266,7 @@ export function startPicker(config: PickerConfig): void {
         height: window.innerHeight,
         dpr: window.devicePixelRatio || 1,
       },
-      engine: 'WebKit',
+      engine: engineOf(),
     };
     // Removed while its lookup ran, or overtaken by a newer send: nothing goes.
     if (!picks.includes(pick) || sent !== pick.sends) return;

@@ -28,3 +28,15 @@ The picker that runs inside a project's Preview window (Pick on Page spec
   pick whose note is already open (a ⇧-click growing the group) keeps what is typed and where it was dragged.
 - Its calls into the shell are `channel.ts`. The shell's calls into it are `window.__tendbPicker.drop(ids,
 notice)` and `.flash(id)`, through `eval`.
+- **The reviewer's build** is a second bundle of `browser-main.ts`, emitted by `vite.app.config.ts` through
+  `reviewPickerAsset` (in `picker-source.ts`) as `dist-app/review-picker.js`, which the review door serves as
+  `/__10db/picker.js` after a prefix declaring `__tendbReview` (the contract's `v` and the shell's origin).
+  `browser-picker.ts` only reports: Select outlines the element under the pointer, a click is swallowed and
+  becomes a numbered badge (at most 8) and a `picked` message; it has no pill, note, dictation or crop. It builds
+  nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
+- `shell-channel.ts` is its only line to the shell: messages go to `window.parent` with the shell's origin as
+  target (never `*`), and the ones it takes must come from `window.parent` and that origin, each field checked by
+  hand since the script imports only types. Outside a frame it does nothing. The shell believes none of what
+  the page's script says, and the page's script none of the shell's beyond those checks.
+- `overlay.ts` adopts its styles as a constructable stylesheet, since a `<style>` element is blocked by a page's
+  `style-src 'self'`; `engine` is read from the browser's user agent (`engineOf`).
