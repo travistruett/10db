@@ -88,27 +88,86 @@ function withSwitch(
   });
 }
 
-/** The overrides with one plugin set, or removed for As app; no plugins key once none is left. */
-function withPlugin(
-  overrides: TrustOverrides,
-  id: string,
-  value: boolean | undefined,
-): TrustOverrides {
-  const { plugins, ...switches } = overrides;
-  const next = setOrClear(plugins ?? {}, id, value);
-  return Object.keys(next).length === 0 ? switches : { ...switches, plugins: next };
-}
+/** The per-item records of the overrides: one plugin, MCP server, skill or connector each. */
+const ItemRecord = {
+  Plugins: 'plugins',
+  McpServers: 'mcpServers',
+  Skills: 'skills',
+  Connectors: 'connectors',
+} as const;
+type ItemRecord = (typeof ItemRecord)[keyof typeof ItemRecord];
 
-/** The overrides with one MCP server set, or removed for As app; no mcpServers key once none is left. */
-function withMcpServer(
+/** The overrides with one item set, or removed for Default; no record key once none is left in it. */
+function withItem(
   overrides: TrustOverrides,
+  field: ItemRecord,
   key: string,
   value: boolean | undefined,
 ): TrustOverrides {
-  const { mcpServers, ...rest } = overrides;
-  const next = setOrClear(mcpServers ?? {}, key, value);
-  return TrustOverrides.parse(
-    Object.keys(next).length === 0 ? rest : { ...rest, mcpServers: next },
+  const { [field]: record, ...rest } = overrides;
+  const next = setOrClear(record ?? {}, key, value);
+  return TrustOverrides.parse(Object.keys(next).length === 0 ? rest : { ...rest, [field]: next });
+}
+
+/** How one item is switched in this project's overrides; undefined is Default. */
+function itemValue(
+  overrides: TrustOverrides | undefined,
+  field: ItemRecord,
+  key: string,
+): boolean | undefined {
+  const record: Readonly<Record<string, boolean>> | undefined = overrides?.[field];
+  return record?.[key];
+}
+
+/** Who has connectors, and when the list shows. */
+const CONNECTORS_LINE =
+  'Only Claude plan accounts have claude.ai connectors. The list shows once a Claude plan session has read it.';
+
+/** One card of Default/On/Off switches, one row per item of the builder's, all on unless turned off. */
+function ItemSwitches({
+  title,
+  description,
+  field,
+  items,
+  overrides,
+  disabled,
+  onSet,
+}: {
+  readonly title: string;
+  readonly description?: string;
+  readonly field: ItemRecord;
+  readonly items: readonly {
+    readonly key: string;
+    readonly label: string;
+    readonly line?: string;
+    readonly on?: boolean;
+  }[];
+  readonly overrides: TrustOverrides | undefined;
+  readonly disabled?: boolean;
+  readonly onSet: (field: ItemRecord, key: string, value: boolean | undefined) => void;
+}) {
+  return (
+    <SettingsCard title={title} {...(description === undefined ? {} : { description })}>
+      {items.map((item) => (
+        <SettingRow
+          key={item.key}
+          label={item.label}
+          {...(item.line === undefined ? {} : { description: item.line })}
+        >
+          <SegmentedControl
+            aria-label={item.label}
+            size="xs"
+            fullWidth
+            disabled={overrides === undefined || disabled === true}
+            value={choiceOf(itemValue(overrides, field, item.key))}
+            data={choices(item.on)}
+            onChange={(value) => {
+              if (isChoice(value)) onSet(field, item.key, boolOf(value));
+            }}
+          />
+        </SettingRow>
+      ))}
+    </SettingsCard>
   );
 }
 
@@ -174,9 +233,15 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
   const app = useTrust();
   const set = useSetProjectTrust(project.id);
   const accounts = useAccounts();
-  const onOpenRouter =
-    accounts.data?.find((a) => a.id === project.accountId)?.kind === AccountKind.OpenRouter;
+  const accountKind = accounts.data?.find((a) => a.id === project.accountId)?.kind;
+  const onOpenRouter = accountKind === AccountKind.OpenRouter;
+  const onClaudePlan = accountKind === AccountKind.ClaudeSubscription;
   const overrides = trust.data?.overrides;
+  const skills = trust.data?.skills ?? [];
+  const connectors = trust.data?.connectors ?? [];
+  const onSet = (field: ItemRecord, key: string, value: boolean | undefined) => {
+    set.mutate((saved) => withItem(saved, field, key, value));
+  };
   const items = previewItems(trust.data?.preview);
   const plugins = app.data?.plugins ?? [];
   const mcpServers = (app.data?.mcpServers ?? []).filter(
@@ -244,46 +309,47 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
           ))}
         </SettingsCard>
         <OtherAndExpected other={items.other} expected={items.expected} />
+        {skills.length === 0 ? null : (
+          <ItemSwitches
+            title="Your Skills"
+            field={ItemRecord.Skills}
+            items={skills.map((name) => ({ key: name, label: name }))}
+            overrides={overrides}
+            onSet={onSet}
+          />
+        )}
         {plugins.length === 0 ? null : (
-          <SettingsCard title="Your Plugins">
-            {plugins.map((plugin) => (
-              <SettingRow key={plugin.id} label={plugin.id} description={plugin.version}>
-                <SegmentedControl
-                  aria-label={plugin.id}
-                  size="xs"
-                  fullWidth
-                  disabled={overrides === undefined}
-                  value={choiceOf(overrides?.plugins?.[plugin.id])}
-                  data={choices(plugin.on)}
-                  onChange={(value) => {
-                    if (isChoice(value))
-                      set.mutate((saved) => withPlugin(saved, plugin.id, boolOf(value)));
-                  }}
-                />
-              </SettingRow>
-            ))}
-          </SettingsCard>
+          <ItemSwitches
+            title="Your Plugins"
+            field={ItemRecord.Plugins}
+            items={plugins.map((plugin) => ({
+              key: plugin.id,
+              label: plugin.id,
+              line: plugin.version,
+              on: plugin.on,
+            }))}
+            overrides={overrides}
+            onSet={onSet}
+          />
         )}
         {mcpServers.length === 0 ? null : (
-          <SettingsCard title="Your MCP Servers">
-            {mcpServers.map((server) => (
-              <SettingRow key={server.key} label={server.name}>
-                <SegmentedControl
-                  aria-label={server.name}
-                  size="xs"
-                  fullWidth
-                  disabled={overrides === undefined}
-                  value={choiceOf(overrides?.mcpServers?.[server.key])}
-                  data={choices(undefined)}
-                  onChange={(value) => {
-                    if (isChoice(value))
-                      set.mutate((saved) => withMcpServer(saved, server.key, boolOf(value)));
-                  }}
-                />
-              </SettingRow>
-            ))}
-          </SettingsCard>
+          <ItemSwitches
+            title="Your MCP Servers"
+            field={ItemRecord.McpServers}
+            items={mcpServers.map((server) => ({ key: server.key, label: server.name }))}
+            overrides={overrides}
+            onSet={onSet}
+          />
         )}
+        <ItemSwitches
+          title="Your claude.ai Connectors"
+          description={CONNECTORS_LINE}
+          field={ItemRecord.Connectors}
+          items={connectors.map((name) => ({ key: name, label: name }))}
+          overrides={overrides}
+          disabled={!onClaudePlan}
+          onSet={onSet}
+        />
         <RepoMcpServers projectId={project.id} />
         <ProductionSystems projectId={project.id} />
         <StandingApprovals projectId={project.id} />

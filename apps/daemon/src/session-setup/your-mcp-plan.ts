@@ -10,7 +10,7 @@ import {
   type ClaudeOAuth,
   type CodexServerExtras,
 } from '../sessions';
-import type { LeftOut } from './left-out';
+import { isExpectedReason, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import type { DeclaredYourServer, YourMcpEntry } from './your-mcp-entry';
 
 /**
@@ -64,6 +64,8 @@ export interface YourMcpPlan {
   readonly leftOut: readonly LeftOut[];
   /** Whether the session takes the builder's claude.ai connectors: the same switch as the servers. */
   readonly connectorsOn: boolean;
+  /** The connectors, by the name Claude Code reports, the builder turned off for the project. */
+  readonly connectorsOff: readonly string[];
 }
 
 const SOURCE_ORDER: Readonly<Record<YourMcpSource, number>> = {
@@ -259,7 +261,11 @@ export function planYourMcp(args: {
   const stdio: Record<string, YourStdioPlan> = {};
   const remote: Record<string, YourRemotePlan> = {};
   const leftOut: LeftOut[] = [];
-  if (!args.switches.yourMcpServers) return { stdio, remote, leftOut, connectorsOn: false };
+  if (!args.switches.yourMcpServers)
+    return { stdio, remote, leftOut, connectorsOn: false, connectorsOff: [] };
+  const connectorsOff = Object.entries(args.switches.connectors)
+    .filter(([, on]) => !on)
+    .map(([name]) => name);
   const taken = new Map<string, YourMcpEntry>();
   const project = new Set(args.projectServerNames);
   const ordered = [...args.entries].sort((a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source]);
@@ -272,18 +278,28 @@ export function planYourMcp(args: {
   for (const entry of args.entries) {
     const why = outcomes.get(entry);
     if (why !== undefined)
-      leftOut.push({ what: `your MCP server ${entry.name} (${sourceLabel(entry)})`, why });
+      leftOut.push({
+        what: `your MCP server ${entry.name} (${sourceLabel(entry)})`,
+        why,
+        from: 'yourMcpServers',
+        expected: isExpectedReason(why),
+      });
   }
-  return { stdio, remote, leftOut, connectorsOn: true };
+  return { stdio, remote, leftOut, connectorsOn: true, connectorsOff };
 
-  /** Plans the entry and returns null, or returns why it is left out; null too for one switched off. */
+  /**
+   * Plans the entry and returns null, or returns why it is left out; null too for one off in its own source,
+   * which the builder turned off outside 10db.
+   */
   function decide(entry: YourMcpEntry): string | null {
-    if (entry.refusal !== null) return entry.refusal;
-    const declared = entry.declared;
-    if (declared === null) return "It can't be read.";
     const switched = Object.hasOwn(args.switches.mcpServers, entry.key)
       ? args.switches.mcpServers[entry.key]
       : undefined;
+    // Turned off by hand, it is out whatever else holds, and the brief says only that.
+    if (switched === false) return SWITCHED_OFF_REASON;
+    if (entry.refusal !== null) return entry.refusal;
+    const declared = entry.declared;
+    if (declared === null) return "It can't be read.";
     if (!(switched ?? entry.enabledInSource)) return null;
     const state = serverState(entry, args.approvals);
     if (state === YourMcpServerState.New) return 'waiting for your approval in Settings › Trust';

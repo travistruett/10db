@@ -20,6 +20,10 @@ export type TrustSwitchKey = (typeof TRUST_SWITCH_KEYS)[number];
 
 /** A plugin as Claude Code names it: `name@marketplace`. */
 const PluginId = z.string().min(1);
+/** A skill of the builder's as its folder under `~/.claude/skills` or `~/.agents/skills` names it. */
+const SkillName = z.string().min(1);
+/** A claude.ai connector as Claude Code reports it, such as `claude.ai Gmail`. */
+const ConnectorName = z.string().min(1);
 
 export const TrustSwitches = z.strictObject({
   web: z.boolean(),
@@ -34,6 +38,10 @@ export const TrustSwitches = z.strictObject({
   yourMcpServers: z.boolean().default(true),
   /** Only the servers the builder switched by hand; any other follows its source's own `enabled`. */
   mcpServers: z.record(YourMcpServerKey, z.boolean()).default({}),
+  /** Only the builder's skills switched by hand, by folder name; any other comes along with Your skills. */
+  skills: z.record(SkillName, z.boolean()).default({}),
+  /** Only the claude.ai connectors switched by hand, by the name Claude Code reports; any other comes along. */
+  connectors: z.record(ConnectorName, z.boolean()).default({}),
 });
 export type TrustSwitches = z.infer<typeof TrustSwitches>;
 
@@ -47,6 +55,8 @@ export const TRUST_DEFAULTS: TrustSwitches = {
   plugins: {},
   yourMcpServers: true,
   mcpServers: {},
+  skills: {},
+  connectors: {},
 };
 
 /**
@@ -63,18 +73,22 @@ export const TrustOverrides = z.strictObject({
   plugins: z.record(PluginId, z.boolean()).optional(),
   yourMcpServers: z.boolean().optional(),
   mcpServers: z.record(YourMcpServerKey, z.boolean()).optional(),
+  skills: z.record(SkillName, z.boolean()).optional(),
+  connectors: z.record(ConnectorName, z.boolean()).optional(),
 });
 export type TrustOverrides = z.infer<typeof TrustOverrides>;
 
 /**
- * The switches a project's sessions use: each override wins its field, and `plugins` and `mcpServers` merge
- * key by key.
+ * The switches a project's sessions use: each override wins its field, and `plugins`, `mcpServers`, `skills`
+ * and `connectors` merge key by key.
  */
 export function effectiveTrust(app: TrustSwitches, overrides: TrustOverrides): TrustSwitches {
   const merged: TrustSwitches = {
     ...app,
     plugins: { ...app.plugins },
     mcpServers: { ...app.mcpServers },
+    skills: { ...app.skills },
+    connectors: { ...app.connectors },
   };
   for (const key of TRUST_SWITCH_KEYS) {
     const value = overrides[key];
@@ -83,6 +97,8 @@ export function effectiveTrust(app: TrustSwitches, overrides: TrustOverrides): T
   if (overrides.yourMcpServers !== undefined) merged.yourMcpServers = overrides.yourMcpServers;
   Object.assign(merged.plugins, overrides.plugins ?? {});
   Object.assign(merged.mcpServers, overrides.mcpServers ?? {});
+  Object.assign(merged.skills, overrides.skills ?? {});
+  Object.assign(merged.connectors, overrides.connectors ?? {});
   return merged;
 }
 
@@ -150,5 +166,12 @@ export const ProjectTrustDto = z.object({
   overrides: TrustOverrides,
   effective: TrustSwitches,
   preview: SetupPreviewDto,
+  /** The builder's skill folders a session could load, by name, before any per-skill switch. */
+  skills: z.array(SkillName).default([]),
+  /**
+   * The claude.ai connectors the project's account last read: null when none has been read yet, or the account
+   * is not a Claude plan, which has no connectors.
+   */
+  connectors: z.array(ConnectorName).nullable().default(null),
 });
 export type ProjectTrustDto = z.infer<typeof ProjectTrustDto>;

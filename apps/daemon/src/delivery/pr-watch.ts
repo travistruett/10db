@@ -277,10 +277,10 @@ export function createPrWatch(input: {
    */
   readonly afterRound?: (signal: AbortSignal) => Promise<void>;
   /**
-   * Starts a fix when a pull request's required check fails, saving the failing job's full log under
-   * `dataDir`. Without it the watch only reads and records.
+   * Starts a fix when a pull request's required check fails, putting the failing job's full log in
+   * the fix batch's copy for its lane to read. Without it the watch only reads and records.
    */
-  readonly ciFix?: { readonly dataDir: string };
+  readonly ciFix?: true;
   /**
    * Ends a fix whose pull request merged or closed while it was OPEN or FAILED: cancels each live
    * member through the runner, then abandons the batch through the shipper. Without it a fix runs on.
@@ -1656,7 +1656,6 @@ export function createPrWatch(input: {
           if (own !== null && held.size === 0)
             await startCiFix({
               ctx,
-              dataDir: ciFix.dataDir,
               root,
               required: own,
               head: read.headSha,

@@ -20,6 +20,7 @@ import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries'
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
 import { cardAnswer, recommended } from './card-answer';
+import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
   inboxRowOf,
@@ -94,7 +95,7 @@ export function OpenInbox({
   const answer = useAnswerInbox();
   const queryClient = useQueryClient();
   const { client } = useDaemon();
-  const { closeSheet } = useFrameSlots();
+  const { closeSheet, panelOverContent } = useFrameSlots();
   const openWorkbench = useOpenPassWorkbench();
   const people = usePeople().data ?? [];
 
@@ -384,9 +385,17 @@ export function OpenInbox({
     />
   );
 
+  // An empty list is told where the eye is: in the sheet when one covers the content, else in the content.
+  const listEmpty = !open.isPending && shown.length === 0;
+  const empty = (
+    <InboxEmpty state={InboxListState.Open} narrowed={narrowed(search)} onClear={onClearFilters} />
+  );
+
   return (
     <>
-      {listHost === null ? null : createPortal(list, listHost)}
+      {listHost === null
+        ? null
+        : createPortal(listEmpty && panelOverContent ? empty : list, listHost)}
       {open.error ? (
         <Alert color="red" title="Couldn't load the inbox">
           {open.error.message}
@@ -395,7 +404,7 @@ export function OpenInbox({
       <OpenContent
         row={selectedRow}
         notice={notice}
-        empty={!open.isPending && shown.length === 0}
+        empty={listEmpty && !panelOverContent}
         narrowed={narrowed(search)}
         onClearFilters={onClearFilters}
         card={{

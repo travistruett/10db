@@ -186,6 +186,8 @@ export interface AgentSessionCore {
    * judged like the builder's own servers'. Other agents and accounts ignore it.
    */
   readonly claudeConnectors?: boolean;
+  /** The connectors, by the name Claude Code reports, the builder turned off for the project: never taken. */
+  readonly claudeConnectorsOff?: readonly string[];
   /**
    * Runs before every tool call, before permission rules. An explore session's call also names the
    * subagent that made it; a lane's guard answers a plain `GuardVerdict`, which is a `ShapeVerdict`.
