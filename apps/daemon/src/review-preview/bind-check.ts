@@ -23,19 +23,15 @@ const STILL_LISTENING =
 /** The addresses a guest server may listen on. `localhost` appears only if `lsof` ever resolves names. */
 const LOOPBACK: ReadonlySet<string> = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
-/**
- * Apple's own programs, under System Integrity Protection: nothing a guest runs can write there, so one
- * of these born since the generation began is the Mac's, not an escaped guest process.
- */
-const SYSTEM_PROGRAMS = ['/System/Library/', '/usr/libexec/'] as const;
-
 /** How long one reading may take: `lsof` can block on a mount nothing answers. */
 const LSOF_TIMEOUT_MS = 10_000;
 
 /** `ps` reads start times to the second, so a process started in the generation's first second counts as after it. */
 const START_RESOLUTION_MS = 1_000;
 
-export type BindVerdict = { readonly ok: true } | { readonly ok: false; readonly why: string };
+/** A failure names the process that listened, when one did, so its program can be read for the reason. */
+export type BindVerdict =
+  { readonly ok: true } | { readonly ok: false; readonly why: string; readonly pid?: number };
 
 class UnreadableSockets extends Error {
   override readonly name = 'UnreadableSockets';
@@ -141,7 +137,7 @@ export function bindVerdict(output: string, scope: BindScope): BindVerdict {
     const inTree = scope.tree.has(socket.pid);
     const judged = inTree ? receives(socket) : socket.listener;
     if (judged && !LOOPBACK.has(socket.address))
-      return { ok: false, why: beyond(socket, programs, !inTree) };
+      return { ok: false, why: beyond(socket, programs, !inTree), pid: socket.pid };
   }
   if (
     !scope.docker &&
@@ -171,7 +167,9 @@ export function holdersVerdict(
   const listeners = sockets.filter((socket) => socket.listener);
   if (listeners.length === 0) return { ok: false, why: NO_HOLDER };
   const wide = listeners.find((socket) => !LOOPBACK.has(socket.address));
-  return wide === undefined ? { ok: true } : { ok: false, why: beyond(wide, programs, true) };
+  return wide === undefined
+    ? { ok: true }
+    : { ok: false, why: beyond(wide, programs, true), pid: wide.pid };
 }
 
 /** The processes the server's group leader started: its descendants and every process left in its group. */
@@ -194,8 +192,8 @@ function treeOf(table: readonly ProcessRow[], leader: number): Set<number> {
 /**
  * Processes that may have left the tree: a process that starts a session of its own and forks again is
  * handed to launchd, so its line no longer leads to the leader. Every process whose line up to launchd
- * started no earlier than the generation began is one, but Apple's own programs. A start time `ps`
- * printed unreadably counts as after it. This takes in an app the builder opens meanwhile too: what it
+ * started no earlier than the generation began is one, whatever its program: a process names itself in
+ * `ps`, and Apple's folders hold interpreters. A start time `ps` printed unreadably counts as after it. This takes in an app the builder opens meanwhile too: what it
  * costs is a link ended for a listener that wasn't the guest's, named in the reason, never a guest's
  * listener let by.
  */
@@ -221,10 +219,8 @@ function straysOf(
     known.set(pid, result);
     return result;
   };
-  const apple = (row: ProcessRow): boolean =>
-    row.comm !== undefined && SYSTEM_PROGRAMS.some((root) => row.comm?.startsWith(root) === true);
   return table
-    .filter((row) => !tree.has(row.pid) && !apple(row) && bornSince(row.pid, new Set()))
+    .filter((row) => !tree.has(row.pid) && bornSince(row.pid, new Set()))
     .map((row) => row.pid);
 }
 
@@ -234,11 +230,14 @@ export type ListeningSockets = (pids: readonly number[]) => Promise<string>;
 /** `lsof`'s listeners on one TCP port, across the Mac, as `-F pPn` prints them. Rejects when it can't run. */
 export type PortHolders = (port: number) => Promise<string>;
 
-function lsof(args: readonly string[]): Promise<string> {
+/** The program a process runs, from its open text file (`lsof`'s `txt`), not the name it gives itself; null when unread. */
+export type ProgramOf = (pid: number) => Promise<string | null>;
+
+function lsof(args: readonly string[], fields = 'pPn'): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       'lsof',
-      [...args, '-F', 'pPn'],
+      [...args, '-F', fields],
       { timeout: LSOF_TIMEOUT_MS, env: { PATH: process.env['PATH'] ?? '' } },
       (error, stdout) => {
         // lsof exits 1 when a process it was named has no match, printing the others, and when
@@ -260,11 +259,19 @@ export const systemListeningSockets: ListeningSockets = (pids) =>
 export const systemPortHolders: PortHolders = (port) =>
   lsof(['-nP', `-iTCP:${String(port)}`, '-sTCP:LISTEN']);
 
+export const systemProgramOf: ProgramOf = async (pid) => {
+  const output = await lsof(['-nP', '-a', '-p', String(pid), '-d', 'txt'], 'n');
+  const first = output.split('\n').find((line) => line.startsWith('n'));
+  return first === undefined ? null : first.slice(1);
+};
+
 export interface BindCheckDeps {
   readonly table: ProcessTable;
   readonly sockets: ListeningSockets;
   /** Read with Docker on; the Mac's by default. */
   readonly portHolders?: PortHolders;
+  /** Read for the process a failure names; the Mac's by default. */
+  readonly programOf?: ProgramOf;
 }
 
 export interface BindCheckInput {
@@ -281,23 +288,31 @@ export interface BindCheckInput {
   readonly docker: boolean;
 }
 
+/** The program of the process a failure names, for its reason; none when it can't be read. */
+async function programsOf(
+  deps: BindCheckDeps,
+  verdict: BindVerdict,
+): Promise<ReadonlyMap<number, string>> {
+  if (verdict.ok || verdict.pid === undefined) return new Map();
+  const program = await (deps.programOf ?? systemProgramOf)(verdict.pid).catch(() => null);
+  return program === null ? new Map() : new Map([[verdict.pid, program]]);
+}
+
 /** The bind check of one guest server. Fails closed. */
 export async function bindCheck(deps: BindCheckDeps, input: BindCheckInput): Promise<BindVerdict> {
   try {
     const table = await deps.table();
-    const programs = new Map(
-      table.flatMap((row) => (row.comm === undefined ? [] : [[row.pid, row.comm] as const])),
-    );
     const tree = treeOf(table, input.leader);
     const strays = straysOf(table, tree, input.since);
-    const verdict = bindVerdict(await deps.sockets([...tree, ...strays]), {
-      tree,
-      port: input.port,
-      docker: input.docker,
-      programs,
-    });
-    if (!verdict.ok || !input.docker) return verdict;
-    return holdersVerdict(await (deps.portHolders ?? systemPortHolders)(input.port), programs);
+    const scope = { tree, port: input.port, docker: input.docker };
+    const sockets = await deps.sockets([...tree, ...strays]);
+    const verdict = bindVerdict(sockets, scope);
+    if (!verdict.ok)
+      return bindVerdict(sockets, { ...scope, programs: await programsOf(deps, verdict) });
+    if (!input.docker) return verdict;
+    const holders = await (deps.portHolders ?? systemPortHolders)(input.port);
+    const held = holdersVerdict(holders);
+    return held.ok ? held : holdersVerdict(holders, await programsOf(deps, held));
   } catch {
     return { ok: false, why: UNREADABLE_SOCKETS };
   }

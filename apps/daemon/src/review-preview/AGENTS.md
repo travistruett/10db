@@ -88,11 +88,11 @@ Designed: promotion, Held and Draining (R3).
     unreadable or failed reading fails.
   - A stray, a process that may have left the tree (a new session and a second fork hand it to launchd),
     is one whose line up to launchd started no earlier than the generation's row was made, kept across
-    restarts and resume, so one that left during the build or an earlier run counts. Apple's own programs
-    (under `/System/Library/` or `/usr/libexec/`, which SIP keeps anything a guest runs out of) are not
-    strays. A stray's TCP listeners are judged, its UDP sockets not, since an app the builder opens uses
+    restarts and resume, so one that left during the build or an earlier run counts. No program is spared:
+    `ps` shows the name a process gives itself, and Apple's folders hold interpreters. A stray's TCP listeners are judged, its UDP sockets not, since an app the builder opens uses
     them for its own traffic. The cost: a TCP listener beyond loopback of an app the builder opens while a
-    link is live breaks the link. Every reason names the program and pid that listened and where, and
+    link is live breaks the link. Every reason names the program (its open `txt` file, read with `lsof`
+    for that pid alone, not the name `ps` shows) and pid that listened and where, and
     for a stray or a Docker holder says it may still be listening: 10db ends only the server's group.
   - With `guestDocker` on, the tree need not hold the port; instead every listener on the guest's port
     across the Mac (`lsof -nP -iTCP:<port> -sTCP:LISTEN`) must be on loopback, which catches a container
