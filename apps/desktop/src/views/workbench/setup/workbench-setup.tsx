@@ -1,4 +1,10 @@
-import { AreaRole, setupAreasProblem, type ProjectDto, type SettingField } from '@10db/contracts';
+import {
+  AreaRole,
+  setupAreasProblem,
+  type ProjectDto,
+  type SettingField,
+  type WorkbenchSetupDto,
+} from '@10db/contracts';
 import { EmptyState } from '../../../shell/empty-state';
 import { TitleRow } from '../../../shell/title-row';
 import { Anchor, Button, Checkbox, Group, Loader, Stack, Text, Title } from '@mantine/core';
@@ -6,13 +12,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { IconMap2, IconTools } from '@tabler/icons-react';
 import { useState } from 'react';
-import { setupKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
+import { passKeys, setupKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
 import { usePatchProject } from '../../../daemon/queries';
 import { SettingsSectionKey } from '../../settings/sections';
-import { AreasSection, PageRows, SplitRows } from './areas-section';
+import { AreasSection, SuggestionRows } from './areas-section';
 import { settingDrafts, settingsPatch, type SettingDraft } from './setting-drafts';
 import { SettingRows, type SettingChange } from './setting-rows';
-import { areasAfter, areasChanged, newPagesOf, setupPatch } from './setup-rules';
+import { areasAfter, areasChanged, newPagesOf, settledSetup, setupPatch } from './setup-rules';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
 
 function SettingsLink() {
@@ -197,10 +203,12 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
             />
           ) : (
             // Leaving a page out, or splitting an area, needs no rebuild: Apply remembers the rows.
-            <>
-              <PageRows pages={setup.areas.pages} unticked={unticked} onTick={onTick} />
-              <SplitRows splits={splits} unticked={unticked} onTick={onTick} />
-            </>
+            <SuggestionRows
+              pages={setup.areas.pages}
+              splits={splits}
+              unticked={unticked}
+              onTick={onTick}
+            />
           )}
         </Stack>
       )}
@@ -229,8 +237,14 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
             onClick={() => {
               if (body === null) return;
               apply.mutate(body, {
-                onSuccess: () => {
+                onSuccess: (saved) => {
+                  // The start page's new-pages line goes at once; the repository is read again behind it.
+                  queryClient.setQueryData<WorkbenchSetupDto>(setupKeys.of(project.id), (old) =>
+                    old === undefined ? old : settledSetup(old, saved),
+                  );
                   void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+                  // The start page's Pages list is the project's pages: the ones just added join it.
+                  void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
                   onApplied?.();
                 },
               });
