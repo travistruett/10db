@@ -59,7 +59,7 @@ export interface CopySetup {
 
 export interface CopySetupDeps {
   readonly state: StateStore;
-  readonly git: Pick<Git, 'restoreCopy' | 'untrackedAndIgnored' | 'filesAt'>;
+  readonly git: Pick<Git, 'restoreCopy' | 'ignoredDirectories' | 'filesAt'>;
   readonly runner: Pick<Runner, 'cancel'>;
   readonly teardown: CopyTeardown;
   /** What the app command's run needs: the gate runner's env, rules and checkouts. */
@@ -268,8 +268,13 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       return cannot(`${project.name}'s copy has no folder to set up`);
     const branch = getBatch(db, pass.batchId).branch;
     if (branch === null) return cannot(`${project.name}'s copy has no branch to set up`);
-    // What the cut made, read before any session works in the copy: the only directories a restore keeps.
-    const seeded = await seededByTheCut(deps.git, folder, project.worktreeSeed);
+    // What the cut makes, worked out from the project's checkout and the start commit, never from the copy a
+    // session wrote in: the only directories a restore keeps.
+    const seeded = await seededByTheCut(deps.git, {
+      main: project.repoPath,
+      startSha: pass.startSha,
+      seedNames: project.worktreeSeed,
+    });
     const restore = (): Promise<void> =>
       restoreCopyToStart(deps.git, { copy: folder, branch, start: pass.startSha, seeded });
 

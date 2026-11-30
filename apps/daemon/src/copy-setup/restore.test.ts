@@ -33,6 +33,7 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
   // The copy is cut at origin's base, so the files it holds come from a push.
   h.teammatePush('main', '.gitignore', 'dist/\nnode_modules/\n');
   h.teammatePush('main', 'src/notes.md', 'notes\n');
+  h.teammatePush('main', 'package-lock.json', '{}\n');
   const task = h.addTask('Settings: work', { areas: ['settings'] });
   const copyDeps: PassCopyDeps = {
     apps: {
@@ -62,7 +63,12 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
   const inCopy = (...args: string[]): string => h.git$('-C', copy, ...args);
   // What the cut made: a seeded package. It is read before the session works, as the setup does.
   mark('node_modules/pkg/index.js', 'seeded\n');
-  const seeded = await seededByTheCut(h.git, copy, ['node_modules']);
+  // Worked out from Your folder and the start commit, never from the copy the session writes in.
+  const seeded = await seededByTheCut(h.git, {
+    main: h.repo,
+    startSha: pass.startSha,
+    seedNames: ['node_modules'],
+  });
   // What a setup session leaves: a tracked edit, new files (one ignored), a node_modules of its own, and a
   // commit on another branch it switched the copy to.
   mark('src/notes.md', 'edited by the session\n');
@@ -90,4 +96,11 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
   expect(inCopy('rev-parse', 'HEAD')).toBe(pass.startSha);
   expect(inCopy('rev-parse', 'session-work')).toBe(otherTip);
   expect(folderState()).toBe(before);
+
+  // A session that made the pass's branch a symbolic ref to another branch gets nothing moved.
+  inCopy('symbolic-ref', `refs/heads/${branch}`, 'refs/heads/session-work');
+  await expect(
+    restoreCopyToStart(h.git, { copy, branch, start: pass.startSha, seeded }),
+  ).rejects.toThrow('symbolic ref');
+  expect(inCopy('rev-parse', 'session-work')).toBe(otherTip);
 });

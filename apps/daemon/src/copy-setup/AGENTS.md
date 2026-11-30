@@ -24,8 +24,9 @@ commands once and 10db saves them after checking them itself.
   ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
   takes something down), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
   (`Git.restoreCopy`: HEAD back on that branch, only that ref moved, then `clean -ffdx` keeping only the
-  root-anchored directories the cut made, `seededByTheCut`, read before the session works; glob characters in a
-  name are escaped; a `node_modules` the session made elsewhere goes). With a hand-over, `check` runs the handed
+  root-anchored directories the cut makes, `seededByTheCut`, worked out from the project's checkout, the seed
+  names and the lockfiles at the start commit, never read from the copy; glob characters in a name are escaped; a
+  `node_modules` the session made elsewhere goes; a pass branch that became a symbolic ref refuses the restore). With a hand-over, `check` runs the handed
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
   healthy run saves `copyAppCommand`, `copyTeardownCommand` when the project has none, and `devLoginCommand` when the
   project has none and `checkDevLogin` signs in with it at the project's own address, with one Activity line. An
