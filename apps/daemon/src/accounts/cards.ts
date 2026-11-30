@@ -543,8 +543,9 @@ export function startFailedCard(account: AccountRow, cause: string, asks: boolea
   const why = cause.replace(/\s*No (prompt|message) was sent\.?\s*$/, '').replace(/[.\s]+$/, '');
   // The title names the failure in a few words; what the agent printed goes in the body.
   const short = (why.split(/\.\s/)[0] ?? why).slice(0, 100).replace(/[.\s]+$/, '');
+  // Only the cause itself is read: a printed log tail can mention a token or a login on any failure.
   const authFailure = /sign(ed)?[ -]?(in|out)|credential|expired|unauthori[sz]ed|login|token/i.test(
-    why,
+    why.split(' Codex printed:')[0] ?? why,
   );
   return {
     tier: asks ? CardTier.Ask : CardTier.Status,
