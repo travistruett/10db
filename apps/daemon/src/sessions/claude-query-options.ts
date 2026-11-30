@@ -90,7 +90,9 @@ function laneOptions(
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
   // description is never followed. Bundled skills stay on: `disableBundledSkills: true` measured about
   // 4k more starting context, not less (`measure:lane-context`).
-  const trimmed = { includeGitInstructions: false };
+  // Unset, Claude Code writes 1-hour cache on a Claude plan, billed at 2x base input against 1.25x for
+  // 5 minutes. A lane calls every few seconds, so the 5-minute cache stays warm and refreshes free.
+  const trimmed = { includeGitInstructions: false, promptCacheTtl: '5m' as const };
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
