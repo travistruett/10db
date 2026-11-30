@@ -4,6 +4,7 @@ export {
   type GateRequest,
   type GateResult,
   type GateRunner,
+  UNSTARTED_EXIT,
 } from './gate-runner';
 export { gateHoldReason } from './gate-hold-rule';
 export { createGateSlots, GatePriority, limitGates, type GateSlots, type Hold } from './gate-slots';
