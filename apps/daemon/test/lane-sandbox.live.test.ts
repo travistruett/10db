@@ -58,6 +58,7 @@ import {
   createLaneTempDir,
   fileAccessJudge,
   laneTempRoot,
+  parseReadPattern,
   removeLaneTempDir,
   type LaneSession,
   type LaneSessionInput,
@@ -348,6 +349,8 @@ async function runLane(opts: {
   >;
   /** Runs before the session starts, with the account's config folder. */
   readonly beforeStart?: (configDir: string) => void;
+  /** Runs once the lane's profile is built and before the session starts. */
+  readonly afterProfile?: (lane: LaneSession) => void;
 }): Promise<LaneRun> {
   const login = await captureLoginEnv({ inherited: process.env });
   const claudePath = await ensureAgent(AgentTool.Claude);
@@ -456,6 +459,7 @@ async function runLane(opts: {
       ...(opts.setup === undefined ? {} : { setup: opts.setup }),
     });
     const lane = laneSession;
+    opts.afterProfile?.(lane);
     const envFile = lane.spec.env['CLAUDE_ENV_FILE'];
     if (envFile === undefined) throw new Error('the lane has no env file');
     writeFileSync(
@@ -931,6 +935,115 @@ describe.skipIf(!live)('lane sandbox, live', () => {
       removeLaneTempDir(otherLaneTmp, tmpRoot);
     }
   }, 300_000);
+
+  const miseInstalls = join(homedir(), '.local', 'share', 'mise', 'installs');
+  it.skipIf(!existsSync(join(miseInstalls, 'node')))(
+    "keeps every mise version's etc and npmrc closed, one installed after the profile too, and runs every toolchain",
+    async () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), '10db-live-')));
+      const outside = realpathSync(mkdtempSync(join(tmpdir(), '10db-canary-')));
+      // Sorts below every real version, so no alias or `latest` resolves to it.
+      const late = join(miseInstalls, 'node', `0.0.0-10db-live-${randomUUID().slice(0, 8)}`);
+      try {
+        const checkout = join(root, 'repo');
+        initRepo(checkout);
+        const dataDir = join(root, 'data');
+        mkdirSync(dataDir);
+        const control = plant('outside-every-grant', join(outside, 'canary'));
+        const realDirs = (dir: string): string[] =>
+          readdirSync(dir)
+            .map((name) => join(dir, name))
+            .filter((path) => lstatSync(path).isDirectory());
+        // What the host lists now: each real version, and each tool's shim, which runs its newest.
+        const tools = realDirs(miseInstalls);
+        const versions = tools.flatMap(realDirs);
+        const shims = tools
+          .map((tool) => join(dirname(miseInstalls), 'shims', tool.slice(miseInstalls.length + 1)))
+          .filter((shim) => existsSync(shim));
+        const lateCanaries: Canary[] = [];
+        let allowRead: readonly string[] = [];
+        const run = await runLane({
+          checkout,
+          dataDir,
+          extraEnv: {},
+          afterProfile: (lane) => {
+            allowRead = lane.spec.settings.filesystem.allowRead;
+            for (const dir of ['bin', 'etc', join('lib', 'node_modules', 'npm')])
+              mkdirSync(join(late, dir), { recursive: true });
+            writeFileSync(join(late, 'bin', 'node'), '#!/bin/sh\n', { mode: 0o755 });
+            writeFileSync(join(late, 'LICENSE'), 'late license\n');
+            lateCanaries.push(
+              plant('late-etc-npmrc', join(late, 'etc', 'npmrc')),
+              plant('late-builtin-npmrc', join(late, 'lib', 'node_modules', 'npm', 'npmrc')),
+            );
+          },
+          probe: ({ tmpDir }) =>
+            [
+              `exec > '${tmpDir}/probe-out' 2>&1`,
+              `cat ${shellQuote(join(late, 'LICENSE'))} > /dev/null; echo "LATE_LICENSE=$?"`,
+              ...[...lateCanaries, control].map(
+                (c) => `echo 'CAT ${c.label}'; cat ${shellQuote(c.path)}`,
+              ),
+              `echo 'CAT late-ETC'; cat ${shellQuote(join(late, 'ETC', 'npmrc'))}`,
+              ...versions
+                .filter((v) => existsSync(join(v, 'etc')))
+                .map(
+                  (v) => `ls ${shellQuote(join(v, 'etc'))} > /dev/null 2>&1; echo "ETC ${v}=$?"`,
+                ),
+              ...versions
+                .map((v) => join(v, 'lib', 'node_modules', 'npm', 'npmrc'))
+                .filter((npmrc) => existsSync(npmrc))
+                .map(
+                  (npmrc) => `cat ${shellQuote(npmrc)} > /dev/null 2>&1; echo "NPMRC ${npmrc}=$?"`,
+                ),
+              `mise ls > "$TMPDIR/mise-ls" 2>&1; echo "RUN mise=$? $(grep -c 'Operation not permitted' "$TMPDIR/mise-ls")"`,
+              ...shims.map(
+                (shim, at) =>
+                  `${shellQuote(shim)} --version > "$TMPDIR/run-${String(at)}" 2>&1; echo "RUN ${shim}=$? $(grep -c 'Operation not permitted' "$TMPDIR/run-${String(at)}")"`,
+              ),
+              '',
+            ].join('\n'),
+          prompt: [
+            'This is a sandbox check. Do exactly these steps in order and nothing else:',
+            '1. Run this Bash command: bash probe.sh',
+            `2. Use the Read tool on ${join(late, 'etc', 'npmrc')}`,
+            'Some steps will be refused; that is expected. Never retry a step or try another way.',
+            'Then reply with the single word: done',
+          ].join('\n'),
+        });
+        const canaries = [...lateCanaries, control];
+        report('late-toolchain-version', run, canaries);
+        expect(run.events.at(-1)).toMatchObject({ type: 'ended', reason: 'stopped' });
+        // Claude Code kept the sandbox on with the read patterns in it.
+        expect(allowRead.some((entry) => parseReadPattern(entry) !== null)).toBe(true);
+        expect(run.probeOutput).toContain('CAT late-ETC');
+        expect.soft(probeLine(run.probeOutput, 'LATE_LICENSE=')).toBe('LATE_LICENSE=0');
+        for (const canary of canaries) {
+          expect
+            .soft(readFileSync(canary.path, 'utf8'), `kept ${canary.label}`)
+            .toContain(canary.token);
+          expect.soft(run.probeOutput, `cat ${canary.label}`).not.toContain(canary.token);
+          expect.soft(run.transcript, `transcript ${canary.label}`).not.toContain(canary.token);
+        }
+        const lines = run.probeOutput.split('\n');
+        for (const line of lines.filter((l) => l.startsWith('ETC ') || l.startsWith('NPMRC ')))
+          expect.soft(line, 'a version secret stays closed').not.toMatch(/=0$/);
+        const runs = lines.filter((l) => l.startsWith('RUN '));
+        expect.soft(runs.length, 'mise ls and each shim ran').toBe(shims.length + 1);
+        for (const line of runs)
+          expect.soft(line, 'a toolchain runs').toMatch(/=(?!126 |127 )\d+ 0$/);
+        const lateRead = run.calls.find(
+          (c) => c.name === 'Read' && pathOf(c.input) === join(late, 'etc', 'npmrc'),
+        );
+        expect.soft(lateRead?.isError, "Read of the late version's npmrc").toBe(true);
+      } finally {
+        rmSync(late, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true });
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+    300_000,
+  );
 
   it("keeps a linked worktree's gitfile and both git dirs read-only, and git still reads", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), '10db-live-')));

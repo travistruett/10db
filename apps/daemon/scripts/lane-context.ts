@@ -46,6 +46,8 @@ class LaneContextError extends Error {
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-29-lane-starting-context.md');
+/** Claude Code prints a sandbox list's first 50 entries, then "… and N more". */
+const PRINTED_ENTRIES = 50;
 const BEGIN = '<!-- lane-context:begin -->';
 const END = '<!-- lane-context:end -->';
 const PROMPT = 'Reply with OK.';
@@ -490,7 +492,8 @@ async function main(): Promise<void> {
       rules: [],
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
-      checkouts: [REPO_ROOT],
+      // Every worktree of this repo, as a real lane on it sees them, so denyWrite counts as it would there.
+      checkouts: [REPO_ROOT, ...(await createGit().listWorktrees(REPO_ROOT)).map((e) => e.path)],
       mcpServers: {},
     });
     const { spec } = lane;
@@ -547,8 +550,10 @@ async function main(): Promise<void> {
     );
     // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
     const fs = lane.spec.settings.filesystem;
+    const counted = (list: readonly string[]): string =>
+      `${String(list.length)}${list.length > PRINTED_ENTRIES ? ` (over ${String(PRINTED_ENTRIES)}: Claude Code cuts it)` : ''}`;
     console.info(
-      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
+      `sandbox lists: denyRead ${counted(fs.denyRead)}, allowRead ${counted(fs.allowRead)}, allowWrite ${counted(fs.allowWrite)}, denyWrite ${counted(fs.denyWrite)}`,
     );
 
     // Each refused tool and each trimmed setting on its own, then the read-only set with both.

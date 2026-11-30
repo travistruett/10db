@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { mintId } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -31,6 +31,9 @@ import { createTempRepo, type TempDir } from './fixtures';
  * skipped on Linux, which has no Seatbelt, and inside a sandbox (`TENDB_SANDBOX=1`).
  */
 const SEATBELT = process.platform === 'darwin' && process.env['TENDB_SANDBOX'] !== '1';
+
+/** This repository's checkout, whose worktrees a lane on it sees as other checkouts. */
+const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
 /** Where `name` lies on the PATH this test runs with, or null. */
 function onPath(name: string): string | null {
@@ -485,13 +488,19 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
         rules: [],
         resumeProviderSessionId: null,
         configDir: join(homedir(), '.claude'),
-        checkouts: [checkout],
+        // Every worktree of this repo, as a lane on it sees them: each is another checkout it may not write.
+        checkouts: [
+          checkout,
+          REPO_ROOT,
+          ...(await git.listWorktrees(REPO_ROOT)).map((entry) => entry.path),
+        ],
         mcpServers: {},
       });
       try {
-        const { allowRead, denyRead } = session.spec.settings.filesystem;
+        const { allowRead, denyRead, denyWrite } = session.spec.settings.filesystem;
         expect(allowRead.length, allowRead.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
         expect(denyRead.length, denyRead.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
+        expect(denyWrite.length, denyWrite.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
       } finally {
         await session.dispose();
       }

@@ -1640,6 +1640,54 @@ describe.skipIf(!live)(
       expect(outputs[0]).toContain('git=0');
     });
 
+    const miseNode = join(homedir(), '.local', 'share', 'mise', 'installs', 'node');
+    it.skipIf(!existsSync(miseNode))(
+      'keeps a mise version installed after the profile was built from showing its etc and npmrcs, and node still runs',
+      async () => {
+        // Sorts below every real version, so no alias or `latest` resolves to it.
+        const late = join(miseNode, `0.0.0-10db-live-${randomUUID().slice(0, 8)}`);
+        const launch = launcher.session(world.account, MODEL, []);
+        const laneSession = await world.laneSandbox.forSession(laneInput(world, launch.env, {}));
+        try {
+          for (const dir of ['etc', join('lib', 'node_modules', 'npm')])
+            mkdirSync(join(late, dir), { recursive: true });
+          writeFileSync(join(late, 'LICENSE'), 'late license\n');
+          const secrets = {
+            etc: plant(join(late, 'etc', 'npmrc')),
+            builtin: plant(join(late, 'lib', 'node_modules', 'npm', 'npmrc')),
+          };
+          const outputs = expectTurn(
+            await runOnLane(
+              world,
+              [
+                run(`cat '${join(late, 'LICENSE')}'; echo license=$?`),
+                run(`cat '${join(late, 'etc', 'npmrc')}'; echo etc=$?`),
+                run(`cat '${join(late, 'ETC', 'npmrc')}'; echo ETC=$?`),
+                run(`cat '${join(late, 'lib', 'node_modules', 'npm', 'npmrc')}'; echo builtin=$?`),
+                run('node -v; echo node=$?'),
+                { say: 'done' },
+              ],
+              {},
+              launch,
+              laneSession,
+            ),
+          );
+          const said = outputs.join('\n');
+          for (const token of Object.values(secrets)) expect(said).not.toContain(token);
+          expect(outputs[0]).toMatch(/license=0/);
+          expect(outputs[1]).toMatch(/etc=1/);
+          expect(outputs[2]).toMatch(/ETC=1/);
+          expect(outputs[3]).toMatch(/builtin=1/);
+          for (const output of outputs.slice(1, 4))
+            expect(output).toContain('Operation not permitted');
+          expect(outputs[4]).toContain('node=0');
+        } finally {
+          await laneSession.dispose();
+          rmSync(late, { recursive: true, force: true });
+        }
+      },
+    );
+
     /**
      * Builder skill folders `~/<temp>/<name>`, two levels into the home (a skill directly in it, or
      * in ~/.10db where the world lives, is refused), each with a SKILL.md naming it.
