@@ -89,6 +89,7 @@ export * from './sign-in-url';
 export * from './skills';
 export { PROTOCOL_VERSION } from './protocol';
 export * from './self-update';
+export * from './project-icon';
 export * from './admission';
 export * from './status';
 export * from './run-next';

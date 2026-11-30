@@ -87,7 +87,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
   );
   return (
     <Container size={ContentWidth.Page} w="100%">
-      <TitleRow title="Goals" meta={<ScopeBadge name={project.name} />} />
+      <TitleRow title="Goals" meta={<ScopeBadge name={project.name} projectId={project.id} />} />
       <Stack gap="lg" pb="xl">
         <PageIntro
           description="Outcomes 10db works toward across many tasks. Plan one in a session; follow it here."

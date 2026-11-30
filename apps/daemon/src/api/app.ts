@@ -2000,6 +2000,24 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    // The icon is the body, raw: what it is comes from its bytes, never its name or content type.
+    .put('/projects/:projectId/icon', async (c) => {
+      const projectId = ProjectId.parse(c.req.param('projectId'));
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      return c.json(deps.services.setProjectIcon(projectId, bytes));
+    })
+    .delete('/projects/:projectId/icon', (c) =>
+      c.json(deps.services.removeProjectIcon(ProjectId.parse(c.req.param('projectId')))),
+    )
+    // The same address answers a new icon once it is replaced, so the window asks again each time.
+    .get('/projects/:projectId/icon', (c) => {
+      const icon = deps.services.projectIcon(ProjectId.parse(c.req.param('projectId')));
+      return c.body(icon.bytes, 200, {
+        'content-type': icon.mediaType,
+        'cache-control': 'private, no-cache',
+        'x-content-type-options': 'nosniff',
+      });
+    })
     .get('/projects/:projectId/network-hosts', (c) =>
       c.json(deps.services.listNetworkHosts(ProjectId.parse(c.req.param('projectId')))),
     )
