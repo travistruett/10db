@@ -5,7 +5,6 @@ import {
   ConversationId,
   ConversationState,
   FolderAsker,
-  FolderHolderKind,
   TerminalApp,
   UpstreamError,
   WorkPlace,
@@ -50,19 +49,15 @@ import { settingFilesChanged } from './setting-files';
 const NOT_IN_TERMINAL = 'Not in your terminal';
 const ARCHIVED = 'This chat is archived';
 const NOT_A_CHAT = 'Only a chat opens in your terminal for now';
-/** A pass opening stops the chat's turn, so Open waits until the pass has opened. */
-const DOING_IT = 'A pass is opening under this chat';
 const MOVING = 'Wait for the move to finish.';
 const FOLDER_HELD_NOTE = 'Your folder is held until you hand back.';
-const closedPassNote = (name: string): string =>
-  `The pass ‘${name}’ is closed and waits for its pull request to merge: a commit made in the terminal makes its settle ask you.`;
 
 export interface TakeoverServiceDeps {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
   readonly folderHold: FolderHold;
   /** Hand Back parks the held messages on the folder through the chat service, which knows a pass opening under it. */
-  readonly chats: () => Pick<ChatService, 'watchFolder' | 'underWay'>;
+  readonly chats: () => Pick<ChatService, 'watchFolder'>;
   /** Opening a reading or choosing session in the terminal makes it a Here session, inside the take. */
   readonly work: () => Pick<ChatWorkService, 'enterHere'>;
   readonly dataDir: string;
@@ -157,7 +152,6 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
   function refusalOf(chat: ChatRow): string | null {
     if (chat.archivedAt !== null) return ARCHIVED;
     if (chat.workPlace === WorkPlace.Moving) return MOVING;
-    if (deps.chats().underWay(chat.id)) return DOING_IT;
     const conv = getConversation(state.db, chat.conversationId);
     if (conv.state === ConversationState.TakenOver) return null;
     const words = openTerminalRefusal(
@@ -269,8 +263,6 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
         const row = getChat(state.db, chat.id);
         if (row.archivedAt !== null) throw new ConflictError(ARCHIVED);
         if (row.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING);
-        // Read at the take too: a pass's open may have stopped the chat while the files were prepared.
-        if (deps.chats().underWay(chat.id)) throw new ConflictError(DOING_IT);
         // The engine refuses first, so a refused open leaves a choosing session choosing.
         const entered = engine.openTerminal(chat.conversationId);
         deps.work().enterHere(chat.id);
@@ -404,10 +396,6 @@ export function createTakeoverService(deps: TakeoverServiceDeps): TakeoverServic
       const project = getProject(state.db, chat.projectId);
       const root = chatRoot(chat, project).root;
       const notes = holdsCheckout(chat) ? [FOLDER_HELD_NOTE] : [];
-      const closed = deps.folderHold
-        .holders(chat.projectId)
-        .find((holder) => holder.kind === FolderHolderKind.PassClosed);
-      if (closed !== undefined) notes.push(closedPassNote(closed.name));
       notes.push(...deps.setupNotes());
       try {
         const paths = await deps.changedPaths(root).catch((error: unknown) => {

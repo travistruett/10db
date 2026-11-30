@@ -3,7 +3,7 @@ import {
   PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   passHoldsTasks,
-  PassOpenResponse,
+  PassOpenedDto,
   PassStartDto,
   PassTurnWithFilesDto,
   PassViewDto,
@@ -229,7 +229,7 @@ export function useOpenPass(projectId: ProjectId) {
     mutationFn: async (request: PassOpenRequest) =>
       readJson(
         await client.projects[':projectId'].passes.$post({ param: { projectId }, json: request }),
-        PassOpenResponse,
+        PassOpenedDto,
       ),
     onSuccess: refetch,
   });

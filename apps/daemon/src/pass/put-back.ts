@@ -6,8 +6,7 @@ import {
   lastTakeOut,
   setTaskKeptWork,
 } from '@10db/db';
-import { passDirtRef } from '../delivery';
-import { keepPutBackWork, keptRef, readKeptRef, type PassWorkDeps } from './kept-work';
+import { keepPutBackWork, keptRef, type PassWorkDeps } from './kept-work';
 
 // Workbench spec §5.4: a taken-out task's kept work goes back into the folder when a later pass takes
 // it, file by file, so nothing the builder did to a file since is written over.
@@ -42,10 +41,7 @@ export async function putBackKeptWork(
       ? []
       : await git.filesChangedBetween(repo, former.startSha, kept.keptBaseSha),
   );
-  const before =
-    former === undefined
-      ? kept.keptBaseSha
-      : ((await readKeptRef(git, repo, passDirtRef(former.id))) ?? former.startSha);
+  const before = former === undefined ? kept.keptBaseSha : former.startSha;
   const files = (await git.filesChangedBetween(repo, kept.keptBaseSha, kept.keptSha)).filter(
     (path) => !leftThen.has(path),
   );

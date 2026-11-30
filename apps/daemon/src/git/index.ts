@@ -38,7 +38,6 @@ export {
   type KeepReviewInput,
   type KeptCommit,
   type LandedPaths,
-  type PassDirtRecord,
   type ResolvedConflict,
   type SwitchBack,
 } from './git';

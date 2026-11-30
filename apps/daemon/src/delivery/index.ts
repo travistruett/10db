@@ -26,7 +26,6 @@ export {
   type PassCopyDeps,
   type PassCopyRuns,
 } from './pass-copy';
-export { stackOn, stackTarget } from './pass-stack';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
@@ -42,9 +41,7 @@ export {
   newPageTasks,
   openPass,
   passBranchName,
-  passDirtRef,
   refusePassTask,
-  returnBranchProblem,
   checkPassOpen,
   startPassTasks,
   writePageTasks,

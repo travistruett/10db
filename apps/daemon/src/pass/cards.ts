@@ -1,5 +1,5 @@
 import {
-  passHoldsFolder,
+  passIsLive,
   PassId,
   type InboxAnswer,
   type PassDto,
@@ -54,7 +54,7 @@ async function switchToPass(
 ): Promise<void> {
   const db = deps.state.db;
   const pass = getPass(db, passId);
-  if (!passHoldsFolder(pass.state)) {
+  if (!passIsLive(pass.state)) {
     withdrawFolderCard(deps, pass);
     return;
   }
