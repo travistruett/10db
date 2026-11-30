@@ -757,6 +757,12 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await laptop.goto('/settings/host');
     await laptop.getByRole('button', { name: 'Add Host' }).click();
     const addHost = laptop.getByRole('dialog', { name: 'Add Host' });
+    // A click before the window has counted this Mac's running tasks, or with tasks running, asks first.
+    const leaveThisMac = laptop.getByRole('dialog', { name: 'Leave This Mac?' });
+    await expect(addHost.or(leaveThisMac)).toBeVisible();
+    if (await leaveThisMac.isVisible()) {
+      await leaveThisMac.getByRole('button', { name: 'Stop and Add Host' }).click();
+    }
     await addHost.getByLabel('Host Name').fill(fqdn);
     expect(seen.some((sent) => onThisMac(sent.url))).toBe(true);
     expect(seen.filter((sent) => onHost(sent.url))).toEqual([]);
