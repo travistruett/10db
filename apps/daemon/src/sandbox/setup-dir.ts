@@ -16,7 +16,7 @@ import { foldPathCase } from '../guard';
 import { carriedEntries, wrapPlugin } from './plugin-wrapper';
 import { isSandboxPath, SandboxProfileError } from './profile';
 import { isEqualOrUnder } from './protected-reads';
-import type { SetupInput } from './setup-input';
+import { SkillListing, type SetupInput, type SkillOverrides } from './setup-input';
 import { linkWithRewrites, pluginChanges, skillChanges, type Rewrite } from './setup-definitions';
 import { collapseReads, setupReadRoots } from './setup-reads';
 
@@ -31,6 +31,8 @@ export interface SessionSetup {
   readonly pluginDirs: readonly string[];
   /** Skill folders' roots for Codex. */
   readonly skillRoots: readonly string[];
+  /** How Claude lists the session's skills: each kept plugin's by name only, over the input's own. */
+  readonly skillOverrides: SkillOverrides;
   /** What the session's profile opens read-only: the setup dir and the kept folders, collapsed. */
   readonly reads: readonly string[];
   readonly loaded: { readonly skills: readonly string[]; readonly plugins: readonly string[] };
@@ -46,6 +48,7 @@ export interface SessionSetup {
 export const EMPTY_SETUP: SessionSetup = {
   pluginDirs: [],
   skillRoots: [],
+  skillOverrides: {},
   reads: [],
   loaded: { skills: [], plugins: [] },
   leftOut: [],
@@ -386,6 +389,24 @@ function pluginName(id: string): string {
   return /^[\w.-]+$/.test(name) && name !== '.' && name !== '..' ? name : 'plugin';
 }
 
+/**
+ * A plugin's skills listed by name only, under the names Claude Code gives them, `<plugin>:<folder>`: each
+ * folder directly in its `skills` folder that holds a `SKILL.md`.
+ */
+export function pluginSkillsByName(plugin: string, skills: string): Record<string, SkillListing> {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(skills, { withFileTypes: true });
+  } catch {
+    return {};
+  }
+  return Object.fromEntries(
+    entries
+      .filter((e) => !e.name.startsWith('.') && existsSync(join(skills, e.name, 'SKILL.md')))
+      .map((e) => [`${plugin}:${e.name}`, SkillListing.NameOnly]),
+  );
+}
+
 function makeDir(path: string): void {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   chmodSync(path, 0o700);
@@ -478,6 +499,8 @@ export function createSetupDir(
         skillRoots.push(join(project, 'skills'));
     }
     const wrapped: string[] = [];
+    // A plugin's skills are listed by name only; one the input already decides keeps its listing.
+    let skillOverrides: Record<string, SkillListing> = {};
     for (const plugin of kept.keptPlugins) {
       const name = pluginName(plugin.id);
       const wrapper = join(dir, 'plugins', name);
@@ -497,12 +520,16 @@ export function createSetupDir(
       leftOut.push(...notes);
       pluginDirs.push(wrapper);
       wrapped.push(plugin.id);
-      if (skills !== null) skillRoots.push(skills);
+      if (skills !== null) {
+        skillRoots.push(skills);
+        skillOverrides = { ...skillOverrides, ...pluginSkillsByName(name, skills) };
+      }
     }
     return {
       setup: {
         pluginDirs,
         skillRoots,
+        skillOverrides: { ...skillOverrides, ...input.skillOverrides },
         reads: [dir, ...kept.reads],
         loaded: { skills: linked, plugins: wrapped },
         leftOut,
