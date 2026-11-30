@@ -495,6 +495,68 @@ describe('history queries', () => {
     expect(await git.commitMessagesSince(repo.path, second.sha)).toEqual([]);
   });
 
+  it("lists as changed since a start the branch's own changes, leaving out only what merges of the base brought in", async () => {
+    const commitAll = (message: string, files: Record<string, string>) => {
+      for (const [rel, text] of Object.entries(files)) write(rel, text);
+      rawGit('add', ...Object.keys(files));
+      rawGit('commit', '-q', '-m', message);
+    };
+    commitAll('start', { 'own.txt': 'start\n', 'both.txt': 'start\n' });
+    const start = rawGit('rev-parse', 'HEAD');
+    rawGit('branch', 'upstream');
+    rawGit('checkout', '-q', 'upstream');
+    commitAll('base moves', { 'base.txt': 'base\n' });
+    // A branch with nothing of its own takes the base by a fast-forward: none of it is the branch's.
+    rawGit('checkout', '-q', 'main');
+    rawGit('merge', '-q', '--ff-only', 'upstream');
+    expect(await git.changedFilesSince(repo.path, start, 'upstream')).toEqual([]);
+    rawGit('checkout', '-q', 'upstream');
+    commitAll('base again', { 'theirs.txt': 'theirs\n', 'both.txt': 'theirs\n' });
+    rawGit('checkout', '-q', 'main');
+    commitAll('ours', { 'own.txt': 'before the merge\n', 'both.txt': 'ours\n' });
+    // A conflict the merge resolves by hand is the branch's own change.
+    rawGit('merge', '-q', '--no-edit', 'upstream', '-X', 'theirs');
+    write('both.txt', 'resolved\n');
+    rawGit('add', 'both.txt');
+    rawGit('commit', '-q', '--amend', '--no-edit');
+    expect(await git.changedFilesSince(repo.path, start, 'upstream')).toEqual([
+      'both.txt',
+      'own.txt',
+    ]);
+    write('theirs.txt', 'after the merge\n');
+    expect(await git.changedFilesSince(repo.path, start, 'upstream')).toEqual([
+      'both.txt',
+      'own.txt',
+      'theirs.txt',
+    ]);
+    rawGit('checkout', '-q', '--', 'theirs.txt');
+    // A branch that is not the base is the branch's own work once merged in.
+    rawGit('checkout', '-q', '-b', 'side', start);
+    commitAll('side', { 'side.txt': 'side\n' });
+    rawGit('checkout', '-q', 'main');
+    rawGit('merge', '-q', '--no-edit', 'side');
+    expect(await git.changedFilesSince(repo.path, start, 'upstream')).toEqual([
+      'both.txt',
+      'own.txt',
+      'side.txt',
+    ]);
+    // With no base named, or one that is not there, everything since the start is the branch's.
+    expect(await git.changedFilesSince(repo.path, start)).toEqual([
+      'base.txt',
+      'both.txt',
+      'own.txt',
+      'side.txt',
+      'theirs.txt',
+    ]);
+    expect(await git.changedFilesSince(repo.path, start, 'refs/remotes/origin/gone')).toEqual([
+      'base.txt',
+      'both.txt',
+      'own.txt',
+      'side.txt',
+      'theirs.txt',
+    ]);
+  });
+
   it('lists the files committed between two commits, not what is uncommitted', async () => {
     const base = await git.head(repo.path);
     mkdirSync(join(repo.path, 'dir'));

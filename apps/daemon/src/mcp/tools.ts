@@ -99,6 +99,7 @@ import {
   checkoutOf,
   laneBranchOf,
   MIGRATIONS_HAZARD,
+  runBaseRef,
   runCommits,
   type DependencyChanges,
   type MigrationsBase,
@@ -1583,7 +1584,7 @@ export function createToolHandlers(
         (await deps.git.head(checkout));
       const base = row.baseHead ?? head;
       const [changed, run] = await Promise.all([
-        deps.git.changedFilesSince(checkout, base),
+        deps.git.changedFilesSince(checkout, base, runBaseRef(db, row, checkout)),
         runCommits({ db, git: deps.git }, row, checkout, base, head),
       ]);
       const commits = [...run.commits];
