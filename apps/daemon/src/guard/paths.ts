@@ -196,8 +196,14 @@ export function isWithinOnEveryReading(dir: string, target: string): boolean {
 /** Stands in for a dot while an area glob is matched, so `*`, `?` and `**` read a dot name like any other. */
 const DOT = '';
 
-/** Whether a path has a `.git` part: git internals, which no area covers. */
-const isGitPath = (path: string): boolean => path.split(/[\\/]/).includes('.git');
+/**
+ * Whether a path has a `.git` part, in any letter case the file system folds: a repository's git
+ * state (a `.git` folder or a submodule's gitfile), at any depth. No area covers one, no `rm -r`
+ * removes one and no edit writes one.
+ */
+export function hasGitPart(path: string): boolean {
+  return path.split(/[\\/]/).some((part) => foldPathCase(part) === '.git');
+}
 
 /**
  * Whether an area glob covers `path`. Node's `matchesGlob` has no `dot` option and lets no `*` or
@@ -206,7 +212,7 @@ const isGitPath = (path: string): boolean => path.split(/[\\/]/).includes('.git'
  * A path with a `.git` part is in no area, so a claim never reaches git internals (hooks, config).
  */
 export function areaMatches(path: string, glob: string): boolean {
-  if (isGitPath(path)) return false;
+  if (hasGitPart(path)) return false;
   if (path.includes(DOT) || glob.includes(DOT)) return matchesGlob(path, glob);
   return matchesGlob(path.replaceAll('.', DOT), glob.replaceAll('.', DOT));
 }
@@ -230,7 +236,7 @@ export function classifyPath(
   const ordinary = areas.filter((a) => a.catchAll !== true);
   const held = hits(ordinary, areaMatches);
   const rest = areas.find((a) => a.catchAll === true);
-  const fallsThrough = held.length === 0 && rest !== undefined && !isGitPath(path);
+  const fallsThrough = held.length === 0 && rest !== undefined && !hasGitPart(path);
   return {
     areas: fallsThrough ? [rest.name] : held,
     hazards: hits(hazards, matchesGlob),

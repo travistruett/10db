@@ -686,6 +686,54 @@ describe('writeAccess', () => {
         realPath: () => join(checkout, '.git', 'config'),
       },
       {
+        name: "a nested repository's hook",
+        setup: () => {
+          mkdirSync(join(checkout, 'vendor', 'x', '.git', 'hooks'), { recursive: true });
+        },
+        path: () => 'vendor/x/.git/hooks/pre-commit',
+        expected: 'git-internal',
+        refuse: () =>
+          'vendor/x/.git/hooks/pre-commit is git state (a .git folder or gitfile); an edit never writes it. Use the commit tool.',
+      },
+      {
+        name: "a submodule's gitfile",
+        setup: () => {
+          mkdirSync(join(checkout, 'sub'));
+          writeFileSync(join(checkout, 'sub', '.git'), 'gitdir: ../.git/modules/sub\n');
+        },
+        path: () => 'sub/.git',
+        expected: 'git-internal',
+      },
+      { name: 'a missing nested .git', path: () => 'a/b/.git/config', expected: 'git-internal' },
+      {
+        name: 'a case variant of a nested .git',
+        darwinOnly: true,
+        path: () => 'sub/.GIT/config',
+        expected: 'git-internal',
+      },
+      {
+        name: "a link to a nested repository's .git",
+        setup: () => {
+          mkdirSync(join(checkout, 'vendor', 'x', '.git'), { recursive: true });
+          symlinkSync(join(checkout, 'vendor', 'x', '.git'), join(checkout, 'lnk'));
+        },
+        path: () => 'lnk/config',
+        expected: 'git-internal',
+        viaLink: true,
+      },
+      {
+        name: 'a nested .git that is a link to a folder not named .git',
+        setup: () => {
+          mkdirSync(join(checkout, 'vendor', 'x', 'gitdir', 'hooks'), { recursive: true });
+          symlinkSync('gitdir', join(checkout, 'vendor', 'x', '.git'));
+        },
+        path: () => 'vendor/x/.git/hooks/pre-commit',
+        expected: 'git-internal',
+      },
+      { name: 'a .gitignore', path: () => '.gitignore', expected: 'ok' },
+      { name: 'a .github folder', path: () => 'src/.github/x.yml', expected: 'ok' },
+      { name: 'a folder ending in .git', path: () => 'foo.git/x', expected: 'ok' },
+      {
         name: 'Claude settings',
         path: () => '.claude/settings.json',
         expected: 'claude-protected',
@@ -893,7 +941,8 @@ describe('fileAccessJudge in the guard', () => {
         name: 'an edit of .git internals',
         tool: 'Edit',
         input: () => ({ file_path: '.git/config' }),
-        reason: () => '.git/ internals are never edited; use the commit tool.',
+        reason: () =>
+          '.git/config is git state (a .git folder or gitfile); an edit never writes it. Use the commit tool.',
       },
       {
         name: 'a write into a sandbox root',

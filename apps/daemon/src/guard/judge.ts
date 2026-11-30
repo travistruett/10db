@@ -29,7 +29,7 @@ import { gitVerdict } from './git-rules';
 import { passGitCall } from './pass-git';
 import {
   classifyPath,
-  foldPathCase,
+  hasGitPart,
   isOverLongPath,
   OVER_LONG_PATH_REFUSAL,
   realPathOf,
@@ -266,10 +266,6 @@ const HIDDEN_BY_REDIRECTION =
 const HIDDEN_BY_ENV =
   'env -S, or an env option not spelled in full, hides the command it runs. Run the command itself instead.';
 const UNJUDGED_RM = 'rm -r argument uses shell syntax the guard does not judge; name the paths.';
-
-function hasGitPart(path: string): boolean {
-  return path.split(sep).some((part) => foldPathCase(part) === '.git');
-}
 
 function expandTilde(path: string): string {
   return path.startsWith('~') ? path.replace(/^~/, homedir()) : path;

@@ -7,6 +7,7 @@ export {
   areaMatches,
   classifyPath,
   foldPathCase,
+  hasGitPart,
   isOverLongPath,
   isSecretFileName,
   isWithin,
