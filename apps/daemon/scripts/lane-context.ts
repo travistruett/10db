@@ -545,6 +545,11 @@ async function main(): Promise<void> {
         sandboxedText,
       ),
     );
+    // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
+    const fs = lane.spec.settings.filesystem;
+    console.info(
+      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
+    );
 
     // Each refused tool and each trimmed setting on its own, then the read-only set with both.
     const refusedSet = laneRefusedTools({ readOnly: true, webOn: false });

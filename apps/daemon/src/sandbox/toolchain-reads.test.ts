@@ -158,19 +158,57 @@ describe('toolchainAccess reads', () => {
       );
   });
 
-  it("opens each mise install's own entries, by written and real path, never a whole version or its etc", () => {
+  it("opens each mise install's own entries once by real path and each alias link as one entry, never a whole version or its etc", () => {
     const real = nodeInstall('.local/share/mise/installs/node/26.12.0');
+    const other = nodeInstall('.local/share/mise/installs/node/24.1.0');
     symlinkSync('./26.12.0', at('.local/share/mise/installs/node/26'));
+    symlinkSync('./26.12.0', at('.local/share/mise/installs/node/latest'));
     plant('.local/share/mise/installs/node/.mise.backend.toml');
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
     mkdirSync(at('.local/share/mise/shims'), { recursive: true });
     mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
-    const { reads, listings } = access();
-    const linked = at('.local/share/mise/installs/node/26');
-    for (const dir of ['bin', 'lib', 'include', 'share']) {
-      expect.soft(reads, `install: real ${dir}`).toContain(join(real, dir));
-      expect.soft(reads, `install: linked ${dir}`).toContain(join(linked, dir));
+    const { reads, listings, secretFiles } = access();
+    const aliases = ['26', 'latest'].map((name) => at(`.local/share/mise/installs/node/${name}`));
+    for (const dir of ['bin', 'lib', 'include', 'share'])
+      for (const version of [real, other])
+        expect
+          .soft(
+            reads.filter((path) => path === join(version, dir)),
+            `install: ${version} ${dir} once`,
+          )
+          .toHaveLength(1);
+    // The kernel matches real paths, so a grant or deny spelled through an alias link matches nothing:
+    // the link opens as itself, and nothing is spelled through it.
+    for (const alias of aliases) {
+      expect.soft(reads, `install: alias link ${alias}`).toContain(alias);
+      expect
+        .soft(
+          [...reads, ...secretFiles].filter((path) => path.startsWith(alias + '/')),
+          `install: spelled through ${alias}`,
+        )
+        .toEqual([]);
     }
+    expect
+      .soft(
+        npmrcs(secretFiles).filter((path) =>
+          path.startsWith(at('.local/share/mise/installs/node/')),
+        ),
+        'install: npmrcs by real path',
+      )
+      .toEqual(
+        [real, other]
+          .flatMap((version) => [
+            join(version, 'etc/npmrc'),
+            join(version, 'lib/node_modules/npm/npmrc'),
+          ])
+          .sort(),
+      );
+    expect
+      .soft(
+        reads.filter((path) => reads.some((held) => held !== path && path.startsWith(held + '/'))),
+        'install: reads under another read',
+      )
+      .toEqual([]);
     expect
       .soft(reads, 'install: shims, backend file, pnpm')
       .toEqual(
@@ -193,20 +231,23 @@ describe('toolchainAccess reads', () => {
     expect.soft(reads, 'install: the whole version').not.toContain(real);
     expect.soft(listings, 'install: listings').toHaveLength(2);
 
-    // A version linked into another granted read opens by its real path too.
+    // A version linked into another granted read opens as its link, and its contents by that read.
     freshHome();
     plant('.cargo/bin/cargo');
     mkdirSync(at('.local/share/mise/installs/rust'), { recursive: true });
     symlinkSync(at('.cargo/bin'), at('.local/share/mise/installs/rust/1.99.1'));
+    const rust = access().reads;
     expect
-      .soft(access().reads, 'linked into ~/.cargo/bin')
+      .soft(rust, 'linked into ~/.cargo/bin')
       .toEqual(
-        expect.arrayContaining([
-          at('.local/share/mise/installs/rust/1.99.1'),
-          at('.local/share/mise/installs/rust/1.99.1/cargo'),
-          at('.cargo/bin/cargo'),
-        ]),
+        expect.arrayContaining([at('.local/share/mise/installs/rust/1.99.1'), at('.cargo/bin')]),
       );
+    expect
+      .soft(
+        rust.filter((path) => path.startsWith(at('.local/share/mise/installs/rust/1.99.1/'))),
+        'linked into ~/.cargo/bin: spelled through the link',
+      )
+      .toEqual([]);
 
     // A version linked elsewhere in home opens only by its written path, which the kernel refuses.
     freshHome();
@@ -616,9 +657,10 @@ describe('toolchainAccess PATH', () => {
 
 describe('toolchainAccess secret files', () => {
   it('denies every npmrc of an install or a probed prefix, by its link and its target, never one that is a directory', () => {
-    const real = nodeInstall('.local/share/mise/installs/node/26.12.0');
-    symlinkSync('./26.12.0', at('.local/share/mise/installs/node/latest'));
-    const linked = at('.local/share/mise/installs/node/latest');
+    // An install reached through a linked ancestor is denied by that spelling and its real one.
+    const real = nodeInstall('.local/share/mise/store/installs/node/26.12.0');
+    symlinkSync(at('.local/share/mise/store/installs'), at('.local/share/mise/installs'));
+    const linked = at('.local/share/mise/installs/node/26.12.0');
     expect
       .soft(npmrcs(access().secretFiles), 'an install by both spellings')
       .toEqual(

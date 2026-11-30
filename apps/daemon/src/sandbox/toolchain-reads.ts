@@ -165,32 +165,50 @@ interface Access {
   readonly listed: string[];
 }
 
+/** One version entry of a tool dir: how it is written, where it leads, and whether it is a link. */
+interface Version {
+  readonly written: string;
+  readonly link: boolean;
+}
+
 /**
- * Every entry of each version in `toolDir` except `etc`, by its written path, and by its real path
- * only when that stays inside a granted read: a version linked elsewhere opens by its written path,
- * which the kernel then judges by the real path and refuses. Each version's global and builtin npmrc
- * are denied by both spellings, whether or not they exist yet (a version linked into a Homebrew keg
- * keeps its `etc` there).
+ * Every entry of each version in `toolDir` except `etc`, once per real version, by its real path when
+ * that stays inside a granted read. An alias link (mise's `26` and `latest` beside `26.13.0`) opens
+ * as one entry, its own path, which the kernel checks before it follows the link; its contents are
+ * not spelled through it, since the kernel matches the real path and a grant or deny written through
+ * the link would match nothing. A version reached through a linked ancestor, whose own path is no
+ * link, opens by that spelling too. A version whose real path lies outside every grant opens by one
+ * written spelling, which the kernel then judges by the real path and refuses. Each real version's
+ * global and builtin npmrc are denied, by the real path and by any written spelling its contents open
+ * by, whether or not they exist yet (a version linked into a Homebrew keg keeps its `etc` there).
  */
 function versionsAccess(toolDir: string, granted: readonly string[], untrusted: Untrusted): Access {
   const reads: string[] = [];
   const secretFiles: string[] = [];
   if (untrusted(toolDir)) return { reads, secretFiles, listed: [] };
+  const byReal = new Map<string, Version[]>();
   for (const version of listOrEmpty(toolDir)) {
     if (!isDirectoryEntry(toolDir, version)) continue;
     const written = join(toolDir, version.name);
     const real = realOrNull(written);
     if (real === null || untrusted(written)) continue;
+    byReal.set(real, [...(byReal.get(real) ?? []), { written, link: isLink(written) }]);
+  }
+  for (const [real, members] of byReal) {
+    const entries = listOrEmpty(real).filter((entry) => entry.name !== NEVER_OPENED);
     const realGranted = granted.some((path) => isEqualOrUnder(real, path));
-    // A version that is a link (rustup's, for mise's rust) is itself a path the kernel checks
-    // before it follows the link, so the link opens by its written path when its target is read.
-    if (isLink(written) && realGranted) reads.push(written);
-    for (const entry of listOrEmpty(real)) {
-      if (entry.name === NEVER_OPENED) continue;
-      reads.push(join(written, entry.name));
-      if (realGranted) reads.push(join(real, entry.name));
-    }
-    secretFiles.push(...npmrcsOf(written), ...npmrcsOf(real));
+    const prefixes = realGranted
+      ? [
+          real,
+          ...members
+            .filter((member) => !member.link && member.written !== real)
+            .map((member) => member.written),
+        ]
+      : [(members.find((member) => !member.link) ?? members[0])?.written ?? real];
+    if (realGranted)
+      reads.push(...members.filter((member) => member.link).map((member) => member.written));
+    for (const prefix of prefixes) reads.push(...entries.map((entry) => join(prefix, entry.name)));
+    secretFiles.push(...[...new Set([real, ...prefixes])].flatMap(npmrcsOf));
   }
   return { reads, secretFiles, listed: [] };
 }
@@ -358,7 +376,8 @@ export interface ToolchainOptions {
  * a lane-writable dir is dropped first, so no lane can change another's profile. Listings: mise's
  * `installs` dir and its tool dirs, by name only (it lists them on every command). Secret files: each
  * version's npmrcs, the npmrcs of each node on PATH and of the install prefixes, cargo's credentials and
- * config, and mise's age keys. No read equals or lies under a secret file.
+ * config, and mise's age keys. No read equals or lies under a secret file, and none lies under another
+ * read.
  */
 export function toolchainAccess(
   home: string,
@@ -420,22 +439,26 @@ export function toolchainAccess(
   // A dir with a name the profile can't hold refuses the session, naming it, in `listingGrant`.
   const listable = (dir: string): boolean =>
     safeUnderHome(dir, home, protectedReads) && !touchesMiseConfig(dir);
+  const kept = [
+    ...new Set(
+      reads.filter(
+        (entry) =>
+          safeUnderHome(entry, home, protectedReads) &&
+          isSandboxPath(entry) &&
+          !touchesMiseConfig(entry) &&
+          !denied.some((secret) => isEqualOrUnder(entry, secret)),
+      ),
+    ),
+  ];
   return {
     listings: [...new Set(listed.filter(listable))].flatMap((dir) => [
       listingGrant(dir),
       childListingGrant(dir),
     ]),
-    reads: [
-      ...new Set(
-        reads.filter(
-          (entry) =>
-            safeUnderHome(entry, home, protectedReads) &&
-            isSandboxPath(entry) &&
-            !touchesMiseConfig(entry) &&
-            !denied.some((secret) => isEqualOrUnder(entry, secret)),
-        ),
-      ),
-    ],
+    // A read under another read adds nothing the kernel enforces: a subpath grant opens all of it.
+    reads: kept.filter(
+      (entry) => !kept.some((other) => !pathsEqual(other, entry) && isEqualOrUnder(entry, other)),
+    ),
     secretFiles: denied,
   };
 }

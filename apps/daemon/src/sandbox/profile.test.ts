@@ -114,16 +114,26 @@ describe('buildLaneProfile', () => {
       .toEqual([docker.tmpDir, '/var/run/docker.sock']);
   });
 
-  it('denies slash, every protected read and toolchain secret, and allows back the system paths, the real checkout, the temp dir and the extras', () => {
+  it('denies slash, every protected read and toolchain secret in reach, and allows back the system paths, the real checkout, the temp dir and the extras', () => {
     const link = join(root, 'link');
     symlinkSync(checkout, link);
     const gitDir = join(root, 'main', '.git', 'worktrees', 'w');
     const gitdirFile = join(gitDir, 'gitdir');
-    const given = input({ checkout: link, extraReads: [gitDir], extraWrites: [gitDir] });
+    // Fixed paths: a temp dir is itself a system read (`/tmp`, `/var`), which would reach anything in it.
+    const inReach = ['/usr/local/etc/npmrc', '/usr/local/lib/node_modules/npm/npmrc'];
+    const outOfReach = '/Users/nobody/.cargo/credentials.toml';
+    const given = input({
+      checkout: link,
+      extraReads: [gitDir],
+      extraWrites: [gitDir],
+      toolchainSecrets: [...inReach, outOfReach],
+    });
     const { allowRead, allowWrite, denyRead, denyWrite } = buildLaneProfile(given).filesystem;
     expect.soft(denyRead[0], 'first denied read').toBe('/');
-    for (const path of [...given.protectedReads, ...given.secretFiles, ...given.toolchainSecrets])
+    for (const path of [...given.protectedReads, ...given.secretFiles, ...inReach])
       expect.soft(denyRead, `denied read ${path}`).toContain(path);
+    // Outside every grant the `/` deny already closes it.
+    expect.soft(denyRead, 'a toolchain secret out of reach').not.toContain(outOfReach);
     expect
       .soft(allowRead, 'system reads and temp dir')
       .toEqual(expect.arrayContaining([...SYSTEM_READS, given.tmpDir]));
