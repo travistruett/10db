@@ -88,6 +88,7 @@ const sandbox: LaneSandboxSpec = {
   env: {},
   shellEnv: { PATH: '/usr/bin', TMPDIR: '/tmp/lane-1' },
   disallowedTools: [],
+  secretPatterns: [],
   askRules: [],
 };
 

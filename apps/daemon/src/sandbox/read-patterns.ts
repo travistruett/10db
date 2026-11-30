@@ -159,6 +159,45 @@ export function readPatternReaches(pattern: ReadPattern, denied: string): boolea
   return finalMatches(pattern, name, true) && (names.length === pattern.depth + 1 || deep);
 }
 
+/**
+ * A deny that closes one path in every version below a base, a version installed later among them:
+ * `<base>` then `depth` segments of `/*`, then plain names (`etc`, `lib/node_modules/npm/npmrc`). Its
+ * only glob is a whole-segment `*`. It never goes into srt's settings, whose `denyRead` takes no glob;
+ * the file tools' rules, their judge and Codex's deny entries take it.
+ */
+export interface SecretPattern {
+  readonly base: string;
+  readonly depth: number;
+  readonly names: readonly string[];
+}
+
+/** The entry for `pattern`, or a `ReadPatternError` when its base or a name isn't plain. */
+export function secretPatternEntry(pattern: SecretPattern): string {
+  const valid =
+    isPlainBase(pattern.base) &&
+    Number.isInteger(pattern.depth) &&
+    pattern.depth > 0 &&
+    pattern.names.length > 0 &&
+    pattern.names.every((name) => PREFIX.test(name) && name !== '.' && name !== '..');
+  if (!valid) throw new ReadPatternError(`not a secret pattern: ${JSON.stringify(pattern)}`);
+  return [pattern.base, ...Array<string>(pattern.depth).fill('*'), ...pattern.names].join('/');
+}
+
+/**
+ * Whether a secret pattern's entry closes `path`: the path is what it names or lies under it, comparing
+ * names as the file system folds case, each `*` segment matching one name.
+ */
+export function secretPatternCloses(entry: string, path: string): boolean {
+  const want = entry.split('/');
+  const have = path.split('/');
+  if (have.length < want.length) return false;
+  return want.every((segment, at) => {
+    const name = have[at] ?? '';
+    if (segment === '*') return name !== '';
+    return foldNameCase(name) === foldNameCase(segment);
+  });
+}
+
 function entriesOf(dir: string): string[] {
   try {
     return readdirSync(dir);

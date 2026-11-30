@@ -39,7 +39,8 @@ function entriesOf(dir: string): Dirent[] {
  * dir stays listable with its unread entries denied, a deeper dir that holds no read is denied whole,
  * and a link is skipped, since Codex would apply its entry to the target, which its own entries judge.
  * What appears under the dir after the session starts is readable to Codex, where the Claude profile
- * keeps it closed.
+ * opens only what its read patterns match; a later version's `etc` and npmrcs stay closed by the deny
+ * globs (`LaneSandboxSpec.secretPatterns`).
  */
 function listedDirEntries(
   dir: string,
@@ -57,6 +58,23 @@ function listedDirEntries(
       return [[path, 'deny']];
     });
   return [[dir, 'read'], ...walk(dir, true)];
+}
+
+/**
+ * A secret pattern as Codex's deny glob, which its macOS sandbox compiles to a regex, so a path made
+ * after the session starts matches too. Each letter of the names after the last `*` becomes a class of
+ * both cases (`[Ee][Tt][Cc]`), since the file system folds case; the base stays as written.
+ */
+function caseFoldedGlob(entry: string): string {
+  const segments = entry.split('/');
+  const last = segments.lastIndexOf('*');
+  return segments
+    .map((segment, at) =>
+      at <= last
+        ? segment
+        : segment.replace(/[A-Za-z]/g, (char) => `[${char.toUpperCase()}${char.toLowerCase()}]`),
+    )
+    .join('/');
 }
 
 function isRealDirectory(path: string): boolean {
@@ -147,6 +165,9 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
   )
     grant(agentsDir, 'write');
   for (const path of denyRead) if (path !== '/') grant(path, 'deny');
+  // A toolchain version installed after the session starts lies under a listed dir's `read`; these
+  // keep its `etc` and npmrcs closed.
+  for (const entry of sandbox.secretPatterns) put(caseFoldedGlob(entry), 'deny');
   const listed = new Set(
     allowRead.flatMap((pattern) => {
       const dir = listingDir(pattern);

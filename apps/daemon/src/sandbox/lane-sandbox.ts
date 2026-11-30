@@ -104,6 +104,12 @@ export interface LaneSandboxSpec {
    */
   readonly shellEnv: Readonly<Record<string, string>>;
   readonly disallowedTools: readonly string[];
+  /**
+   * The toolchain's secret patterns (`ToolchainAccess.secretPatterns`), for a runtime that opens by
+   * path, such as Codex's. Kept out of `settings`: srt's `denyRead` takes no glob, and the kernel
+   * already keeps what they name closed, since no read pattern matches it.
+   */
+  readonly secretPatterns: readonly string[];
   /** Permission rules that make Claude Code ask before the call, whatever the allow rules say. */
   readonly askRules: readonly string[];
 }
@@ -663,7 +669,13 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             // Every secret stays denied to the file tools, Grep and Glob among them, even where a
             // person may allow a Read: that Read is served from a copy (`secretReadsDir`).
             ...[...secretFiles, ...setupSecrets].flatMap(secretReadRules),
+            // A toolchain version installed later keeps its `etc` and npmrcs closed too.
+            ...toolchain.secretPatterns.flatMap((entry) => [
+              `Read(${ruleScope(entry)})`,
+              `Read(${ruleScope(entry)}/**)`,
+            ]),
           ],
+          secretPatterns: toolchain.secretPatterns,
           // A lane nobody watches writes the checkout's agent config without a card:
           // none of it runs before the builder approves it. Editor config runs when the builder
           // opens the folder, so it still asks.
@@ -683,6 +695,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           home: deps.home,
           protectedReads: protectedList,
           secretFiles: [...secretFiles, ...setupSecrets],
+          secretPatterns: toolchain.secretPatterns,
           ...(secretsOnCard.length === 0 ? {} : { secretsOnCard }),
           readList,
           systemDocRoots: SYSTEM_DOC_ROOTS,

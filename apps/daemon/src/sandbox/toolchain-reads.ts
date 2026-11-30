@@ -9,7 +9,9 @@ import {
   isSetChar,
   readPatternEntry,
   readPatternReaches,
+  secretPatternEntry,
   type ReadPattern,
+  type SecretPattern,
 } from './read-patterns';
 
 /** Home dirs too broad to open whole or to treat as a toolchain's home. */
@@ -164,6 +166,14 @@ function npmrcsOf(prefix: string): string[] {
 /** The top-level names of a node prefix that hold an npmrc (`etc`, `lib`): no version pattern matches one. */
 const NPMRC_HOLDERS = [...new Set(npmrcsOf('/').map((path) => path.split('/')[1] ?? ''))];
 
+/** What every version keeps closed, by its names below the version: `etc` whole, and each npmrc outside it. */
+const VERSION_SECRETS: readonly (readonly string[])[] = [
+  [NEVER_OPENED],
+  ...npmrcsOf('/')
+    .map((path) => path.split('/').slice(1))
+    .filter((names) => names[0] !== NEVER_OPENED),
+];
+
 /** How one top-level entry of a version opens. */
 type NameGrant =
   | { readonly kind: 'closed' }
@@ -199,9 +209,17 @@ interface Access {
   /** Dirs whose listing opens, and whose contents don't. */
   readonly listed: string[];
   readonly patterns: ReadPattern[];
+  /** What every version below a base that opens by pattern keeps closed, a later version among them. */
+  readonly secretPatterns: SecretPattern[];
 }
 
-const NO_ACCESS = (): Access => ({ reads: [], secretFiles: [], listed: [], patterns: [] });
+const NO_ACCESS = (): Access => ({
+  reads: [],
+  secretFiles: [],
+  listed: [],
+  patterns: [],
+  secretPatterns: [],
+});
 
 /** One version entry of a tool dir: how it is written, where it leads, and whether it is a link. */
 interface Version {
@@ -307,6 +325,10 @@ function versionsAccess(at: VersionsAt, granted: readonly string[], untrusted: U
     for (const prefix of [...starts].sort())
       access.patterns.push({ base, depth, final: 'prefix', prefix });
     if (at.besideByPattern) access.patterns.push({ base, depth: at.toolLevels, final: 'any' });
+    // The kernel keeps a later version's `etc` and `lib` closed, since no pattern matches them; the
+    // file tools and Codex, which open by path, are told by these.
+    if (initials.size > 0 || starts.size > 0 || at.besideByPattern)
+      access.secretPatterns.push(...VERSION_SECRETS.map((names) => ({ base, depth, names })));
   }
   return access;
 }
@@ -392,6 +414,7 @@ function pathEntryAccess(
     secretFiles: nested.flatMap((opened) => opened.secretFiles),
     listed: [],
     patterns: nested.flatMap((opened) => opened.patterns),
+    secretPatterns: nested.flatMap((opened) => opened.secretPatterns),
     names,
   };
 }
@@ -509,6 +532,12 @@ export interface ToolchainAccess {
   readonly patterns: string[];
   /** Files that can hold a registry token or a key, under those reads or the install prefixes. */
   readonly secretFiles: string[];
+  /**
+   * Secret patterns (`secretPatternEntry`): each base whose versions open by read pattern, with its
+   * versions' `etc` and npm's builtin npmrc, so a version installed after the profile was built stays
+   * closed to what opens by path (the file tools and Codex). Never in srt's settings.
+   */
+  readonly secretPatterns: string[];
 }
 
 export interface ToolchainOptions {
@@ -566,6 +595,7 @@ export function toolchainAccess(
   const secretFiles: string[] = [];
   const listed: string[] = [];
   const patterns: ReadPattern[] = [];
+  const secretPatterns: SecretPattern[] = [];
   const entryNames: PathEntryNames[] = [];
   for (const { layout, root } of managers) {
     const opened = layoutAccess(layout, root, granted, untrusted);
@@ -573,6 +603,7 @@ export function toolchainAccess(
     secretFiles.push(...opened.secretFiles);
     listed.push(...opened.listed);
     patterns.push(...opened.patterns);
+    secretPatterns.push(...opened.secretPatterns);
   }
   const path = (env['PATH'] ?? '')
     .split(delimiter)
@@ -585,6 +616,7 @@ export function toolchainAccess(
     reads.push(...opened.reads);
     secretFiles.push(...opened.secretFiles);
     patterns.push(...opened.patterns);
+    secretPatterns.push(...opened.secretPatterns);
     entryNames.push(opened.names);
   }
   const cargoHomes = [join(home, '.cargo'), ...(env['CARGO_HOME'] ? [env['CARGO_HOME']] : [])];
@@ -651,5 +683,12 @@ export function toolchainAccess(
     ],
     reads: keptReads,
     secretFiles: denied,
+    secretPatterns: [
+      ...new Set(
+        secretPatterns
+          .filter((pattern) => listable(pattern.base) && isSandboxPath(pattern.base))
+          .map(secretPatternEntry),
+      ),
+    ],
   };
 }

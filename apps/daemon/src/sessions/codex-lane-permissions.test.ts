@@ -23,7 +23,11 @@ afterEach(() => {
 });
 
 /** A lane profile as the lane sandbox builds it, with only what these rows read. */
-function spec(allowRead: readonly string[], denyWrite: readonly string[] = []): LaneSandboxSpec {
+function spec(
+  allowRead: readonly string[],
+  denyWrite: readonly string[] = [],
+  secretPatterns: readonly string[] = [],
+): LaneSandboxSpec {
   const settings = {
     enabled: true,
     failIfUnavailable: true,
@@ -49,6 +53,7 @@ function spec(allowRead: readonly string[], denyWrite: readonly string[] = []): 
     env: {},
     shellEnv: {},
     disallowedTools: [],
+    secretPatterns,
     askRules: [],
   };
 }
@@ -56,8 +61,9 @@ function spec(allowRead: readonly string[], denyWrite: readonly string[] = []): 
 function filesystem(
   allowRead: readonly string[],
   denyWrite: readonly string[] = [],
+  secretPatterns: readonly string[] = [],
 ): Record<string, unknown> {
-  const lane = lanePermissions(spec(allowRead, denyWrite))['lane'];
+  const lane = lanePermissions(spec(allowRead, denyWrite, secretPatterns))['lane'];
   if (typeof lane !== 'object' || lane === null || !('filesystem' in lane))
     throw new Error('no lane');
   const fs = lane.filesystem;
@@ -165,5 +171,21 @@ describe('lanePermissions and the toolchain listings', () => {
       filesystem([...listings, `${installs}/*/*`, `${installs}/*/*/[b]**`, join(version, 'lib')]),
     ).toEqual(literal);
     expect(literal[join(tool, '.mise.backend.toml')]).toBe('read');
+  });
+
+  it("denies every version's etc and builtin npmrc by glob, so a later version's stay closed", () => {
+    const installs = join(home, '.local', 'share', 'mise', 'installs');
+    mkdirSync(join(installs, 'node'), { recursive: true });
+    const entries = filesystem(
+      [`${installs.slice(0, -1)}[s]`, `${installs}/*`],
+      [],
+      [`${installs}/*/*/etc`, `${installs}/*/*/lib/node_modules/npm/npmrc`],
+    );
+    expect(entries).toMatchObject({
+      [installs]: 'read',
+      [`${installs}/*/*/[Ee][Tt][Cc]`]: 'deny',
+      [`${installs}/*/*/[Ll][Ii][Bb]/[Nn][Oo][Dd][Ee]_[Mm][Oo][Dd][Uu][Ll][Ee][Ss]/[Nn][Pp][Mm]/[Nn][Pp][Mm][Rr][Cc]`]:
+        'deny',
+    });
   });
 });

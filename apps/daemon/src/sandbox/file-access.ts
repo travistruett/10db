@@ -11,6 +11,7 @@ import {
 } from '../guard';
 import { globPatternBases } from './glob-bases';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
+import { secretPatternCloses } from './read-patterns';
 
 export interface FileAccessContext {
   readonly checkout: string;
@@ -21,6 +22,12 @@ export interface FileAccessContext {
    * a search over their directory is not refused.
    */
   readonly secretFiles?: readonly string[];
+  /**
+   * Secret patterns (`secretPatternEntry`): the npmrc holders of every toolchain version below a base
+   * that opens by read pattern, a version installed after the session started among them. Closed as
+   * `secretFiles` are.
+   */
+  readonly secretPatterns?: readonly string[];
   /**
    * The checkout's secret files a Read may open once the builder allows it on a card, where a person
    * is in the session (a pass), as in Claude Code. Each is also in `secretFiles`, so a search over one
@@ -312,6 +319,8 @@ function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAcc
   // but for a Read of the checkout's own secret where the builder is there to allow it.
   if (!tree && isSecretOnCard(real, ctx)) return 'ask';
   if ((ctx.secretFiles ?? []).some((file) => isEqualOrUnder(real, file))) return 'protected';
+  if ((ctx.secretPatterns ?? []).some((entry) => secretPatternCloses(entry, real)))
+    return 'protected';
   if ((ctx.setupReads ?? []).some((read) => isEqualOrUnder(real, read))) {
     // A search of an opened folder that holds a secret file would read it: search a narrower one.
     if (tree && (ctx.secretFiles ?? []).some((file) => isEqualOrUnder(file, real)))
