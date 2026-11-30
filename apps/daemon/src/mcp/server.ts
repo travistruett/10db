@@ -27,7 +27,7 @@ import {
   type SessionRow,
 } from '@10db/db';
 import { z } from 'zod';
-import { GitTrustError } from '../git';
+import { GitNetworkError, GitTrustError } from '../git';
 import { ParkedError } from '../inbox';
 import { hashToken } from './tokens';
 import { measureWork, WorkKind } from '../slow-work';
@@ -48,6 +48,11 @@ function errorText(error: unknown, deps: McpDeps, tool: string, args: unknown): 
   // The builder already has a card about it, and only the builder can put the checkout right.
   if (error instanceof GitTrustError)
     return `${error.message}. The builder has a card about it. Don't work around it: end your turn now.`;
+  // What git said (its message has every URL's credentials masked) tells the agent why a push or fetch failed.
+  if (error instanceof GitNetworkError) {
+    deps.log.warn({ err: error, tool }, 'mcp git network call failed');
+    return `The ${tool} call failed: ${error.message}`;
+  }
   if (error instanceof z.ZodError)
     return `Invalid input: ${error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`;
   const opId = z.object({ opId: z.string() }).safeParse(args);
