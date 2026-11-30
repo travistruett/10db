@@ -68,11 +68,16 @@ export interface EvalsService {
     repoPath: string,
     key: string,
   ): Promise<{ models: EvalLiveModels | null; runs: readonly ParsedRun[] }>;
+  /**
+   * `keepAgents` records nothing when the stored manifest is an agent's, checked in the write that would replace
+   * it, so an agent's manifest recorded while the caller was working is never overwritten.
+   */
   record(
     projectId: ProjectId,
     repoPath: string,
     manifest: EvalManifest,
     source?: EvalManifestSource,
+    options?: { readonly keepAgents?: boolean },
   ): Promise<EvalManifestResult>;
   /** Where each queried suite stands against its task's times, in the checkout's results as read now. */
   standing(repoPath: string, queries: readonly CoverageQuery[]): Promise<CoverageStanding[]>;
@@ -348,7 +353,7 @@ export function createEvalsService(deps: EvalsDeps): EvalsService {
         coveredPaths: manifest?.manifest.suites.find((s) => s.key === key)?.coveredPaths ?? [],
       };
     },
-    async record(projectId, repoPath, manifest, source = EvalManifestSource.Agent) {
+    async record(projectId, repoPath, manifest, source = EvalManifestSource.Agent, options) {
       const read = await found(repoPath);
       if (read === null) {
         return { ok: false, untracked: [], message: 'The repository has no commit to read.' };
@@ -370,9 +375,24 @@ export function createEvalsService(deps: EvalsDeps): EvalsService {
         };
       }
       const stored = { manifest, source, commit: read.commit, assessedAt: deps.state.now() };
-      deps.state.write((ctx) => {
+      const written = deps.state.write((ctx) => {
+        if (
+          options?.keepAgents === true &&
+          readEvalManifest(ctx.tx, projectId)?.source === EvalManifestSource.Agent
+        ) {
+          return false;
+        }
         writeEvalManifest(ctx, projectId, stored);
+        return true;
       });
+      if (!written) {
+        return {
+          ok: false,
+          untracked: [],
+          message:
+            'An agent recorded these evals while 10db was assessing them, so nothing changed.',
+        };
+      }
       return {
         ok: true,
         evals: buildEvals(
