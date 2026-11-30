@@ -1,6 +1,6 @@
-import { BuilderOwns, Urgency, type ProjectId, type TaskId } from '@10db/contracts';
+import { Urgency, type ProjectId, type TaskId } from '@10db/contracts';
 import { findOpenByFoldKey, getTask, type WriteContext } from '@10db/db';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier, decidedByRule } from './card-tier';
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one card per prerequisite it waits on, so a repeat of the call is the same card. */
@@ -31,7 +31,7 @@ export function raisePrerequisiteCard(
       by: 'withdrawn',
       when: 'the task starts again after its prerequisite landed, or its run is cancelled (withdrawPrerequisiteCards)',
     },
-    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    decision: decidedByRule(),
     title: `${task.title} waits for ${prerequisite.title}`,
     body: [
       `${task.title} can't go on until ${prerequisite.title} lands: ${input.why}`,

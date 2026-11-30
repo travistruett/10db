@@ -15,7 +15,9 @@ import type { StateStore } from '../events';
 import {
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   OutOfMovesKind,
+  STATUS_ESCALATES_AFTER_MS,
   outOfMovesFields,
   type FlagInput,
 } from '../inbox';
@@ -55,8 +57,12 @@ export function stallCardOf(item: InboxItemDto): StallCardDetail | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The one Stuck card of a stall: what is stuck, why, since when, and the ways out 10db has. */
-export function stallCard(stall: Stall): FlagInput {
+/**
+ * The one Stuck card of a stall: what is stuck, why, since when, and the ways out 10db has. It is the
+ * builder's ask when `asked` (the builder set the stuck-run rule to ask); otherwise a status that becomes
+ * that ask if the stall is still there after `STATUS_ESCALATES_AFTER_MS`.
+ */
+export function stallCard(stall: Stall, asked: boolean): FlagInput {
   const detail: StallCardDetail = {
     key: stall.key,
     fingerprint: stall.fingerprint,
@@ -70,12 +76,10 @@ export function stallCard(stall: Stall): FlagInput {
     label,
     description: ACTION_WORDS[label],
   }));
-  return {
+  const shared = {
     projectId: stall.projectId,
-    tier: CardTier.Ask,
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key: stall.key } },
-    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     workstreamId: stall.workstreamId,
     title: `Stuck: ${stall.title}`,
     body: [
@@ -87,7 +91,19 @@ export function stallCard(stall: Stall): FlagInput {
     detail: { [STALL_CARD]: detail },
     foldKey: stall.key,
     refresh: true,
-    options,
+  } as const;
+  if (asked)
+    return {
+      ...shared,
+      tier: CardTier.Ask,
+      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      options,
+    };
+  return {
+    ...shared,
+    tier: CardTier.Status,
+    decision: decidedByRule(),
+    escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: BuilderOwns.OutOfMoves, options },
   };
 }
 

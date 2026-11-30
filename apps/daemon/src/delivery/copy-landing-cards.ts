@@ -25,7 +25,7 @@ import {
 import { areaMatches } from '../guard';
 import type { StateStore } from '../events';
 import type { GateResult } from '../verify';
-import { BY_ANSWER, CardTier, decidedByBuilder, type InboxService } from '../inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, decidedByRule, type InboxService } from '../inbox';
 import { shipFailureFoldKey, worktreeOffer, type Card, type ShipFailure } from './cards';
 import { raise, type DeliveryContext } from './context';
 import type { FolderEdits } from './folder-edits';
@@ -109,7 +109,7 @@ function waitCard(
       return {
         ...common,
         tier: CardTier.Status,
-        decision: decidedByBuilder(BuilderOwns.YourHands),
+        decision: decidedByRule(),
         title: `${title}: ${batch.baseBranch} keeps moving`,
         body: `${batch.baseBranch} keeps moving; the landing waits for it to be still for 10 minutes.`,
       };

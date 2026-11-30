@@ -45,7 +45,7 @@ export function raiseRepeatFindings(
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
+    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: `Findings repeat: ${task.title}`,
     body,
     foldKey,
