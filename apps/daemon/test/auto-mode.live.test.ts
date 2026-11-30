@@ -529,7 +529,11 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
       projectMcpServers: lane.mcpServers,
       yourMcpServers: {},
       sandbox: lane.spec,
-      setup: { plugins: lane.setup.pluginDirs, skillRoots: lane.setup.skillRoots },
+      setup: {
+        plugins: lane.setup.pluginDirs,
+        skillRoots: lane.setup.skillRoots,
+        skillOverrides: lane.setup.skillOverrides,
+      },
       mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
       // No opinion on any call: what Claude Code's own permission system does with it is the subject.
       preToolUse: () => ({ decision: 'allow' }),

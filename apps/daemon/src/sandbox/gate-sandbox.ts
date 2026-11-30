@@ -423,7 +423,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           toolchainSecrets: toolchain.secretFiles,
           // 10db's own program reads node and its own files, never the builder's toolchains.
           toolchainReads: input.ownFolder === undefined ? toolchain.reads : [],
-          toolchainListings: input.ownFolder === undefined ? toolchain.listings : [],
+          toolchainPatterns: input.ownFolder === undefined ? toolchain.patterns : [],
           allowedDomains: access.hosts,
           readList: access.readList,
           extraReads: [

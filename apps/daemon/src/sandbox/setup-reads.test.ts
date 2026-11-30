@@ -52,6 +52,7 @@ describe('setupReadRefusal', () => {
         join(home, '.claude/plugins/cache/m/p/1'),
       ],
       ['a folder inside a plugin install path', join(home, '.claude/plugins/cache/m/p/1/skills')],
+      ['a plugin synced from claude.ai', join(home, '.claude/plugins/synced/ostack')],
       [
         'a folder two levels down in the home, holding nothing protected',
         join(home, 'Projects/skills/x'),
@@ -86,6 +87,7 @@ describe('setupReadRefusal', () => {
       ['~/.claude/plugins itself', join(home, '.claude/plugins')],
       ['a marketplace’s clone', join(home, '.claude/plugins/marketplaces/m')],
       ['a plugin’s cache folder above its versions', join(home, '.claude/plugins/cache/m/p')],
+      ['the synced plugins’ folder itself', join(home, '.claude/plugins/synced')],
       ['a plugin folder outside the cache', join(home, '.claude/plugins/repos/m/p/1')],
     ] as const) {
       expect.soft(setupReadRefusal(path, ctx), `${name}: ${path}`).toMatch(/^it /);

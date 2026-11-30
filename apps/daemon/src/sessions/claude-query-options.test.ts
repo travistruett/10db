@@ -13,7 +13,7 @@ const lane: ClaudeProfile = {
     soft_deny: ['$defaults'],
     hard_deny: ['$defaults'],
   },
-  setup: { instructions: 'inlined project instructions', plugins: [] },
+  setup: { instructions: 'inlined project instructions', plugins: [], skillOverrides: {} },
 };
 
 describe('an unsandboxed lane', () => {

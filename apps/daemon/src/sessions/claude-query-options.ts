@@ -1,13 +1,28 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import type { LaneSandboxSpec } from '../sandbox';
+import type { LaneSandboxSpec, SkillOverrides } from '../sandbox';
 import type { ClaudeAutoModeSettings } from './claude-auto-mode';
 import { setupPromptText } from './setup-prompt';
 import type { FullAccessSettings, LanePermissionMode, ShapeAgentDefinition } from './types';
 
-/** What the builder's setup adds to a session (trust line §6): its instructions and plugin dirs. */
+/** What the builder's setup adds to a session (trust line §6): its instructions, plugin dirs and listings. */
 export interface ClaudeProfileSetup {
   readonly instructions: string | null;
   readonly plugins: readonly string[];
+  /** How each of the setup's skills is listed (`SessionSetup.skillOverrides`); a Full access chat ignores it. */
+  readonly skillOverrides: SkillOverrides;
+}
+
+/**
+ * The listing settings a lane and Plan run with: the setup's skill overrides, and Claude Code's own sync of
+ * claude.ai plugins off, since 10db brings each synced plugin itself, as the builder's Trust switches have it.
+ */
+function listingSettings(setup: ClaudeProfileSetup) {
+  return {
+    syncClaudeAiPlugins: false,
+    ...(Object.keys(setup.skillOverrides).length === 0
+      ? {}
+      : { skillOverrides: { ...setup.skillOverrides } }),
+  };
 }
 
 /** What a Claude session is for: a lane that works on a task, or Plan's read-only conversation. */
@@ -88,11 +103,24 @@ function laneOptions(
   const kept =
     profile.transcriptDays === undefined ? {} : { cleanupPeriodDays: profile.transcriptDays };
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
+<<<<<<< 12c72feab7a4c108e87960737e8681b8055ad8d7
   // description is never followed. Bundled skills stay on: `disableBundledSkills: true` measured about
   // 4k more starting context, not less (`measure:lane-context`).
   // Unset, Claude Code writes 1-hour cache on a Claude plan, billed at 2x base input against 1.25x for
   // 5 minutes. A lane calls every few seconds, so the 5-minute cache stays warm and refreshes free.
   const trimmed = { includeGitInstructions: false, promptCacheTtl: '5m' as const };
+||||||| 656fa0b8d
+  // description is never followed; and no lane has called a bundled skill, which cost every call.
+  const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
+=======
+  // description is never followed; and no lane has called a bundled skill, which cost every call.
+  // A plugin's and a claude.ai-synced skill's description cost every call too; listed by name they stay invocable.
+  const trimmed = {
+    includeGitInstructions: false,
+    disableBundledSkills: true,
+    ...listingSettings(profile.setup),
+  };
+>>>>>>> c6a6d37f871045496bb7ea03f03e20cb34a30657
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
@@ -155,12 +183,18 @@ function exploreOptions(
   const mode: LanePermissionMode = profile.autoMode === null ? 'default' : 'auto';
   // Claude Code reads `autoMode` only from inline settings here, never the repository's.
   const autoMode = profile.autoMode === null ? {} : { autoMode: profile.autoMode };
+  const listing = listingSettings(profile.setup);
   return {
     settingSources: [],
     strictMcpConfig: true,
     settings: sandbox
-      ? { autoCompactEnabled: true, permissions: { ask: [...sandbox.askRules] }, ...autoMode }
-      : { autoCompactEnabled: true, ...autoMode },
+      ? {
+          autoCompactEnabled: true,
+          permissions: { ask: [...sandbox.askRules] },
+          ...autoMode,
+          ...listing,
+        }
+      : { autoCompactEnabled: true, ...autoMode, ...listing },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     systemPrompt: {
       type: 'preset',

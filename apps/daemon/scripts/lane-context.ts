@@ -30,8 +30,20 @@ import { createGit } from '../src/git';
 import { ALWAYS_LOAD_META, ALWAYS_LOADED_LANE_TOOLS, TOOL_DESCRIPTIONS } from '../src/mcp';
 import { resolveHarnessDir, resolveSandboxRuntime } from '../src/paths';
 import { laneRefusedTools } from '../src/permissions';
-import { claimSandboxRoots, createLaneSandbox, type LaneSession } from '../src/sandbox';
-import { leftOutNote, planSessionSetup, SWITCHED_OFF_REASON } from '../src/session-setup';
+import {
+  claimSandboxRoots,
+  createLaneSandbox,
+  pluginSkillsByName,
+  type LaneSession,
+  type SkillListing,
+} from '../src/sandbox';
+import {
+  leftOutNote,
+  planSessionSetup,
+  readInstalledPlugins,
+  setupSkillOverrides,
+  SWITCHED_OFF_REASON,
+} from '../src/session-setup';
 import {
   ClaudeAutoModeSettings,
   claudeQueryOptions,
@@ -46,6 +58,8 @@ class LaneContextError extends Error {
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const NOTE = join(REPO_ROOT, 'docs/architecture/research/2026-11-29-lane-starting-context.md');
+/** Claude Code prints a sandbox list's first 50 entries, then "… and N more". */
+const PRINTED_ENTRIES = 50;
 const BEGIN = '<!-- lane-context:begin -->';
 const END = '<!-- lane-context:end -->';
 const PROMPT = 'Reply with OK.';
@@ -490,7 +504,8 @@ async function main(): Promise<void> {
       rules: [],
       resumeProviderSessionId: null,
       configDir: join(home, '.claude'),
-      checkouts: [REPO_ROOT],
+      // Every worktree of this repo, as a real lane on it sees them, so denyWrite counts as it would there.
+      checkouts: [REPO_ROOT, ...(await createGit().listWorktrees(REPO_ROOT)).map((e) => e.path)],
       mcpServers: {},
     });
     const { spec } = lane;
@@ -508,7 +523,7 @@ async function main(): Promise<void> {
             soft_deny: ['$defaults'],
             hard_deny: ['$defaults'],
           }),
-          setup: { instructions: null, plugins: [] },
+          setup: { instructions: null, plugins: [], skillOverrides: {} },
         },
         spec,
       );
@@ -547,8 +562,10 @@ async function main(): Promise<void> {
     );
     // Claude Code prints the first 50 entries of each list, so each list's length shows what it cuts.
     const fs = lane.spec.settings.filesystem;
+    const counted = (list: readonly string[]): string =>
+      `${String(list.length)}${list.length > PRINTED_ENTRIES ? ` (over ${String(PRINTED_ENTRIES)}: Claude Code cuts it)` : ''}`;
     console.info(
-      `sandbox lists: denyRead ${String(fs.denyRead.length)}, allowRead ${String(fs.allowRead.length)}, allowWrite ${String(fs.allowWrite.length)}, denyWrite ${String(fs.denyWrite.length)}`,
+      `sandbox lists: denyRead ${counted(fs.denyRead)}, allowRead ${counted(fs.allowRead)}, allowWrite ${counted(fs.allowWrite)}, denyWrite ${counted(fs.denyWrite)}`,
     );
 
     // Each refused tool and each trimmed setting on its own, then the read-only set with both.
@@ -657,16 +674,30 @@ async function main(): Promise<void> {
     rmSync(dataDir, { recursive: true, force: true });
   }
 
-  // The builder's own setup as Claude Code loads it from their home: each item counted on its own.
-  const setup = await measure({ settingSources: ['user'], settings: { autoMemoryEnabled: false } });
-  // A lane gets the memory files through the instructions snapshot, so they are counted there, once.
-  const memoryTokens = setup.usage.memoryFiles.reduce((sum, f) => sum + f.tokens, 0);
-  rows.push({
-    piece: "Builder's setup (skills, plugins, servers, connectors; memory files left out)",
-    whose: Whose.Builder,
-    tokens: setup.input - builtins.input - memoryTokens,
+  // The builder's own setup from their home, as Claude Code loads it and as a 10db session lists it: each
+  // item counted on its own. A lane gets the memory files through the instructions snapshot, counted there.
+  const memoryOf = (m: Measured) => m.usage.memoryFiles.reduce((sum, f) => sum + f.tokens, 0);
+  const asLoaded = await measure({
+    settingSources: ['user'],
+    settings: { autoMemoryEnabled: false },
   });
-  const savings = await serverSavings(setup);
+  rows.push({
+    piece: "Builder's setup as Claude Code loads it, every skill described (before)",
+    whose: Whose.Builder,
+    tokens: asLoaded.input - builtins.input - memoryOf(asLoaded),
+  });
+  const listed: Options = {
+    settingSources: ['user'],
+    settings: { autoMemoryEnabled: false, skillOverrides: sessionListings(home) },
+  };
+  const setup = await measure(listed);
+  rows.push({
+    piece:
+      "Builder's setup (skills, plugins, servers, connectors; plugin and synced skills by name; memory files left out)",
+    whose: Whose.Builder,
+    tokens: setup.input - builtins.input - memoryOf(setup),
+  });
+  const savings = await serverSavings(setup, listed);
   const usage = args.usage ? laneUsage() : null;
   const perDay = usage === null ? TRANSCRIPT_CALLS_PER_DAY : Math.round(usage.calls / days);
   writeOut(rows, refusals, setup, savings, usage, perDay);
@@ -674,13 +705,28 @@ async function main(): Promise<void> {
 }
 
 /**
+ * The skill listings a 10db session gives the builder's setup: each plugin's skills, installed or synced, by
+ * name only, the claude.ai-synced skills too, and the builder's own overrides kept (`createSetupDir`).
+ */
+function sessionListings(home: string): Record<string, SkillListing> {
+  const plugins = readInstalledPlugins(home).filter((p) => p.enabledInClaude);
+  const listings: Record<string, SkillListing> = {};
+  for (const p of plugins)
+    Object.assign(listings, pluginSkillsByName(p.name, join(p.installPath, 'skills')));
+  return { ...listings, ...setupSkillOverrides(home) };
+}
+
+/**
  * What turning each builder MCP server or connector off saves a call: the setup run against one with that
  * server's tools disallowed, so its deferred tool names and instructions drop out as they do in a lane.
  */
-async function serverSavings(setup: Measured): Promise<ReadonlyMap<string, number>> {
+async function serverSavings(
+  setup: Measured,
+  options: Options,
+): Promise<ReadonlyMap<string, number>> {
   const savings = new Map<string, number>();
   for (const name of new Set(setup.usage.mcpTools.map((t) => t.serverName))) {
-    const without = await measure({ settingSources: ['user'], disallowedTools: [`mcp__${name}`] });
+    const without = await measure({ ...options, disallowedTools: [`mcp__${name}`] });
     savings.set(name, setup.input - without.input);
   }
   return savings;
