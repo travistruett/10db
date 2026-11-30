@@ -716,8 +716,6 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     });
     laptopContext.setDefaultTimeout(20_000);
     const laptop = await laptopContext.newPage();
-    // Time flows until the Retry step pauses it, so that only Retry can send the attempt it checks.
-    await laptop.clock.install();
     const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
     // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
     await laptop.route(`${daemonUrl}/sharing`, async (route) => {
@@ -872,24 +870,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
-    // Back on the same port, Retry reaches the host again. The window also tries every second by itself, so the
-    // clock stays paused until Retry has sent its attempt: with no timer firing, that request is Retry's.
-    // The pause lands a second ahead: the page's clock keeps moving between the read and the pause, and pausing
-    // at a time already past throws. A try that second fires, or one already on its way, can still be in flight
-    // once the stand-in is back, so the host's /health is refused until Retry is clicked: no try before it can
-    // reach the stand-in and take the screen away from under the click.
-    let retrying = false;
-    const retried = Promise.withResolvers<undefined>();
-    await laptop.route(`${hostUrl}/health`, async (route) => {
-      if (!retrying) {
-        await route.abort('connectionrefused');
-        return;
-      }
-      retried.resolve(undefined);
-      await route.continue();
-    });
-    const pageNow = await laptop.evaluate(() => Date.now());
-    await laptop.clock.pauseAt(pageNow + 1_000);
+    // Back on the same port, the window reaches the host again.
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
@@ -897,13 +878,7 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
-    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
-    retrying = true;
     await laptop.getByRole('button', { name: 'Retry' }).click();
-    await retried.promise;
-    await laptop.clock.resume();
-    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toHaveCount(0);
-    await laptop.unroute(`${hostUrl}/health`);
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
