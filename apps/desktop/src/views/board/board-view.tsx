@@ -55,7 +55,8 @@ import { columnHint } from './column-hints';
 import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
 import { GoalLine, readyCountOf } from './goal-line';
 import { BoardDnd } from './board-dnd';
-import { boardLayout, DONE_LIMIT, type LayoutColumn } from './board-layout';
+import { BOARD_PAGE, boardLayout, columnKeyId, type LayoutColumn } from './board-layout';
+import { LoadMoreRow } from './load-more-row';
 import { menuMoves, resolveDrop, startedDependents, type DropTarget } from './drop-rules';
 import { landingLine } from './landing-draft';
 import { NewTaskForm } from './new-task-form';
@@ -208,6 +209,27 @@ function BoardColumns({
   // the task's project; `choice` takes over as soon as the builder opens or closes a drawer.
   const [choice, setChoice] = useState<{ readonly id: TaskId | null } | null>(null);
   const openId = choice ? choice.id : linkedId;
+  // How many cards each column draws; a column grows by a page as its foot scrolls into view.
+  const [drawn, setDrawn] = useState<Readonly<Record<string, number>>>({});
+  const drawnOf = (column: LayoutColumn): number => {
+    const page = drawn[columnKeyId(column.key)] ?? BOARD_PAGE;
+    // The open task's card is always drawn, so its column shows it.
+    const open = column.tasks.findIndex((t) => t.id === openId);
+    return Math.max(page, open + 1);
+  };
+  const drawMore = (column: LayoutColumn) => {
+    const id = columnKeyId(column.key);
+    const next = drawnOf(column) + BOARD_PAGE;
+    setDrawn((was) => ({ ...was, [id]: next }));
+    // Done holds the newest finished tasks only; once all are drawn, the rest come from the history.
+    if (
+      isDone(column) &&
+      !showAllDone &&
+      next >= column.tasks.length &&
+      column.tasks.length >= LIST_SETTLED_WINDOW
+    )
+      onShowAllDone();
+  };
   const setOpenId = (id: TaskId | null) => {
     setChoice({ id });
   };
@@ -289,9 +311,7 @@ function BoardColumns({
       <BoardScroll>
         <BoardDnd
           layout={layout}
-          shown={(column) =>
-            isDone(column) && !showAllDone ? column.tasks.slice(0, DONE_LIMIT) : column.tasks
-          }
+          shown={(column) => column.tasks.slice(0, drawnOf(column))}
           onDrop={drop}
           accepts={accepts}
           onOpen={(task) => {
@@ -316,14 +336,7 @@ function BoardColumns({
                   }
                 : {})}
               footer={
-                isDone(column) && !showAllDone && column.tasks.length > DONE_LIMIT ? (
-                  <Button variant="subtle" size="xs" onClick={onShowAllDone}>
-                    {/* The list holds only the newest finished tasks, so a full column may have more behind it. */}
-                    {column.tasks.length >= LIST_SETTLED_WINDOW
-                      ? 'Show all'
-                      : `Show all ${String(column.tasks.length)}`}
-                  </Button>
-                ) : isReady(column) ? (
+                isReady(column) ? (
                   // Hovered, it takes a card's tone, the column's own step up.
                   <CreateButton
                     label="Add Task"
@@ -334,6 +347,17 @@ function BoardColumns({
               }
             >
               {cards}
+              {drawnOf(column) < column.tasks.length ||
+              (isDone(column) && !showAllDone && column.tasks.length >= LIST_SETTLED_WINDOW) ? (
+                <LoadMoreRow
+                  // A new row per page, so one still in view after a page lands asks again.
+                  key={drawnOf(column)}
+                  label="Show More"
+                  onMore={() => {
+                    drawMore(column);
+                  }}
+                />
+              ) : null}
             </BoardColumn>
           )}
           renderCard={(task) => {
