@@ -204,6 +204,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/models/status': 'No screen draws the model list.',
   '/status': 'No screen draws the status line.',
   '/settings/keep-awake': 'No screen draws a setting.',
+  '/settings/offsite-backup': 'No screen draws a setting.',
   '/settings/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/eval-suggest': "No screen draws the New Eval wizard's suggestion status.",

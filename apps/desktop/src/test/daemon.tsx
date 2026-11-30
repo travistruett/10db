@@ -5,6 +5,7 @@ import {
   EventsHead,
   KeepAwakeStatus,
   LanePermissionsDto,
+  OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
   PlanRecordDto,
@@ -273,6 +274,16 @@ export function baseHandlers(
     ),
     http.get(daemonUrl('/settings/keep-awake', base), () =>
       HttpResponse.json(KeepAwakeStatus.parse({ mode: 'while_running', active: false })),
+    ),
+    http.get(daemonUrl('/settings/offsite-backup', base), () =>
+      HttpResponse.json(
+        OffsiteBackupStatus.parse({
+          folder: null,
+          found: [],
+          notesFolder: '/Users/builder/Agents/notes',
+          last: null,
+        }),
+      ),
     ),
     http.get(daemonUrl('/settings/sessions', base), () =>
       HttpResponse.json({ notifyReplies: true }),

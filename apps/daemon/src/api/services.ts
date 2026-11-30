@@ -156,6 +156,7 @@ import type {
   WatchpointStatsDto,
   YourWatchpoints,
   KeepAwakeStatus,
+  OffsiteBackupStatus,
   LanePermissionsDto,
   LiveSystemsDto,
   TrustGrantDto,
@@ -918,6 +919,10 @@ export interface ApiServices extends PlanRecordServices {
   systemCheck(options: { readonly recheck: boolean }): Promise<SystemCheckDto>;
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
+  /** Settings › Backups: the folder the nightly backup is copied to, the folders offered, and the last copy. */
+  offsiteBackup(): OffsiteBackupStatus;
+  /** Null turns the copy off; a folder 10db did not offer is refused with OffsiteFolderRefused. */
+  setOffsiteBackup(folder: string | null): OffsiteBackupStatus;
   /** Settings › Watchpoints: the builder's own list, which starts as the starters. */
   yourWatchpoints(): YourWatchpoints;
   /** Replaces the builder's whole list. */

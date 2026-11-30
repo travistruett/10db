@@ -241,6 +241,7 @@ import {
 } from '../pass';
 import type { AgentSkill } from '../agent-skill';
 import type { KeepAwake } from '../keep-awake';
+import type { OffsiteBackup } from '../backups';
 import { releaseReplacedLaneRun, type Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { StatusService } from '../status';
@@ -381,6 +382,7 @@ export function createServices(deps: {
   /** Where each Slack workspace stands: Open leaves out what Waiting holds only while its workspace is connected. */
   readonly slackConnections: Pick<SlackConnections, 'connectedTeams'>;
   readonly keepAwake: KeepAwake;
+  readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
   readonly agentSkill: AgentSkill;
   /** The one gate in front of new lanes, for Factory's note. */
   readonly admission: Pick<Admission, 'status'>;
@@ -1164,6 +1166,8 @@ export function createServices(deps: {
     },
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
+    offsiteBackup: () => deps.offsite.status(),
+    setOffsiteBackup: (folder) => deps.offsite.setFolder(folder),
     agentSkill: () => deps.agentSkill.status(),
     setAgentSkill: (enabled) => deps.agentSkill.setEnabled(enabled),
     agentSkillInfo: () => ({ version: deps.agentSkill.shippedVersion() }),

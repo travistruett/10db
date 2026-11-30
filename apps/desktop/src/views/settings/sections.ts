@@ -20,6 +20,7 @@ export const SettingsSectionKey = {
   RoutingRules: 'routing-rules',
   Linear: 'linear',
   KeepAwake: 'keep-awake',
+  Backups: 'backups',
   Capacity: 'capacity',
   AgentSkill: 'agent-skill',
   Appearance: 'appearance',
@@ -102,6 +103,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section(SettingsSectionKey.Appearance, App, 'App', 'Appearance'),
   section(SettingsSectionKey.Updates, App, 'App', 'Updates'),
   section(SettingsSectionKey.KeepAwake, App, 'App', 'Keep-Awake'),
+  section(SettingsSectionKey.Backups, App, 'App', 'Backups'),
   section(SettingsSectionKey.Capacity, App, 'App', 'Capacity'),
   section(SettingsSectionKey.AgentSkill, App, 'App', 'Agent Skill'),
 ];

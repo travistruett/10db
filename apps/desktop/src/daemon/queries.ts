@@ -8,6 +8,7 @@ import {
   InboxPageDto,
   KeepAwakeStatus,
   LanePermissionsDto,
+  OffsiteBackupStatus,
   PickerProposalDto,
   ProjectDto,
   ProjectViewDto,
@@ -87,6 +88,7 @@ export const queryKeys = {
   workstreamChanges: (id: WorkstreamId | undefined, head: string | null, scope: ChangesScope) =>
     ['workstream-changes', id, head, scope] as const,
   keepAwake: ['keep-awake'],
+  offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
   lanePermissions: ['lane-permissions'],
   system: ['system'],
@@ -403,6 +405,15 @@ export function useKeepAwake() {
   return useQuery({
     queryKey: queryKeys.keepAwake,
     queryFn: async () => readJson(await client.settings['keep-awake'].$get(), KeepAwakeStatus),
+  });
+}
+
+export function useOffsiteBackup() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: queryKeys.offsiteBackup,
+    queryFn: async () =>
+      readJson(await client.settings['offsite-backup'].$get(), OffsiteBackupStatus),
   });
 }
 
@@ -762,6 +773,22 @@ export function useSetKeepAwake() {
       readJson(await client.settings['keep-awake'].$put({ json: { mode } }), KeepAwakeStatus),
     onSuccess: (status) => {
       queryClient.setQueryData(queryKeys.keepAwake, status);
+    },
+  });
+}
+
+/** Null stops copying; the daemon refuses a folder it did not offer. */
+export function useSetOffsiteBackup() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (folder: string | null) =>
+      readJson(
+        await client.settings['offsite-backup'].$put({ json: { folder } }),
+        OffsiteBackupStatus,
+      ),
+    onSuccess: (status) => {
+      queryClient.setQueryData(queryKeys.offsiteBackup, status);
     },
   });
 }
