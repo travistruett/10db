@@ -332,7 +332,10 @@ export function createWatcher(deps: {
     watched.get(root)?.handle.close();
     watched.delete(root);
     pending.delete(root);
-    notHousekeeping.delete(root);
+    // A batch still queued or running in this checkout keeps its verdicts until it has settled.
+    void (queues.get(root) ?? Promise.resolve()).then(() => {
+      if (!watched.has(root)) notHousekeeping.delete(root);
+    });
     heldStrays.delete(root);
     strayTimers.get(root)?.cancel();
     strayTimers.delete(root);
