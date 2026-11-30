@@ -23,7 +23,12 @@ import type {
   ToolDecision,
   TurnResult,
 } from './types';
-import { mapClaudeStreamEvent, unstreamedTextId, type ClaudeStreamState } from './claude-stream';
+import {
+  mapClaudeStreamEvent,
+  tallyAssistantUsage,
+  unstreamedTextId,
+  type ClaudeStreamState,
+} from './claude-stream';
 import type { ClaudeToolCalls } from './claude-tool-calls';
 
 export const SUMMARY_CHARS = 200;
@@ -168,6 +173,9 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
     const events: SessionEvent[] = [];
     // A subagent's text is its own conversation: it shows as activity, never as the session's message.
     const own = msg.parent_tool_use_id === null;
+    // First, so the context reading this frame leads to finds the call counted.
+    const usage = own ? tallyAssistantUsage(ctx.stream, msg.message.id, msg.message.usage) : null;
+    if (usage !== null) events.push(usage);
     for (const block of msg.message.content) {
       if (block.type === 'text') {
         const text = block.text.trim();
@@ -222,6 +230,9 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
         inputTokens: usage.input_tokens + usage.cache_creation_input_tokens,
         outputTokens: usage.output_tokens,
         cachedTokens: usage.cache_read_input_tokens,
+        cacheWriteTokens: usage.cache_creation_input_tokens,
+        // The session's calls so far, which the adapter passes on as they are.
+        calls: ctx.stream.usage.calls,
         costUsd: msg.total_cost_usd,
       },
     ];

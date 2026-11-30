@@ -26,6 +26,7 @@ export * from './goal-removal';
 export * from './folder-lanes';
 export * from './goal-discussion';
 export * from './goals';
+export * from './handoff-crossings';
 export * from './handoffs';
 export * from './hazard-assessment';
 export * from './holds';
