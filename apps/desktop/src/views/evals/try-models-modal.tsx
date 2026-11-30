@@ -122,6 +122,8 @@ function SweepWindow({
   const running = sweep.state === EvalSweepState.Running;
   const stopping = stop.isPending || stop.isSuccess;
   const switchTo = useSwitchEvalModel(projectId, suiteKey);
+  // The daemon keeps the filed task, so a reopened window links it instead of offering the button again.
+  const filed = sweep.switchTask ?? switchTo.data ?? null;
   return (
     <Stack gap="sm" data-testid="sweep-window">
       <Group justify="space-between" wrap="nowrap">
@@ -188,16 +190,14 @@ function SweepWindow({
         </Text>
       )}
       {sweep.state === EvalSweepState.Found && sweep.winner !== null ? (
-        switchTo.data ? (
+        filed !== null ? (
           <Text size="sm">
             Task created:{' '}
             <Anchor
               onClick={onClose}
-              renderRoot={(props) => (
-                <Link {...props} to="/board" search={{ task: switchTo.data.id }} />
-              )}
+              renderRoot={(props) => <Link {...props} to="/board" search={{ task: filed.id }} />}
             >
-              {switchTo.data.title}
+              {filed.title}
             </Anchor>
             . An agent edits the binding; the suites on the slot show "not run" until you run them.
           </Text>

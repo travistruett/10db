@@ -110,7 +110,7 @@ const TAIL_BYTES = 4096;
 const TIMEOUT_EXIT = 124;
 const ABORT_EXIT = 130;
 /** The exit code of a gate whose sandbox could not start, as a shell reports a command it can't run. */
-const UNSTARTED_EXIT = 126;
+export const UNSTARTED_EXIT = 126;
 
 /** What to spawn: the gate's sandbox, or with none, the command itself. */
 interface Spawnable {

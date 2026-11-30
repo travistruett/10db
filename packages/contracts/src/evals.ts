@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AccountKind } from './accounts';
 import { PathPattern } from './entities';
-import { AccountId, EvalLiveRunId, EvalSweepId, ProjectId } from './ids';
+import { AccountId, EvalLiveRunId, EvalSweepId, ProjectId, TaskId } from './ids';
 import {
   isSandboxManagedEnvName,
   isSandboxRuntimeEnvName,
@@ -672,6 +672,8 @@ export const NewEvalRequest = z.strictObject({
   pick: z.enum(EvalPick).nullable().default(null),
   /** Tracked paths the behavior lives in; the lane reads them, and they pick the task's areas. */
   where: z.array(BriefPath).max(20).default([]),
+  /** The suite Let 10db Pick Models asks for, so a second click finds the task the first one filed. */
+  suiteKey: EvalSuiteKey.optional(),
   origin: z
     .enum([NewEvalOrigin.Page, NewEvalOrigin.Gap, NewEvalOrigin.PlanEval, NewEvalOrigin.PickModels])
     .default('page'),
@@ -864,6 +866,10 @@ export const EvalLiveBillingDto = z.object({
 });
 export type EvalLiveBillingDto = z.infer<typeof EvalLiveBillingDto>;
 
+/** A task an eval window filed and that is still open, so the window links it instead of filing it again. */
+export const EvalFiledTaskDto = z.object({ id: TaskId, title: z.string() });
+export type EvalFiledTaskDto = z.infer<typeof EvalFiledTaskDto>;
+
 /** What the confirm window shows before a Run: the command and everything it may touch. */
 export const EvalLivePreviewDto = z.object({
   suiteKey: EvalSuiteKey,
@@ -886,6 +892,8 @@ export const EvalLivePreviewDto = z.object({
   previewHash: z.string(),
   refusal: z.enum(EvalLiveRefusal).nullable(),
   running: EvalLiveRunDto.nullable(),
+  /** The task Let 10db Pick Models filed for the suite; absent where a response doesn't read it. */
+  pickModelsTask: EvalFiledTaskDto.nullable().optional(),
 });
 export type EvalLivePreviewDto = z.infer<typeof EvalLivePreviewDto>;
 
@@ -956,6 +964,8 @@ export const EvalSweepDto = z.object({
   capUsd: z.number(),
   spentUsd: z.number(),
   winner: z.string().nullable(),
+  /** The task Switch to the winner filed; absent where a response doesn't read it. */
+  switchTask: EvalFiledTaskDto.nullable().optional(),
   steps: z.array(
     z.object({
       model: z.string(),

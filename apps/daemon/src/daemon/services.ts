@@ -63,6 +63,10 @@ import {
   type TaskInput,
   type EvalCandidateDto,
   type EvalSuiteKey,
+  type EvalSweepDto,
+  type EvalSwitchBody,
+  NewEvalOrigin,
+  type NewEvalBody,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -202,6 +206,9 @@ import { adoptGoal } from '../goals';
 import { classifyPath } from '../guard';
 import { taskSession } from '../chat';
 import {
+  FiledEvalTask,
+  fileEvalTaskOnce,
+  filedEvalTask,
   suitesOfTasks,
   type EvalLiveRuns,
   type EvalSweeps,
@@ -579,6 +586,58 @@ export function createServices(deps: {
     return task;
   }
 
+  /** A sweep with the task Switch to its winner already filed, so a reopened window links it. */
+  const withSwitchTask = (sweep: EvalSweepDto): EvalSweepDto => ({
+    ...sweep,
+    switchTask:
+      sweep.winner === null
+        ? null
+        : filedEvalTask(db, FiledEvalTask.switchTo(sweep.projectId, sweep.suiteKey, sweep.winner)),
+  });
+
+  /** The project's catch-all area, or its first, for a task whose files name none. */
+  const fallbackAreas = (project: ProjectDto): string[] => [
+    (project.areas.find((a) => a.catchAll === true) ?? project.areas[0])?.name ?? '',
+  ];
+
+  async function fileNewEvalTask(projectId: ProjectId, request: NewEvalBody): Promise<TaskDto> {
+    const project = getProject(db, projectId);
+    const draft = await deps.evals.draftTask(projectId, project.repoPath, request);
+    // The task works in the areas the behavior's files fall in.
+    const named = new Set(
+      request.where.flatMap((path) => classifyPath(path, project.areas, []).areas),
+    );
+    return makeTask(projectId, {
+      title: draft.title,
+      why: draft.why,
+      description: draft.description,
+      acceptanceCriteria: [...draft.acceptanceCriteria],
+      areas: named.size > 0 ? [...named] : fallbackAreas(project),
+    });
+  }
+
+  async function fileSwitchTask(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+    request: EvalSwitchBody,
+  ): Promise<TaskDto> {
+    const project = getProject(db, projectId);
+    const draft = await deps.evals.draftSwitch(projectId, project.repoPath, suiteKey, request);
+    // A covered glob names its folder by the literal text before its first wildcard.
+    const named = new Set(
+      draft.coveredPaths.flatMap(
+        (glob) => classifyPath(glob.split(/[*?[{]/u)[0] ?? '', project.areas, []).areas,
+      ),
+    );
+    return makeTask(projectId, {
+      title: draft.title,
+      why: draft.why,
+      description: draft.description,
+      acceptanceCriteria: [...draft.acceptanceCriteria],
+      areas: named.size > 0 ? [...named] : fallbackAreas(project),
+    });
+  }
+
   async function refuseMissingLandingBranch(
     project: ProjectDto,
     landing: TaskLanding | undefined,
@@ -691,45 +750,19 @@ export function createServices(deps: {
       );
     },
     createTask: makeTask,
-    async newEvalTask(projectId, request) {
-      const project = getProject(db, projectId);
-      const draft = await deps.evals.draftTask(projectId, project.repoPath, request);
-      // The task works in the areas the behavior's files fall in; with none named, in the project's catch-all or first.
-      const named = new Set(
-        request.where.flatMap((path) => classifyPath(path, project.areas, []).areas),
-      );
-      const areas =
-        named.size > 0
-          ? [...named]
-          : [(project.areas.find((a) => a.catchAll === true) ?? project.areas[0])?.name ?? ''];
-      return makeTask(projectId, {
-        title: draft.title,
-        why: draft.why,
-        description: draft.description,
-        acceptanceCriteria: [...draft.acceptanceCriteria],
-        areas,
-      });
+    newEvalTask(projectId, request) {
+      const key =
+        request.origin === NewEvalOrigin.PickModels && request.suiteKey !== undefined
+          ? FiledEvalTask.pickModels(projectId, request.suiteKey)
+          : null;
+      return fileEvalTaskOnce(deps.state, key, () => fileNewEvalTask(projectId, request));
     },
-    async switchEvalModel(projectId, suiteKey, request) {
-      const project = getProject(db, projectId);
-      const draft = await deps.evals.draftSwitch(projectId, project.repoPath, suiteKey, request);
-      // A covered glob names its folder by the literal text before its first wildcard.
-      const named = new Set(
-        draft.coveredPaths.flatMap(
-          (glob) => classifyPath(glob.split(/[*?[{]/u)[0] ?? '', project.areas, []).areas,
-        ),
+    switchEvalModel(projectId, suiteKey, request) {
+      return fileEvalTaskOnce(
+        deps.state,
+        FiledEvalTask.switchTo(projectId, suiteKey, request.model),
+        () => fileSwitchTask(projectId, suiteKey, request),
       );
-      const areas =
-        named.size > 0
-          ? [...named]
-          : [(project.areas.find((a) => a.catchAll === true) ?? project.areas[0])?.name ?? ''];
-      return makeTask(projectId, {
-        title: draft.title,
-        why: draft.why,
-        description: draft.description,
-        acceptanceCriteria: [...draft.acceptanceCriteria],
-        areas,
-      });
     },
     holdTask: (taskId) => deps.state.write((ctx) => holdTask(ctx, taskId)),
     settleSizing: (taskIds) => deps.sizing.settled(taskIds, deps.sizingWaitMs),
@@ -1257,8 +1290,12 @@ export function createServices(deps: {
       return deps.evals.suite(projectId, getProject(db, projectId).repoPath, key, run);
     },
     evalCandidates: (projectId, suiteKey) => deps.evalCandidates(projectId, suiteKey),
-    evalLivePreview(projectId, suiteKey, models) {
-      return deps.evalLive.preview(projectId, suiteKey, models);
+    async evalLivePreview(projectId, suiteKey, models) {
+      const preview = await deps.evalLive.preview(projectId, suiteKey, models);
+      return {
+        ...preview,
+        pickModelsTask: filedEvalTask(db, FiledEvalTask.pickModels(projectId, suiteKey)),
+      };
     },
     evalLiveBilling(projectId, suiteKey, accountId) {
       return deps.evalLive.billing(projectId, suiteKey, accountId);
@@ -1268,10 +1305,11 @@ export function createServices(deps: {
     },
     latestEvalSweep(projectId, suiteKey) {
       getProject(db, projectId);
-      return deps.evalSweeps.latest(projectId, suiteKey);
+      const sweep = deps.evalSweeps.latest(projectId, suiteKey);
+      return sweep === null ? null : withSwitchTask(sweep);
     },
     getEvalSweep(projectId, sweepId) {
-      return deps.evalSweeps.get(projectId, sweepId);
+      return withSwitchTask(deps.evalSweeps.get(projectId, sweepId));
     },
     stopEvalSweep(projectId, sweepId) {
       return deps.evalSweeps.stop(projectId, sweepId);
