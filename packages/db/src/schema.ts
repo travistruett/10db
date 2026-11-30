@@ -30,6 +30,7 @@ import type {
   DeviceId,
   EvalLiveRunId,
   EvalLiveRunState,
+  EvalLiveSpend,
   EvalSuiteKey,
   EvalSweepId,
   EvalSweepKind,
@@ -3013,7 +3014,10 @@ export const evalLiveRuns = sqliteTable(
     docker: integer('docker', { mode: 'boolean' }).notNull(),
     hostsJson: text('hosts_json').notNull(),
     envFilesJson: text('env_files_json').notNull(),
-    state: text('state').$type<EvalLiveRunState>().notNull(),
+    /** A capped run is stored `stopped` with `capped_at` set, so the state check needs no rebuild. */
+    state: text('state')
+      .$type<Exclude<EvalLiveRunState, typeof EvalLiveRunState.Capped>>()
+      .notNull(),
     startedAt: text('started_at').notNull(),
     endedAt: text('ended_at'),
     exitCode: integer('exit_code'),
@@ -3025,6 +3029,15 @@ export const evalLiveRuns = sqliteTable(
     modelsJson: text('models_json'),
     /** The sweep this run is a step of; no foreign key, so a sweep's row never blocks a run's. */
     sweepId: text('sweep_id').$type<EvalSweepId>(),
+    /** The account the run bills; no foreign key, so removing an account keeps its runs. Null for none. */
+    accountId: text('account_id').$type<AccountId>(),
+    /** How the run's spend is counted on that account; null when it bills none. */
+    spendMode: text('spend_mode').$type<EvalLiveSpend>(),
+    capUsd: real('cap_usd'),
+    /** Spend so far while running, then what the run cost; null when unknown. */
+    spentUsd: real('spent_usd'),
+    /** When spend reached the cap and 10db stopped the run. */
+    cappedAt: text('capped_at'),
   },
   (t) => [
     index('eval_live_runs_project_idx').on(t.projectId, t.suiteKey, t.startedAt),

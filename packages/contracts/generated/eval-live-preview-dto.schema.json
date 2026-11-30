@@ -124,7 +124,8 @@
             "manifest_changed",
             "busy",
             "no_models",
-            "bad_model"
+            "bad_model",
+            "spend_unreadable"
           ]
         },
         {
@@ -159,7 +160,8 @@
                 "failed",
                 "stopped",
                 "timed_out",
-                "interrupted"
+                "interrupted",
+                "capped"
               ]
             },
             "startedAt": {
@@ -191,6 +193,50 @@
             },
             "stopping": {
               "type": "boolean"
+            },
+            "accountId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "accountLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "spend": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "reported",
+                    "unmeasured"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "capUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "spentUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -204,12 +250,102 @@
             "tail",
             "costShownUsd",
             "stopRan",
-            "stopping"
+            "stopping",
+            "accountId",
+            "accountLabel",
+            "spend",
+            "capUsd",
+            "spentUsd"
           ]
         },
         {
           "type": "null"
         }
+      ]
+    },
+    "billing": {
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "label": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "claude_subscription",
+                  "anthropic_api_key",
+                  "bedrock",
+                  "openai_api_key",
+                  "codex_signin",
+                  "openrouter"
+                ]
+              },
+              "spend": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "reported",
+                  "unmeasured"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "kind",
+              "spend"
+            ]
+          }
+        },
+        "accountId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estimateUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "defaultCapUsd": {
+          "type": "number"
+        },
+        "keyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "keyLimitRemainingUsd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "accounts",
+        "accountId",
+        "estimateUsd",
+        "defaultCapUsd",
+        "keyLimitUsd",
+        "keyLimitRemainingUsd"
       ]
     }
   },
@@ -227,6 +363,7 @@
     "lastRunCostUsd",
     "previewHash",
     "refusal",
-    "running"
+    "running",
+    "billing"
   ]
 }

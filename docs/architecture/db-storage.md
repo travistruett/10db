@@ -162,6 +162,11 @@ these stores. Add a line here when a migration adds or changes a store.
   live run). Gone with its project. `insertEvalSweep` inserts only when the project has no `running` sweep;
   `updateRunningEvalSweep` moves or ends a row only while it is `running`, so an ended sweep never changes again.
   `eval_live_runs` gains `models_json` (the models a step picked) and `sweep_id` (no foreign key).
+- Live run billing, migration 0130 (generated, `ALTER TABLE … ADD` only): `eval_live_runs` gains `account_id` (the
+  account the run bills, no foreign key), `spend_mode` (`live`, `reported`, `unmeasured`), `cap_usd`, `spent_usd`
+  (spend so far while running, then the cost) and `capped_at`. A capped run is stored `stopped` with `capped_at`
+  set, and `evalLiveRunStateOf` reads it as `capped`, so the state check needed no table rebuild.
+  `setEvalLiveRunSpent` writes spend only while the row is `running`.
 - Goal discussions, no migration: the app setting `goal-discussion.<planId>` holds the goal a Plan session was
   started to discuss (`store/goal-discussion.ts`: `recordGoalDiscussion`, `discussedGoalOfPlan`, read through zod),
   so its additions may name that goal (`decisions/2026-11-28-a-session-started-to-discuss-a-goal-may-add-tasks-under-it.md`).

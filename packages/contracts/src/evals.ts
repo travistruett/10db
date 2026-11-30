@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { AccountKind } from './accounts';
 import { PathPattern } from './entities';
-import { EvalLiveRunId, EvalSweepId, ProjectId } from './ids';
+import { AccountId, EvalLiveRunId, EvalSweepId, ProjectId } from './ids';
 import { isSandboxManagedEnvName } from './sandbox-env-names';
 
 /** A result file format 10db reads. 10db defines no eval format of its own; each is a project's. */
@@ -705,8 +706,24 @@ export const EvalLiveRunState = {
   TimedOut: 'timed_out',
   /** The daemon stopped or crashed under it. */
   Interrupted: 'interrupted',
+  /** Spend reached the cap the builder set, and 10db stopped it. */
+  Capped: 'capped',
 } as const;
 export type EvalLiveRunState = (typeof EvalLiveRunState)[keyof typeof EvalLiveRunState];
+
+/** How 10db counts what a live run spends on the account it bills. */
+export const EvalLiveSpend = {
+  /** Read from the account's key while the run goes, so the cap stops it. */
+  Live: 'live',
+  /** Taken from the cost the eval's own report gives when it ends; nothing stops it at the cap. */
+  Reported: 'reported',
+  /** The account says nothing 10db can read about what a run spent. */
+  Unmeasured: 'unmeasured',
+} as const;
+export type EvalLiveSpend = (typeof EvalLiveSpend)[keyof typeof EvalLiveSpend];
+
+/** The most a live run's spend cap may be, in dollars. */
+export const EVAL_LIVE_MAX_CAP_USD = 500;
 
 /** Why a live run is refused before it starts. */
 export const EvalLiveRefusal = {
@@ -717,6 +734,8 @@ export const EvalLiveRefusal = {
   Busy: 'busy',
   NoModels: 'no_models',
   BadModel: 'bad_model',
+  /** The account's spend could not be read before the run, so its cap could not be held. */
+  SpendUnreadable: 'spend_unreadable',
 } as const;
 export type EvalLiveRefusal = (typeof EvalLiveRefusal)[keyof typeof EvalLiveRefusal];
 
@@ -744,8 +763,42 @@ export const EvalLiveRunDto = z.object({
   stopRan: z.boolean(),
   /** Stop was pressed (or the run is being ended) and the run has not settled yet. */
   stopping: z.boolean(),
+  /** The account the run bills; null for a run started before runs named one, or a sweep's step. */
+  accountId: AccountId.nullable(),
+  /** That account's label, or null when it is gone. */
+  accountLabel: z.string().nullable(),
+  /** How the run's spend is counted; null when it bills no account. */
+  spend: z.enum(EvalLiveSpend).nullable(),
+  /** The spend cap the builder set, in dollars. */
+  capUsd: z.number().nullable(),
+  /** What the run has spent so far, or what it cost once it ended; null when unknown. */
+  spentUsd: z.number().nullable(),
 });
 export type EvalLiveRunDto = z.infer<typeof EvalLiveRunDto>;
+
+/** An account a live run can bill, and how its spend would be counted. */
+export const EvalLiveBillingAccountDto = z.object({
+  id: AccountId,
+  label: z.string(),
+  kind: z.enum(AccountKind),
+  spend: z.enum(EvalLiveSpend),
+});
+export type EvalLiveBillingAccountDto = z.infer<typeof EvalLiveBillingAccountDto>;
+
+/** Who pays for a Run, what it should cost, and the cap the confirm window starts at. */
+export const EvalLiveBillingDto = z.object({
+  /** The builder's accounts that are not archived. */
+  accounts: z.array(EvalLiveBillingAccountDto),
+  /** The account these figures are for: the one asked for, else the project's. */
+  accountId: AccountId.nullable(),
+  /** What the suite's last run cost; null when no run has said. */
+  estimateUsd: z.number().nullable(),
+  defaultCapUsd: z.number(),
+  /** The limit the builder set on the account's OpenRouter key, and what is left of it; null when none. */
+  keyLimitUsd: z.number().nullable(),
+  keyLimitRemainingUsd: z.number().nullable(),
+});
+export type EvalLiveBillingDto = z.infer<typeof EvalLiveBillingDto>;
 
 /** What the confirm window shows before a Run: the command and everything it may touch. */
 export const EvalLivePreviewDto = z.object({
@@ -767,10 +820,17 @@ export const EvalLivePreviewDto = z.object({
   previewHash: z.string(),
   refusal: z.enum(EvalLiveRefusal).nullable(),
   running: EvalLiveRunDto.nullable(),
+  billing: EvalLiveBillingDto,
 });
 export type EvalLivePreviewDto = z.infer<typeof EvalLivePreviewDto>;
 
-export const RunEvalLiveBody = z.strictObject({ previewHash: z.string().min(1).max(128) });
+export const RunEvalLiveBody = z.strictObject({
+  previewHash: z.string().min(1).max(128),
+  /** The account the run bills; absent is the project's own. */
+  accountId: AccountId.optional(),
+  /** The spend cap in dollars; absent is the window's default. */
+  capUsd: z.number().positive().max(EVAL_LIVE_MAX_CAP_USD).optional(),
+});
 export type RunEvalLiveBody = z.infer<typeof RunEvalLiveBody>;
 
 /** `eval.live_run_changed`: a live run started, was asked to stop, or ended. */
