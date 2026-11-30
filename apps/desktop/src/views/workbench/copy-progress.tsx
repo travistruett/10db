@@ -2,6 +2,7 @@ import { PassCopyState, PassCopyStep, type PassDto, type ProjectViewDto } from '
 import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
+import { withoutTerminalCodes } from '../../conversation';
 import { useNow } from '../../shell/relative';
 import { COPY_STEPS, elapsedWords, stepIndexOf } from './copy-state';
 
@@ -16,11 +17,19 @@ export interface CopyProgressProps {
   readonly onDiscard: () => void;
 }
 
+/** A failure before the app is started: its own sentence says all there is to say. */
+const isOwnSentence = (step: PassCopyStep | null): boolean =>
+  step === PassCopyStep.Cut || step === PassCopyStep.Install;
+
 /** When each state of the copy was first drawn, so the running one can say how long it has run. */
-function useStateSince(state: PassCopyState, now: number): number {
-  const [seen, setSeen] = useState<{ state: PassCopyState; at: number }>({ state, at: now });
-  if (seen.state !== state) setSeen({ state, at: now });
-  return seen.at;
+function useStateSince(state: PassCopyState, now: number) {
+  const [seen, setSeen] = useState<{
+    state: PassCopyState;
+    at: number;
+    went: ReadonlySet<PassCopyState>;
+  }>({ state, at: now, went: new Set([state]) });
+  if (seen.state !== state) setSeen({ state, at: now, went: new Set(seen.went).add(state) });
+  return seen;
 }
 
 /**
@@ -32,7 +41,7 @@ export function CopyProgress(props: CopyProgressProps) {
   const { project, pass, onRetry, onAllowLocalhost, onDiscard } = props;
   const { copy } = pass;
   const now = useNow(1000);
-  const since = useStateSince(copy.state, now);
+  const { at: since, went } = useStateSince(copy.state, now);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (job: () => Promise<unknown>) => {
@@ -47,7 +56,7 @@ export function CopyProgress(props: CopyProgressProps) {
     }
   };
   const discard = (
-    <Button variant="default" size="sm" onClick={onDiscard} disabled={busy}>
+    <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
       Discard
     </Button>
   );
@@ -57,13 +66,13 @@ export function CopyProgress(props: CopyProgressProps) {
       <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
         <Stack gap="sm">
           <Text fw={600}>
-            {copy.failedStep === PassCopyStep.Cut ? (copy.problem ?? headline) : headline}
+            {isOwnSentence(copy.failedStep) ? (copy.problem ?? headline) : headline}
           </Text>
-          {copy.failedStep !== PassCopyStep.Cut && copy.problem !== null ? (
+          {!isOwnSentence(copy.failedStep) && copy.problem !== null ? (
             <Text size="sm">{copy.problem}</Text>
           ) : null}
           {copy.tried.map((line) => (
-            <Text key={line} size="sm" c="dimmed">
+            <Text key={line} size="xs" c="dimmed">
               {line}
             </Text>
           ))}
@@ -75,7 +84,7 @@ export function CopyProgress(props: CopyProgressProps) {
           )}
           <Group gap="sm">
             <Button
-              size="sm"
+              size="xs"
               loading={busy}
               onClick={() => {
                 void run(onRetry);
@@ -101,7 +110,7 @@ export function CopyProgress(props: CopyProgressProps) {
           )}
           <Group gap="sm">
             <Button
-              size="sm"
+              size="xs"
               loading={busy}
               onClick={() => {
                 void run(async () => {
@@ -112,7 +121,7 @@ export function CopyProgress(props: CopyProgressProps) {
             >
               Allow Localhost
             </Button>
-            <Button variant="default" size="sm" onClick={onDiscard} disabled={busy}>
+            <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
               Cancel
             </Button>
           </Group>
@@ -126,15 +135,18 @@ export function CopyProgress(props: CopyProgressProps) {
     <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
       <Stack gap="sm">
         <Stack gap={4} role="status">
-          {COPY_STEPS.slice(0, current + 1).map((step, n) => (
-            <Group key={step.state} gap="xs" wrap="nowrap">
-              {n < current ? <IconCheck size={14} stroke={1.5} aria-hidden /> : null}
-              <Text size="sm" {...(n < current ? { c: 'dimmed' } : {})}>
-                {step.words(project.name)}
-                {n === current && elapsed !== null ? ` ${elapsed}` : ''}
-              </Text>
-            </Group>
-          ))}
+          {COPY_STEPS.slice(0, current + 1)
+            // A copy with no stack to set up never went through that step.
+            .filter((step) => step.state !== PassCopyState.SettingUp || went.has(step.state))
+            .map((step, n, shown) => (
+              <Group key={step.state} gap="xs" wrap="nowrap">
+                {n < shown.length - 1 ? <IconCheck size={14} stroke={1.5} aria-hidden /> : null}
+                <Text size="sm" {...(n < shown.length - 1 ? { c: 'dimmed' } : {})}>
+                  {step.words(project.name)}
+                  {n === shown.length - 1 && elapsed !== null ? ` ${elapsed}` : ''}
+                </Text>
+              </Group>
+            ))}
         </Stack>
         <Group gap="sm">{discard}</Group>
       </Stack>
@@ -168,7 +180,7 @@ function FailureTail({ tail }: { readonly tail: string | null }) {
           aria-label="The failed step's output"
           style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
         >
-          {tail}
+          {withoutTerminalCodes(tail)}
         </Text>
       ) : null}
     </Stack>

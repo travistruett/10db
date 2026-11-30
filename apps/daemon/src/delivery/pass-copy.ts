@@ -492,9 +492,9 @@ export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: 
   const pass = getPass(ctx.state.db, passId);
   const waiting = pass.copy.state === PassCopyState.NeedsLocalhost;
   if (pass.state !== PassState.Open || (pass.copy.state !== PassCopyState.Failed && !waiting))
-    throw new ConflictError(`The copy of pass "${pass.name}" is not waiting for Try Again`);
+    throw new ConflictError("This pass's copy is not waiting for Try Again");
   if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
-    throw new ConflictError(`Allow localhost is still off for the project of pass "${pass.name}"`);
+    throw new ConflictError("Allow localhost is still off for this pass's project");
   const again =
     waiting || pass.copy.failedStep === PassCopyStep.App
       ? PassCopyState.Starting
