@@ -460,6 +460,7 @@ import {
   createShapeJev,
   createShapeService,
   gitTrackedFiles,
+  reviewerHooks,
   shapeAgentModels,
   type ShapeLaunch,
 } from '../shape';
@@ -3464,6 +3465,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     loginEnv: () => launcher.projectEnv(),
     builderHome,
   });
+  // A Plan's reviewers that 10db starts as sessions of their own, where the account runs no subagents.
+  exploreEngine.register(
+    ConversationOwnerKind.Reviewer,
+    reviewerHooks({
+      state,
+      log: logger.child({ component: 'shape-reviewer' }),
+      mcp: {
+        get url() {
+          return mcpUrl;
+        },
+      },
+      runs: shape.reviewerRuns,
+      planFilesDir: (shapeId) => shape.planParts.filesDir(shapeId),
+      launch: conversationLaunch,
+      ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
+    }),
+  );
   exploreEngine.register(
     ConversationOwnerKind.Reporter,
     reporterHooks({

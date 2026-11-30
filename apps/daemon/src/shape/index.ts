@@ -24,6 +24,8 @@ export {
   shapeToolset,
 } from './policy';
 export { PIN_IMPORTED } from './rounds';
+export { reviewerHooks } from './reviewer-owner';
+export type { ReviewerRuns } from './reviewer-runs';
 export type { PlanParts } from './plan-parts';
 export { createShapeJev, shadowAgreement } from './jev';
 export {

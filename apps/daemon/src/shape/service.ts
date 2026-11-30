@@ -113,6 +113,7 @@ import {
   reviewEfforts,
   unrehearsedTasks,
 } from './review';
+import { createReviewerRuns, type ReviewerRuns } from './reviewer-runs';
 import {
   dropProposal as dropRow,
   editProposal as editRow,
@@ -218,19 +219,21 @@ export interface ShapeService {
   restoreProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   dropProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   /**
-   * Rehearse (spec §7): queues a turn in which the session has the rehearsal reviewer read each
-   * proposed task that has no mark at its current hash, narrowed to `proposalIds` when given. Opening
-   * the Convert modal asks for it too. `nothing` when every task has its mark; `running` when a
-   * rehearsal turn is already queued or running.
+   * Rehearse (spec §7): has the rehearsal reviewer read each proposed task that has no mark at its
+   * current hash, narrowed to `proposalIds` when given: a turn in which the session launches it, or, where
+   * the account's sessions run no subagents, one reviewer session per task that 10db starts. Opening the
+   * Convert modal asks for it too. `nothing` when every task has its mark; `running` while a rehearsal
+   * waits or runs.
    */
   rehearse(
     shapeId: ShapeId,
     proposalIds?: readonly ShapeProposalId[],
   ): { status: 'started' | 'running' | 'nothing'; tasks: number };
   /**
-   * Plan review: queues a turn in which the session has each goal and loose task (`proposalIds` when
-   * given, else every pending one) reviewed for scope and engineering, by the reviewers where it has
-   * them and itself where it has none. `running` when a review turn is already queued or running.
+   * Plan review: has each goal and loose task (`proposalIds` when given, else every pending one) reviewed
+   * for scope and engineering: a turn in which the session launches both reviewers, or, where the account's
+   * sessions run no subagents, a scope and an engineering session that 10db starts, after a turn in which the
+   * plan's session writes the specs still missing. `running` while a review waits or runs.
    */
   review(
     shapeId: ShapeId,
@@ -238,9 +241,10 @@ export interface ShapeService {
   ): { status: 'started' | 'running' | 'nothing'; tasks: number };
   /**
    * Design review: for each pending task (`proposalIds` when given) that has a mock-up and a page area,
-   * draws the mock-up and shoots the page as it is now, then queues a turn in which the session has them
-   * compared with the app and the project's `DESIGN.md`. `nothing` when no task has both; `running` while
-   * a review press waits or its turn runs, or the pictures are still being taken.
+   * draws the mock-up and shoots the page as it is now, then has them compared with the app and the project's
+   * `DESIGN.md`: in a turn of the session, or, where its sessions run no subagents, in a design reviewer
+   * session 10db starts. `nothing` when no task has both; `running` while a review waits or runs, or the
+   * pictures are still being taken.
    */
   designReview(
     shapeId: ShapeId,
@@ -319,6 +323,8 @@ export interface ShapeService {
   readonly toolsFor: ShapeToolsFor;
   /** What a chat with a plan adds to its session, which the chat's hooks compose. */
   readonly planParts: PlanParts;
+  /** The plan reviewers 10db starts as sessions of their own, where the account's sessions run no subagents. */
+  readonly reviewerRuns: ReviewerRuns;
   /** Jev's shadow decisions hear a builder message of a chat with a plan; it never throws. */
   heard(conversationId: ConversationId, itemId: ConversationItemId): void;
   /** Resolves when no turn is running or queued. */
@@ -418,6 +424,16 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       });
     });
   };
+  const reviewerRuns = createReviewerRuns({
+    state,
+    log,
+    clock,
+    engine,
+    announce,
+    notice: (shapeId, text) => {
+      say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, text);
+    },
+  });
 
   // What the ceremony rule reads about a project: the files git tracks, kept for a short while so the
   // screen refreshing on every transcript line doesn't list a large repository each time.
@@ -998,6 +1014,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     toolsFor,
     planParts,
+    reviewerRuns,
     heard(conversationId, itemId) {
       const shapeId = planOfConversation(state.db, conversationId);
       if (shapeId !== null) void deps.jev?.heard(shapeId, itemId);
@@ -1020,6 +1037,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     async close() {
       shuttingDown = true;
+      reviewerRuns.stop();
       await engine.close();
     },
   };
