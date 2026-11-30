@@ -22,6 +22,7 @@ function run(over: Partial<ReporterRun> = {}): ReporterRun {
     uploads: new Map(),
     noteSteers: false,
     pickedStatuses: new Set(),
+    pickedLabels: new Set(),
     ...over,
   };
 }
@@ -130,6 +131,53 @@ describe('judgeReporterCall', () => {
       run({ noteSteers: true }),
       call(`${L}save_issue`, { id: 'iss-119', state: 'Ready for Release' }),
       'allow',
+    ],
+    // The convention's label is added beside the status, never a label set replaced, even when the note steers.
+    [
+      'save_issue the state and label 10db picked',
+      run({ pickedStatuses: new Set(['In Review']), pickedLabels: new Set(['Ready for Release']) }),
+      call(`${L}save_issue`, {
+        id: 'iss-119',
+        state: 'In Review',
+        addLabels: ['Ready for Release'],
+      }),
+      'allow',
+    ],
+    [
+      'save_issue the label 10db picked, alone',
+      run({ pickedLabels: new Set(['Ready for Release']) }),
+      call(`${L}save_issue`, { id: 'iss-119', addLabels: ['Ready for Release'] }),
+      'allow',
+    ],
+    [
+      'save_issue a label 10db did not pick',
+      run({ pickedLabels: new Set(['Ready for Release']), noteSteers: true }),
+      call(`${L}save_issue`, { id: 'iss-119', addLabels: ['Live'] }),
+      'deny',
+    ],
+    [
+      'save_issue two labels',
+      run({ pickedLabels: new Set(['Ready for Release']) }),
+      call(`${L}save_issue`, { id: 'iss-119', addLabels: ['Ready for Release', 'Live'] }),
+      'deny',
+    ],
+    [
+      'save_issue the whole label set',
+      run({ pickedLabels: new Set(['Ready for Release']), noteSteers: true }),
+      call(`${L}save_issue`, { id: 'iss-119', labels: ['Ready for Release'] }),
+      'deny',
+    ],
+    [
+      'save_issue a label removed',
+      run({ pickedLabels: new Set(['Ready for Release']), noteSteers: true }),
+      call(`${L}save_issue`, { id: 'iss-119', removeLabels: ['Live'] }),
+      'deny',
+    ],
+    [
+      'save_issue with nothing to set',
+      run({ noteSteers: true }),
+      call(`${L}save_issue`, { id: 'iss-119' }),
+      'deny',
     ],
     [
       'save_issue 10db link',

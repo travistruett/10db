@@ -26,7 +26,7 @@ const LINEAR_READS: ReadonlySet<string> = new Set([
 
 /** The keys each allowed Linear write may carry; any other key refuses the call. */
 const WRITE_KEYS: Readonly<Record<string, readonly string[]>> = {
-  save_issue: ['id', 'state'],
+  save_issue: ['id', 'state', 'addLabels'],
   save_comment: ['issueId', 'body'],
   prepare_file_upload: ['filename', 'contentType', 'size'],
 };
@@ -71,6 +71,11 @@ export interface ReporterRun {
   readonly noteSteers: boolean;
   /** The status 10db picked this run (`report_linear_post`), its newest pick alone: with no steering note, the only one that may be set. */
   readonly pickedStatuses: Set<string>;
+  /**
+   * The label the project's convention adds with 10db's newest pick: the only one `save_issue` may add, by
+   * `addLabels` alone, steering note or not.
+   */
+  readonly pickedLabels: Set<string>;
 }
 
 const allow = (): GuardVerdict => ({ decision: 'allow' });
@@ -130,12 +135,25 @@ function judgeWrite(
       if (field(input, 'id') !== issueId)
         return refuse(`id must be the linked issue's Linear id ${issueId}.`);
       const state = field(input, 'state');
-      if (state === undefined) return refuse('save_issue is for setting the status: give state.');
-      if (typeof state !== 'string') return refuse('state must be a status name.');
-      if (!run.noteSteers && !run.pickedStatuses.has(state))
-        return refuse(
-          "state is not a status 10db picked for this run. Only the save_issue in report_linear_post's next can be set.",
-        );
+      const labels = field(input, 'addLabels');
+      if (state === undefined && labels === undefined)
+        return refuse('save_issue is for setting the status: give state.');
+      if (state !== undefined) {
+        if (typeof state !== 'string') return refuse('state must be a status name.');
+        if (!run.noteSteers && !run.pickedStatuses.has(state))
+          return refuse(
+            "state is not a status 10db picked for this run. Only the save_issue in report_linear_post's next can be set.",
+          );
+      }
+      if (labels !== undefined) {
+        // Exactly the one label 10db picked, added beside the others: a list of it alone, never another.
+        const list: readonly unknown[] = Array.isArray(labels) ? labels : [];
+        const only = list.length === 1 ? list[0] : undefined;
+        if (typeof only !== 'string' || !run.pickedLabels.has(only))
+          return refuse(
+            "addLabels is not the label 10db picked for this run. Only the save_issue in report_linear_post's next can add one, with its addLabels unchanged.",
+          );
+      }
       return {};
     }
     case 'save_comment': {

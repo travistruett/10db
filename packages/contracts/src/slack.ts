@@ -232,8 +232,14 @@ export type ProjectSlackDto = z.infer<typeof ProjectSlackDto>;
 export const ProjectIntegrationsDto = z.strictObject({
   github: z.strictObject({ login: z.string().nullable() }),
   slack: ProjectSlackDto,
-  /** The project's Linear reporter settings, and why it does not report now (null when it does). */
-  linear: LinearReporterSettings.extend({ blockedBy: z.string().nullable() }),
+  /**
+   * The project's Linear reporter settings, why it does not report now (null when it does), and, when its
+   * updates go out on another account because its own is not signed in to Linear, a line naming both.
+   */
+  linear: LinearReporterSettings.extend({
+    blockedBy: z.string().nullable(),
+    through: z.string().nullable().optional(),
+  }),
 });
 export type ProjectIntegrationsDto = z.infer<typeof ProjectIntegrationsDto>;
 

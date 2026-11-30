@@ -8,6 +8,54 @@
     "note": {
       "type": "string",
       "maxLength": 4000
+    },
+    "convention": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "started",
+          "waiting",
+          "review",
+          "landed",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "label"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
