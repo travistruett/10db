@@ -1,5 +1,6 @@
 import type { AccountModelDto, ModelProfileDto, StepRole, WorkstreamStep } from '@10db/contracts';
 import { costOnAccount } from './cost-on-account';
+import { climbLadder } from './ladder';
 import { automatic } from './pools';
 import { ROLE_DEFAULT, strongerDefault } from './role-defaults';
 
@@ -122,8 +123,46 @@ function climbRoleDefaults(
 }
 
 /**
+ * One rung up the default ladder, for a step that runs the playbook's default pick: never by score, and the
+ * ceiling, which defaults never consult, does not hold it.
+ */
+function climbDefaultLadder(
+  step: WorkstreamStep,
+  here: ModelProfileDto | undefined,
+  input: EscalateInput,
+): { readonly step: WorkstreamStep; readonly escalated: boolean } {
+  const current = `${step.model}@${step.effort}`;
+  const from = here ?? {
+    tier: step.setting?.kind === 'tier' ? step.setting.tier : null,
+    effort: step.effort,
+  };
+  const next = climbLadder(from, input.profiles);
+  if (!next)
+    return {
+      step: {
+        ...step,
+        reason: `kept ${current} after ${input.why}: the top of the default ladder`,
+      },
+      escalated: false,
+    };
+  return {
+    escalated: true,
+    step: {
+      ...step,
+      profileId: next.profile.id,
+      model: next.profile.model,
+      effort: next.profile.effort,
+      setting: { kind: 'tier', tier: next.rung.tier },
+      overBudget: false,
+      reason: `escalated from ${current} after ${input.why}: the next rung of the default ladder, ${next.reason}`,
+    },
+  };
+}
+
+/**
  * One profile up in intelligence (spec §5.2.5); a pinned step, the top, or the ceiling keeps it. A step
- * whose profile has no score or cost to compare on climbs the role defaults instead.
+ * that runs the playbook's default pick climbs the default ladder, and one whose profile has no score or cost
+ * to compare on climbs the role defaults.
  */
 export function escalateStep(
   step: WorkstreamStep,
@@ -136,6 +175,7 @@ export function escalateStep(
       escalated: false,
     };
   const here = input.profiles.find((p) => p.id === step.profileId);
+  if (step.ladder) return climbDefaultLadder(step, here, input);
   if (here && (score(here) === null || here.costPerTaskUsd === null))
     return climbRoleDefaults(step, here, input);
   const hereScore = here ? score(here) : null;

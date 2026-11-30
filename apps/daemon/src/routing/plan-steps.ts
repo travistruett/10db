@@ -56,6 +56,7 @@ function routedStep(step: ResolvedStep, input: PlanInput, reviewRounds: number):
   const choice = chooseModel({
     def: { role: step.role, need: step.need },
     requirements: step.requirements,
+    defaultTier: step.defaultTier,
     effort: step.effort,
     fallback: step.fallback,
     pinned: step.pinned,
@@ -80,6 +81,7 @@ function routedStep(step: ResolvedStep, input: PlanInput, reviewRounds: number):
     sentBack: 0,
     ...(REVIEW_ROLES.includes(step.role) ? { reviewRounds } : {}),
     ...(step.plansFirst ? { plansFirst: true as const } : {}),
+    ...(choice.ladder ? { ladder: true as const } : {}),
     setting: choice.setting,
     // With nothing to run on, the step names the tier and has no profile; the launcher never starts a tier name.
     profileId: choice.profile?.id ?? null,

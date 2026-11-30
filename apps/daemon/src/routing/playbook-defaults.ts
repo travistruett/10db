@@ -7,8 +7,6 @@ import {
   StepRole,
   type CellSetting,
 } from '@10db/contracts';
-import { effortAbove } from './pools';
-import { ROLE_DEFAULT } from './role-defaults';
 
 /** The steps each rigor runs, until a scope overrides them. */
 export const DEFAULT_ROWS: Readonly<Record<Rigor, readonly StepRole[]>> = {
@@ -70,46 +68,85 @@ export const DEFAULT_PROCESS: Readonly<Record<Rigor, RowProcess>> = {
   },
 };
 
-/**
- * The role's own persona, the effort, and the cheapest model that scores at least `minimum` on the
- * Intelligence Index at that effort. The minimums below are 10db's own thresholds, not data from the index.
- * A default never names an effort above high: extra effort is not a stand-in for a bigger model, so a step
- * that needs more climbs to a stronger model, and only an escalation reaches xhigh or max.
- */
-const atLeast = (minimum: number, effort: Effort): CellSetting => ({
-  personaId: null,
-  model: { kind: 'automatic', minimum },
-  effort,
-});
+/** A tier and the effort to run its top model at. */
+export interface TierAtEffort {
+  readonly tier: ModelTier;
+  readonly effort: Effort;
+}
 
-type RoleCells = Readonly<Partial<Record<StepRole, CellSetting>>>;
+const at = (tier: ModelTier, effort: Effort): TierAtEffort => ({ tier, effort });
+const sonnetHigh = at(ModelTier.Balanced, Effort.High);
+const opusMedium = at(ModelTier.Capable, Effort.Medium);
+const fableHigh = at(ModelTier.Frontier, Effort.High);
+
+type RolePicks = Readonly<Partial<Record<StepRole, TierAtEffort>>>;
 
 /**
- * The cells each rigor starts with: one for each role its row runs. Standard runs at medium effort on a
- * minimum a Balanced model reaches there, as a trial of Claude's guidance that repeated agent work belongs on
- * the Balanced tier at medium (`decisions/2026-11-29-the-playbooks-default-picks-follow-claudes-effort-guidance.md`).
+ * The tier and effort each cell runs on, after Claude's model guide: Balanced (Sonnet) for everyday coding and
+ * agentic work at high, its default effort; Capable (Opus) for complex autonomous work at medium, its default;
+ * Frontier (Fable) only where Capable falls short. No score decides a default
+ * (`decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`).
  */
-export const DEFAULT_CELLS: Readonly<Record<Rigor, RoleCells>> = {
-  [Rigor.Light]: { [StepRole.Implement]: atLeast(28, Effort.Medium) },
-  [Rigor.Standard]: {
-    [StepRole.Implement]: atLeast(32, Effort.Medium),
-    [StepRole.Review]: atLeast(32, Effort.Medium),
-  },
+export const DEFAULT_PICKS: Readonly<Record<Rigor, RolePicks>> = {
+  [Rigor.Light]: { [StepRole.Implement]: sonnetHigh },
+  [Rigor.Standard]: { [StepRole.Implement]: sonnetHigh, [StepRole.Review]: sonnetHigh },
   [Rigor.Careful]: {
-    [StepRole.Plan]: atLeast(45, Effort.Medium),
-    [StepRole.Implement]: atLeast(45, Effort.Medium),
-    [StepRole.Review]: atLeast(48, Effort.Medium),
+    [StepRole.Plan]: sonnetHigh,
+    [StepRole.Implement]: sonnetHigh,
+    [StepRole.Review]: opusMedium,
   },
   [Rigor.Critical]: {
-    [StepRole.Plan]: atLeast(50, Effort.Medium),
-    [StepRole.PlanReview]: atLeast(52, Effort.High),
-    [StepRole.Implement]: atLeast(50, Effort.Medium),
-    [StepRole.Review]: atLeast(52, Effort.High),
-    [StepRole.Qa]: atLeast(35, Effort.Medium),
+    [StepRole.Plan]: opusMedium,
+    [StepRole.PlanReview]: fableHigh,
+    [StepRole.Implement]: opusMedium,
+    [StepRole.Review]: fableHigh,
+    [StepRole.Qa]: sonnetHigh,
   },
 };
 
-/** The rung a cell runs on when no profile on the account has a score: a tier, whether to take its top, and an effort. */
+/**
+ * The rungs a retry of a default pick climbs, weakest first: Sonnet at high, then Opus at medium, high and
+ * xhigh, then Fable. A rung the account lacks the tier for runs the top of the next tier down, and a rung no
+ * stronger than the step's model is passed over.
+ */
+export const DEFAULT_LADDER: readonly TierAtEffort[] = [
+  sonnetHigh,
+  opusMedium,
+  at(ModelTier.Capable, Effort.High),
+  at(ModelTier.Capable, Effort.XHigh),
+  fableHigh,
+  at(ModelTier.Frontier, Effort.XHigh),
+  at(ModelTier.Frontier, Effort.Max),
+];
+
+type RoleCells = Readonly<Partial<Record<StepRole, CellSetting>>>;
+
+function cellsOf(rigor: Rigor): RoleCells {
+  const cells: Partial<Record<StepRole, CellSetting>> = {};
+  for (const role of Object.values(StepRole)) {
+    const pick = DEFAULT_PICKS[rigor][role];
+    if (pick !== undefined)
+      cells[role] = {
+        personaId: null,
+        model: { kind: 'tier', tier: pick.tier },
+        effort: pick.effort,
+      };
+  }
+  return cells;
+}
+
+/** The cells each rigor starts with, one for each role its row runs: the role's own persona and its default pick. */
+export const DEFAULT_CELLS: Readonly<Record<Rigor, RoleCells>> = {
+  [Rigor.Light]: cellsOf(Rigor.Light),
+  [Rigor.Standard]: cellsOf(Rigor.Standard),
+  [Rigor.Careful]: cellsOf(Rigor.Careful),
+  [Rigor.Critical]: cellsOf(Rigor.Critical),
+};
+
+/**
+ * The rung a cell runs on when no profile on the account has a score to route a builder's or a kind's setting
+ * by: a tier, whether to take its top, and an effort.
+ */
 export interface FallbackRung {
   readonly tier: ModelTier;
   readonly top: boolean;
@@ -118,32 +155,16 @@ export interface FallbackRung {
 
 type RoleRungs = Readonly<Partial<Record<StepRole, FallbackRung>>>;
 
-/**
- * Light and Standard run the role's default tier and effort; Careful the same one effort up; Critical
- * the top of Capable and Frontier together, one effort up. The role defaults are one effort lower than the
- * rungs once ran, so no rung reaches xhigh.
- */
-function fallbackFor(rigor: Rigor, role: StepRole): FallbackRung {
-  const base = ROLE_DEFAULT[role];
-  switch (rigor) {
-    case Rigor.Light:
-    case Rigor.Standard:
-      return { tier: base.tier, top: false, effort: base.effort };
-    case Rigor.Careful:
-      return { tier: base.tier, top: false, effort: effortAbove(base.effort) };
-    case Rigor.Critical:
-      return { tier: ModelTier.Capable, top: true, effort: effortAbove(base.effort) };
-  }
-}
-
 function rungsOf(rigor: Rigor): RoleRungs {
   const rungs: Partial<Record<StepRole, FallbackRung>> = {};
-  for (const role of Object.values(StepRole))
-    if (DEFAULT_CELLS[rigor][role] !== undefined) rungs[role] = fallbackFor(rigor, role);
+  for (const role of Object.values(StepRole)) {
+    const pick = DEFAULT_PICKS[rigor][role];
+    if (pick !== undefined) rungs[role] = { tier: pick.tier, top: false, effort: pick.effort };
+  }
   return rungs;
 }
 
-/** The fallback rung of each cell in `DEFAULT_CELLS`. */
+/** The fallback rung of each cell in `DEFAULT_CELLS`: its default pick's tier and effort. */
 export const FALLBACK_RUNG: Readonly<Record<Rigor, RoleRungs>> = {
   [Rigor.Light]: rungsOf(Rigor.Light),
   [Rigor.Standard]: rungsOf(Rigor.Standard),

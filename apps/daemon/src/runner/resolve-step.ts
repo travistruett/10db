@@ -70,11 +70,17 @@ export function resolveStep(
   if (offered(step, profiles, accountModels)) return step;
   const refused = accountModels.some((m) => m.model === step.model && m.unusable);
   const startOverTier = refused ? context.plannedTier : undefined;
-  // The setting the step was planned with stands for what the playbook asked: it is applied again.
+  // The setting the step was planned with stands for what the playbook asked: it is applied again. A default
+  // pick runs its tier again at the effort the step had reached, an escalation's included.
+  const ladderTier = step.ladder && step.setting?.kind === 'tier' ? step.setting.tier : null;
   const choice = chooseModel({
     ...context,
+    ...(ladderTier === null
+      ? {}
+      : { fallback: { tier: ladderTier, top: false, effort: step.effort } }),
     def: { role: step.role, need: step.need },
-    requirements: [step.setting ?? { kind: 'automatic' }],
+    requirements: ladderTier === null ? [step.setting ?? { kind: 'automatic' }] : [],
+    defaultTier: ladderTier,
     pinned: step.pinned,
     accountModels,
     profiles,
