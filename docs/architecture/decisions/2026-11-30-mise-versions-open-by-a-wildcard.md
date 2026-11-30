@@ -1,12 +1,14 @@
 # A lane opens mise's versions by a wildcard over the version, never reaching `etc` or `lib`
 
 - **Date:** 2026-11-30
-- **Builder's call:** not yet given. This replaces the task's proposed route (open mise's `installs`
-  whole and deny `etc` and the npmrcs by glob) and keeps the rule "never open a dir whole and deny
-  secrets inside it". The builder was asked while away, so the lane built the narrower design
-  on its own call; nothing here is the builder's agreement until their answer replaces this line.
-- **Unproven:** the live lane tests named below have not run. They need live sign-ins and write under
-  the builder's mise dir, which a lane's sandbox refuses.
+- **Builder's call:** approved on 2026-11-30, this narrower design over the task's proposed route (open
+  mise's `installs` whole and deny `etc` and the npmrcs by glob). The rule "never open a dir whole and deny
+  secrets inside it" stays.
+- **Proven live** on the builder's Mac, plan login, at 013521fab: `test/lane-sandbox.live.test.ts` "keeps every
+  mise version's etc and npmrc closed, one installed after the profile too, and runs every toolchain" and
+  `test/codex.live.test.ts` "keeps a mise version installed after the profile was built from showing its etc
+  and npmrcs, and node still runs" passed, and `measure:lane-context` printed allowRead 40, denyRead 37 and
+  denyWrite 18.
 
 ## Decision
 
