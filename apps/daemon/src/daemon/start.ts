@@ -4160,6 +4160,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         if (conversationId !== null) chatLive.get(conversationId, id)?.showImages?.(images);
       },
       awayFor: (id) => live.get(id)?.away,
+      handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
       claimWaits,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
       deliverMessage: (taskId, messageId) =>

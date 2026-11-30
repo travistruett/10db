@@ -26,8 +26,11 @@ export const SYSTEM_COLUMNS: readonly BoardStatus[] = [
   BoardStatus.Done,
 ];
 
-/** Done cards shown before "Show all"; the column only grows. */
-export const DONE_LIMIT = 20;
+/**
+ * Cards a column draws at first, and how many more each scroll to its foot adds: a board of hundreds
+ * of tasks mounts a few dozen cards, so the click that opens it paints at once.
+ */
+export const BOARD_PAGE = 25;
 
 export function columnKeyId(key: ColumnKey): string {
   switch (key.kind) {

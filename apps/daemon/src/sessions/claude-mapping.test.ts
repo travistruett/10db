@@ -51,6 +51,10 @@ const ctx = mapping(['msg_1']);
 const TOOK_FIRST = '01a1b2c3-0000-7000-8000-000000000001';
 const TOOK_SECOND = '01a1b2c3-0000-7000-8000-000000000002';
 
+/** A frame's events but its usage, for the rows about what else it maps to. */
+const notUsage = (events: ReturnType<typeof mapSdkMessage>) =>
+  events.filter((e) => e.type !== 'usage');
+
 describe('mapSdkMessage', () => {
   it('maps init to started with the provider session id and pid', () => {
     expect(mapSdkMessage(initMessage(), ctx)).toEqual([
@@ -64,7 +68,7 @@ describe('mapSdkMessage', () => {
       textBlock('   '),
       toolUseBlock('Bash', { command: 'pnpm test' }),
     ]);
-    expect(mapSdkMessage(msg, mapping(['msg_1']))).toMatchObject([
+    expect(notUsage(mapSdkMessage(msg, mapping(['msg_1'])))).toMatchObject([
       { type: 'activity', kind: 'text', summary: 'Reading the task.' },
       {
         type: 'tool_call',
@@ -86,14 +90,14 @@ describe('mapSdkMessage', () => {
     const state = mapping();
     mapSdkMessage(streamEvent(messageStart('msg_9')), state);
     expect(
-      mapSdkMessage(assistantMessage([textBlock('Hello')], undefined, 'msg_9'), state),
+      notUsage(mapSdkMessage(assistantMessage([textBlock('Hello')], undefined, 'msg_9'), state)),
     ).toEqual([{ type: 'activity', kind: 'text', summary: 'Hello' }]);
   });
 
   it("an assistant text whose message didn't stream gives activity and the message", () => {
     const state = mapping();
     expect(
-      mapSdkMessage(assistantMessage([textBlock('Hello')], undefined, 'msg_9'), state),
+      notUsage(mapSdkMessage(assistantMessage([textBlock('Hello')], undefined, 'msg_9'), state)),
     ).toEqual([
       { type: 'activity', kind: 'text', summary: 'Hello' },
       { type: 'message', itemId: 'msg_9:a0', text: 'Hello' },
@@ -121,11 +125,13 @@ describe('mapSdkMessage', () => {
 
   it('TodoWrite gives a plan update', () => {
     expect(
-      mapSdkMessage(
-        assistantMessage([
-          toolUseBlock('TodoWrite', { todos: [{ content: 'Read', status: 'in_progress' }] }),
-        ]),
-        mapping(['msg_1']),
+      notUsage(
+        mapSdkMessage(
+          assistantMessage([
+            toolUseBlock('TodoWrite', { todos: [{ content: 'Read', status: 'in_progress' }] }),
+          ]),
+          mapping(['msg_1']),
+        ),
       ),
     ).toEqual([{ type: 'plan_update', steps: [{ text: 'Read', status: 'in_progress' }] }]);
   });
@@ -170,7 +176,7 @@ describe('mapSdkMessage', () => {
     ],
   )('maps an assistant message to the uuids its turn consumed: %s', (_name, stamp, uuids) => {
     const events = mapSdkMessage({ ...assistantMessage([textBlock('On it.')]), ...stamp }, ctx);
-    expect(events).toEqual([
+    expect(notUsage(events)).toEqual([
       { type: 'activity', kind: 'text', summary: 'On it.' },
       ...(uuids === null ? [] : [{ type: 'consumed', uuids }]),
     ]);
@@ -231,7 +237,7 @@ describe('mapSdkMessage', () => {
           cacheCreation: 50,
           costUsd: 0.0123,
         }),
-        ctx,
+        mapping(),
       ),
     ).toEqual([
       {
@@ -239,7 +245,88 @@ describe('mapSdkMessage', () => {
         inputTokens: 150,
         outputTokens: 20,
         cachedTokens: 900,
+        cacheWriteTokens: 50,
+        calls: 0,
         costUsd: 0.0123,
+      },
+    ]);
+  });
+
+  it('counts one call per own assistant message, keeping its largest figures and its cache writes apart', () => {
+    const state = mapping();
+    const frame = (
+      id: string,
+      u: { input: number; output: number; write: number; read: number },
+      parent: string | null = null,
+    ) => {
+      const msg = assistantMessage([], undefined, id, parent);
+      return {
+        ...msg,
+        message: {
+          ...msg.message,
+          usage: {
+            ...msg.message.usage,
+            input_tokens: u.input,
+            output_tokens: u.output,
+            cache_creation_input_tokens: u.write,
+            cache_read_input_tokens: u.read,
+          },
+        },
+      };
+    };
+    const usageOf = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.filter((e) => e.type === 'usage');
+    const first = { input: 10, output: 1, write: 300, read: 2_000 };
+    expect(usageOf(mapSdkMessage(frame('msg_a', first), state))).toEqual([
+      {
+        type: 'usage',
+        calls: 1,
+        uncachedInputTokens: 10,
+        cacheWriteTokens: 300,
+        cachedTokens: 2_000,
+        outputTokens: 1,
+      },
+    ]);
+    // Claude Code splits one message across frames: a larger figure replaces, never adds.
+    expect(usageOf(mapSdkMessage(frame('msg_a', { ...first, output: 40 }), state))).toMatchObject([
+      { calls: 1, outputTokens: 40, cacheWriteTokens: 300 },
+    ]);
+    expect(usageOf(mapSdkMessage(frame('msg_a', first), state))).toEqual([]);
+    // A subagent's message is its own conversation's call.
+    expect(
+      usageOf(mapSdkMessage(frame('msg_s', { ...first, output: 500 }, 'toolu_9'), state)),
+    ).toEqual([]);
+    mapSdkMessage(streamEvent(messageStart('msg_b')), state);
+    mapSdkMessage(frame('msg_b', { input: 5, output: 2, write: 0, read: 2_300 }), state);
+    const delta = {
+      type: 'message_delta',
+      delta: {},
+      usage: { output_tokens: 60 },
+    } as unknown as Parameters<typeof streamEvent>[0];
+    expect(mapSdkMessage(streamEvent(delta), state)).toEqual([
+      {
+        type: 'usage',
+        calls: 2,
+        uncachedInputTokens: 15,
+        cacheWriteTokens: 300,
+        cachedTokens: 4_300,
+        outputTokens: 100,
+      },
+    ]);
+    expect(
+      mapSdkMessage(
+        resultMessage({ input: 15, output: 100, cacheRead: 4_300, cacheCreation: 300, costUsd: 0 }),
+        state,
+      ),
+    ).toEqual([
+      {
+        type: 'turn_complete',
+        calls: 2,
+        inputTokens: 315,
+        cacheWriteTokens: 300,
+        outputTokens: 100,
+        cachedTokens: 4_300,
+        costUsd: 0,
       },
     ]);
   });

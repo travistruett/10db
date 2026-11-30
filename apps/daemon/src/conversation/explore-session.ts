@@ -162,6 +162,9 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       case 'consumed':
         sink.consumed(event.uuids);
         return;
+      case 'usage':
+        // A chat keeps its session's totals from the turn's result alone.
+        return;
       case 'turn_complete':
         // What streamed with no `message` to finish it is kept, so no turn end loses text.
         items.turnEnded({
@@ -171,6 +174,8 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
               inputTokens: event.inputTokens,
               outputTokens: event.outputTokens,
               cachedTokens: event.cachedTokens,
+              cacheWriteTokens: event.cacheWriteTokens,
+              calls: event.calls,
               costUsd: event.costUsd,
             });
             priceSessionAtListing(ctx, sessionId, cacheReadPriceOf);

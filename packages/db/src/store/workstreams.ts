@@ -12,6 +12,7 @@ import {
   LEFT_OUT_NOTICE_KEY,
   passHoldsTasks,
   PARKED_NOTICE_KEY,
+  percentPairArm,
   REVERT_COMMIT_LINE,
   REVERTED_NOTICE_KEY,
   revertCommitIn,
@@ -92,6 +93,7 @@ export interface WorkstreamPatch {
   readonly stepIndex?: number;
   readonly model?: string;
   readonly effort?: Effort;
+  readonly handoffArm?: string;
 }
 
 export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow {
@@ -496,6 +498,7 @@ export function insertWorkstream(
     notice: null,
     selfStarted: opts.selfStarted ?? false,
     autoRerun: false,
+    handoffArm: percentPairArm(project.handoffPct, project.nudgePct),
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };

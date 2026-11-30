@@ -796,7 +796,7 @@ function startSession(
       emit(event);
   };
   const abortController = new AbortController();
-  const totals = { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+  const totals = { inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0 };
   let account: AccountInfo | undefined;
   // The preflight gates the prompt; billingVerified (preflight plus the init check) gates every tool.
   let resolvePreflight: (ok: boolean) => void = () => undefined;
@@ -1352,12 +1352,15 @@ function startSession(
             totals.inputTokens += event.inputTokens;
             totals.outputTokens += event.outputTokens;
             totals.cachedTokens += event.cachedTokens;
+            totals.cacheWriteTokens += event.cacheWriteTokens;
             limitRejected = false;
+            // A turn's result is that turn's tokens, summed here; its calls are the session's already.
             emit({
               ...event,
               inputTokens: totals.inputTokens,
               outputTokens: totals.outputTokens,
               cachedTokens: totals.cachedTokens,
+              cacheWriteTokens: totals.cacheWriteTokens,
             });
             logMcpStatus();
           } else if (event.type === 'rate_limit') {
