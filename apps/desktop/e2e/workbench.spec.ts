@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
@@ -22,7 +23,17 @@ import { fakeTauriWindow, type TauriCall } from './tauri-window';
  * starts with one area and no page; the setup makes the pages.
  */
 const APP: Readonly<Record<string, string>> = {
-  'package.json': '{ "name": "workbench-app" }\n',
+  'package.json': JSON.stringify({
+    name: 'workbench-app',
+    scripts: { dev: 'node dev-server.mjs' },
+  }),
+  // The app the pass's copy runs: it listens where 10db tells it and answers every page route.
+  'dev-server.mjs': [
+    "import { createServer } from 'node:http';",
+    "createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>app</title><h1>${req.url}</h1>`); })",
+    "  .listen(Number(process.env.PORT), '127.0.0.1');",
+    '',
+  ].join('\n'),
   'src/router.tsx': [
     "import { createRoute } from '@tanstack/react-router';",
     "import { SettingsView } from './views/settings/settings-view';",
@@ -49,7 +60,10 @@ const APP: Readonly<Record<string, string>> = {
 
 const Live = z.array(
   z.looseObject({
-    pass: z.looseObject({ projectId: z.string() }),
+    pass: z.looseObject({
+      projectId: z.string(),
+      copy: z.looseObject({ appUrl: z.string().nullable(), folder: z.string().nullable() }),
+    }),
     pages: z.array(z.looseObject({ label: z.string(), taskId: z.string() })),
   }),
 );
@@ -262,13 +276,15 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   expect(serverTask.ok()).toBe(true);
   const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
     headers: auth,
-    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
   });
   expect(patched.ok()).toBe(true);
 
   await claudeIsInstalled(page);
   await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    // The project stays whichever the test selected last.
+    if (window.localStorage.getItem('tendb.project') === null)
+      window.localStorage.setItem('tendb.project', JSON.stringify(id));
     // Dark first; a reload later keeps the scheme the spec switched to.
     if (window.localStorage.getItem('mantine-color-scheme-value') === null)
       window.localStorage.setItem('mantine-color-scheme-value', 'dark');
@@ -309,7 +325,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
   await page.getByRole('checkbox', { name: 'People', exact: true }).check();
   await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
+  // The start page shows the copy's progress, and the workspace opens once the app answers.
+  const copyCard = page.getByRole('region', { name: "The pass's copy" });
+  await expect(copyCard).toBeVisible();
   await expect(row(page, 'Settings')).toContainText('Your turn');
+  await expect(copyCard).toHaveCount(0);
 
   // On the Board a page waiting on its first message is in no line: its drawer says where it runs,
   // with no place in line and no Run Next.
@@ -410,6 +430,26 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   expect(seen.rowLines.some((line) => line.includes('Committing…'))).toBe(true);
   announced.push(...seen.announced);
 
+  // Open in Browser goes to the copy's own port, never the project's app address.
+  const copy = Live.parse(
+    await (await request.get(`${daemonUrl}/passes?live=true`, { headers: auth })).json(),
+  ).find((view) => view.pass.projectId === projectId)?.pass.copy;
+  const copyUrl = copy?.appUrl;
+  const copyFolder = copy?.folder;
+  expect(copyUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  await page.evaluate(() => {
+    const opened: string[] = [];
+    Object.assign(window, { opened });
+    window.open = (url) => {
+      opened.push(String(url));
+      return {} as Window;
+    };
+  });
+  await row(page, 'Settings').getByRole('button', { name: 'Open Settings in Browser' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
+    .toEqual([`${String(copyUrl)}/settings`]);
+
   // The project has no origin, so no pull request can be opened: no Open PR is drawn anywhere, and
   // the foot of the committed page, where the builder is, says how the pass lands instead. The header
   // fits at every width.
@@ -479,6 +519,14 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   // nothing of this pass is left running.
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: /^Merge to main/ })).toBeVisible();
+  // Open in Editor asks the daemon, whose opener (recording, in this daemon: no app is launched) is handed the
+  // copy's folder, and the menu closes.
+  await page.getByRole('menuitem', { name: /^Open in Editor/ }).click();
+  await expect(page.getByRole('menuitem', { name: /^Discard Pass/ })).toHaveCount(0);
+  const opens = (await readFile(join(E2E_DATA, 'open-in-editor.log'), 'utf8')).trim().split('\n');
+  expect(opens).toHaveLength(1);
+  expect(opens[0]?.split('\t')[1]).toBe(copyFolder);
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
   const discardPass = page.getByRole('dialog', { name: 'Discard Pass' });
   await expect(discardPass.getByText('Stays: Settings (committed).')).toBeVisible();
@@ -492,6 +540,82 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
         maxRetries: 2,
       });
       return Live.parse(await live.json()).filter((view) => view.pass.projectId === projectId);
+    })
+    .toEqual([]);
+
+  // A second project whose app exits at once, with Allow localhost off: the start page asks for it in
+  // place, then says why the copy failed, and Try Again runs it again. No command is on screen.
+  const failingId = await createProject(
+    request,
+    'workbench-failing',
+    [
+      { name: 'repo', globs: ['**'], catchAll: true },
+      { name: 'settings', globs: ['src/views/settings/**'], role: 'page', route: '/settings' },
+    ],
+    {
+      'package.json': JSON.stringify({
+        name: 'failing-app',
+        scripts: { dev: 'node -e "process.exit(1)"' },
+      }),
+      'src/views/settings/settings-view.tsx': 'export const SettingsView = () => null;\n',
+    },
+  );
+  const failingPatch = await request.patch(`${daemonUrl}/projects/${failingId}`, {
+    headers: auth,
+    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+  });
+  expect(failingPatch.ok()).toBe(true);
+  await page.evaluate((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+  }, failingId);
+  await page.reload();
+  await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
+  await page.getByRole('button', { name: 'Start Pass', exact: true }).click();
+  await expect(copyCard.getByText(/needs Allow Localhost to show its pages/)).toBeVisible();
+  await expect(copyCard.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await scan(page, 1280, 'light', 'copy needs Allow Localhost');
+  await page.evaluate(() => {
+    const seen = { starting: false };
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (document.body.textContent.includes("Starting workbench-failing's app"))
+        seen.starting = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  await copyCard.getByRole('button', { name: 'Allow Localhost' }).click();
+  await expect(
+    copyCard.getByText("10db couldn't start workbench-failing's app in a copy."),
+  ).toBeVisible();
+  const tryAgain = copyCard.getByRole('button', { name: 'Try Again' });
+  await expect(tryAgain).toBeVisible();
+  await expect(copyCard.getByRole('button', { name: 'Discard' })).toBeVisible();
+  await expect(copyCard).not.toContainText('npm');
+  await scan(page, 1280, 'light', 'copy failed');
+  await scan(page, 480, 'light', 'copy failed');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => {
+    (window as unknown as { seen: { starting: boolean } }).seen.starting = false;
+  });
+  await tryAgain.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { seen: { starting: boolean } }).seen))
+    .toEqual({ starting: true });
+  await expect(tryAgain).toBeVisible();
+
+  // Discard ends it: the start page's list returns and nothing is left running.
+  await copyCard.getByRole('button', { name: 'Discard' }).click();
+  await page
+    .getByRole('dialog', { name: 'Discard Pass' })
+    .getByRole('button', { name: 'Discard Pass' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const live = await request.get(`${daemonUrl}/passes?live=true`, {
+        headers: auth,
+        maxRetries: 2,
+      });
+      return Live.parse(await live.json()).filter((view) => view.pass.projectId === failingId);
     })
     .toEqual([]);
 });

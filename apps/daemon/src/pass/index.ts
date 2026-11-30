@@ -69,5 +69,7 @@ export {
   createEditorLookup,
   createFolderOpener,
   openPassInEditor,
+  type FolderOpener,
   type OpenInEditorDeps,
 } from './open-in-editor';
+export { recordingFolderOpener } from './recording-folder-opener';

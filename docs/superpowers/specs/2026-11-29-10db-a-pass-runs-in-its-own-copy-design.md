@@ -461,12 +461,12 @@ localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
 
 - **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs to
   listen on this Mac's localhost to show its pages, and Allow Localhost is off for <project>.", with the primary
-  **Turn On Allow Localhost and Start** and **Cancel**. Turn On sends the existing `PATCH /projects/:id` with
+  **Allow Localhost** and **Cancel**. Turn On sends the existing `PATCH /projects/:id` with
   `sandboxLoopback: true`, then `POST /passes/:passId/copy/retry`, and the start goes on from the step it waited
   at. Cancel is Discard. The builder never goes to Settings and types nothing.
 - **Unattended** (a pass the builder did not start at the start page: a follow-on pass a merged pull request
   opens, `merged-open.ts`): the pass waits at `needs_localhost` and one Inbox item per project (fold key
-  `pass-localhost:<project>`) says the same line, with the same one-click Turn On Allow Localhost and Start, whose
+  `pass-localhost:<project>`) says the same line, with the same one-click Allow Localhost, whose
   answer the daemon applies through `patchProject` and then continues the waiting pass. Discard closes the item.
 - The ask names what the switch opens: lanes and the app of every pass of the project may then connect to local
   services. A project with the switch on is never asked.
@@ -562,7 +562,7 @@ Design, not a test list. Rows the plan's cards cite by letter. "Before ready" me
 | G   | OPEN               | starting                                 | no stack seen; no answer in 3 minutes or the process exits                                      | failed (`app`)                                                                                                                        |
 | H   | OPEN               | failed                                   | Try Again                                                                                       | the failed step's state (409 while a setup runs)                                                                                      |
 | H2  | OPEN               | making, before the app step or the setup | the app or the setup would run and Allow localhost is off                                       | needs_localhost; the start page's ask, or for unattended work one Inbox item                                                          |
-| H3  | OPEN               | needs_localhost                          | Turn On Allow Localhost and Start (the start page or the Inbox item)                            | `sandboxLoopback` patched on; the step it waited at runs                                                                              |
+| H3  | OPEN               | needs_localhost                          | Allow Localhost (the start page or the Inbox item)                            | `sandboxLoopback` patched on; the step it waited at runs                                                                              |
 | H4  | OPEN               | needs_localhost                          | Cancel                                                                                          | Discard (row K)                                                                                                                       |
 | I   | OPEN               | ready                                    | the app exits or stops answering                                                                | restarts within the budget, else the header's "The preview stopped" with Restart Preview; stays ready; pages, Close and Discard go on |
 | J   | OPEN               | starting, at a later pass's open         | the saved copy app command fails                                                                | setting_up, from that failure                                                                                                         |
