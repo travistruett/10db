@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   ConflictError,
   ConversationItemAuthor,
@@ -83,8 +84,20 @@ import {
 } from './reporter-comment';
 import { judgeReporterCall, secretIn, type ReporterRun } from './reporter-guard';
 import { nothingToReport } from './reporter-needs';
-import { accountRunStart, checkSaysSignedOut, reachOutcome } from './reporter-reach';
-import { appliedStatuses, lastStatusSet, pickStatusMove, statusAimOf } from './reporter-status';
+import {
+  accountRunStart,
+  checkSaysSignedOut,
+  reachOutcome,
+  reportingAccount,
+} from './reporter-reach';
+import {
+  appliedStatuses,
+  canMove,
+  lastStatusSet,
+  pickStatusMove,
+  transitionOf,
+  type StatusMove,
+} from './reporter-status';
 import { reporterSettings, reporterSettingsKey } from './reporter-settings';
 import { noLinearCall, signInNeeded } from './sign-in-needed';
 import {
@@ -169,7 +182,11 @@ export type LinearCall =
     }
   | {
       readonly tool: 'save_issue';
-      readonly arguments: { readonly id: string; readonly state: string };
+      readonly arguments: {
+        readonly id: string;
+        readonly state?: string;
+        readonly addLabels?: readonly string[];
+      };
     };
 
 /** What `report_linear_post` answers the agent. `next` is the calls left to make, in order. */
@@ -245,7 +262,13 @@ export interface LinearReporter {
     sessionId: SessionId,
     result: { readonly toolName: string; readonly input: unknown; readonly response: unknown },
   ): void;
-  settings(projectId: ProjectId): LinearReporterSettings & { blockedBy: string | null };
+  /**
+   * The project's settings, why it does not report now (`blockedBy`), and, when its updates go out on another
+   * account because its own is not signed in to Linear, a line naming both (`through`).
+   */
+  settings(
+    projectId: ProjectId,
+  ): LinearReporterSettings & { blockedBy: string | null; through: string | null };
   /** Off drops the project's pending rows. */
   setSettings(projectId: ProjectId, input: LinearReporterSettings): void;
 }
@@ -265,6 +288,11 @@ export interface LinearReporterRuns {
     /** 10db's own way to write a comment, when the account's Linear server accepts 10db's sign-in; else null. */
     readonly writer: LinearCommentWriter | null;
   }): { readonly posts: readonly LinearPostDto[]; readonly run: Readonly<ReporterRun> };
+  /**
+   * The account the conversation's waiting run goes out on: the project's own, or the one standing in for it
+   * while the project's own is out of Linear. Null when no run waits.
+   */
+  accountOf(conversationId: ConversationId): AccountId | null;
   /** The session could not be made (its launch, sandbox or sign-in check threw): the run fails with this reason. */
   startFailed(conversationId: ConversationId, message: string): void;
   /** The conversation's turn ended. */
@@ -301,6 +329,8 @@ interface Flight {
   readonly projectId: ProjectId;
   readonly conversationId: ConversationId;
   sessionId: SessionId | null;
+  /** The account the run's session is launched on: the project's own, or the one standing in for it. */
+  readonly runAccountId: AccountId;
   /** The account the session runs on, once it has begun. */
   accountId: AccountId | null;
   /** An allowed Linear call was made: the session's agent is signed in to Linear. */
@@ -309,19 +339,26 @@ interface Flight {
   writer: LinearCommentWriter | null;
   /** The account's Linear sign-in check, as the trigger read it; null when it has no row. */
   readonly signIn: LinearSignInRowDto | null;
+  /** Every account's sign-in check, as the trigger read it: what picks the account a held row goes out on next. */
+  readonly signIns: readonly LinearSignInRowDto[];
   /** The rows due when the run was triggered: what fails when the session never takes any. */
   readonly due: ReadonlySet<LinearPostId>;
   taken: ReadonlySet<LinearPostId>;
   /** Rows whose comment the guard let out: recorded before the write, so a retry or a restart never repeats it. */
   readonly written: Set<LinearPostId>;
-  /** The status 10db picked for each owed update (`report_linear_post`). */
-  readonly picked: Map<LinearPostId, string>;
+  /** The status and label 10db picked for each owed update (`report_linear_post`). */
+  readonly picked: Map<LinearPostId, StatusMove>;
   /** Per owed update, its pictures on their way to Linear through the agent's sign-in, and the calls that follow them. */
   readonly uploads: Map<LinearPostId, UploadingPost>;
   /** The address each update's comment shows its first picture at, recorded on its row with the comment. */
   readonly attachments: Map<LinearPostId, string>;
   /** The run's newest pick, the furthest one: the only status its `save_issue` may set, and where its later updates start from. */
   runPick: string | null;
+  /**
+   * When the newest update the run took that could move the issue happened, whatever was picked for it: an
+   * older one handed over later moves nothing.
+   */
+  runPickAt: string | null;
   /** Where the run's own conversation items begin: its closing message names the comment ids. */
   readonly afterSeq: number;
   /** A snapshot run's wait: what the lane's start is waiting on, and where the run's own items begin. */
@@ -362,6 +399,8 @@ export function createLinearReporter(
   const idleWaiters = new Map<TaskId, Set<(idle: boolean) => void>>();
   /** Accounts a run found signed out of Linear: their rows are held without a session until `until`. */
   const signedOut = new Map<AccountId, { readonly reason: string; readonly until: number }>();
+  /** Per project whose own account is out of Linear, the account its last run went out on instead. */
+  const standIns = new Map<ProjectId, AccountId>();
   let stopped = false;
   /** Read again after an await, where the compiler has narrowed `stopped`. */
   const halted = (): boolean => stopped;
@@ -399,6 +438,37 @@ export function createLinearReporter(
     };
     signedOut.set(accountId, found);
     return found;
+  };
+
+  /**
+   * Whether an account is taken as out of Linear at `now`: by what a run lately found, or by its check. A check
+   * that says signed in outweighs what a run found.
+   */
+  const outAt =
+    (now: number) =>
+    (accountId: AccountId, row: LinearSignInRowDto | undefined): boolean => {
+      const known = row?.signedIn === true ? undefined : signedOut.get(accountId);
+      return (known !== undefined && known.until > now) || checkSaysSignedOut(row);
+    };
+
+  /**
+   * A run found its account signed out of Linear: the account is taken as signed out, and the rows the run left
+   * open are held. They are due at the hold's retry, or at once when another account takes the project's
+   * updates now, so the next pickup sends them through it. The checks the trigger read decide which, as they
+   * decided the run's account: an account whose check says signed in is picked again whatever its run found, so
+   * its rows wait the hold out instead of running again and again with no try spent.
+   */
+  const heldAfter = (flight: Flight, accountId: AccountId): { reason: string; until: number } => {
+    const found = foundSignedOut(accountId);
+    const now = clock.now().getTime();
+    const next = reportingAccount(
+      getProject(state.db, flight.projectId).accountId,
+      flight.signIns,
+      outAt(now),
+    );
+    return next !== null && next.accountId !== accountId
+      ? { reason: found.reason, until: now }
+      : found;
   };
 
   const fail = (rows: readonly LinearPostDto[], error: string): void => {
@@ -501,7 +571,7 @@ export function createLinearReporter(
       return;
     }
     const accountId = getProject(state.db, task.projectId).accountId;
-    const row = (await deps.signIns.list()).rows.find((r) => r.accountId === accountId);
+    const signIns = (await deps.signIns.list()).rows;
     if (halted() || flights.has(taskId)) return;
     const now = clock.now().getTime();
     const owed = pendingLinearPosts(state.db, { taskId }).filter((p) => dueAtMs(p) <= now);
@@ -527,19 +597,13 @@ export function createLinearReporter(
       arm(taskId);
       return;
     }
-    // A check that says signed in outweighs what an earlier run found.
-    if (row?.signedIn === true) signedOut.delete(accountId);
-    // An account a run lately found signed out holds without a session, as does one whose check says signed out;
-    // an unchecked or unread row is a maybe (after a restart) and goes ahead.
-    const known = signedOut.get(accountId);
-    const found =
-      known !== undefined && known.until > now
-        ? known
-        : checkSaysSignedOut(row)
-          ? foundSignedOut(accountId)
-          : null;
-    if (found !== null) {
-      hold(due, found);
+    // The project's own account, or, when that one is out of Linear, another of the builder's that reaches it.
+    const on = accountFor(task.projectId, accountId, signIns, now);
+    if (on === null) {
+      // No account reaches Linear: the rows hold on the project's own, without a session; an unchecked or
+      // unread row is a maybe (after a restart) and never gets here.
+      const known = signedOut.get(accountId);
+      hold(due, known !== undefined && known.until > now ? known : foundSignedOut(accountId));
       refreshCard(task.projectId);
       arm(taskId);
       return;
@@ -549,7 +613,32 @@ export function createLinearReporter(
       return;
     }
     pictureWaits.delete(taskId);
-    trigger(taskId, task.projectId, due, null, row ?? null);
+    trigger(taskId, task.projectId, due, null, on, signIns);
+  };
+
+  /**
+   * The account a run of the project goes out on (`reportingAccount`), or null when none reaches Linear. A check
+   * that says signed in outweighs what an earlier run found. A stand-in is remembered, so Settings says which
+   * account the project's updates go out through.
+   */
+  const accountFor = (
+    projectId: ProjectId,
+    own: AccountId,
+    rows: readonly LinearSignInRowDto[],
+    now: number,
+  ): ReturnType<typeof reportingAccount> => {
+    for (const row of rows) if (row.signedIn === true) signedOut.delete(row.accountId);
+    const on = reportingAccount(own, rows, outAt(now));
+    if (on === null || on.accountId === own) standIns.delete(projectId);
+    else {
+      if (standIns.get(projectId) !== on.accountId)
+        log.info(
+          { projectId, accountId: on.accountId },
+          "Linear updates go out through another account: the project's own is not signed in to Linear",
+        );
+      standIns.set(projectId, on.accountId);
+    }
+    return on;
   };
 
   const trigger = (
@@ -557,18 +646,22 @@ export function createLinearReporter(
     projectId: ProjectId,
     due: readonly LinearPostDto[],
     snapshot: Flight['snapshot'],
-    signIn: LinearSignInRowDto | null,
+    on: NonNullable<ReturnType<typeof reportingAccount>>,
+    signIns: readonly LinearSignInRowDto[],
   ): void => {
+    const signIn = on.row;
     const conversationId = deps.conversations.reporterOf(taskId, projectId);
     const flight: Flight = {
       taskId,
       projectId,
       conversationId,
       sessionId: null,
+      runAccountId: on.accountId,
       accountId: null,
       reachedLinear: false,
       writer: null,
       signIn,
+      signIns,
       due: new Set(due.map((p) => p.id)),
       snapshot,
       reads: 0,
@@ -578,6 +671,7 @@ export function createLinearReporter(
       uploads: new Map(),
       attachments: new Map(),
       runPick: null,
+      runPickAt: null,
       afterSeq: lastItems(state.db, conversationId, 1)[0]?.seq ?? -1,
       error: null,
       guard: null,
@@ -730,10 +824,12 @@ export function createLinearReporter(
       }
     });
     const applied = appliedStatuses(runCalls, flight.guard.linearPrefixes);
-    const set = [...flight.picked].filter(([, name]) => applied.has(name));
+    const set = [...flight.picked].flatMap(([id, move]) =>
+      move.state !== null && applied.has(move.state) ? [{ id, name: move.state }] : [],
+    );
     if (set.length === 0) return;
     state.write((ctx) => {
-      for (const [id, name] of set) attachLinearStatusSet(ctx, id, name);
+      for (const { id, name } of set) attachLinearStatusSet(ctx, id, name);
     });
   };
 
@@ -784,7 +880,7 @@ export function createLinearReporter(
     });
     switch (reach.kind) {
       case 'sign_in':
-        hold(rows, foundSignedOut(flight.accountId));
+        hold(rows, heldAfter(flight, flight.accountId));
         return;
       case 'retry': {
         const why = noLinearCall(getAccount(state.db, flight.accountId).label, reach.evidence);
@@ -829,7 +925,7 @@ export function createLinearReporter(
       // it shows nothing about the sign-in. A run that left no row open (it recorded them all) shows nothing
       // about the account either.
       if (complete && open.length > 0 && begun(flight) && !flight.guard.direct) {
-        if (saidSignedOut(flight)) hold(open, foundSignedOut(flight.accountId));
+        if (saidSignedOut(flight)) hold(open, heldAfter(flight, flight.accountId));
         else settleUnreported(flight, open, flight.error ?? reason);
       } else fail(open, flight.error ?? reason);
       refreshCard(flight.projectId);
@@ -907,11 +1003,30 @@ export function createLinearReporter(
     guard: ReporterRun,
     post: LinearPostDto,
     read: LinearIssueStatuses | undefined,
-  ): string | null => {
-    if (guard.noteSteers || statusAimOf(post.event) === null) return null;
-    // An update handed over again keeps its pick, unless a later update of the run moved the issue past it.
+  ): StatusMove | null => {
+    const transition = transitionOf(post);
+    if (transition === null) return null;
+    // A transition the project's convention names is 10db's to move, whatever the note says.
+    const convention = reporterSettings(state.db, flight.projectId).convention;
+    const step = convention?.[transition];
+    if (guard.noteSteers && step === undefined) return null;
+    // What can move nothing (waiting with no step, a step naming neither status nor label) is told "none" in
+    // the brief, so it is never refused for the statuses it has no use for.
+    if (!canMove(transition, step)) return null;
+    // An update handed over again keeps what of its pick is still allowed: a later update may have moved past it.
     const earlier = flight.picked.get(post.id);
-    if (earlier !== undefined) return earlier === flight.runPick ? earlier : null;
+    if (earlier !== undefined) {
+      const kept: StatusMove = {
+        state:
+          earlier.state !== null && guard.pickedStatuses.has(earlier.state) ? earlier.state : null,
+        label:
+          earlier.label !== null && guard.pickedLabels.has(earlier.label) ? earlier.label : null,
+      };
+      return kept.state === null && kept.label === null ? null : kept;
+    }
+    // An update older than one the run already took that could move the issue is behind it: moving for it
+    // would go back.
+    if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
     const lower = read.current.toLowerCase();
     const current =
@@ -927,21 +1042,32 @@ export function createLinearReporter(
       .concat(flight.taskId)
       .flatMap((id) => listLinearPosts(state.db, id));
     const picked = pickStatusMove({
-      event: post.event,
+      transition,
+      step,
+      happenedAt: post.createdAt,
       current,
       statuses: read.statuses,
-      // A row records its status when the run settles, so these are the sets of earlier runs.
-      lastSet: lastStatusSet(history),
+      // A row records its status when the run settles, so the status is an earlier run's set. An update older
+      // than the newest recorded one that could move the issue is a retry behind it, and moves nothing.
+      lastSet: lastStatusSet(history, convention),
       runPick: flight.runPick,
     });
+    // The update is the newest the run took that could move the issue, whatever was picked for it: a start
+    // that finds the issue in progress already picks nothing, and the failed run's end handed over after it
+    // must not send the issue back.
+    flight.runPickAt = post.createdAt;
     if (picked === null) return null;
-    // One status per run, the furthest: an earlier pick the session has not set yet is no longer allowed, so
-    // the issue never goes back to it.
-    guard.pickedStatuses.clear();
-    guard.pickedStatuses.add(picked.name);
-    flight.picked.set(post.id, picked.name);
-    flight.runPick = picked.name;
-    return picked.name;
+    // One status and one label per run, the newest: an earlier pick the session has not set yet is no longer
+    // allowed, so the issue never goes back to it. A move that sets no status leaves the run's status pick.
+    if (picked.state !== null) {
+      guard.pickedStatuses.clear();
+      guard.pickedStatuses.add(picked.state);
+      flight.runPick = picked.state;
+    }
+    guard.pickedLabels.clear();
+    if (picked.label !== null) guard.pickedLabels.add(picked.label);
+    flight.picked.set(post.id, picked);
+    return picked;
   };
 
   /**
@@ -1041,11 +1167,12 @@ export function createLinearReporter(
         const blocked = reporterBlockedBy(state.db, task.projectId);
         if (blocked !== null) return missing(blocked);
         const accountId = getProject(state.db, task.projectId).accountId;
-        const row = (await deps.signIns.list()).rows.find((r) => r.accountId === accountId);
-        // An unchecked row is a maybe and goes ahead.
-        if (row !== undefined && checkSaysSignedOut(row))
+        const signIns = (await deps.signIns.list()).rows;
+        // An unchecked row is a maybe and goes ahead; an account with no Linear reads through one that has it.
+        const on = accountFor(task.projectId, accountId, signIns, clock.now().getTime());
+        if (on === null)
           return missing(
-            row.note ??
+            signIns.find((r) => r.accountId === accountId)?.note ??
               "This account's agent has no Linear. Connect Linear under Settings › Integrations.",
           );
         if (halted()) return missing('10db is shutting down.');
@@ -1056,7 +1183,7 @@ export function createLinearReporter(
         const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
         const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
         return await new Promise<LinearSnapshot>((resolve) => {
-          trigger(taskId, task.projectId, [], { resolve, afterSeq }, row ?? null);
+          trigger(taskId, task.projectId, [], { resolve, afterSeq }, on, signIns);
         });
       } catch (error) {
         log.warn({ err: error, taskId }, 'the Linear snapshot could not be read');
@@ -1080,6 +1207,7 @@ export function createLinearReporter(
           noteSteers: false,
           uploads: new Map(),
           pickedStatuses: new Set(),
+          pickedLabels: new Set(),
         };
         flight.sessionId = input.sessionId;
         flight.accountId = input.accountId;
@@ -1108,6 +1236,7 @@ export function createLinearReporter(
         noteSteers: reporterSettings(state.db, flight.projectId).note.trim() !== '',
         uploads: new Map(),
         pickedStatuses: new Set(),
+        pickedLabels: new Set(),
       };
       flight.sessionId = input.sessionId;
       flight.accountId = input.accountId;
@@ -1116,6 +1245,10 @@ export function createLinearReporter(
       flight.guard = guard;
       bySession.set(input.sessionId, flight);
       return { posts, run: guard };
+    },
+
+    accountOf(conversationId) {
+      return byConversation.get(conversationId)?.runAccountId ?? null;
     },
 
     startFailed(conversationId, message) {
@@ -1179,7 +1312,18 @@ export function createLinearReporter(
       const issueId = guard.link.issueId;
       const move = statusMoveOf(flight, guard, post, input.status);
       const setStatus: LinearCall[] =
-        move === null ? [] : [{ tool: 'save_issue', arguments: { id: issueId, state: move } }];
+        move === null
+          ? []
+          : [
+              {
+                tool: 'save_issue',
+                arguments: {
+                  id: issueId,
+                  ...(move.state === null ? {} : { state: move.state }),
+                  ...(move.label === null ? {} : { addLabels: [move.label] }),
+                },
+              },
+            ];
       const withMove = setStatus.length === 0 ? {} : { next: setStatus };
       if (input.body === undefined) {
         state.write((ctx) => {
@@ -1284,8 +1428,9 @@ export function createLinearReporter(
         if (error instanceof LinearWriteError && error.refused) {
           log.warn({ err: error, taskId: flight.taskId }, 'Linear refused a reporter comment');
           if (error.signedOut && flight.accountId !== null) {
-            // Linear turned the sign-in away: the row is held, with no try spent, until the account signs in.
-            const found = foundSignedOut(flight.accountId);
+            // Linear turned the sign-in away: the row is held, with no try spent, until the account signs in or
+            // another account takes it.
+            const found = heldAfter(flight, flight.accountId);
             state.write((ctx) => {
               reopenLinearPost(
                 ctx,
@@ -1423,15 +1568,27 @@ export function createLinearReporter(
     },
 
     settings(projectId) {
+      const standIn = standIns.get(projectId);
+      const label = (id: AccountId): string => getAccount(state.db, id).label;
       return {
         ...reporterSettings(state.db, projectId),
         blockedBy: reporterBlockedBy(state.db, projectId),
+        through:
+          standIn === undefined
+            ? null
+            : `Updates go out through ${label(standIn)}: ${label(getProject(state.db, projectId).accountId)} isn't signed in to Linear.`,
       };
     },
 
     setSettings(projectId, input) {
       state.write((ctx) => {
-        setAppSetting(ctx, reporterSettingsKey(projectId), input);
+        // A save that names no convention (the Settings switch and note) keeps the stored one.
+        const convention = input.convention ?? reporterSettings(state.db, projectId).convention;
+        setAppSetting(ctx, reporterSettingsKey(projectId), {
+          on: input.on,
+          note: input.note,
+          ...(convention === undefined ? {} : { convention: z.json().parse(convention) }),
+        });
         if (!input.on) dropPendingLinearPosts(ctx, { projectId });
       });
       // Linear switched on, Connect Linear among the ways, may have signed the account in.

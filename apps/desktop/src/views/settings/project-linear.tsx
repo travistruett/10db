@@ -72,6 +72,12 @@ export function ProjectLinear({ project }: { readonly project: ProjectDto }) {
           {linear.blockedBy}
         </Text>
       )}
+      {/* The updates bill another account while the project's own has no Linear sign-in, so it is said. */}
+      {linear.through == null || !value.on ? null : (
+        <Text size="xs" c="dimmed">
+          {linear.through}
+        </Text>
+      )}
       <SettingRow
         label="Update Note"
         description="How the updates should read."

@@ -171,11 +171,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     return hooks;
   };
   const accountOf = (conv: ConversationRow) => {
-    const project = getProject(state.db, conv.projectId);
-    return {
-      id: project.accountId,
-      ...accountAgentOf(getAccountRow(state.db, project.accountId)),
-    };
+    // An owner may run its sessions on another of the builder's accounts than the project's own.
+    const id =
+      owners.get(conv.ownerKind)?.account?.(conv) ?? getProject(state.db, conv.projectId).accountId;
+    return { id, ...accountAgentOf(getAccountRow(state.db, id)) };
   };
   const capabilitiesOf = (conv: ConversationRow) =>
     adapter.capabilities(accountOf(conv), conv.model);

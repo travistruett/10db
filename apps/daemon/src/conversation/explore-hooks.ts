@@ -111,6 +111,12 @@ export interface ExploreOwnerHooks {
   ): Promise<Pick<ConversationReadSpec, 'account' | 'env' | 'cwd'>>;
   /** The model a pick runs on (null: the role's), for a warm session's switch and the change's notice. */
   describeModel(conv: ConversationRow, model: string | null): ExploreModel;
+  /**
+   * The account the conversation's next session runs on, when it is another of the builder's than the project's
+   * own: the session's row, its limit and its agent's capabilities are that account's. The project's where
+   * absent or null.
+   */
+  account?(conv: ConversationRow): AccountId | null;
   readonly freshAtContextPct: number;
   /**
    * The picture limits the conversation's next session runs under, for the first message it is sent

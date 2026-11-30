@@ -136,12 +136,14 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     const { token, hash } = core.deps.mintToken();
     // The row is written with its token's hash before the session is prepared, as what is prepared
     // names it; a start that goes no further ends it, so no live row keeps a token MCP would accept.
-    // It bills the project's account as it is now, never the conversation's stored one.
+    // It bills the account the start runs on: the project's as it is now, or the one its owner names, never
+    // the conversation's stored one.
     const running = hooks.describeModel(conv, conv.model);
     state.write((ctx) => {
       insertSession(ctx, {
         id: sessionId,
         conversationId: rt.id,
+        accountId: account.id,
         provider: account.harness,
         model: running.launchId,
         effort: running.effort,
