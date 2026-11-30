@@ -716,6 +716,8 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     });
     laptopContext.setDefaultTimeout(20_000);
     const laptop = await laptopContext.newPage();
+    // Time flows until the Retry step pauses it, so that only Retry can send the attempt it checks.
+    await laptop.clock.install();
     const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
     // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
     await laptop.route(`${daemonUrl}/sharing`, async (route) => {
@@ -864,7 +866,9 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
-    // Back on the same port, the window reaches the host again.
+    // Back on the same port, Retry reaches the host again. The window also tries every second by itself, so the
+    // clock stays paused until Retry has sent its attempt: with no timer firing, that request is Retry's.
+    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now()));
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
@@ -872,7 +876,14 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
+    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
+    const retried = laptop.waitForRequest(
+      (sent) => onHost(sent.url()) && new URL(sent.url()).pathname === '/health',
+    );
     await laptop.getByRole('button', { name: 'Retry' }).click();
+    await retried;
+    await laptop.clock.resume();
+    await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toHaveCount(0);
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder

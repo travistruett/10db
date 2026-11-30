@@ -107,11 +107,13 @@ function RestartRow({ facts }: { readonly facts: PowerFactsDto | undefined }) {
       description={
         on === undefined
           ? 'Reading…'
-          : on === null
-            ? "This Mac has no such setting, or 10db couldn't read it. A laptop has none."
-            : on
-              ? 'This Mac starts again by itself when the power comes back.'
-              : 'After a power cut this Mac stays off until someone presses its power button.'
+          : facts?.restartUnreadable === true
+            ? "10db couldn't read this Mac's restart setting."
+            : on === null
+              ? 'This Mac has no such setting. A laptop has none.'
+              : on
+                ? 'This Mac starts again by itself when the power comes back.'
+                : 'After a power cut this Mac stays off until someone presses its power button.'
       }
       below={
         on === false ? (
@@ -175,7 +177,9 @@ function FileVaultRow({ facts }: { readonly facts: PowerFactsDto | undefined }) 
 /** What this Mac does after a restart or a power cut, as macOS reports it; 10db changes none of it. */
 export function AfterRestartCard() {
   const power = usePowerFacts();
-  const facts = power.isError ? { fileVault: null, restartsAfterPowerFailure: null } : power.data;
+  const facts: PowerFactsDto | undefined = power.isError
+    ? { fileVault: null, restartsAfterPowerFailure: null, restartUnreadable: true }
+    : power.data;
   return (
     <SettingsCard title="After a Restart or a Power Cut">
       <RestartRow facts={facts} />

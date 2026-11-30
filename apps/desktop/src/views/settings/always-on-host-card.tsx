@@ -158,20 +158,26 @@ function useHostRows(status: SharingStatusDto): HostRow[] {
   const restarts: HostRow =
     power.data === undefined
       ? unread('Restarts after a power failure', power.isPending)
-      : restart === false
+      : power.data.restartUnreadable
         ? {
             title: 'Restarts after a power failure',
-            check: Check.Fail,
-            line: 'Run the command under After a Restart or a Power Cut, once, in Terminal.',
+            check: Check.Unread,
+            line: "10db couldn't read this Mac's restart setting.",
           }
-        : {
-            title: 'Restarts after a power failure',
-            check: Check.Pass,
-            line:
-              restart === true
-                ? 'This Mac starts again when the power comes back.'
-                : "This Mac has no such setting, or 10db couldn't read it.",
-          };
+        : restart === false
+          ? {
+              title: 'Restarts after a power failure',
+              check: Check.Fail,
+              line: 'Run the command under After a Restart or a Power Cut, once, in Terminal.',
+            }
+          : {
+              title: 'Restarts after a power failure',
+              check: Check.Pass,
+              line:
+                restart === true
+                  ? 'This Mac starts again when the power comes back.'
+                  : 'This Mac has no such setting. A laptop has none.',
+            };
 
   const githubRow: HostRow =
     github.data === undefined

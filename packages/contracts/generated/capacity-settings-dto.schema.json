@@ -17,6 +17,18 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 64
+    },
+    "unreadable": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "machineLaneCap",
+          "diskFloorGb",
+          "gateSlots"
+        ]
+      }
     }
   },
   "required": [
