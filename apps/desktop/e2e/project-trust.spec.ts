@@ -227,6 +227,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
                 ],
               },
             },
+            keys: [{ env: 'OPENROUTER_API_KEY', provider: 'openrouter' }],
           },
         },
         { key: 'plain', liveCommand: 'echo plain' },
@@ -241,17 +242,24 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await page.getByRole('table', { name: 'Evals' }).getByText('ingest.mapping').click();
   const liveDrawer = page.getByRole('dialog', { name: 'Suite' });
   await liveDrawer.getByRole('button', { name: 'Run', exact: true }).click();
-  const runWindow = page.getByRole('dialog', { name: 'Run live eval' });
-  await expect(runWindow).toContainText('echo done');
+  const runWindow = page.getByRole('dialog', { name: 'Run ingest.mapping live' });
   await expect(runWindow.getByTestId('live-refusal')).toContainText('runs no sandbox');
-  // Its billing shows even refused: it costs money, bills the project's own account (the seeded Claude plan,
-  // whose spend 10db can't measure, so no cap), and estimates from the gate report's $0.42 + $0.50.
+  // Its billing shows even refused: it costs money, the suite spends an OpenRouter key and the only account is
+  // the seeded Claude plan, so no account is offered and the window names who can pay, with no cap; the
+  // estimate is the gate report's $0.42 + $0.50.
   const billing = runWindow.getByTestId('live-billing');
   await expect(billing).toContainText('Evals call paid models and cost money.');
-  await expect(billing.getByRole('combobox', { name: 'Bills' })).toHaveValue('Claude plan');
-  await expect(billing).toContainText('Should cost about $0.92, from the last run');
-  await expect(billing).toContainText("10db can't measure spend on this account");
-  await expect(billing.getByRole('textbox', { name: 'Spend cap' })).toHaveCount(0);
+  await expect(billing).toContainText('No account of yours can pay for OpenRouter.');
+  await expect(billing).toContainText('OpenRouter accounts can.');
+  await expect(billing.getByRole('combobox', { name: 'Charge to' })).toHaveCount(0);
+  await expect(billing).toContainText('About $0.92, from the last run');
+  await expect(billing.getByRole('textbox', { name: 'Stop at' })).toHaveCount(0);
+  // The command and its notes wait under Details.
+  await expect(runWindow).not.toContainText('echo done');
+  const details = runWindow.getByRole('button', { name: 'Details' });
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await details.click();
+  await expect(runWindow.getByTestId('live-details')).toContainText('echo done');
   await expect(runWindow.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Find Cheapest Passing: the picker lists the suite's choices, and the confirm window says what a sweep may cost
