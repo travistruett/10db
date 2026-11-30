@@ -1,0 +1,27 @@
+# The watchpoint read acts only once it agrees with the builder's own answers
+
+- **Date:** 2026-11-30
+- **Amends:** the shadow-week rule of the judge's watchpoint read (`readActs`)
+
+## Decision
+
+After its shadow week the judge's read of a watchpoint hit acts only when at least 80% of the reads scored against
+the builder's answers agreed with them. With no scored read it stays in shadow. A clean read the builder sent back
+still asks once; the new case asks nothing and raises no card. A doubt the builder answered Looks Right counts as a
+disagreement.
+
+Only answers the builder gave are scored. A Look card an agent answered is left out, and the project decision it
+records names the agent, not the builder.
+
+The Contracts starter's guidance reads "Check that nothing is removed or narrowed without its callers updated, and
+that nothing outside this repository breaks." Unedited copies move to it by a starter revision; an edited copy is
+left as the builder wrote it. A Look card calls an unedited starter "10db's starter check" and says "you asked" only
+for a watchpoint the builder wrote or edited.
+
+## Why
+
+In the shadow week the judge read 38 of 41 Contracts hits and 8 of 9 Migrations hits as doubts while every Look
+card was answered Looks Right (53 of 86 by an agent). Acting after the week on those reads would have held most
+Contracts pull requests on a doubt the builder never shared. The old starter text called every narrowing wrong,
+which the builder never said, so the judge held to a rule nobody chose. Counting agent answers would have let an
+agent's Looks Right stand in for the builder's.

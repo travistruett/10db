@@ -1352,11 +1352,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
     },
-    onWatchpointAnswer: (ctx, item, answer) => {
+    onWatchpointAnswer: (ctx, item, answer, answerer) => {
       // Merge or Send Back on a Look card that holds a pull request: the shipper arms it or closes it once committed.
       if (watchpointHoldAnswers === null)
-        return answerWatchpointCardBeforeShipper(ctx, item, answer);
-      return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer);
+        return answerWatchpointCardBeforeShipper(ctx, item, answer, answerer);
+      return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');

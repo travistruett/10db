@@ -1,8 +1,10 @@
 import {
+  Answerer,
   CARD_RESOLUTION,
   InboxAnswerRefused,
   InboxKind,
   InboxState,
+  isUnchangedStarter,
   KnowledgeScope,
   SourceKind,
   WatchpointChoice,
@@ -262,6 +264,26 @@ export function raiseLookCard(
   });
 }
 
+/**
+ * The sentence for a change that touched watchpoints that don't hold the pull request: a starter the builder never
+ * edited is 10db's check, and only a watchpoint the builder wrote or edited is something they asked for.
+ */
+function touchedWords(hits: readonly WatchpointHit[]): string {
+  const starters = hits.filter((h) => isUnchangedStarter(h.watchpoint));
+  const asked = hits.filter((h) => !isUnchangedStarter(h.watchpoint));
+  const sentences = [
+    ...(starters.length === 0
+      ? []
+      : [`The change touched ${labelsOf(starters)}, which is 10db's starter check.`]),
+    ...(asked.length === 0
+      ? []
+      : [
+          `${starters.length === 0 ? 'The change touched' : 'It also touched'} ${labelsOf(asked)}, which you asked to look at yourself.`,
+        ]),
+  ];
+  return sentences.join(' ');
+}
+
 /** What a Look card says: what the change touched and, on a held card, what each answer does to the pull request. */
 function lookBody(
   hits: readonly WatchpointHit[],
@@ -269,7 +291,7 @@ function lookBody(
   says: { readonly unreadable: boolean; readonly cantHold: boolean },
 ): string {
   if (landing === null) {
-    const touched = `The change touched ${labelsOf(hits)}, which you asked to look at yourself.`;
+    const touched = touchedWords(hits);
     return says.cantHold ? `${touched}\n\n${CANT_HOLD}` : touched;
   }
   const others =
@@ -309,13 +331,15 @@ export type WatchpointHoldEffect =
  * looked at and why it was fine. Send back files one Ready follow-up task for the watchpoints the card named, holding
  * the builder's note. On a card that holds a pull request, Merge is the release itself (the answered card is what the
  * hold reads), and is refused for a diff 10db could not read in full; Send Back also names the pull request in the
- * task. What the shipper does once the write commits is returned: arm the pull request after Merge, close it after
+ * task. `answerer` names who answered: a Looks Right from an agent is recorded as the agent's decision, not the
+ * builder's. What the shipper does once the write commits is returned: arm the pull request after Merge, close it after
  * Send Back.
  */
 export function applyWatchpointAnswer(
   ctx: WriteContext,
   item: InboxItemDto,
   answer: Pick<InboxAnswer, 'choice' | 'note'>,
+  answerer: Answerer,
 ): WatchpointHoldEffect | undefined {
   const target = item.targets[0];
   if (!target) return undefined;
@@ -363,7 +387,8 @@ export function applyWatchpointAnswer(
         : `Did the changes to ${labels.join(', ')} in ${task} look right?`,
     choice: 'Looks right',
     rationale: note === '' ? 'Looked at in the Inbox' : note,
-    decidedBy: BUILDER_HANDLE,
+    // An agent's answer is its own decision, and `watchpointReadAgreement` leaves its card out of the score.
+    decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     sourceId: insertSource(ctx, SourceKind.InboxAnswer, { inboxId: item.id }),
   });
   return undefined;

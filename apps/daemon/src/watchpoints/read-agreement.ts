@@ -1,4 +1,5 @@
 import {
+  Answerer,
   JudgeDecision,
   StoredWatchpointDetail,
   WatchpointCardDetail,
@@ -30,7 +31,7 @@ function wasAsked(read: WatchpointRead): boolean {
  * How often the judge's reads, kept in shadow, agreed with what the builder answered on the task's Look card.
  * A `clean` read agrees with Looks Right, and a read that holds a merge (`holdsMerge`) agrees with Send Back.
  * Only a read of a watchpoint the answered card named is scored, against the newest reading taken before the
- * answer. `cleanButSentBack` counts the clean reads the builder sent back. `firstAskedAt` is when the oldest read the
+ * answer. A card an agent answered is left out: the score is the builder's. `cleanButSentBack` counts the clean reads the builder sent back. `firstAskedAt` is when the oldest read the
  * judge was asked for was taken, whether or not its card is answered yet. `answered` counts the reads asked in shadow
  * that got an answer, whether or not their card is answered. `projectId` null counts every project.
  */
@@ -64,6 +65,8 @@ export function watchpointReadAgreement(
   let agreed = 0;
   const sentBack: { workstreamId: WorkstreamId; label: string }[] = [];
   for (const card of answeredLookRows(db, projectId)) {
+    // An answer stored before answers named who gave them has no answerer, and was the builder's.
+    if (card.answer.answerer !== undefined && card.answer.answerer !== Answerer.Builder) continue;
     const choice = card.answer.choice;
     if (choice !== WatchpointChoice.LooksRight && choice !== WatchpointChoice.SendBack) continue;
     const detail = WatchpointCardDetail.safeParse(card.detail);
@@ -96,18 +99,24 @@ export function watchpointReadAgreement(
   };
 }
 
+/** The share of scored reads that must agree with the builder's answers before the read may act. */
+const AGREEMENT_FLOOR = 0.8;
+
 /** How long the read stays in shadow before it may act: a week after its first read. */
 const SHADOW_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Whether the judge's read of a watchpoint hit acts, and whether the builder is to be asked about it, first match
  * wins: the builder's yes acts and their no does not, a read less than a week old (or never asked) stays in shadow,
- * a clean read the builder sent back keeps it in shadow and asks once, and otherwise it acts. No minimum count of
- * scored reads: a project with no Ask hits that week has nothing to disagree with.
+ * a clean read the builder sent back keeps it in shadow and asks once, fewer than 80% of the scored reads agreeing
+ * with the builder's answers (a doubt answered Looks Right does not agree) keeps it in shadow without asking, and
+ * otherwise it acts. With no scored read there is no evidence of agreement, so it stays in shadow.
  */
 export function readActs(input: {
   readonly firstAskedAt: Date | null;
   readonly cleanButSentBack: number;
+  readonly scored: number;
+  readonly agreed: number;
   /** The builder's answer to the disagreement card; null: never asked. */
   readonly allowed: boolean | null;
   readonly now: Date;
@@ -120,6 +129,8 @@ export function readActs(input: {
   )
     return { acts: false, ask: false };
   if (input.cleanButSentBack > 0) return { acts: false, ask: true };
+  if (input.scored === 0 || input.agreed < input.scored * AGREEMENT_FLOOR)
+    return { acts: false, ask: false };
   return { acts: true, ask: false };
 }
 
@@ -139,8 +150,15 @@ export function projectReadActs(
   projectId: ProjectId,
   now: Date,
 ): ReturnType<typeof readActs> {
-  const { firstAskedAt, cleanButSentBack } = watchpointReadAgreement(db, projectId);
-  return readActs({ firstAskedAt, cleanButSentBack, allowed: readAllowed(db, projectId), now });
+  const { firstAskedAt, cleanButSentBack, scored, agreed } = watchpointReadAgreement(db, projectId);
+  return readActs({
+    firstAskedAt,
+    cleanButSentBack,
+    scored,
+    agreed,
+    allowed: readAllowed(db, projectId),
+    now,
+  });
 }
 
 /**
@@ -158,6 +176,6 @@ export function watchpointReadRow(db: DbReader, now: Date): ShadowAgreementDto {
     answered,
     scored,
     agreed,
-    canShow: readActs({ firstAskedAt, cleanButSentBack, allowed: null, now }).acts,
+    canShow: readActs({ firstAskedAt, cleanButSentBack, scored, agreed, allowed: null, now }).acts,
   };
 }

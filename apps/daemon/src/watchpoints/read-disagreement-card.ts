@@ -44,10 +44,15 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
   const allowed = readAllowed(ctx.tx, projectId);
   // The builder answered: the scan below can only say what they already settled.
   if (allowed !== null) return;
-  const { firstAskedAt, cleanButSentBack, sentBack } = watchpointReadAgreement(ctx.tx, projectId);
+  const { firstAskedAt, cleanButSentBack, scored, agreed, sentBack } = watchpointReadAgreement(
+    ctx.tx,
+    projectId,
+  );
   const { ask } = readActs({
     firstAskedAt,
     cleanButSentBack,
+    scored,
+    agreed,
     allowed,
     now: new Date(ctx.now),
   });
