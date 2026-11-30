@@ -321,6 +321,7 @@ import {
   RoutingRulesInput,
   StakeholderTimersDto,
 } from './team';
+import { OffsiteBackupInput, OffsiteBackupStatus, OffsiteCopyResult } from './offsite-backup';
 import {
   EventsHead,
   KeepAwakeInput,
@@ -502,6 +503,9 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'keep-awake-status': KeepAwakeStatus,
   'events-head': EventsHead,
   'keep-awake-input': KeepAwakeInput,
+  'offsite-copy-result': OffsiteCopyResult,
+  'offsite-backup-status': OffsiteBackupStatus,
+  'offsite-backup-input': OffsiteBackupInput,
   'self-update-input': SelfUpdateInput,
   'self-update-status-dto': SelfUpdateStatusDto,
   'self-update-wait-input': SelfUpdateWaitInput,
