@@ -70,6 +70,7 @@ import {
   getAppSetting,
   getJudgeConfig,
   getProject,
+  listWorkstreamPlaces,
   getSession,
   getTask,
   listPermissionRules,
@@ -260,6 +261,7 @@ import {
   closeFinishedSkippedCards,
   resolveCoveredFindingCards,
   resolveFinishedFailedCards,
+  resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
   runSecondReviews,
@@ -494,6 +496,7 @@ import {
   type RunnerLimits,
   type StopPassLane,
   startTurnChecks,
+  startWait,
   subscribeLaneTakeOut,
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
@@ -2848,6 +2851,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     tryItRaises.add(raised);
   };
+  /** Whether a queued run of the project waits to start again on the account (its card is still true). */
+  const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
+    getProject(state.db, projectId).accountId === accountId &&
+    listWorkstreamPlaces(state.db, {
+      states: [
+        WorkstreamState.Queued,
+        WorkstreamState.Starting,
+        WorkstreamState.Running,
+        WorkstreamState.Recovering,
+      ],
+      projectId,
+    }).some((ws) => startWait(state.db, ws.id).waits > 0);
   const askToTryItOfShippedBatches = (): void => {
     askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
   };
@@ -2855,6 +2870,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
+      resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
@@ -2874,6 +2890,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       watcher?.resolveSettledStrays().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');
       });
+      // A stopped or cancelled run no longer waits to start: its account's card has nothing left to say.
+      accounts.closeIdleStartCards(waitsToStart);
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
@@ -2910,7 +2928,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     closeGoneMergedWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
+    resolveRerunFailedCards(state.db, inbox) +
     resolveCoveredFindingCards(state.db, inbox) +
+    accounts.closeIdleStartCards(waitsToStart) +
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');

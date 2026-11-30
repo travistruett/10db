@@ -261,6 +261,7 @@ import {
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
+  filesOfRanges,
   runCommits,
   sharesBatchWorktree,
   fileFlakyTests,
@@ -317,6 +318,7 @@ import {
   createPermissionBroker,
   raiseGateHostCards,
   createProjectMcpReader,
+  failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
   postNotice,
@@ -497,6 +499,7 @@ import {
   resumedSessionOf,
   withUndelivered,
 } from './next-action';
+import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
 import { takesPictures, taskInLocalCopy } from '../pictures';
 import { checkTaskAnchors } from '../plan-record';
@@ -624,7 +627,10 @@ export interface RunnerOptions {
   /** Builds each session's launch, and the env the gate runs in. */
   readonly launcher: Pick<Launcher, 'projectEnv' | 'session' | 'probe'>;
   /** Usage limits, refusals and the monthly cap, per account. */
-  readonly accounts: Pick<AccountRuntime, 'blocked' | 'rateLimited' | 'refused' | 'sessionEnded'> &
+  readonly accounts: Pick<
+    AccountRuntime,
+    'blocked' | 'rateLimited' | 'refused' | 'sessionEnded' | 'startFailed' | 'startedClean'
+  > &
     Pick<AccountPreparer, 'prepare'> &
     Pick<AccountLimits, 'usageReported'>;
   /** One start at a time on a subscription account. */
@@ -841,12 +847,19 @@ type Outcome =
       readonly kind: 'crashed';
       readonly message: string;
       readonly providerSessionId: string | null;
+      /** The adapter sent no prompt and the cause may pass: the run waits and tries again (`startWait`). */
+      readonly beforeFirstTurn?: true;
+      /** The adapter sent no prompt before the session ended, whatever the cause. */
+      readonly noPrompt?: true;
     }
   | {
       /** A billing check refused the session; a retry would be refused the same way. */
       readonly kind: 'refused';
       readonly message: string;
       readonly providerSessionId: string | null;
+      /** As `crashed`: a start that failed transiently, which `refused` carries when the adapter ended it so. */
+      readonly beforeFirstTurn?: true;
+      readonly noPrompt?: true;
       /** What the run fails as; a refusal that names none is a session that failed. */
       readonly failure?: WorkstreamFailure;
     }
@@ -1549,6 +1562,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         { state: S.Failed, failureKind: kind ?? null },
         secondReviewRequested(db, row.id),
       ),
+      // A run that never sent a prompt has no work to ship, with or without it.
+      neverStarted(db, row.id),
     );
     const builtNothingKind = kind === WorkstreamFailure.NothingBuilt;
     const oom =
@@ -1565,10 +1580,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
+      const cause = failureCauseLine(kind ?? null);
       flagFailedRun(ctx, row, {
         body: builtNothingKind
           ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
-          : reason,
+          : cause === null
+            ? reason
+            : `${reason}\n\n${cause}`,
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
@@ -1679,9 +1697,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (row.baseHead === null) return false;
     try {
       const { ranges } = await ownWork(row, checkout, row.baseHead);
-      const files = (
-        await Promise.all(ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)))
-      ).flat();
+      const files = await filesOfRanges(opts.git, checkout, ranges);
       return files.length > 0 && files.every((f) => f.endsWith('.md'));
     } catch (err) {
       opts.logger.warn(
@@ -2172,14 +2188,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const base = getWorkstreamRow(db, id).baseHead;
       if (base === null) throw new Error('the task has no base to read its changes from');
       const { head, ranges } = await ownWork(row, checkout, base);
-      const files = new Set(
-        (
-          await Promise.all(
-            ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-          )
-        ).flat(),
-      );
-      const matched = matchedSuites([...files], snapshot.suites);
+      const files = await filesOfRanges(opts.git, checkout, ranges);
+      const matched = matchedSuites(files, snapshot.suites);
       const headAt = await opts.git.commitTimeOf(checkout, head).catch(() => null);
       detail = { ...snapshot, matched, headAt, skipped: null };
     } catch (error) {
@@ -2972,6 +2982,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       case 'refused':
       case 'background_hung':
+        if (outcome.kind === 'refused' && outcome.beforeFirstTurn) {
+          waitToStartAgain(id, ctl, outcome);
+          return;
+        }
         // A retry would hang the same way, and the work it left is for the builder to see.
         fail(id, ctl.fence, {
           kind:
@@ -2982,6 +2996,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
         return;
       case 'crashed': {
+        if (outcome.beforeFirstTurn) {
+          waitToStartAgain(id, ctl, outcome);
+          return;
+        }
         const attempts = row.recoveryAttempts + 1;
         if (attempts > opts.limits.maxRecoveryAttempts) {
           fail(id, ctl.fence, {
@@ -3016,6 +3034,38 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       }
     }
+  }
+
+  /**
+   * A session ended before the adapter sent any prompt, on a cause that may pass: the run goes back to the
+   * queue with its next action and its recovery attempts as they were, and the scheduler holds it for
+   * `startWait`. The account's card says what is wrong; nothing ran, so the daily ceiling is not charged.
+   */
+  function waitToStartAgain(
+    id: WorkstreamId,
+    ctl: Control,
+    outcome: Extract<Terminal, { kind: 'crashed' | 'refused' }>,
+  ): void {
+    const row = getWorkstreamRow(db, id);
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.Recovering,
+        fence: ctl.fence,
+        reason: outcome.message.slice(0, 200),
+      });
+      transitionWorkstream(ctx, id, {
+        to: S.Queued,
+        fence: ctl.fence,
+        reason: 'waiting to start the session again',
+      });
+      clearLease(ctx, id);
+    });
+    const account = getAccountRow(db, ctl.accountId);
+    opts.accounts.startFailed(account, row.projectId, {
+      cause: outcome.message,
+      // The session just ended is recorded by `finishSession`, so it is already among the waits.
+      asks: startWait(db, id).waits >= START_WAITS_BEFORE_ASK,
+    });
   }
 
   /**
@@ -4851,10 +4901,22 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     let outcome: Outcome;
+    /** Whether the session has shown the account takes prompts: its card about failed starts is closed. */
+    let tookPrompt = false;
     try {
       for await (const event of meteredItems(WorkKind.SessionEvent, handle.events, (item) =>
         EVENTS_THAT_AWAIT.has(item.type) ? null : `session event ${item.type}`,
       )) {
+        if (
+          !tookPrompt &&
+          (event.type === 'message' ||
+            event.type === 'text_delta' ||
+            event.type === 'tool_call' ||
+            (event.type === 'turn_complete' && event.result !== 'error'))
+        ) {
+          tookPrompt = true;
+          opts.accounts.startedClean(getAccountRow(db, ctl.accountId));
+        }
         switch (event.type) {
           case 'started': {
             st.providerSessionId = event.providerSessionId;
@@ -5334,6 +5396,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'refused',
                     message: event.message ?? 'a billing check refused the session',
                     providerSessionId: st.providerSessionId,
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.SandboxRefused:
@@ -5341,6 +5404,8 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'refused',
                     message: event.message ?? 'The lane sandbox could not start',
                     providerSessionId: st.providerSessionId,
+                    ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Error:
@@ -5349,6 +5414,8 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'crashed',
                     message: event.message ?? 'the session stopped unexpectedly',
                     providerSessionId: st.providerSessionId,
+                    ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Completed:
@@ -5469,7 +5536,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       endSession(
         ctx,
         sessionId,
-        outcome.kind === 'stopped' && outcome.reason === 'shutdown' ? 'shutdown' : outcome.kind,
+        outcome.kind === 'stopped' && outcome.reason === 'shutdown'
+          ? 'shutdown'
+          : outcome.kind === 'crashed' || outcome.kind === 'refused'
+            ? endedExit(outcome)
+            : outcome.kind,
       );
       patchWorkstream(ctx, id, ctl.fence, {
         currentSessionId: null,
@@ -5637,10 +5708,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         checkout,
         getWorkstreamRow(db, row.id).baseHead ?? head,
       );
-      const files = await Promise.all(
-        ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-      );
-      return [...new Set(files.flat())];
+      return await filesOfRanges(opts.git, checkout, ranges);
     } catch {
       return [];
     }
@@ -5665,15 +5733,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // A worktree's base is read again: the gate's base update moves the task's base.
       const base = (inWorktree ? getWorkstreamRow(db, row.id).baseHead : row.baseHead) ?? head;
       const { ranges } = await ownWork(row, checkout, base);
-      const files = [
-        ...new Set(
-          (
-            await Promise.all(
-              ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-            )
-          ).flat(),
-        ),
-      ];
+      const files = await filesOfRanges(opts.git, checkout, ranges);
       const own = inWorktree
         ? files
         : withoutStartDirt(
