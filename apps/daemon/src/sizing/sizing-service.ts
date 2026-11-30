@@ -1,4 +1,5 @@
 import {
+  decidesInSession,
   EventType,
   JUDGE_TIMEOUT_MS,
   JudgeDecision,
@@ -14,9 +15,11 @@ import {
 import {
   applyTaskSizing,
   clearSizingOwed,
+  getAccountRow,
   getGoal,
   getJudgeConfig,
   getProject,
+  getTask,
   listKinds,
   listOwedTasks,
   listUnsizedTasks,
@@ -190,7 +193,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
     if (fingerprint === task.sizedFor) return null;
     // The judge's kinds stay until its new answer lands, so the placement rule doesn't flip back and forth;
     // with no judge to answer, the rules decide and they go.
-    const keep = judgeAvailable()
+    const keep = judgeAvailable(taskId)
       ? task.kinds.filter((k) => k.source === TaskKindSource.Judge)
       : [];
     const applied = deps.state.write((ctx) => {
@@ -226,11 +229,17 @@ export function createSizingService(deps: SizingDeps): SizingService {
 
   const inflight = new Map<TaskId, Job>();
 
-  /** Whether the judge can be asked at all: on, with an account, and a decision to ask. */
-  function judgeAvailable(): boolean {
+  /**
+   * Whether the judge can be asked about the task at all: on, with a Decisions account, or with none on a project
+   * whose own plan login answers in a session.
+   */
+  function judgeAvailable(taskId: TaskId): boolean {
     if (deps.judge.off) return false;
     const config = getJudgeConfig(deps.state.db);
-    return config.enabled && config.accountId !== null;
+    if (!config.enabled) return false;
+    if (config.accountId !== null) return true;
+    const project = getProject(deps.state.db, getTask(deps.state.db, taskId).projectId);
+    return decidesInSession(getAccountRow(deps.state.db, project.accountId).kind);
   }
 
   /** The judge has nothing to do for this text: the debt recorded for it, if it is still the one owed, ends. */
@@ -371,7 +380,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const id = TaskId.safeParse(event.entityId);
     if (!id.success) return;
     try {
-      const judge = judgeAvailable();
+      const judge = judgeAvailable(id.data);
       const fingerprint = sizeByRulesNow(id.data, judge);
       if (fingerprint !== null && judge) enqueue(id.data, fingerprint);
     } catch (error) {
@@ -395,7 +404,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
       const since = deps.clock.now().getTime() - SWEEP_JUDGES_WITHIN_MS;
       for (const { id, createdAt } of listUnsizedTasks(deps.state.db)) {
         try {
-          const queued = Date.parse(createdAt) >= since && judgeAvailable();
+          const queued = Date.parse(createdAt) >= since && judgeAvailable(id);
           const fingerprint = sizeByRulesNow(id, queued);
           if (fingerprint !== null && queued) enqueue(id, fingerprint);
         } catch (error) {
@@ -412,7 +421,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
             Date.parse(updatedAt) >= since &&
             sizable(task, id) &&
             sizingFingerprint(task) === owedFor;
-          if (wanted && judgeAvailable()) enqueue(id, owedFor);
+          if (wanted && judgeAvailable(id)) enqueue(id, owedFor);
           else if (!wanted)
             deps.state.write((ctx) => {
               clearSizingOwed(ctx, id, owedFor);

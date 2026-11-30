@@ -1,8 +1,6 @@
 import {
-  AccountKind,
   type AccountId,
-  PLAN_LOGIN_CANT_DECIDE,
-  powersDecisions,
+  runsDecisions,
   DEFAULT_JUDGE_CONFIG,
   InvalidError,
   JudgeConfig,
@@ -24,12 +22,8 @@ export function checkDecisionAccount(db: DbReader, id: AccountId): AccountRow {
   const account = findAccountRow(db, id);
   if (!account) throw new InvalidError('Decisions run on an account that exists');
   if (account.archived) throw new InvalidError(`Account "${account.label}" is archived`);
-  if (!powersDecisions(account.kind))
-    throw new InvalidError(
-      account.kind === AccountKind.ClaudeSubscription || account.kind === AccountKind.CodexSignin
-        ? `Decisions can't run on "${account.label}": ${PLAN_LOGIN_CANT_DECIDE}`
-        : `Decisions can't run on "${account.label}"`,
-    );
+  if (!runsDecisions(account.kind))
+    throw new InvalidError(`Decisions can't run on "${account.label}"`);
   return account;
 }
 
