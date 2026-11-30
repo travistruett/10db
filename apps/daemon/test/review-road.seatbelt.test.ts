@@ -123,6 +123,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
       dir,
       launch,
       ledgerDir: join(root, 'ledger'),
+      pickerFile: null,
       logger: silentLogger,
     });
     await host.start(randomBytes(32));
@@ -168,6 +169,7 @@ describe.skipIf(!SEATBELT)('the review door under its launch (Seatbelt)', () => 
         dir: join(root, '.10db', 'review-door'),
         launch,
         ledgerDir: dataDir,
+        pickerFile: null,
         logger: silentLogger,
       }),
       logger: silentLogger,

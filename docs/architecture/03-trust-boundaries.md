@@ -1018,7 +1018,7 @@ sent through the guard hook to the conversation's judge (10db's judge, or the ru
 
 ### 4.15 The review road: router, tunnel and door
 
-**Built in R1 and R2a** (`decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`,
+**Built in R1, R2a and R2b** (`decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`,
 the review loop spec §2 and §6, `docs/security.md` "Review links"). Four daemon modules, and one part off the Mac:
 
 - **`apps/router`**, a Worker and one Durable Object per install in the builder's own Cloudflare account. The
@@ -1041,7 +1041,9 @@ the review loop spec §2 and §6, `docs/security.md` "Review links"). Four daemo
   token and the door key live in the login Keychain (service `10db`); the Mac holds no Cloudflare API token. Every
   call off the Mac goes through `outboundFetch`; the router's address is `https`, or `http` that resolves only
   to loopback, and the client connects only to the addresses it checked. A link's secret is never stored (its
-  SHA-256 is), and its password reaches the router only as a PBKDF2 hash and salt. The Mac believes its own
+  SHA-256 is); its address, which holds the secret in its fragment, is kept in `review_links.url` and leaves the
+  Mac only through Create's answer and `GET /review-links/:id/url`
+  (`decisions/2026-11-29-a-review-links-address-is-kept-in-10dbs-database.md`). Its password reaches the router only as a PBKDF2 hash and salt. The Mac believes its own
   rows: a link's state, limits and expiry are never read from the router, and the router's ids are used only
   for equality after their pattern is checked.
 - **`review-preview/`**, a link's guest: the review commit in a worktree of its own (never Your folder), and its
@@ -1050,6 +1052,13 @@ the review loop spec §2 and §6, `docs/security.md` "Review links"). Four daemo
   read, no secret-named variable. The bind check (`lsof` every 30 s) stops a server whose tree listens beyond
   loopback; with Allow loopback srt lets a sandboxed process bind any address, so the check guards an accident,
   not a server working to evade it.
+
+- **The picker and the browser policy** (R2b). The door puts the picker's script into an HTML answer's `<head>`,
+  so it runs on the app's origin with the app's own powers; it reports picks to the shell by `postMessage`, which
+  the shell accepts only from the frame's window and the app's origin and checks field by field. A message is
+  the page's claim: a build can draw a fake asleep screen in its own frame. The door's second
+  `Content-Security-Policy` (the build's origin and the link's Browser Hosts) is a guard against a careless
+  build, not a boundary: a page can still navigate away.
 
 **Protected reads.** `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are protected reads of
 every sandbox (`sandbox/protected-reads.ts`); the door's own run opens its folder past the read that names it.

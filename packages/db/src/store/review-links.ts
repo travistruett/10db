@@ -1,18 +1,39 @@
 import {
+  AreaRole,
   ConflictError,
+  EventType,
+  InboxKind,
+  InboxState,
   mintId,
   NotFoundError,
+  pageLabel,
+  ReviewCropState,
   ReviewGenerationState,
+  ReviewLinkProgress,
   ReviewLinkState,
   ReviewNoteStatus,
+  type InboxItemId,
   type ProjectId,
   type ReviewLabel,
   type ReviewLinkDto,
   type ReviewLinkId,
   type ReviewNoteId,
   type ReviewSendId,
+  type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, countDistinct, eq, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  isNull,
+  inArray,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import type { SQLiteUpdateSetSource } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
@@ -25,8 +46,61 @@ export type ReviewGenerationRow = typeof schema.reviewGenerations.$inferSelect;
 export type ReviewNoteRow = typeof schema.reviewNotes.$inferSelect;
 export type { ReviewLinkCommands } from '../schema';
 
-/** What the builder's clients see of a link: never its secret's hash, its commands or its quota. */
-export function toReviewLinkDto(row: ReviewLinkRow): ReviewLinkDto {
+/** Where a Creating link is, from its newest generation's row. */
+function progressOf(db: DbReader, row: ReviewLinkRow): ReviewLinkProgress | null {
+  if (row.state !== ReviewLinkState.Creating) return null;
+  const newest = db
+    .select()
+    .from(schema.reviewGenerations)
+    .where(eq(schema.reviewGenerations.linkId, row.id))
+    .orderBy(desc(schema.reviewGenerations.number))
+    .get();
+  if (newest?.reviewSha == null) return ReviewLinkProgress.Copying;
+  if (newest.builtAt === null) return ReviewLinkProgress.Building;
+  if (newest.state !== ReviewGenerationState.Live) return ReviewLinkProgress.Starting;
+  return ReviewLinkProgress.Checking;
+}
+
+/** The task's page area's label, else the task's title. */
+function pageLabelOf(db: DbReader, row: ReviewLinkRow): string {
+  const task = db
+    .select({ title: schema.tasks.title, areas: schema.tasks.areas })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, row.taskId))
+    .get();
+  if (task === undefined) return '';
+  const project = db
+    .select({ areas: schema.projects.areas })
+    .from(schema.projects)
+    .where(eq(schema.projects.id, row.projectId))
+    .get();
+  const page = project?.areas.find((a) => a.role === AreaRole.Page && task.areas.includes(a.name));
+  return page === undefined ? task.title : pageLabel(page);
+}
+
+/** The link's open Feedback card, if the builder has one waiting. */
+function feedbackCardOf(db: DbReader, linkId: ReviewLinkId): InboxItemId | null {
+  return (
+    db
+      .select({ id: schema.inboxItems.id })
+      .from(schema.inboxItems)
+      .where(
+        and(
+          eq(schema.inboxItems.kind, InboxKind.Feedback),
+          eq(schema.inboxItems.state, InboxState.Open),
+          sql`json_extract(${schema.inboxItems.detail}, '$.linkId') = ${linkId}`,
+        ),
+      )
+      .get()?.id ?? null
+  );
+}
+
+/**
+ * What the builder's clients see of a link: never its secret's hash, its commands, its quota or its
+ * address. `progress` is read from its newest generation, `pageLabel` from the task's page area,
+ * `openNotes` by count, `feedbackCardId` from the link's open Feedback card.
+ */
+export function toReviewLinkDto(db: DbReader, row: ReviewLinkRow): ReviewLinkDto {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -45,7 +119,36 @@ export function toReviewLinkDto(row: ReviewLinkRow): ReviewLinkDto {
     expiresAt: row.expiresAt,
     endedAt: row.endedAt,
     routerToldAt: row.routerToldAt,
+    progress: progressOf(db, row),
+    pageLabel: pageLabelOf(db, row),
+    openNotes: countOpenReviewNotes(db, row.id),
+    feedbackCardId: feedbackCardOf(db, row.id),
   };
+}
+
+function countOpenReviewNotes(db: DbReader, linkId: ReviewLinkId): number {
+  return (
+    db
+      .select({ n: count() })
+      .from(schema.reviewNotes)
+      .where(and(eq(schema.reviewNotes.linkId, linkId), isNull(schema.reviewNotes.closedAt)))
+      .get()?.n ?? 0
+  );
+}
+
+/** Tells the builder's clients a link, a generation or a note of it changed; the event carries no address. */
+function emitChanged(w: WriteContext, linkId: ReviewLinkId, projectId: ProjectId): void {
+  w.emit({
+    type: EventType.ReviewLinkChanged,
+    entityType: 'review_link',
+    entityId: linkId,
+    data: { linkId, projectId },
+  });
+}
+
+function emitChangedFor(w: WriteContext, linkId: ReviewLinkId): void {
+  const link = getReviewLink(w.tx, linkId);
+  if (link !== null) emitChanged(w, link.id, link.projectId);
 }
 
 export type NewReviewLink = Required<
@@ -65,7 +168,7 @@ export type NewReviewLink = Required<
     | 'adapter'
     | 'expiresAt'
   >
->;
+> & { url: string };
 
 /** Stores a link Creating with its generation 1 Queued; its quota counts from now. */
 export function insertReviewLink(
@@ -98,6 +201,7 @@ export function insertReviewLink(
     })
     .returning()
     .get();
+  emitChanged(w, link.id, link.projectId);
   return { link, generation };
 }
 
@@ -164,6 +268,7 @@ function updateLink(
     .returning()
     .all()[0];
   if (row === undefined) throw new NotFoundError('review link', id);
+  emitChanged(w, row.id, row.projectId);
   return row;
 }
 
@@ -179,11 +284,18 @@ export function setReviewLinkState(
 ): boolean {
   const result = w.tx
     .update(schema.reviewLinks)
-    .set({ ...change, updatedAt: w.now })
+    .set({
+      ...change,
+      ...(change.state === ReviewLinkState.Failed || change.state === ReviewLinkState.Ended
+        ? { url: null }
+        : {}),
+      updatedAt: w.now,
+    })
     .where(and(eq(schema.reviewLinks.id, id), ne(schema.reviewLinks.state, ReviewLinkState.Ended)))
     .run();
   if (result.changes === 0 && getReviewLink(w.tx, id) === null)
     throw new NotFoundError('review link', id);
+  if (result.changes > 0) emitChangedFor(w, id);
   return result.changes > 0;
 }
 
@@ -229,19 +341,64 @@ export function setReviewGeneration(
       .get() === undefined
   )
     throw new NotFoundError('review generation', `${linkId}/${String(number)}`);
+  if (result.changes > 0) emitChangedFor(w, linkId);
   return result.changes > 0;
 }
 
-/** Ended, keeping the time it first ended. */
+/** Ended, keeping the time it first ended; the address goes with it. */
 export function endReviewLink(w: WriteContext, id: ReviewLinkId): ReviewLinkRow {
   return updateLink(w, id, {
     state: ReviewLinkState.Ended,
+    url: null,
     endedAt: sql`coalesce(${schema.reviewLinks.endedAt}, ${w.now})`,
   });
 }
 
 export function markReviewLinkRouterTold(w: WriteContext, id: ReviewLinkId): ReviewLinkRow {
   return updateLink(w, id, { routerToldAt: w.now });
+}
+
+/** The hash, the epoch and the address in one write. */
+export function setReviewLinkSecret(
+  w: WriteContext,
+  id: ReviewLinkId,
+  secret: { secretHash: string; epoch: number; url: string },
+): ReviewLinkRow {
+  // As Ended is final for a state, an address is never written back onto a link that ended or failed.
+  const row = w.tx
+    .update(schema.reviewLinks)
+    .set({ ...secret, updatedAt: w.now })
+    .where(
+      and(
+        eq(schema.reviewLinks.id, id),
+        notInArray(schema.reviewLinks.state, [ReviewLinkState.Ended, ReviewLinkState.Failed]),
+      ),
+    )
+    .returning()
+    .all()[0];
+  if (row === undefined) {
+    const current = getReviewLink(w.tx, id);
+    if (current === null) throw new NotFoundError('review link', id);
+    return current;
+  }
+  emitChanged(w, row.id, row.projectId);
+  return row;
+}
+
+export function setReviewLinkEpoch(
+  w: WriteContext,
+  id: ReviewLinkId,
+  epoch: number,
+): ReviewLinkRow {
+  return updateLink(w, id, { epoch });
+}
+
+export function setReviewLinkExpiry(
+  w: WriteContext,
+  id: ReviewLinkId,
+  expiresAt: string,
+): ReviewLinkRow {
+  return updateLink(w, id, { expiresAt });
 }
 
 /**
@@ -306,7 +463,76 @@ export function insertReviewNote(w: WriteContext, note: NewReviewNote): boolean 
     })
     .onConflictDoNothing({ target: schema.reviewNotes.id })
     .run();
+  if (result.changes > 0) emitChangedFor(w, note.linkId);
   return result.changes > 0;
+}
+
+/** Every note the Mac holds for a link, oldest first. */
+export function listReviewNotes(db: DbReader, linkId: ReviewLinkId): ReviewNoteRow[] {
+  return db
+    .select()
+    .from(schema.reviewNotes)
+    .where(eq(schema.reviewNotes.linkId, linkId))
+    .orderBy(asc(schema.reviewNotes.receivedAt), asc(schema.reviewNotes.id))
+    .all();
+}
+
+/** The link's notes the builder hasn't sent on or closed, oldest first. */
+export function listOpenReviewNotes(db: DbReader, linkId: ReviewLinkId): ReviewNoteRow[] {
+  return db
+    .select()
+    .from(schema.reviewNotes)
+    .where(and(eq(schema.reviewNotes.linkId, linkId), isNull(schema.reviewNotes.closedAt)))
+    .orderBy(asc(schema.reviewNotes.receivedAt), asc(schema.reviewNotes.id))
+    .all();
+}
+
+/** Closes the named notes that are the link's and open, or every open one; answers how many it closed. */
+export function closeReviewNotes(
+  w: WriteContext,
+  linkId: ReviewLinkId,
+  ids: readonly ReviewNoteId[] | 'all',
+): number {
+  const open = and(eq(schema.reviewNotes.linkId, linkId), isNull(schema.reviewNotes.closedAt));
+  const result = w.tx
+    .update(schema.reviewNotes)
+    .set({ closedAt: w.now, updatedAt: w.now })
+    .where(ids === 'all' ? open : and(open, inArray(schema.reviewNotes.id, [...ids])))
+    .run();
+  if (result.changes > 0) emitChangedFor(w, linkId);
+  return result.changes;
+}
+
+export function setReviewNoteCrop(
+  w: WriteContext,
+  id: ReviewNoteId,
+  crop: { state: ReviewCropState; screenId: TaskScreenId | null },
+): void {
+  const row = w.tx
+    .update(schema.reviewNotes)
+    .set({ cropState: crop.state, cropId: crop.screenId, updatedAt: w.now })
+    .where(eq(schema.reviewNotes.id, id))
+    .returning({ linkId: schema.reviewNotes.linkId })
+    .all()[0];
+  if (row === undefined) throw new NotFoundError('review note', id);
+  emitChangedFor(w, row.linkId);
+}
+
+/** Each serving link's Pending notes, oldest first. */
+export function listPendingCrops(db: DbReader): ReviewNoteRow[] {
+  return db
+    .select({ note: schema.reviewNotes })
+    .from(schema.reviewNotes)
+    .innerJoin(schema.reviewLinks, eq(schema.reviewLinks.id, schema.reviewNotes.linkId))
+    .where(
+      and(
+        eq(schema.reviewNotes.cropState, ReviewCropState.Pending),
+        eq(schema.reviewLinks.state, ReviewLinkState.Ready),
+      ),
+    )
+    .orderBy(asc(schema.reviewNotes.receivedAt), asc(schema.reviewNotes.id))
+    .all()
+    .map((r) => r.note);
 }
 
 /** How many Sends the Mac holds notes of for a link, ever. */

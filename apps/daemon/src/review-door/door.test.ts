@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import {
   createServer,
   request as httpRequest,
@@ -92,6 +92,16 @@ function answerAs(app: string, request: IncomingMessage, response: ServerRespons
     request.socket.end('HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n');
     return;
   }
+  if (request.url === '/page') {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><html><head><title>t</title></head><body>hi</body></html>');
+    return;
+  }
+  if (request.url === '/image.png') {
+    response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': '11' });
+    response.end('x<head>yy</');
+    return;
+  }
   response.writeHead(200, { 'Content-Type': 'text/plain' });
   response.end(app);
 }
@@ -103,6 +113,7 @@ describe('the review door', () => {
   let host: DoorHost;
   let apps: Server[];
   let ports: number[];
+  let pickerFile: string;
   let version = 0;
   let mails = 0;
   const used: { label: string; quotaFrom: string; bytes: number }[] = [];
@@ -118,7 +129,8 @@ describe('the review door', () => {
     quotaBytesLeft: 1_000_000,
     quotaFrom: at.quotaFrom ?? QUOTA_FROM,
     shellOrigin: `https://${label}.10db.page`,
-    adapter: { framing: 'app', serviceWorker: 'refuse' },
+    adapter: { framing: 'app', serviceWorker: 'refuse', picker: 'inject' },
+    browserHosts: ['api.example.com:8443'],
     generations: [
       { number: 1, state: 'live', port, host: `app-${label}.10db.page`, route: '/', cookies: [] },
     ],
@@ -143,6 +155,7 @@ describe('the review door', () => {
     body?: string;
     onChunk?: (chunk: string) => void;
     onClose?: () => void;
+    onHead?: (headers: IncomingHttpHeaders) => void;
   }): Promise<Answer> => {
     const frame: DoorFrame = {
       v: REVIEW_V,
@@ -177,6 +190,7 @@ describe('the review door', () => {
         (response) => {
           let body = '';
           response.setEncoding('utf8');
+          input.onHead?.(response.headers);
           // A stream the door ends early is an error here; its close is what is checked.
           response.on('error', () => undefined);
           response.on('data', (chunk: string) => {
@@ -228,10 +242,13 @@ describe('the review door', () => {
       }),
     );
     ports = await Promise.all(apps.map(listen));
+    pickerFile = join(root, 'review-picker.js');
+    writeFileSync(pickerFile, 'window.__picker = 1;\n');
     host = createDoorHost({
       dir: join(root, 'door'),
       launch: plainLaunch,
       ledgerDir: join(root, 'ledger'),
+      pickerFile,
       logger: silentLogger,
     });
     await host.start(key);
@@ -240,7 +257,10 @@ describe('the review door', () => {
     await host.setTable(
       tableOf(
         link(LABEL_A, ports[0] ?? 0),
-        link(LABEL_B, ports[1] ?? 0),
+        {
+          ...link(LABEL_B, ports[1] ?? 0),
+          adapter: { ...link(LABEL_B, 0).adapter, picker: 'off' },
+        },
         link(LABEL_EXPIRED, ports[0] ?? 0, { expiresInMs: -1_000 }),
       ),
     );
@@ -255,6 +275,43 @@ describe('the review door', () => {
 
   beforeEach(() => {
     seen.length = 0;
+  });
+
+  it('adds the picker tag and a second policy to a page, and serves picker.js for the link only', async () => {
+    const asPage = { 'sec-fetch-dest': 'document', 'accept-encoding': 'gzip' };
+    let head: IncomingHttpHeaders = {};
+    const onHead = (headers: IncomingHttpHeaders): void => {
+      head = headers;
+    };
+    const page = await send({ label: LABEL_A, path: '/page', headers: asPage, onHead });
+    expect(page.body).toBe(
+      '<!doctype html><html><head><script src="/__10db/picker.js"></script><title>t</title></head><body>hi</body></html>',
+    );
+    expect(head['content-length']).toBeUndefined();
+    expect(head['content-security-policy']).toBe(
+      "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https://api.example.com:8443; connect-src 'self' https://api.example.com:8443; form-action 'self'",
+    );
+    expect(seen.at(-1)?.headers['accept-encoding']).toBeUndefined();
+
+    const image = await send({ label: LABEL_A, path: '/image.png', onHead });
+    expect(image.body).toBe('x<head>yy</');
+    expect(head['content-length']).toBe('11');
+
+    const off = await send({ label: LABEL_B, path: '/page', headers: asPage });
+    expect(off.body).not.toContain('picker.js');
+    expect(seen.at(-1)?.headers['accept-encoding']).toBe('gzip');
+
+    const path = '/__10db/picker.js';
+    expect((await send({ label: LABEL_A, path, unsigned: true })).status).toBe(401);
+    const stranger = await send({ label: 'aaaaaaaaxxxxxxxxxxzzzzzzzz', path });
+    expect(stranger.status).toBe(401);
+    expect(stranger.refused).toBe('1');
+    const script = await send({ label: LABEL_A, path, onHead });
+    expect(script.status).toBe(200);
+    expect(head['content-type']).toBe('text/javascript; charset=utf-8');
+    expect(script.body).toBe(
+      `const __tendbReview = {"v":1,"shellOrigin":"https://${LABEL_A}.10db.page"};\nwindow.__picker = 1;\n`,
+    );
   });
 
   it('forwards no unsigned, stale or wrongly signed request', async () => {

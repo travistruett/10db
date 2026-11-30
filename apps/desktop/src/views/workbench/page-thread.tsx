@@ -8,6 +8,7 @@ import {
   type TaskId,
   type ToolCallView,
 } from '@10db/contracts';
+import { SentRows } from './sent-rows';
 import { Button, Code, Group, Stack, Text } from '@mantine/core';
 import { ConversationList, ZoomablePicture } from '../../conversation';
 import type { LiveItems } from '../../conversation/live-items';
@@ -189,6 +190,17 @@ export function PageThread({ page, turns, live, busy, canSend, onAllow }: PageTh
             <MessagePicture key={file.id} conversationId={conversationId} file={file} />
           ))}
         </Group>
+      ),
+    sent: (sent, files, raw) =>
+      conversationId === null ? null : (
+        <SentRows
+          sent={sent}
+          files={files}
+          raw={raw}
+          picture={(file) => (
+            <MessagePicture key={file.id} conversationId={conversationId} file={file} />
+          )}
+        />
       ),
     notice: (id, text, offer) => (
       <PageNotice id={id} taskId={page.taskId} text={text} offer={offer} canSend={canSend} />

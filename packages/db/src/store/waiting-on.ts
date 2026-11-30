@@ -94,7 +94,11 @@ export function waitingOnWorkstreams(
       and(
         eq(schema.inboxItems.state, InboxState.Open),
         // Cards the run never waits on are not the builder's answer to give.
-        notInArray(schema.inboxItems.kind, [InboxKind.Acceptance, InboxKind.Watchpoint]),
+        notInArray(schema.inboxItems.kind, [
+          InboxKind.Acceptance,
+          InboxKind.Watchpoint,
+          InboxKind.Feedback,
+        ]),
       ),
     )
     .all()

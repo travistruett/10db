@@ -50,6 +50,7 @@ export { DevUiConnectionDto, HealthPublicResponse, HealthResponse } from './heal
 export * from './devices';
 export * from './sharing';
 export * from './review';
+export * from './pick-fence';
 export * from './stream-ticket';
 export * from './ids';
 export * from './github';

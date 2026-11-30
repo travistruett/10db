@@ -197,9 +197,9 @@ The decision is
 
 ## Review links
 
-**Built in R1 and R2a** (`docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`): the road a reviewer's
-browser takes to a preview, set up in Settings › Remote Access › Review Links, and links made through the
-daemon's API (the Share dialog comes with R2b). The setup is `docs/review-router-setup.md`, a project's guest
+**Built in R1, R2a and R2b** (`docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`): the road a reviewer's
+browser takes to a preview, set up in Settings › Remote Access › Review Links, and links made in a Workbench
+page's Share for Review dialog (or the daemon's API); a reviewer's notes come back as one Feedback card. The setup is `docs/review-router-setup.md`, a project's guest
 commands are `docs/review-guest-mode.md`, and the design is
 `architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`.
 
@@ -221,6 +221,23 @@ the control token, the tunnel's token and the door key in the login Keychain and
 Cloudflare API token (the deploy script reads one from the Keychain only to deploy). Someone who broke into the
 router or the Cloudflare account could read live previews and sign requests to the door, which reach only the
 servers a live link names; they can't reach the daemon, its API or another port.
+
+**A link's address is kept** in 10db's database (`review_links.url`) so Copy Link can show it again; the router
+still holds only its hash. A lane and the gate can't read the data directory, but a copied database or backup
+holds working links until each expires (at most 30 days). New Link and End All kill an address on the Mac at
+once; the address is in no event, log line, notice or card. It leaves the Mac only to the builder's own clients.
+
+**The picker's script runs on the app's origin.** The door adds `<script src="/__10db/picker.js">` to the app's
+HTML so a reviewer can point at an element. Whatever the app's page can do, the script can; the build is the
+builder's own code, and the script reports a pick (a selector, a box, the element's text) to the shell by
+`postMessage`. The shell takes a message only from the frame's window and the app's origin, checks each field,
+and treats it as the page's claim, never as the reviewer's act: a build can draw a fake "asleep" screen in its
+own frame, as it can draw anything there. A reviewer's words and picks are untrusted text: shown as plain text,
+and sent to an agent only inside a fenced block labelled as data, when the builder presses Send or Make Task.
+
+**The reviewer's browser policy** (a second `Content-Security-Policy` the door adds, naming the build's own
+origin and the link's Browser Hosts) is a guard against a careless build, not a boundary: a page can still
+navigate away, and a build that loads a font or script from an unlisted host shows without it.
 
 **The sandbox is the boundary, not the tunnel's configuration.** Whoever can write a tunnel's configuration on
 Cloudflare's side can point `cloudflared` anywhere, so `cloudflared` runs under its own Seatbelt profile

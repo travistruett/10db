@@ -216,6 +216,7 @@ import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices'
 import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
 import {
   ConnectReviewRouterBody,
+  ReviewLinkChangedData,
   ReviewNote,
   ReviewRoadTestDto,
   ReviewRouterStatusDto,
@@ -423,6 +424,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'connect-review-router-body': ConnectReviewRouterBody,
   'review-send': ReviewSend,
   'review-note': ReviewNote,
+  'review-link-changed-data': ReviewLinkChangedData,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,

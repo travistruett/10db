@@ -364,4 +364,60 @@ describe('the router', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("lets only the picker's script through to the door, and refuses a Send's pick past its limits", async () => {
+    const dir = await mkdtemp(join(tmpdir(), '10db-router-picker-'));
+    const key = randomBytes(32).toString('base64');
+    const fetched: string[] = [];
+    const door = createServer((request, response) => {
+      fetched.push(request.url ?? '');
+      response.end('picker');
+    });
+    const socket = join(dir, 'door.sock');
+    await new Promise<void>((done) => door.listen(socket, done));
+    try {
+      const token = await connect(socket);
+      expect((await control(token, 'PUT', '/door-key', { v: 1, key })).status).toBe(204);
+      const { label, secret } = await newLink(token);
+      expect((await control(token, 'PUT', `/links/${label}`, { v: 1, generation: 1 })).status).toBe(
+        204,
+      );
+      const cookie = await signIn(label, secret);
+      const preview = cookie.replace(/^[^=]+=/, '__Host-tendb-preview=');
+      const script = (path: string, headers: Record<string, string>) =>
+        standin.fetch(`${appOrigin(label)}${path}`, { headers });
+      const served = await script('/__10db/picker.js', { cookie: preview });
+      expect([served.status, await served.text(), fetched]).toEqual([
+        200,
+        'picker',
+        ['/__10db/picker.js'],
+      ]);
+      fetched.length = 0;
+      expect((await script('/__10db/picker.js', {})).status).not.toBe(200);
+      for (const path of ['/__10DB/picker.js', '/__10db/picker.js/..%2fmail']) {
+        expect([path, (await script(path, { cookie: preview })).status]).toEqual([path, 404]);
+      }
+      expect(fetched).toEqual([]);
+      const pick = {
+        selector: 's'.repeat(501),
+        text: 'Save',
+        tag: 'button',
+        box: { x: 0, y: 0, width: 10, height: 10 },
+        viewport: { width: 800, height: 600, dpr: 2 },
+      };
+      const refused = await shellPost(
+        label,
+        '/__10db/notes',
+        { ...send('send_pick001', ['x']), notes: [{ route: '/', pick, text: 'x' }] },
+        shellOrigin(label),
+        cookie,
+      );
+      expect(refused.status).toBe(400);
+      expect(await mail(token)).toEqual([]);
+    } finally {
+      door.closeAllConnections();
+      await new Promise((done) => door.close(done));
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

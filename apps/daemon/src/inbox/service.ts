@@ -18,6 +18,7 @@ import {
   PlanChoice,
   ConflictError,
   DomainError,
+  FeedbackChoice,
   InboxAnswer,
   InboxAnswerRefused,
   InboxKind,
@@ -425,6 +426,13 @@ function foldKeyFor(
   return createHash('sha256').update(parts.join('\u0000')).digest('hex');
 }
 
+/** A Feedback card's answer is one of its two options; `assertKnownChoice` has checked it against them. */
+function feedbackChoiceOf(answer: InboxAnswer): FeedbackChoice {
+  const choice = Object.values(FeedbackChoice).find((value) => value === answer.choice);
+  if (choice === undefined) throw new InvalidError(`${answer.choice} is not a Feedback choice`);
+  return choice;
+}
+
 /** A card with options takes one of them as its choice. */
 function assertKnownChoice(item: InboxItemDto, answer: InboxAnswer): void {
   if (item.options.length > 0 && !item.options.some((o) => o.label === answer.choice)) {
@@ -651,6 +659,11 @@ export function createInboxService(deps: {
     item: InboxItemDto,
     answer: InboxAnswer,
   ): (() => void) | undefined;
+  /**
+   * Runs inside the answer's write for a Feedback card: Make Task or Dismiss. A throw refuses the answer and
+   * keeps the card open.
+   */
+  onFeedbackAnswerInWrite?(ctx: WriteContext, card: InboxItemDto, choice: FeedbackChoice): void;
   /**
    * Runs once the builder answered a lane's question with "Park the task" and the card closed with the
    * answer: the run stops and the task is parked. The asking session is not handed the answer, since
@@ -958,6 +971,14 @@ export function createInboxService(deps: {
           throw new InboxAnswerRefused('Send back needs a note saying what to change');
         }
       }
+      if (current.kind === InboxKind.Feedback && current.state === InboxState.Open) {
+        assertKnownChoice(current, answer);
+        // Make Task and Dismiss close the reviewer's notes: only the builder decides that.
+        if (answerer !== Answerer.Builder)
+          throw new InboxAnswerRefused(
+            "Only the builder can make a task of a reviewer's notes or dismiss them",
+          );
+      }
       if (current.kind === InboxKind.Plan && current.state === InboxState.Open) {
         assertKnownChoice(current, answer);
         if (answer.choice === PlanChoice.SendBack && (answer.note ?? '').trim() === '') {
@@ -1008,6 +1029,8 @@ export function createInboxService(deps: {
             });
           }
         }
+        if (item.kind === InboxKind.Feedback)
+          deps.onFeedbackAnswerInWrite?.(ctx, updated, feedbackChoiceOf(answer));
         if (item.kind === InboxKind.Permission) applyPermissionChoice(ctx, updated, answer);
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {

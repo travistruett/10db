@@ -32,11 +32,23 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
 - `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
-  `this_mac` and `device`). Create's refusals are 409s, in order: Disconnect running ("Busy"), no router, no gate
+  `this_mac` and `device`). Create's refusals are 409s, in order (`shareCheck` runs the same function, which
+  answers a code and a sentence for the dialog; a stakeholder check is Create's alone): Disconnect running ("Busy"), no router, no gate
   sandbox, not a page of an open pass, no guest build or start command or no Allow loopback, the disk under
   `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken; a `stakeholderId` that names no person is a 404. Then `POST /links` (a 502 leaves no row); one
   write checks Disconnect, the connection and the cap again and stores the row, or the router is told `ended`.
-  The secret (`link-secret.ts`) is answered once, in the URL's fragment, and never stored.
+  The secret (`link-secret.ts`) is never stored, only its hash; the address that holds it in its fragment is
+  kept in `review_links.url` (null once the link has ended or failed) and leaves the Mac only through
+  Create's answer and `GET /review-links/:id/url`. It is in no DTO, event, log line or notice.
+  - New Link (a fresh secret, address and epoch + 1), End Sessions (epoch + 1) and Extend
+    (`extendedExpiry`; one that moves nothing writes nothing and calls nothing) each run in the link's queue:
+    refused 409 for an Ended or Failed link and during Disconnect, one write, `refresh()`, then `PUT /links/<label>`. A `PUT` that can't be sent leaves the link owed (`RouterUnreachableError`, the change is
+    kept; any other failure, a refusal included, leaves it owed too); a 404 ends the link, and so does a 401
+    (the install is gone; a changed control token goes through Disconnect and Connect, which end every link). What is owed, and every Creating, Ready or Broken link, is sent again
+    (epoch, hash and expiry, read inside the link's queue) at `start()`, at each tunnel `onRunning` and each
+    minute while owed.
+  - `revokeAll` revokes each unended link in turn and answers the rows; a Create whose row is written after one
+    began stores it Ended. A link turning Broken posts one notice keyed by the link (`broken-notice.ts`).
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
     next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
     `refresh()`, `PUT` generation 1, the road check (1 s apart for 20 s on the clock, 60 s while it sees only
@@ -72,10 +84,29 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   `POST /mail/ack` answers the batch; a full batch of 400 pulls again. Its log line has counts and a pull id,
   never a note's text, route or pick. Disconnect awaits one pull, 10 s at most (`pullMail`). After each timed
   pull, an Ended link the router was told of is deleted with its notes 30 days after it ended.
+- `feedback-card.ts`: a link's one Feedback card (`raiseFeedbackCard` in the write that stores a note, `settleFeedbackCard`,
+  `applyFeedbackAnswer` for `InboxService`'s `onFeedbackAnswerInWrite`). It is found by `detail.linkId` among open
+  Feedback cards; a first note opens it (`inbox.opened`), later ones rewrite its title and `detail.notes` in place.
+  Its title and body hold counts, the reviewer's name and the page label, never a note's words: `/inbox` is read by screens
+  and by the builder bridge's `list_inbox`, so words live only on `GET /review-links/:id/notes` (builder-only) and
+  inside `reviewNotesFence` on a Send or Make Task. Make Task files one task parked in the Icebox (made if missing) with the page task's areas
+  the project still has, the notes in a fence kept under `TASK_MESSAGE_MAX_CHARS` (the newest that fit, then a line
+  saying how many more are on the card), and its id in `detail.taskFiled`; only the builder answers the card
+  (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
+  decided; either with no note left is a `ConflictError`. `notesSent`
+  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
+  Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
+  `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds an Ended link, two notes and the card
+  for the e2e.
+- Known, not fixed: one note that throws in the mailbox's write stops the rest of that pull (the router offers them
+  again at the next pull); and the answer's reply to Make Task or Dismiss is the card as the service wrote it,
+  before the task's id was added to its detail.
 - **Nothing is cleaned up at the daemon's start.** The three items are in the login Keychain under service
   `10db`, which every daemon on the Mac shares, while the settings are one data dir's: a start that removed
   "items with no settings" would delete the installed app's secrets. A Connect that died half-way is healed
   by the next Connect, which overwrites the items.
+- The `onRunning` resend is wired in `start()`, but `test/review-links.test.ts` drives the resend through the
+  one-minute tick: its idle `cloudflared` can't fire `onRunning`.
 - `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
   small Node server as the guest: Ready, a door restart, Revoke, expiry, a daemon restart mid-build and while
   Ready, a Revoke mid-build, a failed build and Disconnect.
@@ -83,3 +114,11 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with
   the pinned `cloudflared` when `TENDB_LIVE_REVIEW_ROUTER` and `TENDB_LIVE_REVIEW_SETUP_KEY` are set.
+- `crops.ts` takes a picture of each picked element (`PageCamera.crop`), one load at a time. The mailbox stores
+  a new in-time note with a pick, on a serving link, as `pending` and wakes it; `wake()` at start takes up what
+  a stopped daemon left. A link keeps its newest eight Pending notes. The note's route is the reviewer's string:
+  `routeUrl` is the only thing between it and the browser, and the picture is kept under the link's own route,
+  never the note's. `links.ts` calls `cancel(linkId)` before a link's guest servers end and when it breaks, so
+  no load meets a port another process has taken. Logs name a note by its id and the outcome only.
+  A browser that is `off` is not prepared yet: crops ask for it (`prepare`) and wait up to 60 s as for a fetch.
+  `cancel` waits for the load it aborts, which may sit behind another shot's deadline (up to about 100 s).

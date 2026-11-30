@@ -94,6 +94,10 @@ export class FakeCamera implements PageCamera {
       cameraFailed,
     };
   }
+  /** An element cropped: a small PNG. */
+  crop(): Promise<{ png: Uint8Array | null; reason: string | null }> {
+    return Promise.resolve({ png: pngOfSize(320, 120, this.version), reason: null });
+  }
   /** A mock-up drawn: always clean, sized as asked. */
   drawHtml(input: DrawInput): Promise<Shot> {
     this.drawn.push(input);

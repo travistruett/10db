@@ -35,6 +35,7 @@ function shareWith(stakeholderId: PersonId | null) {
       label: ReviewLabel.parse('abcdefgh234567abcdijklmnop'),
       hostname: 'abcdefgh234567abcdijklmnop.10db.page',
       secretHash: 'ab'.repeat(32),
+      url: 'https://x.example/#secret',
       passwordSet: false,
       commands: {
         build: 'make',

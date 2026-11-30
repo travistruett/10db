@@ -1,4 +1,4 @@
-import { Button, Group, Kbd, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Kbd, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import {
   Fragment,
   useEffect,
@@ -20,6 +20,8 @@ export interface BarButton {
   readonly onClick: () => void;
   readonly loading?: boolean;
   readonly disabled?: boolean;
+  /** Why a disabled button is off, shown as its tooltip. */
+  readonly reason?: string;
   /** Red for an answer that throws work away, such as Abandon. */
   readonly color?: 'red';
 }
@@ -196,16 +198,24 @@ export function CardActions({
           </Button>
         )}
         {secondary.map((button) => (
-          <Button
+          <Tooltip
             key={button.label}
-            variant="default"
-            {...(button.color === undefined ? {} : { color: button.color })}
-            loading={button.loading ?? false}
-            disabled={button.disabled ?? false}
-            onClick={button.onClick}
+            label={button.reason}
+            disabled={button.reason === undefined || button.disabled !== true}
           >
-            {button.label}
-          </Button>
+            {/* A disabled button takes no pointer events, so the tooltip sits on a span around it. */}
+            <span>
+              <Button
+                variant="default"
+                {...(button.color === undefined ? {} : { color: button.color })}
+                loading={button.loading ?? false}
+                disabled={button.disabled ?? false}
+                onClick={button.onClick}
+              >
+                {button.label}
+              </Button>
+            </span>
+          </Tooltip>
         ))}
         {primary === null ? null : (
           <Button

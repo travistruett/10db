@@ -13,8 +13,10 @@ outside the repo, are in `~/Agents/notes/10db/`: `2026-11-28-review-loop-directi
 
 ## Brief
 
-**What changes for you.** In a Workbench page, **Share for Review…** takes a name ("Mark"), a route, an expiry (7
-days), an optional password, and who handles the notes: you, or an agent that triages them. 10db builds the
+**What changes for you.** In a Workbench page, **Share for Review…** takes a reviewer (a person you already ask,
+or a typed name such as "Mark"), a route, an expiry (1 hour, 1 day, 7 days or 30 days) and an optional password.
+Who handles the notes, you or an agent that triages them, and "Mark decides on this page" come with triage (R4).
+10db builds the
 page's work in the sandbox and gives you one link. The link **follows the page**: each time one of your turns
 ends, it rebuilds, and Mark's tab says "New version". With triage on, clear fixes (a typo, a broken layout) go to
 the page's agent, and anything that is yours (product and taste, a one-way door, a promise) becomes one card. A
@@ -133,8 +135,8 @@ The first run (Claude Code sessions, not 10db lanes) covers R0, R1 and R2a.
 | ------------------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | §3.2 the picker's browser build | the second build, the spike's fixes, 8 picks                               | its channel is `postMessage` to the shell; no Send and no pill; the door serves `/__10db/picker.js` on the app's origin from its own folder |
 | §5.3 the crops                 | the Mac takes them; a reviewer sends text only                             | no outbox folder: notes come from the mailbox (§4.1); a fresh profile; the note's generation                      |
-| §5.4 the guest build           | the commands, their sandbox, the bind check, the settings text and table   | a worktree per generation at the review commit; `guestAdapter`; three live links, not three servers; "the guest door" is §2.4's door |
-| §5.7 the card                  | the Feedback card, Make Task, Open in Workbench, Dismiss, the fence        | triage's notes, Do It and Not Doing (§4.3); the Publish card (§4.4)                                               |
+| §5.4 the guest build           | the commands, their sandbox, the bind check, the settings text (the builder's exact words, under Settings › App Preview › Review Builds) and table | a worktree per generation at the review commit; `guestAdapter`; three live links, not three servers; "the guest door" is §2.4's door |
+| §5.7 the card                  | the Feedback card, Make Task, Open in Workbench, Dismiss, the fence        | triage's notes, Do It and Not Doing (§4.3); the Publish card (§4.4); the card closes when its notes are sent (§4.2) |
 
 Everything else in the old spec's §1 and §5 to §11 is replaced.
 
@@ -159,8 +161,14 @@ Everything else in the old spec's §1 and §5 to §11 is replaced.
 - When the page leaves its pass, the link stops following and serves its last version until it expires.
 
 - The picker tag is added to HTML by the door, not by the Worker, which streams bytes and holds no body.
-- The secret is in the URL fragment, so it is in no log, `Referer` or history sync. The link is shown once.
-- No device cap. The builder sees the link's sessions and can end one or all.
+- The secret is in the URL fragment, so it is in no log, `Referer` or history sync. The address is **kept** in
+  10db's database with the link's row, and Copy Link shows it again until the link ends. Why: a lane or the gate
+  can't read the data directory, so a kept address is not a secret a lane could take; the router keeps only the
+  hash; New Link and End All end an address on this Mac at once, before the router is told. Cost: a copied
+  database or backup holds working links until they expire (at most 30 days); End All ends them
+  (`decisions/2026-11-29-a-review-links-address-is-kept-in-10dbs-database.md`).
+- No device cap, and no list of a link's sessions: End Sessions ends every session of one link (its epoch goes
+  up) and End All revokes every link.
 - Triage asks the judge once per Send, so a plan-only project spends one short session.
 
 ## 2. Components and what each holds
@@ -328,20 +336,28 @@ and zod.
 
 ### 3.1 Share
 
-Share for Review, in a Workbench page's menu, takes a name (a stakeholder, or typed), a route, an expiry, **who
-handles notes** (me, or an agent triages), **Mark decides on this page**, and a password (filled in by default
-when triage is on; the builder can clear it). The daemon:
+Share for Review, the last item of a Workbench page's Mark Up Page menu, takes a reviewer (a person the
+builder already asks, or a typed name), a route, an expiry (**1 hour, 1 day, 7 days or 30 days**) and an
+optional password. **Who handles notes** and **Mark decides on this page** are R4's, with triage; until then the
+builder handles every note. While the copy builds, the dialog shows four plain steps (copied, building,
+starting, checking) and can be closed; Share on a page whose link is still building opens that build. The
+daemon:
 
-1. refuses first, saying which: no router connected, a project without guest commands or Allow loopback, a page
-   outside an open pass, a disk under its floor, three live links already;
+1. refuses first, saying which, in order: Disconnect running, no router connected, no gate sandbox, a page
+   outside an open pass, a project without guest commands or Allow loopback, a disk under its floor, three
+   links already Creating, Ready or Broken (a typed stakeholder that names no one is a 404);
 2. makes a 256-bit secret and sends the router its hash, the password's hash and salt, the expiry and the names
-   (`POST /links`); the router answers the signed label;
-3. folds the builder's hand edits (`pass/hand-edits.ts`), makes the review commit, builds generation 1 and
+   (`POST /links`; a refusal leaves no row); the router answers the signed label; one write stores the row,
+   with the address (`review_links.url`);
+3. makes the review commit (folding the builder's hand edits, `pass/hand-edits.ts`), builds generation 1 and
    starts its server;
 4. writes the door's table and tells the router generation 1 is live;
 5. **checks the road:** it asks the router (`POST /links/<label>/check`) to make one signed request through the
-   tunnel to the door's `/__10db/hello` for this label, and is Ready only when that answers. Then it shows
-   `https://<label>.<domain>/#<secret>` once.
+   tunnel to the door's `/__10db/hello` for this label, and is Ready only when that answers. Then the dialog
+   shows `https://<label>.<domain>/#<secret>` with Copy; Copy Link on the list shows it again.
+
+Expiry never passes 30 days from the link's creation. **Extend 7 Days** moves it to 7 days from today, never
+earlier than it already is and never past 30 days after the link was made (`extendedExpiry`).
 
 Settings › Remote Access › Review links has **Test**, which runs the same check and shows the clock difference
 between the router and the Mac; over 30 s is a warning, since a signature is good for 60. It also warns while
@@ -391,7 +407,7 @@ makes the build wait for that turn's end, as a sign-off does.
 
 A project's guest mode is the old spec's §5.4 settings (`guestBuildCommand`, `guestStartCommand`,
 `guestTeardownCommand`, `guestLoginCommand`, `guestDocker`, `guestBrowserHosts`) plus one declared object,
-`guestAdapter`, shown in Guest Preview settings:
+`guestAdapter`, shown in Settings › App Preview › Review Builds:
 
 | Field           | Values                                                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -465,11 +481,20 @@ A generation is one build of one review commit, with its own worktree, port and 
 | Ready                 | the page leaves its pass                           | Ready, not following; its row says so                                                                    | no change                     |
 | Ready                 | its generation can't be kept up                    | Broken; one notice; Rebuild                                                                              | "Not available right now"     |
 | Ready, Broken, Failed | Rebuild                                            | a new generation from the page's review commit now                                                       | "New version", when Live      |
-| any live              | New Link, or End All                               | the link's epoch goes up in the door's table and at the router (and New Link sends a new secret's hash); the door refuses every older token at once | "This link has ended", or the sign-in page |
-| any live              | End Session                                        | the router drops the session; its token lapses within 15 minutes                                         | the sign-in page              |
+| any live              | New Link                                           | a new secret and address, and the epoch goes up in the door's table and at the router; the door refuses every older token at once | the sign-in page, then "This link has ended" at the old address |
+| any live              | End Sessions                                       | this link's epoch goes up in the door's table and at the router: every session of the link ends (there is no list of sessions) | the sign-in page |
+| any live              | End All                                            | every link is revoked (Ended, as Revoke)                                                                 | "This link has ended"         |
+| any live              | Extend 7 Days                                      | the expiry moves per `extendedExpiry`; a move of nothing writes nothing                                  | no change                     |
 | any live              | the Mac sleeps or 10db stops                       | unchanged on the Mac; the router answers the asleep page                                                 | his notes and their statuses  |
 | any live              | expiry, Revoke, or the project is removed          | Ended: out of the door's table first (streams close), then the router is told, retried until it answers; servers stopped, teardown run, worktrees and refs removed | "This link has ended"         |
 | Ended                 | notes at the router not yet pulled                 | pulled and acknowledged before the router deletes them                                                   | "This link has ended"         |
+
+New Link, End Sessions and Extend change this Mac first (one write, then the door's table), then tell the router
+(`PUT /links/<label>`). If the router can't be told, the action says so: the old address is already dead here,
+the change is kept as owed, and 10db tells the router again when the road next comes up (each minute while
+owed, and at each tunnel start). Until then a reviewer sees the sign-in page. A link that turns Broken raises one
+notice, keyed by the link ("The review link for <page> stopped: <why>. Share it again."); Rebuild stays out of
+the menu until R3, so a Broken link is shared again.
 
 Expiry is checked by the router and by the door, each on its own clock. No link can be made or revoked while the
 Mac is off; expiry still runs.
@@ -489,16 +514,23 @@ Mac is off; expiry still runs.
   link's card, marked late, and is never triaged. The router never deletes a note that has had neither answer,
   whatever revoke or retention says. The daemon believes nothing else in the answer: the link comes from its own row for the label,
   and mode, limits and expiry are never read from the router.
-- **Crops.** The Mac's pictures camera loads the note's route on the generation the note was made on (the live
-  one if that is gone, and the crop says so), in a fresh browser profile, signed in with the link's cookies. It
-  loads same-origin routes only and blocks a redirect off the preview's origin. A crop is labelled as 10db's
-  reconstruction, not what Mark saw. An element that can't be found leaves the note with its text.
+- **Crops.** The Mac's pictures camera loads the note's route on **the note's own generation** (a link has one
+  version until R3; no crop is taken on a later one), in a fresh browser profile, signed in with the link's
+  cookies. A route check (`routeUrl`) is all that stands between the reviewer's route string and the browser:
+  it loads the guest server's own origin only and blocks a redirect off it; a reviewer's selector is used only
+  as a CSS selector (`css=` is prefixed, selector engines and `>>` refused). A crop is labelled as 10db's
+  reconstruction, not what Mark saw. An element that can't be found, or a crop that can't be taken, leaves the
+  note with its text. It is kept as a picture of the page's task, of a new kind (`review`), under the link's own
+  route, and goes when retention deletes the link's notes.
 
 ### 4.2 Handled by the builder
 
 The old spec's §5.7 card, kept: one open `Feedback` card per link ("Mark left 4 notes on /settings"), each note
-as plain text with its crop, and **Make Task**, **Open in Workbench** and **Dismiss**. Its decider is the
-builder (product and taste). Notes sent as chips from Open in Workbench are the builder's own message: the turn
+as plain text with its crop, and **Open in Workbench** (primary), **Make Task** and **Dismiss**. Its decider is
+the builder (product and taste). Open in Workbench finds the page by the link's own task, not by a matching
+route, and puts the notes in the page's composer as chips. **The card closes when its notes are sent** from the
+Workbench (`notesSent`); a note dropped from the composer keeps it open until Dismiss. Make Task files one task
+in the Icebox with the notes in a fenced block; it carries no pictures. A crop is a picture of the page's task. Notes sent as chips from Open in Workbench are the builder's own message: the turn
 they start is not reviewer-driven and its generation goes live by itself.
 
 ### 4.3 Triage
@@ -642,7 +674,11 @@ Mapped onto `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-age
   builder-bridge or lane route exists, and the routes refuse MCP session, dev-UI and render tokens.
 - **Reading secrets.** The build and server read no `.env*` and inherit no secret-named variable. The door holds
   no token for the daemon. The router holds hashes. The tunnel's credentials and the control token are in the
-  Keychain.
+  Keychain. **A link's address is in 10db's database** (`review_links.url`, cleared when the link ends or
+  fails), so a copied database or a backup of the data directory holds working links until they expire; End All
+  ends them. The address is in no DTO, event, log line or notice, and leaves the Mac only through Create's
+  answer and `GET /review-links/:id/url`. The Keychain was the choice not taken: it would keep the address out of
+  the database, at the cost of an item per link kept in step with the row's life.
 - **Writing to anything live.** The guest server reaches no host off the Mac unless `guestDocker` is on.
 - **Loopback, the narrowed claim.** The guest server, and the page's agent, can reach every server on the Mac's
   localhost while Allow loopback is on, and a link needs it on. So this spec does **not** claim that a link
@@ -650,7 +686,16 @@ Mapped onto `decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-age
   the build can read, in the preview. With triage off, every such change is a turn the builder sent. With triage
   on, it is behind the judge's `clear_change` and then the builder's Publish, with the changed files on the card.
   The judge can't enforce confidentiality, and shadow mode doesn't measure resistance to injection. An isolated
-  preview (its own VM) is later work.
+  preview (its own VM) is later work. R2b does **not** narrow localhost: the sandbox's loopback switch is all or
+  nothing and a per-port allowlist is unproven. The Review Builds card and the Share dialog say so in plain
+  words, and "Ways to limit this" gives recipes (a copy of the database, sample data, a read-only role, a
+  limited sign-in) that the builder pastes into the commands.
+- **The reviewer's browser policy.** Every answer through the door carries a second `Content-Security-Policy`
+  naming the build's own origin and the link's Browser Hosts. It is a guard against a careless build, not a
+  boundary: a page can still navigate away, and a build that loads a font or script from an unlisted host shows
+  without it. Messages from the app's frame are the page's claims: the shell takes them only from the frame's
+  window and the app's origin and checks each field by hand; a build can draw a fake asleep screen in its own
+  frame.
 - **What "nothing listens" means now.** No port on the Mac is opened and nothing on the home network changes.
   `cloudflared` dials out, from a sandbox that can reach the door's socket and nothing else on the Mac; the door
   takes only requests the Worker signed. Off the Mac it can reach port 7844 on any host (§2.3), so a device on
@@ -706,13 +751,17 @@ pass_turns          + reviewer_driven, published_at
 projects            + the guest commands, guest_docker, guest_browser_hosts, guest_adapter
 ```
 
-- **One migration per milestone that needs one** (R2a, R3 and R4), each generated last, when no other open pull
-  request adds one.
+- **One migration per milestone that needs one** (R2a, R2b, R3 and R4), each generated last, when no other open
+  pull request adds one. R2b's adds `review_links.url` (the kept address) and `review_notes.crop_state`
+  (`pending`, `taken` or `failed`).
+- `ReviewLinkExpiry` is `1h`, `1d`, `7d` or `30d`; a link's life is at most 30 days. The picker's messages
+  (`ready`, `route`, `picked` from the frame; `select`, `drop` from the shell) are plain types the shell checks by
+  hand, with no schema: the Worker parses the Send.
 - The router's tables live in the Durable Object's SQLite and are no part of `packages/db`.
 - `packages/contracts` gains `review.ts`: `ReviewSend`, `ReviewNote`, `ReviewNoteStatus`, the picker's messages,
   the control API's bodies and the door's signature frame, each with `v`. The Worker, the door and the daemon
   parse with the same schemas. The fence moves to `packages/contracts/src/pick-fence.ts` so the daemon and the
-  desktop share it. `PROTOCOL_VERSION` goes up once in R2b and once in R4.
+  desktop share it. `PROTOCOL_VERSION` went up once in R2b (to 17) and goes up once in R4.
 - Ids are made in the ID module. The router's note and session ids are checked against a fixed pattern on the
   Mac and never trusted for anything but equality.
 
@@ -746,10 +795,14 @@ projects            + the guest commands, guest_docker, guest_browser_hosts, gue
   Disconnect against the real Worker under miniflare and the real door, and the live test
   (`review-road.live.test.ts`, only with `TENDB_LIVE_REVIEW_ROUTER` and `TENDB_LIVE_REVIEW_SETUP_KEY`, on a Mac)
   repeats it on Cloudflare with the pinned `cloudflared`, two links and one cacheable path; the Seatbelt test
-  (`review-road.seatbelt.test.ts`) holds both profiles against the kernel. R2b extends `workbench.spec.ts`: it shares a page with a stand-in guest command, opens the link through
-  the real Worker under miniflare and a stand-in `cloudflared` given by path (`TENDB_CLOUDFLARED`, as
-  `TENDB_TAILSCALE_CLI` names the fake Tailscale), sends one note and sees the card and the chip. R4 extends the
-  same flow with a triaged note and Publish. No component test. The real tunnel is checked by hand in R0 and at
+  (`review-road.seatbelt.test.ts`) holds both profiles against the kernel. **R2b, as built, over three rungs** (the e2e daemon has no sandbox, so it starts no door and no guest
+  build): `workbench.spec.ts` shows the Share dialog's refusal with no router connected and Review Builds'
+  commands, then a seeded link's notes as one Feedback card, Open in Workbench as chips, one Send posting the
+  fenced notes and the card closing; the daemon's links test sends a note through the real door and the
+  stand-in router and sees one card, opened once; the door's, the picker tag's, the router's, the crops', the
+  mailbox's and the contracts' tests hold the core rules (the tag only in an HTML `<head>`, a signed frame for
+  `picker.js`, the policy, the fence). A reviewer's click in a real browser is one click-through by hand with
+  screenshots. R4 extends the same flow with a triaged note and Publish. No component test. The real tunnel is checked by hand in R0 and at
   each release that bumps the pin.
 
 **Docs,** written with the milestone that makes them true:
@@ -780,7 +833,7 @@ projects            + the guest commands, guest_docker, guest_browser_hosts, gue
 | 9   | Whether the gate runner can sandbox the door (a folder that isn't a project's, a Unix socket to listen on, loopback)                             | **R1, settled: yes.** The door runs under the gate's sandbox with its folder as the checkout, loopback, an empty env and `ownFolder`; the Seatbelt test holds it |
 | 10  | Whether a sandboxed lane can read another process's environment, and so the tunnel's credentials                                                | **R1, settled: yes.** A sandboxed command read a node process's environment through `KERN_PROCARGS2`, so the tunnel's token goes in a 0600 file passed with `--token-file` |
 | 11  | The review commit: that the tip with a page's files and its shared changes laid on builds for a real pass, and what a guest build costs twice over on a laptop | R2a's first card; measured on 10db's own UI and one Next app                              |
-| 12  | Whether the pictures camera can scroll to a selector and clip, in a fresh profile                                                               | R2b (the old spec's §11)                                                                                |
+| 12  | Whether the pictures camera can scroll to a selector and clip, in a fresh profile                                                               | **R2b, settled: yes.** Seen by hand on Chrome for Testing's headless shell 158.0.8127.18 (the pin) against a long page on loopback: a new context has no cookie or local storage of an earlier one; `locator('css=#x').first().scrollIntoViewIfNeeded()` brought an element 3,000 px down into view, and its `boundingBox()` then answered a box in viewport coordinates (y 270 after a scroll of 2,746); a `page.screenshot({ clip, scale: 'device' })` of that box padded by 8 px at a device scale factor of 2 was that element, 632 by 152 pixels for a 316 by 76 clip; `css=text=Delete` is a CSS syntax error, not a text match |
 | 13  | How well the judge sorts hostile notes                                                                                                          | thirty written notes as an eval before R4 acts, then the shadow week                                    |
 | 14  | Cloudflare's terms for proxying previews (scripts, images, video) through a Worker and a tunnel                                                 | read the Service-Specific Terms before any hosted service; personal use is small                        |
 | 15  | Tenants on one registrable domain, for a hosted service: a Public Suffix List entry would make the shell and the app cross-site                 | decided with the hosted service; two-level names need a paid certificate                                |

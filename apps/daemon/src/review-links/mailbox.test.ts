@@ -99,6 +99,7 @@ beforeEach(() => {
     client: createControlClient({ keychain, fetch: fetchFn }),
     clock: new ManualClock(new Date('2026-11-28T10:00:00.000Z')),
     logger: silentLogger,
+    crops: { wake: () => undefined },
   });
 });
 afterEach(() => {
@@ -118,6 +119,7 @@ function link(n: number): ReviewLinkRow {
       label: labelOf(n),
       hostname: `${labelOf(n)}.review.test`,
       secretHash: 'ab'.repeat(32),
+      url: 'https://x.example/#secret',
       passwordSet: false,
       commands: {
         build: 'make',

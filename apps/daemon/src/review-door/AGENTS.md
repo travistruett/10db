@@ -2,7 +2,7 @@
 
 The review door: the process `cloudflared` hands the Worker's requests to, on a Unix socket in its own
 folder (spec "2.4 The door"). Built: its launch, its folder, the host, the line protocol, the signature,
-the table, forwarding, the adapter's headers and the limits. Not built: the picker's tag (R2b), WebSockets
+the table, forwarding, the adapter's headers, the picker's tag and the limits. Not built: WebSockets
 (`docs/architecture/decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
 
 - `main.ts` is the door's entry, bundled as `review-door.mjs` beside `daemon.mjs` (`scripts/build.ts`) and
@@ -74,6 +74,19 @@ the table, forwarding, the adapter's headers and the limits. Not built: the pick
   `framing` and adds the two fixed headers (`Referrer-Policy`, `X-Robots-Tag`) to every answer, the door's own
   included; a request with `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies
   stream, never read.
+- The picker. For a link with `adapter.picker: inject`, `picker-tag.ts` puts `<script src="/__10db/picker.js">`
+  right after `<head>` of a `GET` answer that is 200, `text/html` and uncoded (`pickerNonce` reads the
+  answer's policies, each comma-split policy must allow it: `'self'` needs no nonce, else the first
+  `'nonce-…'`, else the answer is left alone); the stream holds back 32 KB at most and the answer goes
+  chunked. `Accept-Encoding` is dropped only from a request for a document (`Sec-Fetch-Dest` `document` or
+  `iframe`, else an `Accept` naming `text/html`). `GET /__10db/picker.js` (a link's signed frame, as `open`)
+  answers a one-line prefix naming the link's `shellOrigin`, then the folder's `picker.js` (copied there by
+  the host before each start, from `pickerFile`; read once per run; 404 when absent) and counts toward the
+  quota. `browserPolicy` adds a second `Content-Security-Policy` (`'self'` and the link's `browserHosts` for
+  `default-src` and `connect-src`, `form-action 'self'`) to every answer piped from the app. **It is a guard
+  against a careless build, not a boundary:** a page can still navigate the frame to another site. A
+  `<head` inside a comment or a `>` inside a quoted attribute can misplace the tag; the picker is then
+  missing on that page and the shell says so.
 - `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted by label in memory from the
   table's `quotaFrom` and started from zero only when a table names another `quotaFrom` instant (`…00Z` is `…00.000Z`), never for a new
   epoch or amount; what is left is `quotaBytesLeft` less the count. A chunk that doesn't fit uses up the rest. An answer whose
