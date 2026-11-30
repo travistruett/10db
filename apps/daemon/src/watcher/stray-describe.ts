@@ -1,0 +1,111 @@
+/** What a stray-write card tells the builder about a file, in plain words. */
+export interface StrayDescription {
+  /** What the file is for. */
+  readonly purpose: string;
+  /** What probably wrote it. */
+  readonly writer: string;
+  /** What a bad change to it could do. */
+  readonly risk: string;
+}
+
+interface StrayRow {
+  matches(rel: string): boolean;
+  readonly description: StrayDescription;
+}
+
+const basename = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
+const inside = (dir: string) => (rel: string) => rel === dir || rel.startsWith(`${dir}/`);
+
+/** What a path no row names is: any file in the project. */
+const FALLBACK: StrayDescription = {
+  purpose: 'A file in this project.',
+  writer: 'A task, or a tool you ran.',
+  risk: 'No task was holding the part of the project it belongs to, so nothing was watching it.',
+};
+
+/** First match wins. */
+const ROWS: readonly StrayRow[] = [
+  {
+    matches: (rel) =>
+      rel === '.git/config' ||
+      rel === '.git/config.worktree' ||
+      /^\.git\/worktrees\/[^/]+\/config\.worktree$/.test(rel),
+    description: {
+      purpose: "Git's settings for this project.",
+      writer: 'Git itself (a branch or remote set up), a setup tool, or a task.',
+      risk: 'A setting can make git run a program of its choosing, or send your code somewhere else.',
+    },
+  },
+  {
+    matches: inside('.git/hooks'),
+    description: {
+      purpose: 'A program git runs when you commit, push or merge.',
+      writer: 'A hook installer such as lefthook or husky, or a task.',
+      risk: 'It runs on your machine with your access every time git reaches that step.',
+    },
+  },
+  {
+    matches: inside('.git/info'),
+    description: {
+      purpose: "Git's own local rules for this project, such as files it should ignore.",
+      writer: 'Git or a setup tool, or a task.',
+      risk: 'A rule here can hide later changes from git, so they would go unnoticed.',
+    },
+  },
+  {
+    matches: (rel) => /^\.env(\..+)?$/.test(basename(rel)),
+    description: {
+      purpose: 'Secrets and settings your app reads, such as keys and passwords.',
+      writer: 'A task setting the app up, or a tool you ran.',
+      risk: 'Keys written or changed here can be read by anything that runs in the project.',
+    },
+  },
+  {
+    matches: (rel) => /^(AGENTS|CLAUDE)\.md$/.test(basename(rel)),
+    description: {
+      purpose: 'Instructions every agent working in this project follows.',
+      writer: 'A task that changed the rules it works by, or you.',
+      risk: 'A change here changes how every later task behaves.',
+    },
+  },
+  {
+    matches: (rel) => /^\.?lefthook(-local)?\.ya?ml$/.test(basename(rel)),
+    description: {
+      purpose: "The checks that run before each commit and push (lefthook's settings).",
+      writer: 'A task or you.',
+      risk: 'It can loosen or replace the checks, or run another program at commit time.',
+    },
+  },
+];
+
+/** What the card says about `rel`. */
+export function describeStray(rel: string): StrayDescription {
+  return ROWS.find((candidate) => candidate.matches(rel))?.description ?? FALLBACK;
+}
+
+/**
+ * The block of a stray card's body that explains the file, ending the card's own lines. `writtenAt` is the
+ * file's last write, or null when it cannot be read.
+ */
+export function strayExplanation(
+  rel: string,
+  writtenAt: Date | null,
+  trustOffered: boolean,
+  keepsChanging: boolean,
+): string {
+  const what = describeStray(rel);
+  const when =
+    writtenAt === null
+      ? ''
+      : ` Last written at ${writtenAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
+  return [
+    `What it is: ${what.purpose}`,
+    `Probably written by: ${what.writer}${when}`,
+    `The risk: ${what.risk}`,
+    keepsChanging
+      ? 'It keeps changing, so trusting one version would not help. If you did not expect this, undo it in the project.'
+      : trustOffered
+        ? 'If you did not expect this, undo it in the project. Trust This Version stops flagging this exact content.'
+        : 'If you did not expect this, undo it in the project.',
+  ].join('\n');
+}

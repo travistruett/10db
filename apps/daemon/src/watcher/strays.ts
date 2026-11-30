@@ -1,7 +1,7 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
 import { classifyPath } from '../guard';
 import { guardrailOf } from '../guardrails';
-import { isInsideClaudeCodeBookkeeping } from '../git';
+import { isGitHousekeeping, isInsideClaudeCodeBookkeeping } from '../git';
 
 /** More strays than this in one batch become a single card. */
 export const STRAY_BULK_THRESHOLD = 50;
@@ -24,7 +24,12 @@ const SENSITIVE_BASENAME = /^\.env(\..+)?$/;
  */
 export function isSensitivePath(rel: string): boolean {
   if (isInsideClaudeCodeBookkeeping(rel)) return false;
-  if (SENSITIVE_DIRECTORIES.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return true;
+  // Git's own upkeep inside a sensitive directory (`.git/info/refs`) is carved out of the directory test only.
+  if (
+    !isGitHousekeeping(rel) &&
+    SENSITIVE_DIRECTORIES.some((dir) => rel === dir || rel.startsWith(`${dir}/`))
+  )
+    return true;
   if (SENSITIVE_FILES.some((file) => file === rel)) return true;
   if (rel === '.git/config.worktree' || WORKTREE_CONFIG.test(rel)) return true;
   return SENSITIVE_BASENAME.test(rel.slice(rel.lastIndexOf('/') + 1));

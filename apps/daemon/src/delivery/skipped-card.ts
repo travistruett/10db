@@ -46,6 +46,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
+import { guardrailOf } from '../guardrails';
 import { coverageLinesOf, coverageSection } from '../evals';
 import {
   flagCard,
@@ -166,7 +167,10 @@ function bodyOf(skips: readonly SkippedActionDto[], config: readonly string[] | 
   }
   if (config === null) lines.push('', "10db couldn't read which config files this task changed.");
   else if (config.length > 0) {
-    lines.push('', 'Config this task wrote, which runs only after you approve it:');
+    lines.push(
+      '',
+      'Settings files this task changed, which run programs on your machine once they are in place:',
+    );
     for (const path of config) lines.push(`- ${oneLine(path)}`);
   }
   return lines.join('\n').replace(/^\n+/, '');
@@ -268,7 +272,16 @@ export async function raiseSkippedCard(
   const config = pass
     ? { paths: [], head: null }
     : await changedPaths(deps, workstreamId, lastConfigHead(db, workstreamId));
-  const written = config === null ? null : writtenConfig(config.paths);
+  // A run that ships by pull request has its guardrail paths held for the builder's Merge (the held pull
+  // request's card), so this card lists only the config no hold covers. A run in a local copy has no pull
+  // request and no hold: this card is the only notice of its config, whatever the path.
+  const heldByPullRequest = row.batchId !== null && !isLocalCopy(db, row.batchId);
+  const written =
+    config === null
+      ? null
+      : writtenConfig(config.paths).filter(
+          (path) => !heldByPullRequest || guardrailOf(path) === null,
+        );
   const configHead = config?.head ?? null;
   const through = skips.at(-1)?.id ?? last ?? null;
   deps.state.write((ctx: WriteContext) => {

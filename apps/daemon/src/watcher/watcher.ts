@@ -108,6 +108,7 @@ import {
   STRAY_BULK_THRESHOLD,
   strayFoldKey,
 } from './strays';
+import { strayExplanation } from './stray-describe';
 import {
   BY_ANSWER,
   CardTier,
@@ -136,6 +137,9 @@ const BULK_LISTED = 20;
 /** A stamped card's last line names the version it shows; what the card says about the write is above it. */
 const withoutVersion = (body: string): string => body.replace(/\nVersion [0-9a-f]{12}$/, '');
 const GIT_CONFIG_PATH = '.git/config';
+/** A path whose content changed this many times within the window is rewritten too often to trust one version. */
+const CHURN_STAMPS = 3;
+const CHURN_WINDOW_MS = 10 * 60_000;
 /** The most a checksum or config file read for these rules may hold; a bigger file is never read. */
 const MAX_BOOKKEEPING_READ = 4 * 1024 * 1024;
 /** The checksum is a hash and a timestamp, so anything bigger is not one. */
@@ -220,13 +224,20 @@ export interface Watcher {
   stop(): void;
 }
 
-const STRAY_TITLE = 'Write outside every claim';
+const STRAY_TITLE_PREFIX = 'A file changed that no task was working on';
+/** The title of a card for one stray write, which names its path. */
+const strayTitle = (rel: string): string => `${STRAY_TITLE_PREFIX}: ${rel}`;
+/** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
+const EARLIER_STRAY_TITLE = 'Write outside every claim';
 /** The title of a card for one stray write. */
 const isSingleStrayTitle = (title: string): boolean =>
-  title === STRAY_TITLE || isGuardrailStrayTitle(title);
-/** The title of a single stray card, or of a bulk one: "<n> writes outside every claim". */
+  title.startsWith(STRAY_TITLE_PREFIX) ||
+  title === EARLIER_STRAY_TITLE ||
+  isGuardrailStrayTitle(title);
+/** The title of a single stray card, or of a bulk one: "<n> files changed that no task was working on". */
 const isStrayTitle = (title: string): boolean =>
-  isSingleStrayTitle(title) || /^\d+ writes outside every claim$/.test(title);
+  isSingleStrayTitle(title) ||
+  /^\d+ (files changed that no task was working on|writes outside every claim)$/.test(title);
 
 function isRealDirectory(path: string): boolean {
   try {
@@ -557,6 +568,28 @@ export function createWatcher(deps: {
   const leftNote = (runs: readonly EndedRun[]): string =>
     `\nLeft by the failed ${runs.length === 1 ? 'run' : 'runs'} of ${runs.map((run) => `"${run.title}"`).join(' and ')}, which named it`;
 
+  /** When the file was last written, for the card's body; null when it can't be read. */
+  function writtenAt(site: Site, rel: string): Date | null {
+    try {
+      return new Date(lstatSync(join(site.root, rel)).mtimeMs);
+    } catch {
+      return null;
+    }
+  }
+
+  // Each path's recent distinct stamps per checkout, so a file rewritten again and again is not offered Trust.
+  const stampHistory = new Map<string, { sha: string; at: number }[]>();
+  /** Records the stamp of a path being carded and says whether it changed `CHURN_STAMPS` times within `CHURN_WINDOW_MS`. */
+  function keepsChanging(site: Site, rel: string, sha: string | null): boolean {
+    if (sha === null) return false;
+    const key = `${site.root}\0${rel}`;
+    const now = deps.clock.now().getTime();
+    const recent = (stampHistory.get(key) ?? []).filter((e) => now - e.at < CHURN_WINDOW_MS);
+    if (recent.at(-1)?.sha !== sha) recent.push({ sha, at: now });
+    stampHistory.set(key, recent);
+    return recent.length >= CHURN_STAMPS;
+  }
+
   const labelled = (site: Site, rel: string): string =>
     site.worktree === null ? rel : `${site.worktree}: ${rel}`;
 
@@ -620,6 +653,16 @@ export function createWatcher(deps: {
       ];
       // A path on the guardrail list is a card with the file's diff, and Keep or Revert.
       const shown = guarded.get(rel);
+      // The version the card would trust: read once, so the churn check and the card judge the same bytes.
+      const known =
+        shown !== undefined
+          ? shown.sha
+          : stamps.has(rel)
+            ? (stamps.get(rel) ?? null)
+            : stampFile(site.root, rel);
+      // Trust This Version only helps for content that holds still; the guardrail cards (Keep and Revert,
+      // with the diff) and the foreign-claim card (Keep It) are not judged by it.
+      const churning = shown === undefined && keepsChanging(site, rel, known);
       flagStamped(
         site,
         rel,
@@ -634,19 +677,35 @@ export function createWatcher(deps: {
           ...(asking && !isGuardrailPath(rel) && !sensitive.includes(rel)
             ? { sentUp: DecisionRule.StrayWrite }
             : {}),
-          title: shown === undefined ? STRAY_TITLE : guardrailStrayTitle(shown.label),
-          body: `${labelled(site, rel)}${leavers.length === 0 ? during : leftNote(leavers)}${note === undefined ? '' : `\n${note}`}`,
+          title: shown === undefined ? strayTitle(rel) : guardrailStrayTitle(shown.label),
+          body: `${labelled(site, rel)}${leavers.length === 0 ? during : leftNote(leavers)}${note === undefined ? '' : `\n${note}`}${
+            shown === undefined
+              ? `\n\n${strayExplanation(rel, writtenAt(site, rel), known !== null, churning)}`
+              : ''
+          }`,
           detail: {
             path: rel,
             candidates: leavers.length === 0 ? [...candidates] : named,
             ...(isSensitivePath(rel) ? sensitiveDetail : {}),
             ...(shown === undefined ? {} : { [GUARDRAIL_DIFF_DETAIL]: shown.diff.detail }),
           },
-          ...(shown === undefined ? {} : { options: guardrailStrayOptions(shown.diff.tracked) }),
+          ...(shown === undefined
+            ? {
+                // Dismiss leaves the file as it is and trusts nothing, so it is the answer to recommend.
+                recommendation: TrustChoice.Dismiss,
+                ...(churning
+                  ? {
+                      options: [
+                        { label: TrustChoice.Dismiss, description: 'Close this card only' },
+                      ],
+                    }
+                  : {}),
+              }
+            : { options: guardrailStrayOptions(shown.diff.tracked) }),
           foldKey: strayFoldKey(site.scope, rel),
         },
         TrustChoice.Trust,
-        shown === undefined ? stamps.get(rel) : shown.sha,
+        known,
       );
     };
     sensitive.forEach(single);
@@ -665,7 +724,7 @@ export function createWatcher(deps: {
         ...(asking && unnamed.some((rel) => !isGuardrailPath(rel))
           ? { sentUp: DecisionRule.StrayWrite }
           : {}),
-        title: `${String(unnamed.length)} writes outside every claim`,
+        title: `${String(unnamed.length)} files changed that no task was working on`,
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(unnamed.length - listed.length)} more${during}`,
         detail: { count: unnamed.length, paths: listed, candidates: [...candidates] },
         foldKey: bulkFoldKey(site.scope),

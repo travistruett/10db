@@ -35,6 +35,13 @@
   (`forCheckout` in `watcher.ts`), so a pass of one's writes are claimed by its whole-project page and raise no
   stray-write cards. A write outside every claim, such as a hazard file with no claim, is still carded. A copy's
   root keeps `project.areas`.
+- **Git's own upkeep is not a stray** (`git/git-housekeeping.ts`, decision
+  `2026-11-30-git-housekeeping-is-not-a-stray-write.md`): `isSensitivePath` carves `isGitHousekeeping` paths out of the
+  sensitive-directory test only (`.git/info/refs`, packed-refs, pack files, logs, index, FETCH_HEAD, ORIG_HEAD), so `.env*`
+  still applies and `hooks`, `config` and the rest of `info/` still card. A single stray card is titled "A file changed
+  that no task was working on: <path>" and its body (`stray-describe.ts`) says what the file is for, what probably wrote it,
+  when, and the risk; the recommended answer is Dismiss. Trust This Version is dropped for a path whose content changed 3
+  times in 10 minutes (`keepsChanging`); Keep/Revert and Keep It cards are not judged by it.
 - **Strays in `.git`** stay sensitive but are narrowed, never muted.
   - **Trust This Version.** A single stray-write card (and a single foreign-claim card, where it reads Keep It)
     carries `sha256`, `root` and `foldKey` in its detail, stamped when the watcher raises it (`flagStamped`), with
