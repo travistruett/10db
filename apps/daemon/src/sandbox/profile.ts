@@ -423,19 +423,32 @@ function realOrNull(path: string): string | null {
 }
 
 /**
+ * Whether srt's deny of `path` lands on `real`: the two are one spelling, or differ only by macOS's
+ * `/private` prefix, which srt resolves. srt writes a deny through any other linked ancestor as given,
+ * and Seatbelt matches real paths, so such an entry closes nothing and can't stand for what lies under it.
+ */
+function writtenAsSrtResolves(path: string, real: string): boolean {
+  return pathsEqual(path, real) || pathsEqual(posix.join('/private', path), real);
+}
+
+/**
  * `denyWrite` with each entry dropped that lies under another's real path, since srt denies a subpath
  * and the covering entry already closes it. An entry stays when either is a link or doesn't resolve,
- * or when a writable path is or lies under the covering entry, or the covering entry lies inside a
- * writable root: Codex keys a link by its own path and narrows a deny inside a writable root, so there
- * the two entries can differ. Two spellings of one tree (`/tmp/x`, `/private/tmp/x`) both stay: a
- * string-keyed consumer may not resolve the link. The covered entry is compared by its parent's real
- * path and its own name, as Codex keys it.
+ * when the covering entry is written through a link srt leaves unresolved, or when a writable path is
+ * or lies under the covering entry, or the covering entry lies inside a writable root: Codex keys a
+ * link by its own path and narrows a deny inside a writable root, so there the two entries can differ.
+ * Two spellings of one tree (`/tmp/x`, `/private/tmp/x`) both stay: a string-keyed consumer may not
+ * resolve the link. The covered entry is compared by its parent's real path and its own name, as Codex
+ * keys it. A cover inside a writable root costs entries in a session on a main checkout with many
+ * worktrees (each `<checkout>/.git/worktrees/<name>` stays listed); that is accepted over relying on
+ * Codex's narrowing.
  */
 function denyWritesOnce(denyWrites: readonly string[], writable: readonly string[]): string[] {
   const realWritable = writable.flatMap((path) => realOrNull(path) ?? []);
   const covering = denyWrites.flatMap((path) => {
     const real = isLink(path) ? null : realOrNull(path);
     return real === null ||
+      !writtenAsSrtResolves(path, real) ||
       realWritable.some((root) => isEqualOrUnder(root, real) || isEqualOrUnder(real, root))
       ? []
       : [{ path, real }];

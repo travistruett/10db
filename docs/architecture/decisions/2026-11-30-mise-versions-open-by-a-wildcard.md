@@ -37,9 +37,12 @@ The lane, gate and MCP sandbox profiles grant toolchain installs by read pattern
   closed. They go to Claude Code's Read rules (`Read(//R/*/*/etc)` and its `/**`), the file-access judge
   (`FileAccessContext.secretPatterns`, matched with case folded) and Codex, as `deny` globs with each
   letter of the names a class of both cases (`R/*/*/[Ee][Tt][Cc]`).
-- `buildLaneProfile` drops a `denyWrite` entry that lies under another entry's real path, since srt denies
-  a subpath. It keeps one when either is a link or doesn't resolve, or when a writable path lies at or
-  under the covering entry, where Codex's narrowing of a deny inside a writable root would differ.
+- `buildLaneProfile` drops a `denyWrite` entry that lies strictly under another entry's real path, since srt
+  denies a subpath. It keeps one when either is a link or doesn't resolve, when the covering entry is
+  written through a link srt leaves unresolved (anything but macOS's `/private` twin), when a writable path
+  lies at or under the covering entry, or when the covering entry lies inside a writable root, where Codex's
+  narrowing of a deny inside a writable root could differ. Two spellings of one tree (`/tmp/claude`,
+  `/private/tmp/claude`) both stay, for a consumer that keys paths as written.
 
 ## Why
 
@@ -71,7 +74,10 @@ Claude Code, for every version on the builder's Mac, with `mise ls` and each too
 
 `denyWrite` holds one entry per other worktree and its git state; with each worktree's `.git` file and its
 `<common>/worktrees/<name>` folded under the worktree and the common dir, it stays near one entry per live
-worktree. A Mac with more than about 45 live worktrees would still pass 50.
+worktree. A Mac with more than about 45 live worktrees would still pass 50, and so does a session whose
+checkout is the main checkout of a repository with many worktrees: its common dir lies inside a writable
+root, so each `<common>/worktrees/<name>` stays listed. That count is accepted over relying on Codex's
+narrowing.
 
 srt's globs take only `*`, `**` and `[set]`, with no negation or braces, so "every name but `etc` and `lib`"
 is written as a set of first characters plus a few longer starts. Seatbelt is treated as case-insensitive,
