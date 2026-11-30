@@ -1,5 +1,6 @@
 import { ShapeProposalState, type PlanDecisionRow, type ShapeId } from '@10db/contracts';
-import { Drawer, List, Stack, Text } from '@mantine/core';
+import { List, Stack, Text } from '@mantine/core';
+import { SurfaceDrawer } from '../../../../shell/surface-drawer';
 import type { DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
@@ -36,13 +37,11 @@ function DecisionDrawer({
   readonly onClose: () => void;
 }) {
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={decision !== null}
       onClose={onClose}
-      position="right"
-      size="min(560px, 50vw)"
+      label={decision?.question ?? 'Decision'}
       title={decision?.question}
-      closeButtonProps={{ 'aria-label': 'Close' }}
     >
       {decision === null ? null : (
         <Stack gap="md">
@@ -73,7 +72,7 @@ function DecisionDrawer({
           </Text>
         </Stack>
       )}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }
 

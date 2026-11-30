@@ -1,5 +1,6 @@
 import type { DecisionModelDto, JudgeDecision } from '@10db/contracts';
-import { Drawer, Stack, Text } from '@mantine/core';
+import { Stack, Text } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { DECISIONS } from './decision-catalogue';
 import { costText, timeText } from './decision-models-table';
 import { formatDecisionUsd } from './decision-numbers';
@@ -69,15 +70,13 @@ export function DecisionModelDrawer({
   readonly onClose: () => void;
 }) {
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      position="right"
-      size="md"
+      label={model?.name ?? 'Decision model'}
       title={model?.name ?? 'Decision model'}
-      closeButtonProps={{ 'aria-label': 'Close' }}
     >
       {model === null ? null : <Body key={model.id} model={model} usedBy={usedBy} />}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }
