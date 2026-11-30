@@ -400,6 +400,7 @@ import {
   createClaimDeadlockAnswers,
   createMcpHandler,
   forgetEndedPairs,
+  forgetEndedParks,
   forgetEndedYields,
   mintSessionToken,
   withdrawStaleClaimWaits,
@@ -2711,6 +2712,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       flagWorktreeMissing(inbox, batch, path);
     },
     awaitedHolders: () => claimWaits.awaitedHolders(),
+    awaitedClaims: () => claimWaits.awaitedClaims(),
     held: () => admission.held(),
     waits: queueWaits,
     ceiling: {
@@ -3264,6 +3266,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (to !== undefined && isTerminal(to))
       state.write((ctx) => {
         forgetEndedPairs(ctx);
+        forgetEndedParks(ctx);
         forgetEndedRestarts(ctx);
       });
   });
