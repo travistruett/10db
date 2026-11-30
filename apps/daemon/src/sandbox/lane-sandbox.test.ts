@@ -40,6 +40,7 @@ import {
   writeAccess,
   type LaneProcessSetup,
   type LaneSandbox,
+  type LaneSession,
   type LaneSessionInput,
 } from './index';
 import type { LaneSandboxDeps } from './lane-sandbox';
@@ -47,7 +48,6 @@ import type { SetupInput } from './setup-input';
 import { childListingGrant, listingGrant } from './profile';
 import { secretFilesIn } from './project-access';
 import { isEqualOrUnder } from './protected-reads';
-import { realOrSelf } from './real-or-self';
 
 const git = createGit();
 const projectId = mintId('Project');
@@ -111,6 +111,18 @@ function input(overrides: Partial<LaneSessionInput> = {}): LaneSessionInput {
 
 /** What the session left in the temp root and the files root. */
 const left = (): string[] => [...readdirSync(tmpRoot), ...readdirSync(filesRoot)];
+
+/**
+ * A toolchain secret no grant reaches stays closed: the profile spends no `denyRead` entry on it,
+ * since the `/` deny closes it (`test/gate-toolchains.seatbelt.test.ts` holds that in the kernel), and
+ * Claude Code's file tools still protect it.
+ */
+function expectToolchainSecretClosed(session: LaneSession, secret: string): void {
+  const { allowRead, denyRead } = session.spec.settings.filesystem;
+  expect(allowRead.some((grant) => isEqualOrUnder(secret, grant))).toBe(false);
+  expect(denyRead).not.toContain(secret);
+  expect(readAccess(secret, session.fileAccess).access).toBe('protected');
+}
 
 const writeIn = (base: string, rel: string, text = 'x'): string => {
   const path = join(base, rel);
@@ -803,13 +815,9 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       const config = readFileSync(join(session.tmpDir, 'mise', 'config.toml'), 'utf8');
       expect(config).toContain('node = "26.12.0"');
       expect(config).not.toContain('secret');
-      const { allowRead, denyRead } = session.spec.settings.filesystem;
+      const { allowRead } = session.spec.settings.filesystem;
       expect(allowRead.filter((path) => path.startsWith(join(home, '.config')))).toEqual([]);
-      // The age key is closed: listed when a grant reaches it, by the `/` deny otherwise.
-      const ageKey = join(home, '.config/mise/age.txt');
-      const reached = allowRead.some((path) => isEqualOrUnder(ageKey, realOrSelf(path)));
-      expect(denyRead.includes(ageKey)).toBe(reached);
-      expect(readAccess(ageKey, session.fileAccess).access).toBe('protected');
+      expectToolchainSecretClosed(session, join(home, '.config/mise/age.txt'));
     } finally {
       await session.dispose();
     }
@@ -824,7 +832,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     writeIn(home, '.config/mise/age.txt');
     const session = await sandbox().forSession(input());
     try {
-      const { allowRead, denyRead, allowWrite } = session.spec.settings.filesystem;
+      const { allowRead, allowWrite } = session.spec.settings.filesystem;
       expect(allowRead).toEqual(
         expect.arrayContaining([
           listingGrant(join(mise, 'installs')),
@@ -836,15 +844,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect(allowRead).not.toContain(open);
       expect(allowRead.filter((path) => path.startsWith(join(mise, 'downloads')))).toEqual([]);
       expect(allowRead.filter((path) => path.startsWith(join(version, 'etc')))).toEqual([]);
-      // No toolchain grant opens them. The fixture's home lies under `/tmp`, a system read on macOS
-      // (dropped on Linux, where the sandbox roots lie under it): they are denied exactly when a
-      // grant reaches them, and otherwise the `/` deny closes them. The file tools' rules name them.
-      for (const secret of [join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')]) {
-        const reaching = allowRead.filter((path) => isEqualOrUnder(secret, realOrSelf(path)));
-        expect(reaching.filter((path) => !SYSTEM_READS.some((read) => read === path))).toEqual([]);
-        expect(denyRead.includes(secret)).toBe(reaching.length > 0);
-        expect(readAccess(secret, session.fileAccess).access).toBe('protected');
-      }
+      for (const secret of [join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')])
+        expectToolchainSecretClosed(session, secret);
       expect(allowWrite).toEqual([session.tmpDir]);
     } finally {
       await session.dispose();

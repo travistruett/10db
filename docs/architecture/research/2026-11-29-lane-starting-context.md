@@ -275,10 +275,12 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
 - **The sandbox text, in part.** The profile now grants each mise version's files once, by real path,
   and each alias link (`1`, `1.7`, `latest`) as one entry. Seatbelt matches canonical paths, so a read
   or deny spelled through an alias link never took effect, and dropping it grants nothing new. denyRead
-  keeps only the secrets a read reaches. That brings denyRead under Claude Code's 50-entry cap, but
-  allowRead still grows with each installed version and passes it on a machine with many tools. A
-  follow-up decides whether to grant mise installs by glob. The script prints each list's length, and
-  the "after" figure waits for a measured run outside a lane.
+  keeps only the secrets a grant reaches; on macOS a granted link (`/tmp`, an alias) reaches only
+  itself. On the builder's Mac (2026-11-29, `buildLaneProfile` over the real home and the 10db checkout,
+  no setup) denyRead went from 130 entries to 31 and allowRead from 343 to 157. denyRead is under
+  Claude Code's 50-entry cap; allowRead still passes it, and a follow-up decides how to grant mise
+  installs in fewer entries. The script prints each list's length, and the "after" token figure waits
+  for a measured run outside a lane.
 - **The index-mode brief** (`TENDB_LANE_BRIEF=index`) stays off. Its decision says it waits for the
   Careful eval to hold, and that eval needs a real model run. A follow-up runs it.
 - **The builder's setup.** AGENTS.md says the builder's setup comes along by default and the builder
