@@ -87,6 +87,17 @@ async function toolsAreInstalled(page: Page): Promise<void> {
   });
 }
 
+const PageTotal = z.looseObject({ total: z.number() });
+
+/** How many rows Open holds for the spec's project. */
+async function openTotal(request: APIRequestContext): Promise<number> {
+  const response = await request.get(
+    `${daemonUrl}/inbox/page?state=open&pageSize=1&project=${projectId}`,
+    { headers: auth, maxRetries: 2 },
+  );
+  return PageTotal.parse(await response.json()).total;
+}
+
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
@@ -479,6 +490,36 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await page.getByRole('radio', { name: /Give Up/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(row).toHaveCount(0);
+});
+
+test("a status is in Activity, not in Open, and it is not the builder's", async ({
+  page,
+  request,
+}) => {
+  const title = 'Greet in the e2e, waiting for a lane';
+  const openBefore = await openTotal(request);
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-status-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, title }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl(''));
+  await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
+  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+  const after = await openTotal(request);
+  expect(after).toBe(openBefore);
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(title) }),
+  ).toBeVisible();
 });
 
 const YourWatchpoints = z.array(z.looseObject({ key: z.string(), loudness: z.string() }));
