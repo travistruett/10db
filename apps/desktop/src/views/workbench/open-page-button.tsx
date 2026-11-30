@@ -1,7 +1,6 @@
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconChevronDown, IconExternalLink } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { SettingsSectionKey } from '../settings/sections';
 import { MenuAction } from './menu-action';
@@ -24,9 +23,9 @@ const MARK_UP = 'Mark Up Page';
  * Mac the window is showing.
  */
 export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
-  const { preview, previewOff, share } = control;
+  const { preview, previewOff, share, sharing, setSharing } = control;
   const host = useRemoteHost();
-  const [sharing, setSharing] = useState(false);
+  // The control holds whether it is open: ⌘L in a window showing another Mac opens it when the page has no link.
   const shareDialog =
     sharing && share !== null ? (
       <ShareForReview

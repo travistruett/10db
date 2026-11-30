@@ -2,6 +2,7 @@ import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
+  foundNote,
   type InboxItemDto,
 } from '@10db/contracts';
 import { Accordion, List, Stack, Text } from '@mantine/core';
@@ -68,6 +69,9 @@ export function AcceptanceCard({
   // A try-it card asks for a quick test of a change that is in the builder's hands: its body says what to do, and
   // it has no evidence to show.
   const tryIt = isTryItCard(item);
+  // Review findings already filed as a task: the card names it on its last line and offers no Needs Work.
+  const canSendBack = item.options.some((o) => o.label === AcceptanceChoice.SendBack);
+  const followUpLine = canSendBack || tryIt ? null : (item.body.split('\n').at(-1) ?? null);
 
   return (
     <CardSurface framed={framed}>
@@ -96,7 +100,7 @@ export function AcceptanceCard({
                         <List.Item key={c.criterion}>
                           {c.criterion}
                           <Text size="xs" c="dimmed">
-                            {c.note}
+                            {foundNote(c.note)}
                           </Text>
                         </List.Item>
                       ))}
@@ -112,23 +116,28 @@ export function AcceptanceCard({
             </Accordion.Item>
           </Accordion>
         )}
+        {followUpLine === null ? null : <Text size="sm">{followUpLine}</Text>}
       </Stack>
       <CardActions
         framed={framed}
         start={[viewTask]}
         error={answer.failure}
         decision={decisionLine(item)}
-        sendBack={{
-          label: tryIt ? 'What Is Still Broken' : 'What Needs to Change',
-          buttonLabel: tryIt ? 'Still Broken' : 'Needs Work',
-          description: 'A new task to fix it gets this note.',
-          note,
-          onNote,
-          onSend: (trimmed) => {
-            answer.respond({ choice: AcceptanceChoice.SendBack, note: trimmed });
-          },
-          pending: answer.pending,
-        }}
+        sendBack={
+          canSendBack || tryIt
+            ? {
+                label: tryIt ? 'What Is Still Broken' : 'What Needs to Change',
+                buttonLabel: tryIt ? 'Still Broken' : 'Needs Work',
+                description: 'A new task to fix it gets this note.',
+                note,
+                onNote,
+                onSend: (trimmed) => {
+                  answer.respond({ choice: AcceptanceChoice.SendBack, note: trimmed });
+                },
+                pending: answer.pending,
+              }
+            : null
+        }
         secondary={
           item.options.some((o) => o.label === AcceptanceChoice.Drop)
             ? [

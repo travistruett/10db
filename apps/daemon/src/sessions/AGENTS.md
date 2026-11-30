@@ -20,7 +20,10 @@
   `claude-session-hooks.ts` holds the billing-gated guard hook and the `canUseTool` bridge. Both profiles stream
   (`includePartialMessages`): `claude-stream.ts` turns the partial frames into `text_delta`, `reasoning_delta`
   and one `message` per text block (item id `<message id>:<block index>`), `claude-tool-calls.ts` turns each
-  `tool_use` and its `tool_result` into one `ToolCallView` (`TodoWrite` is a `plan_update`), with a written file's
+  `tool_use` and its `tool_result` into one `ToolCallView` (`TodoWrite` is a `plan_update`; a Bash call's
+  `exitCode` is 0 for a result that is no error, the number of the "Exit code <n>" first line of an error result
+  (Claude Code 2.1.302 formats a failed shell command as `is_error` with that line, read in its binary), and null
+  for a denied call or an error with no such line, an interrupt or a timeout), with a written file's
   previous text read in the PreToolUse hook (`before-text.ts`) and diffed by `hunks.ts`; every deny records who
   made it (`ToolDecision.by`, auto mode's through `judge-denial.ts`), and the session reports its commands after
   `started` (`supportedCommands`). The decision is
@@ -62,3 +65,6 @@
   result image reaches the model", on the Mac): the lane browser's prompt tells a Codex session to open a screenshot's
   path with `view_image` (`briefing/prompts.ts`).
 - A session hears a call's result through `postToolUse` (and `toolFailed` for one that failed): Claude Code's PostToolUse hooks for every tool, and on Codex, which has no such hook, the `mcpToolCall` item that ends an MCP call (`codexMcpResult` in `codex-tool-calls.ts`, called from `codex-session.ts`), with the call named as the guard hook names it (`mcp__<server>__<tool>`) and its whole result, where a `ToolCallView` keeps only the tail. Codex hands on MCP calls only; the fake does the same for a scripted `mcp__` tool. The Linear reporter reads Linear's upload address from it (`linear/reporter-agent-upload.ts`).
+- `ended.beforeFirstTurn` is set by an adapter only for a transient failure with no prompt handed over: Claude's
+  `error` end before `promptSent`, and Codex's unanswered reads, start calls and RPC errors before `firstTurnSent` (set
+  before `startTurn`). Never a refusal. The fake session's `start_fails` step ends this way.

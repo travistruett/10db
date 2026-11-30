@@ -119,8 +119,9 @@ async function shellConnection(): Promise<DaemonConnection> {
   if (!host) return { url, token };
   const connection = { url, token, host, fetch: watchedHostFetch(host) };
   // `/health` answers a revoked token with the public form, which never reads as connected, so the host is asked
-  // once whether the token stands: a 401 here forgets it and reloads to Pair Again. Bounded, so a lookup on a
-  // connection that hangs is given up rather than left in flight.
+  // once whether the token stands: a 401 here has the shell mark it rejected for this launch, keeping the Keychain
+  // item, and reloads to Pair Again. Bounded, so a lookup on a connection that hangs is given up rather than left
+  // in flight.
   const head = await createDaemonClient(connection).events.head.$get(undefined, {
     init: { signal: AbortSignal.timeout(HEAD_TIMEOUT_MS) },
   });

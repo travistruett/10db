@@ -4,7 +4,7 @@ import { Provider, type CopyId, type PermissionRuleDto, type ProjectDto } from '
 import type { Clock } from '../clock';
 import { foldPathCase } from '../guard';
 import { besideTheWays } from './beside-the-way';
-import { prepareCommandEnv, withCopyId, withoutTempDirPaths } from './command-env';
+import { prepareCommandEnv, withAppEnv, withCopyId, withoutTempDirPaths } from './command-env';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
@@ -67,6 +67,14 @@ import {
   type UnsandboxedStdioServer,
   type YourMcpServer,
 } from './your-mcp-launch';
+
+/** `env` with `PORT` and the app address set for a copy setup's port, left as it is for any other session. */
+function withAppPort(
+  env: Readonly<Record<string, string>>,
+  port: number | null,
+): Record<string, string> {
+  return port === null ? { ...env } : withAppEnv(env, { port });
+}
 
 /**
  * Tools a lane never needs: 10db makes its worktrees, and nothing a lane starts may outlive it. The
@@ -211,6 +219,8 @@ export interface LaneSessionInput {
   readonly attended?: boolean;
   /** The copy the session's batch runs in (`copyIdForBatch`); absent or null for any other session. */
   readonly copyId?: CopyId | null;
+  /** The port 10db picked for the pass's copy app, set as `PORT` and the app address for a copy's setup session. */
+  readonly appPort?: number | null;
   /**
    * The pictures pasted into the lane's task's thread, which its file tools may read though the data
    * directory holds them (Workbench spec §13). Its commands read none. Plan has no task, so none.
@@ -493,9 +503,9 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             : null;
         const dockerNames: ReadonlySet<string> | undefined =
           docker === null ? undefined : new Set(dockerEnvNames(input.env));
-        const commandEnv = withCopyId(
-          prepareCommandEnv(tmpDir, deps.home, input.env),
-          input.copyId ?? null,
+        const commandEnv = withAppPort(
+          withCopyId(prepareCommandEnv(tmpDir, deps.home, input.env), input.copyId ?? null),
+          input.appPort ?? null,
         );
         // Claude Code strips some of these from a sandboxed command's env; the shell sets every one
         // of them again from this file before each command, and holds the file open from then on.
@@ -650,9 +660,12 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           settings,
           checkout,
           env,
-          shellEnv: withCopyId(
-            { ...allowlisted(input.env, dockerNames), TMPDIR: tmpDir, ...commandEnv },
-            input.copyId ?? null,
+          shellEnv: withAppPort(
+            withCopyId(
+              { ...allowlisted(input.env, dockerNames), TMPDIR: tmpDir, ...commandEnv },
+              input.copyId ?? null,
+            ),
+            input.appPort ?? null,
           ),
           disallowedTools: [
             ...LANE_DISALLOWED_TOOLS,

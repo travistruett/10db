@@ -15,6 +15,7 @@ import {
   isTerminal,
   mintId,
   NotFoundError,
+  fixedCriterion,
   parseFindings,
   passHoldsTasks,
   PullRequestState,
@@ -72,7 +73,7 @@ import { isLocalCopy, queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
-import { transitionWorkstream } from './workstreams';
+import { patchWorkstream, transitionWorkstream } from './workstreams';
 
 export interface BoardStatusInput {
   readonly taskStatus: TaskStatus;
@@ -550,6 +551,37 @@ export function findOpenTaskByFirstLine(
 }
 
 /**
+ * The title of an open or done task of the project, other than `except` and created after `after`, whose
+ * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
+ * nothing, and an earlier one was not asked about this work, so neither counts.
+ */
+export function findTaskCarryingCriteria(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  after: string,
+  criteria: readonly string[],
+): string | null {
+  const rows = db
+    .select({
+      id: schema.tasks.id,
+      title: schema.tasks.title,
+      criteria: schema.tasks.acceptanceCriteria,
+    })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        inArray(schema.tasks.status, [TaskStatus.Open, TaskStatus.Done]),
+        gt(schema.tasks.createdAt, after),
+      ),
+    )
+    .all();
+  const found = rows.find((t) => t.id !== except && criteria.every((c) => t.criteria.includes(c)));
+  return found?.title ?? null;
+}
+
+/**
  * Files an accepted new-task proposal as an open task linked to it. The proposal names no acceptance
  * criteria, so the task starts with none; its title meets the same rule as a task made by hand. Its
  * areas come from the task that raised it, or the project's only area (`areasForProposal`). With
@@ -660,11 +692,13 @@ export function insertRetryLimitFollowUp(
   ctx: WriteContext,
   sourceId: TaskId,
   found: RetryLimitFindings,
+  /** The round the findings are on, in the title, for a task filed after the first follow-up also shipped open. */
+  round?: number,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const findings = parseFindings(found.notes);
   const quoted = `"${source.title}"`;
-  const title = `${LIMIT_TITLE_PREFIX}${quoted}`;
+  const title = `${LIMIT_TITLE_PREFIX}${quoted}${round === undefined ? '' : ` (round ${String(round)})`}`;
   const project = getProject(ctx.tx, source.projectId);
   return writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
@@ -678,13 +712,44 @@ export function insertRetryLimitFollowUp(
     ].join('\n\n'),
     acceptanceCriteria:
       findings.length > 0
-        ? findings.map((f) => `Fixed: ${f.text}`)
+        ? findings.map((f) => fixedCriterion(f.text))
         : ['The findings in the description are fixed'],
     areas: source.areas,
     dependsOn: [],
     proposalId: null,
     boardColumnId: null,
   });
+}
+
+/**
+ * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
+ * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
+ * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
+ * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
+ */
+export function insertRepeatFindingsTask(
+  ctx: WriteContext,
+  sourceId: TaskId,
+  found: RetryLimitFindings,
+  round: number,
+): TaskDto {
+  const filed = insertRetryLimitFollowUp(ctx, sourceId, found, round);
+  const runs = ctx.tx
+    .select({ id: schema.workstreams.id, steps: schema.workstreams.steps })
+    .from(schema.workstreams)
+    .where(eq(schema.workstreams.taskId, sourceId))
+    .all();
+  for (const run of runs) {
+    if (!run.steps.some((step) => step.shippedAtLimit !== undefined)) continue;
+    patchWorkstream(ctx, run.id, null, {
+      steps: run.steps.map((step) =>
+        step.shippedAtLimit === undefined
+          ? step
+          : { ...step, shippedAtLimit: { followUpTaskId: filed.id, followUpTitle: filed.title } },
+      ),
+    });
+  }
+  return filed;
 }
 
 /**
@@ -792,7 +857,7 @@ export function appendRetryLimitFindings(
     ].join('\n\n'),
     acceptanceCriteria: [
       ...task.acceptanceCriteria,
-      ...parseFindings(found.notes).map((f) => `Fixed: ${f.text}`),
+      ...parseFindings(found.notes).map((f) => fixedCriterion(f.text)),
     ],
   });
 }
@@ -1167,7 +1232,7 @@ export function getTasks(db: DbReader, ids: readonly TaskId[]): TaskDto[] {
 }
 
 /**
- * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed.
+ * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task.
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
  * dependency edges, every task's latest run with its batch, and the project's passes.
  */
@@ -1177,7 +1242,11 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
     .select()
     .from(schema.tasks)
     .where(
-      and(eq(schema.tasks.projectId, projectId), ne(schema.tasks.status, TaskStatus.Cancelled)),
+      and(
+        eq(schema.tasks.projectId, projectId),
+        ne(schema.tasks.status, TaskStatus.Cancelled),
+        isNull(schema.tasks.copySetupPassId),
+      ),
     )
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
