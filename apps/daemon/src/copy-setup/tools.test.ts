@@ -208,6 +208,11 @@ describe.each([
     expect(save.run(HANDED)).toContain('Not saved');
     expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
 
+    // A dev login naming a real person's address is refused as `save_dev_login` refuses it.
+    expect(save.run({ ...HANDED, devLoginCommand: 'dev-login --email boss@gmail.com' })).toContain(
+      'not on a domain reserved',
+    );
+
     // The app command ran, but the teardown never did.
     world.record([bash(tool, APP, 0, 1)]);
     expect(save.run(HANDED)).toContain('teardownCommand');
