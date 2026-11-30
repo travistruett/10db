@@ -283,6 +283,15 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
         filesystem.denyRead.filter((path) => path.includes('/latest/')),
         'denies spelled through an alias',
       ).toEqual([]);
+      // No grant reaches these, so the profile lists none of them: the probes above find them closed
+      // by the `/` deny alone.
+      const mise = join(fakeHome, '.local', 'share', 'mise');
+      for (const secret of [
+        join(mise, 'installs', 'node', '1.0.0', 'etc', 'npmrc'),
+        join(fakeHome, '.config', 'mise', 'age.txt'),
+        join(fakeHome, '.cargo', 'credentials.toml'),
+      ])
+        expect(filesystem.denyRead).not.toContain(secret);
     } finally {
       await gateRun.dispose();
     }
