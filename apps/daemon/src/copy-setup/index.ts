@@ -1,1 +1,1 @@
-export type { CopySetup, CopySetupOutcome, CopySetupStart } from './copy-setup';
+export type { CopySetup } from './copy-setup';

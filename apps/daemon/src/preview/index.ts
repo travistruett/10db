@@ -7,4 +7,4 @@ export {
   type WorktreeServed,
   type WorktreeServeInput,
 } from './worktree-preview';
-export type { PassApps, PassAppUp } from './pass-apps';
+export type { PassApps } from './pass-apps';
