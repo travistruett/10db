@@ -5,13 +5,13 @@ import { stringField } from './tool-input';
  * and every other file at `file_path`, so an edit is judged on its own tool's field and never on
  * whichever field happens to come first.
  */
-export const EditPathField = {
+const EditPathField = {
   Edit: 'file_path',
   Write: 'file_path',
   MultiEdit: 'file_path',
   NotebookEdit: 'notebook_path',
 } as const;
-export type EditTool = keyof typeof EditPathField;
+type EditTool =keyof typeof EditPathField;
 
 export function isEditTool(name: string): name is EditTool {
   return Object.hasOwn(EditPathField, name);
