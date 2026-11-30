@@ -11,7 +11,7 @@ const EditPathField = {
   MultiEdit: 'file_path',
   NotebookEdit: 'notebook_path',
 } as const;
-type EditTool =keyof typeof EditPathField;
+type EditTool = keyof typeof EditPathField;
 
 export function isEditTool(name: string): name is EditTool {
   return Object.hasOwn(EditPathField, name);
