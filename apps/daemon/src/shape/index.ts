@@ -11,12 +11,6 @@ export {
   startsBackgroundJob,
   type ShapeAccess,
 } from './confinement';
-export {
-  ReviewTurnKind,
-  reviewsAfterTurnEnd,
-  stampReview,
-  type ShapeReviewTurn,
-} from './review-turn';
 export type { ShapeLaunch } from './session-launch';
 export { gitTrackedFiles } from './ceremony';
 export {

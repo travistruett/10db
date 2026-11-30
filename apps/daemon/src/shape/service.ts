@@ -148,15 +148,8 @@ export interface ShapeServiceDeps {
   readonly log: Logger;
   /** Takes the planning rules a chat's session is owed, once; see `ShapeToolDeps.owedRules`. */
   readonly owedRules?: ShapeToolDeps['owedRules'];
-  /** The review turn a chat's session is in; see `ShapeToolDeps.reviewOf`. */
-  readonly reviewOf?: ShapeToolDeps['reviewOf'];
   /** Whether a chat's session runs no subagents; see `ShapeToolDeps.noSubagents`. */
   readonly noSubagents?: ShapeToolDeps['noSubagents'];
-  /**
-   * The conversation's open session, when it does Plan's reviews itself: whether it has one live. Null
-   * for a session with subagents or none open.
-   */
-  readonly reviewBusy?: (conversationId: ConversationId) => boolean | null;
   /**
    * Resolves a project's launch, on `model` (an ID the account lists) or, with null, on the `plan`
    * role's, at the conversation's own `effort` or, with null, the role's; throws when its account can't
@@ -387,20 +380,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       const shapeId = planOfConversation(state.db, c.id);
       return shapeId === null ? [] : [{ conversation: c, shapeId }];
     });
-  /**
-   * A session that does Plan's reviews itself takes one at a time: a press of either kind is refused while
-   * another review press waits or its turn runs, so two reviews never share a turn there.
-   */
-  const reviewInSessionBusy = (shapeId: ShapeId): boolean => {
-    const busy = deps.reviewBusy?.(conversationOf(shapeId)) ?? null;
-    return (
-      busy !== null &&
-      (busy ||
-        pressPending(shapeId, ShapeEventKind.Review) ||
-        pressPending(shapeId, ShapeEventKind.Rehearse) ||
-        pressPending(shapeId, ShapeEventKind.DesignReview))
-    );
-  };
   /** The plans whose Design review is taking its pictures. */
   const takingPictures = new Set<ShapeId>();
   /** A press of `kind` waits or runs: queued, or handed to a session and not taken yet. */
@@ -511,7 +490,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         figmaPresses,
         ...(deps.figmaFetch === undefined ? {} : { figmaFetch: deps.figmaFetch }),
         ...(deps.owedRules === undefined ? {} : { owedRules: deps.owedRules }),
-        ...(deps.reviewOf === undefined ? {} : { reviewOf: deps.reviewOf }),
         ...(deps.noSubagents === undefined ? {} : { noSubagents: deps.noSubagents }),
       },
       chat,
@@ -724,7 +702,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     rehearse(shapeId, proposalIds) {
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
       if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
-      if (pressPending(shapeId, ShapeEventKind.Rehearse) || reviewInSessionBusy(shapeId))
+      if (pressPending(shapeId, ShapeEventKind.Rehearse))
         return { status: 'running', tasks: tasks.length };
       const { note, instruction } = rehearseNote(tasks);
       // The note is a row in the transcript, and the turn lists each task at the hash it was read at.
@@ -744,7 +722,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     review(shapeId, proposalIds) {
       const rows = reviewEfforts(state.db, shapeId, proposalIds);
       if (rows.length === 0) return { status: 'nothing', tasks: 0 };
-      if (pressPending(shapeId, ShapeEventKind.Review) || reviewInSessionBusy(shapeId))
+      if (pressPending(shapeId, ShapeEventKind.Review))
         return { status: 'running', tasks: rows.length };
       const { note, instruction } = reviewNote(rows);
       state.write((ctx) =>
@@ -765,11 +743,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       const targets = designTargets(state.db, shapeId, project.areas, proposalIds);
       if (targets.length === 0 || deps.pictures === undefined)
         return { status: 'nothing', tasks: 0 };
-      if (
-        takingPictures.has(shapeId) ||
-        pressPending(shapeId, ShapeEventKind.DesignReview) ||
-        reviewInSessionBusy(shapeId)
-      )
+      if (takingPictures.has(shapeId) || pressPending(shapeId, ShapeEventKind.DesignReview))
         return { status: 'running', tasks: targets.length };
       takingPictures.add(shapeId);
       try {
