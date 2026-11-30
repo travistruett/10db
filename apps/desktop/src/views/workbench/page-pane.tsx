@@ -165,7 +165,7 @@ export function PagePane(props: PagePaneProps) {
       <ConversationLayout
         label={page.label}
         // The page's actions are the pane's own bar, under the title row, which holds only the title and
-        // its state, as every view's does; with no panel the bar names the page too.
+        // its state, as every view's does; with no panel the bar names the page and its route too.
         header={
           header ?? (
             <Group
@@ -176,9 +176,16 @@ export function PagePane(props: PagePaneProps) {
               wrap="wrap"
             >
               {panelShown ? null : (
-                <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
-                  {page.label}
-                </Text>
+                <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                  <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
+                    {page.label}
+                  </Text>
+                  {page.route === null ? null : (
+                    <Text size="xs" c="dimmed" ff="monospace" truncate="end">
+                      {page.route}
+                    </Text>
+                  )}
+                </Group>
               )}
               {pageActions}
             </Group>

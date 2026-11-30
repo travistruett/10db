@@ -40,14 +40,16 @@ export function TickRow({
             </Text>
           )}
         </Group>
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-          {aside === undefined ? null : (
-            <Text size="xs" c="dimmed">
-              {aside}
-            </Text>
-          )}
-          {menu}
-        </Group>
+        {aside === undefined && menu === undefined ? null : (
+          <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+            {aside === undefined ? null : (
+              <Text size="xs" c="dimmed">
+                {aside}
+              </Text>
+            )}
+            {menu}
+          </Group>
+        )}
       </Group>
       {notes.map((note) => (
         <Text key={note} size="xs" c="dimmed" pl={28}>

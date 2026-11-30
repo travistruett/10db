@@ -40,7 +40,10 @@ export function ScreenPicture({
         w={width}
         maw="100%"
         radius="sm"
-        style={{ aspectRatio: `${String(screen.width)} / ${String(screen.height)}` }}
+        style={{
+          aspectRatio: `${String(screen.width)} / ${String(screen.height)}`,
+          border: '1px solid var(--mantine-color-default-border)',
+        }}
       />
     );
   return (

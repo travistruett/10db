@@ -36,15 +36,16 @@ export function newPagesOf(setup: WorkbenchSetupDto, leftOut: readonly string[])
 }
 
 /**
- * The setup as it stands once `saved` is the project: a new page that is now one of its areas, or that
- * it leaves out, is no longer new.
+ * The setup as it stands once `saved` is the project: a new page that is now one of its page areas, or
+ * that it leaves out, is no longer new (the daemon's rule in `folders/rebuild-areas.ts`).
  */
 export function settledSetup(
   setup: WorkbenchSetupDto,
   saved: Pick<ProjectDto, 'areas' | 'leftOutPages'>,
 ): WorkbenchSetupDto {
   const settled = (name: string) =>
-    saved.leftOutPages.includes(name) || saved.areas.some((area) => area.name === name);
+    saved.leftOutPages.includes(name) ||
+    saved.areas.some((area) => area.role === AreaRole.Page && area.name === name);
   return {
     ...setup,
     areas: { ...setup.areas, pages: setup.areas.pages.filter((page) => !settled(page.name)) },
