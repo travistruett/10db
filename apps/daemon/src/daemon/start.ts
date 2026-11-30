@@ -258,6 +258,7 @@ import {
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
+  resolveCoveredFindingCards,
   resolveFinishedFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
@@ -2845,6 +2846,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
+      resolveCoveredFindingCards(state.db, inbox);
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
@@ -2899,6 +2901,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     closeGoneMergedWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
+    resolveCoveredFindingCards(state.db, inbox) +
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');

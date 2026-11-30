@@ -1,5 +1,6 @@
 import {
   AcceptanceDetail,
+  AcceptanceVerdict,
   BatchState,
   InboxKind,
   InboxState,
@@ -8,12 +9,25 @@ import {
   PullRequestState,
   TaskStatus,
   type BatchDto,
+  type InboxItemDto,
   type ProjectId,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { getBatch, getTask, getWorkstreamRow, listInbox, type DbReader } from '@10db/db';
-import { resolveStaleCards, type InboxService } from '../inbox';
+import {
+  findTaskCarryingCriteria,
+  getBatch,
+  getTask,
+  getWorkstreamRow,
+  listInbox,
+  type DbReader,
+} from '@10db/db';
+import {
+  REPEAT_FINDINGS_DETAIL,
+  RepeatFindingsDetail,
+  resolveStaleCards,
+  type InboxService,
+} from '../inbox';
 
 /**
  * Whether the task has a run made at or after `since`: it started after the card that reported it
@@ -113,6 +127,77 @@ export function resolveShippedReviewCards(
     const first = batches[0];
     if (first === null || first === undefined || batches.some((b) => b === null)) continue;
     inbox.resolve(item.id, `"${first.title}" shipped more than a day ago`);
+    closed += 1;
+  }
+  return closed;
+}
+
+/** Whether a task is still wanted: open or done, not cancelled. */
+const standing = (status: TaskStatus): boolean =>
+  status === TaskStatus.Open || status === TaskStatus.Done;
+
+/**
+ * Why the card's open findings are already someone's work, or null. A "couldn't confirm" card is covered
+ * when its run shipped at the review limit and filed its findings as a task that still stands (the link the
+ * run's own step records), or when another standing task of the project carries every criterion the card
+ * lists. A "findings repeat" card is covered when another standing task carries the criterion for each of
+ * its findings. Only exact criterion text counts, so a task that merely resembles the work covers nothing.
+ */
+/** The reason when another standing task carries every one of `criteria`, else null. */
+function namedBy(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  criteria: readonly string[],
+  reason: string,
+): string | null {
+  const title = findTaskCarryingCriteria(db, projectId, except, criteria);
+  return title === null ? null : `${reason}: "${title}"`;
+}
+
+function coveredBy(db: DbReader, item: InboxItemDto): string | null {
+  const target = item.targets[0];
+  if (item.kind === InboxKind.Acceptance) {
+    const detail = AcceptanceDetail.safeParse(item.detail).data;
+    if (detail === undefined || detail.tryIt || target === undefined) return null;
+    const row = getWorkstreamRow(db, target.workstreamId);
+    const filed = row.steps.find((s) => s.shippedAtLimit)?.shippedAtLimit;
+    if (filed !== undefined && standing(getTask(db, filed.followUpTaskId).status))
+      return `Its review findings are filed as "${filed.followUpTitle}"`;
+    const open = detail.criteria
+      .filter((c) => c.verdict !== AcceptanceVerdict.Met)
+      .map((c) => c.criterion);
+    return open.length === 0
+      ? null
+      : namedBy(db, item.projectId, row.taskId, open, 'Another task already asks for it');
+  }
+  const repeat = RepeatFindingsDetail.safeParse(item.detail?.[REPEAT_FINDINGS_DETAIL]).data;
+  if (repeat === undefined || target === undefined || repeat.criteria.length === 0) return null;
+  const own = getWorkstreamRow(db, target.workstreamId).taskId;
+  return namedBy(db, item.projectId, own, repeat.criteria, 'Another task already fixes these');
+}
+
+/**
+ * Closes every open "couldn't confirm" and "findings repeat" card whose findings a later task already
+ * carries (`coveredBy`), so the builder is not asked about work that is filed. Returns how many it closed.
+ */
+export function resolveCoveredFindingCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    const repeat = item.detail?.[REPEAT_FINDINGS_DETAIL] !== undefined;
+    if (item.kind !== InboxKind.Acceptance && !(item.kind === InboxKind.Flag && repeat)) continue;
+    let why: string | null;
+    try {
+      why = coveredBy(db, item);
+    } catch (error) {
+      if (error instanceof NotFoundError) continue;
+      throw error;
+    }
+    if (why === null) continue;
+    inbox.resolve(item.id, why);
     closed += 1;
   }
   return closed;

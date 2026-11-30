@@ -550,6 +550,34 @@ export function findOpenTaskByFirstLine(
 }
 
 /**
+ * The title of an open or done task of the project, other than `except`, whose acceptance criteria include
+ * every one of `criteria` word for word, or null. A cancelled task asks for nothing, so it never counts.
+ */
+export function findTaskCarryingCriteria(
+  db: DbReader,
+  projectId: ProjectId,
+  except: TaskId,
+  criteria: readonly string[],
+): string | null {
+  const rows = db
+    .select({
+      id: schema.tasks.id,
+      title: schema.tasks.title,
+      criteria: schema.tasks.acceptanceCriteria,
+    })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        inArray(schema.tasks.status, [TaskStatus.Open, TaskStatus.Done]),
+      ),
+    )
+    .all();
+  const found = rows.find((t) => t.id !== except && criteria.every((c) => t.criteria.includes(c)));
+  return found?.title ?? null;
+}
+
+/**
  * Files an accepted new-task proposal as an open task linked to it. The proposal names no acceptance
  * criteria, so the task starts with none; its title meets the same rule as a task made by hand. Its
  * areas come from the task that raised it, or the project's only area (`areasForProposal`). With

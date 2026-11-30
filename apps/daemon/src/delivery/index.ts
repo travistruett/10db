@@ -81,6 +81,7 @@ export { StartChoice } from './cards';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
 export {
+  resolveCoveredFindingCards,
   resolveFinishedFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
