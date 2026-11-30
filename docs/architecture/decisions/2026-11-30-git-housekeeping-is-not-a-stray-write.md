@@ -17,12 +17,13 @@
   answer is Dismiss, which trusts nothing. Trust This Version is offered only for content that holds still: a path
   whose stamp changed three times within ten minutes gets Dismiss only. The rule covers Trust This Version alone;
   the guardrail cards (Keep and Revert, with the diff) and the foreign-claim card (Keep It) are unchanged.
-- **A guardrail change has one card where a hold exists.** A run that ships by pull request lists on its skipped
-  card only the config its pull request's hold does not cover (`.vscode/`, `.idea/`, mise config, `.tool-versions`,
-  and a case variant of a guarded path); the held pull request's card (Merge, Close) is the approval for the rest and
-  closes when the pull request merges or closes. A run in a local copy has no pull request and no hold, so its
-  skipped card keeps listing every config path. The skipped card of uncovered config stays until dismissed, since
-  nothing holds those paths. The guardrail list is not widened: it would hold every tool-version bump.
+- **A guardrail change has one card where a hold card exists.** The skipped card of a run leaves off a guardrail
+  path only while the held pull request's card (Merge, Close) is open for the run's pull request; that card is the
+  approval and closes when the pull request merges or closes. With no open hold card (a local copy, a failed run, a
+  pull request not read yet) every config path stays listed, and a hold card raised later does not rewrite the
+  skipped card. The config no hold covers (`.vscode/`, `.idea/`, mise config, `.tool-versions`, a case variant of a
+  guarded path) stays on the skipped card until dismissed. The guardrail list is not widened: it would hold every
+  tool-version bump.
 
 ## Known and unchanged
 

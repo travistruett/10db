@@ -14,6 +14,7 @@ import {
   TaskStatus,
   WorkstreamId,
   WorkstreamState,
+  type BatchId,
   type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
@@ -24,6 +25,8 @@ import {
   Urgency,
 } from '@10db/contracts';
 import {
+  findOpenByFoldKey,
+  getBatch,
   approvePrecedent,
   approveSkips,
   isLocalCopy,
@@ -60,6 +63,8 @@ import type { Logger } from '../log';
 import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
 import { runBaseRef } from './base-ref';
 import { checkoutOf } from './checkout';
+import { guardrailHoldCardKey } from './guardrail-hold-card';
+import { holdRootOf } from './guardrail-hold';
 import { followUpStart } from './follow-up-start';
 import { sourceStateOf } from './skip-follow-up';
 
@@ -87,6 +92,12 @@ export interface SkippedCardDeps {
   readonly state: StateStore;
   readonly git: Pick<Git, 'changedFilesSince' | 'head'>;
   readonly log: Logger;
+}
+
+/** Whether the pull request `batchId` ships into has an open guardrail hold card. */
+function holdCardOpen(db: DbReader, projectId: ProjectId, batchId: BatchId): boolean {
+  const batch = getBatch(db, batchId);
+  return findOpenByFoldKey(db, projectId, guardrailHoldCardKey(holdRootOf(batch))) !== undefined;
 }
 
 /** What clears a skip no follow-up can run, in the builder's words. */
@@ -272,16 +283,15 @@ export async function raiseSkippedCard(
   const config = pass
     ? { paths: [], head: null }
     : await changedPaths(deps, workstreamId, lastConfigHead(db, workstreamId));
-  // A run that ships by pull request has its guardrail paths held for the builder's Merge (the held pull
-  // request's card), so this card lists only the config no hold covers. A run in a local copy has no pull
-  // request and no hold: this card is the only notice of its config, whatever the path.
-  const heldByPullRequest = row.batchId !== null && !isLocalCopy(db, row.batchId);
+  // A guardrail path the run's held pull request already shows on its hold card (Merge, Close) is that card's
+  // to approve, so it is left off this one. With no open hold card (a local copy, a failed run, a pull request
+  // not read yet) this card is the only notice of it, so every config path stays listed. A hold card raised
+  // later leaves this card as it was.
+  const holdOpen = row.batchId !== null && holdCardOpen(db, row.projectId, row.batchId);
   const written =
     config === null
       ? null
-      : writtenConfig(config.paths).filter(
-          (path) => !heldByPullRequest || guardrailOf(path) === null,
-        );
+      : writtenConfig(config.paths).filter((path) => !holdOpen || guardrailOf(path) === null);
   const configHead = config?.head ?? null;
   const through = skips.at(-1)?.id ?? last ?? null;
   deps.state.write((ctx: WriteContext) => {
