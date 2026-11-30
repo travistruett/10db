@@ -219,8 +219,9 @@ function runOptions(skips: readonly SkippedActionDto[], waits: boolean): InboxOp
 }
 
 /**
- * The paths the run changed since `since` (its base when null), as the review step reads them, and
- * the commit they were read through; null when they can't be read.
+ * The paths the run's own commits and uncommitted work changed since `since` (its base when null),
+ * leaving out what a merge of the base brought in, and the commit they were read through; null when
+ * they can't be read.
  */
 async function changedPaths(
   deps: SkippedCardDeps,

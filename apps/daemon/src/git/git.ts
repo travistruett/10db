@@ -720,7 +720,11 @@ export interface Git extends ChatGit {
    * checkout's own index as it was. Resolves with the paths it put back, sorted.
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
-  /** Committed and uncommitted changes since `base`, sorted and unique. */
+  /**
+   * The files HEAD's own line changed since `base`, committed or not, sorted and unique: each
+   * first-parent commit's files, and of a merge only those it changed against every parent, so what
+   * a merge of another branch (the base, say) brought in is left out.
+   */
   changedFilesSince(repo: string, base: string): Promise<string[]>;
   /** Files whose committed content differs between `base` and `tip`, sorted; nothing uncommitted. */
   filesChangedBetween(repo: string, base: string, tip: string): Promise<string[]>;
@@ -5313,11 +5317,26 @@ export function createGit(opts: GitOptions = {}): Git {
     async changedFilesSince(repo, base) {
       const c = await pinned(repo);
       const working = await changes(c);
-      const committed = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', base, 'HEAD'])
-      )
-        .split('\0')
+      const line = (await git(c, ['rev-list', '--first-parent', `${base}..HEAD`]))
+        .split('\n')
         .filter(Boolean);
+      const committed: string[] = [];
+      for (const sha of line) {
+        // `-c`: a merge lists only the files it changed against every parent, its own resolutions;
+        // what it took whole from the branch it merged is that branch's change, not this one's.
+        const files = await git(c, [
+          'diff-tree',
+          '-r',
+          '-c',
+          '--root',
+          '--no-commit-id',
+          '--name-only',
+          '--no-renames',
+          '-z',
+          sha,
+        ]);
+        committed.push(...files.split('\0').filter(Boolean));
+      }
       return [...new Set([...committed, ...working])].sort();
     },
     async filesChangedBetween(repo, base, tip) {

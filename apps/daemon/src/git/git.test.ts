@@ -495,6 +495,45 @@ describe('history queries', () => {
     expect(await git.commitMessagesSince(repo.path, second.sha)).toEqual([]);
   });
 
+  it("lists as changed since a base only the branch's own changes, not what a merge of another branch brought in", async () => {
+    write('own.txt', 'base\n');
+    write('both.txt', 'base\n');
+    rawGit('add', 'own.txt', 'both.txt');
+    rawGit('commit', '-q', '-m', 'base');
+    const base = rawGit('rev-parse', 'HEAD');
+    rawGit('checkout', '-q', '-b', 'other');
+    write('theirs.txt', 'theirs\n');
+    write('both.txt', 'theirs\n');
+    rawGit('add', 'theirs.txt', 'both.txt');
+    rawGit('commit', '-q', '-m', 'theirs');
+    rawGit('checkout', '-q', 'main');
+    write('own.txt', 'before the merge\n');
+    write('both.txt', 'ours\n');
+    rawGit('add', 'own.txt', 'both.txt');
+    rawGit('commit', '-q', '-m', 'ours');
+    // A conflict the merge resolves by hand is the branch's own change.
+    rawGit('merge', '-q', '--no-edit', 'other', '-X', 'theirs');
+    write('both.txt', 'resolved\n');
+    rawGit('add', 'both.txt');
+    rawGit('commit', '-q', '--amend', '--no-edit');
+    expect(await git.changedFilesSince(repo.path, base)).toEqual(['both.txt', 'own.txt']);
+    write('theirs.txt', 'after the merge\n');
+    expect(await git.changedFilesSince(repo.path, base)).toEqual([
+      'both.txt',
+      'own.txt',
+      'theirs.txt',
+    ]);
+    // A merge that resolves nothing by hand brings in only the other branch's changes.
+    rawGit('checkout', '-q', '--', 'theirs.txt');
+    rawGit('checkout', '-q', 'other');
+    write('later.txt', 'later\n');
+    rawGit('add', 'later.txt');
+    rawGit('commit', '-q', '-m', 'later');
+    rawGit('checkout', '-q', 'main');
+    rawGit('merge', '-q', '--no-edit', 'other');
+    expect(await git.changedFilesSince(repo.path, base)).toEqual(['both.txt', 'own.txt']);
+  });
+
   it('lists the files committed between two commits, not what is uncommitted', async () => {
     const base = await git.head(repo.path);
     mkdirSync(join(repo.path, 'dir'));
