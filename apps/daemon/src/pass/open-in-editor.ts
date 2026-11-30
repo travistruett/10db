@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -57,6 +58,9 @@ export function createFolderOpener(run: RunOpen = runWithExecFile): FolderOpener
     } catch (error) {
       // An aborted open is 10db stopping, not the app failing.
       if (signal.aborted) throw error;
+      if (!existsSync(folder)) {
+        throw new UpstreamError("The pass's copy folder isn't there to open.");
+      }
       throw new UpstreamError(
         `${app} isn't installed or didn't open. Choose another in Settings › Sessions.`,
       );
@@ -67,7 +71,8 @@ export function createFolderOpener(run: RunOpen = runWithExecFile): FolderOpener
 export interface EditorLookup {
   /** The bundle id Launch Services opens `public.source-code` with; null when it can't say. */
   defaultForSourceCode(): Promise<string | null>;
-  installed(bundleId: string): Promise<boolean>;
+  /** Whether the app is installed: found by any of its bundle ids, or by name in an Applications folder. */
+  installed(bundleIds: readonly string[], name: string): Promise<boolean>;
 }
 
 /** The app name `open -a` takes for the setting. */
@@ -79,12 +84,15 @@ export async function chooseEditor(setting: EditorApp, lookup: EditorLookup): Pr
     return chosen?.name ?? FINDER;
   }
   const handler = await lookup.defaultForSourceCode();
-  const named = EDITORS.find((editor) => handler !== null && editor.bundleIds.includes(handler));
+  // Launch Services stores bundle ids lowercased.
+  const lowered = handler?.toLowerCase();
+  const named = EDITORS.find(
+    (editor) =>
+      lowered !== undefined && editor.bundleIds.some((id) => id.toLowerCase() === lowered),
+  );
   if (named) return named.name;
   for (const editor of EDITORS) {
-    for (const bundleId of editor.bundleIds) {
-      if (await lookup.installed(bundleId)) return editor.name;
-    }
+    if (await lookup.installed(editor.bundleIds, editor.name)) return editor.name;
   }
   return FINDER;
 }
@@ -143,13 +151,16 @@ export function createEditorLookup(
         return null;
       }
     },
-    async installed(bundleId) {
+    async installed(bundleIds, name) {
       try {
-        const out = await run('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == '${bundleId}'`]);
-        return out.trim().length > 0;
+        const query = bundleIds.map((id) => `kMDItemCFBundleIdentifier == '${id}'`).join(' || ');
+        if ((await run('/usr/bin/mdfind', [query])).trim().length > 0) return true;
       } catch {
-        return false;
+        // Spotlight off or unanswering: the Applications folders still say.
       }
+      return [join('/Applications', `${name}.app`), join(home, 'Applications', `${name}.app`)].some(
+        (path) => existsSync(path),
+      );
     },
   };
 }
@@ -177,6 +188,8 @@ export async function openPassInEditor(
   if (NOT_STANDING.has(pass.copy.state) || pass.copy.folder === null) {
     throw new ConflictError("The pass's copy isn't there to open.");
   }
+  // Taken before the lookup waits: a copy retired meanwhile must not turn this into Your folder.
+  const folder = passCheckout(deps.db, pass);
   const app = await chooseEditor(deps.setting(), deps.lookup);
-  await deps.opener(app, passCheckout(deps.db, pass), signal);
+  await deps.opener(app, folder, signal);
 }
