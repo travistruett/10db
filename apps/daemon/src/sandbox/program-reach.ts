@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { isEqualOrUnder } from './protected-reads';
+import { parseReadPattern, readPatternMatches } from './read-patterns';
 
 // Whether a lane's shell can run a call's program at all. A program outside what the lane may read (the
 // builder's own browser CLI under their home, say) fails in the sandbox however it is approved, so a skip
@@ -30,7 +31,8 @@ function programWord(command: string): string | null {
 /**
  * False only when the command's program, found as written (relative to the checkout) or on the lane's PATH,
  * lies outside what the lane's kernel profile reads (`reads`, its `filesystem.allowRead`, which holds the
- * system roots, the checkout, the toolchain and the lane's own reads): its real path is under none of them.
+ * system roots, the checkout, the toolchain and the lane's own reads): its real path is under none of them
+ * and matches none of its read patterns.
  * A program that isn't found is runnable, since the shell reports it itself, and so is a command whose
  * program can't be read as a plain word.
  */
@@ -56,5 +58,8 @@ export function programRunnable(
   } catch {
     return true;
   }
-  return reads.some((root) => isEqualOrUnder(real, root));
+  return reads.some((entry) => {
+    const pattern = parseReadPattern(entry);
+    return pattern === null ? isEqualOrUnder(real, entry) : readPatternMatches(pattern, real);
+  });
 }

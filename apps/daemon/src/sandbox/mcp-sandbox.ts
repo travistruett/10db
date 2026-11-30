@@ -196,7 +196,7 @@ function sandboxOne(
     secretFiles: access.checkoutSecrets,
     toolchainSecrets: access.toolchain.secretFiles,
     toolchainReads: access.toolchain.reads,
-    toolchainListings: access.toolchain.listings,
+    toolchainPatterns: access.toolchain.patterns,
     allowedDomains: server.hosts,
     readList: access.readList,
     extraReads: [envFile, ...access.gitReads],
