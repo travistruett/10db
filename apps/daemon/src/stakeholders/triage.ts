@@ -103,6 +103,7 @@ export function createTriage(deps: TriageDeps): Triage {
       question: QUESTION,
       options: before.options,
       criteria: before.criteria,
+      projectId: card.projectId,
       ...(taskId === undefined ? {} : { taskId }),
     });
     if (answer.kind !== 'answered') return { kind: 'fallback' };

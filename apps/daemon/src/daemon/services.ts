@@ -6,7 +6,7 @@ import {
   JudgeDecision,
   JudgeOutcome,
   RigorSource,
-  powersDecisions,
+  runsDecisions,
   type AcceptanceFigures,
   type EvalsDto,
   TaskKindSource,
@@ -1056,7 +1056,7 @@ export function createServices(deps: {
         !deps.openRouterOff &&
         account !== undefined &&
         !account.archived &&
-        powersDecisions(account.kind);
+        runsDecisions(account.kind);
       const checking: AcceptanceFigures['checking'] = !answers
         ? { on: false, reason: 'no_account' }
         : !config.enabled || !config.decisions[JudgeDecision.Acceptance].enabled

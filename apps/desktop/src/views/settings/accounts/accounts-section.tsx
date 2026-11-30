@@ -1,8 +1,7 @@
 import {
   AccountKind,
   harnessOf,
-  PLAN_LOGIN_CANT_DECIDE,
-  powersDecisions,
+  runsDecisions,
   type AccountDto,
   type AccountId,
 } from '@10db/contracts';
@@ -36,7 +35,7 @@ import { settingsSearch } from '../focus-target';
 import { MARK_OF_KIND, RowMarkIcon } from '../row-mark';
 import { ACCOUNT_STATUS_LABEL, AccountStatus, accountStatus } from './account-status';
 import { capShare, formatTokens, formatUsd } from './usage-text';
-import { accountUsedBy, harnessLine, usedByCount, usedByText } from './used-by';
+import { accountUsedBy, decisionsLine, harnessLine, usedByCount, usedByText } from './used-by';
 import { RaisedPanel } from '../../../shell/raised-panel';
 import { PageLoading, PageLoadingShape } from '../../../shell/page-loading';
 import { SettingsSectionKey } from '../sections';
@@ -107,6 +106,7 @@ function AccountRow({
   readonly onOpen: (account: AccountDto) => void;
 }) {
   const status = accountStatus(account);
+  const decisions = decisionsLine(account);
   return (
     <Table.Tr>
       <Table.Td>
@@ -162,22 +162,9 @@ function AccountRow({
         </Tooltip>
       </Table.Td>
       <Table.Td>
-        <Tooltip
-          label={
-            powersDecisions(account.kind)
-              ? 'Can answer decisions'
-              : `Can't answer decisions: ${PLAN_LOGIN_CANT_DECIDE}`
-          }
-          multiline
-          maw={320}
-          withArrow
-        >
-          <Text
-            size="sm"
-            {...(powersDecisions(account.kind) ? {} : { c: 'dimmed' })}
-            style={NO_WRAP}
-          >
-            {powersDecisions(account.kind) ? 'Yes' : 'No'}
+        <Tooltip label={decisions.tooltip} multiline maw={320} withArrow>
+          <Text size="sm" {...(runsDecisions(account.kind) ? {} : { c: 'dimmed' })} style={NO_WRAP}>
+            {decisions.cell}
           </Text>
         </Tooltip>
       </Table.Td>
