@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   foldPathCase,
+  hasGitPart,
   isOverLongPath,
   OVER_LONG_PATH_REFUSAL,
   PathResolutionError,
@@ -76,6 +77,7 @@ export function isOutsideCopy(
   return ctx.worktreeRoot !== undefined && under(ctx.worktreeRoot) && !under(ctx.checkout);
 }
 
+/** `git-internal` is any repository's git state: a path with a `.git` part, as written or on a real path, at any depth. */
 /** `unresolvable` is a path that no single real path can be named for (a link loop, `..` past a missing part, a part that cannot be examined). */
 /** `sandbox-temp` is under the sandbox temp root but outside this session's own temp dir. */
 export type WriteAccess =
@@ -408,9 +410,9 @@ const WRITE_STRICTNESS: Record<WriteAccess, number> = {
 };
 
 function judgeWrite(real: string, ctx: FileAccessContext): WriteAccess {
-  if (spellings(ctx.checkout).some((root) => isEqualOrUnder(real, join(root, '.git')))) {
-    return 'git-internal';
-  }
+  // Any repository's git state, the checkout's or a nested one's, at any depth: its hooks, config
+  // and gitfile run code when the daemon or the builder runs git, outside the sandbox.
+  if (hasGitPart(real)) return 'git-internal';
   // Other sessions' temp dirs and the process ledgers are there: a ledger a lane wrote would name
   // what the next daemon start signals.
   const ownTemp = spellings(ctx.sandboxTemp.own).some((dir) => isEqualOrUnder(real, dir));
@@ -424,13 +426,16 @@ function judgeWrite(real: string, ctx: FileAccessContext): WriteAccess {
 /**
  * Judges a path a file tool would write, on the real path it names. A path with `..` after a link
  * is judged both ways and the stricter verdict wins; a Claude-protected reading reached through a
- * link outranks one that is not, since that is the one the judge refuses.
+ * link outranks one that is not, since that is the one the judge refuses. A path with a `.git` part
+ * as written is git state too, even where that `.git` is a link to a folder of another name.
  */
 export function writeAccess(
   path: string,
   ctx: FileAccessContext,
 ): { access: WriteAccess; realPath: string; viaLink: boolean } {
-  const baseline = withoutLinks(plainPath(path, ctx), ctx);
+  const plain = plainPath(path, ctx);
+  if (hasGitPart(plain)) return { access: 'git-internal', realPath: plain, viaLink: false };
+  const baseline = withoutLinks(plain, ctx);
   let best: { access: WriteAccess; realPath: string; viaLink: boolean; rank: number } | null = null;
   let reals: string[];
   try {
@@ -451,7 +456,10 @@ export function writeAccess(
   return { access: best.access, realPath: best.realPath, viaLink: best.viaLink };
 }
 
-/** The guard's file-access judge for one lane: protected reads and git internals are refused by real path. */
+/**
+ * The guard's file-access judge for one lane or chat: protected reads are refused by real path, and an
+ * edit of any `.git` folder or gitfile, nested ones included, as written or by real path.
+ */
 export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
   return {
     read(toolName, input, cwd) {
@@ -504,7 +512,9 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
       try {
         const result = writeAccess(path, ctx);
         if (result.access === 'git-internal') {
-          return { refuse: '.git/ internals are never edited; use the commit tool.' };
+          return {
+            refuse: `${path} is git state (a .git folder or gitfile); an edit never writes it. Use the commit tool.`,
+          };
         }
         if (result.access === 'sandbox-temp') {
           return {
