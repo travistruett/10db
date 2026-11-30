@@ -14,7 +14,8 @@
           "enum": [
             "chat",
             "task",
-            "reporter"
+            "reporter",
+            "reviewer"
           ]
         },
         "id": {

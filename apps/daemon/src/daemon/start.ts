@@ -460,6 +460,7 @@ import {
   createShapeJev,
   createShapeService,
   gitTrackedFiles,
+  reviewerHooks,
   shapeAgentModels,
   type ShapeLaunch,
 } from '../shape';
@@ -2359,14 +2360,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     adapter,
     owedRules: (conversationId, sessionId) =>
       chatLive.get(conversationId, sessionId)?.planRules?.take() ?? null,
-    reviewOf: (conversationId, sessionId) =>
-      chatLive.get(conversationId, sessionId)?.review() ?? [],
     noSubagents: (conversationId, sessionId) =>
-      chatLive.get(conversationId, sessionId)?.inSession() ?? true,
-    reviewBusy: (conversationId) => {
-      const live = chatLive.current(conversationId);
-      return live?.inSession() === true ? live.review().length > 0 : null;
-    },
+      chatLive.get(conversationId, sessionId)?.noSubagents() ?? true,
     engine: exploreEngine,
     clock,
     log: logger.child({ component: 'shape' }),
@@ -3470,6 +3465,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     loginEnv: () => launcher.projectEnv(),
     builderHome,
   });
+  // A Plan's reviewers that 10db starts as sessions of their own, where the account runs no subagents.
+  exploreEngine.register(
+    ConversationOwnerKind.Reviewer,
+    reviewerHooks({
+      state,
+      log: logger.child({ component: 'shape-reviewer' }),
+      mcp: {
+        get url() {
+          return mcpUrl;
+        },
+      },
+      runs: shape.reviewerRuns,
+      planFilesDir: (shapeId) => shape.planParts.filesDir(shapeId),
+      launch: conversationLaunch,
+      ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
+    }),
+  );
   exploreEngine.register(
     ConversationOwnerKind.Reporter,
     reporterHooks({
@@ -4235,6 +4247,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? {}
         : { laneBrowser: { browsers: laneBrowsers, sessionOf: (id) => live.get(id)?.browser } }),
       reporter: linearReporter,
+      reviewer: shape.reviewerRuns,
       chatTools: createChatTools({
         state,
         bus,

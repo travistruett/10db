@@ -1,7 +1,6 @@
 import type { ConversationId, SessionId } from '@10db/contracts';
 import type { WaitObserver } from '../inbox';
 import type { ToolImages } from '../mcp';
-import type { ShapeReviewTurn } from '../shape';
 
 // A chat's session that is open now, as its tools need it: a card a tool raises is told to the
 // engine through the session's observer, so the tab says it waits, and goes when the session ends.
@@ -18,12 +17,10 @@ export interface ChatLive {
    */
   readonly planRules: { peek(): string | null; take(): string | null } | null;
   /**
-   * The reviews the session has been sent and is doing now, for a session that runs no subagents: it does Plan's
-   * reviews itself, and only while one is live may its own `report_finding` pass. Always empty with subagents.
+   * Whether this session runs no subagents: every call it makes is the main session's, so it reports no
+   * finding (10db starts its Plan reviewers as sessions of their own).
    */
-  readonly review: () => readonly ShapeReviewTurn[];
-  /** Whether this session runs no subagents, so does Plan's reviews itself. */
-  readonly inSession: () => boolean;
+  readonly noSubagents: () => boolean;
   /**
    * Hands the session the pictures a tool answered, as a message into its open turn. Present only for an
    * agent that drops the image blocks of a tool result.

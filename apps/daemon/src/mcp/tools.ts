@@ -166,6 +166,7 @@ import type { LinearReporter } from '../linear';
 import type { ChatToolsFor } from './chat-tools';
 import type { LaneBrowsers, LaneBrowserSession } from '../lane-browser';
 import type { ShapeToolsFor } from './shape-tools';
+import type { ReviewerRuns } from '../shape';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
 import { answerAway, routedToPerson, type AwayLane } from '../trust';
@@ -222,6 +223,8 @@ export interface McpDeps {
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
   readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
+  readonly reviewer?: Pick<ReviewerRuns, 'report'>;
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
   readonly pictures?: Pick<Pictures, 'shootNow' | 'drawMockup' | 'bytesOf'>;
   /** Serves a worktree lane's own app for one `check_design`; absent, such a lane compares by reading. */

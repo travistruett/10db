@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import type { ConversationItemId, SessionId, ShapeId } from '@10db/contracts';
+import type { SessionId, ShapeId } from '@10db/contracts';
 import {
   ChatToolName,
   FolderAsker,
@@ -31,7 +31,6 @@ import {
   getChat,
   getConversation,
   getProject,
-  getItem,
   insertItem,
   listFiles,
   listItemFiles,
@@ -74,9 +73,6 @@ import {
 import {
   owedPlanningRules,
   PLANNING_STUB,
-  ReviewTurnKind,
-  reviewsAfterTurnEnd,
-  type ShapeReviewTurn,
   type PlanParts,
   type ShapeAccess,
   type ShapeLaunch,
@@ -296,44 +292,27 @@ function messageText(message: DeliverableMessage, blocks: ReadonlySet<string>): 
   return [`[m:${message.id}] ${message.body}`, ...paths].join('\n');
 }
 
-/**
- * The ask of a press that starts a turn, or null when the item is none: a Plan review, Find Open Questions or
- * Design review (each a review turn), or a Figma press (an ask, with no review turn: its `kind` is null).
- */
-function reviewOf(
-  item: ConversationItemRow,
-): { kind: ReviewTurnKind | null; ask: string; inSession: string } | null {
+/** The presses whose note carries an ask for the session: Plan's reviews and the Figma presses. */
+const PRESSES_THAT_ASK: ReadonlySet<ShapeEventKind> = new Set([
+  ShapeEventKind.Review,
+  ShapeEventKind.Rehearse,
+  ShapeEventKind.DesignReview,
+  ShapeEventKind.FigmaOpen,
+  ShapeEventKind.FigmaBringBack,
+]);
+
+/** The ask of a press that starts a turn, or null when the item is none. */
+function askOf(item: ConversationItemRow): string | null {
   if (item.kind !== ConversationItemKind.ShapeEvent) return null;
   const body = parseItemBody(item.kind, item.body);
-  const kind =
-    body.kind === ShapeEventKind.Review
-      ? ReviewTurnKind.PlanReview
-      : body.kind === ShapeEventKind.Rehearse
-        ? ReviewTurnKind.CheckForQuestions
-        : body.kind === ShapeEventKind.DesignReview
-          ? ReviewTurnKind.DesignReview
-          : null;
-  const figma =
-    body.kind === ShapeEventKind.FigmaOpen || body.kind === ShapeEventKind.FigmaBringBack;
-  if ((kind === null && !figma) || body.prompt === undefined) return null;
-  return { kind, ask: body.prompt, inSession: body.promptInSession ?? body.prompt };
+  return PRESSES_THAT_ASK.has(body.kind) ? (body.prompt ?? null) : null;
 }
 
-/** A builder's message, or the ask of a review press, which reaches the session as one. */
-function deliverable(
-  state: StateStore,
-  item: ConversationItemRow,
-  inSession: boolean,
-): DeliverableMessage {
-  const review = reviewOf(item);
+/** A builder's message, or the ask of a press, which reaches the session as one. */
+function deliverable(state: StateStore, item: ConversationItemRow): DeliverableMessage {
   const body =
-    review !== null
-      ? inSession
-        ? review.inSession
-        : review.ask
-      : item.kind === ConversationItemKind.Message
-        ? parseItemBody(item.kind, item.body).text
-        : '';
+    askOf(item) ??
+    (item.kind === ConversationItemKind.Message ? parseItemBody(item.kind, item.body).text : '');
   return {
     id: item.id,
     body,
@@ -366,16 +345,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   };
   /** The plan of a conversation's chat, or null. */
   const planOf = (conv: ConversationRow): ShapeId | null => planOfConversation(state.db, conv.id);
-  /** Whether the conversation's agent runs Plan's subagents on the account and model it runs on now. */
-  const subagentsKnown = (conv: ConversationRow): boolean => {
-    try {
-      const launch = deps.launch(conv.projectId, conv.model, conv.effort);
-      return deps.subagentsOf(launch.account, launch.modelId);
-    } catch {
-      // A launch that can't be read reads as the agent form: the session's own start settles the rest.
-      return true;
-    }
-  };
   /** The provider the conversation's agent runs on now; Claude when its launch can't be read. */
   const providerKnown = (conv: ConversationRow): Provider => {
     try {
@@ -417,19 +386,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
   const owedRules = new Map<
     ConversationId,
     { readonly sessionId: SessionId; peek(): string | null; take(): string | null }
-  >();
-  // Each conversation's open session: whether it runs no subagents, so does Plan's reviews itself, and the
-  // reviews it has been sent that are still live (by the starter's id). A review is live from its send until a
-  // turn that took it ends: it was a starter of the turn, or was delivered (an item injected into a running
-  // turn is no starter of it, and one handed to the next turn is not delivered yet). A session with no
-  // subagents may report a finding only while one is live.
-  const reviewing = new Map<
-    ConversationId,
-    {
-      readonly sessionId: SessionId;
-      readonly inSession: boolean;
-      readonly live: Map<ConversationItemId, { kind: ReviewTurnKind }>;
-    }
   >();
   // Each chat's release of Your folder that waits for its jobs to stop. The chat's next turn cancels it: the
   // hold stays with the chat, and what is stopped meanwhile is the turn's before.
@@ -735,9 +691,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               },
             }
           : null;
-      const liveReviews = new Map<ConversationItemId, { kind: ReviewTurnKind }>();
-      const reviewTurns = (): readonly ShapeReviewTurn[] =>
-        [...liveReviews].map(([id, r]) => ({ id, kind: r.kind }));
       let noSubagents = false;
       let opened: SessionHandle | null = null;
       deps.live.open(conv.id, {
@@ -745,8 +698,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         observer: start.observer,
         signal: ending.signal,
         planRules,
-        review: reviewTurns,
-        inSession: () => noSubagents,
+        noSubagents: () => noSubagents,
         // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
         // message steered into the turn, under 10db's own caption and never the tool's text.
         ...(launch.account.harness === Provider.Codex
@@ -795,7 +747,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           if (outsideForget.get(chat.id)?.sessionId === start.sessionId)
             outsideForget.delete(chat.id);
           if (owedRules.get(conv.id)?.sessionId === start.sessionId) owedRules.delete(conv.id);
-          if (reviewing.get(conv.id)?.sessionId === start.sessionId) reviewing.delete(conv.id);
           deps.live.end(conv.id, start.sessionId);
           try {
             await ready?.release();
@@ -875,11 +826,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         (launch.account.harness === Provider.Claude || switches.web);
       const subagents = deps.subagentsOf(launch.account, launch.modelId);
       noSubagents = !subagents;
-      reviewing.set(conv.id, {
-        sessionId: start.sessionId,
-        inSession: noSubagents,
-        live: liveReviews,
-      });
       // The web the session has: the chat's confinement refuses Claude's web tools on any judge but auto
       // mode's, while Codex's own search needs no tool call and runs under the Web switch.
       const web =
@@ -977,7 +923,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {
             if (full !== null || fullCodex) {
-              const verdict = judgeFullAccessCall(chatCallOf(req), root, folder, reviewTurns);
+              const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;
             }
             // The first command marks what the session runs, so the jobs its commands start can be told apart.
@@ -992,7 +938,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                 judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady),
               },
               folder,
-              reviewTurns,
             );
             const settled = readsNow()?.preToolUse(req, verdict) ?? verdict;
             if (settled.decision !== 'deny') {
@@ -1044,7 +989,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                         chatCallOf(req),
                         { ...access, judge: JudgeKind.Rules },
                         folder,
-                        reviewTurns,
                       );
                       // A rewrite of the call is the guard's; its decision is what the floor gives.
                       return 'updatedInput' in floor ? { decision: 'allow' } : floor;
@@ -1137,10 +1081,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         : shapeId !== null && deps.plan !== undefined
           ? deps.plan.inlineSpent(shapeId, session.limits)
           : heldInlineBytes(listFiles(state.db, conv.id), session.limits);
-      const review = reviewOf(item);
-      const inSession = reviewing.get(conv.id)?.inSession ?? !subagentsKnown(conv);
       const out = outgoingMessage(
-        deliverable(state, item, inSession),
+        deliverable(state, item),
         spent,
         session.limits,
         false,
@@ -1149,13 +1091,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       );
       if (shapeId === null || deps.plan === undefined)
         return { text: out.text, images: out.images, blocks: out.blocks, sent: () => undefined };
-      // A review the session does itself is its review turn from the send until the turn ends.
-      const startReview = (): void => {
-        const open = reviewing.get(conv.id);
-        const reviewKind = review?.kind ?? null;
-        if (reviewKind !== null && open?.inSession === true)
-          open.live.set(item.id, { kind: reviewKind });
-      };
       // The plan's lines go ahead of the message, and its pictures join the message's under the one budget.
       const sentAsBlocks = new Set<string>(out.blocks);
       const carrying = listFiles(state.db, conv.id)
@@ -1183,22 +1118,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         sent: (ctx) => {
           intake.sent(ctx);
           owing?.take();
-          startReview();
         },
       };
     },
 
     onTurnEnded(conv, end) {
-      const open = reviewing.get(conv.id);
-      if (open !== undefined) {
-        const kept = reviewsAfterTurnEnd(
-          [...open.live].map(([id, r]) => ({ id, kind: r.kind })),
-          end.starters,
-          (id) => getItem(state.db, id).deliveredAt !== null,
-        );
-        for (const id of [...open.live.keys()])
-          if (!kept.some((r) => r.id === id)) open.live.delete(id);
-      }
       const chat = chatOf(conv);
       // The builder's yes to run a command again outside the sandbox lasts for the turn it was given in.
       outsideForget.get(chat.id)?.forget();

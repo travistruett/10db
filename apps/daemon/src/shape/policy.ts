@@ -1,4 +1,4 @@
-import { JudgeKind, ShapeToolName } from '@10db/contracts';
+import { JudgeKind, ShapeReviewer, ShapeToolName } from '@10db/contracts';
 import type { ShapeAgentDefinition } from '../sessions';
 import { PLAN_CODE_RESEARCHER, PLAN_RESEARCHER, type PLAN_REVIEWERS } from './confinement';
 
@@ -237,12 +237,15 @@ function withAgents(agentModels: readonly string[], web: boolean): AgentParts {
   };
 }
 
-/** Codex has no Agent tool (sessions spec S8): Plan reads the code itself and says what it lacks. */
+/**
+ * Codex has no Agent tool (sessions spec S8): 10db starts Plan's reviewers as sessions of their own, and the
+ * plan's session reads the code itself where Claude would launch a researcher.
+ */
 const WITHOUT_AGENTS: AgentParts = {
   reviews:
-    'For each: write the spec with write_spec (effortKey, markdown). The scope and engineering reviews run as agents, which this agent does not have here: say so in one line, and ask the builder to review the spec. Answer a finding the builder raises by amending the plan with propose_plan.',
+    'For each: write the spec with write_spec (effortKey, markdown). When the builder presses Plan review, 10db starts the scope and engineering reviewers as separate sessions, and their findings appear on the rows. Answer a finding by amending the plan with propose_plan, then call resolve_finding (findingId, a one-line how). A finding you disagree with, say so in the chat and leave it open: the builder dismisses it.',
   rehearsal:
-    'Rehearsal: rehearsing a task runs an agent, which this agent does not have here. When a note asks you to rehearse tasks, say so in one line and propose nothing in that turn.',
+    'Rehearsal: when the builder presses Check for Questions, 10db has each task read by a separate reviewer session, and its questions appear on the task. When a question is answered by changing the task, amend the plan with propose_plan, then resolve_finding with how.',
   research:
     'Research: you have no research agents here. For a question that spans the code, read and search it yourself, and answer with paths and lines.',
   mcp: '',
@@ -294,32 +297,91 @@ Be brief. Name files and paths when you cite the code.`;
 
 /**
  * What a rehearsal turn is told (§7). The daemon can't launch a subagent itself, so it injects a note,
- * as Propose does, listing each task with the hash it read, and asks for one `Agent` call per task. A
- * session that runs no subagents (`inSession`) reads each task itself, one after another, and says so.
+ * as Propose does, listing each task with the hash it read, and asks for one `Agent` call per task. Where
+ * the session runs no subagents, 10db starts a reviewer session per task with `rehearsalBrief` instead.
  */
-export function rehearseNote(
-  tasks: readonly {
-    readonly effortKey: string;
-    readonly taskKey: string;
-    readonly hash: string;
-    readonly text: string;
-  }[],
-): { readonly note: string; readonly instruction: string; readonly inSession: string } {
+export function rehearseNote(tasks: readonly RehearsalBriefTask[]): {
+  readonly note: string;
+  readonly instruction: string;
+} {
   const count = `${String(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'}`;
-  const listed = tasks
-    .map(
-      (t) =>
-        `- effortKey ${t.effortKey} · taskKey ${t.taskKey} · taskHash ${t.hash}\n${t.text
-          .split('\n')
-          .map((l) => `  ${l}`)
-          .join('\n')}`,
-    )
-    .join('\n\n');
   return {
     note: `Rehearsing ${count}`,
-    instruction: `Rehearse: read these ${count} as their implementer. Make one Agent call per task, subagent_type "tendb-rehearsal", giving each the effortKey, the taskKey, the taskHash exactly as listed and the task in full. Launch them together and propose nothing.\n\n${listed}`,
-    inSession: `Find Open Questions: you have no separate reviewers here, so read these ${count} yourself, one after another, each as the implementer who will be handed it and has read nothing else. Read the code it touches, then report with report_finding: effortKey, taskKey and taskHash exactly as listed, finding { kind: "question", text } for each question you would have to ask before starting, the last with final: true, or one call with finding { kind: "none" } when you have none. A task with no closing report counts as not rehearsed. Say in one line that you ran without separate reviewers. Propose nothing.\n\n${listed}`,
+    instruction: `Rehearse: read these ${count} as their implementer. Make one Agent call per task, subagent_type "tendb-rehearsal", giving each the effortKey, the taskKey, the taskHash exactly as listed and the task in full. Launch them together and propose nothing.\n\n${tasks.map(listedTask).join('\n\n')}`,
   };
+}
+
+/** A task as a rehearsal reads it: where it sits, the hash it is read at, and its text. */
+export interface RehearsalBriefTask {
+  readonly effortKey: string;
+  readonly taskKey: string;
+  readonly hash: string;
+  readonly text: string;
+}
+
+const listedTask = (t: RehearsalBriefTask): string =>
+  `- effortKey ${t.effortKey} · taskKey ${t.taskKey} · taskHash ${t.hash}\n${indented(t.text)}`;
+
+const indented = (text: string): string =>
+  text
+    .split('\n')
+    .map((l) => `  ${l}`)
+    .join('\n');
+
+/** Which of 10db's reviewer prompts each lens runs on. */
+const REVIEWER_AGENT: Readonly<Record<ShapeReviewer, (typeof PLAN_REVIEWERS)[number]>> = {
+  [ShapeReviewer.Scope]: 'tendb-scope',
+  [ShapeReviewer.Engineering]: 'tendb-engineering',
+  [ShapeReviewer.Rehearsal]: 'tendb-rehearsal',
+  [ShapeReviewer.Design]: 'tendb-design',
+};
+
+/**
+ * The system prompt of a reviewer session 10db starts where the account runs no subagents: the same reviewer's
+ * prompt Claude's subagent gets, told that its first message holds the work and that pictures are its image
+ * tool's.
+ */
+export function reviewerSystemPrompt(slot: ShapeReviewer): string {
+  return `${SHAPE_AGENTS[REVIEWER_AGENT[slot]].prompt}
+
+10db started you as a reviewer of its own, a session apart from the one that wrote the plan: where the prompt above says the session gives you something, your first message holds it. You read the project and report with report_finding; you have no other 10db tool, no agent and no web. To look at a picture, use your image tool (view_image).`;
+}
+
+/** The first message of a rehearsal reviewer session: one task. */
+export function rehearsalBrief(task: RehearsalBriefTask): string {
+  return `Rehearse this task as its implementer:\n\n${listedTask(task)}`;
+}
+
+/** One goal or loose task a scope or engineering reviewer reads: its spec, when written, and its tasks. */
+export interface ReviewBriefEffort {
+  readonly effortKey: string;
+  readonly title: string;
+  readonly spec: string | null;
+  readonly tasks: readonly string[];
+}
+
+/** The first message of a scope or engineering reviewer session: every effort under review. */
+export function reviewBrief(slot: ShapeReviewer, efforts: readonly ReviewBriefEffort[]): string {
+  const listed = efforts
+    .map((e) =>
+      [
+        `## effortKey ${e.effortKey} · ${e.title}`,
+        e.spec === null ? 'Spec: none was written.' : `Spec:\n${e.spec}`,
+        `Tasks:\n${e.tasks.length === 0 ? '  none' : e.tasks.map(indented).join('\n\n')}`,
+      ].join('\n\n'),
+    )
+    .join('\n\n');
+  return `Review ${efforts.length === 1 ? 'this goal or task' : `these ${String(efforts.length)} goals and tasks`} for ${slot.toUpperCase()}, each by its effortKey.\n\n${listed}`;
+}
+
+/**
+ * What the plan's own session is told when the builder presses Plan review where 10db starts the reviewers
+ * itself and some efforts have no spec: it writes them, and the reviewers start once its turn ends.
+ */
+export function writeSpecsNote(
+  efforts: readonly { readonly effortKey: string; readonly title: string }[],
+): string {
+  return `Plan review: write the spec of each of these with write_spec (effortKey, markdown), and nothing else. 10db starts the scope and engineering reviewers as separate sessions once this turn ends. Propose nothing.\n\n${efforts.map((e) => `- effortKey ${e.effortKey} · ${e.title}`).join('\n')}`;
 }
 
 /** One task a Design review reads: the pictures taken for it and what could not be. */
@@ -337,19 +399,19 @@ export interface DesignReviewTask {
 
 /**
  * What a Design review turn is told: each task with the paths of its mock-up's picture and of the page as
- * it is now, and the DESIGN.md path. Claude launches a design reviewer per task; a session with no
- * subagents (`inSession`) reads each itself, looking at the pictures with its image tool.
+ * it is now, and the DESIGN.md path. Claude launches a design reviewer per task; where the session runs no
+ * subagents, 10db starts one design reviewer session over every task (`brief`).
  */
 export function designReviewNote(
   tasks: readonly DesignReviewTask[],
   designMd: string | null,
-): { readonly note: string; readonly instruction: string; readonly inSession: string } {
+): { readonly note: string; readonly instruction: string; readonly brief: string } {
   const count = `${String(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'}`;
   const listed = tasks
     .map((t) =>
       [
         `- effortKey ${t.effortKey} · taskKey ${t.taskKey}`,
-        ...t.text.split('\n').map((l) => `  ${l}`),
+        indented(t.text),
         `  Mock-up picture: ${t.mockup ?? 'none (it could not be drawn)'}`,
         ...t.shots.map((s) => `  The page ${s.route} now: ${s.path}`),
         ...t.missing.map((m) => `  Missing: ${m}`),
@@ -360,23 +422,22 @@ export function designReviewNote(
   return {
     note: `Design review of ${count}`,
     instruction: `Design review: compare the mock-ups of these ${count} with the app as it is now and with the project's DESIGN.md. Make one Agent call per task, subagent_type "tendb-design", giving each the effortKey, the taskKey, the task and the paths listed for it, and the DESIGN.md path. Launch them together and propose nothing; the builder decides what to change.\n\n${design}\n\n${listed}`,
-    inSession: `Design review: you have no separate reviewers here, so review these ${count} yourself, one after another. Look at each picture with your image tool (view_image), read DESIGN.md, and compare the mock-up with the app now: layout and hierarchy, tokens, components, and the states a builder would hit that the mock-up leaves out. Report each finding with report_finding: effortKey and taskKey as listed, reviewer "design", finding { kind: "finding", severity, text }, or one call with finding { kind: "none" } when a task has none. Say in one line that you ran without separate reviewers, and what was missing from the evidence. Propose nothing; the builder decides what to change.\n\n${design}\n\n${listed}`,
+    brief: `Review the design of ${tasks.length === 1 ? 'this task' : `these ${count}, one after another`}.\n\n${design}\n\n${listed}`,
   };
 }
 
 /**
  * What a plan review turn is told: the goals and loose tasks to review, each with its spec's key. Claude
- * launches the scope and engineering reviewers on each; a session with no subagents (`inSession`) reads
- * each through both lenses itself and says so.
+ * launches the scope and engineering reviewers on each; where the session runs no subagents, 10db starts
+ * them as sessions of its own (`reviewBrief`).
  */
 export function reviewNote(
   efforts: readonly { readonly effortKey: string; readonly title: string }[],
-): { readonly note: string; readonly instruction: string; readonly inSession: string } {
+): { readonly note: string; readonly instruction: string } {
   const count = `${String(efforts.length)} ${efforts.length === 1 ? 'goal or task' : 'goals and tasks'}`;
   const listed = efforts.map((e) => `- effortKey ${e.effortKey} · ${e.title}`).join('\n');
   return {
     note: `Reviewing ${count}`,
     instruction: `Plan review: review these ${count}. For each, write its spec with write_spec (effortKey, markdown) if it has none yet, then launch the reviewers in the same turn with two Agent calls, subagent_type "tendb-scope" and "tendb-engineering", giving each the effortKey, the spec and the tasks. Each ends by listing its findings with their findingIds. Propose nothing; the builder decides what to change.\n\n${listed}`,
-    inSession: `Plan review: you have no separate reviewers here, so review these ${count} yourself. For each, write its spec with write_spec (effortKey, markdown) if it has none yet, read the code it touches, then read it twice: for SCOPE (work no task covers, tasks that serve nothing, criteria nobody could check, a task too big for one pull request) and for ENGINEERING (files, contracts, migrations, tests and risks it gets wrong or leaves out). Report each finding with report_finding: effortKey, reviewer "scope" or "engineering" for the reading it came from, finding { kind: "finding", severity, text }. Say in one line that you ran without separate reviewers. Propose nothing; the builder decides what to change.\n\n${listed}`,
   };
 }

@@ -10,7 +10,7 @@ import {
 } from '../guard';
 import type { ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
-import { judgePlanTool, judgeShapeCall, type ShapeAccess, type ShapeReviewTurn } from '../shape';
+import { judgePlanTool, judgeShapeCall, type ShapeAccess } from '../shape';
 import { firstChangeOf } from './first-change';
 import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git-rule';
 
@@ -176,7 +176,6 @@ export function judgeChatCall(
   call: ChatCall,
   access: ShapeAccess,
   folder?: ChatPlace,
-  review?: () => readonly ShapeReviewTurn[],
 ): ShapeVerdict {
   const asSession = {
     toolName: call.toolName,
@@ -225,15 +224,12 @@ export function judgeChatCall(
     const own = call.toolName.slice(OWN_PREFIX.length);
     // Every session has Plan's tools; who calls which is Plan's judge's (`report_finding` only from a reviewer).
     if (PLAN_TOOLS.has(own))
-      return judgePlanTool(
-        {
-          toolName: call.toolName,
-          toolInput: call.input,
-          agentId: call.agentId,
-          agentType: call.agentType,
-        },
-        review,
-      );
+      return judgePlanTool({
+        toolName: call.toolName,
+        toolInput: call.input,
+        agentId: call.agentId,
+        agentType: call.agentType,
+      });
     if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
     // Only 10db's judge settles these. Claude's auto mode lets a push, a pull request and a merge through unasked,
     // so on it, and on the rules floor, the builder is asked.
@@ -253,12 +249,7 @@ export function judgeChatCall(
  * and an edit inside the chat's root, which needs the folder hold the turn took. A call after the turn gave
  * the hold back is refused whoever makes it, a background agent's included.
  */
-export function judgeFullAccessCall(
-  call: ChatCall,
-  root: string,
-  folder: ChatPlace,
-  review?: () => readonly ShapeReviewTurn[],
-): ShapeVerdict {
+export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPlace): ShapeVerdict {
   if (HARNESS_TOOLS.has(call.toolName)) return ALLOW;
   if (!folder.holds()) {
     const named = editPathOf(call.toolName, call.input);
@@ -275,15 +266,12 @@ export function judgeFullAccessCall(
   if (call.toolName.startsWith(OWN_PREFIX)) {
     const own = call.toolName.slice(OWN_PREFIX.length);
     if (PLAN_TOOLS.has(own))
-      return judgePlanTool(
-        {
-          toolName: call.toolName,
-          toolInput: call.input,
-          agentId: call.agentId,
-          agentType: call.agentType,
-        },
-        review,
-      );
+      return judgePlanTool({
+        toolName: call.toolName,
+        toolInput: call.input,
+        agentId: call.agentId,
+        agentType: call.agentType,
+      });
     if (!CHAT_TOOLS.has(own)) return deny(`${call.toolName} is not one of this chat's tools.`);
     // Pushing, opening and merging a pull request go through 10db's own tools, so the builder is asked as
     // it is on a chat whose judge doesn't settle them.
