@@ -350,6 +350,8 @@ export interface ApiDeps {
   readonly skillVersion?: string | null;
   /** The browser origin opted in as 10db's own dev UI, for `/health`; absent when none is. */
   readonly devUiOrigin?: string | null;
+  /** Every origin that is 10db's own dev UI now (`devUiOrigins`), read at each request. */
+  readonly devUiOrigins?: () => ReadonlySet<string>;
   /**
    * 10db's own dev UI: its read-only token and what that token may reach (`devUiMayRead`); absent
    * when no dev UI origin is opted in.
@@ -574,7 +576,7 @@ export function createApp(deps: ApiDeps) {
           port === null
             ? []
             : [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`, `[::1]:${String(port)}`],
-        origins: deps.allowedOrigins,
+        origins: [...new Set([...deps.allowedOrigins, ...(deps.devUiOrigins?.() ?? [])])],
       };
     },
     hostLogin: () => deps.share.hostLogin(),
@@ -675,6 +677,7 @@ export function createApp(deps: ApiDeps) {
               startedAt: deps.startedAt.toISOString(),
               commit: deps.commit ?? null,
               devUiOrigin: deps.devUiOrigin ?? null,
+              devUiOrigins: [...(deps.devUiOrigins?.() ?? [])],
             }),
       ),
     )

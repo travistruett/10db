@@ -23,7 +23,7 @@ export interface OpenPageTarget {
   readonly taskId: TaskId;
   /** The page's route, or null when its area names none. */
   readonly route: string | null;
-  /** The project's app address, or null when none is set. */
+  /** The app address the page opens at (the pass copy's), or null when none answers. */
   readonly appUrl: string | null;
   /** The page's project, its folder and the page's name, for the Preview window; none, no Preview. */
   readonly preview?: {
@@ -130,11 +130,12 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   >(null);
   const { client, connection } = useDaemon();
   const status = useDaemonStatus();
-  const devUiOrigin = status.kind === 'connected' ? status.devUiOrigin : null;
+  const devUiOrigins = status.kind === 'connected' ? status.devUiOrigins : [];
   const key = `${target.passId}/${target.taskId}`;
   // 10db's own dev UI is handed the daemon's connection, whose port moves at each start, so its
   // button opens (and hands it again) every time instead of turning to Copy Link.
-  const devUi = devUiOrigin !== null && originOf(target.appUrl) === devUiOrigin;
+  const appOrigin = originOf(target.appUrl);
+  const devUi = appOrigin !== null && devUiOrigins.includes(appOrigin);
   const opened =
     !devUi && (openedHere.has(key) || readOpened(target.passId).includes(target.taskId));
   const daemonDown = status.kind !== 'connected';
@@ -175,7 +176,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       await openAppPage(address.appUrl, address.route, (url) =>
         handed === null
           ? url
-          : handOffTo(url, devUiOrigin, { url: connection.url, token: handed.token }),
+          : handOffTo(url, originOf(address.appUrl), { url: connection.url, token: handed.token }),
       );
       rememberOpened(target.passId, target.taskId);
       setOpenedHere((held) => new Set(held).add(key));

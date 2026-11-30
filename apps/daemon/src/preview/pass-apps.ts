@@ -513,7 +513,10 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       await pause(timing.probeEveryMs);
     }
     if (project.devLoginCommand === null) return { ok: true };
-    const site: PictureSite = { appUrl, copy: { copyId: entry.copyId, folder: entry.folder } };
+    const site: PictureSite = {
+      appUrl,
+      copy: { copyId: entry.copyId, folder: entry.folder, appUrl },
+    };
     const load = await deps.signedInLoad(project.id, site, entry.route, signal);
     if (load === 'lands_on_sign_in') return { ok: false, stack: true, reason: 'sign_in', tail: '' };
     return { ok: true };
@@ -597,7 +600,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       const ran = await runCopyApp(
         deps.signIn,
         project,
-        { copyId: entry.copyId, folder },
+        { copyId: entry.copyId, folder, appUrl: null },
         deps.daemonPort(),
         stopped,
         { port, envFiles: entry.envFiles },

@@ -176,7 +176,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
     <>
       <QueueList
         passId={view.pass.id}
-        appUrl={project.appUrl}
+        appUrl={view.pass.copy.appUrl}
         rows={rows}
         current={shown?.page.taskId ?? null}
         onSelect={onSelect}
@@ -223,7 +223,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
       {shown === null ? null : (
         <PagePane
           passId={view.pass.id}
-          appUrl={project.appUrl}
+          appUrl={view.pass.copy.appUrl}
           projectId={project.id}
           repoPath={project.repoPath}
           picksFocus={picksFocus}
