@@ -449,6 +449,7 @@ export function createServices(deps: {
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
   readonly abandonPass: (passId: PassId) => Promise<PassAbandonedDto>;
+  readonly openPassInEditor: (passId: PassId, signal: AbortSignal) => Promise<void>;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
   readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
@@ -935,6 +936,7 @@ export function createServices(deps: {
         );
       return deps.abandonPass(passId);
     },
+    openPassInEditor: (passId, signal) => deps.openPassInEditor(passId, signal),
     livePasses: () => livePassViews(db),
     passStart: (projectId) =>
       passStartPreview(

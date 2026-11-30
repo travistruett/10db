@@ -65,3 +65,9 @@ export { subscribeMergedPasses } from './merged-open';
 export { openWhenBusy, type OpenWhenBusyDeps } from './open-when-busy';
 export { createPendingOpens, type PendingOpens } from './pending-open';
 export { openFailure, postFirstMessages } from './first-messages';
+export {
+  createEditorLookup,
+  createFolderOpener,
+  openPassInEditor,
+  type OpenInEditorDeps,
+} from './open-in-editor';
