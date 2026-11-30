@@ -30,7 +30,13 @@ import { decidedByBuilder } from '../inbox';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
 import type { DeliveryContext } from './context';
-import { createBaseUpdates, ensureWorktreeWhole, workstreamChanges } from './index';
+import {
+  createBaseUpdates,
+  diffOfRanges,
+  ensureWorktreeWhole,
+  runCommits,
+  workstreamChanges,
+} from './index';
 import { baseConflictKey, baseKeptKey } from './cards';
 import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
@@ -138,6 +144,14 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     expect(getWorkstreamRow(h.store.db, ws.id).baseHead).toBe(teammate);
     expect(logged('base merged into the batch branch')).toHaveLength(1);
     expect(h.cards()).toEqual([]);
+
+    // What the merge brought in is not the run's: its changes, from the task's first base, are its own file.
+    const row = getWorkstreamRow(h.store.db, ws.id);
+    const first = batch.baseSha ?? '';
+    expect(first).not.toBe('');
+    const { ranges } = await runCommits({ db: h.store.db, git: h.git }, row, path, first, head);
+    const changes = await diffOfRanges(h.git, path, ranges, 1_000_000);
+    expect(changes.files.map((f) => f.path)).toEqual(['src/api/alpha.txt']);
   });
 
   it('runs no install at a gate when the copy was cloned from a template and its lockfile is unchanged', async () => {

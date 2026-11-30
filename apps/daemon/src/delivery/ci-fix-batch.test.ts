@@ -5,10 +5,12 @@ import { mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getBatch,
+  getWorkstreamRow,
   insertBatch,
   listBatches,
   listWorkstreams,
   patchBatch,
+  patchWorkstream,
   type DbReader,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,6 +23,7 @@ import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-ho
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import { insertPlannedWorkstream, planForStart } from '../team';
+import { createBaseUpdates, diffOfRanges, runCommits } from './index';
 import { recoverBatches } from './recover';
 import { worktreePathFor } from './worktree-path';
 import { cutWorktree } from './worktree-cut';
@@ -118,6 +121,33 @@ function afterCut(db: DbReader, id: BatchDto['id']): { fix: BatchDto; ws: Workst
   if (ws === undefined) throw new Error('the fix batch has no workstream');
   return { fix, ws };
 }
+
+describe('what a fix run changed', () => {
+  it("leaves out the files a merge of main brought into the pull request's branch", async () => {
+    const { batch: root, head } = await shipped(h);
+    const { fix, ws } = await cutFix(root, head);
+    // The run's session started on the pull request's head.
+    h.state.write((w) => {
+      patchWorkstream(w, ws.id, null, { baseHead: head });
+    });
+    h.teammatePush('main', 'src/ui/teammate.txt');
+    const update = await createBaseUpdates(h.ctx).beforeGate(fix.id, new AbortController().signal);
+    expect(update.kind).toBe('merged');
+    await commitIn(h, fix, 'src/api/fix.txt');
+
+    const row = getWorkstreamRow(h.store.db, ws.id);
+    const tip = gitIn(pathOf(fix), 'rev-parse', 'HEAD');
+    const { ranges } = await runCommits(
+      { db: h.store.db, git: h.git },
+      row,
+      pathOf(fix),
+      row.baseHead ?? '',
+      tip,
+    );
+    const changes = await diffOfRanges(h.git, pathOf(fix), ranges, 1_000_000);
+    expect(changes.files.map((f) => f.path)).toEqual(['src/api/fix.txt']);
+  });
+});
 
 describe('cutting a fix batch', () => {
   it("starts the copy at the pull request's failing commit on the pull request's own branch", async () => {
