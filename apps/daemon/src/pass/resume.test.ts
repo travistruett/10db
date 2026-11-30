@@ -138,7 +138,7 @@ describe('resumePassWork', () => {
     await resumePassWork(deps(w), w.copies);
     await resumePassWork(deps(w), w.copies);
     // Nothing moved HEAD: the folder stays where the builder put it, with one card saying so.
-    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('elsewhere');
     const [card] = folderCards(w);
     expect(folderCards(w)).toHaveLength(1);
     if (!card) throw new Error('no folder card');
@@ -173,7 +173,7 @@ describe('resumePassWork', () => {
     });
     await w.h.jobs.idle();
 
-    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('elsewhere');
     const [again] = folderCards(w);
     expect(again?.body).toContain('src/people/page.tsx');
 
@@ -182,7 +182,7 @@ describe('resumePassWork', () => {
       choice: `Switch to ${w.branch}`,
     });
     await w.h.jobs.idle();
-    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('elsewhere');
     expect(folderCards(w)[0]?.body).toContain("the pass's branch is gone");
 
     w.git$('branch', w.branch, w.opened.pass.startSha);
@@ -194,7 +194,7 @@ describe('resumePassWork', () => {
       choice: `Switch to ${w.branch}`,
     });
     await w.h.jobs.idle();
-    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+    expect(w.git$('symbolic-ref', '--short', 'HEAD')).toBe('elsewhere');
     expect(folderCards(w)).toEqual([]);
   });
 

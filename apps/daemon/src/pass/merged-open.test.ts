@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   PassClosePageChoice,
   PassState,
@@ -167,8 +169,6 @@ describe('a pull request that merges while its pass is open', () => {
       // No gate ran (it would have failed and reopened the pass), and nothing was pushed again.
       expect(w.h.origin$('rev-parse', w.branch)).toBe(pushed);
       expect(w.h.gh.prCreates()).toHaveLength(1);
-      // D8: the branch the folder came from holds every signed-off page.
-      expect(w.git$('rev-parse', 'main')).toBe(tip);
       expect(followOnCards()).toEqual([]);
       expect(followOnNotice()).toMatchObject({ tone: 'info', taskId: null });
       const followOnPassId = getTask(db, w.people.id).passId;
@@ -186,9 +186,10 @@ describe('a pull request that merges while its pass is open', () => {
       expect(w.git$('rev-parse', `${head}^2`)).toBe(squash);
       expect(w.git$('rev-parse', `${head}^{tree}`)).toBe(w.git$('rev-parse', `${tip}^{tree}`));
       expect(getPassProgress(db, b.id).notices).toEqual([]);
-      // The unfinished page's work is back in the folder, in the follow-on pass.
-      expect(w.git$('show', `:src/people/page.tsx`)).toBe('people');
-      expect(w.git$('diff', '--name-only')).toBe('src/people/page.tsx');
+      // The unfinished page's work is back, in the follow-on pass's own copy.
+      const copy = getBatch(db, b.batchId).worktreePath;
+      if (copy === null) throw new Error('the follow-on pass has no copy');
+      expect(readFileSync(join(copy, 'src/people/page.tsx'), 'utf8')).toBe('people, unfinished\n');
     },
   );
 
@@ -256,9 +257,9 @@ describe('a pull request that merges while its pass is open', () => {
     });
     await w.h.jobs.idle();
     await w.h.jobs.idle();
+    await waitFor(() => followOnNotice() !== undefined, 60_000);
 
     expect(getPass(w.h.store.db, w.opened.pass.id).state).toBe(PassState.Closed);
-    expect(followOnNotice()).toBeDefined();
   });
 
   it('opens the follow-on pull request after a restart cut its push short', async () => {

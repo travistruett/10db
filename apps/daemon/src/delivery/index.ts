@@ -20,6 +20,7 @@ export { createDependencyChanges, type DependencyChanges } from './dependency-ch
 export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,
+  PassCopyMissingError,
   passCheckout,
   refuseBeforeReady,
   retryPassCopy,

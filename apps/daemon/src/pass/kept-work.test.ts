@@ -186,7 +186,7 @@ describe('keepTurnWork in a pass of one', () => {
 });
 
 describe('passFolderOn', () => {
-  it('raises one card while the folder is off the pass branch, and withdraws it once it is back', async () => {
+  it('raises one card while the copy is off the pass branch, and withdraws it once it is back', async () => {
     const { opened, branch } = await openTwoPages();
     const cards = () =>
       listInbox(h.store.db, { states: [InboxState.Open] }).filter(
@@ -201,7 +201,7 @@ describe('passFolderOn', () => {
     const [card] = cards();
     expect(cards()).toHaveLength(1);
     expect(card?.body).toContain(branch);
-    expect(card?.body).toContain('main');
+    expect(card?.body).toContain('elsewhere');
 
     w.git$('switch', '-q', branch);
     expect(await passFolderOn(deps(), opened.pass.id)).toBe(true);
