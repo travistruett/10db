@@ -1,4 +1,4 @@
-import { PassState } from '@10db/contracts';
+import { PassCopyState, PassState } from '@10db/contracts';
 
 // Workbench spec §5.5, §6.2, §12: a page of a pass runs when the builder has written to it (since
 // the builder stopped it, if its latest turn was stopped), or when a turn it began has not ended,
@@ -14,7 +14,9 @@ export const PassLaunch = {
   PassNotOpen: 'pass_not_open',
   /** The task is being taken out of the pass. */
   TakingOut: 'taking_out',
-  /** Your folder is not seen on the pass's branch this tick. */
+  /** The pass's copy is not `ready`: a message waits on the thread until it is. */
+  CopyNotReady: 'copy_not_ready',
+  /** The pass's copy is not seen on the pass's branch this tick. */
   FolderOff: 'folder_off',
 } as const;
 export type PassLaunch = (typeof PassLaunch)[keyof typeof PassLaunch];
@@ -32,7 +34,9 @@ export interface PassLaunchFacts {
   readonly writtenSinceStop: boolean;
   /** The task's latest turn is not carried through: still open, or ended and not settled. */
   readonly turnUnsettled: boolean;
-  /** Whether Your folder names the pass's branch; null when this tick did not read it. */
+  /** The pass's copy state. A pass with no copy (`gone`, opened before copies) has nothing to wait for. */
+  readonly copyState: PassCopyState;
+  /** Whether the pass's copy names the pass's branch; null when this tick did not read it. */
   readonly folderOn: boolean | null;
 }
 
@@ -43,6 +47,8 @@ export function passLaunch(facts: PassLaunchFacts): PassLaunch {
   // goes with it.
   const written = facts.stopped ? facts.writtenSinceStop : facts.untaken;
   if (!written && !facts.turnUnsettled) return PassLaunch.Idle;
+  if (facts.copyState !== PassCopyState.Ready && facts.copyState !== PassCopyState.Gone)
+    return PassLaunch.CopyNotReady;
   if (facts.folderOn !== true) return PassLaunch.FolderOff;
   return PassLaunch.Launch;
 }

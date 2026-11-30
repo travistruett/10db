@@ -11,6 +11,7 @@ import {
   FolderHolderKind,
   PASS_FOLDER_WAIT_NOTICE_KEY,
   PASS_PR_WAIT_LINE,
+  PassCopyState,
   PassState,
   queueOrder,
   PassTurnEnding,
@@ -279,6 +280,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         stoppedAt !== null &&
         untaken.some((messageId) => getTaskMessageRow(db, messageId).createdAt > stoppedAt),
       turnUnsettled: latest?.settledAt === null,
+      copyState: pass.copy.state,
       folderOn: read ? snapshot.branches.get(copy) === getBatch(db, pass.batchId).branch : null,
     });
     if (verdict !== PassLaunch.Launch)
@@ -976,12 +978,25 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const checkouts = new Set<string>();
     const missing = new Set<string>();
     const reads = createTickReads(db);
+    /**
+     * A pass's copy once there is one to read: not before it is `ready`, and never one whose folder is
+     * gone, which reads as no branch at all and would raise a detached HEAD no Switch Back can fix.
+     */
+    const standingCopy = (pass: PassDto): string | null => {
+      if (pass.copy.state === PassCopyState.Gone) return passCheckout(db, pass);
+      if (pass.copy.state !== PassCopyState.Ready) return null;
+      const copy = passCheckout(db, pass);
+      if (existsAsEntry(copy)) return copy;
+      missing.add(copy);
+      return null;
+    };
     for (const ws of reads.runs) {
       const project = reads.project(ws.projectId);
       // A pass's page runs only while the pass's copy names the pass's branch, on any delivery.
       const inPass = reads.passOf(reads.task(ws.taskId));
       if (inPass) {
-        checkouts.add(passCheckout(db, inPass));
+        const copy = standingCopy(inPass);
+        if (copy !== null) checkouts.add(copy);
         continue;
       }
       const batch = reads.batch(ws.batchId);
@@ -997,8 +1012,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     }
     // A pass's folder card is withdrawn once Your folder is back, though no page of it is queued.
     for (const { pass } of reads.openPasses()) {
-      if (pass.state === PassState.Open && folderCardOpen(db, pass))
-        checkouts.add(passCheckout(db, pass));
+      if (pass.state === PassState.Open && folderCardOpen(db, pass)) {
+        const copy = standingCopy(pass);
+        if (copy !== null) checkouts.add(copy);
+      }
     }
     const branches = new Map<string, string | null>();
     for (const path of checkouts) {

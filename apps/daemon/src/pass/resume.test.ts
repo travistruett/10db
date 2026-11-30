@@ -15,7 +15,7 @@ import {
   setAbandonStep,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openPassWorld, type PassWorld } from '../../test/pass-world';
+import { NO_COPY_RUNS, openPassWorld, type PassWorld } from '../../test/pass-world';
 import { PassFolderOffBranchError } from '../git';
 import {
   answerPassCard,
@@ -66,7 +66,7 @@ describe('resumePassWork', () => {
     w.h.git$('update-ref', '-d', holdRef(w.opened.pass.id, hold.claimId));
 
     const restarted = deps({ ...w, deps: w.restart() });
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
     await restarted.jobs.idle();
 
     expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
@@ -93,14 +93,14 @@ describe('resumePassWork', () => {
       grantSharedHold(w.deps, { workstreamId: w.runOf(w.people), area: 'src' }),
     ).rejects.toThrow(PassFolderOffBranchError);
     const restarted = deps({ ...w, deps: w.restart() });
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
     await restarted.jobs.idle();
     expect(openHolds(w.h.store.db, w.opened.pass.id).map((h) => h.claimId)).toEqual([hold.claimId]);
     expect(listSharedChanges(w.h.store.db, w.opened.pass.id)).toEqual([]);
 
     w.h.git$('switch', '-q', w.branch);
     const again = deps({ ...w, deps: w.restart() });
-    await resumePassWork(again);
+    await resumePassWork(again, NO_COPY_RUNS);
     await again.jobs.idle();
     expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
     expect(listSharedChanges(w.h.store.db, w.opened.pass.id)[0]?.paths).toEqual(['src/button.ts']);
@@ -119,7 +119,7 @@ describe('resumePassWork', () => {
     w.h.git$('update-ref', '-d', ref);
 
     const restarted = deps({ ...w, deps: w.restart() });
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
 
     expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
     expect(activeClaims(w.h.store.db, w.runOf(w.settings)).map((c) => c.name)).not.toContain('src');
@@ -135,8 +135,8 @@ describe('resumePassWork', () => {
     w.write('src/settings/page.tsx', 'edited, not committed\n');
     w.h.git$('switch', '-q', 'main');
 
-    await resumePassWork(deps(w));
-    await resumePassWork(deps(w));
+    await resumePassWork(deps(w), NO_COPY_RUNS);
+    await resumePassWork(deps(w), NO_COPY_RUNS);
     // Nothing moved HEAD: the folder stays where the builder put it, with one card saying so.
     expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
     const [card] = folderCards(w);
@@ -164,7 +164,7 @@ describe('resumePassWork', () => {
     w.h.git$('switch', '-q', 'main');
     w.h.commit('src/people/page.tsx', 'committed on main\n');
     w.write('src/people/page.tsx', 'edited on main\n');
-    await resumePassWork(deps(w));
+    await resumePassWork(deps(w), NO_COPY_RUNS);
     const [card] = folderCards(w);
     if (!card) throw new Error('no folder card');
 
@@ -218,7 +218,7 @@ describe('resumePassWork', () => {
       stopLane: (): Promise<void> => Promise.resolve(),
       wrote: (): Promise<void> => Promise.resolve(),
     };
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
     await restarted.jobs.idle();
 
     expect(lastTakeOut(w.h.store.db, w.settings.id)?.step).toBe(TakeOutStep.Done);
@@ -258,7 +258,7 @@ describe('resumePassWork', () => {
       stopLane: (): Promise<void> => Promise.resolve(),
       wrote: (): Promise<void> => Promise.resolve(),
     };
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
     await restarted.jobs.idle();
 
     // The file was as the first take-out left it, so the saved work goes back whole.

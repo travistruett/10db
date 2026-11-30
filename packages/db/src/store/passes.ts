@@ -201,6 +201,12 @@ export interface PassInsert {
   readonly repo: string | null;
   readonly taskIds: readonly TaskId[];
   readonly dirt: readonly PassDirtEntry[];
+  /**
+   * The pass's batch id and the folder of its copy, when the open cuts one: the batch is then CUTTING at
+   * that path. Absent for a pass with no copy, whose batch is OPEN in the project's own checkout.
+   */
+  readonly batchId?: BatchId;
+  readonly worktreePath?: string;
 }
 
 /**
@@ -254,7 +260,14 @@ export function insertPass(
     baseBranch: input.baseBranch,
     // A pass's pull request is a review record: it never merges by itself.
     autoMerge: false,
-    pass: { id: input.id, branch: input.branch, baseSha: input.startSha, repo: input.repo },
+    ...(input.batchId === undefined ? {} : { id: input.batchId }),
+    pass: {
+      id: input.id,
+      branch: input.branch,
+      baseSha: input.startSha,
+      repo: input.repo,
+      ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
+    },
   });
   ctx.tx
     .update(schema.passes)
@@ -912,6 +925,24 @@ export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPa
     .run().changes;
   if (changed === 0) throw new NotFoundError('pass', passId);
   return getPass(w.tx, passId);
+}
+
+/**
+ * Moves the pass's start, and its batch's `base_sha`, to the commit its copy was cut at: the open writes the
+ * start as last read, and the cut fetches the base first.
+ */
+export function setPassStart(w: WriteContext, passId: PassId, sha: string): void {
+  const pass = getPass(w.tx, passId);
+  w.tx
+    .update(schema.passes)
+    .set({ startSha: sha, updatedAt: w.now })
+    .where(eq(schema.passes.id, passId))
+    .run();
+  w.tx
+    .update(schema.batches)
+    .set({ baseSha: sha, updatedAt: w.now })
+    .where(eq(schema.batches.id, pass.batchId))
+    .run();
 }
 
 /** The pass whose batch this is, or undefined for a batch no pass owns. */

@@ -72,6 +72,7 @@ import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
 import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
+import { NO_COPY_RUNS } from '../../test/pass-world';
 
 /** One step of a fake session's script. */
 type FakeStep = FakeScriptBook[string][number][number];
@@ -1669,11 +1670,14 @@ describe('a take-out or Abandon across a restart', () => {
       maxRecoveryAttempts: 3,
       cleanShutdown: false,
     });
-    await resumePassWork({
-      ...work,
-      stopLane: (id) => engine.runner.stopPassLane(id),
-      wrote: () => Promise.resolve(),
-    });
+    await resumePassWork(
+      {
+        ...work,
+        stopLane: (id) => engine.runner.stopPassLane(id),
+        wrote: () => Promise.resolve(),
+      },
+      NO_COPY_RUNS,
+    );
     await work.jobs.idle();
   }
 

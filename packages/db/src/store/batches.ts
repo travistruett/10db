@@ -325,18 +325,20 @@ export function insertBatch(
     /** A CI fix batch names the root batch it fixes and the pull request head it fixes. */
     readonly ciFix?: { readonly of: BatchId; readonly head: string };
     /**
-     * A Workbench pass's batch: made OPEN on the branch the pass already made at the folder's HEAD,
-     * which is its base commit, since nothing is cut for it.
+     * A Workbench pass's batch, on the pass's branch with `baseSha` as its start. With `worktreePath` it is
+     * CUTTING until the pass's copy is cut; without, it is OPEN with nothing to cut.
      */
     readonly pass?: {
       readonly id: PassId;
       readonly branch: string;
       readonly baseSha: string;
       readonly repo: string | null;
+      readonly worktreePath?: string;
     };
   },
 ): BatchDto {
-  if (input.worktreePath === undefined) {
+  const worktreePath = input.worktreePath ?? input.pass?.worktreePath;
+  if (worktreePath === undefined) {
     const open = findUnfinishedBatch(ctx.tx, input.projectId);
     if (open) {
       throw new ConflictError(
@@ -348,7 +350,8 @@ export function insertBatch(
     id: input.id ?? mintId('Batch'),
     projectId: input.projectId,
     title: input.title,
-    state: input.pass ? BatchState.Open : BatchState.Cutting,
+    state:
+      input.pass && input.pass.worktreePath === undefined ? BatchState.Open : BatchState.Cutting,
     branch: input.pass?.branch ?? null,
     baseBranch: input.baseBranch,
     autoMerge: input.autoMerge ?? true,
@@ -361,7 +364,7 @@ export function insertBatch(
     gatePid: null,
     gatePidStart: null,
     failure: null,
-    worktreePath: input.worktreePath ?? null,
+    worktreePath: worktreePath ?? null,
     returnBranch: null,
     returnSha: null,
     prState: null,

@@ -22,6 +22,7 @@ import {
   getPass,
   getProject,
   passAreasOf,
+  passCopyFacts,
   getTask,
   getWorkstreamRow,
   listPassTakeOuts,
@@ -46,6 +47,7 @@ import { pageOf } from './view';
 import {
   deleteAbandonedWork,
   leaveAbandonedPass,
+  leaveUnstartedPass,
   takeOutSteps,
   TakeOutWithin,
   type TakeOutDeps,
@@ -62,6 +64,10 @@ import {
  */
 export type AbandonDeps = TakeOutDeps & {
   readonly stopShip?: (passId: PassId) => Promise<void>;
+  /** Stops the run making the pass's copy, and the setup inside it, and waits until it has ended. */
+  readonly stopCopy?: (passId: PassId) => Promise<void>;
+  /** Removes the pass's copy and records it `gone`. */
+  readonly retireCopy?: (passId: PassId) => Promise<void>;
 };
 
 /** Where the shared chain was when an Abandon began dropping: the drops after it are the Abandon's. */
@@ -293,6 +299,34 @@ export async function abandonPassSteps(
         transitionBatch(ctx, batch.id, { to: BatchState.Failed, reason: 'the pass is abandoned' });
     });
     record(AbandonStep.ShipAborted);
+  }
+  // A copy that never reached `ready` has no work in it: the run making it stops, the pass ends, and the
+  // copy goes, with nothing of Your folder to put back (state table row K).
+  const facts = passCopyFacts(db, passId);
+  if (facts.copyId !== null && !facts.everReady) {
+    await deps.stopCopy?.(passId);
+    const repo = getProject(db, getPass(db, passId).projectId).repoPath;
+    for (const task of listPassTasks(db, passId)) {
+      await deleteAbandonedWork(deps, { repo, taskId: task.id, passId });
+      deps.state.write((ctx) => {
+        leaveUnstartedPass(ctx, { taskId: task.id, passId });
+      });
+    }
+    if (before(AbandonStep.Abandoned))
+      deps.state.write((ctx) => {
+        abandonPassAndBatch(ctx, passId);
+      });
+    await deps.retireCopy?.(passId);
+    if (before(AbandonStep.IndexRefreshed)) record(AbandonStep.IndexRefreshed);
+    const on = await deps.git.currentBranch(repo);
+    return {
+      reverted: [],
+      stays: [],
+      left: [],
+      folder: { branch: on ?? 'HEAD', returned: on === getPass(db, passId).returnBranch },
+      droppedShared: [],
+      pullRequestLeftOpen: null,
+    };
   }
   if (before(AbandonStep.SessionsStopped)) {
     for (const task of listPassTasks(db, passId))

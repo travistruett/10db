@@ -91,25 +91,43 @@ export function passBelow(
 }
 
 /**
- * Read before the write that opens a pass at `startSha`: the pass it will stack on (`passBelow`), or
- * null. On a `local` project only one whose branch's tip `startSha` holds: a folder whose branch was
- * moved off that pass carries none of its work, and its record pull request is no base for this one.
+ * Read before the write that opens a pass: the commit it starts at and the pass it stacks on, or null.
+ * Only refs are read, as last fetched; the cut fetches the base and moves the start to what it finds.
+ * On a pull request project a pass stacks on the newest closed, unsettled one and starts at that pass's
+ * branch tip, else at origin's base. On a `local` project it starts at the local base and stacks only
+ * on a pass whose branch's tip that base holds: a base that was moved off that pass carries none of its
+ * work, and its record pull request is no base for this one. The start is null when the project's base
+ * branch is nowhere to read.
  */
 export async function stackTarget(
   ctx: Pick<DeliveryContext, 'state' | 'git'>,
   projectId: ProjectId,
-  startSha: string,
-): Promise<PassId | null> {
+): Promise<{ readonly target: PassId | null; readonly start: string | null }> {
   const db = ctx.state.db;
-  const below = passBelow(db, projectId);
-  if (below === undefined) return null;
   const project = getProject(db, projectId);
-  if (project.delivery === Delivery.PullRequest) return below.id;
-  const branch = getBatch(db, below.batchId).branch;
-  const tip = branch === null ? null : await ctx.git.branchTip(project.repoPath, branch);
-  return tip !== null && (await ctx.git.isAncestor(project.repoPath, tip, startSha))
-    ? below.id
-    : null;
+  const below = passBelow(db, projectId);
+  const tipOf = async (pass: PassDto): Promise<string | null> => {
+    const branch = getBatch(db, pass.batchId).branch;
+    return branch === null ? null : ctx.git.branchTip(project.repoPath, branch);
+  };
+  if (project.delivery === Delivery.PullRequest) {
+    const under = below === undefined ? null : await tipOf(below);
+    if (below !== undefined && under !== null) return { target: below.id, start: under };
+    return {
+      target: null,
+      start:
+        (await ctx.git.trackingTip(project.repoPath, project.baseBranch)) ??
+        (await ctx.git.branchTip(project.repoPath, project.baseBranch)),
+    };
+  }
+  const start = await ctx.git.branchTip(project.repoPath, project.baseBranch);
+  if (below === undefined || start === null) return { target: null, start };
+  const tip = await tipOf(below);
+  return {
+    target:
+      tip !== null && (await ctx.git.isAncestor(project.repoPath, tip, start)) ? below.id : null,
+    start,
+  };
 }
 
 /**

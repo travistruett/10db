@@ -98,6 +98,39 @@ const count = (n: number): string => `${String(n)} file${n === 1 ? '' : 's'}`;
 const listed = (paths: readonly string[]): string => paths.map((p) => `- ${p}`).join('\n');
 
 /**
+ * Ends the task's run for leaving a pass: cancelled with its claims and lease let go, no turn left for a
+ * later run to finish, and no sign-off waiting for it.
+ */
+function endPageRun(ctx: WriteContext, taskId: TaskId, passName: string): void {
+  const run = getTask(ctx.tx, taskId).workstreamId;
+  if (run !== null) {
+    if (!isTerminal(getWorkstreamRow(ctx.tx, run).state))
+      transitionWorkstream(ctx, run, {
+        to: WorkstreamState.Cancelled,
+        fence: null,
+        patch: { currentSessionId: null },
+        reason: `taken out of pass "${passName}"`,
+      });
+    releaseClaims(ctx, run);
+    clearLease(ctx, run);
+  }
+  settleTurnsLeaving(ctx, taskId);
+  deleteSignOffWait(ctx, taskId);
+}
+
+/**
+ * A page leaves a pass whose copy never reached `ready`, in the caller's write: nothing was done in the
+ * copy, so there is nothing to take out; its run is cancelled and it leaves as an abandoned page does.
+ */
+export function leaveUnstartedPass(
+  ctx: WriteContext,
+  input: { readonly taskId: TaskId; readonly passId: PassId },
+): void {
+  endPageRun(ctx, input.taskId, getPass(ctx.tx, input.passId).name);
+  leaveAbandonedPass(ctx, input);
+}
+
+/**
  * Step 5 of a take-out, in the caller's write: the task's run is cancelled from whatever state it is
  * in (a queued one would start an ordinary session in the folder the moment the pass let go of it),
  * its claims released, every turn of it ended and settled with nothing Ready, the task leaves the
@@ -120,21 +153,7 @@ export function leavePassForBoard(
 ): void {
   const task = getTask(ctx.tx, input.taskId);
   const pass = getPass(ctx.tx, input.passId);
-  const run = task.workstreamId;
-  if (run !== null) {
-    if (!isTerminal(getWorkstreamRow(ctx.tx, run).state))
-      transitionWorkstream(ctx, run, {
-        to: WorkstreamState.Cancelled,
-        fence: null,
-        patch: { currentSessionId: null },
-        reason: `taken out of pass "${pass.name}"`,
-      });
-    releaseClaims(ctx, run);
-    clearLease(ctx, run);
-  }
-  // No turn of the task is left for a later run of it to finish, nor a sign-off waiting for it.
-  settleTurnsLeaving(ctx, input.taskId);
-  deleteSignOffWait(ctx, input.taskId);
+  endPageRun(ctx, input.taskId, pass.name);
   if (input.abandoned === true) {
     leaveAbandonedPass(ctx, input);
     advanceTakeOut(ctx, input, { step: TakeOutStep.Done, discarded: true });

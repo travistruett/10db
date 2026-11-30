@@ -1,4 +1,4 @@
-import { PassState, TakeOutStep, type PassDto, type PassId } from '@10db/contracts';
+import { PassCopyState, PassState, TakeOutStep, type PassDto, type PassId } from '@10db/contracts';
 import {
   findOpenPass,
   getPass,
@@ -11,7 +11,7 @@ import {
   listUnfinishedTakeOuts,
   openHolds,
 } from '@10db/db';
-import { passCheckout } from '../delivery';
+import { passCheckout, type PassCopyRuns } from '../delivery';
 import { abandonPass } from './abandon';
 import { passFolderOn } from './folder';
 import { passBranch } from './kept-work';
@@ -22,6 +22,14 @@ import { resumeSignOffWaits, type SignOffDeps } from './sign-off';
 import { takeOut, TakeOutWithin, type TakeOutDeps } from './take-out';
 
 // Workbench spec §12: at start-up, after the runs' own recovery, each open pass goes on from its rows.
+
+/** The copy states a restart goes on from by running the copy again (spec §10). */
+const COPY_RUNS: readonly PassCopyState[] = [
+  PassCopyState.Making,
+  PassCopyState.SettingUp,
+  PassCopyState.Starting,
+  PassCopyState.PuttingBack,
+];
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -74,15 +82,26 @@ async function settleHolds(deps: TakeOutDeps, pass: PassDto, repo: string): Prom
 /**
  * Start-up, after `recoverOnStartup`: each pass's shared holds are settled (`settleHolds`); each open
  * pass whose folder is off its branch gets its one card
- * (never a repoint), one on it puts back saved work a restart cut short, and each take-out the builder asked for that a stop cut short goes on as a job.
+ * (never a repoint), one on it puts back saved work a restart cut short (a copy not yet ready runs from its state instead), and each take-out the builder asked for that a stop cut short goes on as a job.
  * An Abandon that has not finished goes on as a job from its recorded step, its take-outs inside it;
  * a close's go on with it. Nothing here waits for those jobs.
  */
-export async function resumePassWork(deps: TakeOutDeps & SignOffDeps): Promise<void> {
+export async function resumePassWork(
+  deps: TakeOutDeps & SignOffDeps,
+  copies: Pick<PassCopyRuns, 'start' | 'stop' | 'retire'>,
+): Promise<void> {
   const db = deps.state.db;
   for (const project of listActiveProjects(db)) {
     const pass = findOpenPass(db, project.id);
     if (pass === undefined) continue;
+    // A copy not yet ready goes on from its recorded state, in its own run, which nothing here awaits
+    // (an install, an app start or a setup holds up nothing after it); its put-back follows the setup.
+    // A failed copy waits for Try Again. Holds and saved work are the copy's once it is ready.
+    if (pass.state === PassState.Open && COPY_RUNS.includes(pass.copy.state)) {
+      copies.start(pass.id);
+      continue;
+    }
+    if (pass.state === PassState.Open && pass.copy.state === PassCopyState.Failed) continue;
     try {
       await settleHolds(deps, pass, passCheckout(db, pass));
     } catch (error) {
@@ -105,8 +124,13 @@ export async function resumePassWork(deps: TakeOutDeps & SignOffDeps): Promise<v
   // A sign-off that waited on a hold: it lands if the hold has closed, else it waits again.
   resumeSignOffWaits(deps);
   // An Abandon goes on from its own recorded step, its take-outs inside it.
+  const abandoning = {
+    ...deps,
+    stopCopy: (passId: PassId) => copies.stop(passId),
+    retireCopy: (passId: PassId) => copies.retire(passId),
+  };
   for (const pass of listUnfinishedAbandons(db))
-    abandonPass(deps, pass.id).catch((error: unknown) => {
+    abandonPass(abandoning, pass.id).catch((error: unknown) => {
       deps.logger.warn(
         { passId: pass.id, err: errorText(error) },
         'abandon not finished at start-up',

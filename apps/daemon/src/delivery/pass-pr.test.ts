@@ -46,7 +46,7 @@ import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
-import { openPass, recoverBatches, type PutBackKeptWork } from './index';
+import { recoverBatches, type PutBackKeptWork } from './index';
 import { createPassChecks } from './pass-checks';
 import { createPassPullRequests, type PassPullRequests } from './pass-pr';
 import {
@@ -58,6 +58,7 @@ import type { PassReviewDeps } from './pass-review';
 import { scratchBranchName } from './scratch-gate';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §5.5, §8.3, W6, W8: Open Pull Request pushes the pass's branch and opens a draft on
 // any delivery; the gate then reads the pushed commit in a scratch worktree, never the folder.

@@ -1,12 +1,455 @@
-import type { PassDto } from '@10db/contracts';
-import { getBatch, type DbReader } from '@10db/db';
+import {
+  BatchState,
+  ConflictError,
+  Delivery,
+  EventType,
+  InvalidError,
+  PassCopyState,
+  PassCopyStep,
+  PassState,
+  type BatchId,
+  type PassDto,
+  type PassId,
+} from '@10db/contracts';
+import {
+  getBatch,
+  getPass,
+  getPassProgress,
+  getProject,
+  getTaskKeptWork,
+  listPassTasks,
+  passCopyFacts,
+  passOfBatch,
+  patchBatch,
+  patchPassCopy,
+  setPassStart,
+  transitionBatch,
+  type DbReader,
+  type PassCopyPatch,
+  type WriteContext,
+} from '@10db/db';
+import type { CopySetup } from '../copy-setup';
+import { existsAsEntry } from '../git';
+import { githubRepoOf } from '../github';
+import { loginOutputTail } from '../pictures';
+import type { PassApps } from '../preview';
 import { checkoutOf } from './checkout';
+import { networkCall, type DeliveryContext } from './context';
+import { teardownRef } from './copy-refs';
+import { jobKey, JobQueue } from './jobs';
+import { retireWorktree } from './worktree-cleanup';
+import { makeWorktree, type WorktreeMade } from './worktree-cut';
+
+// A pass runs in its own copy (spec §3, §4.1, §10): the pass's batch's worktree, cut and installed from
+// the project's template, then the app, then the joining tasks' saved work, then `ready`.
+
+/** A pass whose copy should stand has no folder: nothing may run for it in Your folder instead. */
+export class PassCopyMissingError extends Error {
+  override readonly name = 'PassCopyMissingError';
+  readonly passId: PassId;
+  constructor(passId: PassId) {
+    super(
+      `The copy of pass ${passId} has no folder, so nothing runs for it in Your folder instead.`,
+    );
+    this.passId = passId;
+  }
+}
 
 /**
- * Where a pass's files, index and HEAD live: its batch's worktree once the batch has one (the
- * pass's copy), else the project's own checkout.
+ * Where a pass's files, index and HEAD live: its batch's worktree, the pass's copy. A pass with no copy
+ * (`gone`, which a pass opened before copies is) runs in the project's own checkout; a pass whose copy
+ * should stand but has no folder is refused, never run in Your folder.
  */
 export function passCheckout(db: DbReader, pass: Pick<PassDto, 'batchId'>): string {
   const batch = getBatch(db, pass.batchId);
+  const owner = passOfBatch(db, batch.id);
+  if (batch.worktreePath === null && owner !== undefined && owner.copy.state !== PassCopyState.Gone)
+    throw new PassCopyMissingError(owner.id);
   return checkoutOf(db, { projectId: batch.projectId, batchId: batch.id });
+}
+
+export type PassCopyCut =
+  | { readonly kind: 'cut'; readonly folder: string }
+  | {
+      readonly kind: 'failed';
+      readonly step: typeof PassCopyStep.Cut | typeof PassCopyStep.Install;
+      readonly problem: string;
+      readonly tail: string;
+    }
+  | { readonly kind: 'stopped' };
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Cuts the pass's copy at its batch's folder: a branch at the start, a locked worktree on it, seeded and
+ * installed from the template. A pull request project fetches its base first and starts at origin's; a
+ * stacked pass starts at the pass below's tip as written, and any other at the local base. What an
+ * earlier try left at the folder or on the branch is removed first, and a try that fails removes what it
+ * made, so it can be made again. Writes the start the copy was cut at; never touches Your folder.
+ */
+export async function cutPassCopy(
+  ctx: DeliveryContext,
+  passId: PassId,
+  signal: AbortSignal,
+): Promise<PassCopyCut> {
+  const db = ctx.state.db;
+  const pass = getPass(db, passId);
+  const batch = getBatch(db, pass.batchId);
+  const project = getProject(db, batch.projectId);
+  const main = project.repoPath;
+  const path = batch.worktreePath;
+  const branch = batch.branch;
+  if (path === null || branch === null)
+    throw new InvalidError(`Pass "${pass.name}" has no folder or branch to cut its copy on`);
+  const facts = passCopyFacts(db, passId);
+  const pinned = facts.teardownCommand !== null;
+  const made: WorktreeMade = { worktree: false, branch: false, teardownRef: false, base: null };
+  const log = (error: unknown): void => {
+    ctx.logger.warn({ passId, path, err: errorText(error) }, 'could not undo a pass copy cut');
+  };
+  const failed = (
+    step: typeof PassCopyStep.Cut | typeof PassCopyStep.Install,
+    why: string,
+    tail = '',
+  ): PassCopyCut => ({
+    kind: 'failed',
+    step,
+    problem: `10db couldn't make a copy of ${project.name}: ${why}`,
+    tail,
+  });
+  const undo = async (): Promise<void> => {
+    if (made.worktree) await ctx.git.removeWorktree(main, path).catch(log);
+    if (made.teardownRef) await ctx.git.deleteKeptRef(main, teardownRef(batch.id)).catch(log);
+    if (made.branch && made.base)
+      await ctx.git.deleteBranchIfAt(main, branch, made.base).catch(log);
+  };
+  // A function, so the checks after an await are not narrowed away by the one before it.
+  const stopped = (): boolean => signal.aborted;
+  if (stopped()) return { kind: 'stopped' };
+  try {
+    const stacked = getPassProgress(db, passId).stackedOn !== null;
+    let startPoint = pass.startSha;
+    if (project.delivery === Delivery.PullRequest) {
+      if ((await ctx.git.remoteUrl(main, 'origin')) === null)
+        return failed(PassCopyStep.Cut, 'the project has no origin remote');
+      if (githubRepoOf(await ctx.git.pinnedPushUrl(main)) === null)
+        return failed(PassCopyStep.Cut, "10db can't tell which GitHub repository origin is");
+      if (!stacked) {
+        try {
+          await ctx.git.fetch(main, batch.baseBranch, networkCall(ctx, signal));
+        } catch (error) {
+          if (stopped()) return { kind: 'stopped' };
+          return failed(
+            PassCopyStep.Cut,
+            `${batch.baseBranch} couldn't be fetched from origin`,
+            loginOutputTail(errorText(error)),
+          );
+        }
+        startPoint = `refs/remotes/origin/${batch.baseBranch}`;
+      }
+    } else if (!stacked) {
+      startPoint = `refs/heads/${batch.baseBranch}`;
+    }
+    const base = await ctx.git.commitAt(main, startPoint).catch(() => null);
+    if (base === null)
+      return failed(PassCopyStep.Cut, `${batch.baseBranch} isn't in the repository`);
+    const filters = await ctx.git.filtersIn(main, base);
+    if (filters.length > 0)
+      return failed(PassCopyStep.Cut, 'the repository uses git filters, which copies leave out');
+    // What an earlier try left: the worktree, and the branch while nothing is on it past the start.
+    await ctx.git.removeWorktree(main, path).catch(log);
+    if (existsAsEntry(path))
+      return failed(PassCopyStep.Cut, 'its folder is taken by something 10db did not make');
+    const left = await ctx.git.branchTip(main, branch);
+    if (left !== null && (await ctx.git.isAncestor(main, left, base)))
+      await ctx.git.deleteBranchIfAt(main, branch, left);
+    if (stopped()) return { kind: 'stopped' };
+    const steps = await makeWorktree(ctx, {
+      batchId: batch.id,
+      project,
+      main,
+      path,
+      branch,
+      startPoint: base,
+      ownsBranch: true,
+      keepTeardownRef: pinned,
+      signal,
+      made,
+    });
+    switch (steps.kind) {
+      case 'stopped':
+        return { kind: 'stopped' };
+      case 'not_started':
+      case 'ref_failed':
+        await undo();
+        return failed(
+          PassCopyStep.Cut,
+          "git couldn't make its folder",
+          loginOutputTail(errorText(steps.error)),
+        );
+      case 'seed_failed':
+        await undo();
+        return failed(
+          PassCopyStep.Install,
+          "the project's installed packages couldn't be copied",
+          loginOutputTail(errorText(steps.error)),
+        );
+      case 'install_failed':
+        await undo();
+        return failed(
+          PassCopyStep.Install,
+          steps.installed.timedOut
+            ? "the packages didn't finish installing"
+            : "the packages didn't install",
+          loginOutputTail(steps.installed.tail),
+        );
+      case 'made': {
+        const repo =
+          project.delivery === Delivery.PullRequest
+            ? githubRepoOf(await ctx.git.pinnedPushUrl(main))
+            : null;
+        ctx.state.write((w) => {
+          if (steps.baseSha !== pass.startSha) setPassStart(w, passId, steps.baseSha);
+          if (repo !== null) patchBatch(w, batch.id, { repo });
+          if (pinned && steps.baseSha !== facts.teardownSha)
+            patchPassCopy(w, passId, { teardownSha: steps.baseSha });
+        });
+        ctx.logger.info({ passId, batchId: batch.id, branch, path }, 'pass copy cut');
+        return { kind: 'cut', folder: path };
+      }
+    }
+  } catch (error) {
+    await undo();
+    if (stopped()) return { kind: 'stopped' };
+    return failed(
+      PassCopyStep.Cut,
+      'something went wrong while making it',
+      loginOutputTail(errorText(error)),
+    );
+  }
+}
+
+/** What a pass's copy runs besides its own cut: its app, and the setup of a stack project's. */
+export interface PassCopyDeps {
+  readonly apps: PassApps;
+  readonly setup: CopySetup;
+}
+
+/** Writes a copy patch and tells clients, in the caller's write. */
+export function writeCopy(w: WriteContext, passId: PassId, patch: PassCopyPatch): void {
+  const pass = patchPassCopy(w, passId, patch);
+  w.emit({
+    type: EventType.PassChanged,
+    entityType: 'pass',
+    entityId: passId,
+    data: { projectId: pass.projectId, copyState: pass.copy.state },
+  });
+}
+
+/** Runs `work` as a job in the batch's cut queue and answers what it did. */
+function inCutQueue<T>(
+  ctx: DeliveryContext,
+  batchId: BatchId,
+  signal: AbortSignal,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const batch = getBatch(ctx.state.db, batchId);
+  return new Promise<T>((resolve, reject) => {
+    ctx.jobs.run(jobKey(batch, JobQueue.Cut), async (jobSignal) => {
+      try {
+        resolve(await work(AbortSignal.any([signal, jobSignal])));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  });
+}
+
+/**
+ * Runs the pass's copy from its recorded state to `ready` or `failed`; safe to repeat. Each state is
+ * written before its step acts, so a restart goes on from it: `making` cuts (again, from scratch, while
+ * the batch is still CUTTING), `starting` runs the app, `setting_up` the setup, and `putting_back` only
+ * the put-back, which is safe to repeat. Only the cut runs in a queue; the app and the setup run outside
+ * every delivery queue, so a long start holds no one's cut or ship.
+ */
+export async function preparePassCopy(
+  ctx: DeliveryContext,
+  deps: PassCopyDeps,
+  passId: PassId,
+  signal: AbortSignal,
+): Promise<void> {
+  const db = ctx.state.db;
+  const read = (): PassDto => getPass(db, passId);
+  const set = (patch: PassCopyPatch): void => {
+    ctx.state.write((w) => {
+      writeCopy(w, passId, patch);
+    });
+  };
+  const fail = (
+    step: PassCopyStep,
+    problem: string,
+    tried: readonly string[],
+    tail: string,
+  ): void => {
+    set({ state: PassCopyState.Failed, failedStep: step, problem, tried, tail });
+    ctx.logger.warn({ passId, step, problem }, 'pass copy failed');
+  };
+  const live = (): boolean => !signal.aborted && read().state === PassState.Open;
+  let state = read().copy.state;
+  if (!live()) return;
+
+  if (state === PassCopyState.Making) {
+    if (getBatch(db, read().batchId).state === BatchState.Cutting) {
+      const cut = await inCutQueue(ctx, read().batchId, signal, (s) => cutPassCopy(ctx, passId, s));
+      if (!live() || cut.kind === 'stopped') return;
+      if (cut.kind === 'failed') {
+        fail(cut.step, cut.problem, [], cut.tail);
+        return;
+      }
+      ctx.state.write((w) => {
+        transitionBatch(w, read().batchId, { to: BatchState.Open, reason: 'pass copy cut' });
+      });
+    }
+    state = PassCopyState.Starting;
+  }
+
+  if (state === PassCopyState.Starting) {
+    set({ state: PassCopyState.Starting, problem: null, tail: null });
+    const up = await deps.apps.ensure(passId, signal);
+    if (!live()) return;
+    if (up.up) {
+      if (up.appUrl !== null) set({ appUrl: up.appUrl });
+      state = PassCopyState.PuttingBack;
+    } else if (up.stack) {
+      set({ state: PassCopyState.SettingUp, problem: up.problem, tail: up.tail });
+      state = PassCopyState.SettingUp;
+    } else {
+      fail(PassCopyStep.App, up.problem, up.tried, up.tail);
+      return;
+    }
+  }
+
+  if (state === PassCopyState.SettingUp) {
+    const { problem, tail } = read().copy;
+    const done = await deps.setup.run(
+      passId,
+      { failure: problem === null ? null : { problem, tail: tail ?? '' } },
+      signal,
+    );
+    if (!live() || done.kind === 'stopped') return;
+    if (done.kind === 'cannot') {
+      fail(PassCopyStep.Setup, done.problem, done.tried, '');
+      return;
+    }
+    state = PassCopyState.PuttingBack;
+  }
+
+  if (state === PassCopyState.PuttingBack) {
+    set({ state: PassCopyState.PuttingBack });
+    const folder = passCheckout(db, read());
+    for (const task of listPassTasks(db, passId)) {
+      if (getTaskKeptWork(db, task.id) === null) continue;
+      // The pass is open either way, so a put-back that fails is logged, not thrown.
+      try {
+        const put = await ctx.putBack({ repo: folder, taskId: task.id });
+        ctx.logger.info(
+          { passId, taskId: task.id, applied: put.applied, left: put.left },
+          'saved work put back',
+        );
+      } catch (error) {
+        ctx.logger.warn(
+          { passId, taskId: task.id, err: errorText(error) },
+          'saved work not put back',
+        );
+      }
+    }
+    if (!live()) return;
+    set({ state: PassCopyState.Ready, failedStep: null, problem: null, tried: [], tail: null });
+    ctx.logger.info({ passId }, 'pass copy ready');
+    ctx.onWorkQueued();
+  }
+}
+
+/** The runs of passes' copies in this daemon, so a Discard or a shutdown can stop one. */
+export interface PassCopyRuns {
+  /** Queues `preparePassCopy` from the recorded state and answers at once; a run going already stays. */
+  start(passId: PassId): void;
+  /** Stops the pass's run, if there is one, and waits until it has ended. */
+  stop(passId: PassId): Promise<void>;
+  /**
+   * Stops the pass's run and takes its copy away: the folder and the worktree, then `gone`. A copy that
+   * can't be removed stays `retiring` with the card that says why.
+   */
+  retire(passId: PassId): Promise<void>;
+  /** Signals every run to stop; a shutdown does not wait for them. */
+  stopAll(): void;
+}
+
+export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): PassCopyRuns {
+  const running = new Map<PassId, { controller: AbortController; done: Promise<void> }>();
+  const stop = async (passId: PassId): Promise<void> => {
+    const run = running.get(passId);
+    if (run === undefined) return;
+    run.controller.abort();
+    await run.done;
+  };
+  return {
+    start(passId) {
+      if (running.has(passId)) return;
+      const controller = new AbortController();
+      const done = preparePassCopy(ctx, deps, passId, controller.signal)
+        .catch((error: unknown) => {
+          ctx.logger.error({ passId, err: errorText(error) }, 'pass copy run failed');
+        })
+        .finally(() => {
+          running.delete(passId);
+        });
+      running.set(passId, { controller, done });
+    },
+    stop,
+    async retire(passId) {
+      await stop(passId);
+      const pass = getPass(ctx.state.db, passId);
+      if (pass.copy.state === PassCopyState.Gone) return;
+      ctx.state.write((w) => {
+        writeCopy(w, passId, { state: PassCopyState.Retiring });
+      });
+      const retired = await retireWorktree(ctx, pass.batchId);
+      if (retired.kind !== 'retired' && getBatch(ctx.state.db, pass.batchId).worktreePath !== null)
+        return;
+      ctx.state.write((w) => {
+        writeCopy(w, passId, { state: PassCopyState.Gone });
+      });
+    },
+    stopAll() {
+      for (const run of running.values()) run.controller.abort();
+    },
+  };
+}
+
+/**
+ * Try Again: the copy is made again from the step that failed. Refused (409) unless the pass is open and
+ * its copy failed.
+ */
+export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: PassId): void {
+  const pass = getPass(ctx.state.db, passId);
+  if (pass.state !== PassState.Open || pass.copy.state !== PassCopyState.Failed)
+    throw new ConflictError(`The copy of pass "${pass.name}" is not waiting for Try Again`);
+  const again =
+    pass.copy.failedStep === PassCopyStep.App
+      ? PassCopyState.Starting
+      : pass.copy.failedStep === PassCopyStep.Setup
+        ? PassCopyState.SettingUp
+        : PassCopyState.Making;
+  ctx.state.write((w) => {
+    // A setup goes on from the last failure; every other step starts clean.
+    writeCopy(w, passId, {
+      state: again,
+      failedStep: null,
+      tried: [],
+      ...(again === PassCopyState.SettingUp ? {} : { problem: null, tail: null }),
+    });
+  });
+  runs.start(passId);
 }

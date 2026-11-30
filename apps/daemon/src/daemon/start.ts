@@ -253,7 +253,9 @@ import {
   resolveBranchReadyCards,
   moveRetiredLandings,
   checkPassOpen,
+  createPassCopyRuns,
   openPass,
+  retryPassCopy,
   readPnpmVersion,
   recoverBatches,
   keptRoot,
@@ -280,7 +282,8 @@ import {
   templatesRoot,
   type DeliveryContext,
   type DeliveryLimits,
-  type PassOpenDeps,
+  type PassCopyDeps,
+  type PassOpenWithCopyDeps,
 } from '../delivery';
 import type { LogLevel } from '../env';
 import {
@@ -3000,9 +3003,30 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     void answerMoveToCopy(passMoves, item, answer);
   };
   // A task has saved work only once a take-out has kept it; a later pass puts it back.
-  const passOpenDeps: PassOpenDeps = {
+  // A pass's copy: cut and installed, then its app, then the saved work put back. The app and the setup
+  // that makes a stack project's app startable come with later work; until then no app is started and
+  // a stack project's setup says it can't be done.
+  const passCopyDeps: PassCopyDeps = {
+    apps: {
+      ensure: () => Promise.resolve({ up: true, appUrl: null }),
+      restart: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+      address: () => null,
+    },
+    setup: {
+      run: () =>
+        Promise.resolve({
+          kind: 'cannot',
+          problem: "10db can't set up copies of this project yet",
+          tried: [],
+        }),
+    },
+  };
+  const passCopies = createPassCopyRuns(delivery, passCopyDeps);
+  const passOpenDeps: PassOpenWithCopyDeps = {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
     putBack: (input) => putBackKeptWork(passWork, input),
+    copies: passCopies,
   };
   // Close Pass, its steps under the delivery key with its gate and pull request through 7b's seam;
   // a pass whose pull request merged while it was open closes by itself, its unfinished pages
@@ -3027,9 +3051,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await passShip.stopPassChecks(passId);
       await passCloses.abort(passId);
     },
+    stopCopy: (passId) => passCopies.stop(passId),
+    retireCopy: (passId) => passCopies.retire(passId),
   };
   // Each open pass goes on from its rows: its folder card, a put-back, take-outs and sign-offs cut short.
-  await resumePassWork(passTakeOuts);
+  await resumePassWork(passTakeOuts, passCopies);
   // The previous daemon's claim waits ended with it; their cards would name holders nobody waits for.
   withdrawStaleClaimWaits(state, inbox);
   // Nor does a chat's or Plan's session wait on a card from before: its call ended with the daemon.
@@ -3729,6 +3755,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
     openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
+    retryPassCopy: (passId) => {
+      retryPassCopy(delivery, passCopies, passId);
+    },
     joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     passPullRequests,
@@ -4509,6 +4538,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.
       await takeover.stop();
+      passCopies.stopAll();
       await Promise.all([deliveryJobs.stop(), selfUpdateStopped]);
       benchmarks.stop();
       creditsWatch.stop();
