@@ -41,6 +41,13 @@ function description(status: OffsiteBackupStatus): string {
   return 'Each night, after the backup on this Mac, 10db copies it here.';
 }
 
+/**
+ * Settings › Backups (key `backups`, under App; `GET`/`PUT /settings/offsite-backup`): one card. Copy Backups
+ * To offers Off, each Google Drive folder the daemon found, and a saved folder it no longer finds as
+ * "<path> (not found)". A pick saves at once, and the daemon's refusal shows as a red Alert. While a folder is
+ * set, the last copy shows under it in the tone every Settings failure uses: works, needs you, or off.
+ * What's Copied lists, behind its help, what never leaves the Mac.
+ */
 export function BackupsSection() {
   const status = useOffsiteBackup();
   const setFolder = useSetOffsiteBackup();

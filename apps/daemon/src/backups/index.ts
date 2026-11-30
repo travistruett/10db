@@ -5,14 +5,8 @@ import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
 import { backupFileName, partialFileName, pruneBackups } from './backup-files';
 
-export { newestBackup, pruneBackups } from './backup-files';
-export { findGoogleDriveFolders } from './cloud-folders';
-export {
-  createOffsiteBackup,
-  OffsiteFolderRefused,
-  OffsiteSetting,
-  type OffsiteBackup,
-} from './offsite';
+export { pruneBackups } from './backup-files';
+export { createOffsiteBackup, type OffsiteBackup } from './offsite';
 
 const Journal = z.object({ entries: z.array(z.unknown()) });
 const CountRow = z.object({ n: z.number() });
