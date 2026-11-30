@@ -24,6 +24,7 @@ import {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   type CardClosesWhen,
   type StoredTier,
 } from '../inbox';
@@ -547,6 +548,8 @@ export function startFailedCard(account: AccountRow, cause: string, asks: boolea
   const authFailure = /sign(ed)?[ -]?(in|out)|credential|expired|unauthori[sz]ed|login|token/i.test(
     why.split(' Codex printed:')[0] ?? why,
   );
+  // A status is 10db's own to settle; only the ask after the third wait is the builder's.
+  const decision = asks ? decidedByBuilder(BuilderOwns.YourHands) : decidedByRule();
   return {
     tier: asks ? CardTier.Ask : CardTier.Status,
     urgency: asks ? Urgency.High : Urgency.Normal,
@@ -554,7 +557,7 @@ export function startFailedCard(account: AccountRow, cause: string, asks: boolea
       by: 'withdrawn',
       when: 'a session on the account sends its first prompt, or no run on it waits to start (accounts/stale-cards)',
     },
-    decision: decidedByBuilder(BuilderOwns.YourHands),
+    decision,
     title: `${account.label} can't start sessions: ${short}`,
     body: [
       `${agentOf(account)} did not get as far as its first prompt, so nothing ran and nothing was lost.`,
