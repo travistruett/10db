@@ -1,4 +1,6 @@
-export { judgeToolUse, stringField, type FileAccessJudge, type GuardVerdict } from './judge';
+export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
+export { stringField } from './tool-input';
+export { editPathOf, EditPathField, isEditTool, type EditTool } from './edit-path';
 export { judgePreToolUse } from './pre-tool-use';
 export { expandBraces } from './braces';
 export {

@@ -12,9 +12,9 @@ import {
   type JudgeKind,
   type LimitName,
 } from '@10db/contracts';
-import { z } from 'zod';
 import { isOwnFile, isOwnToolResult, pathRefusal, type ProtectedPath } from './account-rules';
 import { commandForms, runCommandStarts, startsWithWords } from './command-forms';
+import { editPathOf, isEditTool } from './edit-path';
 import { ghVerdict } from './gh-rules';
 import {
   JudgedRule,
@@ -36,6 +36,7 @@ import {
   resolveInRepoReadings,
 } from './paths';
 import { readOnlyShellRefusal } from './read-only';
+import { stringField, ToolInput } from './tool-input';
 import type { AskKind } from './unattended';
 import {
   commandName,
@@ -169,7 +170,6 @@ const COVERED_DEPLOY: GuardVerdict = {
 };
 const deny = (reason: string): GuardVerdict => ({ decision: 'deny', reason });
 
-const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const DEPLOY = [
   /^(vercel|netlify)\b.*(\bdeploy|--prod)\b/,
   /^fly (deploy|launch)\b/,
@@ -191,15 +191,7 @@ export const SHELLS: ReadonlySet<string> = new Set([
   'tcsh',
   'fish',
 ]);
-const ToolInput = z.record(z.string(), z.unknown());
-
-/** Reads a string field from a tool's input, which arrives as untyped JSON. */
-export function stringField(input: unknown, key: string): string | null {
-  const parsed = ToolInput.safeParse(input);
-  if (!parsed.success) return null;
-  const value = parsed.data[key];
-  return typeof value === 'string' ? value : null;
-}
+export { stringField };
 
 function claimed(input: GuardInput, kind: ClaimKind, name: string): boolean {
   return input.claims.some((c) => c.kind === kind && c.name === name);
@@ -845,10 +837,9 @@ export function judgeToolUse(input: GuardInput): GuardVerdict {
     const verdict = input.fileAccess.read(input.toolName, input.toolInput, from);
     if (verdict !== 'ok') return deny(verdict.refuse);
   }
-  if (FILE_TOOLS.has(input.toolName)) {
+  if (isEditTool(input.toolName)) {
     if (input.readOnly) return deny(READ_ONLY_REFUSAL);
-    const filePath =
-      stringField(input.toolInput, 'file_path') ?? stringField(input.toolInput, 'notebook_path');
+    const filePath = editPathOf(input.toolName, input.toolInput);
     if (filePath !== null && input.fileAccess) {
       const verdict = input.fileAccess.write(filePath);
       if (verdict !== 'ok') return deny(verdict.refuse);
