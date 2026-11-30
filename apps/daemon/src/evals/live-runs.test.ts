@@ -260,11 +260,13 @@ describe('a suite’s live run, through the daemon', () => {
       label: 'Work key',
     });
 
-    // Only the OpenRouter account is offered; another kind is refused before anything runs.
+    // Only the OpenRouter account is offered, and picked though neither the project's account nor the default
+    // can pay; another kind is refused before anything runs.
     const billing = EvalLiveBillingDto.parse(
       await (await send('GET', `${at}/paid/live/billing`)).json(),
     );
     expect(billing.accounts.map((a) => a.id)).toEqual([account.id]);
+    expect(billing.accountId).toBe(account.id);
     expect(billing).toMatchObject({ provider: 'openrouter', payKinds: ['openrouter'] });
     const shown = EvalLivePreviewDto.parse(await (await send('GET', `${at}/paid/live`)).json());
     const wrong = await send('POST', `${at}/paid/live/runs`, {

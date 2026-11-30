@@ -156,7 +156,7 @@ builder's existing accounts; 10db stores no new secret and makes no key of its o
 
 - **The account.** _Built._ Run's confirm, under **Charge to**, lists only the builder's accounts that aren't
   archived and can pay for the suite's key (`PAYS_FOR`, `evals/eval-spend.ts`), defaulting to the project's own
-  when it is one of them. The picked account is the one whose key the eval spends, the one 10db reads spend from
+  when it is one of them, else the default account, else the first listed. The picked account is the one whose key the eval spends, the one 10db reads spend from
   and the one the eval's row names. A suite with no `live.keys` bills no account; one whose key comes from an env
   file bills that file's key. An automatic eval bills the project's account.
 - **The key.** _Built for Run._ 10db hands the picked account's key to the run (never its stop command) under the

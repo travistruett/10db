@@ -312,7 +312,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
 
   /**
    * The account a Run bills: the one asked for, which must be a live account of the builder's that can pay for the
-   * suite, else the project's, else the default; null when none of them can.
+   * suite, else the project's, else the default, else the first that can pay; null when none can.
    */
   function accountFor(
     accounts: readonly EvalLiveBillingAccountDto[],
@@ -331,6 +331,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     return (
       accounts.find((a) => a.id === project.accountId) ??
       accounts.find((a) => a.id === fallback) ??
+      accounts[0] ??
       null
     );
   }
