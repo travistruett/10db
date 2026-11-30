@@ -550,7 +550,8 @@ const RULES = [
   "Run only the checks for what you changed (the changed packages' tests, typecheck and lint), never the full gate: 10db runs it after your turn ends.",
   // In the brief as well as the persona: a builder's edited persona is never overwritten.
   'A task is about one pull request, design and docs included. When a design or docs change would grow past about 300 lines, stop at a coherent point so what you have stands on its own, and file each remaining section with mcp__10db__file_follow_up (one call each, a new opId): 10db parks it in the Icebox column and names this task in its description.',
-  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed.",
+  "If the work can't go on until another task lands, file it with propose (prerequisite: true) or name the existing task, then call mcp__10db__wait_on_prerequisite and end your turn: the run waits for it and starts again from your handoff. Don't hand off just to check later whether it landed. A prerequisite that makes a file or command available names its exact path or command in its criteria and is done only when your own copy can see it; if after it lands you still can't, say so in your handoff instead of building without it.",
+  "A criterion you can't prove from your own copy (a live run, a real device) is not a blocker: build what you can and leave that criterion unproven; 10db asks the builder to try it once the change is in their hands.",
   'When the acceptance criteria are met and committed, end your turn.',
   HAND_OFF_RULE,
 ];
