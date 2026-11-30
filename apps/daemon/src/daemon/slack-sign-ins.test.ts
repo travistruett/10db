@@ -131,6 +131,7 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     reporter: {
       settings: () => ({ on: false, note: '', blockedBy: null, through: null }),
       setSettings: () => undefined,
+      match: () => Promise.reject(new Error('not used')),
     },
   });
 }

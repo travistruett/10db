@@ -34,6 +34,9 @@ const WRITE_KEYS: Readonly<Record<string, readonly string[]>> = {
 /** The only Linear tools a snapshot run calls: it reads the linked issue, its comments and its relations. */
 const SNAPSHOT_READS: ReadonlySet<string> = new Set(['get_issue', 'list_comments']);
 
+/** The only Linear tools a match run calls: it searches the team's issues and reads a candidate. */
+const MATCH_READS: ReadonlySet<string> = new Set(['list_issues', 'get_issue', 'list_teams']);
+
 /** The comment 10db built for one owed update: the text `save_comment` must carry, and whether it went out. */
 export interface StagedComment {
   readonly text: string;
@@ -56,8 +59,11 @@ export interface NamedUpload {
 export interface ReporterRun {
   /** A snapshot run reads and writes nothing: no 10db tool, no Linear write. */
   readonly readOnly: boolean;
+  /** A match run: read-only, it looks for the issue a task with no link is for. Null on every other run. */
+  readonly match: { readonly brief: string } | null;
   readonly linearPrefixes: readonly string[];
-  readonly link: ExternalLink;
+  /** The linked issue; null only on a match run, which has none yet. */
+  readonly link: ExternalLink | null;
   /**
    * 10db writes the comments itself, through the account's Linear server: the agent calls no Linear comment write.
    * When false, the agent's `save_comment` carries the text 10db built.
@@ -121,10 +127,12 @@ function judgeWrite(
   allowed: readonly string[],
   input: Record<string, unknown>,
 ): { readonly refusal: string } | WriteJudged {
-  const issueId = run.link.issueId;
   const refuse = (why: string): { readonly refusal: string } => ({
     refusal: `This call is refused: ${why}`,
   });
+  if (run.link === null) return refuse('this run has no linked issue to write to.');
+  const link = run.link;
+  const issueId = link.issueId;
   const extra = Object.keys(input).filter((k) => !allowed.includes(k));
   if (extra.length > 0)
     return refuse(
@@ -164,8 +172,8 @@ function judgeWrite(
       const given = field(input, 'issueId');
       if (given !== issueId)
         return refuse(
-          given === run.link.id
-            ? `issueId must be the issue's Linear id ${issueId}, not its key ${run.link.id}.`
+          given === link.id
+            ? `issueId must be the issue's Linear id ${issueId}, not its key ${link.id}.`
             : `issueId must be the linked issue's Linear id ${issueId}; this run writes to that issue only.`,
         );
       const body = field(input, 'body');
@@ -248,13 +256,17 @@ export function judgeReporterCall(
   }
   const tool = toolName.slice(prefix.length);
   const secret = secretIn(call.input);
-  if (run.readOnly && !SNAPSHOT_READS.has(tool))
+  if (run.readOnly && run.match !== null && !MATCH_READS.has(tool))
+    return {
+      verdict: deny("A match run may only search and read the team's issues."),
+    };
+  if (run.readOnly && run.match === null && !SNAPSHOT_READS.has(tool))
     return {
       verdict: deny(
         'A snapshot run may only read the linked issue, its comments and its relations.',
       ),
     };
-  if (LINEAR_READS.has(tool)) {
+  if (LINEAR_READS.has(tool) || (run.readOnly && run.match !== null)) {
     return {
       verdict:
         secret === null
@@ -303,7 +315,7 @@ const POSTING_LINEAR_TOOLS: readonly string[] = [
 export function runToolNames(run: Readonly<ReporterRun>): string[] {
   // A run 10db writes for asks Linear for no upload address: 10db asks itself.
   const linear = run.readOnly
-    ? [...SNAPSHOT_READS]
+    ? [...(run.match === null ? SNAPSHOT_READS : MATCH_READS)]
     : [...POSTING_LINEAR_TOOLS, ...(run.direct ? [] : ['prepare_file_upload'])];
   const tenDb = run.readOnly ? [] : [...REPORT_TOOLS];
   return [...run.linearPrefixes.flatMap((prefix) => linear.map((tool) => prefix + tool)), ...tenDb];

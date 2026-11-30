@@ -207,6 +207,25 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const ready = page.getByRole('list', { name: 'Ready tasks' });
   await expect(ready.getByRole('listitem')).toHaveCount(2);
   await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
+  // A task is linked, so the project works from Linear: the task without an issue says so, and its drawer
+  // offers to find or name one.
+  await expect(
+    ready
+      .getByRole('listitem', { name: OTHER, exact: true })
+      .getByTestId('indicator-linear-unlinked'),
+  ).toBeVisible();
+  await expect(
+    ready
+      .getByRole('listitem', { name: TASK, exact: true })
+      .getByTestId('indicator-linear-unlinked'),
+  ).toHaveCount(0);
+  await ready.getByRole('button', { name: OTHER, exact: true }).click();
+  const otherDrawer = page.getByRole('dialog', { name: 'Task' });
+  await otherDrawer.getByRole('tab', { name: 'Linear' }).click();
+  await expect(otherDrawer.getByRole('button', { name: 'Find Issue' })).toBeVisible();
+  await expect(otherDrawer.getByRole('button', { name: 'Link', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(otherDrawer).toBeHidden();
   // The whole card is the drag handle: focus it, pick it up with Space, move, drop with Space.
   const card = ready.getByRole('button', { name: TASK, exact: true });
   await card.focus();

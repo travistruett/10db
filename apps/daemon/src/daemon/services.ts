@@ -177,7 +177,7 @@ import {
   speedProviderFor,
   type CatalogueSync,
 } from '../catalogue';
-import { linearLinkOf } from '../linear';
+import { linearLinkOf, linkableTask, worksFromLinear } from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
 import type { SizingService } from '../sizing';
@@ -678,7 +678,17 @@ export function createServices(deps: {
     listTasks: (projectId) => listTasks(db, projectId),
     listTaskWindow(projectId, reach) {
       const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
-      return listTasks(db, projectId).filter((t) => kept.has(t.id));
+      const tasks = listTasks(db, projectId).filter((t) => kept.has(t.id));
+      if (!worksFromLinear(db, projectId)) return tasks;
+      // The Board marks a live task that reports to no Linear issue, its own or its source's.
+      return tasks.map((t) =>
+        t.status !== TaskStatus.Done &&
+        t.status !== TaskStatus.Cancelled &&
+        t.external == null &&
+        linearLinkOf(db, t.id) === null
+          ? { ...t, linearUnlinked: true as const }
+          : t,
+      );
     },
     createTask: makeTask,
     async newEvalTask(projectId, request) {
@@ -1325,6 +1335,7 @@ export function createServices(deps: {
             ? null
             : { id: found.followUpOf.id, title: found.followUpOf.title },
         posts: listLinearPosts(db, taskId),
+        ...(found === null && linkableTask(db, getTask(db, taskId)) ? { linkable: true } : {}),
       };
     },
     taskScreens: (taskId) => deps.pictures.screens(taskId),

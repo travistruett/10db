@@ -62,8 +62,26 @@ export const TaskLinearDto = z.strictObject({
   link: ExternalLink.nullable(),
   followUpOf: z.strictObject({ id: TaskId, title: z.string() }).nullable(),
   posts: z.array(LinearPostDto),
+  /** The task has no issue, is live, and its project reports to Linear: the builder can link it. */
+  linkable: z.boolean().optional(),
 });
 export type TaskLinearDto = z.infer<typeof TaskLinearDto>;
+
+/**
+ * `POST /tasks/:taskId/linear-link`: link a task with no issue. `issue` is the key (AMP-56) or Linear url the
+ * builder named; null asks 10db to find the open issue that matches the task.
+ */
+export const LinearLinkRequest = z.strictObject({
+  issue: z.string().trim().min(1).max(2048).nullable(),
+});
+export type LinearLinkRequest = z.infer<typeof LinearLinkRequest>;
+
+/** What a link request did: the task is linked to the issue, or why it is not. */
+export const LinearLinkResult = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('linked'), link: ExternalLink }),
+  z.strictObject({ kind: z.literal('none'), reason: z.string() }),
+]);
+export type LinearLinkResult = z.infer<typeof LinearLinkResult>;
 
 /** The state changes of a task that move its linked issue's status. */
 export const LinearTransition = {

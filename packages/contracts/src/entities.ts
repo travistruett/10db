@@ -980,6 +980,11 @@ export const TaskDto = z.object({
    * `acceptanceCriteria` is left out; absent on the task's own read, where it is `acceptanceCriteria.length`.
    */
   criteriaCount: z.number().optional(),
+  /**
+   * Set on a live task read from the project's list when its project works from Linear and the task reports to
+   * no issue, its own or its source's: the Board marks it. Absent otherwise, and on the task's own read.
+   */
+  linearUnlinked: z.literal(true).optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),
