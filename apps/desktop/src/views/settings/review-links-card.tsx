@@ -98,6 +98,8 @@ function failureWords(failure: ReviewRoadFailure): string {
       return "The router doesn't know this Mac any more. Disconnect and connect again.";
     case ReviewRoadFailure.TunnelDown:
       return 'No answer came back through the tunnel in 20 seconds.';
+    case ReviewRoadFailure.TunnelNotReached:
+      return "Cloudflare hasn't reached the new tunnel yet. It can take a few minutes after Connect; Test again.";
     case ReviewRoadFailure.DoorRefused:
       return "The door refused the router's signature: the door key at the router isn't this Mac's. Disconnect and connect again.";
     case ReviewRoadFailure.CpuLimit:
@@ -217,7 +219,12 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
         label="Test"
         description="Asks the router for one signed request through the tunnel to this Mac."
         below={
-          test.isError ? (
+          test.isPending ? (
+            <Text size="xs" c="dimmed">
+              Waiting for an answer through the tunnel. Right after Connect, Cloudflare can take up
+              to a minute to reach the new tunnel.
+            </Text>
+          ) : test.isError ? (
             <Text size="xs" c="red">
               {refusalWords(test.error)}
             </Text>

@@ -27,7 +27,10 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   wrote, and an undo that fails names the install left at the router. The setup key is never stored or
   logged. Test holds the road and calls `POST /check` until it is ok or 20 s have passed on the injected
   clock, 1 s apart; only the first call hashes a password, so only it reports `cpu_limit`. The door's 401
-  is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. Connect is refused while a link row is
+  is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. While every answer is 522 (a new tunnel
+  name Cloudflare's edge hasn't reached yet, for up to about a minute after Connect) it waits 60 s instead,
+  then answers `tunnel_not_reached`. `road-wait.ts` (`createRoadWatch`) holds that rule for Test and the
+  links' road check alike. Connect is refused while a link row is
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
