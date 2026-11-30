@@ -87,6 +87,17 @@ async function toolsAreInstalled(page: Page): Promise<void> {
   });
 }
 
+const PageTotal = z.looseObject({ total: z.number() });
+
+/** How many rows Open holds for the spec's project. */
+async function openTotal(request: APIRequestContext): Promise<number> {
+  const response = await request.get(
+    `${daemonUrl}/inbox/page?state=open&pageSize=1&project=${projectId}`,
+    { headers: auth, maxRetries: 2 },
+  );
+  return PageTotal.parse(await response.json()).total;
+}
+
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
@@ -481,6 +492,36 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await expect(row).toHaveCount(0);
 });
 
+test("a status is in Activity, not in Open, and it is not the builder's", async ({
+  page,
+  request,
+}) => {
+  const title = 'Greet in the e2e, waiting for a lane';
+  const openBefore = await openTotal(request);
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-status-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, title }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl(''));
+  await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
+  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+  const after = await openTotal(request);
+  expect(after).toBe(openBefore);
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(title) }),
+  ).toBeVisible();
+});
+
 const YourWatchpoints = z.array(z.looseObject({ key: z.string(), loudness: z.string() }));
 const HELD_TASK = 'Greet in the held e2e';
 const HELD_PR = 'https://github.com/e2e/held/pull/1';
@@ -532,7 +573,7 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
     );
     await page.goto(inboxUrl(''));
-    const row = rowsOf(page).filter({ hasText: `Look at these changes: ${HELD_TASK}` });
+    const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
     await row.click();
     // A held card names the pull request and the watchpoint's verdict, and answers Merge or Send Back.
     await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
@@ -863,8 +904,17 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await laptopStandIn.close();
     laptopStandIn = undefined;
     expect(sinceThisMac().filter((sent) => onHost(sent.url))).toEqual([]);
+    // Add Host for the paired host's name shows it, asking for no code, so the host keeps one device for this Mac.
     await rail.getByRole('button', { name: 'Host: This Mac' }).click();
-    await menu.getByRole('menuitem', { name: 'mac', exact: true }).click();
+    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
+    await expect(addHost.or(leaveThisMac)).toBeVisible();
+    if (await leaveThisMac.isVisible()) {
+      await leaveThisMac.getByRole('button', { name: 'Stop and Add Host' }).click();
+    }
+    await addHost.getByLabel('Host Name').fill(fqdn);
+    await expect(addHost.getByText('Already paired with mac')).toBeVisible();
+    await expect(addHost.getByLabel('Code')).toHaveCount(0);
+    await addHost.getByRole('button', { name: 'Show mac' }).click();
     await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
@@ -955,8 +1005,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
     await page.goto('/settings/devices');
 
-    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
-    // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.
+    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry and its
+    // Keychain item: a 401 may come from another 10db at the host's address. One device was added, so showing the
+    // host through Add Host paired nothing again. The phone's Chromium reads as a Mac too, and both are named
+    // "Mac", so its row is found by the device it added.
     await expect(pairDialog).toBeHidden();
     const devicesAfter = await deviceIds();
     const added = devicesAfter.filter((id) => !devicesBefore.includes(id));
@@ -968,8 +1020,20 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toBeVisible();
     await expect(laptop.getByLabel('Code')).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
-    expect(shell.state()).toMatchObject({ selected: hostUrl, paired: [] });
+    await expect(laptop.getByText(/^mac didn't accept this Mac's key\./)).toBeVisible();
+    expect(shell.state()).toMatchObject({
+      selected: hostUrl,
+      paired: [hostUrl],
+      rejected: [hostUrl],
+    });
     expect(shell.state().hosts.map((host) => host.url)).toEqual([hostUrl]);
+    await shot('pair-again-rejected');
+    // Remove drops the host and its key and goes back to This Mac.
+    await laptop.getByRole('button', { name: 'Remove mac' }).click();
+    await expect.poll(() => shell.state().selected).toBeNull();
+    expect(shell.state()).toMatchObject({ hosts: [], paired: [], rejected: [] });
+    await expect(rail).toBeVisible();
+    await expect(rail.getByRole('button', { name: /^Host: / })).toHaveCount(0);
 
     // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
     await standIn.close();

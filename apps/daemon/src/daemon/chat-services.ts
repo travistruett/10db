@@ -17,7 +17,6 @@ import { startGoalDiscussion } from '../goals';
 import { folderView, type FolderHold } from '../folder-hold';
 import type { Logger } from '../log';
 import type { ChatChanges } from './chat-changes';
-import type { PendingOpens } from '../pass';
 
 // Sessions spec §10: a chat's own routes. Its conversation is served by the conversation routes.
 
@@ -58,7 +57,6 @@ export function createChatApiServices(deps: {
   readonly work: ChatWorkService;
   readonly takeover: TakeoverService;
   readonly folderHold: FolderHold;
-  readonly pendingOpens: Pick<PendingOpens, 'view'>;
   /** Runs git in a checkout and answers its stdout: the branch Your folder is on. */
   readonly git: (repo: string, args: readonly string[]) => Promise<string>;
   /** What a session changed, read from its root. */
@@ -121,7 +119,6 @@ export function createChatApiServices(deps: {
         projectId,
         branch === '' ? null : branch,
         deps.folderHold.holders(projectId),
-        deps.pendingOpens.view(projectId),
       );
     },
     chatModels: (projectId) => chat.models(projectId),

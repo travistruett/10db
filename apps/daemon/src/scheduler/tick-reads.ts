@@ -29,6 +29,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
+import { startWait } from '../runner';
 
 type DeadlockPairs = ReturnType<ReturnType<typeof queuingPairsReader>>;
 
@@ -54,12 +55,12 @@ export interface TickReads {
   batch(id: BatchId | null): BatchDto | null;
   /** The pass that still holds the task as a pass task, if any. */
   passOf(task: QueuedTask): PassDto | undefined;
-  /** The project's oldest pass that still holds Your folder, if any. */
-  folderPass(projectId: ProjectId): PassDto | undefined;
   /** Each active project's open, closing or abandoning pass. */
   openPasses(): readonly OpenPass[];
   /** Whether the run has had a session. */
   hasSession(id: WorkstreamId): boolean;
+  /** When the run may start again after sessions that failed before their first prompt; null when it waits for nothing. */
+  startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
   claimConflict(ask: ClaimAsk): ReturnType<typeof claimConflictIn>;
@@ -87,6 +88,7 @@ export function createTickReads(db: DbReader): TickReads {
   let active: ProjectDto[] | null = null;
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
+  const startsAfter = new Map<WorkstreamId, Date | null>();
 
   const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
 
@@ -101,13 +103,6 @@ export function createTickReads(db: DbReader): TickReads {
       const pass = must(read.passes.get(task.passId), 'pass', task.passId);
       return passHoldsTasks(pass.state) ? pass : undefined;
     },
-    folderPass(projectId) {
-      return livePasses()
-        .filter((pass) => pass.projectId === projectId)
-        .toSorted((a, b) =>
-          a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
-        )[0];
-    },
     openPasses() {
       return (active ??= listActiveProjects(db)).flatMap((project) => {
         const pass = livePasses().find(
@@ -117,6 +112,12 @@ export function createTickReads(db: DbReader): TickReads {
       });
     },
     hasSession: (id) => read.started.has(id),
+    startsAfter(id) {
+      // A run with no session has none to have failed; read the others' sessions once per tick.
+      if (!read.started.has(id)) return null;
+      if (!startsAfter.has(id)) startsAfter.set(id, startWait(db, id).until);
+      return startsAfter.get(id) ?? null;
+    },
     dependencyWaits(taskId) {
       if (!read.dependents.has(taskId)) return [];
       const known = waits.get(taskId) ?? dependencyWaits(db, taskId);

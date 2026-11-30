@@ -66,7 +66,7 @@ const takeOutDeps = (world: PassWorld, git: Git = world.h.git) => ({
   wrote: (): Promise<void> => Promise.resolve(),
 });
 
-const read = (world: PassWorld, rel: string) => readFileSync(join(world.h.repo, rel), 'utf8');
+const read = (world: PassWorld, rel: string) => readFileSync(join(world.copy, rel), 'utf8');
 const notices = (world: PassWorld) =>
   listTaskThreadRows(world.h.store.db, world.settings.id)
     .filter((m) => m.kind === 'notice')
@@ -78,15 +78,11 @@ const notices = (world: PassWorld) =>
  */
 async function worked(): Promise<PassWorld> {
   stopped = [];
-  const world = await openPassWorld({
-    before: ({ write }) => {
-      write('src/settings/page.tsx', 'edited before the pass\n');
-    },
-  });
+  const world = await openPassWorld();
   const turn = world.startTurn(world.settings);
   world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
   world.write('src/settings/new.tsx', 'added in the turn\n');
-  unlinkSync(join(world.h.repo, 'src/settings/old.tsx'));
+  unlinkSync(join(world.copy, 'src/settings/old.tsx'));
   await keepTurnWork(world.deps, { workstreamId: world.runOf(world.settings), turnId: turn.id });
   world.endTurn(turn);
   world.write('src/settings/new.tsx', 'added in the turn\nand by hand\n');
@@ -98,26 +94,24 @@ function expectTakenOut(world: PassWorld, label: string): void {
   const db = world.h.store.db;
   const task = getTask(db, world.settings.id);
   // The page's files are as they were before the pass: the earlier edit back, the task's file gone.
-  expect.soft(read(world, 'src/settings/page.tsx'), label).toBe('edited before the pass\n');
+  expect.soft(read(world, 'src/settings/page.tsx'), label).toBe('settings\n');
   expect.soft(read(world, 'src/settings/old.tsx'), label).toBe('old\n');
-  expect.soft(existsSync(join(world.h.repo, 'src/settings/new.tsx')), label).toBe(false);
+  expect.soft(existsSync(join(world.copy, 'src/settings/new.tsx')), label).toBe(false);
   // The folder's own index was refreshed for the file put back as HEAD has it.
-  expect
-    .soft(world.h.git$('diff-files', '--name-only'), label)
-    .not.toContain('src/settings/old.tsx');
+  expect.soft(world.git$('diff-files', '--name-only'), label).not.toContain('src/settings/old.tsx');
   // Its work, the hand edit and the untracked file included, is at its own ref.
   const ref = keptRef(task.id);
   expect
-    .soft(world.h.git$('show', `${ref}:src/settings/new.tsx`), label)
+    .soft(world.git$('show', `${ref}:src/settings/new.tsx`), label)
     .toBe('added in the turn\nand by hand');
   expect
-    .soft(world.h.git$('show', `${ref}:src/settings/page.tsx`), label)
+    .soft(world.git$('show', `${ref}:src/settings/page.tsx`), label)
     .toBe('edited before the pass\nand in the turn');
   expect
-    .soft(world.h.git$('for-each-ref', passKeptRef(world.opened.pass.id, task.id)), label)
+    .soft(world.git$('for-each-ref', passKeptRef(world.opened.pass.id, task.id)), label)
     .toBe('');
   expect.soft(getTaskKeptWork(db, task.id), label).toEqual({
-    keptSha: world.h.git$('rev-parse', ref),
+    keptSha: world.git$('rev-parse', ref),
     keptBaseSha: world.opened.pass.startSha,
   });
   // Back on the Board, open, with its thread and no pass; its run cancelled, its page released.
@@ -128,7 +122,7 @@ function expectTakenOut(world: PassWorld, label: string): void {
   expect.soft(lastTakeOut(db, task.id), label).toMatchObject({ step: TakeOutStep.Done, left: [] });
   // The other page is untouched, and the branch never moved.
   expect.soft(read(world, 'src/people/page.tsx'), label).toBe('people\n');
-  expect.soft(world.h.git$('rev-parse', 'HEAD'), label).toBe(world.opened.pass.startSha);
+  expect.soft(world.git$('rev-parse', 'HEAD'), label).toBe(world.opened.pass.startSha);
 }
 
 describe('takeOut', () => {
@@ -149,7 +143,7 @@ describe('takeOut', () => {
           taskId: w.settings.id,
           passId: w.opened.pass.id,
           tookOut: true,
-          keptSha: w.h.git$('rev-parse', keptRef(w.settings.id)),
+          keptSha: w.git$('rev-parse', keptRef(w.settings.id)),
           stillChanging: [],
           left: [],
         });
@@ -180,10 +174,10 @@ describe('takeOut', () => {
           passId: w.opened.pass.id,
           step: TakeOutStep.Done,
         });
-        expect.soft(read(w, 'src/settings/page.tsx'), label).toBe('edited before the pass\n');
-        expect.soft(existsSync(join(w.h.repo, 'src/settings/new.tsx')), label).toBe(false);
+        expect.soft(read(w, 'src/settings/page.tsx'), label).toBe('settings\n');
+        expect.soft(existsSync(join(w.copy, 'src/settings/new.tsx')), label).toBe(false);
         expect
-          .soft(w.h.git$('show', `${keptRef(w.settings.id)}:src/settings/new.tsx`), label)
+          .soft(w.git$('show', `${keptRef(w.settings.id)}:src/settings/new.tsx`), label)
           .toBe('added in the turn\nand by hand\nand after Add Page');
       }
     },
@@ -193,7 +187,7 @@ describe('takeOut', () => {
     stopped = [];
     w = await openPassWorld();
     // A sign-off landed the file on the pass's branch.
-    const landed = w.h.commit('src/settings/page.tsx', 'landed on the pass branch\n');
+    const landed = w.commit('src/settings/page.tsx', 'landed on the pass branch\n');
     w.write('src/settings/page.tsx', 'landed on the pass branch\nthen the task\n');
     await takeOutSteps(takeOutDeps(w), { taskId: w.settings.id, within: TakeOutWithin.Alone });
     expect(read(w, 'src/settings/page.tsx')).toBe('landed on the pass branch\n');
@@ -235,7 +229,7 @@ describe('takeOut', () => {
         { taskId: w.settings.id, within: TakeOutWithin.Alone },
       );
       // The file went back to its earlier uncommitted content, outside every claim now.
-      expect(read(w, 'src/settings/page.tsx')).toBe('edited before the pass\n');
+      expect(read(w, 'src/settings/page.tsx')).toBe('settings\n');
       await change('src/settings/page.tsx');
       expect(strays()).toEqual([]);
 
@@ -254,8 +248,8 @@ describe('takeOut', () => {
     stopped = [];
     w = await openPassWorld();
     const start = w.opened.pass.startSha;
-    const earlier = w.h.git$('commit-tree', '-p', start, '-m', 'Earlier', `${start}^{tree}`);
-    w.h.git$('update-ref', keptRef(w.settings.id), earlier);
+    const earlier = w.git$('commit-tree', '-p', start, '-m', 'Earlier', `${start}^{tree}`);
+    w.git$('update-ref', keptRef(w.settings.id), earlier);
     const saved = { keptSha: earlier, keptBaseSha: start };
     w.h.state.write((ctx) => {
       setTaskKeptWork(ctx, w.settings.id, saved);
@@ -264,7 +258,7 @@ describe('takeOut', () => {
     await takeOutSteps(takeOutDeps(w), { taskId: w.settings.id, within: TakeOutWithin.Alone });
 
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toEqual(saved);
-    expect(w.h.git$('rev-parse', keptRef(w.settings.id))).toBe(earlier);
+    expect(w.git$('rev-parse', keptRef(w.settings.id))).toBe(earlier);
 
     w.h.state.write((ctx) => {
       setAbandonStep(ctx, w.opened.pass.id, AbandonStep.Abandoning);
@@ -290,7 +284,7 @@ describe('takeOut', () => {
         await grantSharedHold(w.deps, { workstreamId: w.runOf(w.settings), area: 'src' });
         w.write('src/button.ts', 'a shared button\n');
         // The builder moved Your folder off the pass's branch: nothing of the page can be kept.
-        w.h.git$('switch', '-q', 'main');
+        w.git$('switch', '-q', '-c', 'elsewhere');
 
         await expect(
           takeOut(takeOutDeps(w), { taskId: w.settings.id, within: TakeOutWithin.Alone }),
@@ -465,9 +459,9 @@ describe('takeOut', () => {
       });
       expect.soft(result.tookOut).toBe(true);
       expect.soft(read(w, 'src/settings/page.tsx')).toBe('settings\n');
-      expect.soft(existsSync(join(w.h.repo, 'src/settings/new.tsx'))).toBe(false);
+      expect.soft(existsSync(join(w.copy, 'src/settings/new.tsx'))).toBe(false);
       for (const ref of [keptRef(w.settings.id), passKeptRef(pass, w.settings.id)])
-        expect.soft(w.h.git$('for-each-ref', ref), ref).toBe('');
+        expect.soft(w.git$('for-each-ref', ref), ref).toBe('');
       expect.soft(getTaskKeptWork(db, w.settings.id)).toBeNull();
       expect.soft(getTask(db, w.settings.id)).toMatchObject({ passId: null, status: 'open' });
       expect.soft(notices(w).at(-1)).toBe('Discarded from Polish; its changes were deleted.');
@@ -487,10 +481,10 @@ describe('takeOut', () => {
       );
       expect.soft(read(w, 'src/people/page.tsx')).toBe('people\n');
       for (const ref of [keptRef(w.people.id), passKeptRef(pass, w.people.id)])
-        expect.soft(w.h.git$('for-each-ref', ref), ref).toBe('');
+        expect.soft(w.git$('for-each-ref', ref), ref).toBe('');
       expect.soft(getTask(db, w.people.id)).toMatchObject({ passId: null, status: 'cancelled' });
       // The branch never moved.
-      expect.soft(w.h.git$('rev-parse', 'HEAD')).toBe(w.opened.pass.startSha);
+      expect.soft(w.git$('rev-parse', 'HEAD')).toBe(w.opened.pass.startSha);
     },
   );
 });
@@ -553,7 +547,6 @@ describe('leavePassForBoard', () => {
             baseBranch: 'main',
             repo: null,
             taskIds: [task.id],
-            dirt: [],
           });
           insertTakeOut(ctx, { taskId: task.id, passId, drops: [] });
         });

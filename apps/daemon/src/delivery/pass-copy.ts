@@ -223,7 +223,12 @@ export async function cutPassCopy(
           loginOutputTail(steps.installed.tail),
         );
       case 'made': {
-        const repo = githubOrigin ? githubRepoOf(await ctx.git.pinnedPushUrl(main)) : null;
+        // A local project with a GitHub origin still opens its record pull request there. A push pin that no
+        // longer matches the origin leaves the pass without one; it doesn't fail the copy.
+        const repo =
+          (await ctx.git.remoteUrl(main, 'origin')) !== null
+            ? await ctx.git.pinnedPushUrl(main).then(githubRepoOf, () => null)
+            : null;
         ctx.state.write((w) => {
           if (steps.baseSha !== pass.startSha) setPassStart(w, passId, steps.baseSha);
           if (repo !== null) patchBatch(w, batch.id, { repo });
@@ -364,9 +369,18 @@ export async function preparePassCopy(
     );
     if (!live() || done.kind === 'stopped') return;
     if (done.kind === 'cannot') {
-      fail(PassCopyStep.Setup, done.problem, done.tried, '');
+      fail(PassCopyStep.Setup, done.problem, done.tried, done.tail ?? '');
       return;
     }
+    // The commands are saved, so the app starts as any pass's does: its address is then the pass's.
+    set({ state: PassCopyState.Starting, problem: null, tail: null });
+    const up = await deps.apps.ensure(passId, signal);
+    if (!live()) return;
+    if (!up.up) {
+      fail(PassCopyStep.App, up.problem, up.tried, up.tail);
+      return;
+    }
+    if (up.appUrl !== null) set({ appUrl: up.appUrl });
     state = PassCopyState.PuttingBack;
   }
 

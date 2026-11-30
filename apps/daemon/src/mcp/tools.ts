@@ -1,6 +1,5 @@
 import {
   AreaRole,
-  BuilderOwns,
   CardDecider,
   ClaimKind,
   currentStep,
@@ -96,6 +95,7 @@ import {
   type ClaimRow,
   type DbReader,
   type Json,
+  type TaskScope,
 } from '@10db/db';
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
@@ -103,7 +103,7 @@ import {
   checkoutOf,
   laneBranchOf,
   MIGRATIONS_HAZARD,
-  runBaseRef,
+  ownChangedPaths,
   runCommits,
   type DependencyChanges,
   type MigrationsBase,
@@ -112,6 +112,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
@@ -124,8 +125,10 @@ import {
   askPlanReview,
   planReviewRoute,
   postNotice,
+  ProposalChoice,
   proposalCardBody,
   proposalFiling,
+  proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
 } from '../inbox';
@@ -133,15 +136,7 @@ import type { InboxService, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
-import {
-  askMoveToCopy,
-  askShared,
-  grantSharedHold,
-  keepCommitToolPaths,
-  moveToCopyInstruction,
-  passHazardAsk,
-  slowPageLine,
-} from '../pass';
+import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { pageAreaRoutes } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
@@ -170,6 +165,14 @@ import type { ReviewerRuns } from '../shape';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
 import { answerAway, routedToPerson, type AwayLane } from '../trust';
+
+function ownScope(task: TaskDto): TaskScope {
+  return {
+    goalId: task.goalId ?? null,
+    externalKind: task.external?.kind ?? null,
+    externalId: task.external?.id ?? null,
+  };
+}
 
 export interface McpDeps {
   readonly protectedPaths: readonly ProtectedPath[];
@@ -231,6 +234,8 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
+  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
+  readonly copySetup?: SetupHandOver;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
   /** Each lane session's browser; absent, a lane is not offered the browser tools. */
@@ -351,7 +356,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
@@ -471,16 +476,11 @@ export function createToolHandlers(
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
-  const recordClaim = (
-    opId: string,
-    settled: ClaimResult,
-    line: string | null = null,
-  ): Out<'request_claim'> => {
+  const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
       const recorded = findToolOp(ctx.tx, workstreamId, opId);
       if (recorded) return McpToolOutputs.request_claim.parse(recorded.result);
-      if (line !== null) insertSystemNotice(ctx, getWorkstream(ctx.tx, workstreamId).taskId, line);
       return record(
         'request_claim',
         opId,
@@ -701,6 +701,7 @@ export function createToolHandlers(
                 projectId: project.id,
                 workstreamId,
                 ownTaskId: getWorkstreamRow(db, workstreamId).taskId,
+                ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
                 title: input.title,
                 body: input.body,
               },
@@ -783,10 +784,19 @@ export function createToolHandlers(
               kind: 'proposal',
               title: input.title,
               body: proposalCardBody(input.body, reason, input.costs),
-              options: [
-                { label: 'accept', description: 'Accept the proposal' },
-                { label: 'reject', description: 'Reject it' },
-              ],
+              options:
+                input.kind === ProposalKind.NewTask
+                  ? [
+                      {
+                        label: ProposalChoice.CreateTask,
+                        description: 'Add it to the Board as a task',
+                      },
+                      { label: ProposalChoice.NotNow, description: 'Leave it out' },
+                    ]
+                  : [
+                      { label: 'accept', description: 'Accept the proposal' },
+                      { label: 'reject', description: 'Reject it' },
+                    ],
               recommendation: null,
               category: QuestionCategory.Product,
               urgency: Urgency.Low,
@@ -802,7 +812,12 @@ export function createToolHandlers(
                   : {}),
                 ...decisionDetail({
                   decider: CardDecider.Builder,
-                  owns: BuilderOwns.ProductAndTaste,
+                  owns: proposalOwns({
+                    title: input.title,
+                    body: input.body,
+                    kinds: declared,
+                    known,
+                  }),
                 }),
               },
               foldKey: null,
@@ -820,6 +835,27 @@ export function createToolHandlers(
           const joinRepeat = (found: ProposalRepeat): Out<'propose'> | null => {
             if (found.kind === 'task') {
               const task = getTask(ctx.tx, found.taskId);
+              if (task.status === TaskStatus.Done) {
+                // A builder who asked to decide every proposal still decides this one.
+                if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled)) return null;
+                const lane = getTask(ctx.tx, ws.taskId);
+                insertSystemNotice(
+                  ctx,
+                  task.id,
+                  `The lane of "${lane.title}" proposed "${input.title}", which 10db took to be work this finished task already did, so it raised no card for it.\n\n${input.body}`,
+                );
+                resolveProposal(ctx, proposalId, {
+                  status: 'rejected',
+                  rationale: `Repeats done task ${task.id}`,
+                });
+                recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+                return {
+                  proposalId,
+                  taskId: task.id,
+                  principleId: null,
+                  note: `This was taken to repeat the finished task "${task.title}" (${task.id}), so 10db raised no card. If it is really new work, propose it again and name what that task left out or got wrong.`,
+                };
+              }
               if (task.status !== TaskStatus.Open) return null;
               const lane = getTask(ctx.tx, ws.taskId);
               insertSystemNotice(
@@ -908,7 +944,7 @@ export function createToolHandlers(
           });
           if (!filing.file) return raiseCard(filing.reason);
           if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
-            return raiseCard('you asked to decide these yourself', DecisionRule.ProposalFiled);
+            return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);
           // A small proposal, or a prerequisite of the lane's task, with no kind that asks for a card
           // would guard nothing the Icebox does not.
           const prerequisite = input.prerequisite === true;
@@ -993,7 +1029,7 @@ export function createToolHandlers(
     request_claim: async (input) => {
       const done = prior(input.opId, McpToolName.RequestClaim);
       if (done !== undefined) return McpToolOutputs.request_claim.parse(done);
-      const { project, task } = context();
+      const { project } = context();
       // A name that is a project hazard is a hazard claim whatever kind the agent sent; claims are keyed on (kind, name).
       const hazardNames = project.hazards.map((h) => h.name);
       const areaNames = project.areas.map((a) => a.name);
@@ -1019,34 +1055,6 @@ export function createToolHandlers(
           queuedRefusal(db, workstreamId, behind, { kind, name: input.name }),
         );
       }
-      // A pass page asking for migrations or deps leaves Your folder for a copy where the project
-      // allows copies: the builder is asked to move it, and the claim is refused meanwhile. A page
-      // never holds one: its launch claims only its pass's areas.
-      const passAsk =
-        kind === ClaimKind.Hazard
-          ? passHazardAsk(db, project, task, input.name)
-          : ({ kind: 'none' } as const);
-      if (passAsk.kind === 'move')
-        return deps.state.write((ctx) => {
-          const asked = askMoveToCopy(ctx, {
-            pass: passAsk.pass,
-            taskId: task.id,
-            workstreamId,
-            cause: { hazard: input.name },
-          });
-          return record(
-            'request_claim',
-            input.opId,
-            {
-              granted: false,
-              heldBy: null,
-              inboxId: asked.inboxId,
-              waiting: false,
-              instruction: moveToCopyInstruction(input.name, asked.notNow),
-            },
-            ctx,
-          );
-        });
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
       const shared = sharedGrantOf(kind, input.name, input.reason, signal);
       // A claim another task holds is waited for, not given up on. Every call for the claim joins the
@@ -1152,13 +1160,7 @@ export function createToolHandlers(
           };
         }
         if (!settled.granted && settled.queued) deps.askedToHandOff(sessionId);
-        return recordClaim(
-          input.opId,
-          settled,
-          settled.granted && passAsk.kind === 'slow'
-            ? slowPageLine(input.name, passAsk.wholeProject)
-            : null,
-        );
+        return recordClaim(input.opId, settled);
       } finally {
         clearTimeout(timer);
       }
@@ -1661,7 +1663,7 @@ export function createToolHandlers(
         (await deps.git.head(checkout));
       const base = row.baseHead ?? head;
       const [changed, run] = await Promise.all([
-        deps.git.changedFilesSince(checkout, base, runBaseRef(db, row, checkout)),
+        ownChangedPaths({ db, git: deps.git }, row, checkout, base),
         runCommits({ db, git: deps.git }, row, checkout, base, head),
       ]);
       const commits = [...run.commits];

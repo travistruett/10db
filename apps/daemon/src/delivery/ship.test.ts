@@ -1099,7 +1099,8 @@ describe('a pull request whose change hit a watchpoint set to Hold', () => {
     return createInboxService({
       state: h.state,
       onParkedAnswer: () => undefined,
-      onWatchpointAnswer: (ctx, item, answer) => answers.onAnswerInWrite(ctx, item, answer),
+      onWatchpointAnswer: (ctx, item, answer, answerer) =>
+        answers.onAnswerInWrite(ctx, item, answer, answerer),
     });
   }
 

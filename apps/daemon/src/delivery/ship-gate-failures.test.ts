@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { BatchDto, ProjectInput } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -17,7 +17,7 @@ import type { GateRunner } from '../verify';
 import { shipFailureFoldKey } from './cards';
 import { readGateFix } from './gate-fix';
 import { DEFAULT_DELIVERY_LIMITS, type PutBackKeptWork } from './index';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 const PAGES: Partial<ProjectInput> = {
   areas: [
@@ -136,8 +136,13 @@ describe('a shipping gate that fails', () => {
       { leaseMs: 60_000, putBack: nothingKept },
     );
     const batchId = opened.batch.id;
-    h.commit('.gitignore', '.gate/\n');
-    h.commit('src/settings/page.test.ts');
+    const copy = copyFolderOf(h.ctx, opened);
+    for (const path of ['.gitignore', 'src/settings/page.test.ts']) {
+      mkdirSync(dirname(join(copy, path)), { recursive: true });
+      writeFileSync(join(copy, path), path === '.gitignore' ? '.gate/\n' : `${path}\n`);
+      h.gitAt(copy, 'add', path);
+      h.gitAt(copy, 'commit', '-q', '-m', `Add ${path}`);
+    }
     const tasks = listTasks(h.store.db, h.project.id).length;
     // A pass's batch is never shipped by `checkBatch`: its runs are settled, then it is sent to ship.
     for (const ws of listWorkstreams(h.store.db, { batchId })) h.settle(ws.id, 'DONE');

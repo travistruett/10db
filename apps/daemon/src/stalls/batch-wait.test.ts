@@ -13,7 +13,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { raiseWaitCard } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
-import { createInboxService, type InboxService } from '../inbox';
+import {
+  createInboxService,
+  createStatusSweep,
+  STATUS_ESCALATES_AFTER_MS,
+  type InboxService,
+} from '../inbox';
 import { silentLogger } from '../log';
 import { createStallCardAnswers, stallCardOf } from './card';
 import { createStallSweep } from './sweep';
@@ -73,6 +78,13 @@ describe('a shipping batch past the stall threshold', () => {
     const { batch, sweep, stuck, waitCards } = shippingBatch();
     clock.advance(STALL.batchMovingMs + 60_000);
     sweep.sweep();
+    // A quiet batch is a status until its deadline, then the builder's ask.
+    expect(stuck()[0]?.options).toEqual([]);
+    // The status sweep turns it into the ask once its deadline has passed.
+    const statuses = createStatusSweep({ state, clock, logger: silentLogger });
+    statuses.start();
+    clock.advance(STATUS_ESCALATES_AFTER_MS + 60_000);
+    statuses.stop();
     const [first] = stuck();
     // Abandon Batch is not the only way out: one answer loses no work.
     expect(first?.options.map((o) => o.label)).toEqual(['Keep Waiting', 'Abandon Batch']);

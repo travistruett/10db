@@ -1,5 +1,8 @@
 import {
   Approval,
+  CARD_RESOLUTION,
+  type BatchDto,
+  type CardResolution,
   BuilderOwns,
   ConflictError,
   InboxKind,
@@ -14,6 +17,7 @@ import {
   TaskStatus,
   WorkstreamId,
   WorkstreamState,
+  type BatchId,
   type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
@@ -24,6 +28,9 @@ import {
   Urgency,
 } from '@10db/contracts';
 import {
+  findOpenByFoldKey,
+  getBatch,
+  updateInboxItem,
   approvePrecedent,
   approveSkips,
   isLocalCopy,
@@ -46,6 +53,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
+import { guardrailOf } from '../guardrails';
 import { coverageLinesOf, coverageSection } from '../evals';
 import {
   flagCard,
@@ -57,8 +65,9 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
-import { runBaseRef } from './base-ref';
+import { ownChangedPaths } from './run-commits';
 import { checkoutOf } from './checkout';
+import { guardrailHoldCardKey, holdRootOf } from './guardrail-hold';
 import { followUpStart } from './follow-up-start';
 import { sourceStateOf } from './skip-follow-up';
 
@@ -70,6 +79,10 @@ import { sourceStateOf } from './skip-follow-up';
 export const SKIPPED_DETAIL = 'skippedRun';
 /** The detail key set when the item lists config the run wrote. */
 const CONFIG_DETAIL = 'listsConfig';
+/** The heading of the body's config section, and the one earlier cards carry. */
+const CONFIG_HEADING =
+  'Settings files this task changed, which run programs on your machine once they are in place:';
+const EARLIER_CONFIG_HEADING = 'Config this task wrote, which runs only after you approve it:';
 
 /** The answers the item offers; the card shows them as written. */
 export const SkippedChoice = {
@@ -86,6 +99,12 @@ export interface SkippedCardDeps {
   readonly state: StateStore;
   readonly git: Pick<Git, 'changedFilesSince' | 'head'>;
   readonly log: Logger;
+}
+
+/** Whether the pull request `batchId` ships into has an open guardrail hold card. */
+function holdCardOpen(db: DbReader, projectId: ProjectId, batchId: BatchId): boolean {
+  const batch = getBatch(db, batchId);
+  return findOpenByFoldKey(db, projectId, guardrailHoldCardKey(holdRootOf(batch))) !== undefined;
 }
 
 /** What clears a skip no follow-up can run, in the builder's words. */
@@ -166,7 +185,10 @@ function bodyOf(skips: readonly SkippedActionDto[], config: readonly string[] | 
   }
   if (config === null) lines.push('', "10db couldn't read which config files this task changed.");
   else if (config.length > 0) {
-    lines.push('', 'Config this task wrote, which runs only after you approve it:');
+    lines.push(
+      '',
+      'Settings files this task changed, which run programs on your machine once they are in place:',
+    );
     for (const path of config) lines.push(`- ${oneLine(path)}`);
   }
   return lines.join('\n').replace(/^\n+/, '');
@@ -238,7 +260,7 @@ async function changedPaths(
     // Read first: a commit after it is read again by the next check, never skipped.
     const head = await deps.git.head(checkout);
     return {
-      paths: await deps.git.changedFilesSince(checkout, from, runBaseRef(db, row, checkout)),
+      paths: await ownChangedPaths({ db, git: deps.git }, row, checkout, from),
       head,
     };
   } catch (error) {
@@ -268,7 +290,15 @@ export async function raiseSkippedCard(
   const config = pass
     ? { paths: [], head: null }
     : await changedPaths(deps, workstreamId, lastConfigHead(db, workstreamId));
-  const written = config === null ? null : writtenConfig(config.paths);
+  // A guardrail path the run's held pull request already shows on its hold card (Merge, Close) is that card's
+  // to approve, so it is left off this one. With no open hold card (a local copy, a failed run, a pull request
+  // not read yet) this card is the only notice of it, so every config path stays listed. A hold card raised
+  // later leaves this card as it was.
+  const holdOpen = row.batchId !== null && holdCardOpen(db, row.projectId, row.batchId);
+  const written =
+    config === null
+      ? null
+      : writtenConfig(config.paths).filter((path) => !holdOpen || guardrailOf(path) === null);
   const configHead = config?.head ?? null;
   const through = skips.at(-1)?.id ?? last ?? null;
   deps.state.write((ctx: WriteContext) => {
@@ -574,4 +604,76 @@ function insertFollowUp(
   if (makeRoutine !== null)
     makeKindsRoutine(ctx, row.projectId, approved, makeRoutine.sourceInboxId, makeRoutine.told);
   return task;
+}
+
+/** The card's body with the `held` paths taken out of its config section, and what is left in it. */
+function withoutHeldConfig(
+  body: string,
+  held: ReadonlySet<string>,
+): {
+  body: string;
+  changed: boolean;
+  config: number;
+  skips: boolean;
+} {
+  const lines = body.split('\n');
+  const at = lines.findIndex((l) => l === CONFIG_HEADING || l === EARLIER_CONFIG_HEADING);
+  // A call listed in the card, approvable or not, keeps it open.
+  const skips = lines.some((l) =>
+    /^(10db skipped \d+ calls? |Skipped, and not something|Questions it would have asked)/.test(l),
+  );
+  if (at === -1) return { body, changed: false, config: 0, skips };
+  let end = at + 1;
+  while (lines[end]?.startsWith('- ') === true) end += 1;
+  const kept = lines.slice(at + 1, end).filter((l) => !held.has(l.slice(2)));
+  if (kept.length === end - at - 1) return { body, changed: false, config: kept.length, skips };
+  const head = lines.slice(0, at);
+  const tail = lines.slice(end);
+  if (kept.length === 0 && head.at(-1) === '') head.pop();
+  const out = [...head, ...(kept.length === 0 ? [] : [lines[at] ?? '', ...kept]), ...tail];
+  return { body: out.join('\n'), changed: true, config: kept.length, skips };
+}
+
+/**
+ * Brings the open skipped cards of the batches that ship into `root`'s pull request in line with its new hold
+ * card, inside the write that raises it: the guardrail paths the hold card now carries leave their config
+ * section, and a card left with no skipped call and no path is resolved. Only the paths the hold card lists
+ * (`hits`) leave; with `hits` null (the diff could not be read) nothing does. Cards of other pull requests stay
+ * as they are.
+ */
+export function dropHeldConfigFromSkippedCards(
+  w: WriteContext,
+  root: BatchDto,
+  hits: readonly { readonly path: string }[] | null,
+): void {
+  if (hits === null || hits.length === 0) return;
+  const held = new Set(hits.map((hit) => hit.path));
+  for (const item of listInbox(w.tx, { states: [InboxState.Open], projectId: root.projectId })) {
+    if (item.kind !== InboxKind.Flag || item.detail?.[CONFIG_DETAIL] !== true) continue;
+    const run = WorkstreamId.safeParse(item.detail[SKIPPED_DETAIL]);
+    if (!run.success) continue;
+    const row = getWorkstreamRow(w.tx, run.data);
+    if (row.batchId === null) continue;
+    if (holdRootOf(getBatch(w.tx, row.batchId)) !== root.id) continue;
+    const edit = withoutHeldConfig(item.body, held);
+    if (!edit.changed) continue;
+    const detail = Object.fromEntries(
+      Object.entries(item.detail).filter(([key]) => key !== CONFIG_DETAIL),
+    );
+    const listed = Array.isArray(item.detail['skipIds']) && item.detail['skipIds'].length > 0;
+    if (edit.config > 0) {
+      rewordCard(w, item.id, edit.body);
+    } else if (edit.skips || listed) {
+      rewordCard(w, item.id, edit.body, { detail });
+    } else {
+      const resolution: CardResolution = {
+        by: '10db',
+        reason: "The held pull request's card now carries the change.",
+      };
+      updateInboxItem(w, item.id, {
+        state: InboxState.Resolved,
+        detail: { ...detail, [CARD_RESOLUTION]: resolution },
+      });
+    }
+  }
 }

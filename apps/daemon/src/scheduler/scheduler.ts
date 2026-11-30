@@ -5,12 +5,9 @@ import {
   Delivery,
   isTerminal,
   passHeldAreas,
-  PASS_FOLDER_WAIT_LINE,
   FOLDER_HOLD_WAIT_NOTICE_KEY,
   FolderAsker,
   FolderHolderKind,
-  PASS_FOLDER_WAIT_NOTICE_KEY,
-  PASS_PR_WAIT_LINE,
   PassCopyState,
   PassState,
   queueOrder,
@@ -95,6 +92,8 @@ import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } fr
 
 /** The notice key of a queued task that waits for a claim another task holds. */
 const CLAIM_WAIT_NOTICE_KEY = 'claim-wait';
+/** The key of the notice a task in Your folder once showed while a pass held the folder. */
+const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
@@ -233,28 +232,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   }
 
   /**
-   * Shows on a task in Your folder that it waits for the pass holding the folder: for its close, or
-   * once closed for its pull request to merge (D22). Written when what it says changes, and never
-   * over another notice: a parked, left-out or reverted run's notice says what the builder must know,
-   * and the run's card says it waits.
-   */
-  function waitForPass(id: WorkstreamId, noticeNow: WorkstreamDto['notice'], pass: PassDto): void {
-    const line = pass.state === PassState.Closed ? PASS_PR_WAIT_LINE : PASS_FOLDER_WAIT_LINE;
-    const stale = (notice: WorkstreamRow['notice']): boolean =>
-      notice === null || (notice.key === PASS_FOLDER_WAIT_NOTICE_KEY && notice.line !== line);
-    if (!stale(noticeNow)) return;
-    opts.state.write((ctx) => {
-      if (!stale(getWorkstreamRow(ctx.tx, id).notice)) return;
-      setWorkstreamNotice(ctx, id, {
-        key: PASS_FOLDER_WAIT_NOTICE_KEY,
-        tone: 'info',
-        line,
-        body: `Your folder is in the UI Workbench pass "${pass.name}". This task starts there once the pass has closed and its work is in the base.`,
-      });
-    });
-  }
-
-  /**
    * Whether a queued page of the pass has a turn to run now (Workbench spec §5.5): read from its rows
    * and from this tick's read of Your folder's branch, never from its next action.
    */
@@ -369,39 +346,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   }
 
   /**
-   * The chats, 10db's git work and takeovers that keep a Your-folder task from starting. A pass is read
-   * from its own row, and a running task shares the folder with another.
+   * The chats, 10db's git work and takeovers that keep a Your-folder task from starting; a running task
+   * shares the folder with another.
    */
   function chatHolders(projectId: ProjectId): FolderBlocker[] {
-    return opts.folderHold
-      .blockers(projectId, { kind: FolderAsker.LaneStart })
-      .filter(
-        (b) =>
-          b.holder.kind !== FolderHolderKind.PassOpen &&
-          b.holder.kind !== FolderHolderKind.PassClosed,
-      );
+    return opts.folderHold.blockers(projectId, { kind: FolderAsker.LaneStart });
   }
 
   /** Shows on a task that it waits for a chat's turn to finish with Your folder, naming the holder. */
   function waitForFolder(
     id: WorkstreamId,
     noticeNow: WorkstreamDto['notice'],
-    projectId: ProjectId,
     blockers: readonly FolderBlocker[],
   ): void {
-    // A pass that waits to open holds the folder next, so its name is the answer, not 10db's git work.
-    const opening = opts.folderHold.opening(projectId);
     // 10db's own git work is over in moments, and says nothing the builder acts on.
-    if (opening === null && blockers.every((b) => b.holder.kind === FolderHolderKind.GitWork))
-      return;
-    // 10db's git work is the open itself while a pass waits to open, so the pass is named in its place.
-    const words = blockers
-      .filter((b) => opening === null || b.holder.kind !== FolderHolderKind.GitWork)
-      .map((b) => holderWords(b.holder));
-    const line =
-      opening === null
-        ? `Waits for ${words.join(' and ')} to finish with Your folder`
-        : `Waits for ${[...words, `the pass \u2018${opening}\u2019, opening`].join(' and ')}`;
+    if (blockers.every((b) => b.holder.kind === FolderHolderKind.GitWork)) return;
+    const words = blockers.map((b) => holderWords(b.holder));
+    const line = `Waits for ${words.join(' and ')} to finish with Your folder`;
     const stale = (notice: WorkstreamRow['notice']): boolean =>
       notice === null || (notice.key === FOLDER_HOLD_WAIT_NOTICE_KEY && notice.line !== line);
     if (!stale(noticeNow)) return;
@@ -411,10 +372,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         key: FOLDER_HOLD_WAIT_NOTICE_KEY,
         tone: 'info',
         line,
-        body:
-          opening === null
-            ? 'This task starts once the chat is done in Your folder. A message the chat sends meanwhile waits for it too.'
-            : 'This task starts once the pass has opened and the folder is free for it.',
+        body: 'This task starts once the chat is done in Your folder. A message the chat sends meanwhile waits for it too.',
       });
     });
   }
@@ -427,10 +385,13 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     });
   }
 
-  /** Takes down the pass's wait once the run no longer waits for it; any other notice stays. */
+  /**
+   * Takes down the wait a run of an earlier version was left holding for a pass in Your folder, which
+   * nothing waits for now; any other notice stays.
+   */
   function endPassWait(id: WorkstreamId): void {
     opts.state.write((ctx) => {
-      if (getWorkstreamRow(ctx.tx, id).notice?.key === PASS_FOLDER_WAIT_NOTICE_KEY)
+      if (getWorkstreamRow(ctx.tx, id).notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY)
         setWorkstreamNotice(ctx, id, null);
     });
   }
@@ -735,18 +696,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const batch = reads.batch(ws.batchId);
       // The run's notice as the waits below leave it: one that no longer applies is taken down.
       let notice = ws.notice;
-      // Nothing else runs in Your folder while a pass holds it (W9): the task waits, saying so.
-      const holding =
-        inPass === null && batch?.worktreePath == null ? reads.folderPass(project.id) : undefined;
-      if (holding) {
-        waitForPass(ws.id, notice, holding);
-        found(
-          ws.id,
-          queueWait.pass(`for the UI Workbench pass ‘${holding.name}’ to give back Your folder`),
-        );
-        continue;
-      }
-      if (notice?.key === PASS_FOLDER_WAIT_NOTICE_KEY) {
+      if (notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY) {
         endPassWait(ws.id);
         notice = null;
       }
@@ -757,7 +707,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       if (firstInFolder) {
         const held = chatHoldersThisTick(project.id);
         if (held.length > 0) {
-          waitForFolder(ws.id, notice, project.id, held);
+          waitForFolder(ws.id, notice, held);
           found(ws.id, queueWait.folder(held.map((b) => holderWords(b.holder)).join(' and ')));
           continue;
         }
@@ -769,6 +719,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const account = reads.account(project.accountId);
       if (account.id === signingIn) {
         found(ws.id, queueWait.account('signing in'));
+        continue;
+      }
+      // A session that failed before its prompt waits 1, 5, then 15 minutes; the builder's Run Next skips it.
+      const startsAfter = ws.runNextAt === null ? reads.startsAfter(ws.id) : null;
+      if (startsAfter !== null && startsAfter > opts.clock.now()) {
+        found(ws.id, queueWait.account('unable to start sessions'));
         continue;
       }
       if (opts.modelWait?.holds(account.id)) {

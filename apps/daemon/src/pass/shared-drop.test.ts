@@ -23,7 +23,7 @@ afterEach(() => {
   w.close();
 });
 
-const read = (path: string) => readFileSync(join(w.h.repo, path), 'utf8');
+const read = (path: string) => readFileSync(join(w.copy, path), 'utf8');
 
 /** `task` holds `src` for a turn in which `edit` writes, and the turn's end keeps it. */
 async function sharedTurn(task: PassWorld['settings'], edit: () => void): Promise<number> {
@@ -57,10 +57,10 @@ describe('dropShared', () => {
 
     expect(dropped).toMatchObject({ seq, dropSeq: 2, left: [], refused: null });
     expect(read('src/shared.ts')).toBe("the builder's edit\n");
-    expect(existsSync(join(w.h.repo, 'src/button.ts'))).toBe(false);
+    expect(existsSync(join(w.copy, 'src/button.ts'))).toBe(false);
     const ref = sharedRef(w.opened.pass.id);
-    expect(w.h.git$('show', `${ref}:src/shared.ts`)).toBe("the builder's edit");
-    expect(w.h.git$('ls-tree', '--name-only', ref, 'src/button.ts')).toBe('');
+    expect(w.git$('show', `${ref}:src/shared.ts`)).toBe("the builder's edit");
+    expect(w.git$('ls-tree', '--name-only', ref, 'src/button.ts')).toBe('');
     expect(listSharedChanges(w.h.store.db, w.opened.pass.id)).toMatchObject([
       { seq, droppedBy: 2 },
       { seq: 2, dropOf: seq, taskId: w.settings.id },
@@ -103,7 +103,7 @@ describe('dropShared', () => {
     const seq = await sharedTurn(w.settings, () => {
       w.write('src/button.ts', 'a button\n');
     });
-    w.h.git$('switch', '-q', 'main');
+    w.git$('switch', '-q', '-c', 'elsewhere');
 
     await expect(
       dropShared(w.deps, { passId: w.opened.pass.id, seq, force: true }),
@@ -142,7 +142,7 @@ describe('dropShared', () => {
 
     expect(forced).toMatchObject({ left: ['src/shared.ts'], refused: null });
     expect(read('src/shared.ts')).toBe("the agent\nand the builder's later edit\n");
-    expect(existsSync(join(w.h.repo, 'src/button.ts'))).toBe(false);
+    expect(existsSync(join(w.copy, 'src/button.ts'))).toBe(false);
   });
 });
 
@@ -159,7 +159,7 @@ describe('a take-out that drops a shared change', () => {
     );
 
     expect(result.tookOut).toBe(true);
-    expect(existsSync(join(w.h.repo, 'src/button.ts'))).toBe(false);
+    expect(existsSync(join(w.copy, 'src/button.ts'))).toBe(false);
     expect(listSharedChanges(w.h.store.db, w.opened.pass.id)[0]?.droppedBy).not.toBeNull();
     expect(getTask(w.h.store.db, w.settings.id).passId).toBeNull();
   });

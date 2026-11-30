@@ -1,5 +1,7 @@
 import {
+  Answerer,
   BuilderOwns,
+  InboxAnswerRefused,
   InboxKind,
   Urgency,
   type InboxAnswer,
@@ -44,10 +46,15 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
   const allowed = readAllowed(ctx.tx, projectId);
   // The builder answered: the scan below can only say what they already settled.
   if (allowed !== null) return;
-  const { firstAskedAt, cleanButSentBack, sentBack } = watchpointReadAgreement(ctx.tx, projectId);
+  const { firstAskedAt, cleanButSentBack, scored, agreed, doubts, doubtsSentBack, sentBack } =
+    watchpointReadAgreement(ctx.tx, projectId);
   const { ask } = readActs({
     firstAskedAt,
     cleanButSentBack,
+    scored,
+    agreed,
+    doubts,
+    doubtsSentBack,
     allowed,
     now: new Date(ctx.now),
   });
@@ -96,7 +103,8 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
 
 /**
  * Stores the builder's answer to the card for its project, in the answer's own write, so the next reading acts or
- * stays in shadow by it. Any other card, and any other answer, is left alone.
+ * stays in shadow by it. Only the builder answers it: an agent's answer is refused. Any other card, and any other
+ * answer, is left alone.
  */
 export function applyReadAllowedAnswer(
   ctx: WriteContext,
@@ -104,6 +112,13 @@ export function applyReadAllowedAnswer(
   answer: InboxAnswer,
 ): void {
   if (item.kind !== InboxKind.Flag || item.detail?.[READ_DISAGREEMENT_DETAIL] !== true) return;
+  if (
+    (answer.choice === ReadDisagreementChoice.LetItAct ||
+      answer.choice === ReadDisagreementChoice.KeepAsking) &&
+    item.answer?.answerer !== undefined &&
+    item.answer.answerer !== Answerer.Builder
+  )
+    throw new InboxAnswerRefused('Only the builder can say whether the judge may act');
   if (answer.choice === ReadDisagreementChoice.LetItAct)
     setAppSetting(ctx, readAllowedKey(item.projectId), true);
   else if (answer.choice === ReadDisagreementChoice.KeepAsking)

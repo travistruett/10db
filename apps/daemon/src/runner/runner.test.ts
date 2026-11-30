@@ -97,6 +97,7 @@ import {
 } from '@10db/db';
 import { readSkillBody } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startWait } from './start-wait';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -2325,6 +2326,35 @@ const recordSpecs = (): LaneSessionSpec[] => {
   return specs;
 };
 
+describe('a start that sent no prompt', () => {
+  // Escaped bug: a two-minute provider timeout used six runs' retries in 68 seconds and left six failed cards.
+  const startFails = {
+    do: 'start_fails' as const,
+    message: 'Codex could not read the account (account/read). No prompt was sent.',
+  };
+
+  it('waits and tries again without charging a recovery attempt, and six runs raise one account card', async () => {
+    const titles = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
+    engine = await createTestEngine(Object.fromEntries(titles.map((t) => [t, [[startFails]]])), {
+      areas: titles.map((t) => ({ name: t.toLowerCase(), globs: [`src/${t.toLowerCase()}/**`] })),
+    });
+    const runs = titles.map((title) => engine.addTask(title, [title.toLowerCase()]).workstream);
+    for (const run of runs) {
+      engine.launch(run.id);
+      await engine.runner.idle();
+    }
+
+    for (const run of runs) {
+      expect(ws(run.id)).toMatchObject({ state: 'QUEUED', recoveryAttempts: 0 });
+      expect(startWait(engine.store.db, run.id)).toMatchObject({ waits: 1 });
+    }
+    const open = listInbox(engine.store.db, { states: ['OPEN'] });
+    expect(open.map((card) => card.title)).toEqual([
+      expect.stringContaining("can't start sessions: Codex could not read the account"),
+    ]);
+  });
+});
+
 describe('moving accounts', () => {
   it("briefs for the account a lane moved to, session by session, with a task's kinds' skills named for Claude and inlined for Codex", async () => {
     engine = await createTestEngine({
@@ -2798,8 +2828,9 @@ describe('flows', () => {
   describe('when the reviewer rejects an ordinary task at the retry limit', () => {
     const FINAL =
       '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.\n2. NOTE the empty state has no test.';
+    // The first implement turn commits, so the run has work to ship when the review rejects it.
     const round = (n: number) => [
-      [turn],
+      n === 1 ? [write('src/api/a.txt'), commit('op-flow-0501', ['src/api/a.txt']), turn] : [turn],
       [reject(`op-flow-05${String(n)}0`, n === 4 ? FINAL : `1. NOTE round ${String(n)}`), turn],
     ];
     const shipped = async () => {
@@ -2850,7 +2881,9 @@ describe('flows', () => {
 
     it('files no follow-up of a follow-up that ships at the limit too, and raises one card instead', async () => {
       const again = (n: number) => [
-        [turn],
+        n === 1
+          ? [write('src/api/b.txt'), commit('op-flow-0601', ['src/api/b.txt']), turn]
+          : [turn],
         [
           reject(`op-flow-06${String(n)}0`, `1. BLOCKING the scope is wrong, round ${String(n)}`),
           turn,
@@ -2877,8 +2910,8 @@ describe('flows', () => {
           item.kind === InboxKind.Flag && item.targets.some((t) => t.workstreamId === followUp.id),
       );
       expect(cards).toHaveLength(1);
-      expect(cards[0]?.title).toBe(`Findings repeat: ${filed.title}`);
-      expect(cards[0]?.body).toContain('round 4');
+      expect(cards[0]?.title).toBe('Still open after round 2: Alpha');
+      expect(cards[0]?.body).toContain('Round 2');
     });
 
     describe('when a QA step follows the review', () => {
@@ -2895,7 +2928,7 @@ describe('flows', () => {
             [plan, turn],
             // Round 1 of the review, then its rejection past the limit that ships, then QA sends the work
             // back, the review rejects past its limit once more, and QA approves.
-            [turn],
+            [write('src/api/a.txt'), commit('op-flow-0580', ['src/api/a.txt']), turn],
             [reject('op-flow-0591', '1. NOTE round 1'), turn],
             [turn],
             [reject('op-flow-0592', FINAL), turn],
@@ -2931,7 +2964,7 @@ describe('flows', () => {
     const FINAL =
       '1. BLOCKING src/api/a.txt:3 the card hides what the reviewer found.\n   Show it.';
     const round = (n: number) => [
-      [turn],
+      n === 1 ? [write('src/api/a.txt'), commit('op-flow-0401', ['src/api/a.txt']), turn] : [turn],
       [reject(`op-flow-04${String(n)}0`, n === 4 ? FINAL : `1. NOTE round ${String(n)}`), turn],
     ];
     const failed = async () => {

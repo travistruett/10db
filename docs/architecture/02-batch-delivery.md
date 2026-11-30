@@ -52,22 +52,14 @@ A pass (`docs/superpowers/specs/2026-11-09-10db-workbench-design.md` §5) has on
 `batches.pass_id` set and no worktree (`decisions/2026-11-09-a-pass-has-a-batch-of-its-own-kind.md`). Built so
 far, with no route that opens a pass yet:
 
-- **Made by the pass, on any delivery.** `openPass` (`delivery/pass-open.ts`) runs in the project's queue and,
-  under the checkout's repo lock (`Git.openPassBranch`), makes the branch `10db/<slug>-<6 hex>` at the folder's
-  HEAD and points HEAD at it, writing no file, after recording every path that differs from that commit in
-  `pass_dirt` with its blob, its content held by an unsigned commit at `refs/10db/passes/<pass id>/dirt`. The
-  batch is inserted `OPEN` with `base_sha` at the start and `repo` from origin's pinned push URL, or null with no
-  origin, so the batch start's `400` in a `local` project never applies to it. Each task gets a `QUEUED`
-  workstream in the batch and claims its pages (and areas with no role) through `acquireClaims`; a page another
-  task holds leaves that task waiting with a notice naming the holder. Refused, with nothing written: a project
-  with no page area, a task naming none, two tasks holding one area or overlapping pages, more tasks than the
-  page cap, a parked, running or finished task or one a pass still holds, a second open pass, an unfinished
-  batch or a running lane in Your folder, a merge, cherry-pick, revert, rebase or `git am` in progress, a
-  detached HEAD, and a HEAD on a batch's branch or on a `10db/` branch no task names (an abandoned pass's
-  branch excepted). A start that slips in while git works, or such a HEAD, is refused by the pass's write, and
-  the branch and the dirt ref are taken back (`Git.undoPassBranch`). A nested repository is no part of the
-  dirt. A pass the daemon stopped opening before its write is taken back at start-up from its dirt commit's
-  trailers (`delivery/pass-recover.ts`) while nothing was built on it, else carded.
+- **Made by the pass, on any delivery.** `openPass` (`delivery/pass-open.ts`) runs in the project's queue and
+  reads nothing of Your folder: one write makes the pass and its batch, which is `CUTTING` at the pass's own copy
+  under the worktree root, with `base_sha` at origin's base as last fetched; the copy's run cuts it
+  (`delivery/pass-copy.ts`). Each task gets a `QUEUED` workstream in the batch and claims its pages (and areas
+  with no role) through `acquireClaims`; a page another task holds leaves that task waiting with a notice naming
+  the holder. Refused, with nothing written: a project with no page area, a task naming none, two tasks holding
+  one area or overlapping pages, more tasks than the page cap, a parked, running or finished task or one a pass
+  still holds, and a second open pass. A batch, a lane, a merge or a branch in Your folder refuses nothing.
 - **Never shipped or abandoned by the built rules.** The ship trigger and startup's `checkOpenBatches` skip it,
   Ship, Ship anyway, Ship without it and Abandon refuse it, and start-up's batch recovery leaves it to its
   pass: only the pass's close ships it and only its own Abandon ends it. Each rule is keyed on `pass_id`,

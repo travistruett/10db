@@ -12,6 +12,7 @@ export {
   type StallRestartResult,
   type StopPassLane,
 } from './runner';
+export { startWait } from './start-wait';
 export { liveCheckCard, raiseBuilderCheck } from './builder-check';
 export { livePlanCard, planOf, raisePlanApproval } from './plan-approval';
 export { untakenMessages } from './lane-messages';
