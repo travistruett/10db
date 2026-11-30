@@ -1,12 +1,16 @@
 import {
+  EVAL_LIVE_MAX_CAP_USD,
   EvalAssessmentState,
   EvalLiveRefusal,
   EvalLiveRunState,
+  EvalLiveSpend,
+  type AccountId,
+  type EvalLiveBillingDto,
   type EvalLivePreviewDto,
   type EvalLiveRunDto,
   type ProjectId,
 } from '@10db/contracts';
-import { Button, Code, Group, Modal, Stack, Text } from '@mantine/core';
+import { Button, Code, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -36,6 +40,8 @@ export const REFUSAL_WORDS: Readonly<Record<EvalLiveRefusal, string>> = {
   [EvalLiveRefusal.Busy]: 'A live eval is already running in this project.',
   [EvalLiveRefusal.NoModels]: 'This suite takes no model from 10db.',
   [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
+  [EvalLiveRefusal.SpendUnreadable]:
+    "10db couldn't read this account's spend, so it can't hold the cap. Try again, or bill another account.",
 };
 
 const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
@@ -45,12 +51,35 @@ const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
   [EvalLiveRunState.Stopped]: 'Stopped',
   [EvalLiveRunState.TimedOut]: 'Stopped at its time limit',
   [EvalLiveRunState.Interrupted]: 'Interrupted when 10db stopped',
+  [EvalLiveRunState.Capped]: 'Stopped at its spend cap',
+};
+
+/** How the confirm window says a kind of account's spend is counted against the cap. */
+const SPEND_WORDS: Readonly<Record<EvalLiveSpend, string>> = {
+  [EvalLiveSpend.Live]:
+    "10db reads spend from this account's key as the eval runs and stops it at the cap. If the eval uses another key, 10db sees none of it.",
+  [EvalLiveSpend.Reported]:
+    "The cap is counted from the eval's reported cost when it ends; nothing stops it during the run.",
+  [EvalLiveSpend.Unmeasured]: "10db can't measure spend on this account; the eval still runs.",
 };
 
 /** The run in words: its state and, once it ended, the exit code. */
 function runWords(run: EvalLiveRunDto): string {
   const code = run.exitCode === null ? '' : `, exit code ${String(run.exitCode)}`;
   return `${STATE_WORDS[run.state]}${run.state === EvalLiveRunState.Running ? '' : code}`;
+}
+
+/**
+ * What the run has spent: so far against its cap while a live-spend run goes, what it cost once it ended, and
+ * nothing for a run that bills no account or whose spend is only known at the end.
+ */
+function spendSuffix(run: EvalLiveRunDto): string {
+  if (run.spend === null) return '';
+  if (run.state === EvalLiveRunState.Running) {
+    if (run.spend !== EvalLiveSpend.Live || run.spentUsd === null || run.capUsd === null) return '';
+    return ` · Spent ${costText(run.spentUsd)} of ${costText(run.capUsd)}`;
+  }
+  return run.spentUsd === null ? ' · Cost unknown' : ` · Cost ${costText(run.spentUsd)}`;
 }
 
 function elapsedText(startedAt: string, now: number): string {
@@ -71,7 +100,14 @@ function Elapsed({ startedAt }: { readonly startedAt: string }) {
   return <>{elapsedText(startedAt, now)}</>;
 }
 
-export function Notes({ preview }: { readonly preview: EvalLivePreviewDto }) {
+/** What the run may reach and how it ends; `cost` adds the last run's cost, which a Run's billing says instead. */
+export function Notes({
+  preview,
+  cost,
+}: {
+  readonly preview: EvalLivePreviewDto;
+  readonly cost: boolean;
+}) {
   const lines: string[] = [];
   if (preview.docker) {
     lines.push(
@@ -91,10 +127,13 @@ export function Notes({ preview }: { readonly preview: EvalLivePreviewDto }) {
         ? "Stop ends 10db's side; work in your containers may keep running"
         : 'Stop ends the command',
     `Stops after ${String(preview.timeoutMinutes)} ${preview.timeoutMinutes === 1 ? 'minute' : 'minutes'}`,
-    preview.lastRunCostUsd === null
-      ? 'Last run cost unknown'
-      : `Last run ${costText(preview.lastRunCostUsd)}`,
   );
+  if (cost)
+    lines.push(
+      preview.lastRunCostUsd === null
+        ? 'Last run cost unknown'
+        : `Last run ${costText(preview.lastRunCostUsd)}`,
+    );
   return (
     <Stack gap={4}>
       {lines
@@ -134,6 +173,7 @@ function RunView({
               <Elapsed startedAt={run.startedAt} />
             </>
           ) : null}
+          {spendSuffix(run)}
         </Text>
         {running ? (
           stopping ? (
@@ -192,7 +232,8 @@ export function changedRefusal(error: unknown): boolean {
 
 /**
  * The confirm window's body, shared by Run and a model sweep: the command as stored, what it may reach, how Stop
- * ends it, its time limit, and a refusal in words with its way out. `before` is what a sweep adds above the notes.
+ * ends it, its time limit, and a refusal in words with its way out. `before` is what a sweep adds above the notes;
+ * `billing` is who a Run bills and its cap, shown even when the run is refused, and `ready` false holds the action.
  */
 export function ConfirmBody({
   preview,
@@ -200,6 +241,8 @@ export function ConfirmBody({
   onAccept,
   verb,
   before = null,
+  billing = null,
+  ready = true,
   error,
   pending,
   onGo,
@@ -212,6 +255,8 @@ export function ConfirmBody({
   readonly onAccept: () => void;
   readonly verb: string;
   readonly before?: ReactNode;
+  readonly billing?: ReactNode;
+  readonly ready?: boolean;
   readonly error: string | null;
   readonly pending: boolean;
   readonly onGo: () => void;
@@ -224,6 +269,7 @@ export function ConfirmBody({
     <Stack gap="md">
       <Code block>{preview.command}</Code>
       {before}
+      {billing}
       {changed ? (
         <Text size="sm" c="yellow">
           {`This window now shows what changed. Check it, then press ${verb}.`}
@@ -254,7 +300,7 @@ export function ConfirmBody({
         </Stack>
       ) : (
         <>
-          <Notes preview={preview} />
+          <Notes preview={preview} cost={billing === null} />
           {error === null ? null : (
             <Text size="sm" c="red">
               {error}
@@ -273,7 +319,7 @@ export function ConfirmBody({
             Show what runs now
           </Button>
         ) : (
-          <Button loading={pending} onClick={onGo}>
+          <Button loading={pending} disabled={!ready} onClick={onGo}>
             {verb}
           </Button>
         )}
@@ -282,21 +328,109 @@ export function ConfirmBody({
   );
 }
 
+/** A cap the daemon takes: a positive number of dollars up to the most a run may be capped at. */
+function capOf(value: number | string): number | null {
+  return typeof value === 'number' && value > 0 && value <= EVAL_LIVE_MAX_CAP_USD ? value : null;
+}
+
+/** The key's own OpenRouter limit, when the builder set one on openrouter.ai. */
+function keyLimitText(billing: EvalLiveBillingDto): string | null {
+  if (billing.keyLimitUsd === null) return null;
+  const left =
+    billing.keyLimitRemainingUsd === null ? '' : `, ${costText(billing.keyLimitRemainingUsd)} left`;
+  return `This key's own OpenRouter limit: ${costText(billing.keyLimitUsd)}${left}`;
+}
+
+/**
+ * Who a Run bills and what it may spend: the account picker, the estimate from the suite's last run, the cap where
+ * the account's spend can be counted, and how it is counted.
+ */
+function Billing({
+  billing,
+  cap,
+  onAccount,
+  onCap,
+}: {
+  readonly billing: EvalLiveBillingDto;
+  readonly cap: number | string;
+  readonly onAccount: (id: AccountId) => void;
+  readonly onCap: (cap: number | string) => void;
+}) {
+  const account = billing.accounts.find((a) => a.id === billing.accountId) ?? null;
+  const limit = account?.spend === EvalLiveSpend.Live ? keyLimitText(billing) : null;
+  return (
+    <Stack gap={6} data-testid="live-billing">
+      <Text size="sm" fw={600}>
+        Evals call paid models and cost money.
+      </Text>
+      {billing.accounts.length === 0 ? (
+        <Text size="sm">No account to bill, so 10db can't count what this run spends.</Text>
+      ) : (
+        <Select
+          label="Bills"
+          size="sm"
+          allowDeselect={false}
+          data={billing.accounts.map((a) => ({ value: a.id, label: a.label }))}
+          value={billing.accountId}
+          onChange={(value) => {
+            const picked = billing.accounts.find((a) => a.id === value);
+            if (picked !== undefined) onAccount(picked.id);
+          }}
+        />
+      )}
+      <Text size="sm">
+        {billing.estimateUsd === null
+          ? 'No estimate yet'
+          : `Should cost about ${costText(billing.estimateUsd)}, from the last run`}
+      </Text>
+      {account === null || account.spend === EvalLiveSpend.Unmeasured ? null : (
+        <NumberInput
+          label="Spend cap"
+          size="sm"
+          prefix="$"
+          decimalScale={2}
+          min={0.01}
+          max={EVAL_LIVE_MAX_CAP_USD}
+          step={0.5}
+          value={cap}
+          onChange={onCap}
+          error={
+            capOf(cap) === null ? `A cap from $0.01 to $${String(EVAL_LIVE_MAX_CAP_USD)}` : null
+          }
+        />
+      )}
+      {limit === null ? null : <Text size="sm">{limit}</Text>}
+      {account === null ? null : (
+        <Text size="sm" c="dimmed">
+          {SPEND_WORDS[account.spend]}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 function Confirm({
   projectId,
   suiteKey,
   preview,
+  onAccount,
   onStarted,
 }: {
   readonly projectId: ProjectId;
   readonly suiteKey: string;
   readonly preview: EvalLivePreviewDto;
+  readonly onAccount: (id: AccountId) => void;
   readonly onStarted: (run: EvalLiveRunDto) => void;
 }) {
   const start = useStartEvalLive(projectId, suiteKey);
   // The hash of what the builder was shown last. A refetch that swaps the preview in place changes what Run
   // would post, so Run waits until the builder has seen the new one.
   const [seen, setSeen] = useState(preview.previewHash);
+  const [cap, setCap] = useState<number | string>(preview.billing.defaultCapUsd);
+  const { accountId } = preview.billing;
+  const capUsd = capOf(cap);
+  const capped =
+    preview.billing.accounts.find((a) => a.id === accountId)?.spend !== EvalLiveSpend.Unmeasured;
   return (
     <ConfirmBody
       preview={preview}
@@ -305,10 +439,19 @@ function Confirm({
         setSeen(preview.previewHash);
       }}
       verb="Run"
+      billing={<Billing billing={preview.billing} cap={cap} onAccount={onAccount} onCap={setCap} />}
+      ready={accountId === null || !capped || capUsd !== null}
       error={start.isError && !changedRefusal(start.error) ? start.error.message : null}
       pending={start.isPending}
       onGo={() => {
-        start.mutate(seen, { onSuccess: onStarted });
+        start.mutate(
+          {
+            previewHash: seen,
+            ...(accountId === null ? {} : { accountId }),
+            ...(accountId === null || !capped || capUsd === null ? {} : { capUsd }),
+          },
+          { onSuccess: onStarted },
+        );
       }}
     />
   );
@@ -325,7 +468,9 @@ function RunModal({
   readonly opened: boolean;
   readonly onClose: () => void;
 }) {
-  const preview = useEvalLivePreview(projectId, suiteKey, opened);
+  // The account the builder picked in the window; null is the project's own.
+  const [account, setAccount] = useState<AccountId | null>(null);
+  const preview = useEvalLivePreview(projectId, suiteKey, opened, [], account);
   const runs = useEvalLiveRuns(projectId, suiteKey);
   const [runId, setRunId] = useState<string | null>(null);
   // A run going in the project, even one this window didn't start, is shown as running with its Stop.
@@ -337,6 +482,7 @@ function RunModal({
       opened={opened}
       onClose={() => {
         setRunId(null);
+        setAccount(null);
         onClose();
       }}
       title="Run live eval"
@@ -348,6 +494,7 @@ function RunModal({
           run={run}
           onClose={() => {
             setRunId(null);
+            setAccount(null);
             onClose();
           }}
         />
@@ -356,6 +503,7 @@ function RunModal({
           projectId={projectId}
           suiteKey={suiteKey}
           preview={preview.data}
+          onAccount={setAccount}
           onStarted={(started) => {
             setRunId(started.id);
           }}
@@ -403,6 +551,7 @@ function History({
             {r.state === EvalLiveRunState.Interrupted && !r.stopRan
               ? '; the work in your containers may still be running'
               : ''}
+            {spendSuffix(r)}
           </Text>
           {r.state === EvalLiveRunState.Running &&
           (r.stopping || (!stop.isError && stop.variables === r.id)) ? (

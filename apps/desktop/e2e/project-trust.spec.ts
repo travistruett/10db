@@ -244,6 +244,14 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   const runWindow = page.getByRole('dialog', { name: 'Run live eval' });
   await expect(runWindow).toContainText('echo done');
   await expect(runWindow.getByTestId('live-refusal')).toContainText('runs no sandbox');
+  // Its billing shows even refused: it costs money, bills the project's own account (the seeded Claude plan,
+  // whose spend 10db can't measure, so no cap), and estimates from the gate report's $0.42 + $0.50.
+  const billing = runWindow.getByTestId('live-billing');
+  await expect(billing).toContainText('Evals call paid models and cost money.');
+  await expect(billing.getByRole('combobox', { name: 'Bills' })).toHaveValue('Claude plan');
+  await expect(billing).toContainText('Should cost about $0.92, from the last run');
+  await expect(billing).toContainText("10db can't measure spend on this account");
+  await expect(billing.getByRole('textbox', { name: 'Spend cap' })).toHaveCount(0);
   await expect(runWindow.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Find Cheapest Passing: the picker lists the suite's choices, and the confirm window says what a sweep may cost
