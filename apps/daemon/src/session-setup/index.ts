@@ -8,6 +8,7 @@ export {
   type InstalledPlugin,
 } from './installed-plugins';
 export { planSessionSetup } from './plan';
+export { setupSkillOverrides } from './skill-listing';
 export { yourMcpForSession } from './your-mcp-for-session';
 export { readYourMcpConfig } from './your-mcp-config';
 export { yourMcpServerDtos } from './your-mcp-dto';

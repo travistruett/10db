@@ -10,7 +10,7 @@ const profile = {
   allowedTools: [],
   disallowedTools: [],
   agents: {},
-  setup: { instructions: null, plugins: [] },
+  setup: { instructions: null, plugins: [], skillOverrides: {} },
   autoMode: null,
 } as const;
 const base = { autoModeRuns: true, apiKeyHelper: null, defaultConfigDir: true, keyInEnv: false };

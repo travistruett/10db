@@ -554,7 +554,11 @@ async function runLane(opts: {
         ]),
       ),
       sandbox: lane.spec,
-      setup: { plugins: lane.setup.pluginDirs, skillRoots: lane.setup.skillRoots },
+      setup: {
+        plugins: lane.setup.pluginDirs,
+        skillRoots: lane.setup.skillRoots,
+        skillOverrides: lane.setup.skillOverrides,
+      },
       // Nothing listens here; the session runs without 10db's tools.
       mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
       preToolUse: (req) => {
