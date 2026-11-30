@@ -21,6 +21,7 @@ export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,
   passCheckout,
+  refuseBeforeReady,
   retryPassCopy,
   type PassCopyDeps,
   type PassCopyRuns,

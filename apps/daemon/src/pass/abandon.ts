@@ -305,25 +305,22 @@ export async function abandonPassSteps(
   const facts = passCopyFacts(db, passId);
   if (facts.copyId !== null && !facts.everReady) {
     await deps.stopCopy?.(passId);
-    const repo = getProject(db, getPass(db, passId).projectId).repoPath;
-    for (const task of listPassTasks(db, passId)) {
-      await deleteAbandonedWork(deps, { repo, taskId: task.id, passId });
+    for (const task of listPassTasks(db, passId))
       deps.state.write((ctx) => {
         leaveUnstartedPass(ctx, { taskId: task.id, passId });
       });
-    }
     if (before(AbandonStep.Abandoned))
       deps.state.write((ctx) => {
         abandonPassAndBatch(ctx, passId);
       });
     await deps.retireCopy?.(passId);
     if (before(AbandonStep.IndexRefreshed)) record(AbandonStep.IndexRefreshed);
-    const on = await deps.git.currentBranch(repo);
     return {
       reverted: [],
       stays: [],
       left: [],
-      folder: { branch: on ?? 'HEAD', returned: on === getPass(db, passId).returnBranch },
+      // Your folder was never switched, so it is where it was; nothing here reads it.
+      folder: { branch: getPass(db, passId).returnBranch, returned: true },
       droppedShared: [],
       pullRequestLeftOpen: null,
     };

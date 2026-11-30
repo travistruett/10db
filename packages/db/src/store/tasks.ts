@@ -1502,6 +1502,8 @@ function removeUnstarted(
       and(
         eq(schema.batches.projectId, task.projectId),
         eq(schema.batches.state, BatchState.Cutting),
+        // A pass's batch stays CUTTING while its copy is made or has failed, and aborts no start.
+        isNull(schema.batches.passId),
       ),
     )
     .all()

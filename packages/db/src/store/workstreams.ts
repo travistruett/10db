@@ -865,7 +865,13 @@ export function countBatchesInFlight(db: DbReader): number {
   const batches = db
     .select({ id: schema.batches.id, state: schema.batches.state })
     .from(schema.batches)
-    .where(inArray(schema.batches.state, [BatchState.Cutting, BatchState.Shipping]))
+    .where(
+      and(
+        inArray(schema.batches.state, [BatchState.Cutting, BatchState.Shipping]),
+        // A pass's batch is its copy's: a failed copy is no session in flight.
+        isNull(schema.batches.passId),
+      ),
+    )
     .all();
   return batches.filter(
     (b) => !queued.has(b.id) && !(b.state === BatchState.Shipping && parked.has(b.id)),

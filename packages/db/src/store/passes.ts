@@ -556,6 +556,12 @@ export function abandonPassAndBatch(ctx: WriteContext, passId: PassId): void {
     .set({ state: PassState.Abandoned, abandonStep: AbandonStep.Abandoned, updatedAt: ctx.now })
     .where(eq(schema.passes.id, passId))
     .run();
+  // A copy never cut leaves its batch CUTTING, which ends through OPEN like any cut that stopped.
+  if (getBatchRow(ctx.tx, pass.batchId).state === BatchState.Cutting)
+    transitionBatch(ctx, pass.batchId, {
+      to: BatchState.Open,
+      reason: 'pass abandoned before its cut',
+    });
   transitionBatch(ctx, pass.batchId, { to: BatchState.Abandoned, reason: 'pass abandoned' });
   ctx.emit({
     type: EventType.PassChanged,
