@@ -13,7 +13,9 @@ import {
   LinearVia,
   Provider,
   ScreenKind,
+  type AccountId,
   type LinearPostId,
+  type LinearSignInRowDto,
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
@@ -21,10 +23,12 @@ import {
   createTestStore,
   enqueueLinearPost,
   findOpenByFoldKey,
+  getSession,
   insertTask,
   insertTaskScreen,
   insertWorkstream,
   listLinearPosts,
+  seedAccount,
   seedProject,
   setAppSetting,
   type Store,
@@ -97,6 +101,10 @@ let sent: { url: string; method: string | undefined }[] = [];
 /** What the pictures service says of the task's after picture; a test may change it as the capture goes on. */
 let outlook: () => PicturesOutlook = () => ({ kind: 'none' });
 let outlookCalls = 0;
+/** How each account reaches Linear, as the sign-in check reads it; the project's own account alone by default. */
+let signInRows: () => LinearSignInRowDto[];
+/** The account each run's session was launched on. */
+let launchedOn: AccountId[] = [];
 let bus: EventBus;
 /** The world's Inbox, wired as `daemon/start.ts` wires it: a Retry on the reporter's card wakes the reporter. */
 let inbox: InboxService;
@@ -148,22 +156,7 @@ function makeReporter(): LinearReporter {
     log: silentLogger,
     engine,
     conversations: reporterConversations(state),
-    signIns: {
-      list: () =>
-        Promise.resolve({
-          rows: [
-            {
-              accountId: project.accountId,
-              accountLabel: 'Claude plan',
-              via: LinearVia.Server,
-              signedIn: null,
-              note: null,
-              unchecked: false,
-              serverKey: null,
-            },
-          ],
-        }),
-    },
+    signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
     inbox,
     picturesOutlook: () => {
       outlookCalls += 1;
@@ -184,22 +177,7 @@ function makeReporter(): LinearReporter {
       log: silentLogger,
       mcp: { url: mcpUrl },
       runs: made,
-      signIns: {
-        list: () =>
-          Promise.resolve({
-            rows: [
-              {
-                accountId: project.accountId,
-                accountLabel: 'Claude plan',
-                via: LinearVia.Server,
-                signedIn: null,
-                note: null,
-                unchecked: false,
-                serverKey: null,
-              },
-            ],
-          }),
-      },
+      signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
       commentWriter: () => ({
         preparePicture: ({ filename, size }) => {
           prepared.push({ filename, size });
@@ -219,8 +197,9 @@ function makeReporter(): LinearReporter {
               );
         },
       }),
-      launch: () => {
+      launch: (_projectId, accountId) => {
         if (launchError !== null) throw launchError;
+        launchedOn.push(accountId);
         return {
           cwd: repo.path,
           model: 'claude-sonnet-5-5',
@@ -228,7 +207,7 @@ function makeReporter(): LinearReporter {
           effort: 'low',
           env: {},
           account: {
-            accountId: project.accountId,
+            accountId,
             label: 'Claude plan',
             kind: AccountKind.ClaudeSubscription,
             harness: Provider.Claude,
@@ -263,6 +242,18 @@ function makeReporter(): LinearReporter {
 
 beforeEach(async () => {
   launchError = null;
+  launchedOn = [];
+  signInRows = () => [
+    {
+      accountId: project.accountId,
+      accountLabel: 'Claude plan',
+      via: LinearVia.Server,
+      signedIn: null,
+      note: null,
+      unchecked: false,
+      serverKey: null,
+    },
+  ];
   linearHeaders = null;
   written = [];
   writeError = null;
@@ -396,13 +387,25 @@ describe('the Linear reporter', () => {
     expect(engine.busy()).toEqual([]);
   });
 
-  it('moves a local landing to the review status from the statuses the agent read, and records it', async () => {
+  it('moves a local landing to the review status and label the convention names, and records it', async () => {
+    const convention = { landed: { state: 'In Review', label: 'Ready for Release' } };
+    reporter.setSettings(project.id, { on: true, note: '', convention });
     const id = oweOne('landed:bat-1', LinearEventKind.Landed, {
       detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
     });
+    // The convention names no waiting step, so this update moves nothing.
+    const waiting = oweOne('waiting:1:0', LinearEventKind.Waiting);
     book[KEY] = [
       [
         { do: 'tool', toolName: `${PREFIX}get_issue`, input: { id: ISSUE }, result: '{}' },
+        // An update that can move nothing is taken with its body alone: it has no use for the statuses.
+        { do: 'mcp', tool: 'report_linear_post', args: { postId: waiting, body: BODY } },
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_comment`,
+          input: { issueId: ISSUE, body: '$comment.body' },
+          result: JSON.stringify({ id: 'comment-0' }),
+        },
         // The body alone, as an agent that skips the status reads hands it over: refused, so the move can't be skipped.
         { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY } },
         { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
@@ -421,25 +424,39 @@ describe('the Linear reporter', () => {
         {
           do: 'tool',
           toolName: `${PREFIX}save_issue`,
-          input: { id: ISSUE, state: 'In Review' },
+          input: { id: ISSUE, state: 'In Review', addLabels: ['Ready for Release'] },
           result: '{}',
         },
-        { do: 'say', text: `${id}: comment-1` },
+        // A label the convention doesn't name for this move: refused.
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_issue`,
+          input: { id: ISSUE, addLabels: ['Live'] },
+        },
+        { do: 'say', text: `${waiting}: comment-0\n${id}: comment-1` },
         { do: 'turn_complete' },
       ],
     ];
     clock.advance(30_000);
-    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
-    expect(rows()[0]?.statusSet).toBe('In Review');
-    expect(rows()[0]?.commentIds).toEqual(['comment-1']);
+    const row = (postId: LinearPostId) => rows().find((r) => r.id === postId);
+    await expect
+      .poll(() => rows().map((r) => r.state), { timeout: 10_000 })
+      .toEqual([LinearPostState.Recorded, LinearPostState.Recorded]);
+    expect(row(id)?.statusSet).toBe('In Review');
+    expect(row(id)?.commentIds).toEqual(['comment-1']);
+    expect(row(waiting)?.statusSet).toBeNull();
+    expect(row(waiting)?.commentIds).toEqual(['comment-0']);
     const results = adapter.observations.filter((o) => o.kind === 'mcp_result');
-    expect(results.map((o) => o.detail['isError'])).toEqual([true, false]);
-    expect(String(results[0]?.detail['text'])).toContain('list_issue_statuses');
-    // 10db's answer names the comment, then the status it picked.
-    expect(String(results[1]?.detail['text'])).toMatch(
-      /save_comment[\s\S]*save_issue[\s\S]*In Review/,
+    expect(results.map((o) => o.detail['isError'])).toEqual([false, true, false]);
+    expect(String(results[1]?.detail['text'])).toContain('list_issue_statuses');
+    // 10db's answer names the comment, then the status and label it picked.
+    expect(String(results[2]?.detail['text'])).toMatch(
+      /save_comment[\s\S]*save_issue[\s\S]*In Review[\s\S]*addLabels[\s\S]*Ready for Release/,
     );
-    expect(adapter.observations.filter((o) => o.kind === 'denied_by_guard')).toHaveLength(1);
+    expect(adapter.observations.filter((o) => o.kind === 'denied_by_guard')).toHaveLength(2);
+    // The Settings switch and note save no convention: the stored one stays.
+    reporter.setSettings(project.id, { on: true, note: '' });
+    expect(reporter.settings(project.id).convention).toEqual(convention);
   });
 
   it('ends a run that owes a start and a landing at the review status, from the one status read both carry', async () => {
@@ -551,6 +568,54 @@ describe('the Linear reporter', () => {
       )
       .toBe(LinearPostState.Recorded);
     expect(card()).toBeUndefined();
+  });
+
+  it('reports through another account signed in to Linear when the project’s own has none, and says which', async () => {
+    const other = seedAccount(store, { kind: 'claude_subscription', label: 'Second plan' });
+    const own = signInRows();
+    const otherRow: LinearSignInRowDto = {
+      accountId: other.id,
+      accountLabel: 'Second plan',
+      via: LinearVia.Connector,
+      signedIn: true,
+      note: null,
+      unchecked: false,
+      serverKey: null,
+    };
+    signInRows = () => [...own.map((row) => ({ ...row, via: LinearVia.None })), otherRow];
+    const id = oweOne();
+    book[KEY] = [recordingScript(id)];
+    clock.advance(30_000);
+    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
+    // The launch is read for the model's name and again for the session: every read is the stand-in's.
+    expect(new Set(launchedOn)).toEqual(new Set([other.id]));
+    // Its session is the stand-in's own: that account's usage, and its Linear answers, not the project's.
+    const ran = rows()[0]?.sessionId ?? null;
+    expect(ran === null ? null : getSession(store.db, ran).accountId).toBe(other.id);
+    expect(rows()[0]?.tries).toBe(0);
+    expect(reporter.settings(project.id).through).toBe(
+      "Updates go out through Second plan: Claude plan isn't signed in to Linear.",
+    );
+    // The own account's check now shows a server whose sign-in was not read, so the next run goes out on it and
+    // finds no sign-in itself. Its row goes out through the stand-in at once: only zero-delay timers fire here,
+    // never the hold's retry.
+    signInRows = () => [...own, otherRow];
+    launchedOn = [];
+    const second = oweOne('run_started:2:0');
+    book[KEY].push([{ do: 'turn_complete' }], recordingScript(second));
+    clock.advance(30_000);
+    await expect
+      .poll(
+        () => {
+          clock.advance(0);
+          return rows().find((r) => r.id === second)?.state;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(LinearPostState.Recorded);
+    expect(launchedOn[0]).toBe(project.accountId);
+    expect(launchedOn.at(-1)).toBe(other.id);
+    expect(rows().find((r) => r.id === second)?.tries).toBe(0);
   });
 
   it('withholds an update with nothing to report without a session, a hold or a card', async () => {

@@ -37,6 +37,33 @@ export function checkSaysSignedOut(row: LinearSignInRowDto | null | undefined): 
 }
 
 /**
+ * The account's sign-in check shows a way to Linear: a read that says signed in, or a connector or server whose
+ * sign-in was not read as missing. An account with no Linear, checked or not, is not one to stand in with.
+ */
+export function checkShowsLinear(row: LinearSignInRowDto): boolean {
+  return row.signedIn === true || (row.via !== LinearVia.None && row.signedIn !== false);
+}
+
+/**
+ * The account a project's updates go out on: its own unless that one is out of Linear, then another of the
+ * builder's accounts whose check shows a way to Linear (one read as signed in first), else null. `out` says an
+ * account is taken as signed out: by its check, or by what a run lately found.
+ */
+export function reportingAccount(
+  own: AccountId,
+  rows: readonly LinearSignInRowDto[],
+  out: (accountId: AccountId, row: LinearSignInRowDto | undefined) => boolean,
+): { readonly accountId: AccountId; readonly row: LinearSignInRowDto | null } | null {
+  const ownRow = rows.find((r) => r.accountId === own);
+  if (!out(own, ownRow)) return { accountId: own, row: ownRow ?? null };
+  const others = rows.filter(
+    (r) => r.accountId !== own && checkShowsLinear(r) && !out(r.accountId, r),
+  );
+  const pick = others.find((r) => r.signedIn === true) ?? others[0];
+  return pick === undefined ? null : { accountId: pick.accountId, row: pick };
+}
+
+/**
  * When the account's unbroken run of the conversation's newest sessions began, from its sessions newest first.
  * A task's one reporter conversation outlives a move to another account, and only what Linear answered since
  * the account took it over says anything about that account's sign-in. Null when the newest session isn't its own.

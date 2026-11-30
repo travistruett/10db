@@ -128,7 +128,10 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     githubLogin: () => Promise.resolve(null),
     linear: { startImport: () => Promise.reject(new Error('not used')) },
     onSlackSharingSaved: () => undefined,
-    reporter: { setSettings: () => undefined },
+    reporter: {
+      settings: () => ({ on: false, note: '', blockedBy: null, through: null }),
+      setSettings: () => undefined,
+    },
   });
 }
 

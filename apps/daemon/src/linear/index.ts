@@ -1,5 +1,5 @@
 export { createLinearImport, type LinearImport } from './import';
-export { reporterBlockedBy, subscribeLinearEvents } from './reporter-events';
+export { subscribeLinearEvents } from './reporter-events';
 export { reporterSettings } from './reporter-settings';
 export { createLinearReporter, type LinearReporter } from './reporter';
 export { reporterHooks, type ReporterLaunch, type ReporterPrepared } from './reporter-owner';
