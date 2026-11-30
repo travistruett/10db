@@ -2,7 +2,6 @@ import {
   BatchState,
   BoardStatus,
   Delivery,
-  LIST_SETTLED_WINDOW,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
@@ -20,7 +19,7 @@ import { Alert, Button, Group, Menu, Select, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconColumns, IconPlayerPlay, IconPlus } from '@tabler/icons-react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { useEvalMarkers } from '../../daemon/evals-queries';
 import { useGoals } from '../../daemon/goal-queries';
 import {
@@ -55,7 +54,8 @@ import { columnHint } from './column-hints';
 import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
 import { GoalLine, readyCountOf } from './goal-line';
 import { BoardDnd } from './board-dnd';
-import { boardLayout, DONE_LIMIT, type LayoutColumn } from './board-layout';
+import { BOARD_PAGE, boardLayout, columnKeyId, type LayoutColumn } from './board-layout';
+import { LoadMoreRow } from './load-more-row';
 import { menuMoves, resolveDrop, startedDependents, type DropTarget } from './drop-rules';
 import { landingLine } from './landing-draft';
 import { NewTaskForm } from './new-task-form';
@@ -208,7 +208,28 @@ function BoardColumns({
   // the task's project; `choice` takes over as soon as the builder opens or closes a drawer.
   const [choice, setChoice] = useState<{ readonly id: TaskId | null } | null>(null);
   const openId = choice ? choice.id : linkedId;
+  // How many cards each column draws; a column grows by a page as its foot scrolls into view.
+  const [drawn, setDrawn] = useState<Readonly<Record<string, number>>>({});
+  const drawnOf = (column: LayoutColumn): number => {
+    const page = drawn[columnKeyId(column.key)] ?? BOARD_PAGE;
+    // The open task's card is always drawn, so its column shows it.
+    const open = column.tasks.findIndex((t) => t.id === openId);
+    return Math.max(page, open + 1);
+  };
+  /** Draws at least `count` cards of the column with this key; a column never shrinks under the builder. */
+  const drawAtLeast = (key: LayoutColumn['key'], count: number) => {
+    const id = columnKeyId(key);
+    setDrawn((was) => ({ ...was, [id]: Math.max(was[id] ?? BOARD_PAGE, count) }));
+  };
+  const drawMore = (column: LayoutColumn) => {
+    drawAtLeast(column.key, drawnOf(column) + BOARD_PAGE);
+  };
   const setOpenId = (id: TaskId | null) => {
+    // The card a closing drawer showed stays drawn, so its column does not shrink under the builder.
+    for (const column of layout) {
+      const at = column.tasks.findIndex((t) => t.id === openId);
+      if (at >= 0) drawAtLeast(column.key, at + 1);
+    }
     setChoice({ id });
   };
   const batchOf = (ws: WorkstreamSummaryDto | undefined) =>
@@ -248,6 +269,8 @@ function BoardColumns({
     return actions.note(task, canStart(task, ws?.state, shippedAnywayAndClosed(ws, batch)));
   };
   const drop = (taskId: TaskId, target: DropTarget) => {
+    // A card moved past the drawn ones is drawn where it lands, rather than vanishing below them.
+    drawAtLeast(target.key, target.index + 1);
     actions.apply(resolveDrop(layout, taskId, target, started), allTasks.get(taskId));
   };
   const accepts = (taskId: TaskId, target: DropTarget) => {
@@ -289,9 +312,7 @@ function BoardColumns({
       <BoardScroll>
         <BoardDnd
           layout={layout}
-          shown={(column) =>
-            isDone(column) && !showAllDone ? column.tasks.slice(0, DONE_LIMIT) : column.tasks
-          }
+          shown={(column) => column.tasks.slice(0, drawnOf(column))}
           onDrop={drop}
           accepts={accepts}
           onOpen={(task) => {
@@ -316,12 +337,13 @@ function BoardColumns({
                   }
                 : {})}
               footer={
-                isDone(column) && !showAllDone && column.tasks.length > DONE_LIMIT ? (
+                isDone(column) &&
+                !showAllDone &&
+                drawnOf(column) >= column.tasks.length &&
+                column.tasks.length >= BOARD_PAGE ? (
+                  // Done holds the newest finished tasks only; the rest of the history is asked for.
                   <Button variant="subtle" size="xs" onClick={onShowAllDone}>
-                    {/* The list holds only the newest finished tasks, so a full column may have more behind it. */}
-                    {column.tasks.length >= LIST_SETTLED_WINDOW
-                      ? 'Show all'
-                      : `Show all ${String(column.tasks.length)}`}
+                    Show Older
                   </Button>
                 ) : isReady(column) ? (
                   // Hovered, it takes a card's tone, the column's own step up.
@@ -334,6 +356,15 @@ function BoardColumns({
               }
             >
               {cards}
+              {drawnOf(column) < column.tasks.length ? (
+                <LoadMoreRow
+                  page={drawnOf(column)}
+                  label="Show More"
+                  onMore={() => {
+                    drawMore(column);
+                  }}
+                />
+              ) : null}
             </BoardColumn>
           )}
           renderCard={(task) => {
@@ -568,6 +599,11 @@ export function BoardView() {
     ? shownTasks.filter((t) => t.goalId === filterGoal.goal.id)
     : shownTasks;
   const layout = boardLayout(columns.data ?? [], visibleTasks);
+  // Mounting every card is the slow part of opening the Board, and a navigation commits synchronously, so the
+  // cards would hold the first paint. Deferred, the shell (title, header, skeleton) paints first and the cards
+  // fill in on the next render, which React can yield out of.
+  const columnsReady = tasks.isSuccess && (columns.data !== undefined || columns.isError);
+  const columnsShown = useDeferredValue(columnsReady, false);
   const workstreamById = new Map((workstreams.data ?? []).map((ws) => [ws.id, ws]));
   const batchList = batches.data ?? [];
   const batchById = new Map(batchList.map((b) => [b.id, b]));
@@ -698,10 +734,12 @@ export function BoardView() {
           {linked.error.message}
         </Alert>
       ) : null}
-      {projects.isPending || (project && (tasks.isPending || columns.isPending)) ? (
+      {projects.isPending ||
+      (project && (tasks.isPending || columns.isPending)) ||
+      (columnsReady && !columnsShown) ? (
         <BoardSkeleton projectId={project?.id ?? null} layout={layout} />
       ) : null}
-      {project && tasks.isSuccess && (columns.data !== undefined || columns.isError) ? (
+      {project && columnsReady && columnsShown ? (
         <BoardColumns
           key={project.id}
           projectId={project.id}

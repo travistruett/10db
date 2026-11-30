@@ -817,6 +817,33 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await open(page, 'Board');
   // The new column is empty, so the Board folds it to a rail.
   await expect(page.getByRole('group', { name: 'Exploring, collapsed' })).toBeVisible();
+
+  // A column draws its first page of cards and the next as its foot scrolls into view. The tasks go
+  // again after, so the specs that share this daemon see the board as it was.
+  const paged: string[] = [];
+  for (let i = 0; i < 30; i += 1) {
+    const made = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+      headers: authHeader,
+      data: { title: `Paged ${String(i)}`, acceptanceCriteria: ['none'], areas: ['greeting'] },
+    });
+    expect(made.ok()).toBe(true);
+    paged.push(z.object({ id: z.string() }).parse(await made.json()).id);
+  }
+  const readyCards = page
+    .getByRole('list', { name: 'Ready tasks' })
+    .getByRole('button', { name: /^Paged \d+$/ });
+  const showMore = page.getByRole('list', { name: 'Ready tasks' }).getByRole('button', {
+    name: 'Show More',
+  });
+  await expect(showMore).toBeAttached();
+  expect(await readyCards.count()).toBeLessThan(30);
+  await showMore.scrollIntoViewIfNeeded();
+  await expect(readyCards).toHaveCount(30);
+  await expect(showMore).toHaveCount(0);
+  for (const id of paged) {
+    const removed = await request.post(`${daemonUrl}/tasks/${id}/remove`, { headers: authHeader });
+    expect(removed.ok()).toBe(true);
+  }
 });
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */
