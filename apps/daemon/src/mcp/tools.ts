@@ -1,6 +1,5 @@
 import {
   AreaRole,
-  BuilderOwns,
   CardDecider,
   ClaimKind,
   currentStep,
@@ -96,6 +95,7 @@ import {
   type ClaimRow,
   type DbReader,
   type Json,
+  type TaskScope,
 } from '@10db/db';
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
@@ -124,8 +124,10 @@ import {
   askPlanReview,
   planReviewRoute,
   postNotice,
+  ProposalChoice,
   proposalCardBody,
   proposalFiling,
+  proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
 } from '../inbox';
@@ -170,6 +172,14 @@ import type { ReviewerRuns } from '../shape';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
 import { answerAway, routedToPerson, type AwayLane } from '../trust';
+
+function ownScope(task: TaskDto): TaskScope {
+  return {
+    goalId: task.goalId ?? null,
+    externalKind: task.external?.kind ?? null,
+    externalId: task.external?.id ?? null,
+  };
+}
 
 export interface McpDeps {
   readonly protectedPaths: readonly ProtectedPath[];
@@ -701,6 +711,7 @@ export function createToolHandlers(
                 projectId: project.id,
                 workstreamId,
                 ownTaskId: getWorkstreamRow(db, workstreamId).taskId,
+                ownScope: ownScope(getTask(db, getWorkstreamRow(db, workstreamId).taskId)),
                 title: input.title,
                 body: input.body,
               },
@@ -783,10 +794,19 @@ export function createToolHandlers(
               kind: 'proposal',
               title: input.title,
               body: proposalCardBody(input.body, reason, input.costs),
-              options: [
-                { label: 'accept', description: 'Accept the proposal' },
-                { label: 'reject', description: 'Reject it' },
-              ],
+              options:
+                input.kind === ProposalKind.NewTask
+                  ? [
+                      {
+                        label: ProposalChoice.CreateTask,
+                        description: 'Add it to the Icebox as a task',
+                      },
+                      { label: ProposalChoice.NotNow, description: 'Leave it out' },
+                    ]
+                  : [
+                      { label: 'accept', description: 'Accept the proposal' },
+                      { label: 'reject', description: 'Reject it' },
+                    ],
               recommendation: null,
               category: QuestionCategory.Product,
               urgency: Urgency.Low,
@@ -802,7 +822,12 @@ export function createToolHandlers(
                   : {}),
                 ...decisionDetail({
                   decider: CardDecider.Builder,
-                  owns: BuilderOwns.ProductAndTaste,
+                  owns: proposalOwns({
+                    title: input.title,
+                    body: input.body,
+                    kinds: declared,
+                    known,
+                  }),
                 }),
               },
               foldKey: null,
@@ -820,6 +845,19 @@ export function createToolHandlers(
           const joinRepeat = (found: ProposalRepeat): Out<'propose'> | null => {
             if (found.kind === 'task') {
               const task = getTask(ctx.tx, found.taskId);
+              if (task.status === TaskStatus.Done) {
+                resolveProposal(ctx, proposalId, {
+                  status: 'rejected',
+                  rationale: `Repeats done task ${task.id}`,
+                });
+                recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+                return {
+                  proposalId,
+                  taskId: task.id,
+                  principleId: null,
+                  note: `This repeats the finished task "${task.title}" (${task.id}), so 10db raised no card. Don't propose it again.`,
+                };
+              }
               if (task.status !== TaskStatus.Open) return null;
               const lane = getTask(ctx.tx, ws.taskId);
               insertSystemNotice(

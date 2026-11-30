@@ -1,8 +1,10 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
 import {
   InboxState,
   ProposalKind,
   TaskStatus,
+  type ExternalKind,
+  type GoalId,
   type InboxItemId,
   type ProjectId,
   type ProposalId,
@@ -40,6 +42,53 @@ export function openTaskCandidates(db: DbReader, projectId: ProjectId): OpenTask
     })
     .from(schema.tasks)
     .where(and(eq(schema.tasks.projectId, projectId), eq(schema.tasks.status, TaskStatus.Open)))
+    .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
+    .limit(OPEN_TASK_CANDIDATES)
+    .all();
+}
+
+/** Where a lane's task sits: the goal it belongs to and the tracker issue it came from, either of which may be none. */
+export interface TaskScope {
+  readonly goalId: GoalId | null;
+  readonly externalKind: ExternalKind | null;
+  readonly externalId: string | null;
+}
+
+/**
+ * The project's done tasks, newest first and bounded, of the same goal or tracker issue as the proposing
+ * lane's task, other than that task: work that is already finished, so a proposal for it needs no answer.
+ */
+export function doneTaskCandidates(
+  db: DbReader,
+  projectId: ProjectId,
+  own: TaskId,
+  scope: TaskScope,
+): OpenTaskCandidate[] {
+  const sameScope = [
+    scope.goalId === null ? undefined : eq(schema.tasks.goalId, scope.goalId),
+    scope.externalKind === null || scope.externalId === null
+      ? undefined
+      : and(
+          eq(schema.tasks.externalKind, scope.externalKind),
+          eq(schema.tasks.externalId, scope.externalId),
+        ),
+  ].filter((c) => c !== undefined);
+  if (sameScope.length === 0) return [];
+  return db
+    .select({
+      id: schema.tasks.id,
+      title: schema.tasks.title,
+      description: schema.tasks.description,
+    })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Done),
+        ne(schema.tasks.id, own),
+        or(...sameScope),
+      ),
+    )
     .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
     .limit(OPEN_TASK_CANDIDATES)
     .all();

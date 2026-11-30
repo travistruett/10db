@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BuilderOwns,
   ConflictError,
   InvalidError,
   ProposalKind,
@@ -119,13 +120,40 @@ export function raisedAsCardLine(reason: string): string {
 }
 
 /**
- * The card's body: the proposal's own text (what it adds), what the lane says it costs, then the line saying
- * why it reached the Inbox.
+ * The card's body: the proposal's own text (what it adds), what the lane says it costs when it said, then
+ * one line saying why the builder is the one asked. A lane that gave no cost adds no line about it.
  */
 export function proposalCardBody(body: string, reason: string, costs?: string): string {
-  const cost =
-    costs === undefined ? 'The lane did not say what it costs.' : `What it costs: ${costs}`;
-  return `${body}\n\n${cost}\n\n${raisedAsCardLine(reason)}`;
+  const cost = costs === undefined ? [] : [`What it costs: ${costs}`];
+  return [body, ...cost, `Why you are asked: ${reason}.`].join('\n\n');
+}
+
+/** The answers on a new-task proposal's card; an older card holds `accept` and `reject`. */
+export const ProposalChoice = { CreateTask: 'Create Task', NotNow: 'Not Now' } as const;
+export type ProposalChoice = (typeof ProposalChoice)[keyof typeof ProposalChoice];
+
+/** Whether an answer to a proposal card says yes, in the words of either generation of card. */
+export function isProposalYes(choice: string | undefined): boolean {
+  return choice === ProposalChoice.CreateTask || choice === 'accept';
+}
+
+/**
+ * Which of the seven things only the builder owns a proposal's card is about. A risk the proposal names or
+ * declares is a guardrail (a migration, a one-way door); anything else, such as size or a batch, is a call
+ * on what to build.
+ */
+export function proposalOwns(proposal: {
+  readonly title: string;
+  readonly body: string;
+  readonly kinds?: readonly string[] | undefined;
+  readonly known: readonly KnownKind[];
+}): BuilderOwns {
+  const keys = [
+    ...askingForCard(proposal.kinds, proposal.known),
+    ...undeclaredRisksNamed(proposal),
+  ];
+  if (keys.includes('migration')) return BuilderOwns.OneWayDoor;
+  return keys.length > 0 ? BuilderOwns.Guardrails : BuilderOwns.ProductAndTaste;
 }
 
 const KeyList = z.array(z.string().min(1));
