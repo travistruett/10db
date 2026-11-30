@@ -97,6 +97,7 @@ export function cardSummary(
     waits.length > 0 ? `Waits on ${waits.join(', ')}.` : null,
     landing ? `${landing}.` : null,
     task.status === TaskStatus.Cancelled ? 'Cancelled.' : null,
+    task.linearUnlinked === true ? 'Not linked to a Linear issue.' : null,
     state ? (state.line.endsWith('.') ? state.line : `${state.line}.`) : null,
     state?.detail ? `Reason: ${state.detail.replace(/\.$/, '')}.` : null,
     sentBack ? `${sentBack}.` : null,
@@ -151,6 +152,14 @@ function indicatorsOf(
       : null,
     task.status === TaskStatus.Cancelled
       ? { kind: 'cancelled', label: 'Cancelled', color: 'gray' }
+      : null,
+    task.linearUnlinked === true
+      ? {
+          kind: 'linear-unlinked',
+          label: 'Not in Linear',
+          color: 'gray',
+          tooltip: 'No Linear issue matched this task. Link one from its Linear tab.',
+        }
       : null,
   ].filter((indicator) => indicator !== null);
 }

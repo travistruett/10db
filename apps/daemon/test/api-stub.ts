@@ -195,6 +195,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     projectIntegrations: none,
     importFromLinear: none,
     setLinearReporter: none,
+    linkTaskToLinear: none,
+    unlinkTaskFromLinear: none,
     setProjectIntegrations: none,
     listSlackMembers: track('listSlackMembers'),
     projectSlackChannels: none,

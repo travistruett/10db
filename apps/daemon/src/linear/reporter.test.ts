@@ -24,6 +24,7 @@ import {
   enqueueLinearPost,
   findOpenByFoldKey,
   getSession,
+  getTask,
   insertTask,
   insertTaskScreen,
   insertWorkstream,
@@ -64,6 +65,7 @@ import { REPORT_DELAY_MS, subscribeLinearEvents } from './reporter-events';
 import { answerReporterCard, linearReporterFoldKey, ReporterChoice } from './reporter-inbox';
 import { reporterHooks } from './reporter-owner';
 import { LinearWriteError } from './reporter-writer';
+import { MATCH_FIRST_LINE, MATCH_STARTER } from './issue-match';
 import { SNAPSHOT_FIRST_LINE, SNAPSHOT_STARTER } from './snapshot';
 
 // The reporter on the real pipeline: the store, the explore engine with the fake adapter, the daemon's own
@@ -1235,6 +1237,45 @@ describe('the Linear reporter', () => {
       kind: 'missing',
       reason: 'the session answered with nothing',
     });
+  });
+
+  it('links a new task to the issue its match run finds, and never to one another live task holds', async () => {
+    const answer = (key: string, issueId: string) =>
+      `${MATCH_FIRST_LINE}\n${JSON.stringify({ id: key, issueId, url: `https://linear.app/ampsio/issue/${key}`, confident: true })}`;
+    const run = (key: string, issueId: string): FakeStep[] => [
+      {
+        do: 'tool',
+        toolName: `${PREFIX}list_issues`,
+        input: { query: 'search' },
+        result: JSON.stringify({ issues: [{ id: issueId, identifier: key, title: 'Search' }] }),
+      },
+      { do: 'say', text: answer(key, issueId) },
+      { do: 'turn_complete' },
+    ];
+    book[`Chat: ${MATCH_STARTER}`] = [run('AMP-56', 'iss-56'), run('AMP-1', ISSUE)];
+    const fresh = () =>
+      store.write((ctx) =>
+        insertTask(ctx, project.id, {
+          title: 'Search the docs',
+          acceptanceCriteria: ['docs are searchable'],
+          areas: ['api'],
+        }),
+      ).value;
+    const first = fresh();
+    await expect(reporter.match(first.id, null)).resolves.toMatchObject({
+      kind: 'linked',
+      link: { id: 'AMP-56', issueId: 'iss-56' },
+    });
+    expect(getTask(store.db, first.id).external).toMatchObject({ id: 'AMP-56' });
+    // The beforeEach task holds AMP-1: the same confident answer for it links nothing.
+    const second = fresh();
+    const held = reporter.match(second.id, null);
+    clock.advance(0);
+    const refused = await held;
+    expect(refused.kind === 'none' ? refused.reason : refused.link.id).toContain(
+      'AMP-1 is already the task "Add search"',
+    );
+    expect(getTask(store.db, second.id).external ?? null).toBeNull();
   });
 
   it('records every update a run owes, however many come due together, from a script that names none', async () => {
