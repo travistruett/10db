@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { BRANCH_PREFIX, InvalidError } from '@10db/contracts';
 import { z } from 'zod';
-import { realPathOf, resolveInRepo } from '../guard';
+import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
 import {
@@ -48,6 +48,7 @@ import { gitNetwork, type NetworkCall, type NetworkRun } from './network';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
 import { GitError, runGit, runGitCapped, type RunOptions } from './run';
+import { listedSecrets, SecretHandling, secretRefusal, secretsAmong } from './secret-paths';
 import { GitTrustError, GitTrustFailure, type GitTrustDetail } from './trust-error';
 import { embeddedRepository, GitMode, isGitComponent } from './worktree-files';
 import { handMadeWorktreeFolders } from './hand-made-folder';
@@ -763,7 +764,9 @@ export interface Git extends ChatGit {
   filtersIn(repo: string, rev: string): Promise<{ path: string; filter: string }[]>;
   /**
    * Commits `paths` on `branch` without touching HEAD: the tree is the branch's tip with those
-   * paths as the worktree has them, and the branch moves only if nothing moved it meanwhile.
+   * paths as the worktree has them, and the branch moves only if nothing moved it meanwhile. A secret
+   * file among them (`.env*` but a template, or on the sandbox's secret list, a listed folder holding all
+   * under it) is never hashed: `secrets` says whether that refuses the call (the default) or is left out.
    */
   commit(input: {
     repo: string;
@@ -771,13 +774,15 @@ export interface Git extends ChatGit {
     message: string;
     opId: string;
     branch: string;
+    secrets?: SecretHandling;
   }): Promise<{ sha: string; alreadyCommitted: boolean }>;
   /**
    * Commits `paths` as the folder holds them on `branch`, which is not checked out: the tree is the
    * branch's tip (or `startAt`'s, when the branch is not there yet) with those paths taken from disk.
    * The folder must be on `checkedOut`, the branch its files belong to, or nothing is committed. HEAD,
    * the folder's index and every other branch stay as they are, and the branch moves only if nothing
-   * moved it meanwhile. A rerun of `opId` answers the commit it made.
+   * moved it meanwhile. A rerun of `opId` answers the commit it made. Secret files are handled as
+   * `commit` handles them.
    */
   commitOnBranch(input: {
     repo: string;
@@ -787,6 +792,7 @@ export interface Git extends ChatGit {
     paths: readonly string[];
     message: string;
     opId: string;
+    secrets?: SecretHandling;
   }): Promise<{ sha: string; alreadyCommitted: boolean }>;
   /**
    * Brings commit `from` into `branch`, which `repo` must have checked out, running nothing from the
@@ -868,7 +874,8 @@ export interface Git extends ChatGit {
   passDirtRecords(repo: string): Promise<PassDirtRecord[]>;
   /**
    * Keeps a pass task's work (spec §9.1), under the repo lock: an unsigned commit whose tree is the
-   * branch's tip with `paths` as the folder has them (ignored files never), on `parent`, at `ref` by
+   * branch's tip with `paths` as the folder has them (ignored files and secret files never: a secret
+   * is left out and named to `onSecretsLeftOut`), on `parent`, at `ref` by
    * compare-and-swap. No file, index, HEAD or branch is touched. A commit the ref already holds with
    * the same trailer is answered as it is; a tree equal to the parent's (the tip's, with no parent)
    * makes no commit. Refused with `PassFolderOffBranchError` while HEAD is not `branch`, and with
@@ -890,6 +897,11 @@ export interface Git extends ChatGit {
    * not there. Read through a private index: nothing is written.
    */
   hashOnDisk(repo: string, paths: readonly string[]): Promise<PathEntry[]>;
+  /**
+   * The paths among `paths` no commit takes: a `.env*` file that is no template, or one on the sandbox's
+   * secret list for the checkout (a listed folder holds all under it). Reads only: nothing is hashed.
+   */
+  secretPaths(repo: string, paths: readonly string[]): Promise<string[]>;
   /**
    * Puts each `entries` path back as commit `from` has it, under the repo lock: written through a
    * private index (its mode and content; never through a link), or removed when `from` lacks it. Each
@@ -1375,6 +1387,11 @@ export interface GitOptions {
    * show what was dropped.
    */
   onBookkeepingDropped?(repo: string, dropped: readonly { rel: string; writtenBy: string }[]): void;
+  /**
+   * Called with the secret files (`.env*` but a template, or on the sandbox's secret list) a commit or
+   * kept work left out when its caller asked for that rather than a refusal, so the log can name them.
+   */
+  onSecretsLeftOut?(repo: string, paths: readonly string[]): void;
   /**
    * Real paths of checkouts refused before this `Git` was made whose cards are still open, so a
    * call that finds one as pinned again tells `onTrusted` too.
@@ -1971,32 +1988,44 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
+  /**
+   * `git status` against the index `env` names, untracked files one by one: each entry's two status
+   * columns (HEAD against the index, the index against disk; `??` untracked) and its path. With `only`,
+   * those under it; an empty `only` lists nothing, never the whole tree.
+   */
+  async function statusEntries(
+    c: Pinned,
+    env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+    only?: readonly string[],
+  ): Promise<{ code: string; path: string }[]> {
+    if (only?.length === 0) return [];
+    const out = await git(
+      c,
+      [
+        'status',
+        '--porcelain=v1',
+        '-z',
+        '--untracked-files=all',
+        '--ignore-submodules=all',
+        '--no-renames',
+        '--',
+        ...(only ?? []),
+      ],
+      { env },
+    );
+    return out
+      .split('\0')
+      .filter(Boolean)
+      .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
+  }
+
   async function changes(c: Pinned, only?: readonly string[]): Promise<string[]> {
     if (only?.length === 0) return [];
     const tip = await revParse(c, 'HEAD^{commit}');
     // Against a private index seeded from HEAD, so the checkout's own index is never refreshed, and
     // with no attributes, so git compares bytes as they are.
-    const out = await withPrivateIndex(c, tip, (env) =>
-      git(
-        c,
-        [
-          'status',
-          '--porcelain=v1',
-          '-z',
-          '--untracked-files=all',
-          '--ignore-submodules=all',
-          '--no-renames',
-          '--',
-          ...(only ?? []),
-        ],
-        { env },
-      ),
-    );
-    const paths = out
-      .split('\0')
-      .filter(Boolean)
-      .map((entry) => entry.slice(3));
-    return [...new Set(paths)].sort();
+    const entries = await withPrivateIndex(c, tip, (env) => statusEntries(c, env, only));
+    return [...new Set(entries.map((entry) => entry.path))].sort();
   }
 
   async function findCommitByOp(c: Pinned, tip: string, opId: string): Promise<string | null> {
@@ -2344,47 +2373,94 @@ export function createGit(opts: GitOptions = {}): Git {
     return null;
   }
 
-  /** The index entries a commit covers, from a private index after `git add`; refused if unsafe. */
+  /**
+   * The index entries a commit covers, from a private index after `git add`; refused if unsafe. A secret
+   * file among what would be staged (`secrets.files` lists the sandbox's, absolute) is refused or left out
+   * as `secrets.handling` says, before git hashes it, so its content never reaches the object store.
+   */
   async function stage(
     c: Pinned,
     env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
     allNamed: readonly string[],
     tip: string,
+    secrets: { readonly files: readonly string[]; readonly handling: SecretHandling },
   ): Promise<string[]> {
     const { real } = c;
+    const leftSecrets: string[] = [];
+    /** `found` without its secrets, which refuse the call or are remembered as left out. */
+    const withoutSecrets = (found: readonly string[]): string[] => {
+      const among = new Set(secretsAmong([real], found, secrets.files));
+      if (among.size === 0) return [...found];
+      if (secrets.handling === SecretHandling.Refuse) throw secretRefusal([...among]);
+      leftSecrets.push(...among);
+      return found.filter((rel) => !among.has(rel));
+    };
     // Claude Code's bookkeeping is never named to `git add`: git refuses a named path an ignore rule covers
     // (a .gitignore, or the user's default excludes file), so an ignore rule would decide whether the commit
     // works. What is left out here is logged with what is put back below.
     const left: { rel: string; writtenBy: string }[] = [];
-    const named = allNamed.filter((rel) => {
+    const kept = allNamed.filter((rel) => {
       const entries = bookkeepingEntryAt(real, rel);
       if (entries.length === 0) return true;
       left.push({ rel, writtenBy: entries.map((e) => e.writtenBy).join(' ') });
       return false;
     });
-    for (const name of named) {
+    for (const name of kept) {
       const embedded = embeddedRepository(real, name);
       if (embedded !== null)
         throw refusal(real, { kind: GitTrustFailure.Embedded, path: embedded });
     }
-    // With nothing left to name, `git add -A --` would stage the whole tree.
-    if (named.length > 0) {
-      try {
-        await git(c, ['add', '-A', '--', ...named], { env });
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
-        if (/pathspec .* did not match/i.test(error.stderr))
-          throw new InvalidError(
-            `No file or change at ${allNamed.join(', ')}: a path must exist or have been deleted since the last commit`,
-          );
-        throw new InvalidError(`10db could not stage ${allNamed.join(', ')}: ${error.message}`);
-      }
+    const named = withoutSecrets(kept);
+    // What `git add -A` would stage, listed before anything is hashed, so a secret in a named folder is
+    // checked too. Only untracked files and the second column (this index against disk) count: the index is
+    // seeded from `tip`, which on a lane branch is not HEAD, so the first column (HEAD against this index)
+    // names paths such as one the lane deleted that `git add` has nothing to stage for.
+    const listed = [
+      ...new Set(
+        (await statusEntries(c, env, named))
+          .filter((entry) => entry.code === '??' || entry.code[1] !== ' ')
+          .map((entry) => entry.path),
+      ),
+    ];
+    // A named path with nothing listed at or under it has no change on disk, so naming it to `git add`
+    // hashes nothing; it is still named, so a path that is not there fails as it always has. A folder whose
+    // only change is a secret left out below counts as covered.
+    const folded = listed.map(foldPathCase);
+    const uncovered = named.filter((rel) => {
+      const name = foldPathCase(rel.replace(/\/+$/, ''));
+      return !folded.some((path) => path === name || path.startsWith(`${name}/`));
+    });
+    const checked = withoutSecrets(listed);
+    try {
+      // With nothing left to name, `git add -A --` would stage the whole tree.
+      if (uncovered.length > 0) await git(c, ['add', '-A', '--', ...uncovered], { env });
+      // Exactly the checked paths, never a sweep of a folder: a file that appeared since is left out.
+      if (checked.length > 0)
+        await git(c, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], {
+          env,
+          input: checked.map((rel) => `${rel}\0`).join(''),
+        });
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+      if (/pathspec .* did not match/i.test(error.stderr))
+        throw new InvalidError(
+          `No file or change at ${allNamed.join(', ')}: a path must exist or have been deleted since the last commit`,
+        );
+      throw new InvalidError(`10db could not stage ${allNamed.join(', ')}: ${error.message}`);
     }
     let changed = (
       await git(c, ['diff-index', '--cached', '--name-only', '-z', '--no-renames', tip], { env })
     )
       .split('\0')
       .filter(Boolean);
+    // A secret that appeared under an uncovered path between the listing and the add is put back as the
+    // tip has it, then refused or left out.
+    const late = secretsAmong([real], changed, secrets.files);
+    if (late.length > 0) {
+      await git(c, ['reset', '-q', tip, '--', ...late], { env });
+      changed = withoutSecrets(changed);
+    }
+    if (leftSecrets.length > 0) opts.onSecretsLeftOut?.(real, leftSecrets);
     // Bookkeeping that a named folder held, in any `.claude/` folder, never goes into a commit either: it is
     // put back as the tip has it.
     const bookkeeping = changed.flatMap((rel) => {
@@ -2901,8 +2977,13 @@ export function createGit(opts: GitOptions = {}): Git {
   async function keepWork(input: KeepWorkInput): Promise<KeptCommit> {
     if (!input.ref.startsWith(KEPT_REF_PREFIX))
       throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
-    const named = input.paths.map(checkPathName);
-    return withRepoLock(realpathSync(input.repo), async () => {
+    // Kept work is swept, never named by a session: a secret file is left out and logged, not refused.
+    const root = realpathSync(input.repo);
+    const secrets = { files: await listedSecrets(root), handling: SecretHandling.LeaveOut };
+    const all = input.paths.map(checkPathName);
+    const namedSecrets = new Set(secretsAmong([root], all, secrets.files));
+    const named = all.filter((path) => !namedSecrets.has(path));
+    return withRepoLock(root, async () => {
       const c = await pinned(input.repo);
       const head = await currentBranch(c);
       if (head !== input.branch) throw new PassFolderOffBranchError(c.real, input.branch, head);
@@ -2923,8 +3004,9 @@ export function createGit(opts: GitOptions = {}): Git {
       const blocked = named.filter((path) => blockedOnTheWay(c.real, path));
       const open = named.filter((path) => !blocked.includes(path));
       const changed = open.length === 0 ? [] : await changes(c, open);
+      if (namedSecrets.size > 0) opts.onSecretsLeftOut?.(c.real, [...namedSecrets]);
       const tree = await withPrivateIndex(c, tip, async (env) => {
-        await stage(c, env, changed, tip);
+        await stage(c, env, changed, tip, secrets);
         if (blocked.length > 0)
           await git(c, ['update-index', '--force-remove', '-z', '--stdin'], {
             env,
@@ -3054,6 +3136,13 @@ export function createGit(opts: GitOptions = {}): Git {
       .filter((file) => asked.has(file.path))
       .map((file) => ({ path: file.path, added: file.added ?? 0, removed: file.removed ?? 0 }))
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
+  async function secretPaths(repo: string, paths: readonly string[]): Promise<string[]> {
+    if (paths.length === 0) return [];
+    const real = realpathSync(repo);
+    const files = await listedSecrets(real);
+    return paths.filter((path) => secretsAmong([real], [checkPathName(path)], files).length > 0);
   }
 
   async function hashOnDisk(repo: string, paths: readonly string[]): Promise<PathEntry[]> {
@@ -4126,8 +4215,14 @@ export function createGit(opts: GitOptions = {}): Git {
     message: string;
     opId: string;
     branch: string;
+    secrets?: SecretHandling;
   }): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
+    // The walk for secret files runs before the lock: one that fails stops the call with nothing written.
+    const secrets = {
+      files: await listedSecrets(realpathSync(input.repo)),
+      handling: input.secrets ?? SecretHandling.Refuse,
+    };
     // The pin is read inside the lock: a re-trust or a swapped .git while it waited counts.
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -4148,7 +4243,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const existing = await findCommitByOp(c, tip, input.opId);
       if (existing) return { sha: existing, alreadyCommitted: true };
       const tree = await withPrivateIndex(c, tip, async (env) => {
-        const changed = await stage(c, env, named, tip);
+        const changed = await stage(c, env, named, tip, secrets);
         const filtered = await filteredPaths(c, env, changed);
         if (filtered.length > 0)
           throw refusal(real, { kind: GitTrustFailure.Filter, paths: filtered });
@@ -4196,8 +4291,13 @@ export function createGit(opts: GitOptions = {}): Git {
     paths: readonly string[];
     message: string;
     opId: string;
+    secrets?: SecretHandling;
   }): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
+    const secrets = {
+      files: await listedSecrets(realpathSync(input.repo)),
+      handling: input.secrets ?? SecretHandling.Refuse,
+    };
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       const { real } = c;
@@ -4223,7 +4323,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const based = await revParse(c, `refs/heads/${input.checkedOut}^{commit}`);
       if (based === null) throw new InvalidError(`Branch ${input.checkedOut} does not exist`);
       const tree = await withPrivateIndex(c, tip, async (env) => {
-        const changed = await stage(c, env, named, tip);
+        const changed = await stage(c, env, named, tip, secrets);
         const filtered = await filteredPaths(c, env, changed);
         if (filtered.length > 0)
           throw refusal(real, { kind: GitTrustFailure.Filter, paths: filtered });
@@ -5380,6 +5480,7 @@ export function createGit(opts: GitOptions = {}): Git {
     keepReview,
     pageChanges,
     hashOnDisk,
+    secretPaths,
     restoreFiles,
     changesMissing,
     lastChangeTrailer,

@@ -1480,6 +1480,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           'left a Claude Code bookkeeping file out of a commit',
         );
     },
+    onSecretsLeftOut: (root, paths) => {
+      logger.info({ root, paths }, 'left secret files out of a commit');
+    },
     refusedCheckouts: refusedTrustCheckouts(state.db),
     pins: createProjectPinStore(state, memoryPinStore()),
     bin: gitBin,
