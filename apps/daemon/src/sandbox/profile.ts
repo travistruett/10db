@@ -347,6 +347,25 @@ export function readListOverSandboxRoots(
 }
 
 /**
+ * The spellings a grant opens. Seatbelt matches real paths, and both sandbox runtimes keep a grant
+ * that is itself a link as written, so on macOS a granted link (`/tmp`, a mise alias) opens only the
+ * link, never what lies under its target. A path under a linked ancestor opens by its real path too.
+ * Elsewhere a granted link may bind its target (bwrap follows it), so it reaches the target as well.
+ */
+function grantSpellings(path: string): string[] {
+  return process.platform === 'darwin' && isLink(path) ? [path] : spellings(path);
+}
+
+/** Whether `path` is itself a symbolic link. */
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The toolchain secrets some grant reaches: one that is, or lies under, an opened path, or that is a
  * listed dir or a child of one, by its written or real spelling. The rest lie outside every grant,
  * where the `/` deny already closes them, so listing them adds nothing the kernel enforces. Claude
@@ -356,8 +375,8 @@ function toolchainSecretsInReach(
   secrets: readonly string[],
   grants: { readonly opened: readonly string[]; readonly listed: readonly string[] },
 ): string[] {
-  const opened = grants.opened.flatMap(spellings);
-  const listed = grants.listed.flatMap(spellings);
+  const opened = grants.opened.flatMap(grantSpellings);
+  const listed = grants.listed.flatMap(grantSpellings);
   return secrets.filter((secret) =>
     [secret, realOrSelf(secret)].some(
       (spelling) =>
