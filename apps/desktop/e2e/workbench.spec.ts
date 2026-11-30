@@ -282,7 +282,7 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(
     page.getByRole('heading', { name: 'Set up workbench for the UI Workbench' }),
   ).toBeVisible();
-  const billing = page.getByRole('checkbox', { name: 'Make Billing (billing) a page at /billing' });
+  const billing = page.getByRole('checkbox', { name: 'Billing', exact: true });
   await expect(billing).toBeChecked();
   await scan(page, 480, 'dark', 'setup');
   await scan(page, 1280, 'dark', 'setup');
@@ -399,8 +399,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await page.setViewportSize({ width: 1280, height: 900 });
   await inConversationColumn(settings, message, 'the Workbench at 1280');
 
-  // Commit, in the page's title row: "Committing…", then green "Committed".
-  await page.locator('[data-title-row]').getByRole('button', { name: 'Commit' }).click();
+  // Commit, on the page's bar: "Committing…", then green "Committed".
+  await settings.getByRole('button', { name: 'Commit', exact: true }).click();
   await expect(row(page, 'Settings')).toContainText('Committed');
   await expect(row(page, 'Settings').getByTestId('status-dot')).toHaveAttribute(
     'data-color',
@@ -525,17 +525,19 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .getByRole('button', { name: /^Settings/ })
     .click();
   const settings = page.getByRole('region', { name: 'Settings' });
-  // The desktop app opens a page in its Preview first; the browser and the link are in the menu.
+  // The desktop app opens a page in its Preview first; the browser and the link are in the menu. The
+  // page's actions are on the pane's own bar: the window's title row holds only the title and state.
   const titleRow = page.locator('[data-title-row]');
-  await expect(titleRow.getByRole('button', { name: 'Mark Up Page' })).toBeVisible();
-  await titleRow.getByRole('button', { name: 'More ways to open' }).click();
+  await expect(titleRow.getByRole('button', { name: 'More ways to open' })).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Mark Up Page' })).toBeVisible();
+  await settings.getByRole('button', { name: 'More ways to open' }).click();
   await expect(page.getByRole('menuitem', { name: /^Mark Up Page/ })).toContainText(
     'A 10db window',
   );
   await expect(page.getByRole('menuitem', { name: 'Open in Browser' })).toBeVisible();
   // Share for Review ends the menu, after a divider.
   const items = page.getByRole('menuitem');
-  await expect(items.last()).toHaveAccessibleName('Share for Review…');
+  await expect(items.last()).toHaveAccessibleName('Share for Review');
   await page.keyboard.press('Escape');
 
   const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
@@ -666,8 +668,8 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
   // link lands on Settings › Remote Access and its Links list. The seeded link is Ended and, with no router,
   // leaves the list at the daemon's next tick, so whether its row is still there depends on the clock.
-  await titleRow.getByRole('button', { name: 'More ways to open' }).click();
-  await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
+  await settings.getByRole('button', { name: 'More ways to open' }).click();
+  await page.getByRole('menuitem', { name: 'Share for Review' }).click();
   const share = page.getByRole('dialog', { name: 'Share for Review' });
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
   // Escape closes only the limits modal drawn over the dialog.
