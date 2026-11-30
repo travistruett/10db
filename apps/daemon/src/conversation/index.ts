@@ -25,10 +25,10 @@ export { extractText } from './extraction';
 export { keepPdfText, pdfTextPath } from './pdf-text';
 export { keepBuilderMessage, type PastedFile } from './intake';
 export { buildThreadDigest, builderMessageText, FRESH_SESSION_NOTICE } from './lane-text';
-export { readConversationPicture } from './pictures';
+export { keepPicture, keptPicturePath, readConversationPicture } from './pictures';
 export { taskFilesDir } from './task-files';
 export { createTaskThread, type TaskThread } from './task-thread';
-export { readImageHeader } from './image-check';
+export { readImageHeader, readImageSize } from './image-check';
 export {
   FRESH_START_LINE,
   READ_CHARGE_MAX_BYTES,
