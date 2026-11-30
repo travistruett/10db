@@ -43,7 +43,7 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE } from '../delivery';
+import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError, shellWord } from '../git';
 import { CardTier, postNotice } from '../inbox';
 import {
@@ -319,8 +319,7 @@ export async function closeSteps(
   let pass = closing();
   const plan = getPassProgress(db, passId).closePlan;
   if (plan === null) throw new ConflictError(`Pass "${pass.name}" is closing with no plan`);
-  const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const tip = (): Promise<string> => deps.git.commitAt(repo, branch);
   const where = deps.gateWhere(pass);
@@ -620,11 +619,11 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
           `The pull request of pass "${pass.name}" has merged: 10db closes the pass by itself, carrying its unfinished pages over`,
         );
       }
-      const repo = getProject(db, pass.projectId).repoPath;
-      const on = await deps.git.currentBranch(repo);
+      const copy = passCheckout(db, pass);
+      const on = await deps.git.currentBranch(copy);
       if (on !== passBranch(db, pass))
         throw new ConflictError(
-          `Your folder is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
+          `${copy === getProject(db, pass.projectId).repoPath ? 'Your folder' : "The pass's copy"} is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
         );
       checkCloseRequest(await closePreview(deps, passId), request, closePages(db, passId));
       // D25: the agents stop only now, and the close goes on only on the lists they leave.

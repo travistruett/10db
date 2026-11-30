@@ -23,13 +23,17 @@ import {
   listSignOffWaits,
   listTaskThread,
   openHolds,
+  patchBatch,
   setAbandonStep,
   setClosePlan,
   transitionWorkstream,
   updateInboxItem,
   type WriteContext,
 } from '@10db/db';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { queueUntaken } from '../runner';
 import { GitTrustError, GitTrustFailure, type Git } from '../git';
@@ -509,6 +513,47 @@ describe('signOffSteps', () => {
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [1] });
     expect(landed()).toEqual(['Shared change 1 of People: UI work', 'Settings: UI work']);
     expect(listSignOffWaits(w.h.store.db, w.opened.pass.id)).toEqual([]);
+  });
+});
+
+describe("a sign-off from the pass's copy", () => {
+  const scratch = tempDir('pass-copy');
+  afterEach(() => {
+    w.close();
+    scratch.cleanup();
+  });
+
+  // Value: protects=a sign-off lands from the pass's copy; fails_when=a pass git call runs in Your
+  // folder; why_new=git merges/worktrees; no_claim=take-out and hand edits
+  it("lands one commit on the pass's branch from the copy and leaves Your folder as it was", async () => {
+    w = await openPassWorld();
+    // Your folder moves to another branch with one uncommitted edit; the pass's branch is then free
+    // for a worktree, which the batch records as the cut of its copy does.
+    w.h.git$('switch', '-c', 'elsewhere');
+    w.write('src/people/page.tsx', "the builder's edit\n");
+    const copy = join(scratch.path, 'copy');
+    w.h.git$('worktree', 'add', copy, w.branch);
+    w.h.state.write((c) => patchBatch(c, w.opened.pass.batchId, { worktreePath: copy }));
+    const folder = () => ({
+      head: w.h.git$('rev-parse', 'HEAD'),
+      status: w.h.git$('status', '--porcelain'),
+      edit: readFileSync(join(w.h.repo, 'src/people/page.tsx'), 'utf8'),
+      page: readFileSync(join(w.h.repo, 'src/settings/page.tsx'), 'utf8'),
+    });
+    const before = folder();
+
+    await turn(w.settings, () => {
+      mkdirSync(join(copy, 'src/settings'), { recursive: true });
+      writeFileSync(join(copy, 'src/settings/page.tsx'), 'tidied in the copy\n');
+    });
+    w.ready(w.settings);
+    const done = await signOff(w.settings);
+
+    expect(done).toMatchObject({ kind: 'signed_off' });
+    expect(landed()).toEqual(['Settings: UI work']);
+    expect(onBranch('src/settings/page.tsx')).toBe('tidied in the copy');
+    expect(readFileSync(join(copy, 'src/settings/page.tsx'), 'utf8')).toBe('tidied in the copy\n');
+    expect(folder()).toEqual(before);
   });
 });
 

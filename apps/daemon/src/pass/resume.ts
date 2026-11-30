@@ -11,6 +11,7 @@ import {
   listUnfinishedTakeOuts,
   openHolds,
 } from '@10db/db';
+import { passCheckout } from '../delivery';
 import { abandonPass } from './abandon';
 import { passFolderOn } from './folder';
 import { passBranch } from './kept-work';
@@ -83,7 +84,7 @@ export async function resumePassWork(deps: TakeOutDeps & SignOffDeps): Promise<v
     const pass = findOpenPass(db, project.id);
     if (pass === undefined) continue;
     try {
-      await settleHolds(deps, pass, project.repoPath);
+      await settleHolds(deps, pass, passCheckout(db, pass));
     } catch (error) {
       deps.logger.warn(
         { projectId: project.id, passId: pass.id, err: errorText(error) },
@@ -92,7 +93,8 @@ export async function resumePassWork(deps: TakeOutDeps & SignOffDeps): Promise<v
     }
     if (pass.state !== PassState.Open) continue;
     try {
-      if (await passFolderOn(deps, pass.id)) await putBackAgain(deps, pass.id, project.repoPath);
+      if (await passFolderOn(deps, pass.id))
+        await putBackAgain(deps, pass.id, passCheckout(db, pass));
     } catch (error) {
       deps.logger.warn(
         { projectId: project.id, passId: pass.id, err: errorText(error) },

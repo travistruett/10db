@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passDirtRef } from '../delivery';
+import { jobKey, JobQueue, passCheckout, passDirtRef } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -369,7 +369,7 @@ export async function takeOutSteps(
   const keptBaseSha = row.keptBaseSha;
   if (keptBaseSha === null) throw new ConflictError(`The take-out of ${task.title} kept nothing`);
   const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   if (row.step < TakeOutStep.PutBack) {
     const keptSha = row.keptSha;
     // Read only before the put-back: inside an Abandon a restart past it may find the kept commit

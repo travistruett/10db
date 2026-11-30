@@ -34,7 +34,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue } from '../delivery';
+import { jobKey, JobQueue, passCheckout } from '../delivery';
 import { shellWord } from '../git';
 import { CardTier, decidedByBuilder, flagCard, postNotice, withdrawCard } from '../inbox';
 import { PASS_CARD_DETAIL, PASS_CARD_KIND, PassCardKind, withdrawFolderCard } from './folder';
@@ -113,7 +113,8 @@ export function abandonLeftFiles(db: DbReader, pass: PassDto): readonly LeftFile
 async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
   const db = deps.state.db;
   const repo = getProject(db, pass.projectId).repoPath;
-  const before = await readKeptRef(deps.git, repo, abandonMarkRef(pass.id));
+  const copy = passCheckout(db, pass);
+  const before = await readKeptRef(deps.git, copy, abandonMarkRef(pass.id));
   const drops: PassSharedChangeDto[] = [];
   for (const change of listSharedChanges(db, pass.id))
     if (
@@ -124,7 +125,7 @@ async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
   const last = new Map<string, PassSharedChangeDto>();
   for (const drop of drops) for (const path of drop.paths) last.set(path, drop);
   const left: LeftFile[] = [];
-  for (const file of await deps.git.hashOnDisk(repo, [...last.keys()])) {
+  for (const file of await deps.git.hashOnDisk(copy, [...last.keys()])) {
     const drop = last.get(file.path);
     if (drop && file.blob !== (drop.blobs[file.path] ?? null))
       left.push({ path: file.path, page: `a shared change of ${getTask(db, drop.taskId).title}` });
@@ -303,7 +304,8 @@ export async function abandonPassSteps(
     // they are, and so does this step, so an Abandon still finishes.
     const pass = getPass(db, passId);
     const repo = getProject(db, pass.projectId).repoPath;
-    const onBranch = (await deps.git.currentBranch(repo)) === passBranch(db, pass);
+    const onBranch =
+      (await deps.git.currentBranch(passCheckout(db, pass))) === passBranch(db, pass);
     // Where the chain was before this Abandon dropped anything, so its report names its own drops.
     const mark = abandonMarkRef(passId);
     const tip = await readKeptRef(deps.git, repo, sharedRef(passId));

@@ -34,6 +34,7 @@ import {
   type NewPageTask,
   type PassOpenDeps,
   type PassPageWait,
+  passCheckout,
 } from '../delivery';
 
 // Workbench spec §4.3: Add Page. Pages and open tasks join an open pass as its opening took its first
@@ -157,7 +158,7 @@ export async function joinPass(
    */
   async function refuseOffBranch(): Promise<void> {
     const branch = getBatch(db, pass.batchId).branch;
-    const head = await ctx.git.currentBranch(project.repoPath);
+    const head = await ctx.git.currentBranch(passCheckout(db, pass));
     if (branch === null || head === branch) return;
     throw new ConflictError(
       `Your folder is on ${head ?? 'a detached HEAD'}, not the branch of pass "${pass.name}" (${branch}); switch it back (git switch ${branch}) to add a page`,
@@ -167,7 +168,7 @@ export async function joinPass(
   /** Puts the task's saved work back; it is in the pass either way, so a failure is logged, not thrown. */
   async function putBack(taskId: TaskId): Promise<void> {
     try {
-      const done = await deps.putBack({ repo: project.repoPath, taskId });
+      const done = await deps.putBack({ repo: passCheckout(db, pass), taskId });
       ctx.logger.info(
         { projectId: project.id, passId, taskId, applied: done.applied, left: done.left },
         'saved work put back',
