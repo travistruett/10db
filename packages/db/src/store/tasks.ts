@@ -73,7 +73,7 @@ import { isLocalCopy, queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
-import { transitionWorkstream } from './workstreams';
+import { patchWorkstream, transitionWorkstream } from './workstreams';
 
 export interface BoardStatusInput {
   readonly taskStatus: TaskStatus;
@@ -692,11 +692,13 @@ export function insertRetryLimitFollowUp(
   ctx: WriteContext,
   sourceId: TaskId,
   found: RetryLimitFindings,
+  /** The round the findings are on, in the title, for a task filed after the first follow-up also shipped open. */
+  round?: number,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const findings = parseFindings(found.notes);
   const quoted = `"${source.title}"`;
-  const title = `${LIMIT_TITLE_PREFIX}${quoted}`;
+  const title = `${LIMIT_TITLE_PREFIX}${quoted}${round === undefined ? '' : ` (round ${String(round)})`}`;
   const project = getProject(ctx.tx, source.projectId);
   return writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
@@ -717,6 +719,37 @@ export function insertRetryLimitFollowUp(
     proposalId: null,
     boardColumnId: null,
   });
+}
+
+/**
+ * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
+ * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
+ * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
+ * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
+ */
+export function insertRepeatFindingsTask(
+  ctx: WriteContext,
+  sourceId: TaskId,
+  found: RetryLimitFindings,
+  round: number,
+): TaskDto {
+  const filed = insertRetryLimitFollowUp(ctx, sourceId, found, round);
+  const runs = ctx.tx
+    .select({ id: schema.workstreams.id, steps: schema.workstreams.steps })
+    .from(schema.workstreams)
+    .where(eq(schema.workstreams.taskId, sourceId))
+    .all();
+  for (const run of runs) {
+    if (!run.steps.some((step) => step.shippedAtLimit !== undefined)) continue;
+    patchWorkstream(ctx, run.id, null, {
+      steps: run.steps.map((step) =>
+        step.shippedAtLimit === undefined
+          ? step
+          : { ...step, shippedAtLimit: { followUpTaskId: filed.id, followUpTitle: filed.title } },
+      ),
+    });
+  }
+  return filed;
 }
 
 /**
@@ -824,7 +857,7 @@ export function appendRetryLimitFindings(
     ].join('\n\n'),
     acceptanceCriteria: [
       ...task.acceptanceCriteria,
-      ...parseFindings(found.notes).map((f) => `Fixed: ${f.text}`),
+      ...parseFindings(found.notes).map((f) => fixedCriterion(f.text)),
     ],
   });
 }

@@ -1,5 +1,5 @@
-import type { InboxAnswer, InboxItemDto, TaskId } from '@10db/contracts';
-import { insertRetryLimitFollowUp, type WriteContext } from '@10db/db';
+import { TaskId, type InboxAnswer, type InboxItemDto } from '@10db/contracts';
+import { insertRepeatFindingsTask, type WriteContext } from '@10db/db';
 import { z } from 'zod';
 
 /**
@@ -10,9 +10,11 @@ export const REPEAT_FINDINGS_DETAIL = 'findingsRepeat';
 
 export const RepeatFindingsDetail = z.object({
   /** The task the findings started from: Fix Them files its task against it. */
-  parentId: z.string(),
+  parentId: TaskId,
   /** The review's notes of every round, oldest first. */
   notes: z.array(z.string()),
+  /** The step that rejected in each round, as `notes`: "review" or "QA". */
+  roles: z.array(z.string()),
   /** The criterion `insertRetryLimitFollowUp` writes for each open finding, which a later task repeats to name it. */
   criteria: z.array(z.string()),
   /** The finding texts of each round, oldest first, for what each round changed. */
@@ -31,10 +33,15 @@ export function applyRepeatFindingsAnswer(
   if (answer.choice !== RepeatFindingsChoice.FixThem) return;
   const detail = RepeatFindingsDetail.safeParse(item.detail?.[REPEAT_FINDINGS_DETAIL]);
   if (!detail.success) return;
-  // The id was written by `raiseRepeatFindings` from a task id.
-  insertRetryLimitFollowUp(ctx, detail.data.parentId as TaskId, {
-    role: 'review',
-    // Only the latest round's: findings an earlier round raised and this one no longer has are fixed.
-    notes: detail.data.notes.at(-1) ?? '',
-  });
+  // A card whose detail can't be read files nothing and still closes.
+  insertRepeatFindingsTask(
+    ctx,
+    detail.data.parentId,
+    {
+      role: detail.data.roles.at(-1) ?? 'review',
+      // Only the latest round's: findings an earlier round raised and this one no longer has are fixed.
+      notes: detail.data.notes.at(-1) ?? '',
+    },
+    detail.data.rounds.length + 2,
+  );
 }

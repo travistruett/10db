@@ -95,6 +95,7 @@ export function raiseRepeatFindings(
       [REPEAT_FINDINGS_DETAIL]: {
         parentId: parent.id,
         notes: [...(before?.notes ?? []), found.notes],
+        roles: [...(before?.roles ?? []), found.role],
         criteria: [...new Set(now.map(fixedCriterion))],
         rounds,
       },
