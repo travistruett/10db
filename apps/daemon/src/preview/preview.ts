@@ -1,22 +1,12 @@
 import { join } from 'node:path';
 import {
   EventType,
-  PassNoticeKind,
   ProjectId,
   type DaemonEvent,
-  type PassDto,
-  type PassId,
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
-import {
-  clearPassNotice,
-  findOpenPass,
-  getPassProgress,
-  getProject,
-  listLivePasses,
-  setPassNotice,
-} from '@10db/db';
+import { getProject } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
@@ -24,13 +14,11 @@ import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './pr
 import { answers as defaultAnswers } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
 
-// Decision 2026-11-11-10db-runs-the-preview-while-a-pass-is-open: while a project has a live pass
-// and a preview command, 10db runs the command under the gate's sandbox, unless something answers at
-// the app address already; it restarts it a few times, and the pass header says only what needs a
-// look: that it is starting, or that it stopped.
+// The project's preview in Your folder, kept up for the pictures taken outside a pass (a pass's own
+// app runs in its copy: `pass-apps.ts`). While a hold keeps it, 10db runs the project's preview command
+// under the gate's sandbox at the project's app address, unless something answers there already, and
+// restarts it a few times; what a pass's header would say goes to the hold's `say`.
 
-/** The header's one notice about the preview command; a later one replaces it. */
-const NOTICE_ID = 'preview-server';
 /** The longest a timer can wait: the preview runs until it is stopped, with no timeout of its own. */
 const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped preview's notice keeps. */
@@ -83,19 +71,16 @@ export interface PreviewDeps {
 export type HoldAnswer = { readonly up: true } | { readonly up: false; readonly why: string };
 
 export interface Preview {
-  /** Starts or stops the project's preview to match its pass and settings. */
+  /** Starts or stops the project's preview to match its settings and whether a hold keeps it. */
   ensure(projectId: ProjectId): Promise<void>;
-  /**
-   * A picture found nothing answering at the app address: starts the preview when none runs, and
-   * says so, with Restart Preview, when one runs that answered before and answers no more.
-   */
+  /** A picture found nothing answering at the app address: keeps the preview up, as a hold does. */
   lost(projectId: ProjectId): Promise<void>;
   /** Restart Preview: forgets the exits that stopped it and starts it again. */
   restart(projectId: ProjectId): Promise<void>;
   /**
-   * Keeps the project's preview up with no pass open, for the hold's length past this ask, and answers
+   * Keeps the project's preview up for the hold's length past this ask, and answers
    * whether the app answers within its deadline, else why not (at once when there is no app address, or
-   * nothing can serve it). Each ask renews the hold. `say` is told what a pass's header would show.
+   * nothing can serve it). Each ask renews the hold. `say` is told what a header would show.
    */
   hold(projectId: ProjectId, say?: (line: string) => void): Promise<HoldAnswer>;
   /** Stops every preview and follows nothing more. */
@@ -109,9 +94,14 @@ interface Run {
   /** Settles once the command exited and its ledger let go. */
   readonly done: Promise<void>;
   readonly ledger: PreviewLedger | null;
-  /** Whether the app has answered since this run started. */
-  readonly seen: { answered: boolean };
+  /** Whether the slow-start line was said. */
+  said: boolean;
 }
+
+const portOf = (appUrl: string): number => {
+  const url = new URL(appUrl);
+  return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
+};
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 
@@ -124,12 +114,10 @@ export function startPreview(deps: PreviewDeps): Preview {
   const exits = new Map<ProjectId, number[]>();
   /** The command that used up its restarts: it stays stopped until Restart or a new command. */
   const gaveUp = new Map<ProjectId, string>();
-  /** The pass each project's notice was last written on, so it is cleared there once that pass ends. */
-  const noticedOn = new Map<ProjectId, PassId>();
   /** Each project's reconciles run one at a time. */
   const queues = new Map<ProjectId, Promise<void>>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  /** Projects held up with no pass: each hold's timer, and where its notices go instead of a header. */
+  /** Projects held up: each hold's timer, and where what a header would say goes. */
   const holds = new Map<
     ProjectId,
     {
@@ -141,43 +129,9 @@ export function startPreview(deps: PreviewDeps): Preview {
   /** Read through a call, so a check after an await sees what stop() set meanwhile. */
   const stopped = (): boolean => life.stopping;
 
-  function notice(pass: PassDto, kind: PassNoticeKind, text: string): void {
-    noticedOn.set(pass.projectId, pass.id);
-    const current = getPassProgress(db, pass.id).notices.find((n) => n.id === NOTICE_ID);
-    if (current?.kind === kind && current.text === text) return;
-    deps.state.write((ctx) => {
-      setPassNotice(ctx, pass.id, {
-        id: NOTICE_ID,
-        kind,
-        text,
-        sendable: false,
-        cardId: null,
-        at: ctx.now,
-      });
-    });
-  }
-
-  /** A pass's header carries the notice; with no pass open, a hold's own `say` gets its text. */
-  function tell(
-    projectId: ProjectId,
-    pass: PassDto | undefined,
-    kind: PassNoticeKind,
-    text: string,
-  ): void {
-    if (pass) notice(pass, kind, text);
-    else holds.get(projectId)?.say?.(text);
-  }
-
-  /** Takes the notice off the pass it is on, open or not: an ended pass's header keeps none either. */
-  function clearOn(passId: PassId): void {
-    if (!getPassProgress(db, passId).notices.some((n) => n.id === NOTICE_ID)) return;
-    deps.state.write((ctx) => clearPassNotice(ctx, passId, NOTICE_ID));
-  }
-
-  function clearNotice(projectId: ProjectId): void {
-    const passId = noticedOn.get(projectId) ?? findOpenPass(db, projectId)?.id;
-    noticedOn.delete(projectId);
-    if (passId !== undefined) clearOn(passId);
+  /** What a header would say goes to the hold's `say`. */
+  function tell(projectId: ProjectId, text: string): void {
+    holds.get(projectId)?.say?.(text);
   }
 
   function later(fn: () => void, ms: number): void {
@@ -224,36 +178,23 @@ export function startPreview(deps: PreviewDeps): Preview {
   }
 
   /**
-   * Looks at the address until the preview answers, then clears the notice. Past the deadline a
-   * starting preview's notice says nothing answers yet; `sayLate` false keeps the notice as it is.
+   * Looks at the address until the preview answers. Past the deadline a starting preview says nothing
+   * answers yet; it is looked at all the same, as a slow first build answers late.
    */
-  function watchAnswer(
-    projectId: ProjectId,
-    appUrl: string,
-    run: Run,
-    startedAt: number,
-    sayLate = true,
-  ): void {
+  function watchAnswer(projectId: ProjectId, appUrl: string, run: Run, startedAt: number): void {
     later(() => {
       if (runs.get(projectId) !== run || run.abort.signal.aborted) return;
       void answers(appUrl).then((up) => {
         if (runs.get(projectId) !== run || run.abort.signal.aborted) return;
         if (up) {
-          run.seen.answered = true;
-          clearNotice(projectId);
           log.info({ projectId }, 'the preview answers');
           return;
         }
-        if (sayLate && Date.now() - startedAt > timing.answerWithinMs) {
-          tell(
-            projectId,
-            findOpenPass(db, projectId),
-            PassNoticeKind.PreviewStarting,
-            `The preview is running, but nothing answers at ${appUrl} yet: check that \`${run.command}\` serves that address.`,
-          );
+        if (Date.now() - startedAt > timing.answerWithinMs && !run.said) {
+          run.said = true;
+          tell(projectId, `The preview runs, but nothing answers at ${appUrl} yet.`);
         }
-        // Still looked at after the deadline: a slow first build answers late, and the notice goes then.
-        watchAnswer(projectId, appUrl, run, startedAt, sayLate);
+        watchAnswer(projectId, appUrl, run, startedAt);
       });
     }, timing.probeEveryMs);
   }
@@ -277,19 +218,12 @@ export function startPreview(deps: PreviewDeps): Preview {
     const tail = result === null ? '' : tailOf(result.tail);
     tell(
       projectId,
-      findOpenPass(db, projectId),
-      PassNoticeKind.PreviewStopped,
-      `The preview stopped: \`${run.command}\` exited ${String(RESTARTS_IN_WINDOW + 1)} times in 10 minutes.${tail === '' ? '' : `\n${tail}`}`,
+      `The preview stopped: it exited ${String(RESTARTS_IN_WINDOW + 1)} times in 10 minutes.${tail === '' ? '' : `\n${tail}`}`,
     );
   }
 
   function launch(project: ProjectDto, command: string, appUrl: string): void {
-    tell(
-      project.id,
-      findOpenPass(db, project.id),
-      PassNoticeKind.PreviewStarting,
-      `Starting the preview: \`${command}\``,
-    );
+    tell(project.id, 'Starting the preview.');
     const abort = new AbortController();
     let ledger: PreviewLedger | null = null;
     if (deps.ledgers) {
@@ -302,7 +236,7 @@ export function startPreview(deps: PreviewDeps): Preview {
     const done = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    const run: Run = { command, appUrl, abort, done, ledger: held, seen: { answered: false } };
+    const run: Run = { command, appUrl, abort, done, ledger: held, said: false };
     runs.set(project.id, run);
     log.info({ projectId: project.id }, 'the preview started');
     const finish = async (result: GateResult | null): Promise<void> => {
@@ -324,6 +258,8 @@ export function startPreview(deps: PreviewDeps): Preview {
         env: deps.sessionEnv(),
         rules: deps.rules(project),
         checkouts: deps.checkouts(),
+        // The command serves where the project's app address says, and reads that port from PORT.
+        appPort: portOf(appUrl),
         signal: abort.signal,
         onSpawn: (pid) => {
           void held?.track(pid);
@@ -357,43 +293,29 @@ export function startPreview(deps: PreviewDeps): Preview {
       exits.delete(projectId);
       project = undefined;
     }
-    const pass = project ? findOpenPass(db, projectId) : undefined;
     const command = project?.previewCommand ?? null;
     const appUrl = project?.appUrl ?? null;
-    // The preview runs for an open pass, or while a hold keeps it.
-    if (
-      project === undefined ||
-      (pass === undefined && !holds.has(projectId)) ||
-      command === null ||
-      appUrl === null
-    ) {
+    // The preview runs only while a hold keeps it.
+    if (project === undefined || !holds.has(projectId) || command === null || appUrl === null) {
       await end(projectId);
-      clearNotice(projectId);
       return;
     }
     const run = runs.get(projectId);
     if (run?.command === command) return;
     if (run) await end(projectId);
     if (gaveUp.has(projectId)) {
-      if (gaveUp.get(projectId) === command) {
-        // The builder's own dev server answering makes the stopped notice moot.
-        if (await answers(appUrl)) clearNotice(projectId);
-        return;
-      }
+      if (gaveUp.get(projectId) === command) return;
       gaveUp.delete(projectId);
       exits.delete(projectId);
     }
     if (!project.sandboxLoopback) {
       tell(
         projectId,
-        pass,
-        PassNoticeKind.PreviewStopped,
-        `The preview needs Allow localhost in Project Settings › Sandbox: \`${command}\` serves ${appUrl}, and the gate's sandbox lets nothing listen without it.`,
+        "The preview needs Allow localhost in Project Settings › Sandbox: the gate's sandbox lets nothing listen without it.",
       );
       return;
     }
     if (await answers(appUrl)) {
-      clearNotice(projectId);
       log.info({ projectId }, 'something answers at the app address already');
       return;
     }
@@ -455,64 +377,39 @@ export function startPreview(deps: PreviewDeps): Preview {
   };
 
   const unsubscribe = deps.bus.subscribe((event) => {
-    if (
-      event.type !== EventType.PassOpened &&
-      event.type !== EventType.PassChanged &&
-      event.type !== EventType.ProjectChanged
-    )
-      return;
+    if (event.type !== EventType.ProjectChanged) return;
     const projectId = projectOf(event);
     if (projectId === null) return;
-    // A new pass starts with a fresh allowance of restarts.
-    if (event.type === EventType.PassOpened) {
-      gaveUp.delete(projectId);
-      exits.delete(projectId);
-    }
     void ensure(projectId);
   });
 
-  // What a stopped daemon said about its previews is stale: each is looked at afresh.
-  for (const pass of listLivePasses(db)) {
-    clearOn(pass.id);
-    void ensure(pass.projectId);
+  /** Holds the preview up for the hold's length past now, renewing an earlier hold, and starts it. */
+  async function keepUp(
+    projectId: ProjectId,
+    say: ((line: string) => void) | undefined,
+  ): Promise<void> {
+    const earlier = holds.get(projectId);
+    if (earlier) {
+      clearTimeout(earlier.timer);
+      timers.delete(earlier.timer);
+    }
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      holds.delete(projectId);
+      void ensure(projectId);
+    }, timing.holdMs);
+    timers.add(timer);
+    holds.set(projectId, { timer, say });
+    await ensure(projectId);
   }
 
   return {
     ensure,
     lost(projectId) {
-      return enqueue(projectId, async () => {
-        const run = runs.get(projectId);
-        if (run === undefined) {
-          await reconcile(projectId);
-          return;
-        }
-        if (!run.seen.answered || (await answers(run.appUrl))) return;
-        const pass = findOpenPass(db, projectId);
-        if (pass === undefined || runs.get(projectId) !== run) return;
-        notice(
-          pass,
-          PassNoticeKind.PreviewStopped,
-          `The preview runs, but it doesn't answer at ${run.appUrl} any more: Restart Preview starts it again.`,
-        );
-        // A dev server that restarts itself answers again: the notice goes once it does.
-        run.seen.answered = false;
-        watchAnswer(projectId, run.appUrl, run, Date.now(), false);
-      });
+      return keepUp(projectId, holds.get(projectId)?.say);
     },
     async hold(projectId, say) {
-      const earlier = holds.get(projectId);
-      if (earlier) {
-        clearTimeout(earlier.timer);
-        timers.delete(earlier.timer);
-      }
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        holds.delete(projectId);
-        void ensure(projectId);
-      }, timing.holdMs);
-      timers.add(timer);
-      holds.set(projectId, { timer, say });
-      await ensure(projectId);
+      await keepUp(projectId, say);
       return waitForApp(projectId);
     },
     async restart(projectId) {

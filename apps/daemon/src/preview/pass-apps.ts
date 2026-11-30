@@ -1,6 +1,83 @@
-import type { AppUrl, PassId } from '@10db/contracts';
+import { lstatSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import {
+  AppUrl,
+  EventType,
+  PassCopyState,
+  PassNoticeKind,
+  type CopyId,
+  type PassId,
+  type ProjectDto,
+  type ProjectId,
+} from '@10db/contracts';
+import {
+  clearPassNotice,
+  getPass,
+  getPassProgress,
+  getProject,
+  listPassTasks,
+  passCopyFacts,
+  patchPassCopy,
+  patchProject,
+  setPassNotice,
+} from '@10db/db';
+import type { Clock } from '../clock';
+import type { StateStore } from '../events';
+import type { Git } from '../git';
+import { areaMatches, isSecretFileName } from '../guard';
+import { CardTier, postNotice } from '../inbox';
+import type { Logger } from '../log';
+import {
+  firstRoutedPage,
+  forgetCopyStorageState,
+  loginOutputTail,
+  runCopyApp,
+  type PictureSite,
+  type SignInDeps,
+} from '../pictures';
+import type { GateResult, GateRunner } from '../verify';
+import { composeFilesOf, composeHoldsWeb } from './compose-web';
+import { freePort as anyFreePort } from './free-port';
+import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { statusAt as defaultStatusAt } from './probe';
+import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
+import { Framework, inferServeCommand, webPackageOf } from './serve-command';
+import { readServePackages } from './serve-inputs';
 
-// The seam between a pass's copy and the app that runs in it (a pass runs in its own copy, spec §5).
+// A pass's app runs in the pass's own copy, on a port 10db picks, one per pass (spec §5): the project's
+// copy app command (started), else a command that keeps running and serves on `PORT` (served). It is
+// healthy when the pass's first page route answers below 500 and, with a dev login, the signed-in load
+// stays on it. Its processes are in a ledger, an exit while wanted is started again within a budget, and
+// the pass's header says only what needs a look.
+
+/** The header's one notice about the app; a later one replaces it. */
+const NOTICE_ID = 'preview-server';
+/** The longest a timer can wait: the app runs until it is stopped, with no timeout of its own. */
+const NO_TIMEOUT_MS = 2 ** 31 - 1;
+/** The output lines a stopped app's notice keeps. */
+const TAIL_LINES = 20;
+/** How many looks at a 500 make a served app a stack that needs its setup. */
+const SERVER_ERROR_LOOKS = 3;
+/** The most a compose file read for the stack rule weighs. */
+const MAX_COMPOSE_BYTES = 256 * 1024;
+
+export interface PassAppTiming {
+  /** How long a started app may take to answer a page below 500. */
+  readonly healthWithinMs: number;
+  /** How often a starting app's page is looked at. */
+  readonly probeEveryMs: number;
+  /** The pause before an app that exited is started again. */
+  readonly restartAfterMs: number;
+  /** How long a stopped app may take to exit before its tree is ended without it. */
+  readonly stopWithinMs: number;
+}
+
+const DEFAULT_TIMING: PassAppTiming = {
+  healthWithinMs: 3 * 60_000,
+  probeEveryMs: 2_000,
+  restartAfterMs: 2_000,
+  stopWithinMs: 10_000,
+};
 
 /** How a pass's app came up: answering at `appUrl` (null: the project shows no app), or why not. */
 export type PassAppUp =
@@ -21,4 +98,640 @@ export interface PassApps {
   stop(passId: PassId): Promise<void>;
   /** The pass's app address while it answers. */
   address(passId: PassId): AppUrl | null;
+}
+
+export interface PassAppsDeps {
+  readonly gate: GateRunner;
+  readonly state: StateStore;
+  readonly logger: Logger;
+  readonly clock: Clock;
+  readonly dataDir: string;
+  readonly daemonPort: () => number;
+  /** Signs the pictures browser in at a copy's site and loads `route`; built over `signIn`'s `PictureSite`. */
+  readonly signedInLoad: (
+    projectId: ProjectId,
+    site: PictureSite,
+    route: string,
+    signal: AbortSignal,
+  ) => Promise<'stays' | 'lands_on_sign_in' | 'unchecked'>;
+  /** What the copy app command's run needs: the gate runner's env, rules and checkouts, and the browser. */
+  readonly signIn: SignInDeps;
+  /** Reads the start commit: its files, its manifests and its compose files. */
+  readonly git: Pick<Git, 'filesAt' | 'fileAt'>;
+  /** Where its processes are remembered for a later start to reap; null keeps no ledger. */
+  readonly ledgers?: PreviewLedgers | null;
+  /** The status a page answers with, null for none; a real look by default. */
+  readonly statusAt?: (appUrl: string, route: string) => Promise<number | null>;
+  /** A loopback port nothing listens on, `preferred` when it is free; the system's pick by default. */
+  readonly freePort?: (preferred: number | null) => Promise<number>;
+  readonly timing?: Partial<PassAppTiming>;
+}
+
+/** What 10db runs for a pass, and how it says so in words. */
+type Plan =
+  | { readonly kind: 'none'; readonly why: 'no_app' | 'cannot_tell' }
+  | { readonly kind: 'stack'; readonly tried: string }
+  | { readonly kind: 'started'; readonly tried: string }
+  | {
+      readonly kind: 'served';
+      readonly command: string;
+      readonly tried: string;
+      /** An inferred command that names `PORT`: saved as the project's preview command once it is healthy. */
+      readonly save?: string;
+    };
+
+interface Served {
+  readonly abort: AbortController;
+  /** Settles once the command exited and its ledger let go. */
+  readonly done: Promise<void>;
+  readonly ledger: PreviewLedger | null;
+  /** How an exit nobody asked for ended; undefined while it runs. */
+  exit?: { readonly result: GateResult | null };
+}
+
+interface Entry {
+  readonly passId: PassId;
+  readonly projectId: ProjectId;
+  readonly abort: AbortController;
+  readonly folder: string;
+  readonly copyId: CopyId;
+  readonly port: number;
+  readonly envFiles: readonly string[];
+  readonly route: string;
+  /** The served command; null for a started app. */
+  readonly command: string | null;
+  appUrl: AppUrl | null;
+  /** The command's exits within the budget's window. */
+  exits: number[];
+  /** True once the app answered healthy; an exit before that is the start's to report. */
+  healthy: boolean;
+  served: Served | null;
+}
+
+type Health =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly stack: boolean;
+      readonly reason: 'exited' | 'silent' | 'error' | 'sign_in' | 'stopped';
+      readonly tail: string;
+    };
+
+const tailOf = (output: string): string =>
+  loginOutputTail(output.trim().split('\n').slice(-TAIL_LINES).join('\n'));
+
+const FRAMEWORK_WORDS: Readonly<Record<Framework, string>> = {
+  [Framework.Vite]: 'Vite dev server',
+  [Framework.Next]: 'Next dev server',
+  [Framework.Astro]: 'Astro dev server',
+  [Framework.Nuxt]: 'Nuxt dev server',
+  [Framework.Webpack]: 'webpack dev server',
+  [Framework.ReactScripts]: 'React dev server',
+  [Framework.Other]: "project's dev script",
+};
+
+const isStopped = (signal: AbortSignal): boolean => signal.aborted;
+
+const STOPPED: PassAppUp = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' };
+
+/** A real timer on purpose: it paces a real child process, as the other preview timers do. */
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+export function createPassApps(deps: PassAppsDeps): PassApps {
+  const { db } = deps.state;
+  const timing = { ...DEFAULT_TIMING, ...deps.timing };
+  const statusAt = deps.statusAt ?? defaultStatusAt;
+  const pick = deps.freePort ?? anyFreePort;
+  const log = deps.logger;
+  const entries = new Map<PassId, Entry>();
+  /** One start, restart or stop of a pass at a time. */
+  const chains = new Map<PassId, Promise<unknown>>();
+  /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
+  const wanted = new Map<PassId, Set<AbortController>>();
+  const now = (): number => deps.clock.now().getTime();
+
+  function inChain<T>(passId: PassId, work: () => Promise<T>): Promise<T> {
+    const run = (chains.get(passId) ?? Promise.resolve()).then(work, work);
+    chains.set(
+      passId,
+      run.catch(() => undefined),
+    );
+    return run;
+  }
+
+  // The header notice.
+
+  function notice(passId: PassId, kind: PassNoticeKind, text: string): void {
+    const current = getPassProgress(db, passId).notices.find((n) => n.id === NOTICE_ID);
+    if (current?.kind === kind && current.text === text) return;
+    deps.state.write((ctx) => {
+      setPassNotice(ctx, passId, {
+        id: NOTICE_ID,
+        kind,
+        text,
+        sendable: false,
+        cardId: null,
+        at: ctx.now,
+      });
+    });
+  }
+
+  function clearNotice(passId: PassId): void {
+    if (!getPassProgress(db, passId).notices.some((n) => n.id === NOTICE_ID)) return;
+    deps.state.write((ctx) => clearPassNotice(ctx, passId, NOTICE_ID));
+  }
+
+  // Stopping.
+
+  async function end(served: Served | null): Promise<void> {
+    if (served === null) return;
+    served.abort.abort();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const exited = await Promise.race([
+      served.done.then(() => true),
+      new Promise<boolean>((resolve) => {
+        // A real timer on purpose: it bounds a real child process.
+        timer = setTimeout(() => {
+          resolve(false);
+        }, timing.stopWithinMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
+    if (!exited) await served.ledger?.end();
+  }
+
+  async function drop(passId: PassId): Promise<void> {
+    const entry = entries.get(passId);
+    if (entry === undefined) return;
+    entries.delete(passId);
+    entry.abort.abort();
+    await end(entry.served);
+    log.info({ passId }, 'a pass app was stopped');
+  }
+
+  // What to run.
+
+  /** The copy's `.env*` files that were tracked at the start commit and are still plain files there. */
+  function trackedEnvFiles(files: readonly string[], folder: string): string[] {
+    return files.filter((file) => {
+      if (!isSecretFileName(basename(file))) return false;
+      try {
+        return lstatSync(join(folder, file)).isFile();
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /**
+   * Saves the command a served copy ran, once it was healthy, as the project's preview command, with one
+   * Activity line; the value it replaces is in the line's body, behind Show More, so nothing is lost.
+   */
+  function saveServeCommand(projectId: ProjectId, command: string): void {
+    const project = getProject(db, projectId);
+    if (project.previewCommand === command) return;
+    const before =
+      project.previewCommand === null
+        ? 'The project had no preview command.'
+        : `The preview command it replaced: ${project.previewCommand}`;
+    deps.state.write((ctx) => {
+      patchProject(ctx, project.id, { previewCommand: command });
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: project.id,
+        taskId: null,
+        key: `preview-command-set:${project.id}`,
+        tone: 'info',
+        line: '10db set the preview command so each copy serves on its own port',
+        body: `${project.name}'s preview command now takes its port from PORT, so every pass's copy can serve its own app.\n${before}`,
+      });
+    });
+  }
+
+  async function planOf(
+    project: ProjectDto,
+    startSha: string,
+    files: readonly string[],
+  ): Promise<Plan> {
+    if (project.appUrl === null) return { kind: 'none', why: 'no_app' };
+    if (project.copyAppCommand !== null)
+      return { kind: 'started', tried: "Ran the project's copy app command" };
+    const packages = await readServePackages(deps.git, project.repoPath, startSha);
+    const pageFiles = files.filter((file) =>
+      project.areas.some((area) => area.globs.some((glob) => areaMatches(file, glob))),
+    );
+    const web = webPackageOf(packages, pageFiles, project.previewCommand);
+    if (web !== null) {
+      const composes: { path: string; text: string }[] = [];
+      for (const path of composeFilesOf(files)) {
+        const read = await deps.git
+          .fileAt(project.repoPath, startSha, path, MAX_COMPOSE_BYTES)
+          .catch(() => null);
+        if (read?.kind === 'file') composes.push({ path, text: read.text });
+      }
+      if (composeHoldsWeb(composes, web.dir))
+        return {
+          kind: 'stack',
+          tried: "Read the repository's compose files, which run the web package in a container",
+        };
+    }
+    if (project.previewCommand !== null && /\bPORT\b/.test(project.previewCommand))
+      return {
+        kind: 'served',
+        command: project.previewCommand,
+        tried: "Ran the project's preview command on its own port",
+      };
+    const inferred = web === null ? null : inferServeCommand(web, project.previewCommand);
+    if (inferred !== null) {
+      return {
+        kind: 'served',
+        command: inferred.command,
+        tried: `Ran the ${FRAMEWORK_WORDS[inferred.framework]} on its own`,
+        ...(inferred.namesPort ? { save: inferred.command } : {}),
+      };
+    }
+    if (project.previewCommand !== null)
+      return {
+        kind: 'served',
+        command: project.previewCommand,
+        tried: "Ran the project's preview command with a port of its own",
+      };
+    return { kind: 'none', why: 'cannot_tell' };
+  }
+
+  function sayNoApp(project: ProjectDto, passId: PassId): void {
+    log.info({ passId }, 'a pass has no app to run in its copy');
+    deps.state.write((ctx) => {
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: project.id,
+        taskId: null,
+        key: `pass-no-app:${passId}`,
+        tone: 'info',
+        line: `10db couldn't tell how to run ${project.name}'s app in a copy, so this pass has no preview or pictures`,
+        body: `${project.name} has an app address, but no preview command and no web package with a dev script, so 10db started no app in the pass's copy.`,
+      });
+    });
+  }
+
+  // Starting and watching.
+
+  /** Runs `command` in the entry's copy under the gate's sandbox, on the entry's port. */
+  function launch(entry: Entry, command: string): Served {
+    // Read now, so a relaunch runs under the switches as they stand.
+    const project = getProject(db, entry.projectId);
+    const abort = new AbortController();
+    const ledger = deps.ledgers
+      ? openPreviewLedger(deps.ledgers, (failure, error) => {
+          log.warn({ passId: entry.passId, failure, err: error }, 'a pass app ledger failed');
+        })
+      : null;
+    let settle: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    const served: Served = { abort, done, ledger };
+    const finish = async (result: GateResult | null): Promise<void> => {
+      await ledger?.end();
+      if (!abort.signal.aborted) served.exit = { result };
+      settle();
+      if (entry.served === served) onExit(entry, served);
+    };
+    deps.gate
+      .run({
+        // No project id: 10db never turns the project's Docker on for the app's run.
+        project: {
+          repoPath: entry.folder,
+          sandboxLoopback: project.sandboxLoopback,
+          sandboxDocker: project.sandboxDocker,
+        },
+        command,
+        logPath: join(deps.dataDir, 'preview', `pass-${entry.passId}.log`),
+        timeoutMs: NO_TIMEOUT_MS,
+        env: deps.signIn.sessionEnv(),
+        rules: deps.signIn.rules(project),
+        checkouts: deps.signIn.checkouts(),
+        copyId: entry.copyId,
+        appPort: entry.port,
+        dotEnvReadable: entry.envFiles,
+        signal: abort.signal,
+        onSpawn: (pid) => {
+          void ledger?.track(pid);
+        },
+      })
+      .then(finish, (error: unknown) => {
+        log.error({ passId: entry.passId, err: error }, 'a pass app could not run');
+        return finish(null);
+      });
+    return served;
+  }
+
+  /** An exit nobody asked for, once the app was healthy: started again, or left with its notice. */
+  function onExit(entry: Entry, served: Served): void {
+    if (!entry.healthy || entry.abort.signal.aborted || entries.get(entry.passId) !== entry) return;
+    const at = now();
+    entry.exits = [...entry.exits, at].filter((exited) => at - exited <= RESTART_WINDOW_MS);
+    log.warn({ passId: entry.passId }, 'a pass app exited');
+    const { command } = entry;
+    if (restartsLeft(entry.exits, at) && command !== null) {
+      // A real timer on purpose: it paces a real child process.
+      setTimeout(() => {
+        if (entries.get(entry.passId) !== entry || entry.abort.signal.aborted) return;
+        notice(entry.passId, PassNoticeKind.PreviewStarting, 'Starting the preview.');
+        const again = launch(entry, command);
+        entry.served = again;
+        void clearWhenAnswering(entry, again);
+      }, timing.restartAfterMs);
+      return;
+    }
+    entry.healthy = false;
+    const result = served.exit?.result;
+    const tail = result === undefined || result === null ? '' : tailOf(result.tail);
+    notice(
+      entry.passId,
+      PassNoticeKind.PreviewStopped,
+      `The preview stopped: it exited ${String(RESTARTS_IN_WINDOW + 1)} times in 10 minutes.${tail === '' ? '' : `\n${tail}`}`,
+    );
+  }
+
+  /** Looks at the app until it answers again, then clears the notice; says so when that is slow. */
+  async function clearWhenAnswering(entry: Entry, served: Served): Promise<void> {
+    const startedAt = now();
+    let late = false;
+    for (;;) {
+      await pause(timing.probeEveryMs);
+      if (entry.served !== served || served.abort.signal.aborted || entry.abort.signal.aborted)
+        return;
+      if (entry.appUrl !== null && (await statusAt(entry.appUrl, entry.route)) !== null) {
+        entry.healthy = true;
+        clearNotice(entry.passId);
+        return;
+      }
+      if (!late && now() - startedAt > timing.healthWithinMs) {
+        late = true;
+        notice(
+          entry.passId,
+          PassNoticeKind.PreviewStarting,
+          'The preview runs, but nothing answers yet.',
+        );
+      }
+    }
+  }
+
+  /** Looks at the first page route until it answers below 500, then loads it signed in when there is a dev login. */
+  async function waitHealthy(
+    entry: Entry,
+    project: ProjectDto,
+    appUrl: AppUrl,
+    signal: AbortSignal,
+  ): Promise<Health> {
+    const deadline = now() + timing.healthWithinMs;
+    let serverErrors = 0;
+    for (;;) {
+      if (signal.aborted) return { ok: false, stack: false, reason: 'stopped', tail: '' };
+      const status = await statusAt(appUrl, entry.route);
+      if (status !== null && status < 500) break;
+      serverErrors = status === null ? 0 : serverErrors + 1;
+      if (serverErrors >= SERVER_ERROR_LOOKS)
+        return { ok: false, stack: true, reason: 'error', tail: '' };
+      const exit = entry.served?.exit;
+      if (exit !== undefined) {
+        const { result } = exit;
+        return {
+          ok: false,
+          stack: project.appStartCommand !== null,
+          reason: 'exited',
+          tail: result === null ? '' : tailOf(result.tail),
+        };
+      }
+      if (now() >= deadline)
+        return { ok: false, stack: project.appStartCommand !== null, reason: 'silent', tail: '' };
+      await pause(timing.probeEveryMs);
+    }
+    if (project.devLoginCommand === null) return { ok: true };
+    const site: PictureSite = { appUrl, copy: { copyId: entry.copyId, folder: entry.folder } };
+    const load = await deps.signedInLoad(project.id, site, entry.route, signal);
+    if (load === 'lands_on_sign_in') return { ok: false, stack: true, reason: 'sign_in', tail: '' };
+    return { ok: true };
+  }
+
+  /** The plain words a failed start gives, never the command. */
+  function problemOf(project: ProjectDto, health: Extract<Health, { ok: false }>): string {
+    switch (health.reason) {
+      case 'sign_in':
+        return `${project.name}'s app answers, but its pages send the dev login back to a sign-in`;
+      case 'error':
+        return `${project.name}'s app answers with an error on its first page`;
+      case 'exited':
+        return `${project.name}'s app stopped before it answered`;
+      case 'stopped':
+        return 'Stopped';
+      case 'silent':
+        return `${project.name}'s app didn't answer in ${String(Math.round(timing.healthWithinMs / 60_000))} minutes`;
+    }
+  }
+
+  /** The project's areas the pass's pages name, so its first page route is the one the pass is about. */
+  function passAreas(passId: PassId, project: ProjectDto): ProjectDto['areas'] {
+    const named = new Set(listPassTasks(db, passId).flatMap((task) => task.areas));
+    return project.areas.filter((area) => named.has(area.name));
+  }
+
+  async function start(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
+    const pass = getPass(db, passId);
+    const project = getProject(db, pass.projectId);
+    const facts = passCopyFacts(db, passId);
+    const folder = pass.copy.folder;
+    if (folder === null || facts.copyId === null)
+      return {
+        up: false,
+        stack: false,
+        problem: `${project.name}'s copy has no folder to run its app in`,
+        tried: [],
+        tail: '',
+      };
+    const files = await deps.git.filesAt(project.repoPath, pass.startSha).catch(() => []);
+    const plan = await planOf(project, pass.startSha, files);
+    if (signal.aborted) return STOPPED;
+    if (plan.kind === 'none') {
+      if (plan.why === 'cannot_tell') sayNoApp(project, passId);
+      return { up: true, appUrl: null };
+    }
+    if (plan.kind === 'stack')
+      return {
+        up: false,
+        stack: true,
+        problem: `${project.name}'s app needs more than its web server to show its pages`,
+        tried: [plan.tried],
+        tail: '',
+      };
+    const port = await pick(facts.appPort);
+    // Read as a call: the wait above may have run past a stop.
+    if (isStopped(signal)) return STOPPED;
+    deps.state.write((ctx) => {
+      patchPassCopy(ctx, passId, { appPort: port });
+    });
+    const entry: Entry = {
+      passId,
+      projectId: project.id,
+      abort: new AbortController(),
+      folder,
+      copyId: facts.copyId,
+      port,
+      envFiles: trackedEnvFiles(files, folder),
+      route: firstRoutedPage({ areas: passAreas(passId, project) }),
+      command: plan.kind === 'served' ? plan.command : null,
+      appUrl: null,
+      exits: [],
+      healthy: false,
+      served: null,
+    };
+    entries.set(passId, entry);
+    const stopped = AbortSignal.any([signal, entry.abort.signal]);
+    let appUrl: AppUrl;
+    if (plan.kind === 'started') {
+      const ran = await runCopyApp(
+        deps.signIn,
+        project,
+        { copyId: entry.copyId, folder },
+        deps.daemonPort(),
+        stopped,
+        { port, envFiles: entry.envFiles },
+      );
+      if (!ran.ok) {
+        await drop(passId);
+        if (stopped.aborted) return STOPPED;
+        return {
+          up: false,
+          stack: true,
+          problem: `${project.name}'s copy app command didn't bring the app up`,
+          tried: [plan.tried],
+          tail: ran.output,
+        };
+      }
+      appUrl = ran.appUrl;
+    } else {
+      appUrl = AppUrl.parse(`http://127.0.0.1:${String(port)}`);
+      entry.served = launch(entry, plan.command);
+    }
+    entry.appUrl = appUrl;
+    const health = await waitHealthy(entry, project, appUrl, stopped);
+    if (!health.ok) {
+      // A start ended by a stop or a newer start says nothing of the app; what it began ends with it.
+      if (entries.get(passId) === entry) await drop(passId);
+      if (stopped.aborted) return STOPPED;
+      return {
+        up: false,
+        stack: health.stack,
+        problem: problemOf(project, health),
+        tried: [plan.tried],
+        tail: health.tail,
+      };
+    }
+    if (stopped.aborted) {
+      if (entries.get(passId) === entry) await drop(passId);
+      return STOPPED;
+    }
+    entry.healthy = true;
+    if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project.id, plan.save);
+    // A restarted daemon may leave the app on another port: clients are told the new address.
+    if (facts.everReady && pass.copy.appUrl !== appUrl)
+      deps.state.write((ctx) => {
+        const changed = patchPassCopy(ctx, passId, { appUrl });
+        ctx.emit({
+          type: EventType.PassChanged,
+          entityType: 'pass',
+          entityId: passId,
+          data: { projectId: changed.projectId, copyState: changed.copy.state },
+        });
+      });
+    clearNotice(passId);
+    log.info({ passId, port }, 'a pass app answers');
+    return { up: true, appUrl };
+  }
+
+  /** Ends every start of the pass and its running app at once, without waiting for the chain. */
+  function endNow(passId: PassId): void {
+    for (const own of wanted.get(passId) ?? []) own.abort();
+    entries.get(passId)?.abort.abort();
+  }
+
+  /** Registers a start of the pass that a stop ends; `release` once it has finished. */
+  function register(
+    passId: PassId,
+    signal: AbortSignal,
+  ): { until: AbortSignal; release: () => void } {
+    const own = new AbortController();
+    const set = wanted.get(passId) ?? new Set<AbortController>();
+    set.add(own);
+    wanted.set(passId, set);
+    return {
+      until: AbortSignal.any([signal, own.signal]),
+      release() {
+        set.delete(own);
+        if (set.size === 0 && wanted.get(passId) === set) wanted.delete(passId);
+      },
+    };
+  }
+
+  /** Brings the app up unless it is, and says in the header why not once the copy has been ready. */
+  async function bringUp(passId: PassId, until: AbortSignal): Promise<PassAppUp> {
+    if (until.aborted) return STOPPED;
+    const earlier = entries.get(passId);
+    if (earlier?.healthy === true) return { up: true as const, appUrl: earlier.appUrl };
+    await drop(passId);
+    const up = await start(passId, until);
+    // Once the copy has been ready, nothing writes its state again: a failure is the header's notice.
+    if (!up.up && up !== STOPPED && passCopyFacts(db, passId).everReady)
+      notice(
+        passId,
+        PassNoticeKind.PreviewStopped,
+        `The preview stopped: ${up.problem}.${up.tail === '' ? '' : `\n${up.tail}`}`,
+      );
+    return up;
+  }
+
+  function ensure(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
+    const { until, release } = register(passId, signal);
+    return inChain(passId, () => bringUp(passId, until)).finally(release);
+  }
+
+  return {
+    ensure,
+    async restart(passId) {
+      const { until, release } = register(passId, new AbortController().signal);
+      try {
+        await inChain(passId, async () => {
+          await drop(passId);
+          clearNotice(passId);
+          await bringUp(passId, until);
+        });
+      } finally {
+        release();
+      }
+    },
+    stop(passId) {
+      endNow(passId);
+      return inChain(passId, async () => {
+        await drop(passId);
+        clearNotice(passId);
+        // A copy that is going has no use for its sign-in: it is the copy's own and was kept for its app.
+        const pass = getPass(db, passId);
+        const { copyId } = passCopyFacts(db, passId);
+        if (
+          copyId !== null &&
+          (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
+        )
+          forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
+      });
+    },
+    address(passId) {
+      const entry = entries.get(passId);
+      return entry?.healthy === true ? entry.appUrl : null;
+    },
+  };
 }

@@ -16,7 +16,7 @@ import {
   type PermissionRuleDto,
   type ProjectDto,
 } from '@10db/contracts';
-import { prepareCommandEnv, withCopyId } from './command-env';
+import { prepareCommandEnv, withAppEnv, withCopyId } from './command-env';
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { shellAssignments } from './env-file';
 import { singleQuoted } from './posix-quote';
@@ -88,6 +88,12 @@ export interface GateRunInput {
   readonly dotEnvReadable?: readonly string[];
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
   readonly copyId?: CopyId | null;
+  /**
+   * The port of a pass's copy app (`PORT` and the app address are set last). With `copyId` too, its
+   * `dotEnvReadable` files open without Docker: the app's own process reads them, not a container. A run
+   * that is not a copy's keeps the refusal. Loopback stays the project's.
+   */
+  readonly appPort?: number;
   /**
    * One variable set last in the command's env: the models a live eval run tries. Only the live-run
    * path passes it. The name is refused when the shell, a tool or the sandbox reads it, when it
@@ -370,16 +376,18 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
         const docker = input.project.sandboxDocker ? dockerAccess(deps.home, input.env) : null;
         if (docker === null) writeDockerShim(binDir, marker);
         else mkdirSync(binDir, { mode: 0o700 });
+        const inherited = {
+          ...allowlisted(
+            input.env,
+            docker === null ? undefined : new Set(dockerEnvNames(input.env)),
+          ),
+          TMPDIR: tmpDir,
+          ...prepareCommandEnv(tmpDir, deps.home, input.env),
+          PATH: [binDir, ...(input.env['PATH'] ? [input.env['PATH']] : [])].join(':'),
+        };
+        // Only a copy app's run owns `PORT` and the app address; any other run keeps the env's.
         const commandEnv: Record<string, string> = withCopyId(
-          {
-            ...allowlisted(
-              input.env,
-              docker === null ? undefined : new Set(dockerEnvNames(input.env)),
-            ),
-            TMPDIR: tmpDir,
-            ...prepareCommandEnv(tmpDir, deps.home, input.env),
-            PATH: [binDir, ...(input.env['PATH'] ? [input.env['PATH']] : [])].join(':'),
-          },
+          input.appPort === undefined ? inherited : withAppEnv(inherited, { port: input.appPort }),
           input.copyId ?? null,
         );
         if (input.modelEnv !== undefined) {
@@ -397,7 +405,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             `${input.secretEnv.name}: the command already has this variable`,
           );
         const opened = (input.dotEnvReadable ?? []).map((file) => openableDotEnv(checkout, file));
-        if (opened.length > 0 && docker === null)
+        if (opened.length > 0 && docker === null && !(input.appPort !== undefined && input.copyId))
           throw new SandboxProfileError(
             'dotEnvReadable',
             'env files open for reading only in a run with Docker on',
