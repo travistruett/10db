@@ -57,7 +57,7 @@ export function hasEscalated(card: Pick<InboxItemDto, 'detail'>): boolean {
  * by the builder with its answers, and a triage event so the desktop and the phone tell the builder as they
  * do for a card that just opened. Returns how many it turned.
  */
-export function escalateDueStatusCards(ctx: WriteContext): number {
+export function escalateDueStatusCards(ctx: WriteContext, now: string = ctx.now): number {
   let turned = 0;
   for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
     const stored = item.detail?.[STATUS_ESCALATION];
@@ -66,7 +66,7 @@ export function escalateDueStatusCards(ctx: WriteContext): number {
     const parsed = StoredEscalation.safeParse(stored);
     if (!parsed.success) continue;
     const escalation = parsed.data;
-    if (Date.parse(ctx.now) < Date.parse(item.createdAt) + escalation.afterMs) continue;
+    if (Date.parse(now) < Date.parse(item.createdAt) + escalation.afterMs) continue;
     const rest = Object.fromEntries(
       Object.entries(item.detail ?? {}).filter(([key]) => key !== STATUS_ESCALATION),
     );

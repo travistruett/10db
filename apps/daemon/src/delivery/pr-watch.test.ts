@@ -168,13 +168,14 @@ describe('the pull request watch', () => {
     expect(checksCard.body.startsWith(lintUrl)).toBe(true);
     expect(checksCard.body).toContain('https://github.com/acme/widgets/actions/runs/test');
     expect(checksCard.body).toContain(prUrl);
-    expect(checksCard.detail).toEqual({
+    // The checks are 10db's to fix, so the card is a status: a rule decides it and nothing is offered.
+    expect(checksCard.detail).toMatchObject({
       batchId: id,
       prUrl,
       link: lintUrl,
-      decider: 'builder',
-      owns: 'out_of_moves',
+      decider: 'rule',
     });
+    expect(checksCard.options).toEqual([]);
     expect(pr(id)).toMatchObject({ checks: 'failing' });
 
     await round(w);
@@ -576,13 +577,12 @@ describe('gh unavailable', () => {
     expect(card.body).toContain('Settings › Integrations');
     expect(card.body).toContain('unknown');
     // No link: the desktop's Open on GitHub would open one pull request, which says nothing about gh.
-    expect(card.detail).toEqual({
+    expect(card.detail).toMatchObject({
       batchId: a.id,
       prUrl: a.prUrl,
       ghCheck: true,
       openIntegrations: 'github',
-      decider: 'builder',
-      owns: 'your_hands',
+      decider: 'rule',
     });
 
     await round(w);
