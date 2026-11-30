@@ -24,16 +24,36 @@ export function shellAssignments(env: Readonly<Record<string, string>>): string[
 }
 
 /**
+ * The descriptor each command's shell holds its env file open on. Fds 0-9 that `exec` opens are
+ * inherited by everything the shell starts in sh, bash and zsh, and neither `nohup` nor `setsid`
+ * closes them, so a job that leaves the session's tree still holds the file, which only the
+ * session's own commands can open: the process watch takes that as the session's mark. 9 is the
+ * highest a POSIX shell's redirection names, and the least likely for a script to reuse.
+ */
+export const JOB_MARK_FD = 9;
+
+/**
+ * The env file's first line: the shell opens the file itself on `JOB_MARK_FD`. The test keeps a
+ * shell whose read is refused running, since a failed redirection on `exec` ends a POSIX shell, and
+ * stderr is left alone, since a redirection on `exec` would move it for good.
+ */
+function markLine(file: string): string {
+  const quoted = singleQuoted(file);
+  return `if [ -r ${quoted} ]; then exec ${String(JOB_MARK_FD)}<${quoted}; fi\n`;
+}
+
+/**
  * Writes one session's `CLAUDE_ENV_FILE`, which exports `env` and which the shell sources before
  * each command: Claude Code strips variables that point a tool at its config, `GIT_CONFIG_GLOBAL`
- * and `CARGO_HOME` among them, from a sandboxed command's env. The file is sealed in `root`, the
- * files root (see `createSealedFile`). Returns its path.
+ * and `CARGO_HOME` among them, from a sandboxed command's env. It first marks the shell
+ * (`JOB_MARK_FD`). The file is sealed in `root`, the files root (see `createSealedFile`). Returns
+ * its path.
  */
 export function createLaneEnvFile(env: Readonly<Record<string, string>>, root: string): string {
-  const content = shellAssignments(env)
+  const exports = shellAssignments(env)
     .map((assignment) => `export ${assignment}\n`)
     .join('');
-  return createSealedFile(root, ENV_FILE, content);
+  return createSealedFile(root, ENV_FILE, (file) => `${markLine(file)}${exports}`);
 }
 
 /** Removes a file made by `createLaneEnvFile`; refuses any other path. */

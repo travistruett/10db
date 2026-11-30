@@ -3069,6 +3069,81 @@ describe('flows', () => {
       await engine.runner.idle();
       expect(ws(workstream.id).state).toBe('DONE');
     });
+
+    it('gives a Careful task raised to Critical while it builds a Plan review before Implement resumes, and a QA', async () => {
+      const plan = {
+        do: 'mcp' as const,
+        tool: 'complete_step',
+        args: { opId: 'op-raise-0001', summary: '1. Write a.', verdict: null },
+      };
+      const held = await heldGate({
+        Alpha: [
+          [plan, turn],
+          implement('op-raise-0002'),
+          [approve('op-raise-0003'), turn],
+          implement('op-raise-0004'),
+          [approve('op-raise-0005'), turn],
+          [approve('op-raise-0006'), turn],
+        ],
+      });
+      engine.state.write((ctx) =>
+        setPlaybook(ctx, null, { rows: [{ rigor: 'critical', approvesPlan: false }] }),
+      );
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'careful' });
+      expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['plan', 'implement', 'review']);
+      engine.launch(workstream.id);
+      await held.gateStarted;
+      setRigor(task.id, 'critical');
+      held.release();
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
+      expect(ws(workstream.id).steps.map((s) => s.role)).toEqual([
+        'plan',
+        'plan_review',
+        'implement',
+        'review',
+        'qa',
+      ]);
+      expect(step(workstream.id, 1)?.reason).toContain('rigor was raised to Critical');
+      const notice = listEventsAfter(engine.store.db, 0, 1000).find(
+        (e) => e.data['key'] === `steps-added:${workstream.id}`,
+      );
+      expect(notice?.data['body']).toContain('Plan review runs before Implement continues');
+      await until(workstream.id, (s) => s === 'DONE');
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(engine.adapter.prompts).toHaveLength(6);
+    });
+
+    it('keeps the steps of a run whose rigor is lowered while it builds', async () => {
+      const held = await heldGate({
+        Alpha: [
+          [
+            {
+              do: 'mcp' as const,
+              tool: 'complete_step',
+              args: { opId: 'op-lower-0001', summary: 'P', verdict: null },
+            },
+            turn,
+          ],
+          implement('op-lower-0002'),
+        ],
+      });
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], {
+        flow: 'full',
+        criteria: 4,
+      });
+      engine.launch(workstream.id);
+      await held.gateStarted;
+      setRigor(task.id, 'light');
+      held.release();
+      await engine.runner.idle();
+      expect(ws(workstream.id).steps.map((s) => s.role)).toEqual([
+        'plan',
+        'implement',
+        'review',
+        'qa',
+      ]);
+    });
   });
 
   it('goes from an approving review to DONE with no QA session when only Markdown changed', async () => {

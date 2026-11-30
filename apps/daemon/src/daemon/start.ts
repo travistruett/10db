@@ -4184,6 +4184,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       inbox,
       git,
       log: logger,
+      judge,
       waitObserverFor: (id) => live.get(id)?.observer,
       sessionSignal: (id) => live.get(id)?.signal,
       dataDir: opts.dataDir,

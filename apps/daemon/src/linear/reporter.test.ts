@@ -36,6 +36,7 @@ import {
   type Store,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { offJudge } from '../../test/engine';
 import { tempDir } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { createExploreEngine, type ExploreEngine } from '../conversation';
@@ -328,6 +329,7 @@ beforeEach(async () => {
       inbox: createInboxService({ state, onParkedAnswer: () => undefined }),
       git: createGit(),
       log: silentLogger,
+      judge: offJudge,
       waitObserverFor: () => undefined,
       sessionSignal: () => undefined,
       askedToHandOff: () => undefined,

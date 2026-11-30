@@ -17,6 +17,26 @@ type StepMove =
   | { readonly kind: 'send_back'; readonly to: number }
   | { readonly kind: 'no_result' };
 
+/** A step that has run or been started is history, and a re-plan never drops or rewrites it. */
+export function hasRun(step: WorkstreamStep): boolean {
+  return (
+    step.status !== StepStatus.Pending ||
+    step.result !== null ||
+    step.earlier.length > 0 ||
+    step.startedAt !== null
+  );
+}
+
+/**
+ * The step the run enters once step `index` is finished, or -1 when none is left. A step before it that has
+ * never run (one a rigor raised mid-run put ahead of the build) comes first; otherwise the next one.
+ */
+export function nextStepIndex(steps: readonly WorkstreamStep[], index: number): number {
+  const skipped = steps.slice(0, index).findIndex((s) => !hasRun(s));
+  if (skipped !== -1) return skipped;
+  return index + 1 < steps.length ? index + 1 : -1;
+}
+
 /** What follows a finished step (spec §5.4). An implement step is finished once its gate passed. */
 export function moveAfter(steps: readonly WorkstreamStep[], index: number): StepMove {
   const step = steps[index];
@@ -26,7 +46,8 @@ export function moveAfter(steps: readonly WorkstreamStep[], index: number): Step
     if (step.result.verdict === Verdict.Reject)
       return { kind: 'send_back', to: sendBackTarget(steps, index) };
   }
-  return index + 1 < steps.length ? { kind: 'advance', to: index + 1 } : { kind: 'done' };
+  const to = nextStepIndex(steps, index);
+  return to === -1 ? { kind: 'done' } : { kind: 'advance', to };
 }
 
 /** When a step is entered, and how many sessions the workstream had run by then. */
