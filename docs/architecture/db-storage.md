@@ -167,6 +167,28 @@ these stores. Add a line here when a migration adds or changes a store.
   so its additions may name that goal (`decisions/2026-11-28-a-session-started-to-discuss-a-goal-may-add-tasks-under-it.md`).
   Keys are never deleted.
 
+## Handoff measures
+
+- Handoff measures, migration 0130 (generated; checkpoint-aware handoffs spec §5, §10): what a lane spent and
+  where its context went, recorded so handoff rules can be compared later. No lane behaviour reads them yet.
+  - `sessions` gains `calls` (one per own assistant message on Claude, one per turn on Codex; 0 default),
+    `cache_write_tokens` (the part of `input_tokens` written to cache, so uncached input is
+    `input_tokens - cache_write_tokens` on both providers; 0 default), `peak_context_tokens` (the largest context
+    reading, written by the runner each time it rises; null until the first), `reorient_calls` (on a continuation,
+    the calls before its first edit, commit or `complete_step`; null otherwise) and `keep_reason` (null; unused
+    until a later slice). `updateSessionUsage` writes them.
+  - `workstreams.handoff_arm` names the handoff rule a workstream ran under: `insertWorkstream` writes
+    `percentPairArm` of the project's pair (`percent:<handoff>/<nudge>`), and the runner writes `percent` when a
+    session's window is under `BAND_MIN_WINDOW_TOKENS` (800k).
+  - `handoffs.cause` is `context` or `account` (`HandoffCause` in `@10db/contracts`), null when nothing asked for
+    the handoff.
+  - `handoff_crossings` (`store/handoff-crossings.ts`), keyed by `(workstream_id, line)` with `created_at` only: the
+    first time a workstream's context crosses 200k, 300k or 400k (`HANDOFF_CROSSING_LINES`), the session, the time
+    and the workstream's totals up to then (calls, uncached input, cache writes, cache reads, output) over every
+    session it ran. `recordCrossing` keeps the first row for a line (`onConflictDoNothing`); `crossedLines` reads
+    the lines already crossed; `usageOfOtherSessions` sums the other sessions' rows, to which the runner adds the
+    live session's running totals.
+
 ## Review links
 
 - Review links, migrations 0128 and 0129 (generated; `store/review-links.ts`, review loop spec §8): `review_links`, one row per link a builder shared:

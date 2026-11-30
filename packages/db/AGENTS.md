@@ -26,7 +26,8 @@ only process that writes the database.
 - Every row has a prefixed UUIDv7 ID (`tsk_<uuidv7>`, sortable by creation) plus `created_at` and
   `updated_at` as ISO text.
   Settings-style tables keyed by a natural key are the first exception; append-only record tables
-  (`events`, `tool_ops`, `evidence`, `handoffs`, `sources`; `created_at` only, none for `events`),
+  (`events`, `tool_ops`, `evidence`, `handoffs`, `sources`, and `handoff_crossings`, keyed by
+  `(workstream_id, line)`; `created_at` only, none for `events`),
   immutable once written, are the second. `events` is the one that is pruned: the nightly run deletes a finished
   task's `session.context` and `session.activity` rows after 14 days (`deleteSessionEventsEndedBefore`,
   `docs/architecture/decisions/2026-11-27-finished-sessions-lose-their-context-and-activity-events-after-14-days.md`). Join tables keyed by their two foreign keys (`task_deps`)
