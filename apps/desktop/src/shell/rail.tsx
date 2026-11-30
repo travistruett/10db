@@ -12,7 +12,8 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { useEffect, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { usePrefetchBoard } from '../daemon/board-prefetch';
 import { firstAppSection } from '../views/settings/sections';
 import { HostSwitcher } from '../hosts/host-switcher';
 import { AgentDownloadStatus } from './agent-download-status';
@@ -117,7 +118,15 @@ function SectionLink({
 }) {
   const { project } = useSelectedProject();
   const { labels } = useRailMode();
+  const prefetchBoard = usePrefetchBoard();
   const { label, route } = RAIL_ITEMS[section];
+  // Pointing at or focusing Board reads what it shows first, so its columns arrive with the click.
+  const warmBoard =
+    section === RailSection.Board && project !== null
+      ? () => {
+          prefetchBoard(project.id);
+        }
+      : undefined;
   const badge =
     section === RailSection.Inbox ? (
       <InboxBadge />
@@ -133,6 +142,7 @@ function SectionLink({
       <Link
         {...itemProps(active, labels)}
         to={route}
+        {...(warmBoard ? { onPointerEnter: warmBoard, onFocus: warmBoard } : {})}
         {...(section === RailSection.Inbox
           ? // Read when the link is followed: a value read in render is cached by the React Compiler.
             { search: () => lastInboxSearch.get() }
@@ -188,6 +198,13 @@ function moveWithArrows(event: KeyboardEvent<HTMLElement>): void {
  * 200 px wide and the foot is one row; icons only it is 60 px, every name in a tooltip, and the foot stacks.
  */
 export function Rail({ labels }: { readonly labels: boolean }) {
+  const { project } = useSelectedProject();
+  const prefetchBoard = usePrefetchBoard();
+  const projectId = project?.id ?? null;
+  // Once the daemon has answered, and again when the builder picks another project.
+  useEffect(() => {
+    if (projectId !== null) prefetchBoard(projectId);
+  }, [projectId, prefetchBoard]);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const current = railSectionForPath(pathname);
   const foot = RAIL_ORDER.findIndex((entry) => entry.kind === 'spacer');

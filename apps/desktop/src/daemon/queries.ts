@@ -148,8 +148,18 @@ export function useTasks(projectId: ProjectId | null, reach?: ListReach) {
   return useQuery({
     queryKey: projectId ? queryKeys.tasks(projectId, reach) : ['tasks', 'none'],
     queryFn: async () => (projectId ? readTaskList(client, projectId, reach) : []),
+    staleTime: LIST_FRESH_MS,
     enabled: projectId !== null,
     placeholderData: keepWithinProject(projectId),
+  });
+}
+
+/** The read of a project's default task list, shared by `useTasks` and the Board's prefetch. */
+export function projectTasksQuery(client: DaemonClient, projectId: ProjectId) {
+  return queryOptions({
+    queryKey: queryKeys.tasks(projectId),
+    queryFn: () => readTaskList(client, projectId),
+    staleTime: LIST_FRESH_MS,
   });
 }
 
@@ -232,32 +242,66 @@ export function useBatches(projectId: ProjectId | null, reach?: ListReach) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: projectId ? queryKeys.batches(projectId, reach) : ['batches', 'none'],
-    queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId'].batches.$get({
-              param: { projectId },
-              query: listReachQuery(reach),
-            }),
-            BatchList,
-          )
-        : [],
+    queryFn: async () => (projectId ? readBatches(client, projectId, reach) : []),
+    staleTime: LIST_FRESH_MS,
     enabled: projectId !== null,
     placeholderData: keepWithinProject(projectId),
   });
+}
+
+async function readBatches(client: DaemonClient, projectId: ProjectId, reach?: ListReach) {
+  return readJson(
+    await client.projects[':projectId'].batches.$get({
+      param: { projectId },
+      query: listReachQuery(reach),
+    }),
+    BatchList,
+  );
+}
+
+/** The read of a project's default batch list, shared by `useBatches` and the Board's prefetch. */
+export function projectBatchesQuery(client: DaemonClient, projectId: ProjectId) {
+  return queryOptions({
+    queryKey: queryKeys.batches(projectId),
+    queryFn: () => readBatches(client, projectId),
+    staleTime: LIST_FRESH_MS,
+  });
+}
+
+/**
+ * How long a read of the Board's lists is trusted when a view mounts. A change reaches them as an event
+ * that invalidates them (`INVALIDATIONS`), so a view that mounts right after a prefetch shows it as it is
+ * instead of reading again and drawing twice.
+ */
+export const LIST_FRESH_MS = 30_000;
+const BOARD_COLUMNS_STALE_MS = 5 * 60_000;
+
+/**
+ * The read of a project's board columns, shared by `useBoardColumns` and the Board's prefetch. Columns
+ * change only when the builder edits them, and that edit patches this query, so a read stays fresh for
+ * minutes instead of refetching on every visit to the Board.
+ */
+export function boardColumnsQuery(client: DaemonClient, projectId: ProjectId) {
+  return queryOptions({
+    queryKey: queryKeys.boardColumns(projectId),
+    queryFn: () => readBoardColumns(client, projectId),
+    staleTime: BOARD_COLUMNS_STALE_MS,
+  });
+}
+
+async function readBoardColumns(client: DaemonClient, projectId: ProjectId) {
+  return readJson(
+    await client.projects[':projectId']['board-columns'].$get({ param: { projectId } }),
+    BoardColumnList,
+  );
 }
 
 export function useBoardColumns(projectId: ProjectId | null) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: projectId ? queryKeys.boardColumns(projectId) : ['board-columns', 'none'],
-    queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId']['board-columns'].$get({ param: { projectId } }),
-            BoardColumnList,
-          )
-        : [],
+    queryFn: async () => (projectId ? readBoardColumns(client, projectId) : []),
+    staleTime: BOARD_COLUMNS_STALE_MS,
     enabled: projectId !== null,
   });
 }
@@ -273,13 +317,8 @@ export function useWorkstreams(filter: { readonly active: boolean }, reach?: Lis
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.workstreams(filter.active, reach),
-    queryFn: async () =>
-      readJson(
-        await client.workstreams.$get({
-          query: { active: String(filter.active), ...listReachQuery(reach) },
-        }),
-        WorkstreamList,
-      ),
+    queryFn: () => readWorkstreams(client, filter.active, reach),
+    staleTime: LIST_FRESH_MS,
     // A reach's first read starts from the default list, which holds each listed task's latest run, so a
     // drawer or a goal's page shows its runs at once instead of an empty list.
     placeholderData: (previous) =>
@@ -287,6 +326,22 @@ export function useWorkstreams(filter: { readonly active: boolean }, reach?: Lis
       (reach === undefined
         ? undefined
         : queryClient.getQueryData<WorkstreamSummaryDto[]>(queryKeys.workstreams(filter.active))),
+  });
+}
+
+async function readWorkstreams(client: DaemonClient, active: boolean, reach?: ListReach) {
+  return readJson(
+    await client.workstreams.$get({ query: { active: String(active), ...listReachQuery(reach) } }),
+    WorkstreamList,
+  );
+}
+
+/** The read of the run list without a reach, shared by `useWorkstreams` and the Board's prefetch. */
+export function workstreamListQuery(client: DaemonClient, active: boolean) {
+  return queryOptions({
+    queryKey: queryKeys.workstreams(active),
+    queryFn: () => readWorkstreams(client, active),
+    staleTime: LIST_FRESH_MS,
   });
 }
 
