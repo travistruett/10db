@@ -169,6 +169,14 @@ const REVIEW_LINK_ROUTES = [
   ['GET', `/review-links?projectId=${mintId('Project')}`, '/review-links?projectId='],
   ['GET', `/review-links/${REVIEW_LINK}`, '/review-links/:id'],
   ['DELETE', `/review-links/${REVIEW_LINK}`, '/review-links/:id'],
+  ['GET', `/review-share?taskId=${mintId('Task')}`, '/review-share?taskId='],
+  ['GET', `/review-links/${REVIEW_LINK}/url`, '/review-links/:id/url'],
+  ['POST', `/review-links/${REVIEW_LINK}/new-link`, '/review-links/:id/new-link'],
+  ['POST', `/review-links/${REVIEW_LINK}/end-sessions`, '/review-links/:id/end-sessions'],
+  ['POST', `/review-links/${REVIEW_LINK}/extend`, '/review-links/:id/extend'],
+  ['GET', `/review-links/${REVIEW_LINK}/notes`, '/review-links/:id/notes'],
+  ['POST', `/review-links/${REVIEW_LINK}/notes/sent`, '/review-links/:id/notes/sent'],
+  ['POST', '/review-links/revoke-all', '/review-links/revoke-all'],
 ] as const;
 /** A Create's body is a valid one, so a refusal is the guard's and not the body's. */
 const reviewLinkInit = (
@@ -185,7 +193,7 @@ const reviewLinkInit = (
           route: '/',
           name: 'Mark',
           stakeholderId: null,
-          expiresInDays: 1,
+          expiresIn: '1d',
           password: null,
         }),
       }

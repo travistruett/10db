@@ -23,6 +23,15 @@ const CLOSE_TIMEOUT_MS = 10_000;
 /** How long reading an overlay's text may take. */
 const OVERLAY_READ_MS = 1_000;
 
+/** The room a crop leaves round its element, in CSS pixels. */
+const CROP_PADDING = 24;
+/** The longest side of a crop, in device pixels: a larger clip is taken at 1 device pixel to a CSS one. */
+const CROP_LONG_SIDE_MAX = 1_600;
+/** The most device pixels per CSS pixel a crop is taken at. */
+const CROP_DPR_MAX = 3;
+/** How long a crop waits for its element to scroll into view. */
+const CROP_SCROLL_MS = 5_000;
+
 /** A sign-in that gave no state: the message says why, for the status line. */
 export class SignInError extends Error {
   override readonly name = 'SignInError';
@@ -31,7 +40,7 @@ export class SignInError extends Error {
 /** The part of a Playwright context the camera uses. */
 type CameraContext = Pick<
   BrowserContext,
-  'close' | 'newPage' | 'route' | 'routeWebSocket' | 'storageState'
+  'addCookies' | 'close' | 'newPage' | 'route' | 'routeWebSocket' | 'storageState'
 >;
 
 /** The part of Playwright's `Browser` the camera uses. */
@@ -297,6 +306,88 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         if (error instanceof DeadlineError) return failed(`the page ${settleLine}`, null, true);
         if (error instanceof BrowserStuckError) {
           return failed('the page would not close, so the browser was closed', null, true);
+        }
+        throw error;
+      }
+    },
+
+    async crop({ appUrl, url, viewport, dpr, cookies, selector, signal }) {
+      const none = (reason: string) => ({ png: null, reason });
+      const ratio = Math.min(CROP_DPR_MAX, Math.max(1, dpr));
+      // Playwright reads an engine per part of a selector split on `>>`, so any `>>` could leave CSS.
+      if (selector.includes('>>')) return none('the selector is not CSS');
+      try {
+        if (new URL(url).origin !== appUrl) return none('the address is not on the app');
+      } catch {
+        return none('the address is not on the app');
+      }
+      signal.throwIfAborted();
+      const cropped = host.use((browser, proxy) =>
+        inContext(
+          runOf(browser, proxy, { app: appUrl, daemon: null }, signal),
+          {
+            viewport: { width: viewport.width, height: viewport.height },
+            deviceScaleFactor: ratio,
+            reducedMotion: 'reduce',
+          },
+          async (context) => {
+            // Host-only: a cookie with a `url` takes the app's host and no attribute of its own.
+            await context.addCookies(
+              cookies.map(({ name, value }) => ({ name, value, url: appUrl })),
+            );
+            const page = await context.newPage();
+            const loaded = await load(page, url);
+            if (loaded.error !== null) return none(loaded.error);
+            let landed: string;
+            try {
+              landed = new URL(loaded.landedUrl ?? '').origin;
+            } catch {
+              return none('the page landed off the app');
+            }
+            if (landed !== appUrl) return none(`the page left the app's address for ${landed}`);
+            if (loaded.status !== null && loaded.status >= 400) {
+              return none(`the page answered ${String(loaded.status)}`);
+            }
+            if (loaded.overlayText !== null) return none('the page shows an error overlay');
+            // A reviewer's string is only ever a CSS selector: `css=` keeps it from picking an engine.
+            const target = page.locator(`css=${selector}`).first();
+            let box: { x: number; y: number; width: number; height: number } | null;
+            try {
+              await target.scrollIntoViewIfNeeded({ timeout: CROP_SCROLL_MS });
+              box = await target.boundingBox();
+            } catch {
+              return none('the element was not found on the page');
+            }
+            if (box === null) return none('the element has no box on the page');
+            const x = Math.max(0, box.x - CROP_PADDING);
+            const y = Math.max(0, box.y - CROP_PADDING);
+            const width = Math.min(
+              CROP_LONG_SIDE_MAX,
+              Math.min(viewport.width, box.x + box.width + CROP_PADDING) - x,
+            );
+            const height = Math.min(
+              CROP_LONG_SIDE_MAX,
+              Math.min(viewport.height, box.y + box.height + CROP_PADDING) - y,
+            );
+            if (width < 1 || height < 1) return none('the element is out of view');
+            const png = await page.screenshot({
+              type: 'png',
+              clip: { x, y, width, height },
+              animations: 'disabled',
+              caret: 'hide',
+              // A large clip at a high ratio is taken at 1 pixel to a CSS one.
+              scale: Math.max(width, height) * ratio > CROP_LONG_SIDE_MAX ? 'css' : 'device',
+            });
+            return { png: new Uint8Array(png), reason: null };
+          },
+        ),
+      );
+      try {
+        return await cropped;
+      } catch (error) {
+        if (error instanceof DeadlineError) return none(`the page ${settleLine}`);
+        if (error instanceof BrowserStuckError) {
+          return none('the page would not close, so the browser was closed');
         }
         throw error;
       }

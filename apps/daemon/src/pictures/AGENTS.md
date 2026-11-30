@@ -131,3 +131,20 @@
 - `PicturesDeps.onAfterCapture` is told, for every After capture of a task outside a pass that was not stopped,
   which task it was (what the capture kept is already stored); the pictures module imports nothing of Slack or
   delivery, and `daemon/start.ts` hands the call to `delivery/slack-picture-post.ts`.
+- `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
+  shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
+  `Set-Cookie` attribute is parsed), and finds the element with `locator('css=' + selector)`: a reviewer's
+  string never picks a selector engine and is never evaluated (a selector with `>>`, which chains engines, is
+  refused, as is a `url` off `appUrl`; `__Host-` and `__Secure-` cookies are dropped over http). The clip is the element's box padded by 24 px
+  (Pick on Page's `PAD`) and cut to the viewport, taken at the reviewer's device scale factor (at most 3), at 1
+  pixel to a CSS one when its long side would pass 1,600 pixels, and cut to 1,600 CSS pixels a side. A `review` picture is not in
+  `prune.ts`'s task-done kinds, which would remove a crop 14 days after its task is done while its note is
+  still open: the mailbox's retention write (`review-links/mailbox.ts`) marks the crops pruned when it deletes
+  an ended link 30 days after it ended, and the picture sweep removes the files.
+- Seen by hand on Chrome for Testing's headless shell 158.0.8127.18 (the pin) against a long page on loopback
+  (the spec's "10. Unknowns" row 12): a new context has no cookie or local storage of an earlier one;
+  `locator('css=#x').first().scrollIntoViewIfNeeded()` brought an element 3,000 px down into view, and its
+  `boundingBox()` then answered a box in viewport coordinates (y 270 after a scroll of 2,746); a
+  `page.screenshot({ clip, scale: 'device' })` of that box padded by 8 px at a device scale factor of 2 was
+  that element, 632 by 152 pixels for a 316 by 76 clip; `css=text=Delete` is a CSS syntax error, not a text
+  match.

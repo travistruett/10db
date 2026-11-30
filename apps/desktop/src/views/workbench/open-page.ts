@@ -11,6 +11,7 @@ import { readJson } from '../../daemon/client';
 import { useDaemon, useDaemonStatus } from '../../daemon/provider';
 import { openPreview, previewAvailable } from '../../desktop/preview';
 import { appPageUrl, openAppPage } from '../../desktop/tauri';
+import type { ShareTarget } from './share-form';
 
 // Workbench spec §4.3, design review D18: Open in Browser's first click for a page in a pass opens it
 // in the builder's browser; after that it reads Copy Link, because the builder's tab is open already and
@@ -73,6 +74,8 @@ export interface OpenPageControl {
    * no Preview: outside the desktop app, and for 10db's own window, which the shell itself serves.
    */
   readonly preview: (() => Promise<void>) | null;
+  /** What Share for Review needs of the page; null where the page's project is not known. */
+  readonly share: ShareTarget | null;
 }
 
 const storageKey = (passId: PassId): string => `tendb.workbench.opened.${passId}`;
@@ -223,5 +226,14 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
     launch,
     copy: copyLink,
     preview,
+    share:
+      about === undefined
+        ? null
+        : {
+            taskId: target.taskId,
+            projectId: about.projectId,
+            pageLabel: about.label,
+            route: target.route,
+          },
   };
 }

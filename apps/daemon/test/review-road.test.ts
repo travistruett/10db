@@ -100,6 +100,7 @@ describe('the review road', () => {
       dir: join(root, 'door'),
       launch: plainDoorLaunch,
       ledgerDir: join(root, 'ledger'),
+      pickerFile: null,
       logger: silentLogger,
     });
     tunnel = createTunnel({

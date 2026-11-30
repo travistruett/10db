@@ -184,6 +184,7 @@ import type {
   PrecedentState,
   GuestAdapter,
   ReviewGenerationId,
+  ReviewCropState,
   ReviewGenerationState,
   ReviewLabel,
   ReviewLinkId,
@@ -3099,6 +3100,8 @@ export const reviewLinks = sqliteTable(
     hostname: text('hostname').notNull(),
     /** Lower-case hex SHA-256 of the link's secret. */
     secretHash: text('secret_hash').notNull(),
+    /** The link's address, which carries its secret; null once the link has Ended or Failed. */
+    url: text('url'),
     epoch: integer('epoch').notNull().default(0),
     passwordSet: integer('password_set', { mode: 'boolean' }).notNull().default(false),
     mode: text('mode').$type<ReviewLinkMode>().notNull().default('builder'),
@@ -3173,7 +3176,10 @@ export const reviewNotes = sqliteTable(
     route: text('route').notNull(),
     pick: text('pick', { mode: 'json' }).$type<ReviewPick>(),
     text: text('text').notNull(),
+    /** The task picture of the note's element, once the Mac has taken it. */
     cropId: text('crop_id'),
+    /** Whether the Mac still owes a picture of the element: `pending`, `taken` or `none`. */
+    cropState: text('crop_state').$type<ReviewCropState>().notNull().default('none'),
     state: text('state').$type<ReviewNoteStatus>().notNull(),
     routedTo: text('routed_to'),
     owns: text('owns'),

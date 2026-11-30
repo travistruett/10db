@@ -28,7 +28,7 @@ const labelOf = (s: TaskScreenDto): string =>
 function pairsOf(screens: readonly TaskScreenDto[]): Pair[] {
   const pairs = new Map<string, Pair>();
   for (const s of screens) {
-    if (s.kind === ScreenKind.Turn || s.kind === ScreenKind.Lane) continue;
+    if (s.kind !== ScreenKind.Before && s.kind !== ScreenKind.After) continue;
     const key = keyOf(s);
     const pair = pairs.get(key) ?? { key, label: labelOf(s), before: null, after: null };
     pairs.set(

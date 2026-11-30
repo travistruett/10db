@@ -6,6 +6,7 @@ import {
   Urgency,
   type InboxItemDto,
 } from '@10db/contracts';
+import { useFeedbackSentence } from './feedback-page';
 import { Badge, Button, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { InboxRow } from '../../daemon/inbox-queries';
@@ -138,10 +139,11 @@ function UrgencyMark({ urgency }: { readonly urgency: Urgency }) {
 /** What a chat's card says in place of its body: the session that raised it. */
 function SessionLine({ item }: { readonly item: InboxItemDto }) {
   const session = useSessionOfCard(item);
+  const sentence = useFeedbackSentence(item);
   if (session === null)
     return (
       <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-        {firstLine(item.body)}
+        {firstLine(sentence ?? item.body)}
       </Text>
     );
   return <SessionBadge chat={session} />;

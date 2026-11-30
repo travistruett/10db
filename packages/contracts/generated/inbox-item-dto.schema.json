@@ -22,7 +22,8 @@
         "plan",
         "playbook_move_report",
         "acceptance",
-        "watchpoint"
+        "watchpoint",
+        "feedback"
       ]
     },
     "state": {

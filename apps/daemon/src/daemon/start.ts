@@ -202,7 +202,9 @@ import {
 import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../review-door';
 import {
   createControlClient,
+  applyFeedbackAnswer,
   createMailbox,
+  createReviewCrops,
   createReviewLinks,
   createRouterConnection,
   createRouterSettings,
@@ -485,7 +487,7 @@ import {
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
 } from '../runner';
-import { resolveSandboxRuntime } from '../paths';
+import { resolveSandboxRuntime, resolveServedAppDir } from '../paths';
 import {
   claimSandboxRoots,
   createGateSandbox,
@@ -822,6 +824,13 @@ const DEFAULTS = {
   /** How often main is looked at: one cheap gh call a minute, so a new commit is seen within one. */
   selfUpdateIntervalMs: 60_000,
 } as const;
+
+/** The served app's picker script, which the review door serves to the app's frame; null when none is built. */
+function servedPickerFile(): string | null {
+  const dir = resolveServedAppDir();
+  const file = dir === null ? null : join(dir, 'review-picker.js');
+  return file !== null && existsSync(file) ? file : null;
+}
 
 /** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
@@ -1284,6 +1293,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
@@ -3982,12 +3992,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       launch,
       ledgerDir: opts.dataDir,
       logger: roadLog,
+      pickerFile: servedPickerFile(),
     });
     // Made once: the tunnel ends what an earlier start left as it is made.
     const tunnel = createTunnel({ dataDir: opts.dataDir, keychain, door, logger: roadLog });
     const client = createControlClient({ keychain });
     // The router's notes are pulled at the door's hint, when the road comes up, and every 15 minutes.
-    const mailbox = createMailbox({ state, client, clock, logger: roadLog });
+    const crops = createReviewCrops({
+      state,
+      camera: pictureCamera,
+      dataDir: opts.dataDir,
+      clock,
+      logger: roadLog,
+      prepare: prepareBrowser,
+    });
+    const mailbox = createMailbox({ state, client, clock, logger: roadLog, crops });
     door.onMail(() => void mailbox.pull());
     tunnel.onRunning(() => void mailbox.pull());
     const links: { current: ReviewLinks | null } = { current: null };
@@ -4008,6 +4027,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       bus,
       work: passWork,
       guest: guestPreview,
+      crops,
       tunnel,
       door,
       client,
@@ -4020,7 +4040,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? null
           : "This daemon runs without the gate's sandbox, so it can't run a guest build.",
     });
-    return { tunnel, connection, mailbox, links: links.current };
+    return { tunnel, connection, mailbox, crops, links: links.current };
   }
   // The links listen for a lost guest server before the servers are started again, then take up where
   // the last daemon left them.
@@ -4297,6 +4317,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // After the main listener is up and recovery has run. It never throws, and a slow Tailscale CLI must not hold startup.
   void sharing.start();
   reviewRoad?.mailbox.start();
+  // A note left Pending by an earlier daemon is cropped again.
+  reviewRoad?.crops.wake();
   logger.info({ port, dataDir: opts.dataDir }, 'daemon started');
 
   async function shutdown(): Promise<void> {
@@ -4307,6 +4329,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await sharing.stop();
       reviewRoad?.mailbox.stop();
       await reviewRoad?.links.stop();
+      await reviewRoad?.crops.stop();
       // A guest build is aborted and waited for, and every guest server ended, before the road stops.
       await guestPreview.stop().catch((error: unknown) => {
         logger.warn({ err: error }, 'the guest servers did not stop cleanly');

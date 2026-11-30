@@ -1,9 +1,19 @@
-import type { PagePick } from '@10db/contracts';
+import type { PagePick, ReviewNoteDto } from '@10db/contracts';
 import { mentionText } from './mention-text';
 
 /** A pick from a page's Preview waiting in its draft (Pick on Page spec §4), with its crop. */
 export interface DraftPick {
   readonly pick: PagePick;
+  readonly crop: File | null;
+}
+
+/**
+ * A reviewer's note waiting in a page's draft, with the reviewer's name for its fence and its crop when
+ * 10db took one. The note is the reviewer's words: untrusted, and drawn as plain text.
+ */
+export interface DraftReviewNote {
+  readonly note: ReviewNoteDto;
+  readonly reviewer: string;
   readonly crop: File | null;
 }
 
@@ -15,6 +25,8 @@ export interface Draft {
   readonly pictures: readonly File[];
   /** Picks from the page's Preview; only a Workbench page's draft holds any. */
   readonly picks?: readonly DraftPick[];
+  /** A reviewer's notes from a Feedback card; only a Workbench page's draft holds any. */
+  readonly reviewNotes?: readonly DraftReviewNote[];
 }
 
 export const EMPTY_DRAFT: Draft = { text: '', mentions: [], pictures: [] };
@@ -35,9 +47,9 @@ export function hasTyped(draft: Draft): boolean {
   return draft.text.trim() !== '' || draft.pictures.length > 0;
 }
 
-/** Whether the draft holds anything to send: words, a picture or a pick. */
+/** Whether the draft holds anything to send: words, a picture, a pick or a reviewer's note. */
 export function hasContent(draft: Draft): boolean {
-  return hasTyped(draft) || (draft.picks?.length ?? 0) > 0;
+  return hasTyped(draft) || (draft.picks?.length ?? 0) > 0 || (draft.reviewNotes?.length ?? 0) > 0;
 }
 
 /**
@@ -58,12 +70,16 @@ export function afterSend(now: Draft, sent: Draft): Draft {
   const pictures = now.pictures.filter((picture) => !sent.pictures.includes(picture));
   const sentPicks = new Set((sent.picks ?? []).map((p) => p.pick.id));
   const picks = (now.picks ?? []).filter((p) => !sentPicks.has(p.pick.id));
-  if (text.trim() === '' && pictures.length === 0 && picks.length === 0) return EMPTY_DRAFT;
+  const sentNotes = new Set((sent.reviewNotes ?? []).map((n) => n.note.id));
+  const reviewNotes = (now.reviewNotes ?? []).filter((n) => !sentNotes.has(n.note.id));
+  if (text.trim() === '' && pictures.length === 0 && picks.length === 0 && reviewNotes.length === 0)
+    return EMPTY_DRAFT;
   return {
     text,
     mentions: mentionText(text).mentions,
     pictures,
     ...(picks.length === 0 ? {} : { picks }),
+    ...(reviewNotes.length === 0 ? {} : { reviewNotes }),
   };
 }
 
@@ -88,10 +104,17 @@ export function afterFailedSend(now: Draft, sent: Draft): Draft {
   const sentPicks = sent.picks ?? [];
   const sentIds = new Set(sentPicks.map((p) => p.pick.id));
   const picks = [...sentPicks, ...(now.picks ?? []).filter((p) => !sentIds.has(p.pick.id))];
+  const sentNotes = sent.reviewNotes ?? [];
+  const sentNoteIds = new Set(sentNotes.map((n) => n.note.id));
+  const reviewNotes = [
+    ...sentNotes,
+    ...(now.reviewNotes ?? []).filter((n) => !sentNoteIds.has(n.note.id)),
+  ];
   return {
     text,
     mentions: mentionText(text).mentions,
     pictures,
     ...(picks.length === 0 ? {} : { picks }),
+    ...(reviewNotes.length === 0 ? {} : { reviewNotes }),
   };
 }

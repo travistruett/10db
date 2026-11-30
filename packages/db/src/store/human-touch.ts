@@ -14,7 +14,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
 
@@ -327,6 +327,8 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
     .where(
       and(
         eq(schema.inboxItems.projectId, projectId),
+        // A reviewer's feedback is read in the builder's time, not a run's wait, and has no column.
+        ne(schema.inboxItems.kind, InboxKind.Feedback),
         lt(schema.inboxItems.createdAt, new Date(windowEnd).toISOString()),
         or(
           eq(schema.inboxItems.state, InboxState.Open),
@@ -368,6 +370,7 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
       [InboxKind.PlaybookMoveReport]: 0,
       [InboxKind.Acceptance]: 0,
       [InboxKind.Watchpoint]: 0,
+      [InboxKind.Feedback]: 0,
     };
     let workstreamFailed = 0;
     for (const c of raised) {

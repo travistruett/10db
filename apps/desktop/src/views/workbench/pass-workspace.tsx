@@ -10,7 +10,7 @@ import { Announcer } from './announcer';
 import { hasContent } from '../../conversation/drafts';
 import { draftKey, sessionDrafts, useSessionDraft } from '../sessions/session-drafts';
 import { focusTarget } from './focus-target';
-import { focusIsPreviews, onPicksFocus } from './preview-focus';
+import { focusIsPreviews, onPicksFocus, pendingPicksFocus } from './preview-focus';
 import { DiscardPageModal } from './discard-page-modal';
 import { PagePane } from './page-pane';
 import { PassMenu } from './pass-header';
@@ -85,19 +85,21 @@ export function PassWorkspace(props: PassWorkspaceProps) {
         setComposerFocus((asked) => asked + 1);
     };
   });
-  const [picksFocus, setPicksFocus] = useState(0);
+  // An ask made as the Workbench opened (Open in Workbench goes and asks in one breath) has no listener to
+  // reach: it is taken up here, at mount.
+  const [picksFocus, setPicksFocus] = useState(() => (pendingPicksFocus() === null ? 0 : 1));
   const select = useRef(props.onSelect);
   useEffect(() => {
     select.current = props.onSelect;
   });
-  useEffect(
-    () =>
-      onPicksFocus((taskId) => {
-        select.current(taskId);
-        setPicksFocus((asked) => asked + 1);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const pending = pendingPicksFocus();
+    if (pending !== null) select.current(pending);
+    return onPicksFocus((taskId) => {
+      select.current(taskId);
+      setPicksFocus((asked) => asked + 1);
+    });
+  }, []);
   useEffect(() => {
     const focused = () => {
       onFocus.current();

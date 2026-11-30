@@ -11,7 +11,7 @@ import { systemProcessTable } from '../sandbox';
 import { readCappedLines } from './capped-lines';
 import { DoorOutLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { rateLimitedWarn } from './rate-limited-warn';
-import { TABLE_FILE, type DoorTable } from './table';
+import { PICKER_FILE, TABLE_FILE, type DoorTable } from './table';
 
 /** The daemon's side of the review door. */
 export interface DoorHost {
@@ -146,6 +146,8 @@ export function createDoorHost(deps: {
   launch: DoorLaunch;
   ledgerDir: string;
   logger: Logger;
+  /** The picker's built file, copied into the door's folder as `picker.js` at each start; null when none. */
+  pickerFile: string | null;
 }): DoorHost {
   const socketPath = join(deps.dir, SOCKET_FILE);
   const ledger = join(deps.ledgerDir, LEDGER_FILE);
@@ -188,6 +190,27 @@ export function createDoorHost(deps: {
     const next = `${ledger}.${randomBytes(6).toString('hex')}.tmp`;
     await writeFile(next, JSON.stringify(record), { mode: 0o600 });
     await rename(next, ledger);
+  }
+
+  /** The door reads only its folder: the picker's file goes in by rename, or a stale one is removed. */
+  async function placePicker(): Promise<void> {
+    const target = join(deps.dir, PICKER_FILE);
+    // A failed removal never stops the door from starting; at worst a stale file is served.
+    const remove = (path: string): Promise<void> =>
+      rm(path, { force: true }).catch(() => undefined);
+    if (deps.pickerFile === null) {
+      await remove(target);
+      return;
+    }
+    const next = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(next, await readFile(deps.pickerFile), { mode: 0o600 });
+      await rename(next, target);
+    } catch {
+      deps.logger.warn({}, 'the picker file could not be copied into the review door folder');
+      await remove(next);
+      await remove(target);
+    }
   }
 
   /**
@@ -329,6 +352,7 @@ export function createDoorHost(deps: {
       try {
         await mkdir(deps.dir, { recursive: true, mode: 0o700 });
         await chmod(deps.dir, 0o700);
+        await placePicker();
         await endRecorded();
         await clearSocket();
         const launched = await deps.launch({ entry: resolveReviewDoor(), dir: deps.dir });

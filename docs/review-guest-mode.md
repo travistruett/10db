@@ -1,9 +1,10 @@
 # Writing a project's guest mode
 
-**Status:** built in R2a of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the commands, their
-sandbox, the adapter and links made through the API (`POST /review-links`). The Guest Preview settings page and
-the Share dialog come with R2b; until then the settings are set through the project's API (below). The road a
-link uses is `docs/review-router-setup.md`; what it trusts is `docs/security.md` ("Review links").
+**Status:** built in R2a and R2b of `docs/superpowers/specs/2026-11-28-10db-review-loop-design.md`: the
+commands, their sandbox, the adapter, and links made in a Workbench page's **Share for Review** dialog (or
+through the API, `POST /review-links`). The commands are set in **Settings › App Preview › Review Builds**; the
+project's API (below) sets the same fields. The road a link uses is `docs/review-router-setup.md`; what it
+trusts is `docs/security.md` ("Review links").
 
 A review link shows a reviewer a page's work as Sign Off would land it. 10db makes that commit (the review
 commit), checks it out in a worktree of its own under `~/.10db/worktrees/review/<link>/<generation>`, builds it,
@@ -17,14 +18,14 @@ Each runs under the gate's kernel sandbox in the review worktree, through the sa
 command. The worktree gets its `node_modules` the way a lane's copy does (the copy template's clone, else a
 sandboxed install), never from Your folder.
 
-| Setting                           | Runs                                                                                                   | Network                   | Limit      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------- | ---------- |
-| `guestBuildCommand`               | once per generation, in its worktree                                                                   | the project's hosts       | 20 minutes |
-| `guestStartCommand`               | while the link is live; serves at `TENDB_APP_URL`                                                      | **no hosts**, loopback on | none       |
-| `guestLoginCommand` (optional)    | once the server answers; prints the URL or path that signs a browser in                                | as the start command      | 60 s       |
-| `guestTeardownCommand` (optional) | when the generation ends, or after its server is lost; drops what the run made                         | as the start command      | 2 minutes  |
-| `guestDocker` (a switch)          | (no command): off by default; on, all four commands may use Docker                                     |                           |            |
-| `guestBrowserHosts` (a list)      | (no command): hosts the reviewer's browser may call; stored with the link, not yet applied by the door |                           |            |
+| Setting                           | Runs                                                                                                      | Network                   | Limit      |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------- | ---------- |
+| `guestBuildCommand`               | once per generation, in its worktree                                                                      | the project's hosts       | 20 minutes |
+| `guestStartCommand`               | while the link is live; serves at `TENDB_APP_URL`                                                         | **no hosts**, loopback on | none       |
+| `guestLoginCommand` (optional)    | once the server answers; prints the URL or path that signs a browser in                                   | as the start command      | 60 s       |
+| `guestTeardownCommand` (optional) | when the generation ends, or after its server is lost; drops what the run made                            | as the start command      | 2 minutes  |
+| `guestDocker` (a switch)          | (no command): off by default; on, all four commands may use Docker                                        |                           |            |
+| `guestBrowserHosts` (a list)      | (no command): hosts the reviewer's browser may call; stored with the link and applied by the door (below) |                           |            |
 
 What each command is run with, beside the sandbox's usual environment (no secret-named variable is passed):
 
@@ -53,16 +54,18 @@ it at start instead.
 
 ### The sandbox, and what the settings page says
 
-Nothing in the right column below is forbidden to you. The settings page states it above the commands, in these
-words or close to them, and Share for Review repeats the lines that apply:
+Nothing in the right column below is forbidden to you. Review Builds and the Share dialog show these words, then
+a link, **Ways to limit this**, which opens the recipes below:
 
-> Anyone with the link sees and can change whatever this build serves, signed in as whoever the sign-in command
-> names. Use data you're happy to show.
+> Anyone with the link can use this copy of your app, signed in as whoever the Sign-In Command names.
 >
-> The guest server runs sandboxed: it can't reach the internet or read `.env` files. It can reach every server on
-> this Mac's localhost, your dev database included, so point it at its own.
+> It runs sandboxed, without internet or your .env files. Otherwise Mark can see and change whatever you can in
+> your dev environment, your dev database included.
 >
-> (Docker on:) The guest server's network is no longer confined to this Mac. Containers can reach any host.
+> Ways to limit this
+
+("Mark" is the reviewer's name in the dialog and "the reviewer" in Settings.) With Docker on, Review Builds adds
+that the guest server's network is no longer confined to this Mac: containers can reach any host.
 
 | Confined by default                                                             | Not confined                                                                              |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -75,6 +78,88 @@ words or close to them, and Share for Review repeats the lines that apply:
 The bind check reads the listening sockets of the server's process tree once it answers and every 30 s after.
 It catches a server that listens on `0.0.0.0` by accident; the kernel itself lets a sandboxed process with
 loopback on bind any address, so it is not a wall against one that means to.
+
+## Ways to limit what a reviewer can reach
+
+**Localhost is not narrowed.** A link needs Allow loopback, and the sandbox's loopback switch is all or nothing:
+the guest server can reach every server on this Mac's localhost, your dev database included, and so can a change
+an agent makes to the build. A per-port allowlist is unproven; an isolated preview (its own VM) is later work.
+So point the build at data of its own. The recipes below are in Review Builds under **Ways to limit this**; each
+was run once under the gate's sandbox (loopback on, no hosts) against a local Postgres 17 and a small Node app,
+and the words are what ran. `app_dev`, `~/code/app/dev.db` and `dev-login` stand for your own names.
+
+- **Postgres is reached at `127.0.0.1`.** The sandbox refuses the Unix socket (`psql: … Operation not permitted`),
+  which Postgres tools use by default, so every command keeps `-h 127.0.0.1` (add `-p` for a port other than
+  5432).
+- **Its own database (copy).** Start: copy once per version, then serve from the copy. Teardown drops it. Ran:
+  the copy was served (`real-customer` read from `review_<link>_<generation>`), and Teardown left no database.
+
+  ```sh
+  # Start Command
+  DB="review_${TENDB_GUEST_ID}_${TENDB_REVIEW_GENERATION}"
+  createdb -h 127.0.0.1 "$DB" 2>/dev/null && pg_dump -h 127.0.0.1 app_dev | psql -q -h 127.0.0.1 "$DB"
+  DATABASE_URL="postgres://127.0.0.1/$DB" pnpm start
+  # Teardown Command
+  dropdb -h 127.0.0.1 --if-exists "review_${TENDB_GUEST_ID}_${TENDB_REVIEW_GENERATION}"
+  ```
+
+- **SQLite.** The Start Command can't read your home folder (`cp: … Operation not permitted`), and gets none of
+  the project's permission rules. The Build Command does get them, so the copy is made there, and only for a path
+  your project's permissions allow 10db to read. Ran with that path allowed: the app served the copy.
+
+  ```sh
+  # added to the end of the Build Command
+  [ -f review.db ] || cp ~/code/app/dev.db review.db
+  # Start Command
+  DATABASE_URL="file:./review.db" pnpm start
+  ```
+
+- **Sample data.** Your `db:reset --seed` must make the database when it is missing. `DATABASE_URL` is exported
+  so the second command sees it (a prefix would set it for the first only). Ran: the app served the seeded
+  rows, and Teardown dropped the database.
+
+  ```sh
+  # Start Command
+  export DATABASE_URL="postgres://127.0.0.1/review_${TENDB_GUEST_ID}_${TENDB_REVIEW_GENERATION}"
+  pnpm db:reset --seed && pnpm start
+  # Teardown Command
+  dropdb -h 127.0.0.1 --if-exists "review_${TENDB_GUEST_ID}_${TENDB_REVIEW_GENERATION}"
+  ```
+
+- **Read-only.** Run the SQL once in `psql app_dev`; the Start Command then points at your dev database through
+  the role. Ran: the app read the rows, and an insert and a `create table` were refused (`permission denied`).
+  The role sees only the tables that exist when you run the grant.
+
+  ```sh
+  # once, in psql
+  CREATE ROLE review_ro LOGIN;
+  GRANT SELECT ON ALL TABLES IN SCHEMA public TO review_ro;
+  # Start Command
+  DATABASE_URL="postgres://review_ro@127.0.0.1/app_dev" pnpm start
+  ```
+
+- **A limited sign-in.** The Sign-In Command prints a route of your app; 10db reads its last line. Ran: the
+  command ran under the sandbox and its last line was read. `dev-login` is a script your own app provides.
+
+  ```sh
+  # Sign-In Command
+  pnpm --silent dev-login --email viewer@example.com --print-url
+  ```
+
+More backends (MySQL, Mongo, Redis) are added when a project needs them.
+
+## Browser Hosts and the picker
+
+**Browser Hosts, as applied.** Every answer the door sends from the app carries a second
+`Content-Security-Policy` that allows `'self'` (the build's own origin) and the link's Browser Hosts for
+`default-src` and `connect-src`, and `form-action 'self'`. A font, image, script or API call to a host you
+didn't list is blocked, so a build that loads fonts from another site shows without them: list the host.
+The policy is a guard against a careless build, not a boundary: a page can still navigate the frame away.
+
+**The picker.** For `picker: inject` (the default) the door adds a `<script src="/__10db/picker.js">` tag
+right after `<head>` of an HTML answer; the script lets the reviewer press **Select on Page**, click an element
+and send it with a note. A page whose own policy blocks the script, or whose `<head` the door can't place, gets
+no picker, and the shell says so: notes are words only. `picker: off` adds no tag and notes are words only.
 
 ## Build-time values without `.env`
 
@@ -117,9 +202,9 @@ Measured with Next 16 and the App Router:
 A worktree with its install takes about 1.5 GB for 10db's own UI; a link is refused when the disk has under
 3 GiB free.
 
-## Setting them until the settings page exists
+## Setting them through the API
 
-Through `PATCH /projects/:id` with the UI token (how to reach the daemon is in `docs/knowledge-api.md`,
+Settings › App Preview › Review Builds sets these. The same fields go through `PATCH /projects/:id` with the UI token (how to reach the daemon is in `docs/knowledge-api.md`,
 "Reaching the daemon"). A blank or null command forgets it; the hosts and the adapter are replaced whole.
 
 ```sh

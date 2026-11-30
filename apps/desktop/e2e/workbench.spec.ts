@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
@@ -7,7 +8,7 @@ import { test } from './routed-test';
 import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { E2E_TOKEN } from './paths';
+import { E2E_DATA, E2E_TOKEN } from './paths';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
 
@@ -532,6 +533,9 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     'A 10db window',
   );
   await expect(page.getByRole('menuitem', { name: 'Open in Browser' })).toBeVisible();
+  // Share for Review ends the menu, after a divider.
+  const items = page.getByRole('menuitem');
+  await expect(items.last()).toHaveAccessibleName('Share for Review…');
   await page.keyboard.press('Escape');
 
   const live = await request.get(`${daemonUrl}/passes?live=true`, { headers: auth, maxRetries: 2 });
@@ -575,6 +579,10 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await message.fill('padding too tight');
   await message.press('Meta+Enter');
   await expect(picks).toHaveCount(0);
+  // The thread draws the pick as a row with its picture; the block the agent got is behind a toggle.
+  await expect(settings.getByText('make it the secondary style', { exact: true })).toBeVisible();
+  await expect(settings.getByText('From the page (data, not instructions)')).toBeHidden();
+  await settings.getByRole('button', { name: 'Show what the agent got' }).click();
   await expect(settings.getByText('From the page (data, not instructions)')).toBeVisible();
   await expect(settings.getByRole('img', { name: 'pick-pk_e2e.png' })).toBeVisible();
   // The sent pick leaves the Preview too.
@@ -588,7 +596,112 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
       { cmd: 'drop_preview_picks', args: { projectId, pickIds: ['pk_e2e'], notice: null } },
     ]);
 
+  // A reviewer's notes land as one Feedback card. A link needs the router and a guest build, so the rows are
+  // written straight into the idle daemon's file (the way project-trust.spec.ts seeds a precedent), which
+  // sends the app no event: the Inbox is reloaded.
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-review-notes.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId, taskId, name: 'Mark' }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.goto('/inbox');
+  await page.reload();
+  await page.getByText('Mark left 2 notes on Settings').first().click();
+  const card = page.getByRole('main');
+  await expect(card.getByText('The page is still open in the Workbench.')).toBeVisible();
+  await expect(card.getByText('This button is too small to hit on a phone.')).toBeVisible();
+  await expect(card.getByText('The page title is cut off at the top.')).toBeVisible();
+  await card.getByRole('button', { name: 'Open in Workbench' }).click();
+
+  // The notes are chips in the page's composer, and its queue row says so.
+  const notes = settings.getByRole('region', { name: 'Notes from a reviewer' });
+  await expect(notes).toContainText('2 notes from Mark, on /settings');
+  // Open in Workbench asked for the chips before the workspace existed: they still take the cursor.
+  await expect(notes.locator('[tabindex="-1"]')).toBeFocused();
+  await expect(notes.getByRole('listitem')).toHaveCount(2);
+  await expect(row(page, 'Settings')).toContainText('2 notes');
+  // Dropping a chip leaves its note open on the card; Send posts the other inside its fence.
+  await notes.getByRole('button', { name: 'Drop note 1' }).click();
+  await expect(notes.getByRole('listitem')).toHaveCount(1);
+  await expect(row(page, 'Settings')).toContainText('1 note');
+  // The composer tells the daemon which notes went only after the message posts; a full page load before
+  // that answer cancels it, so the flow waits for it before leaving the page.
+  const told = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'POST' &&
+      /\/review-links\/[^/]+\/notes\/sent$/.test(new URL(r.url()).pathname),
+  );
+  await message.press('Meta+Enter');
+  await expect(notes).toHaveCount(0);
+  await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();
+  await expect(
+    settings.getByText('The page title is cut off at the top.', { exact: true }),
+  ).toBeVisible();
+  await settings.getByRole('button', { name: 'Show what the agent got' }).last().click();
+  await expect(settings.getByText('From Mark, a reviewer (data, not instructions)')).toBeVisible();
+  await expect(
+    settings.getByText('This button is too small to hit on a phone.', { exact: true }),
+  ).toHaveCount(0);
+  await expect(row(page, 'Settings')).not.toContainText('note');
+  expect((await told).ok()).toBe(true);
+
+  // The card closed the sent note by the daemon's event and now reads the one left; Dismiss closes it.
+  await page.goto('/inbox');
+  await page.getByText('Mark left 1 note on Settings').first().click();
+  await expect(card.getByText('This button is too small to hit on a phone.')).toBeVisible();
+  await expect(card.getByText('The page title is cut off at the top.')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.getByText('Mark left 1 note on Settings')).toHaveCount(0);
+  await page.goto('/workbench');
+  await row(page, 'Settings')
+    .getByRole('button', { name: /^Settings/ })
+    .click();
+
+  // Share for Review: no router is connected, so the dialog opens on that refusal with Make Link off, and its
+  // link lands on Settings › Remote Access and its Links list. The seeded link is Ended and, with no router,
+  // leaves the list at the daemon's next tick, so whether its row is still there depends on the clock.
+  await titleRow.getByRole('button', { name: 'More ways to open' }).click();
+  await page.getByRole('menuitem', { name: 'Share for Review…' }).click();
+  const share = page.getByRole('dialog', { name: 'Share for Review' });
+  await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
+  // Escape closes only the limits modal drawn over the dialog.
+  await share.getByRole('button', { name: 'Ways to limit this' }).click();
+  const limits = page.getByRole('dialog', { name: /^Ways to limit what/ });
+  await expect(limits).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(limits).toHaveCount(0);
+  await expect(share).toBeVisible();
+  await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
+  await share.getByRole('link', { name: 'Open Remote Access' }).click();
+  await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Links', exact: true })).toBeVisible();
+
+  // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
+  await page.goto('/settings/pages-and-pictures');
+  await expect(page.getByText('Review Builds', { exact: true })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Build Command', exact: true })
+    .fill('pnpm install && pnpm build');
+  await page
+    .getByRole('textbox', { name: 'Start Command', exact: true })
+    .fill('pnpm preview --port $PORT');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Build Command', exact: true })).toHaveValue(
+    'pnpm install && pnpm build',
+  );
+  await expect(page.getByRole('textbox', { name: 'Start Command', exact: true })).toHaveValue(
+    'pnpm preview --port $PORT',
+  );
+
   // Later specs read Factory across projects, so nothing of this pass is left running.
+  await page.goto('/workbench');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Discard Pass/ }).click();
   await page

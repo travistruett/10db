@@ -14,6 +14,7 @@ import {
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { DoorTable, type DoorLink } from '../review-door';
+import { postBrokenNotice } from './broken-notice';
 import { createRouterSettings } from './router-settings';
 
 // The tunnel's source (spec "3.6 Link states"): the door's table entry of every link that serves. The Mac
@@ -47,7 +48,12 @@ function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): D
     quotaBytesLeft: Math.max(0, LINK_QUOTA_BYTES - link.bytesUsed),
     quotaFrom: link.quotaFrom,
     shellOrigin,
-    adapter: { framing: link.adapter.framing, serviceWorker: link.adapter.serviceWorker },
+    adapter: {
+      framing: link.adapter.framing,
+      serviceWorker: link.adapter.serviceWorker,
+      picker: link.adapter.picker,
+    },
+    browserHosts: link.commands.browserHosts,
     generations: [
       {
         number: generation.number,
@@ -103,12 +109,12 @@ export function doorLinks(
     const issue = parsed.error.issues[0];
     const where =
       issue === undefined ? '' : ` (${issue.path.slice(2).join('.')}: ${issue.message})`;
-    const wrote = state.write((ctx) =>
-      setReviewLinkState(ctx, link.id, {
-        state: ReviewLinkState.Broken,
-        failure: `The link's entry in the door's table was refused${where}.`,
-      }),
-    );
+    const wrote = state.write((ctx) => {
+      const failure = `The link's entry in the door's table was refused${where}.`;
+      const changed = setReviewLinkState(ctx, link.id, { state: ReviewLinkState.Broken, failure });
+      if (changed) postBrokenNotice(ctx, link.id, failure);
+      return changed;
+    });
     if (wrote) broke(link.id);
   }
   return entries;

@@ -199,9 +199,13 @@ import {
   PutSharingBody,
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
+  ReviewNotesSentBody,
   ReviewLinkId,
   type CreateReviewLinkAnswer,
   type ReviewLinkDto,
+  type ReviewLinkUrlDto,
+  type ReviewNoteDto,
+  type ShareCheckDto,
   type ReviewRoadTestDto,
   type ReviewRouterStatusDto,
   type SharingStatusDto,
@@ -295,6 +299,14 @@ export interface ReviewLinkRoutes {
   list(projectId: ProjectId | null): ReviewLinkDto[];
   get(id: ReviewLinkId): ReviewLinkDto;
   revoke(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  shareCheck(taskId: TaskId): ShareCheckDto;
+  url(id: ReviewLinkId): ReviewLinkUrlDto;
+  newLink(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  endSessions(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  revokeAll(): Promise<ReviewLinkDto[]>;
+  notes(id: ReviewLinkId): ReviewNoteDto[];
+  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
 }
 
 export interface ApiDeps {
@@ -1563,6 +1575,59 @@ export function createApp(deps: ApiDeps) {
       const projectId = c.req.query('projectId');
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.list(projectId === undefined ? null : ProjectId.parse(projectId)))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .get('/review-share', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(deps.reviewLinks.shareCheck(TaskId.parse(c.req.query('taskId'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/revoke-all', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.revokeAll())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .get('/review-links/:id/url', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(deps.reviewLinks.url(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/:id/new-link', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.newLink(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/:id/end-sessions', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.endSessions(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/:id/extend', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.extend(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .get('/review-links/:id/notes', (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(deps.reviewLinks.notes(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/:id/notes/sent', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(
+            deps.reviewLinks.notesSent(
+              ReviewLinkId.parse(c.req.param('id')),
+              ReviewNotesSentBody.parse(await c.req.json()),
+            ),
+          )
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-links/:id', (c) => {

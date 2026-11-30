@@ -43,5 +43,11 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   previewCommand: { label: 'Preview Command', section: PagesAndPictures },
   appStartCommand: { label: 'App Start Command', section: PagesAndPictures },
   migrateCommand: { label: 'Migrate Command', section: PagesAndPictures },
+  guestBuildCommand: { label: 'Build Command', section: PagesAndPictures },
+  guestStartCommand: { label: 'Start Command', section: PagesAndPictures },
+  guestLoginCommand: { label: 'Sign-In Command', section: PagesAndPictures },
+  guestTeardownCommand: { label: 'Teardown Command', section: PagesAndPictures },
+  guestDocker: { label: 'Docker', section: PagesAndPictures },
+  guestBrowserHosts: { label: 'Browser Hosts', section: PagesAndPictures },
   screens: { label: 'Screenshot Matrix', section: PagesAndPictures },
 };
