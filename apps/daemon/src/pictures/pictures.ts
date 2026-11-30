@@ -707,8 +707,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   async function keptShaOf(request: CaptureRequest, project: ProjectDto): Promise<string | null> {
     if (request.turnId !== null) return getPassTurn(db, request.turnId).keptSha;
+    // A pass page's picture is of the pass's own checkout, never of Your folder.
+    const folder =
+      request.passId === null ? project.repoPath : (copyOfPass(db, request.passId)?.folder ?? null);
+    if (folder === null) return null;
     try {
-      return await deps.git.head(project.repoPath);
+      return await deps.git.head(folder);
     } catch {
       return null;
     }
@@ -789,7 +793,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }),
     ]);
     if (port === null || stopped()) return 0;
-    if (shootableAddress(project.id, port) === null)
+    // A pass page's picture needs only its copy's app, which resolveSite finds.
+    if (passOfTask(db, task.id) === null && shootableAddress(project.id, port) === null)
       return skip("the project has no app address, or it names 10db's own port");
     // A copy task's after may be asked when it is done and again when its copy ships: one is kept.
     if (
