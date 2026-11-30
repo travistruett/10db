@@ -23,6 +23,7 @@ import {
   insertTask,
   insertWorkstream,
   listInbox,
+  listTaskThread,
   pageActivity,
   patchWorkstream,
   releaseClaim,
@@ -37,6 +38,7 @@ import {
   ConflictError,
   DecisionRule,
   InboxState,
+  mintId,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
@@ -44,7 +46,9 @@ import {
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { offJudge } from '../../test/engine';
 import { createTempRepo, isolatedGitEnv, seedWorkstream, waitFor } from '../../test/fixtures';
+import type { Judge } from '../judge';
 import { claimedChanges, handOverEdits } from '../runner';
 import type { DependencyChanges, MigrationsBase } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
@@ -109,6 +113,26 @@ let dependencyInstalls: BatchId[] = [];
 let parkedHolders = new Set<WorkstreamId>();
 /** The clock a claim wait reads for a deadlock's age; a test moves it on. */
 let nowMs = 0;
+/** The title of the open work the fake judge says a proposal repeats; null answers that none does. */
+let repeatsTitle: string | null = null;
+/** The judge is a boundary: it answers the candidate whose label's criterion is `repeatsTitle`. */
+const judge: Judge = {
+  ...offJudge,
+  off: false,
+  ready: () => Promise.resolve(true),
+  choose: (req) => {
+    const hit = Object.entries(req.criteria ?? {}).find(([, title]) => title === repeatsTitle);
+    return Promise.resolve({
+      kind: 'answered',
+      choice: hit?.[0] ?? 'none',
+      confidence: 0.95,
+      model: 'fake',
+      latencyMs: 1,
+      costUsd: null,
+      callId: mintId('JudgeCall'),
+    });
+  },
+};
 
 interface LogEntry {
   readonly obj: object;
@@ -134,6 +158,7 @@ beforeEach(async () => {
   sessionStops.clear();
   claimWaitSliceMs = 60_000;
   nowMs = 0;
+  repeatsTitle = null;
   workstreamBranch = 'main';
   repo = createTempRepo();
   const test = createTestStore();
@@ -183,6 +208,7 @@ beforeEach(async () => {
     inbox,
     git,
     log: capturingLogger,
+    judge,
     waitObserverFor: () => undefined,
     askedToHandOff: () => undefined,
     awayFor: (id) => awaySessions.get(id),
@@ -601,5 +627,68 @@ describe('edits left behind in a shared checkout', () => {
     } finally {
       copy.cleanup();
     }
+  });
+});
+
+describe('a proposal that repeats open work', () => {
+  it('joins the open task or the waiting card it repeats, and only new work raises a card', async () => {
+    const a = await seedSession(['api']);
+    const project = a.project;
+    const lane = async (title: string) => seedSession(['api'], undefined, { project, title });
+    const b = await lane('Lane B');
+    const c = await lane('Lane C');
+    const d = await lane('Lane D');
+    const open = state.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Account coverage recalculates when its team changes',
+        acceptanceCriteria: ['coverage is persisted'],
+        areas: ['api'],
+      }),
+    );
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const propose = (s: typeof a, opId: string, title: string) =>
+      s.call('propose', {
+        opId,
+        kind: 'new_task',
+        title,
+        body: 'Persist and authorize account coverage assessments.',
+        kinds: ['auth'],
+      });
+
+    // A repeat of an open task raises no card and shows in that task's thread.
+    repeatsTitle = open.title;
+    const repeat = await propose(a, 'repeat-task', 'Persist and authorize account coverage');
+    expect(repeat.json).toMatchObject({ taskId: open.id });
+    expect(proposalCards()).toEqual([]);
+    expect(listTaskThread(state.db, open.id).map((m) => m.body)).toEqual([
+      expect.stringContaining('Persist and authorize account coverage'),
+    ]);
+
+    // New work still raises its card.
+    repeatsTitle = null;
+    const first = await propose(
+      b,
+      'new-work-card',
+      'Provide persisted account coverage assessments',
+    );
+    expect(first.json).toMatchObject({ taskId: null, note: null });
+    expect(proposalCards()).toHaveLength(1);
+
+    // Two more lanes asking for it join that card, which says three lanes asked.
+    repeatsTitle = 'Provide persisted account coverage assessments';
+    const joins = [
+      await propose(c, 'joins-card-1', 'Complete persisted authorized coverage assessment'),
+      await propose(d, 'joins-card-2', 'Complete AMP-89 account relationship coverage read'),
+    ];
+    expect(joins.map((j) => j.text)).toEqual([
+      expect.stringContaining('2 lanes asked'),
+      expect.stringContaining('3 lanes asked'),
+    ]);
+    const [card, ...others] = proposalCards();
+    expect(others).toEqual([]);
+    expect(card?.body.split('\n')[0]).toBe('Asked by 3 lanes.');
   });
 });

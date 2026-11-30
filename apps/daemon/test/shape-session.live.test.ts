@@ -38,6 +38,7 @@ import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
 import { protectedPaths } from '../src/guard';
 import { createInboxService } from '../src/inbox';
+import { offJudge } from './engine';
 import { createLogger, silentLogger } from '../src/log';
 import { judgeChatCall } from '../src/chat';
 import { createMcpHandler, mintSessionToken, ToolImages, type ChatToolHandlers } from '../src/mcp';
@@ -251,6 +252,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
         inbox: createInboxService({ state, onParkedAnswer: () => undefined }),
         git: createGit(),
         log: silentLogger,
+        judge: offJudge,
         waitObserverFor: () => undefined,
         askedToHandOff: () => undefined,
         handOverClaim: (handover) => handOverEdits({ state, git: createGit() }, handover),

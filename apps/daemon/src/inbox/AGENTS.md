@@ -205,3 +205,7 @@
   posts a rule notice; a proposal that still cards says what it costs (`proposalCardBody`). Accepting a `plan_review`
   card marks the lane's Plan step as the automatic route does (`acceptPlanReview`); once that step has ended the answer
   is refused, since a yes could add nothing.
+- Another lane's proposal for the same work joins a waiting proposal's card (`proposal-join.ts`, called by `propose`):
+  it stays pending, its id is added to the card's `joinedProposalIds`, and the card opens with "Asked by N lanes."
+  (distinct tasks whose lanes raised its proposals, also `askedByLanes`) and the other titles, replacing an earlier
+  heading. `applyProposalVerdict` resolves every joined proposal still pending with the card's verdict.
