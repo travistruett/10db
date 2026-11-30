@@ -45,6 +45,11 @@ export function transitionOf(post: {
     }
     case LinearEventKind.Verdict:
       return null;
+    case LinearEventKind.Reconcile: {
+      // The daily check names the transition its task's state gives; a detail that names none moves nothing.
+      const named = z.enum(LinearTransition).safeParse(post.detail['transition']);
+      return named.success ? named.data : null;
+    }
   }
 }
 
@@ -224,6 +229,37 @@ export function appliedStatuses(
   return applied;
 }
 
+const AddLabelsArguments = z.object({ addLabels: z.array(z.string()) });
+
+/** The labels Linear took in a run: the `addLabels` of each `save_issue` that came back done, as `appliedStatuses`. */
+export function appliedLabels(
+  runCalls: readonly ToolCallView[],
+  linearPrefixes: readonly string[],
+): ReadonlySet<string> {
+  const applied = new Set<string>();
+  for (const call of linearCalls(runCalls, linearPrefixes)) {
+    if (call.tool !== 'save_issue' || call.status !== ToolCallStatus.Done) continue;
+    try {
+      const parsed = AddLabelsArguments.safeParse(JSON.parse(call.argumentsPreview));
+      if (parsed.success) for (const label of parsed.data.addLabels) applied.add(label);
+    } catch {
+      // Not JSON: the preview was cut, so the call shows no label.
+    }
+  }
+  return applied;
+}
+
+/**
+ * A move without the label the issue already has (names compared in any case); null when nothing is left. The
+ * daily check uses it, so an issue already in its task's step is not changed and not counted as moved.
+ */
+export function withoutHeldLabel(move: StatusMove, labels: readonly string[]): StatusMove | null {
+  if (move.label === null) return move;
+  const wanted = move.label.toLowerCase();
+  if (!labels.some((l) => l.toLowerCase() === wanted)) return move;
+  return move.state === null ? null : { state: move.state, label: null };
+}
+
 /** The default status a transition moves to from `current`, or null to leave it. */
 function defaultMove(
   transition: LinearTransition,
@@ -278,7 +314,8 @@ export function pickStatusMove(input: {
   if (input.lastSet !== null && input.happenedAt < input.lastSet.updateAt) return null;
   const lastSet = input.lastSet?.name ?? null;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
-  // A run that already picked a status found the issue where 10db left it; only its first pick asks.
+  // A run that already picked a status found the issue where 10db left it; only its first pick asks. A status
+  // the builder set since 10db's last is theirs: nothing moves it, and no step's label is added to it.
   if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;
   const current = picked ?? input.current;
   if (!MOVABLE.has(current.type)) return null;

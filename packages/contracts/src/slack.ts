@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SECRET_CHARACTERS } from './accounts';
-import { LinearReporterSettings } from './linear-posts';
+import { LinearConventionRead, LinearReporterSettings } from './linear-posts';
 import { GoalId, InboxItemId, PersonId, StakeholderSendId, TaskId } from './ids';
 import { QuestionCategory, SendState } from './states';
 import { PersonDto } from './team';
@@ -239,6 +239,8 @@ export const ProjectIntegrationsDto = z.strictObject({
   linear: LinearReporterSettings.extend({
     blockedBy: z.string().nullable(),
     through: z.string().nullable().optional(),
+    /** The last read of the project's docs for its status convention; null before the first. */
+    conventionRead: LinearConventionRead.nullable().optional(),
   }),
 });
 export type ProjectIntegrationsDto = z.infer<typeof ProjectIntegrationsDto>;

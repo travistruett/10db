@@ -41,7 +41,12 @@ import {
   type SlackConnections,
   type StakeholderSends,
 } from '../stakeholders';
-import { linearLinkOf, type LinearImport, type LinearReporter } from '../linear';
+import {
+  linearLinkOf,
+  type ConventionReader,
+  type LinearImport,
+  type LinearReporter,
+} from '../linear';
 
 /** The stakeholder side of the HTTP API: the Slack connection, people, timers, routes and sends. */
 export type StakeholderApiServices = Pick<
@@ -52,6 +57,7 @@ export type StakeholderApiServices = Pick<
   | 'projectIntegrations'
   | 'importFromLinear'
   | 'setLinearReporter'
+  | 'readLinearConvention'
   | 'linkTaskToLinear'
   | 'unlinkTaskFromLinear'
   | 'setProjectIntegrations'
@@ -116,6 +122,8 @@ export function createStakeholderApiServices(deps: {
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
   readonly onSlackSharingSaved: () => void;
   readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings' | 'match'>;
+  /** Reads a project's docs for its Linear status convention. */
+  readonly conventions: Pick<ConventionReader, 'read'>;
   /** What a draft made by a binding change runs after its write commits. */
   readonly draftOpts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger };
 }): StakeholderApiServices {
@@ -193,6 +201,12 @@ export function createStakeholderApiServices(deps: {
     setLinearReporter: async (projectId, input) => {
       getProject(deps.state.db, projectId);
       deps.reporter.setSettings(projectId, input);
+      return integrationsOf(projectId);
+    },
+
+    readLinearConvention: async (projectId) => {
+      getProject(deps.state.db, projectId);
+      await deps.conventions.read(projectId);
       return integrationsOf(projectId);
     },
 
