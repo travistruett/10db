@@ -97,3 +97,12 @@ export function forgetStorageState(dataDir: string, projectId: ProjectId): void 
   for (const name of names)
     if (COPY_STATE.test(name)) rmSync(join(browserDir(dataDir, projectId), name), { force: true });
 }
+
+/** Drops one copy's sign-in, `copy-<copy id>.json`; the project's own and every other copy's stay. */
+export function forgetCopyStorageState(
+  dataDir: string,
+  projectId: ProjectId,
+  copyId: CopyId,
+): void {
+  rmSync(statePath(dataDir, projectId, copyId), { force: true });
+}

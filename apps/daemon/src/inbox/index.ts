@@ -107,5 +107,10 @@ export {
   type CardClosesWhen,
   type StoredTier,
 } from './card-tier';
+export {
+  isPassLocalhostCard,
+  PassLocalhostChoice,
+  raisePassLocalhostCard,
+} from './pass-localhost-card';
 export { fitNoticeKey, postNotice, type NoticeInput } from './notice';
 export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';

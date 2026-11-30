@@ -10,6 +10,7 @@ import {
   DOCKER_REFUSAL,
   SandboxProfileError,
   SandboxTempDirError,
+  withAppEnv,
   withCopyId,
   type GateRun,
   type GateSandbox,
@@ -69,6 +70,8 @@ export interface GateRequest {
   readonly dotEnvReadable?: readonly string[];
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
   readonly copyId?: CopyId | null;
+  /** The port of a pass's copy app: `PORT` and the app address are set last; see `GateRunInput.appPort`. */
+  readonly appPort?: number;
   /**
    * The models a live eval run tries, set last in the sandboxed command's env and refused when the
    * name is reserved (`SandboxProfileError`, so nothing runs). Only the live-run path passes it; an
@@ -124,7 +127,12 @@ function unsandboxed(request: GateRequest): Spawnable {
   return {
     file: '/bin/sh',
     args: ['-c', request.command],
-    env: withCopyId(request.env, request.copyId ?? null),
+    env: withCopyId(
+      request.appPort === undefined
+        ? request.env
+        : withAppEnv(request.env, { port: request.appPort }),
+      request.copyId ?? null,
+    ),
     cwd: request.project.repoPath,
   };
 }
@@ -320,6 +328,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             ? {}
             : { dotEnvReadable: request.dotEnvReadable }),
           copyId: request.copyId ?? null,
+          ...(request.appPort === undefined ? {} : { appPort: request.appPort }),
           ...(request.modelEnv === undefined ? {} : { modelEnv: request.modelEnv }),
           ...(request.secretEnv === undefined ? {} : { secretEnv: request.secretEnv }),
         });
