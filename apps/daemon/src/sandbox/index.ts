@@ -1,5 +1,5 @@
 export { deniedEnvNames } from './env-allowlist';
-export { withCopyId } from './command-env';
+export { withAppEnv, withCopyId } from './command-env';
 export {
   buildLaneProfile,
   isSandboxDomain,
