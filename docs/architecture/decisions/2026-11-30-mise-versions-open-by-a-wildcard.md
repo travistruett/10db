@@ -50,16 +50,22 @@ What that opens beyond the old profile, under Claude Code and srt only: a versio
 its top-level entries readable when their names start with a character of `S` or one of the longer starts,
 and its directory lists. Its `etc`, its `lib` and both npmrcs stay closed by construction: no pattern can
 match them, and a profile with one that would is refused. A later `lib` opens at the next session, which
-grants it by name. Codex reads later versions mid-session (it opens each listed dir whole), so the
-secret patterns close their `etc` and npmrcs there, and to the file tools, which judge by path.
+grants it by name. Codex reads later versions mid-session (it opens each listed dir whole), so 10db sends
+it the secret patterns to close their `etc` and npmrcs there (unproven, below); the file tools judge by
+path and close them.
 
-Codex 0.167.0 compiles a deny glob into its Seatbelt profile as a regex (`(deny file-read* (regex …))`,
-seen in the binary's strings), so a path made after the session starts matches too; on Linux and Windows
-it expands globs by a scan instead. A lane can't nest Seatbelt to probe it, so whether its `*` crosses `/`
-is unconfirmed: if it does, the deny also closes an `etc` deeper in a version, which no toolchain command
-here needs. `apps/daemon/test/codex.live.test.ts` plants a version after the profile is built and checks
-both npmrcs refused and node running; `apps/daemon/test/lane-sandbox.live.test.ts` does the same under
-Claude Code, for every version on the builder's Mac, with `mise ls` and each tool's shim.
+What Codex does with the deny globs is unproven. 10db sends them; the only sign that Codex 0.167.0 honours
+one for a path made after the thread starts is a Seatbelt regex form (`(deny file-read* (regex …))`) in
+the binary's strings, and on Linux and Windows it expands globs by a scan instead. Unconfirmed for 0.167:
+whether it accepts a `[Ee]` class (if not, nothing matches, or `thread/start` refuses the config and every
+Codex lane on a Mac with mise fails loudly), whether a glob that matches the `etc` dir also closes what lies
+under it, and whether its `*` crosses `/` (then the deny also closes an `etc` deeper in a version, which no
+toolchain command here needs). A lane can't nest Seatbelt to probe it. If the globs fail silently, a later
+version's `etc` and npmrcs are readable in a Codex lane until the next session lists them, as before this
+change. `apps/daemon/test/codex.live.test.ts` plants a version on the session's first call, after
+`thread/start` built the permissions, so only the globs can refuse its npmrcs; it checks them refused, the
+version's LICENSE read and node running. `apps/daemon/test/lane-sandbox.live.test.ts` does the same under
+Claude Code, for every version on the builder's Mac, with `mise ls` and each tool's shim. Neither has run.
 
 `denyWrite` holds one entry per other worktree and its git state; with each worktree's `.git` file and its
 `<common>/worktrees/<name>` folded under the worktree and the common dir, it stays near one entry per live

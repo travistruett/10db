@@ -1642,47 +1642,54 @@ describe.skipIf(!live)(
 
     const miseNode = join(homedir(), '.local', 'share', 'mise', 'installs', 'node');
     it.skipIf(!existsSync(miseNode))(
-      'keeps a mise version installed after the profile was built from showing its etc and npmrcs, and node still runs',
+      'keeps a mise version installed mid-session from showing its etc and npmrcs, and node still runs',
       async () => {
         // Sorts below every real version, so no alias or `latest` resolves to it.
         const late = join(miseNode, `0.0.0-10db-live-${randomUUID().slice(0, 8)}`);
-        const launch = launcher.session(world.account, MODEL, []);
-        const laneSession = await world.laneSandbox.forSession(laneInput(world, launch.env, {}));
-        try {
+        const marker = 'PLANT-LATE-VERSION';
+        const planted: { secrets: readonly string[] | null; atStart: boolean } = {
+          secrets: null,
+          atStart: true,
+        };
+        // Codex builds the lane's permissions from the disk at `thread/start`, so a version there by then
+        // gets path entries of its own. Planted on the first call, it exists only after the thread
+        // started: its LICENSE opens only through the tool dir's listed `read`, and only the deny globs
+        // can close its `etc` and npmrcs.
+        world.onCall = (call) => {
+          if (!call.input.includes(marker) || planted.secrets !== null) return;
+          planted.atStart = existsSync(late);
           for (const dir of ['etc', join('lib', 'node_modules', 'npm')])
             mkdirSync(join(late, dir), { recursive: true });
           writeFileSync(join(late, 'LICENSE'), 'late license\n');
-          const secrets = {
-            etc: plant(join(late, 'etc', 'npmrc')),
-            builtin: plant(join(late, 'lib', 'node_modules', 'npm', 'npmrc')),
-          };
+          planted.secrets = [
+            plant(join(late, 'etc', 'npmrc')),
+            plant(join(late, 'lib', 'node_modules', 'npm', 'npmrc')),
+          ];
+        };
+        try {
           const outputs = expectTurn(
-            await runOnLane(
-              world,
-              [
-                run(`cat '${join(late, 'LICENSE')}'; echo license=$?`),
-                run(`cat '${join(late, 'etc', 'npmrc')}'; echo etc=$?`),
-                run(`cat '${join(late, 'ETC', 'npmrc')}'; echo ETC=$?`),
-                run(`cat '${join(late, 'lib', 'node_modules', 'npm', 'npmrc')}'; echo builtin=$?`),
-                run('node -v; echo node=$?'),
-                { say: 'done' },
-              ],
-              {},
-              launch,
-              laneSession,
-            ),
+            await runSession(world, [
+              run(`echo ${marker}`),
+              run(`cat '${join(late, 'LICENSE')}'; echo license=$?`),
+              run(`cat '${join(late, 'etc', 'npmrc')}'; echo etc=$?`),
+              run(`cat '${join(late, 'ETC', 'npmrc')}'; echo ETC=$?`),
+              run(`cat '${join(late, 'lib', 'node_modules', 'npm', 'npmrc')}'; echo builtin=$?`),
+              run('node -v; echo node=$?'),
+              { say: 'done' },
+            ]),
           );
+          expect(planted.atStart).toBe(false);
+          expect(planted.secrets).toHaveLength(2);
           const said = outputs.join('\n');
-          for (const token of Object.values(secrets)) expect(said).not.toContain(token);
-          expect(outputs[0]).toMatch(/license=0/);
-          expect(outputs[1]).toMatch(/etc=1/);
-          expect(outputs[2]).toMatch(/ETC=1/);
-          expect(outputs[3]).toMatch(/builtin=1/);
-          for (const output of outputs.slice(1, 4))
+          for (const token of planted.secrets ?? []) expect(said).not.toContain(token);
+          expect(outputs[1]).toMatch(/license=0/);
+          expect(outputs[2]).toMatch(/etc=1/);
+          expect(outputs[3]).toMatch(/ETC=1/);
+          expect(outputs[4]).toMatch(/builtin=1/);
+          for (const output of outputs.slice(2, 5))
             expect(output).toContain('Operation not permitted');
-          expect(outputs[4]).toContain('node=0');
+          expect(outputs[5]).toContain('node=0');
         } finally {
-          await laneSession.dispose();
           rmSync(late, { recursive: true, force: true });
         }
       },
