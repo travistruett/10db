@@ -1,7 +1,9 @@
 import { lstatSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
+  editPathOf,
   foldPathCase,
+  isEditTool,
   isSecretFileName,
   isWithin,
   isWithinOnEveryReading,
@@ -236,13 +238,6 @@ function bashOnlyReads(command: string, cwd: string, ctx: FastPathContext): bool
   });
 }
 
-const EDIT_TOOLS: Readonly<Record<string, string>> = {
-  Edit: 'file_path',
-  Write: 'file_path',
-  MultiEdit: 'file_path',
-  NotebookEdit: 'notebook_path',
-};
-
 function editStaysIn(call: LimitCall, path: string | null, ctx: FastPathContext): boolean {
   if (path === null || path === '' || !isPlainPath(path)) return false;
   if (call.hunk === PatchHunk.Delete || call.hunk === PatchHunk.Move) return false;
@@ -334,9 +329,8 @@ export function fastPathAllows(call: LimitCall, ctx: FastPathContext): boolean {
       return command !== null && bashOnlyReads(command, call.cwd, ctx);
     }
     default: {
-      const pathField = EDIT_TOOLS[tool];
-      if (pathField === undefined || !Object.hasOwn(EDIT_TOOLS, tool)) return false;
-      return editStaysIn(call, field(fields, pathField), ctx);
+      if (!isEditTool(tool)) return false;
+      return editStaysIn(call, editPathOf(tool, fields), ctx);
     }
   }
 }

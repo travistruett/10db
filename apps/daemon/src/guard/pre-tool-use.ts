@@ -3,13 +3,15 @@ import { ClaimKind, JudgeKind, type HazardDef } from '@10db/contracts';
 import { z } from 'zod';
 import { ENDLESS_FILES, runsInBackground, startsEndlessBackgroundLoop } from './background-loops';
 import { isOwnFile } from './account-rules';
+import { editPathOf, isEditTool } from './edit-path';
 import { hazardHit } from './hazards';
-import { judgeToolUse, stringField, type GuardInput, type GuardVerdict } from './judge';
+import { judgeToolUse, type GuardInput, type GuardVerdict } from './judge';
 import { JudgedRule, judgedRuleApplies } from './judged-rules';
 import { foldPathCase, realPathOf, resolveInRepoReadings } from './paths';
 import { laneReadOnlyWords } from './read-only';
 import { splitCommand, stripCommandPrefixes } from './shell-words';
 import { CLAUDE_TOOLS_REVIEWED } from './reviewed-tools';
+import { stringField } from './tool-input';
 import { firstUnread } from './unread-commands';
 import { AskKind } from './unattended';
 import { unreadableHazard } from './unread-hazards';
@@ -53,7 +55,6 @@ const OUT_OF_PROXY_TOOLS: ReadonlySet<string> = new Set([
 /** The web tools a lane's agent judges itself where it can (`GuardInput.webOn`). */
 const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
 const READ_FAMILY: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']);
-const EDIT_FAMILY: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 /**
  * The tools Claude Code's classifier may decide, each still subject to the checks below. Every other
@@ -207,9 +208,8 @@ function brokerAsk(input: GuardInput, onlyReads: boolean): BrokerAsk | null {
       const asked = input.fileAccess.readAsk(input.toolName, input.toolInput, input.cwd);
       return asked === null ? null : { kind: AskKind.ReadOutside, reason: asked };
     }
-    if (EDIT_FAMILY.has(input.toolName)) {
-      const path =
-        stringField(input.toolInput, 'file_path') ?? stringField(input.toolInput, 'notebook_path');
+    if (isEditTool(input.toolName)) {
+      const path = editPathOf(input.toolName, input.toolInput);
       if (path === null)
         return { kind: AskKind.UnreadEditPath, reason: 'The path of this edit could not be read.' };
       const asked = input.fileAccess.writeAsk(path);
