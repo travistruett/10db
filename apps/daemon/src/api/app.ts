@@ -404,6 +404,9 @@ const EvalLiveModelsQuery = z.strictObject({
     .pipe(z.array(z.string().min(1).max(100)).max(10))
     .optional(),
 });
+// The account the Run window's billing figures are for; absent is the project's own.
+const EvalLiveBillingQuery = z.strictObject({ account: AccountId.optional() });
+type EvalLiveBillingQuery = z.infer<typeof EvalLiveBillingQuery>;
 
 const ConversationItemsQuery = z.object({
   afterSeq: z.coerce.number().int().nonnegative().optional(),
@@ -2000,6 +2003,24 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    // The icon is the body, raw: what it is comes from its bytes, never its name or content type.
+    .put('/projects/:projectId/icon', async (c) => {
+      const projectId = ProjectId.parse(c.req.param('projectId'));
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      return c.json(deps.services.setProjectIcon(projectId, bytes));
+    })
+    .delete('/projects/:projectId/icon', (c) =>
+      c.json(deps.services.removeProjectIcon(ProjectId.parse(c.req.param('projectId')))),
+    )
+    // The same address answers a new icon once it is replaced, so the window asks again each time.
+    .get('/projects/:projectId/icon', (c) => {
+      const icon = deps.services.projectIcon(ProjectId.parse(c.req.param('projectId')));
+      return c.body(icon.bytes, 200, {
+        'content-type': icon.mediaType,
+        'cache-control': 'private, no-cache',
+        'x-content-type-options': 'nosniff',
+      });
+    })
     .get('/projects/:projectId/network-hosts', (c) =>
       c.json(deps.services.listNetworkHosts(ProjectId.parse(c.req.param('projectId')))),
     )
@@ -2147,6 +2168,19 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    // Apart from the preview: it reads an account's key and asks the provider about it, which no screen may do.
+    .get(
+      '/projects/:projectId/evals/:suiteKey/live/billing',
+      validator('query', (value): EvalLiveBillingQuery => EvalLiveBillingQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.evalLiveBilling(
+            ProjectId.parse(c.req.param('projectId')),
+            EvalSuiteKey.parse(c.req.param('suiteKey')),
+            c.req.valid('query').account,
+          ),
+        ),
+    )
     .post(
       '/projects/:projectId/evals/:suiteKey/sweeps',
       validator('json', (value): StartEvalSweepBody => StartEvalSweepBody.parse(value)),
@@ -2178,10 +2212,15 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): RunEvalLiveBody => RunEvalLiveBody.parse(value)),
       async (c) => {
         try {
+          const { previewHash, accountId, capUsd } = c.req.valid('json');
           const run = await deps.services.startEvalLive(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            c.req.valid('json').previewHash,
+            previewHash,
+            {
+              ...(accountId === undefined ? {} : { accountId }),
+              ...(capUsd === undefined ? {} : { capUsd }),
+            },
           );
           return c.json(run, 201);
         } catch (error) {

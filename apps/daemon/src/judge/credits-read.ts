@@ -25,7 +25,11 @@ const CreditsBody = z.object({
   data: z.object({ total_credits: z.number(), total_usage: z.number() }),
 });
 const KeyBody = z.object({
-  data: z.object({ limit_remaining: z.number().nullable().optional() }),
+  data: z.object({
+    usage: z.number().nullable().optional(),
+    limit: z.number().nullable().optional(),
+    limit_remaining: z.number().nullable().optional(),
+  }),
 });
 
 /** What one balance read came to. No message holds the key. */
@@ -37,15 +41,33 @@ export type BalanceRead =
   | { readonly kind: 'forbidden' }
   | { readonly kind: 'failed'; readonly message: string };
 
-/** One request to the endpoint `source` names, with the account's key. Never throws. */
-export async function readOpenRouterBalance(q: {
-  readonly source: BalanceSource;
+/** What the calling key says of itself: its spend to date and any limit set on it. No message holds the key. */
+export type KeyRead =
+  | {
+      readonly kind: 'key';
+      /** Dollars the key has spent, all time; null when OpenRouter sent none. */
+      readonly usageUsd: number | null;
+      readonly limitUsd: number | null;
+      readonly limitRemainingUsd: number | null;
+    }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'failed'; readonly message: string };
+
+interface Ask {
   readonly key: string;
   readonly fetch: typeof fetch;
   readonly signal: AbortSignal;
-}): Promise<BalanceRead> {
+}
+
+type BodyRead =
+  | { readonly kind: 'body'; readonly value: unknown }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'failed'; readonly message: string };
+
+/** One GET with the account's key. Never throws. */
+async function getBody(url: string, q: Ask): Promise<BodyRead> {
   try {
-    const response = await q.fetch(q.source === BalanceSource.Credits ? CREDITS_URL : KEY_URL, {
+    const response = await q.fetch(url, {
       method: 'GET',
       headers: { Authorization: `Bearer ${q.key}` },
       signal: q.signal,
@@ -56,25 +78,48 @@ export async function readOpenRouterBalance(q: {
     if (!response.ok)
       return { kind: 'failed', message: `OpenRouter answered HTTP ${String(response.status)}` };
     const value: unknown = await response.json();
-    if (q.source === BalanceSource.Credits) {
-      const parsed = CreditsBody.safeParse(value);
-      if (!parsed.success)
-        return { kind: 'failed', message: 'OpenRouter sent no usable credit balance' };
-      return {
-        kind: 'balance',
-        remainingUsd: parsed.data.data.total_credits - parsed.data.data.total_usage,
-      };
-    }
-    const parsed = KeyBody.safeParse(value);
-    if (!parsed.success) return { kind: 'failed', message: 'OpenRouter sent no usable key limit' };
-    const remaining = parsed.data.data.limit_remaining;
-    return remaining === null || remaining === undefined
-      ? { kind: 'no_limit' }
-      : { kind: 'balance', remainingUsd: remaining };
+    return { kind: 'body', value };
   } catch (error) {
     return {
       kind: 'failed',
       message: `OpenRouter could not be reached (${error instanceof Error ? error.name : 'error'})`,
     };
   }
+}
+
+/** One read of `GET /api/v1/key` with the account's key. Never throws. */
+export async function readOpenRouterKey(q: Ask): Promise<KeyRead> {
+  const read = await getBody(KEY_URL, q);
+  if (read.kind !== 'body') return read;
+  const parsed = KeyBody.safeParse(read.value);
+  if (!parsed.success) return { kind: 'failed', message: 'OpenRouter sent no usable key figures' };
+  const { usage, limit, limit_remaining: remaining } = parsed.data.data;
+  return {
+    kind: 'key',
+    usageUsd: usage ?? null,
+    limitUsd: limit ?? null,
+    limitRemainingUsd: remaining ?? null,
+  };
+}
+
+/** One request to the endpoint `source` names, with the account's key. Never throws. */
+export async function readOpenRouterBalance(
+  q: Ask & { readonly source: BalanceSource },
+): Promise<BalanceRead> {
+  if (q.source === BalanceSource.KeyLimit) {
+    const read = await readOpenRouterKey(q);
+    if (read.kind !== 'key') return read;
+    return read.limitRemainingUsd === null
+      ? { kind: 'no_limit' }
+      : { kind: 'balance', remainingUsd: read.limitRemainingUsd };
+  }
+  const read = await getBody(CREDITS_URL, q);
+  if (read.kind !== 'body') return read;
+  const parsed = CreditsBody.safeParse(read.value);
+  if (!parsed.success)
+    return { kind: 'failed', message: 'OpenRouter sent no usable credit balance' };
+  return {
+    kind: 'balance',
+    remainingUsd: parsed.data.data.total_credits - parsed.data.data.total_usage,
+  };
 }

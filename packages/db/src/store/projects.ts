@@ -14,6 +14,7 @@ import {
   NAME_LANDING_BRANCH,
   NotFoundError,
   PRECHECK_NEEDS_GATE,
+  ProjectIcon,
   ProjectInput,
   ProjectLanding,
   ProjectPatch,
@@ -101,6 +102,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
   const row: ProjectDto = {
     id: mintId('Project'),
     ...rest,
+    icon: null,
     archivedAt: null,
     landingBranch: rest.landing === ProjectLanding.Branch ? rest.landingBranch : null,
     accountId,
@@ -136,9 +138,42 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
   return row;
 }
 
+/** A stored icon that no longer reads as one shows the initials rather than stopping the list. */
+const StoredIcon = ProjectIcon.nullable().catch(null);
+
 /** A project that declared no guest adapter reads with the defaults. */
 export function toProjectDto(row: typeof schema.projects.$inferSelect): ProjectDto {
-  return { ...row, guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}) };
+  return {
+    ...row,
+    icon: StoredIcon.parse(row.icon),
+    guestAdapter: StoredGuestAdapter.parse(row.guestAdapter ?? {}),
+  };
+}
+
+/** Sets or clears the project's icon; the caller has already kept its bytes under the sha. */
+export function setProjectIcon(
+  ctx: WriteContext,
+  id: ProjectId,
+  icon: ProjectIcon | null,
+): ProjectDto {
+  getProject(ctx.tx, id);
+  ctx.tx
+    .update(schema.projects)
+    .set({ icon, updatedAt: ctx.now })
+    .where(eq(schema.projects.id, id))
+    .run();
+  ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: id });
+  return getProject(ctx.tx, id);
+}
+
+/** How many projects, archived ones included, show the icon with this sha: its file goes at none. */
+export function countProjectsWithIcon(db: DbReader, sha256: string): number {
+  const row = db
+    .select({ n: sql<number>`count(*)` })
+    .from(schema.projects)
+    .where(sql`json_extract(${schema.projects.icon}, '$.sha256') = ${sha256}`)
+    .get();
+  return row?.n ?? 0;
 }
 
 export function getProject(db: DbReader, id: ProjectDto['id']): ProjectDto {

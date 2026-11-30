@@ -48,7 +48,7 @@ export function SettingsPageHeader({
           section.scope === SettingsScope.App ||
           project === undefined ||
           project === null ? undefined : (
-            <ScopeBadge name={project.name} />
+            <ScopeBadge name={project.name} projectId={project.id} />
           )
         }
       />

@@ -268,7 +268,7 @@ import {
 } from '../team';
 import type { Pictures } from '../pictures';
 import type { Preview } from '../preview';
-import { refuseArchived, refuseArchiveWhileRunning } from '../projects';
+import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
 import type { JudgeApiServices } from './judge-services';
@@ -469,6 +469,8 @@ export function createServices(deps: {
   readonly protectedRoots: readonly string[];
   /** Names and merges proposed areas; null leaves them named from their paths. */
   readonly areaNamer: AreaNamer | null;
+  /** Projects' uploaded icons in the data directory. */
+  readonly projectIcons: ProjectIcons;
   /** What listens on this Mac, for the Workbench setup's app address. */
   readonly listeners: ListenerReader;
   /** Whether something answers at a loopback address, for the Workbench setup's app address. */
@@ -650,6 +652,9 @@ export function createServices(deps: {
         restoreProject(ctx, projectId);
       });
     },
+    setProjectIcon: (projectId, bytes) => deps.projectIcons.set(projectId, bytes),
+    removeProjectIcon: (projectId) => deps.projectIcons.remove(projectId),
+    projectIcon: (projectId) => deps.projectIcons.read(projectId),
     async createProject(input) {
       const config = ProjectInput.parse(input);
       if (!existsSync(join(config.repoPath, '.git'))) {
@@ -1245,6 +1250,9 @@ export function createServices(deps: {
     evalLivePreview(projectId, suiteKey, models) {
       return deps.evalLive.preview(projectId, suiteKey, models);
     },
+    evalLiveBilling(projectId, suiteKey, accountId) {
+      return deps.evalLive.billing(projectId, suiteKey, accountId);
+    },
     startEvalSweep(projectId, suiteKey, body) {
       return deps.evalSweeps.start(projectId, suiteKey, body);
     },
@@ -1258,8 +1266,8 @@ export function createServices(deps: {
     stopEvalSweep(projectId, sweepId) {
       return deps.evalSweeps.stop(projectId, sweepId);
     },
-    startEvalLive(projectId, suiteKey, previewHash) {
-      return deps.evalLive.start(projectId, suiteKey, previewHash);
+    startEvalLive(projectId, suiteKey, previewHash, billing) {
+      return deps.evalLive.start(projectId, suiteKey, previewHash, { billing });
     },
     stopEvalLive(projectId, runId) {
       return deps.evalLive.stop(projectId, runId);

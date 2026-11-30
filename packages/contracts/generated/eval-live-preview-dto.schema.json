@@ -124,7 +124,8 @@
             "manifest_changed",
             "busy",
             "no_models",
-            "bad_model"
+            "bad_model",
+            "spend_unreadable"
           ]
         },
         {
@@ -159,7 +160,8 @@
                 "failed",
                 "stopped",
                 "timed_out",
-                "interrupted"
+                "interrupted",
+                "capped"
               ]
             },
             "startedAt": {
@@ -191,6 +193,50 @@
             },
             "stopping": {
               "type": "boolean"
+            },
+            "accountId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "accountLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "spend": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "reported",
+                    "unmeasured"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "capUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "spentUsd": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -204,7 +250,12 @@
             "tail",
             "costShownUsd",
             "stopRan",
-            "stopping"
+            "stopping",
+            "accountId",
+            "accountLabel",
+            "spend",
+            "capUsd",
+            "spentUsd"
           ]
         },
         {

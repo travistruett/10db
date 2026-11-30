@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "accounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "claude_subscription",
+              "anthropic_api_key",
+              "bedrock",
+              "openai_api_key",
+              "codex_signin",
+              "openrouter"
+            ]
+          },
+          "spend": {
+            "type": "string",
+            "enum": [
+              "live",
+              "reported",
+              "unmeasured"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind",
+          "spend"
+        ]
+      }
+    },
+    "accountId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^acc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estimateUsd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "defaultCapUsd": {
+      "type": "number"
+    },
+    "keyLimitUsd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "keyLimitRemainingUsd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "accounts",
+    "accountId",
+    "estimateUsd",
+    "defaultCapUsd",
+    "keyLimitUsd",
+    "keyLimitRemainingUsd"
+  ]
+}

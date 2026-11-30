@@ -26,7 +26,9 @@ export type EvalLiveRunInput = Pick<
   | 'logPath'
   | 'modelsJson'
   | 'sweepId'
->;
+> &
+  /** Who the run bills and how; absent is none, as for a sweep's step. */
+  Partial<Pick<EvalLiveRunRow, 'accountId' | 'spendMode' | 'capUsd' | 'spentUsd'>>;
 
 /** What ends a run. */
 export interface EvalLiveRunEnd {
@@ -34,6 +36,15 @@ export interface EvalLiveRunEnd {
   readonly exitCode: number | null;
   readonly tail: string;
   readonly stopRan: boolean;
+  /** What the run cost; absent keeps the last spend read while it ran. */
+  readonly spentUsd?: number | null;
+}
+
+/** A row's state as the DTO says it: a capped run is stored `stopped` with the time it was capped. */
+export function evalLiveRunStateOf(row: EvalLiveRunRow): EvalLiveRunState {
+  return row.state === EvalLiveRunState.Stopped && row.cappedAt !== null
+    ? EvalLiveRunState.Capped
+    : row.state;
 }
 
 /** The project's `running` row, if any. */
@@ -63,6 +74,11 @@ export function insertEvalLiveRun(
   if (runningEvalLiveRun(ctx.tx, input.projectId) !== null) return null;
   const row: EvalLiveRunRow = {
     ...input,
+    accountId: input.accountId ?? null,
+    spendMode: input.spendMode ?? null,
+    capUsd: input.capUsd ?? null,
+    spentUsd: input.spentUsd ?? null,
+    cappedAt: null,
     state: EvalLiveRunState.Running,
     startedAt: ctx.now,
     endedAt: null,
@@ -80,9 +96,33 @@ export function finishEvalLiveRun(
   id: EvalLiveRunId,
   end: EvalLiveRunEnd,
 ): boolean {
+  const { state, spentUsd, ...rest } = end;
+  const capped = state === EvalLiveRunState.Capped;
   const result = ctx.tx
     .update(schema.evalLiveRuns)
-    .set({ ...end, endedAt: ctx.now })
+    .set({
+      ...rest,
+      state: capped ? EvalLiveRunState.Stopped : state,
+      ...(capped ? { cappedAt: ctx.now } : {}),
+      ...(spentUsd === undefined ? {} : { spentUsd }),
+      endedAt: ctx.now,
+    })
+    .where(
+      and(eq(schema.evalLiveRuns.id, id), eq(schema.evalLiveRuns.state, EvalLiveRunState.Running)),
+    )
+    .run();
+  return result.changes > 0;
+}
+
+/** Records what a running run has spent so far; a row no longer `running` is left as it is. */
+export function setEvalLiveRunSpent(
+  ctx: WriteContext,
+  id: EvalLiveRunId,
+  spentUsd: number,
+): boolean {
+  const result = ctx.tx
+    .update(schema.evalLiveRuns)
+    .set({ spentUsd })
     .where(
       and(eq(schema.evalLiveRuns.id, id), eq(schema.evalLiveRuns.state, EvalLiveRunState.Running)),
     )

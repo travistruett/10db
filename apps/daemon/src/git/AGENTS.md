@@ -1,5 +1,14 @@
 # apps/daemon/src/git
 
+- No lane commit takes a secret file (`secret-paths.ts`): a `.env*` file other than a template, or one on or
+  under the sandbox's secret list (`secretFilesIn`, walked once per call before the repo lock; a walk that
+  fails commits nothing). `stage()` checks what it was named, then the files it would add (status entries
+  that are untracked or differ in the worktree column; the index column is ignored because the private index
+  is seeded from the tip, not HEAD), then what reached the index, and adds only checked paths through
+  `--pathspec-from-file`, so a refused secret is never hashed. `commit` and `commitOnBranch` refuse by default
+  (`SecretHandling.Refuse`, naming the file); the daemon's own sweeps pass `LeaveOut`, and `keepWork` always
+  leaves out, each reporting through `onSecretsLeftOut`, which `start.ts` logs. `Git.secretPaths` answers
+  which of a caller's paths are secret, for callers that filter before `hashOnDisk`, which hashes any path.
 - A push the remote's own server fails is not a divergence. `git/network.ts` `failureKind` reads git's stderr: a `non-fast-forward` or `fetch first` rejection is `rejected`; an HTTP 5xx, or a `[remote rejected]` whose reason is the server's own error (`fatal error in commit_refs_rules`, `internal error`, `unavailable`, …), is `server_error`. The shipper (`pushBranch` in `delivery/ship.ts`) pushes a `server_error` again at most twice, `limits.pushRetryWaitMs` (5 s, on the injected clock) apart, with no card between; if it still fails, `shipCards.pushServerError` quotes GitHub's reason and says nothing of commits the checkout lacks (failure `network`, Retry offered). Only `rejected` gets the reconcile-by-hand card (`pushRejected`). Any other `[remote rejected]` (GH013 repository rule violations, a protected-branch or pre-receive hook) is `declined`: `shipCards.pushDeclined` quotes the remote's reason, names a repository rule or hook, and claims no missing commits (failure `network`, no automatic retry).
 - The variables that point git at a repository (`GIT_REPO_ENV_VARS` in `git/`: `GIT_DIR` and the
   rest of `git rev-parse --local-env-vars` except the config ones) are dropped wherever the daemon

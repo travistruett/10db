@@ -295,6 +295,7 @@ import {
   extractZipWithTar,
   REQUIRED_TOOLS,
   slackBotAccount,
+  readAccountSecretAsync,
   unavailableKeychain,
   type AgentTools,
   type Keychain,
@@ -447,6 +448,7 @@ import {
   launchPlaywrightDriver,
 } from '../lane-browser';
 import { startPreview, type Preview } from '../preview';
+import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
 import { createScreenBroker, createScreens, devUiMayRead, renderMayRead } from '../screens';
@@ -1480,6 +1482,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           'left a Claude Code bookkeeping file out of a commit',
         );
     },
+    onSecretsLeftOut: (root, paths) => {
+      logger.info({ root, paths }, 'left secret files out of a commit');
+    },
     refusedCheckouts: refusedTrustCheckouts(state.db),
     pins: createProjectPinStore(state, memoryPinStore()),
     bin: gitBin,
@@ -1716,6 +1721,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     checkouts: () => allCheckouts(state.db),
     env: () => launcher.projectEnv(),
     logger: logger.child({ component: 'eval-live' }),
+    clock,
+    fetch: outbound,
+    // The key the account already holds: a live eval's spend is read with it, and nothing new is stored.
+    keySecret: async (accountId) => {
+      const account = findAccountRow(state.db, accountId);
+      if (account === undefined || account.archived) return null;
+      const secret = await readAccountSecretAsync(account, opts.keychain ?? unavailableKeychain);
+      return secret.state === 'set' ? secret.secret : null;
+    },
   });
   await evalLiveRuns.recoverAtStart();
   const evalCandidates = createEvalCandidateList({
@@ -3665,6 +3679,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       }),
     protectedRoots: [opts.dataDir, ...allSandboxRoots, worktreeRoot],
     areaNamer,
+    projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
     listeners: opts.listeners ?? systemListeners,
     probe: opts.probe ?? loopbackProbe(),
     hazards: hazardAssessor,

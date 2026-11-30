@@ -85,7 +85,7 @@ export function ProjectSwitcher() {
               >
                 {labels ? (
                   <>
-                    <ProjectTile name={project?.name ?? '?'} size={20} />
+                    <ProjectTile name={project?.name ?? '?'} projectId={project?.id} size={20} />
                     <span className={classes['projectName']}>
                       {project?.name ?? 'Choose a Project'}
                     </span>
@@ -93,7 +93,7 @@ export function ProjectSwitcher() {
                   </>
                 ) : (
                   <span className={classes['tileRing']}>
-                    <ProjectTile name={project?.name ?? '?'} size={26} />
+                    <ProjectTile name={project?.name ?? '?'} projectId={project?.id} size={26} />
                   </span>
                 )}
               </UnstyledButton>
@@ -121,7 +121,7 @@ export function ProjectSwitcher() {
                   className={classes['projectOption']}
                 >
                   <Group gap="sm" wrap="nowrap">
-                    <ProjectTile name={p.name} />
+                    <ProjectTile name={p.name} projectId={p.id} />
                     <Box flex={1} miw={0}>
                       <Text size="sm" fw={500}>
                         {p.name}

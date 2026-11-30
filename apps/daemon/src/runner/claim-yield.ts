@@ -26,12 +26,16 @@ import { findClaimed } from '../watcher';
 import { fileFingerprint, withoutStartDirt } from './start-dirt';
 
 /** What reading a run's uncommitted changes asks of git. */
-export type ClaimGit = Pick<Git, 'changedPaths' | 'branchTip' | 'hashOnDisk' | 'blobAt'>;
+export type ClaimGit = Pick<
+  Git,
+  'changedPaths' | 'branchTip' | 'hashOnDisk' | 'blobAt' | 'secretPaths'
+>;
 
 /**
  * The paths in the claims the workstream holds right now that git reports as changed, less those
  * still exactly as the checkout held them when the task first launched. A run on a lane branch has
- * committed a path the folder holds as the lane's tip does, though it differs from HEAD.
+ * committed a path the folder holds as the lane's tip does, though it differs from HEAD. A secret
+ * file is never counted, or hashed: no commit takes it, so it is never work left uncommitted.
  */
 export async function claimedChanges(
   db: DbReader,
@@ -40,7 +44,14 @@ export async function claimedChanges(
 ): Promise<string[]> {
   const project = getProject(db, row.projectId);
   const checkout = checkoutOf(db, row);
-  const changed = await uncommittedOnLane(git, row, checkout, await git.changedPaths(checkout));
+  const all = await git.changedPaths(checkout);
+  const secret = new Set(await git.secretPaths(checkout, all));
+  const changed = await uncommittedOnLane(
+    git,
+    row,
+    checkout,
+    all.filter((p) => !secret.has(p)),
+  );
   const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
   // A pass lane's claims name the pass's own areas: the whole-project page for a pass of one.
   const pass = passHoldingTask(db, getTask(db, row.taskId));
