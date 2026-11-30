@@ -149,6 +149,7 @@ import {
   type SharedGrant,
 } from './claim-wait';
 import { queuedBehind } from './claim-deadlock-pairs';
+import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
@@ -1045,15 +1046,23 @@ export function createToolHandlers(
               inboxId,
               instruction: deadlockWaitInstruction(db, kind, input.name, heldBy),
             };
-          if (heldBy !== null)
+          if (heldBy !== null) {
+            // A wait past one slice parks the run: it leaves its session and its claims, and the
+            // scheduler launches it again once the claim frees, holding it. It is not kept under the
+            // opId, so the relaunched session's call asks again.
+            deps.state.write((ctx) => {
+              parkOnClaim(ctx, { workstreamId, kind, name: input.name });
+            });
+            deps.askedToHandOff(sessionId);
             return {
               granted: false,
-              waiting: true,
+              waiting: false,
               heldBy,
               // The wait shows on the task's card, not in the Inbox: the builder is asked nothing.
               inboxId: null,
-              instruction: `Still waiting for ${kind} ${input.name}: task "${getTask(db, getWorkstream(db, heldBy).taskId).title}" holds it. Call request_claim again with the same opId to keep waiting, and edit nothing in it until a call returns granted: true.`,
+              instruction: `Task "${getTask(db, getWorkstream(db, heldBy).taskId).title}" holds ${kind} ${input.name}. 10db parks this task until it frees: commit what you have, call write_handoff naming what is left under progress.notDone, and end your turn. You start again holding it.`,
             };
+          }
           // The wait ended as the slice did; its result is a moment away.
           result = await wait.done;
         }

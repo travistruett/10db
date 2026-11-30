@@ -232,6 +232,14 @@ export interface LiveWait {
   readonly stale: () => boolean;
 }
 
+/** A claim a running task waits for inside request_claim, and the task that holds it. */
+export interface AwaitedClaim {
+  readonly waiter: WorkstreamId;
+  readonly holder: WorkstreamId;
+  readonly kind: ClaimKind;
+  readonly name: string;
+}
+
 const DEADLOCK_CARD = 'claim-deadlock';
 
 /**
@@ -363,6 +371,24 @@ export class ClaimWaits {
   awaitedHolders(): ReadonlySet<WorkstreamId> {
     const out = new Set<WorkstreamId>();
     for (const { state } of this.#live.values()) if (state.heldBy !== null) out.add(state.heldBy);
+    return out;
+  }
+
+  /**
+   * Every claim a wait is waiting for now, with who waits and who holds it. The scheduler takes such a
+   * claim from a holder that is queued or paused and did not launch, so a run that is not running never
+   * keeps a running one waiting.
+   */
+  awaitedClaims(): readonly AwaitedClaim[] {
+    const out: AwaitedClaim[] = [];
+    for (const { state } of this.#live.values())
+      if (state.heldBy !== null && !this.#cancelled.has(state.workstreamId))
+        out.push({
+          waiter: state.workstreamId,
+          holder: state.heldBy,
+          kind: state.kind,
+          name: state.name,
+        });
     return out;
   }
 

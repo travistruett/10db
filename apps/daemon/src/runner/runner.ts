@@ -330,6 +330,7 @@ import type { Judge } from '../judge';
 import type { Logger } from '../log';
 import {
   mintSessionToken,
+  parkedClaims,
   queuedBehind,
   takenFrom,
   TOOL_PICTURES_CAPTION,
@@ -2754,6 +2755,34 @@ export function createRunner(opts: RunnerOptions): Runner {
       // never start; the launch takes the claims again. This holds for a run on a lane branch too: its
       // work stays on the lane, which lands on the base as it stands then, as for any run another
       // task's work reached the base before.
+      releaseClaims(ctx, id);
+      clearLease(ctx, id);
+    });
+    return true;
+  }
+
+  /**
+   * Whether the session that just handed off was parked on a claim another run holds (request_claim
+   * parks a wait that outlasts its slice). The run goes back to the queue holding nothing, so it opens
+   * no session while it waits and cannot hold a claim the other run asks for; the scheduler launches
+   * it once the claim frees, taking that claim with its task's areas.
+   */
+  function parkedOnClaim(id: WorkstreamId, ctl: Control): boolean {
+    const parks = parkedClaims(db, id);
+    if (parks.length === 0) return false;
+    const on = parks.map((park) => `${park.kind} ${park.name}`).join(', ');
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.PausedLimit,
+        fence: ctl.fence,
+        patch: { nextAction: carryingUndelivered(ctx.tx, id, freshAction(ctx.tx, id)) },
+        reason: `waiting on a claim: ${on}`,
+      });
+      transitionWorkstream(ctx, id, {
+        to: S.Queued,
+        fence: ctl.fence,
+        reason: `waits for ${on}`,
+      });
       releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
@@ -6378,6 +6407,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           parkedOnPrerequisite(id, ctl)
         )
           return;
+        if (outcome.kind === 'handoff' && !pass && parkedOnClaim(id, ctl)) return;
         if (outcome.kind === 'handoff' || outcome.kind === 'moved') continue;
         if (outcome.kind === 'model_refused') {
           if (refuseModel(id, ctl, outcome) === 'retry') continue;
