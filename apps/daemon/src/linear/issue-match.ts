@@ -132,9 +132,13 @@ export function readMatchAnswer(said: string | undefined, seen: readonly string[
   });
   if (!link.success) return { kind: 'none', reason: `${answer.id} came back without a Linear url` };
   const shown = seen.some((text) => text.includes(answer.id) && text.includes(answer.issueId));
-  if (!shown)
-    return { kind: 'none', reason: `Linear did not show ${answer.id} to the session` };
+  if (!shown) return { kind: 'none', reason: `Linear did not show ${answer.id} to the session` };
   return { kind: 'link', link: link.data };
+}
+
+/** The issue key (AMP-56) in what the builder named, a key or a Linear url, upper-cased; null when it has none. */
+export function issueKeyIn(named: string): string | null {
+  return /\b([A-Za-z][A-Za-z0-9]*-\d+)\b/.exec(named)?.[1]?.toUpperCase() ?? null;
 }
 
 /** The team keys of a project's linked issue keys (AMP-56 → AMP), each once, in order. */

@@ -15,6 +15,7 @@ const link: ExternalLink = {
 function run(over: Partial<ReporterRun> = {}): ReporterRun {
   return {
     readOnly: false,
+    match: null,
     linearPrefixes: [L],
     link,
     direct: false,
@@ -26,6 +27,9 @@ function run(over: Partial<ReporterRun> = {}): ReporterRun {
     ...over,
   };
 }
+
+/** A match run: read-only, with no linked issue yet. */
+const matching = run({ readOnly: true, match: { brief: 'find it' }, link: null });
 
 const POST = LinearPostId.parse('lnp_0193a5b0-0000-7000-8000-000000000001');
 /** A run whose update has this comment text built by 10db: the only text its `save_comment` may carry. */
@@ -269,6 +273,21 @@ describe('judgeReporterCall', () => {
       'deny',
     ],
     ['snapshot lists teams', run({ readOnly: true }), call(`${L}list_teams`, {}), 'deny'],
+    [
+      'match searches issues',
+      matching,
+      call(`${L}list_issues`, { team: 'AMP', query: 'board' }),
+      'allow',
+    ],
+    ['match reads a candidate', matching, call(`${L}get_issue`, { id: 'AMP-56' }), 'allow'],
+    ['match reads no comments', matching, call(`${L}list_comments`, { issueId: 'x' }), 'deny'],
+    [
+      'match writes nothing',
+      matching,
+      call(`${L}save_issue`, { id: 'iss-56', state: 'Done' }),
+      'deny',
+    ],
+    ['match has no 10db tool', matching, call('mcp__10db__report_linear_post', {}), 'deny'],
     [
       'snapshot has no 10db tool',
       run({ readOnly: true }),

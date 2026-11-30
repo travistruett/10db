@@ -7,4 +7,5 @@ export { reporterConversations } from './reporter-conversation';
 export { answerReporterCard } from './reporter-inbox';
 export { snapshotSection, type LinearSnapshot } from './snapshot';
 export { linearLinkOf } from './task-link';
+export { linkableTask, subscribeIssueMatches, worksFromLinear } from './issue-match-events';
 export { isLaneLinearRead, isLinearServer, laneLinearPrefixes } from './lane-reads';

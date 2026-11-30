@@ -170,11 +170,13 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
         precedents: precedentLines(listPrecedents(state.db, project.id), false),
       });
       const prompt = [
-        run.readOnly
-          ? snapshotBrief(run.link)
-          : reporterBrief(
-              readReporterFacts(state.db, TaskId.parse(conv.ownerId), posts, run.direct),
-            ),
+        run.match !== null
+          ? run.match.brief
+          : run.readOnly && run.link !== null
+            ? snapshotBrief(run.link)
+            : reporterBrief(
+                readReporterFacts(state.db, TaskId.parse(conv.ownerId), posts, run.direct),
+              ),
         // A session may list its MCP tools deferred, behind a search: naming them in full lets it find them.
         `Your tools, by full name: ${runToolNames(run).join(', ')}. If one isn't in your list, search for it by that name first (ToolSearch, tool_search).`,
         start.first.text,
