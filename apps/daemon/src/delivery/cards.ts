@@ -29,7 +29,7 @@ import {
   type CheckoutPlace,
   type PassDirtRecord,
 } from '../git';
-import { GhError, SIGN_IN_IN_SETTINGS } from '../github';
+import { GhError, PrState, SIGN_IN_IN_SETTINGS } from '../github';
 import type { GateResult } from '../verify';
 import { batchCardFields } from './batch-card';
 import { maxCiFixes } from './ci-failure-action';
@@ -315,6 +315,17 @@ function ghCard(prefix: string, error: unknown, then: string): CardText | null {
   }
 }
 
+/** What the builder does about one dependency whose code is not on the base branch. */
+function unmergedNextStep(f: UnmergedDependency): string {
+  const pr = f.pullRequest;
+  if (pr === null)
+    return `Merge ${f.dep.title}'s work into the base branch, then start ${f.task.title} again.`;
+  // `MERGED` never reaches here: a merged pull request's code is on the base.
+  return pr.state === PrState.Closed
+    ? `Reopen and merge ${pr.url}, then start ${f.task.title} again.`
+    : `Start ${f.task.title} again once ${pr.url} merges.`;
+}
+
 export const startCards = {
   lanesRunning: (project: ProjectDto, lanes: number): CardText => ({
     title: `${NOT_STARTED}: work is still running in ${project.name}`,
@@ -368,7 +379,7 @@ export const startCards = {
   }),
   unmergedDependencies: (found: readonly UnmergedDependency[]): CardText => ({
     title: 'Not started: tasks depend on code that is not on the base branch',
-    body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\nMerge that work into the base branch, then start again.`,
+    body: `${found.map((f) => `- ${f.task.title} needs ${f.dep.title}: ${f.reason}`).join('\n')}\n\n${found.map(unmergedNextStep).join('\n')}`,
   }),
   notStarted: (error: unknown): CardText => ({
     title: `${NOT_STARTED}: ${detailOf(error)}`,

@@ -485,9 +485,13 @@ describe('dependencies', () => {
     h.starter.startTask(gamma.id);
     await h.jobs.idle();
     expect(listBatches(h.store.db).map((b) => b.id)).toEqual([first.id]);
-    expect(h.cards().map((c) => c.body)).toContainEqual(
-      expect.stringContaining(`its pull request ${url} is open, not merged`),
+    const waiting = h.only(
+      h.cards().filter((c) => c.title.includes('code that is not on the base branch')),
     );
+    expect(waiting.body).toContain(
+      `Gamma needs Alpha: its pull request ${url} is open, not merged`,
+    );
+    expect(waiting.body).toContain(`Start Gamma again once ${url} merges.`);
     h.gh.setState(url, 'MERGED');
     const second = h.starter.startTask(gamma.id);
     await h.jobs.idle();
