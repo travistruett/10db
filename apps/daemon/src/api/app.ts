@@ -88,6 +88,7 @@ import {
   SendInput,
   SlackMembersQuery,
   SlackTokenInput,
+  LinearLinkRequest,
   LinearReporterSettings,
   ConnectableService,
   ConnectServiceInput,
@@ -2736,6 +2737,20 @@ export function createApp(deps: ApiDeps) {
     // status line for a project's browser and sign-in.
     .get('/tasks/:taskId/linear-posts', (c) =>
       c.json(deps.services.taskLinearPosts(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post(
+      '/tasks/:taskId/linear-link',
+      validator('json', (value): LinearLinkRequest => LinearLinkRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.linkTaskToLinear(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json').issue,
+          ),
+        ),
+    )
+    .delete('/tasks/:taskId/linear-link', (c) =>
+      c.json(deps.services.unlinkTaskFromLinear(TaskId.parse(c.req.param('taskId')))),
     )
     .get('/tasks/:taskId/screens', (c) =>
       c.json(deps.services.taskScreens(TaskId.parse(c.req.param('taskId')))),

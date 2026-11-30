@@ -11,6 +11,8 @@ import {
 import {
   getInboxItem,
   getProject,
+  getTask,
+  setTaskExternal,
   getPerson,
   getStakeholderTimers,
   questionRoutesForTask,
@@ -39,7 +41,13 @@ import {
   type SlackConnections,
   type StakeholderSends,
 } from '../stakeholders';
+<<<<<<< 29a0a138fe41e91447c94922890dc5b04ef6690d
 import type { ConventionReader, LinearImport, LinearReporter } from '../linear';
+||||||| ad7d95aa3
+import type { LinearImport, LinearReporter } from '../linear';
+=======
+import { linearLinkOf, type LinearImport, type LinearReporter } from '../linear';
+>>>>>>> 2e10a4c4f0ac275076566333d11a53a9e9affd9d
 
 /** The stakeholder side of the HTTP API: the Slack connection, people, timers, routes and sends. */
 export type StakeholderApiServices = Pick<
@@ -50,7 +58,13 @@ export type StakeholderApiServices = Pick<
   | 'projectIntegrations'
   | 'importFromLinear'
   | 'setLinearReporter'
+<<<<<<< 29a0a138fe41e91447c94922890dc5b04ef6690d
   | 'readLinearConvention'
+||||||| ad7d95aa3
+=======
+  | 'linkTaskToLinear'
+  | 'unlinkTaskFromLinear'
+>>>>>>> 2e10a4c4f0ac275076566333d11a53a9e9affd9d
   | 'setProjectIntegrations'
   | 'listSlackMembers'
   | 'projectSlackChannels'
@@ -112,9 +126,15 @@ export function createStakeholderApiServices(deps: {
   readonly linear: LinearImport;
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
   readonly onSlackSharingSaved: () => void;
+<<<<<<< 29a0a138fe41e91447c94922890dc5b04ef6690d
   readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings'>;
   /** Reads a project's docs for its Linear status convention. */
   readonly conventions: Pick<ConventionReader, 'read'>;
+||||||| ad7d95aa3
+  readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings'>;
+=======
+  readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings' | 'match'>;
+>>>>>>> 2e10a4c4f0ac275076566333d11a53a9e9affd9d
   /** What a draft made by a binding change runs after its write commits. */
   readonly draftOpts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger };
 }): StakeholderApiServices {
@@ -195,12 +215,28 @@ export function createStakeholderApiServices(deps: {
       return integrationsOf(projectId);
     },
 
+<<<<<<< 29a0a138fe41e91447c94922890dc5b04ef6690d
     readLinearConvention: async (projectId) => {
       getProject(deps.state.db, projectId);
       await deps.conventions.read(projectId);
       return integrationsOf(projectId);
     },
 
+||||||| ad7d95aa3
+=======
+    linkTaskToLinear: async (taskId, issue) => {
+      if (linearLinkOf(deps.state.db, taskId) !== null)
+        throw new ConflictError('The task already reports to a Linear issue.');
+      return await deps.reporter.match(taskId, issue);
+    },
+
+    unlinkTaskFromLinear: (taskId) => {
+      if (getTask(deps.state.db, taskId).external == null)
+        throw new ConflictError('The task has no Linear link of its own to take off.');
+      return deps.state.write((ctx) => setTaskExternal(ctx, taskId, null));
+    },
+
+>>>>>>> 2e10a4c4f0ac275076566333d11a53a9e9affd9d
     async setProjectIntegrations(projectId, input) {
       getProject(deps.state.db, projectId);
       const { teamId } = input.slack;

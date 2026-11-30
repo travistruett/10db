@@ -149,6 +149,7 @@ import {
   reporterConversations,
   reporterHooks,
   reporterSettings,
+  subscribeIssueMatches,
   subscribeLinearEvents,
   type LinearReporter,
 } from '../linear';
@@ -3494,6 +3495,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reporter: linearReporter,
     log: logger.child({ component: 'linear-reporter' }),
   });
+  // A new task with no issue, in a project that works from Linear, is linked to the open issue it is for.
+  const unsubscribeIssueMatches = subscribeIssueMatches(bus, {
+    state,
+    reporter: linearReporter,
+    log: logger.child({ component: 'linear-issue-match' }),
+  });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
   const openWhenBusyDeps: OpenWhenBusyDeps = {
     folderHold,
@@ -3603,6 +3610,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       reporter: {
         settings: (projectId) => linearReporter.settings(projectId),
+        match: (taskId, named) => linearReporter.match(taskId, named),
         // Turning updates off also drops a Connect still waiting on a sign-in, which would turn them back on.
         setSettings: (projectId, input) => {
           if (!input.on) connector.forget('linear', projectId);
@@ -4423,6 +4431,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeShip();
       unsubscribeCopyQueue();
       unsubscribeLinearEvents();
+      unsubscribeIssueMatches();
       unsubscribePassSettles();
       sizing.stop();
       unsubscribeSignOffWaits();

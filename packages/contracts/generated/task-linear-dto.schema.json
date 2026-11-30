@@ -223,6 +223,9 @@
         ],
         "additionalProperties": false
       }
+    },
+    "linkable": {
+      "type": "boolean"
     }
   },
   "required": [

@@ -8,6 +8,7 @@ import {
   Delivery,
   effectiveRigor,
   EventType,
+  ExternalKind,
   type ExternalLink,
   explainEffectiveRigor,
   InvalidError,
@@ -47,11 +48,26 @@ import {
   type TaskKind,
   type TaskLanding,
 } from '@10db/contracts';
-import { and, asc, desc, eq, gt, inArray, isNull, max, ne, notExists, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { getBoardColumn, listBoardColumns } from './board-columns';
 import { checkTaskKinds, listKinds } from './kinds';
+import { dropPendingLinearPosts } from './linear-posts';
 import { isLocalCopy, queuedCopyBatchIds } from './local-copies';
 import { getProposal } from './knowledge';
 import { getProject } from './projects';
@@ -259,6 +275,55 @@ export function refuseLinkedIssue(
     throw new InvalidError(
       `${link.id} is already the task "${existing.title}" (${existing.id}) in this project`,
     );
+}
+
+/**
+ * Links a task to an issue, or unlinks it (null). Refuses a removed task and an issue another live task of the
+ * project holds; unlinking drops the task's tracker posts still waiting to go out.
+ */
+export function setTaskExternal(ctx: WriteContext, id: TaskId, link: ExternalLink | null): TaskDto {
+  const task = getTask(ctx.tx, id);
+  if (task.status === TaskStatus.Cancelled)
+    throw new ConflictError('A removed task can no longer be edited');
+  if (link !== null) {
+    const holder = getTaskByExternal(ctx.tx, task.projectId, link);
+    if (holder !== null && holder.id !== id)
+      throw new InvalidError(
+        `${link.id} is already the task "${holder.title}" (${holder.id}) in this project`,
+      );
+  }
+  ctx.tx
+    .update(schema.tasks)
+    .set({
+      externalKind: link?.kind ?? null,
+      externalId: link?.id ?? null,
+      externalIssueId: link?.issueId ?? null,
+      externalUrl: link?.url ?? null,
+      updatedAt: ctx.now,
+    })
+    .where(eq(schema.tasks.id, id))
+    .run();
+  if (link === null) dropPendingLinearPosts(ctx, { taskId: id });
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
+  return getTask(ctx.tx, id);
+}
+
+/** The Linear issue keys a project's tasks are linked to, newest first, each once (at most `limit`). */
+export function linkedIssueKeys(db: DbReader, projectId: ProjectId, limit = 50): string[] {
+  const rows = db
+    .select({ id: schema.tasks.externalId })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.externalKind, ExternalKind.Linear),
+        isNotNull(schema.tasks.externalId),
+      ),
+    )
+    .orderBy(desc(schema.tasks.updatedAt))
+    .limit(limit)
+    .all();
+  return [...new Set(rows.flatMap((r) => (r.id === null ? [] : [r.id])))];
 }
 
 function refuseUnknownAreas(project: ProjectDto, areas: readonly string[]): void {

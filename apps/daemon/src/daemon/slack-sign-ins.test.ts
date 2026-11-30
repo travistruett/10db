@@ -137,6 +137,7 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
         conventionRead: null,
       }),
       setSettings: () => undefined,
+      match: () => Promise.reject(new Error('not used')),
     },
     conventions: { read: () => Promise.reject(new Error('not used')) },
   });

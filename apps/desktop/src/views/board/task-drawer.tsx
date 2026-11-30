@@ -193,7 +193,10 @@ export function TaskDrawer({
   // The placement is saved on its own the moment it is chosen, so its refusal stays beside it.
   const placementPatch = usePatchTask();
   // A follow-up of a Linear-linked task reports to its source's issue, so the link is the daemon's to say.
-  const linearLink = useTaskLinearPosts(task.id).data?.link ?? null;
+  const linear = useTaskLinearPosts(task.id).data;
+  const linearLink = linear?.link ?? null;
+  // A task with no issue in a project that works from Linear shows the tab too, to link one.
+  const linearLinkable = linear?.linkable === true;
   const placementIsOpen = placementOpen(task, workstream?.state);
   const [landing, setLanding] = useState<LandingDraft>(() => draftOf(task.landing));
   const [landingError, setLandingError] = useState<string | null>(null);
@@ -411,7 +414,7 @@ export function TaskDrawer({
             >
               Reviews
             </Tabs.Tab>
-            {task.external?.kind === 'linear' || linearLink !== null ? (
+            {task.external?.kind === 'linear' || linearLink !== null || linearLinkable ? (
               <Tabs.Tab value="linear">Linear</Tabs.Tab>
             ) : null}
             <Tabs.Tab value="edit">Edit</Tabs.Tab>

@@ -275,6 +275,7 @@ import type {
   ConnectServiceDto,
   TaskLinearDto,
   LinearReporterSettings,
+  LinearLinkResult,
   StakeholderSendDto,
   StakeholderTimersDto,
   TaskMessageDto,
@@ -1170,6 +1171,13 @@ export interface ApiServices extends PlanRecordServices {
   ): Promise<ProjectIntegrationsDto>;
   /** Reads the project's docs for its Linear status convention, for the builder to confirm; ConflictError when the model can't answer now. */
   readLinearConvention(projectId: ProjectId): Promise<ProjectIntegrationsDto>;
+  /**
+   * Links a task with no issue to a Linear issue: the one `issue` names (a key or url), or, when null, the open
+   * issue 10db finds for it. Waits for the read; ConflictError when the task already reports to an issue.
+   */
+  linkTaskToLinear(taskId: TaskId, issue: string | null): Promise<LinearLinkResult>;
+  /** Takes a task's own Linear link off, dropping the updates it still owed; the task is not matched again. */
+  unlinkTaskFromLinear(taskId: TaskId): TaskDto;
   /**
    * Binds a project to a signed-in Slack workspace, or turns Slack off for it with a null team. The change takes back
    * what is out in another workspace (those cards go to the builder) and drafts again for the same people.

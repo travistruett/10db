@@ -9,6 +9,8 @@ import {
   LinearEventKind,
   LinearPostState,
   LinearWithheldPattern,
+  TaskStatus,
+  type LinearLinkResult,
   type AccountId,
   type ConversationId,
   type LinearPostDto,
@@ -38,6 +40,7 @@ import {
   insertItem,
   lastConversationSessions,
   lastItems,
+  linkedIssueKeys,
   listLinearPosts,
   listItems,
   noteLinearPostError,
@@ -45,6 +48,7 @@ import {
   recordLinearPosts,
   reopenLinearPost,
   setAppSetting,
+  setTaskExternal,
   takeLinearPosts,
   wakeHeldLinearPosts,
   type ConversationRow,
@@ -110,6 +114,14 @@ import {
   SNAPSHOT_STARTER,
   type LinearSnapshot,
 } from './snapshot';
+import {
+  issueKeyIn,
+  MATCH_MAX_READS,
+  MATCH_STARTER,
+  matchBrief,
+  readMatchAnswer,
+  teamKeysOf,
+} from './issue-match';
 import { linearLinkOf } from './task-link';
 
 // The Linear reporter's run: one timer per task, one short session per run,
@@ -258,6 +270,12 @@ export interface LinearReporter {
    * It never writes to Linear and never throws.
    */
   snapshot(taskId: TaskId): Promise<LinearSnapshot | null>;
+  /**
+   * Links a task with no issue to the open Linear issue it is for, read through the account's own sign-in in a
+   * read-only run: the one the builder `named` (a key or url), or, when null, the one the run finds and is sure
+   * of. Never an issue another live task holds. It never writes to Linear and never throws.
+   */
+  match(taskId: TaskId, named: string | null): Promise<LinearLinkResult>;
   /** The reporter's preToolUse for its own session. */
   verdict(sessionId: SessionId, req: ShapeToolRequest): ShapeVerdict;
   /**
@@ -387,8 +405,13 @@ interface Flight {
   readonly snapshot: {
     readonly resolve: (result: LinearSnapshot) => void;
     readonly afterSeq: number;
+    /**
+     * A match run: the brief that says what to look for, and the text of every Linear answer the run read, which
+     * is what its answer is checked against. It resolves with the session's raw last message.
+     */
+    readonly match: { readonly brief: string; readonly seen: string[] } | null;
   } | null;
-  /** The Linear reads a snapshot run has made. */
+  /** The Linear reads a snapshot or match run has made. */
   reads: number;
   /** The error that stopped the run, when it is known; the rows fail with it. */
   error: string | null;
@@ -750,7 +773,14 @@ export function createLinearReporter(
         insertItem(ctx, conversationId, {
           author: ConversationItemAuthor.Builder,
           kind: ConversationItemKind.Message,
-          body: { text: snapshot === null ? REPORTER_STARTER : SNAPSHOT_STARTER },
+          body: {
+            text:
+              snapshot === null
+                ? REPORTER_STARTER
+                : snapshot.match === null
+                  ? SNAPSHOT_STARTER
+                  : MATCH_STARTER,
+          },
         });
       });
       engine.queued(conversationId);
@@ -797,6 +827,40 @@ export function createLinearReporter(
     retireAfter(flight);
   };
 
+  /**
+   * Runs a read-only session for the task on an account that reaches Linear: a snapshot of its linked issue, or,
+   * with `match`, a search for the issue it is for. Resolves with what the session said, or why it could not run.
+   */
+  const readRun = async (
+    taskId: TaskId,
+    match: NonNullable<Flight['snapshot']>['match'],
+  ): Promise<LinearSnapshot> => {
+    const missing = (reason: string): LinearSnapshot => ({ kind: 'missing', reason });
+    if (stopped) return missing('10db is shutting down.');
+    const task = getTask(state.db, taskId);
+    const blocked = reporterBlockedBy(state.db, task.projectId);
+    if (blocked !== null) return missing(blocked);
+    const accountId = getProject(state.db, task.projectId).accountId;
+    const signIns = (await deps.signIns.list()).rows;
+    // An unchecked row is a maybe and goes ahead; an account with no Linear reads through one that has it.
+    const on = accountFor(task.projectId, accountId, signIns, clock.now().getTime());
+    if (on === null)
+      return missing(
+        signIns.find((r) => r.accountId === accountId)?.note ??
+          "This account's agent has no Linear. Connect Linear under Settings › Integrations.",
+      );
+    if (halted()) return missing('10db is shutting down.');
+    if (flights.has(taskId) && !(await untilIdle(taskId)))
+      return missing('A Linear update for this task was still running.');
+    if (halted()) return missing('10db is shutting down.');
+    if (flights.has(taskId)) return missing('A Linear update for this task was running.');
+    const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
+    const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
+    return await new Promise<LinearSnapshot>((resolve) => {
+      trigger(taskId, task.projectId, [], { resolve, afterSeq, match }, on, signIns);
+    });
+  };
+
   /** What a snapshot run made: the last thing its session said when its turn completed, else why not. */
   const snapshotOf = (
     flight: Flight,
@@ -811,6 +875,8 @@ export function createLinearReporter(
           .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text.trim())
           .filter((text) => text !== '');
         const text = said.at(-1);
+        // A match run's answer is read by `readMatchAnswer`, against what Linear showed the run.
+        if (snapshot.match !== null && text !== undefined) return { kind: 'read', text };
         if (text?.startsWith(SNAPSHOT_FIRST_LINE) === true)
           return { kind: 'read', text: text.slice(SNAPSHOT_FIRST_LINE.length).trim() };
         if (text !== undefined)
@@ -1171,10 +1237,12 @@ export function createLinearReporter(
     uploading: UploadingPost,
   ): Promise<ReportedPost> => {
     const { upload } = uploading;
+    const link = guard.link;
+    if (link === null) throw new ConflictError('This run has no linked issue.');
     const comment = (text: string): ReportedPost => ({
       ok: true,
       next: [
-        { tool: 'save_comment', arguments: { issueId: guard.link.issueId, body: text } },
+        { tool: 'save_comment', arguments: { issueId: link.issueId, body: text } },
         ...uploading.setStatus,
       ],
     });
@@ -1248,35 +1316,53 @@ export function createLinearReporter(
     wake,
 
     async snapshot(taskId) {
-      const missing = (reason: string): LinearSnapshot => ({ kind: 'missing', reason });
       try {
         if (linearLinkOf(state.db, taskId) === null) return null;
-        if (stopped) return missing('10db is shutting down.');
-        const task = getTask(state.db, taskId);
-        const blocked = reporterBlockedBy(state.db, task.projectId);
-        if (blocked !== null) return missing(blocked);
-        const accountId = getProject(state.db, task.projectId).accountId;
-        const signIns = (await deps.signIns.list()).rows;
-        // An unchecked row is a maybe and goes ahead; an account with no Linear reads through one that has it.
-        const on = accountFor(task.projectId, accountId, signIns, clock.now().getTime());
-        if (on === null)
-          return missing(
-            signIns.find((r) => r.accountId === accountId)?.note ??
-              "This account's agent has no Linear. Connect Linear under Settings › Integrations.",
-          );
-        if (halted()) return missing('10db is shutting down.');
-        if (flights.has(taskId) && !(await untilIdle(taskId)))
-          return missing('A Linear update for this task was still running.');
-        if (halted()) return missing('10db is shutting down.');
-        if (flights.has(taskId)) return missing('A Linear update for this task was running.');
-        const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
-        const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
-        return await new Promise<LinearSnapshot>((resolve) => {
-          trigger(taskId, task.projectId, [], { resolve, afterSeq }, on, signIns);
-        });
+        return await readRun(taskId, null);
       } catch (error) {
         log.warn({ err: error, taskId }, 'the Linear snapshot could not be read');
-        return missing(error instanceof Error ? error.message : String(error));
+        return { kind: 'missing', reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+
+    async match(taskId, named) {
+      const none = (reason: string): LinearLinkResult => ({ kind: 'none', reason });
+      try {
+        const task = getTask(state.db, taskId);
+        if (task.status === TaskStatus.Cancelled) return none('The task was removed.');
+        if (linearLinkOf(state.db, taskId) !== null)
+          return none('The task already reports to a Linear issue.');
+        const seen: string[] = [];
+        const brief = matchBrief({
+          title: task.title,
+          description: task.description,
+          acceptanceCriteria: task.acceptanceCriteria,
+          teamKeys: teamKeysOf(linkedIssueKeys(state.db, task.projectId)),
+          named,
+        });
+        const read = await readRun(taskId, { brief, seen });
+        if (read.kind === 'missing') return none(read.reason);
+        const outcome = readMatchAnswer(read.text, seen);
+        if (outcome.kind === 'none') return outcome;
+        const wanted = named === null ? null : issueKeyIn(named);
+        if (wanted !== null && outcome.link.id.toUpperCase() !== wanted)
+          return none(`Linear answered with ${outcome.link.id}, not ${wanted}.`);
+        return state.write((ctx): LinearLinkResult => {
+          // The builder may have linked or removed the task while the run read Linear.
+          if (linearLinkOf(ctx.tx, taskId) !== null)
+            return none('The task was linked while 10db looked.');
+          try {
+            setTaskExternal(ctx, taskId, outcome.link);
+          } catch (error) {
+            if (error instanceof InvalidError || error instanceof ConflictError)
+              return none(error.message);
+            throw error;
+          }
+          return { kind: 'linked', link: outcome.link };
+        });
+      } catch (error) {
+        log.warn({ err: error, taskId }, 'the Linear issue match failed');
+        return none(error instanceof Error ? error.message : String(error));
       }
     },
 
@@ -1284,11 +1370,15 @@ export function createLinearReporter(
       const flight = byConversation.get(input.conversationId);
       if (flight === undefined || flight.settled)
         throw new ConflictError('No Linear update waits for this session.');
-      const link = linearLinkOf(state.db, flight.taskId)?.link;
-      if (link === undefined) throw new ConflictError('The task is not linked to a Linear issue.');
+      const match = flight.snapshot?.match ?? null;
+      // A match run looks for the issue, so it has none; every other run has its task's.
+      const link = match === null ? (linearLinkOf(state.db, flight.taskId)?.link ?? null) : null;
+      if (link === null && match === null)
+        throw new ConflictError('The task is not linked to a Linear issue.');
       if (flight.snapshot !== null) {
         const guard: ReporterRun = {
           readOnly: true,
+          match: match === null ? null : { brief: match.brief },
           linearPrefixes: input.linearPrefixes,
           link,
           direct: false,
@@ -1318,6 +1408,7 @@ export function createLinearReporter(
       });
       const guard: ReporterRun = {
         readOnly: false,
+        match: null,
         linearPrefixes: input.linearPrefixes,
         link,
         direct: input.writer !== null,
@@ -1380,7 +1471,8 @@ export function createLinearReporter(
 
     async reportPost(sessionId, input) {
       const { flight, guard } = runOf(sessionId);
-      if (guard.readOnly) throw new ConflictError('A snapshot run reports nothing.');
+      if (guard.readOnly || guard.link === null)
+        throw new ConflictError('A read-only run reports nothing.');
       if (!flight.taken.has(input.postId))
         throw new ConflictError('That update was not given to this session.');
       // The row is the record: one already recorded, withheld or written is never made again.
@@ -1566,6 +1658,13 @@ export function createLinearReporter(
       const flight = bySession.get(sessionId);
       if (flight === undefined || flight.settled || flight.guard === null) return;
       const prefix = flight.guard.linearPrefixes.find((p) => result.toolName.startsWith(p));
+      const match = flight.snapshot?.match ?? null;
+      if (match !== null) {
+        // What Linear itself answered: a match run's answer must name an issue that appears here.
+        if (prefix !== undefined && result.response !== null)
+          match.seen.push(toolResultText(result.response) ?? '');
+        return;
+      }
       if (prefix === undefined || result.toolName.slice(prefix.length) !== 'prepare_file_upload')
         return;
       const waiting = [...flight.uploads.values()].find(({ upload }) =>
@@ -1589,8 +1688,9 @@ export function createLinearReporter(
       if (blocked !== null) return { decision: 'deny', reason: blocked };
       if (flight.snapshot !== null && req.toolName !== 'ToolSearch') {
         flight.reads += 1;
-        if (flight.reads > SNAPSHOT_MAX_READS)
-          return { decision: 'deny', reason: 'A snapshot run has read as much as it may.' };
+        const most = flight.snapshot.match === null ? SNAPSHOT_MAX_READS : MATCH_MAX_READS;
+        if (flight.reads > most)
+          return { decision: 'deny', reason: 'This run has read as much as it may.' };
       }
       const judged = judgeReporterCall(flight.guard, { toolName: req.toolName, input: req.input });
       const withheld = judged.withheld;
