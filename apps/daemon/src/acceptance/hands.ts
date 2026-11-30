@@ -28,6 +28,11 @@ const HANDS_CAUSES: readonly {
     todo: 'Sign in yourself and try it',
     where: 'Signed in as yourself',
   },
+  {
+    pattern: /\blive\s+(?:run|deploy(?:ment)?)\b/i,
+    todo: 'Try it in the live app',
+    where: 'In the live app',
+  },
 ];
 
 /**

@@ -176,8 +176,13 @@ const openFlags = (): InboxItemDto[] =>
   listInbox(base.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag');
 // A stamped card ends its body with the short stamp of the version it shows; most tests are about the rest.
 const VERSION_LINE = /\nVersion [0-9a-f]{12}$/;
+// The block that says what the file is for follows the card's own lines.
+const EXPLANATION = /\n\nWhat it is: [\s\S]*?(?=\nVersion [0-9a-f]{12}$|$)/;
 const flags = (): InboxItemDto[] =>
-  openFlags().map((i) => ({ ...i, body: i.body.replace(VERSION_LINE, '') }));
+  openFlags().map((i) => ({
+    ...i,
+    body: i.body.replace(EXPLANATION, '').replace(VERSION_LINE, ''),
+  }));
 // A write outside every claim to a path that is no guardrail asks nothing: it is a notice in Activity.
 const strayNotices = () => noticesPosted(base.db).filter((n) => n.key.startsWith('stray-write:'));
 const noticedPaths = (): string[] => strayNotices().map((n) => n.body.split('\n')[0] ?? '');
@@ -222,7 +227,7 @@ describe('watcher', () => {
     // Agent instructions keep the card they had: the builder's, with Trust This Version and no diff.
     const instructions = open.find((card) => card.body === 'docs/AGENTS.md');
     expect(instructions).toMatchObject({
-      title: 'Write outside every claim',
+      title: 'A file changed that no task was working on: docs/AGENTS.md',
       targets: [{ workstreamId: workstream.id, sessionId: null }],
     });
     expect(instructions?.detail).toMatchObject({

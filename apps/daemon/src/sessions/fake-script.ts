@@ -100,6 +100,8 @@ export const FakeStep = z.discriminatedUnion('do', [
     ),
   }),
   z.object({ do: z.literal('crash'), message: z.string() }),
+  /** The session ends before its first prompt, on a cause that may pass: the runner waits and tries again. */
+  z.object({ do: z.literal('start_fails'), message: z.string() }),
   z.object({ do: z.literal('billing_refused'), message: z.string() }),
   /** The account cannot run the model the session was launched on; `wording` is an error's text alone. */
   z.object({ do: z.literal('model_refused'), basis: z.enum(ModelMarkBasis).optional() }),

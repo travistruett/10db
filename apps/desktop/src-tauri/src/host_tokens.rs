@@ -4,7 +4,7 @@
 //! so a denied dialog never comes back by itself. A token never goes into `window-hosts.json`, a log
 //! line or an error's text.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -119,11 +119,13 @@ impl TokenStore for LoginKeychain {
 pub struct HostEntry {
     pub name: String,
     pub url: String,
-    /// A token for it is in the Keychain.
+    /// A token for it is in the Keychain and no answer this launch refused it.
     pub paired: bool,
+    /// Something at its url answered 401 to the token this launch; the item is kept.
+    pub rejected: bool,
 }
 
-/// What `host_state` answers; it never fails.
+/// What `host_state` answers when the list can be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostState {
@@ -162,6 +164,10 @@ pub struct HostTokens {
     known: Mutex<HashMap<String, Item>>,
     /// Held while the store is asked, so two callers never raise two dialogs for one item.
     asking: Mutex<()>,
+    /// Urls whose token drew a 401 this launch. A 401 may come from another 10db on the same address, so
+    /// the item is never deleted for it: the host reads unpaired until a retry, a save, a remove or a
+    /// restart.
+    rejected: Mutex<HashSet<String>>,
 }
 
 impl HostTokens {
@@ -171,6 +177,7 @@ impl HostTokens {
             store,
             known: Mutex::new(HashMap::new()),
             asking: Mutex::new(()),
+            rejected: Mutex::new(HashSet::new()),
         }
     }
 
@@ -178,19 +185,33 @@ impl HostTokens {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn rejected(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.rejected.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Marks `url`'s token refused: the host reads unpaired and rejected, and its item stays.
+    pub fn reject(&self, url: &str) {
+        self.rejected().insert(url.to_owned());
+    }
+
     fn get(&self, url: &str) -> Option<Item> {
         self.known().get(url).cloned()
     }
 
     /// Asks the store when `stale` says what is known is not enough, and keeps its answer unless a save
-    /// or forget wrote one meanwhile.
+    /// or forget wrote one meanwhile. What is known answers before `asking` is taken, so a dialog open for
+    /// one host never holds up another that is already known.
     fn ask(
         &self,
         url: &str,
         stale: fn(Option<&Item>) -> bool,
         query: impl FnOnce() -> Item,
     ) -> Item {
+        if let Some(item) = self.get(url).filter(|item| !stale(Some(item))) {
+            return item;
+        }
         let _asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+        // Another caller may have asked while this one waited for `asking`.
         if let Some(item) = self.get(url).filter(|item| !stale(Some(item))) {
             return item;
         }
@@ -245,44 +266,52 @@ impl HostTokens {
     }
 
     /// The list in `dir`, each host's pairing and the Keychain's refusal of the selected one. `retry`
-    /// forgets the refusals, so the Keychain is asked again.
-    #[must_use]
-    pub fn state(&self, dir: &Path, retry: bool) -> HostState {
+    /// forgets the refusals and the 401s, so the Keychain and the hosts are asked again.
+    ///
+    /// # Errors
+    ///
+    /// `Unreadable` or `Store` when the list's file can't be read.
+    pub fn state(&self, dir: &Path, retry: bool) -> Result<HostState, HostError> {
         if retry {
             self.known()
                 .retain(|_, item| !matches!(item, Item::Refused(_)));
+            self.rejected().clear();
         }
-        let list = HostList::read(dir);
+        let list = HostList::read(dir)?;
         let mut keychain_error = None;
         let hosts = list
             .hosts
             .into_iter()
             .map(|host| {
-                let paired = self.paired(&host.url).unwrap_or_else(|words| {
-                    if list.selected.as_deref() == Some(host.url.as_str()) {
-                        keychain_error = Some(words);
-                    }
-                    false
-                });
+                let rejected = self.rejected().contains(&host.url);
+                let paired = !rejected
+                    && self.paired(&host.url).unwrap_or_else(|words| {
+                        if list.selected.as_deref() == Some(host.url.as_str()) {
+                            keychain_error = Some(words);
+                        }
+                        false
+                    });
                 HostEntry {
                     name: host.name,
                     url: host.url,
                     paired,
+                    rejected,
                 }
             })
             .collect();
-        HostState {
+        Ok(HostState {
             hosts,
             selected: list.selected,
             keychain_error,
-        }
+        })
     }
 
     /// Validates `url`, writes the item, lists the host, runs `stop_sidecar`, then selects the host.
     ///
     /// # Errors
     ///
-    /// `BadAddress` for an address the window may not call; `Store` when the Keychain or the file refuses.
+    /// `BadAddress` for an address the window may not call; `Store` when the Keychain or the file refuses;
+    /// `Unreadable` when the list's file holds no list, which is left as it is.
     pub fn save_host(
         &self,
         dir: &Path,
@@ -301,10 +330,12 @@ impl HostTokens {
         if token.is_empty() {
             return Err(HostError::Store(format!("{name} gave this Mac no token.")));
         }
+        // Read first: a list that can't be read is never written over.
+        let mut list = HostList::read(dir)?;
         self.store.write(&url, token)?;
         self.known()
             .insert(url.clone(), Item::Token(token.to_owned()));
-        let mut list = HostList::read(dir);
+        self.rejected().remove(&url);
         list.upsert(name, &url);
         list.write(dir)?;
         stop_sidecar();
@@ -312,28 +343,32 @@ impl HostTokens {
         list.write(dir)
     }
 
-    /// Deletes the item and keeps the entry, which then reads `paired: false`.
-    ///
-    /// # Errors
-    ///
-    /// `Store` when the Keychain refuses.
-    pub fn forget(&self, url: &str) -> Result<(), HostError> {
+    /// Deletes the item; the host then reads `paired: false`.
+    fn forget(&self, url: &str) -> Result<(), HostError> {
         self.store.delete(url)?;
         self.known().insert(url.to_owned(), Item::Absent);
         Ok(())
     }
 
-    /// Deletes the item, then the entry; the selected one falls back to This Mac.
+    /// Deletes the item, then the entry; the selected one falls back to This Mac. A host whose token drew a
+    /// 401 loses its entry even when the Keychain keeps the item: that key opens nothing, and a later
+    /// pairing writes over it.
     ///
     /// # Errors
     ///
-    /// `Store` when the Keychain or the file refuses; the entry stays when the item could not be deleted.
+    /// `Store` when the Keychain or the file refuses; the entry of a host not rejected stays when the item
+    /// could not be deleted. `Unreadable` when the list's file holds no list, which is left as it is.
     pub fn remove_host(&self, dir: &Path, url: &str) -> Result<(), HostError> {
-        self.forget(url)?;
-        let mut list = HostList::read(dir);
+        let rejected = self.rejected().contains(url);
+        match self.forget(url) {
+            Err(_) if rejected => {}
+            forgot => forgot?,
+        }
+        let mut list = HostList::read(dir)?;
         if list.remove(url) {
             list.write(dir)?;
         }
+        self.rejected().remove(url);
         Ok(())
     }
 }
@@ -345,17 +380,28 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::thread;
+    use std::time::Duration;
 
     const STUDIO: &str = "https://studio.tail1a2b.ts.net:4319";
+    const LAPTOP: &str = "https://laptop.tail1a2b.ts.net:4319";
+    const DEADLINE: Duration = Duration::from_secs(5);
     const TOKEN: &str = "tdb_dev01_c2VjcmV0LXRoYXQtbXVzdC1zdGF5LWluLXRoZS1rZXljaGFpbg";
 
     #[derive(Default)]
     struct Memory {
         items: Mutex<HashMap<String, String>>,
         refuse_reads: bool,
+        refuse_deletes: bool,
         /// Every query that would show the Keychain's dialog.
         asked: AtomicUsize,
+        /// A url whose next query stands for an open dialog: it says it has opened, then waits to be closed.
+        dialog: Mutex<Option<Dialog>>,
     }
+
+    /// The url it is shown for, the sender that says it opened and the receiver that waits for it to close.
+    type Dialog = (String, Sender<()>, Receiver<()>);
 
     impl TokenStore for Arc<Memory> {
         fn exists(&self, url: &str) -> Result<bool, HostError> {
@@ -364,6 +410,15 @@ mod tests {
 
         fn read(&self, url: &str) -> Result<Option<String>, HostError> {
             self.asked.fetch_add(1, Ordering::SeqCst);
+            let dialog = self
+                .dialog
+                .lock()
+                .expect("dialog")
+                .take_if(|(shown_for, _, _)| shown_for == url);
+            if let Some((_, opened, closed)) = dialog {
+                opened.send(()).expect("the test is waiting");
+                closed.recv().expect("the test closes the dialog");
+            }
             if self.refuse_reads {
                 return Err(HostError::Store(
                     "User interaction is not allowed.".to_owned(),
@@ -381,6 +436,11 @@ mod tests {
         }
 
         fn delete(&self, url: &str) -> Result<(), HostError> {
+            if self.refuse_deletes {
+                return Err(HostError::Store(
+                    "The Keychain refused: the item can't be deleted.".to_owned(),
+                ));
+            }
             self.items.lock().expect("items").remove(url);
             Ok(())
         }
@@ -409,20 +469,21 @@ mod tests {
         assert!(!bytes.contains("c2VjcmV0"));
         assert_eq!(
             tokens.state(&dir, false),
-            HostState {
+            Ok(HostState {
                 hosts: vec![HostEntry {
                     name: "studio".to_owned(),
                     url: STUDIO.to_owned(),
                     paired: true,
+                    rejected: false,
                 }],
                 selected: Some(STUDIO.to_owned()),
                 keychain_error: None,
-            }
+            })
         );
 
         tokens.remove_host(&dir, STUDIO).expect("remove");
         assert!(memory.items.lock().expect("items").is_empty());
-        assert_eq!(HostList::read(&dir), HostList::default());
+        assert_eq!(HostList::read(&dir), Ok(HostList::default()));
 
         // The Keychain refusing: the host reads unpaired with the Keychain's words, and nothing is deleted.
         let refusing = Arc::new(Memory {
@@ -438,7 +499,9 @@ mod tests {
         list.upsert("studio", STUDIO);
         list.select(Some(STUDIO)).expect("select");
         list.write(&dir).expect("write");
-        let state = HostTokens::new(Box::new(Arc::clone(&refusing))).state(&dir, false);
+        let state = HostTokens::new(Box::new(Arc::clone(&refusing)))
+            .state(&dir, false)
+            .expect("state");
         assert_eq!(
             state.keychain_error.as_deref(),
             Some("User interaction is not allowed.")
@@ -446,7 +509,74 @@ mod tests {
         assert!(!state.hosts[0].paired);
         assert_eq!(state.selected.as_deref(), Some(STUDIO));
         assert_eq!(refusing.items.lock().expect("items").len(), 1);
-        assert_eq!(HostList::read(&dir), list);
+        assert_eq!(HostList::read(&dir), Ok(list));
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_an_error() {
+        let dir = scratch("unreadable");
+        let file = dir.join("window-hosts.json");
+        assert_eq!(HostList::read(&dir), Ok(HostList::default()));
+
+        let garbage = b"{\"hosts\": [{\"name\": \"studio\", \"url\": ";
+        fs::write(&file, garbage).expect("write garbage");
+        match HostList::read(&dir) {
+            Err(HostError::Unreadable(detail)) => {
+                assert!(detail.contains(&file.display().to_string()), "{detail}");
+            }
+            other => panic!("a broken list read as {other:?}"),
+        }
+        let tokens = HostTokens::new(Box::new(Arc::new(Memory::default())));
+        assert!(tokens.state(&dir, false).is_err());
+        assert!(
+            tokens
+                .save_host(&dir, "studio", STUDIO, TOKEN, || {})
+                .is_err()
+        );
+        assert!(tokens.remove_host(&dir, STUDIO).is_err());
+        assert_eq!(fs::read(&file).expect("hosts file"), garbage);
+
+        assert_eq!(HostList::read_or_set_aside(&dir), Ok(HostList::default()));
+        assert_eq!(
+            fs::read(dir.join("window-hosts.json.unreadable")).expect("set aside"),
+            garbage
+        );
+        assert!(!file.exists());
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
+    }
+
+    #[test]
+    fn a_refused_key_keeps_its_item() {
+        let dir = scratch("rejected");
+        selected_studio(&dir);
+        let memory = Arc::new(Memory {
+            refuse_deletes: true,
+            ..Memory::default()
+        });
+        memory
+            .items
+            .lock()
+            .expect("items")
+            .insert(STUDIO.to_owned(), TOKEN.to_owned());
+        let tokens = HostTokens::new(Box::new(Arc::clone(&memory)));
+        let paired = |state: HostState| (state.hosts[0].paired, state.hosts[0].rejected);
+        assert_eq!(tokens.state(&dir, false).map(paired), Ok((true, false)));
+
+        // A 401 keeps the item: the host reads unpaired until a retry.
+        tokens.reject(STUDIO);
+        assert_eq!(tokens.state(&dir, false).map(paired), Ok((false, true)));
+        assert_eq!(memory.items.lock().expect("items").len(), 1);
+        assert_eq!(tokens.state(&dir, true).map(paired), Ok((true, false)));
+
+        // A host not rejected keeps its entry when the Keychain won't delete the item.
+        assert!(tokens.remove_host(&dir, STUDIO).is_err());
+        assert_eq!(HostList::read(&dir).map(|list| list.hosts.len()), Ok(1));
+
+        // A rejected one loses its entry anyway, so it can be removed.
+        tokens.reject(STUDIO);
+        tokens.remove_host(&dir, STUDIO).expect("remove");
+        assert_eq!(HostList::read(&dir), Ok(HostList::default()));
         fs::remove_dir_all(&dir).expect("remove scratch dir");
     }
 
@@ -455,6 +585,50 @@ mod tests {
         list.upsert("studio", STUDIO);
         list.select(Some(STUDIO)).expect("select");
         list.write(dir).expect("write");
+    }
+
+    // Value: protects=a known host's lookup never waits on another host's Keychain dialog;
+    // fails_when=ask takes the dialog lock before reading what is known; why_new=escaped bug merged in #1064;
+    // no_claim=two unknown hosts still ask one at a time.
+    #[test]
+    fn a_known_host_answers_while_a_dialog_is_open_for_another() {
+        let dir = scratch("dialog");
+        let memory = Arc::new(Memory::default());
+        memory
+            .items
+            .lock()
+            .expect("items")
+            .insert(LAPTOP.to_owned(), TOKEN.to_owned());
+        let tokens = Arc::new(HostTokens::new(Box::new(Arc::clone(&memory))));
+        tokens
+            .save_host(&dir, "studio", STUDIO, TOKEN, || {})
+            .expect("save");
+
+        let (opened_tx, opened) = mpsc::channel();
+        let (close, closed) = mpsc::channel();
+        *memory.dialog.lock().expect("dialog") = Some((LAPTOP.to_owned(), opened_tx, closed));
+        let asking = {
+            let tokens = Arc::clone(&tokens);
+            thread::spawn(move || tokens.token(LAPTOP))
+        };
+        opened.recv_timeout(DEADLINE).expect("the dialog opens");
+
+        let (answer_tx, answer) = mpsc::channel();
+        {
+            let tokens = Arc::clone(&tokens);
+            thread::spawn(move || answer_tx.send(tokens.token(STUDIO)));
+        }
+        let known = answer.recv_timeout(DEADLINE);
+        close.send(()).expect("close the dialog");
+        assert_eq!(
+            known.expect("the known host answered while the dialog was open"),
+            Ok(Some(TOKEN.to_owned()))
+        );
+        assert_eq!(
+            asking.join().expect("the asking thread"),
+            Ok(Some(TOKEN.to_owned()))
+        );
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
     }
 
     #[test]
@@ -466,12 +640,19 @@ mod tests {
             ..Memory::default()
         });
         let tokens = HostTokens::new(Box::new(Arc::clone(&refusing)));
-        assert!(tokens.state(&dir, false).keychain_error.is_some());
+        let refused = |retry| {
+            tokens
+                .state(&dir, retry)
+                .expect("state")
+                .keychain_error
+                .is_some()
+        };
+        assert!(refused(false));
         let asked = refusing.asked.load(Ordering::SeqCst);
-        assert!(tokens.state(&dir, false).keychain_error.is_some());
+        assert!(refused(false));
         assert!(tokens.token(STUDIO).is_err());
         assert_eq!(refusing.asked.load(Ordering::SeqCst), asked);
-        assert!(tokens.state(&dir, true).keychain_error.is_some());
+        assert!(refused(true));
         assert!(refusing.asked.load(Ordering::SeqCst) > asked);
         fs::remove_dir_all(&dir).expect("remove scratch dir");
     }

@@ -592,7 +592,7 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(page.getByText(QUESTION)).toHaveCount(0);
   // The ask watchpoint left one Look card for the task, written as the run moved on. It shows the same hunk and
   // notes as For You, and Looks Right closes it and records the builder's verdict as a decision.
-  const lookTitle = page.getByText(`Look at these changes: ${TASK}`);
+  const lookTitle = page.getByText(`Greetings: ${TASK}`);
   await lookTitle.first().click();
   // The bar says what the answers do; the card's body already names the areas.
   await expect(
