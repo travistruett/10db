@@ -154,6 +154,11 @@ export interface ShootNowInput {
   readonly purpose: DesignCheckPurpose;
   /** The task the shots are for: a task in a separate copy with its own app is shot there. */
   readonly taskId?: TaskId;
+  /**
+   * An address that answers already for this task alone (a worktree's own preview): the shots are taken
+   * there, with no shared preview held and no copy app asked.
+   */
+  readonly appUrl?: AppUrl;
   /** Told what the preview would show in a pass header, when it starts with no pass open. */
   readonly say?: (line: string) => void;
 }
@@ -1168,18 +1173,20 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
-      const site = await resolveSite(
-        ScreenKind.After,
-        input.taskId ?? null,
-        project,
-        port,
-        abort.signal,
-      );
+      const given = input.appUrl;
+      if (given !== undefined && onDaemon(given, port))
+        return none("the task's own app address is 10db's own port");
+      // A worktree's own preview answers already, its sign-in shared with the app's: cookies on this Mac's loopback span ports.
+      const site =
+        given === undefined
+          ? await resolveSite(ScreenKind.After, input.taskId ?? null, project, port, abort.signal)
+          : { appUrl: given, copy: null };
       if (site === null) return none("the separate copy's own app did not come up");
       const { appUrl } = site;
       // The preview 10db holds up serves the shared folder; a copy's app is the copy command's own.
-      const holdApp = site.copy === null ? deps.holdApp : undefined;
-      const started = await appUp(project.id, abort.signal, site);
+      const holdApp = site.copy === null && given === undefined ? deps.holdApp : undefined;
+      const started =
+        given === undefined ? await appUp(project.id, abort.signal, site) : { up: true as const };
       if (!started.up) return none(`the app did not start: ${started.why}`);
       if (holdApp) {
         const held = await holdApp(project.id, input.say);
