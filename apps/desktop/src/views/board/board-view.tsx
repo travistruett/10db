@@ -20,7 +20,7 @@ import { Alert, Button, Group, Menu, Select, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconColumns, IconPlayerPlay, IconPlus } from '@tabler/icons-react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { useEvalMarkers } from '../../daemon/evals-queries';
 import { useGoals } from '../../daemon/goal-queries';
 import {
@@ -568,6 +568,11 @@ export function BoardView() {
     ? shownTasks.filter((t) => t.goalId === filterGoal.goal.id)
     : shownTasks;
   const layout = boardLayout(columns.data ?? [], visibleTasks);
+  // Mounting every card is the slow part of opening the Board, and a navigation commits synchronously, so the
+  // cards would hold the first paint. Deferred, the shell (title, header, skeleton) paints first and the cards
+  // fill in on the next render, which React can yield out of.
+  const columnsReady = tasks.isSuccess && (columns.data !== undefined || columns.isError);
+  const columnsShown = useDeferredValue(columnsReady, false);
   const workstreamById = new Map((workstreams.data ?? []).map((ws) => [ws.id, ws]));
   const batchList = batches.data ?? [];
   const batchById = new Map(batchList.map((b) => [b.id, b]));
@@ -695,10 +700,12 @@ export function BoardView() {
           {linked.error.message}
         </Alert>
       ) : null}
-      {projects.isPending || (project && (tasks.isPending || columns.isPending)) ? (
+      {projects.isPending ||
+      (project && (tasks.isPending || columns.isPending)) ||
+      (columnsReady && !columnsShown) ? (
         <BoardSkeleton projectId={project?.id ?? null} layout={layout} />
       ) : null}
-      {project && tasks.isSuccess && (columns.data !== undefined || columns.isError) ? (
+      {project && columnsReady && columnsShown ? (
         <BoardColumns
           key={project.id}
           projectId={project.id}

@@ -1,6 +1,7 @@
 import { BoardStatus, TaskStatus, WorkstreamState, type TaskDto } from '@10db/contracts';
 import { ActionIcon, Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
+import { useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import type { DropTarget, MenuMove } from './drop-rules';
 import type { HoldOption } from './task-hold';
@@ -65,7 +66,29 @@ export interface TaskCardMenuProps {
   readonly closeLine?: string;
 }
 
-export function TaskCardMenu({
+/**
+ * A board holds one menu per card, and a Mantine Menu is costly to mount, so a card shows a plain button
+ * until the builder first opens it; the menu mounts then, already open.
+ */
+export function TaskCardMenu(props: TaskCardMenuProps) {
+  const [armed, setArmed] = useState(false);
+  if (armed) return <OpenableTaskCardMenu {...props} />;
+  return (
+    <ActionIcon
+      variant="subtle"
+      color="gray"
+      size="sm"
+      aria-label={`Actions for ${props.task.title}`}
+      onClick={() => {
+        setArmed(true);
+      }}
+    >
+      <IconDots size={16} stroke={1.5} />
+    </ActionIcon>
+  );
+}
+
+function OpenableTaskCardMenu({
   task,
   latest,
   shippedAnywayClosed = false,
@@ -89,7 +112,7 @@ export function TaskCardMenu({
   const startable = canStart(task, latest, shippedAnywayClosed);
   const clipboard = useClipboard({ timeout: 1500 });
   return (
-    <Menu position="bottom-end" withinPortal>
+    <Menu position="bottom-end" withinPortal defaultOpened>
       <Menu.Target>
         <ActionIcon
           variant="subtle"

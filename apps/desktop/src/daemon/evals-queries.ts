@@ -18,13 +18,15 @@ import {
 } from '@10db/contracts';
 import {
   keepPreviousData,
+  queryOptions,
   skipToken,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import { z } from 'zod';
-import { readJson, refuse } from './client';
+import { readJson, refuse, type DaemonClient } from './client';
+import { LIST_FRESH_MS } from './queries';
 import { useDaemon } from './provider';
 
 /** Query keys; a `project` event invalidates them all, since a recorded manifest is the project's. */
@@ -94,17 +96,25 @@ export const evalMarkerKeys = {
   task: (taskId: TaskId) => ['eval-markers', 'task', taskId] as const,
 } as const;
 
-/** The suites each of the project's tasks touched, with where each stands against the checkout's results. */
-export function useEvalMarkers(projectId: ProjectId) {
-  const { client } = useDaemon();
-  return useQuery({
+/**
+ * The read of the suites each of the project's tasks touched, with where each stands against the checkout's
+ * results; shared by `useEvalMarkers` and the Board's prefetch. An evidence event invalidates it.
+ */
+export function evalMarkersQuery(client: DaemonClient, projectId: ProjectId) {
+  return queryOptions({
     queryKey: evalMarkerKeys.project(projectId),
     queryFn: async () =>
       readJson(
         await client.projects[':projectId']['eval-markers'].$get({ param: { projectId } }),
         EvalMarkersDto,
       ),
+    staleTime: LIST_FRESH_MS,
   });
+}
+
+export function useEvalMarkers(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery(evalMarkersQuery(client, projectId));
 }
 
 /** One task's touched suites with their results before and after it; nothing before the task has a run. */
