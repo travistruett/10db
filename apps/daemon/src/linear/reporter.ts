@@ -339,6 +339,8 @@ interface Flight {
   writer: LinearCommentWriter | null;
   /** The account's Linear sign-in check, as the trigger read it; null when it has no row. */
   readonly signIn: LinearSignInRowDto | null;
+  /** Every account's sign-in check, as the trigger read it: what picks the account a held row goes out on next. */
+  readonly signIns: readonly LinearSignInRowDto[];
   /** The rows due when the run was triggered: what fails when the session never takes any. */
   readonly due: ReadonlySet<LinearPostId>;
   taken: ReadonlySet<LinearPostId>;
@@ -433,6 +435,37 @@ export function createLinearReporter(
     };
     signedOut.set(accountId, found);
     return found;
+  };
+
+  /**
+   * Whether an account is taken as out of Linear at `now`: by what a run lately found, or by its check. A check
+   * that says signed in outweighs what a run found.
+   */
+  const outAt =
+    (now: number) =>
+    (accountId: AccountId, row: LinearSignInRowDto | undefined): boolean => {
+      const known = row?.signedIn === true ? undefined : signedOut.get(accountId);
+      return (known !== undefined && known.until > now) || checkSaysSignedOut(row);
+    };
+
+  /**
+   * A run found its account signed out of Linear: the account is taken as signed out, and the rows the run left
+   * open are held. They are due at the hold's retry, or at once when another account takes the project's
+   * updates now, so the next pickup sends them through it. The checks the trigger read decide which, as they
+   * decided the run's account: an account whose check says signed in is picked again whatever its run found, so
+   * its rows wait the hold out instead of running again and again with no try spent.
+   */
+  const heldAfter = (flight: Flight, accountId: AccountId): { reason: string; until: number } => {
+    const found = foundSignedOut(accountId);
+    const now = clock.now().getTime();
+    const next = reportingAccount(
+      getProject(state.db, flight.projectId).accountId,
+      flight.signIns,
+      outAt(now),
+    );
+    return next !== null && next.accountId !== accountId
+      ? { reason: found.reason, until: now }
+      : found;
   };
 
   const fail = (rows: readonly LinearPostDto[], error: string): void => {
@@ -577,7 +610,7 @@ export function createLinearReporter(
       return;
     }
     pictureWaits.delete(taskId);
-    trigger(taskId, task.projectId, due, null, on);
+    trigger(taskId, task.projectId, due, null, on, signIns);
   };
 
   /**
@@ -592,10 +625,7 @@ export function createLinearReporter(
     now: number,
   ): ReturnType<typeof reportingAccount> => {
     for (const row of rows) if (row.signedIn === true) signedOut.delete(row.accountId);
-    const on = reportingAccount(own, rows, (id, row) => {
-      const known = signedOut.get(id);
-      return (known !== undefined && known.until > now) || checkSaysSignedOut(row);
-    });
+    const on = reportingAccount(own, rows, outAt(now));
     if (on === null || on.accountId === own) standIns.delete(projectId);
     else {
       if (standIns.get(projectId) !== on.accountId)
@@ -614,6 +644,7 @@ export function createLinearReporter(
     due: readonly LinearPostDto[],
     snapshot: Flight['snapshot'],
     on: NonNullable<ReturnType<typeof reportingAccount>>,
+    signIns: readonly LinearSignInRowDto[],
   ): void => {
     const signIn = on.row;
     const conversationId = deps.conversations.reporterOf(taskId, projectId);
@@ -627,6 +658,7 @@ export function createLinearReporter(
       reachedLinear: false,
       writer: null,
       signIn,
+      signIns,
       due: new Set(due.map((p) => p.id)),
       snapshot,
       reads: 0,
@@ -845,7 +877,7 @@ export function createLinearReporter(
     });
     switch (reach.kind) {
       case 'sign_in':
-        hold(rows, foundSignedOut(flight.accountId));
+        hold(rows, heldAfter(flight, flight.accountId));
         return;
       case 'retry': {
         const why = noLinearCall(getAccount(state.db, flight.accountId).label, reach.evidence);
@@ -890,7 +922,7 @@ export function createLinearReporter(
       // it shows nothing about the sign-in. A run that left no row open (it recorded them all) shows nothing
       // about the account either.
       if (complete && open.length > 0 && begun(flight) && !flight.guard.direct) {
-        if (saidSignedOut(flight)) hold(open, foundSignedOut(flight.accountId));
+        if (saidSignedOut(flight)) hold(open, heldAfter(flight, flight.accountId));
         else settleUnreported(flight, open, flight.error ?? reason);
       } else fail(open, flight.error ?? reason);
       refreshCard(flight.projectId);
@@ -1143,7 +1175,7 @@ export function createLinearReporter(
         const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
         const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
         return await new Promise<LinearSnapshot>((resolve) => {
-          trigger(taskId, task.projectId, [], { resolve, afterSeq }, on);
+          trigger(taskId, task.projectId, [], { resolve, afterSeq }, on, signIns);
         });
       } catch (error) {
         log.warn({ err: error, taskId }, 'the Linear snapshot could not be read');
@@ -1388,8 +1420,9 @@ export function createLinearReporter(
         if (error instanceof LinearWriteError && error.refused) {
           log.warn({ err: error, taskId: flight.taskId }, 'Linear refused a reporter comment');
           if (error.signedOut && flight.accountId !== null) {
-            // Linear turned the sign-in away: the row is held, with no try spent, until the account signs in.
-            const found = foundSignedOut(flight.accountId);
+            // Linear turned the sign-in away: the row is held, with no try spent, until the account signs in or
+            // another account takes it.
+            const found = heldAfter(flight, flight.accountId);
             state.write((ctx) => {
               reopenLinearPost(
                 ctx,

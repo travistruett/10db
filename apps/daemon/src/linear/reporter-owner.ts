@@ -259,6 +259,9 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
       }
     },
 
+    // A run on a stand-in is that account's session: its usage, its limit, and its Linear answers.
+    account: (conv) => deps.runs.accountOf(conv.id),
+
     // A run is told what is owed in its first message, so there is nothing to carry over.
     digest: () => '',
     keepsResume: () => false,
