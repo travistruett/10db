@@ -33,6 +33,7 @@ import {
   RouterTokenMismatchError,
   type ControlClient,
 } from './control-client';
+import { createRoadWatch, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
 /** What Connect, Test and Disconnect do for the 10db window (`/review-router`). */
@@ -45,8 +46,6 @@ export interface RouterConnection {
   disconnecting(): boolean;
 }
 
-/** How long Test waits for one signed `hello` to come back through the tunnel. */
-const ROAD_WAIT_MS = 20_000;
 /** Between two checks: a tunnel that fails fast costs twenty probes, not two hundred. */
 const PROBE_GAP_MS = 1_000;
 /** How long Disconnect waits for the mailbox's last pull. */
@@ -257,7 +256,7 @@ export function createRouterConnection(deps: {
 
   /** Calls `POST /check` until it is ok or the road's wait is over; only the first hashes a password. */
   async function probe(address: string, install: ReviewInstallId): Promise<ReviewRoadTestDto> {
-    const started = deps.clock.now().getTime();
+    const watch = createRoadWatch(deps.clock.now().getTime());
     let first = true;
     for (;;) {
       let last: RouterCheckAnswer;
@@ -279,8 +278,14 @@ export function createRouterConnection(deps: {
       if (last.ok) return result(null, last);
       // The router counts only the door's own 401 as a refused signature.
       if (last.status === 401) return result(ReviewRoadFailure.DoorRefused, last);
-      if (deps.clock.now().getTime() - started >= ROAD_WAIT_MS)
-        return result(ReviewRoadFailure.TunnelDown, last);
+      switch (watch.after(last.status ?? null, deps.clock.now().getTime())) {
+        case RoadWait.GoOn:
+          break;
+        case RoadWait.Down:
+          return result(ReviewRoadFailure.TunnelDown, last);
+        case RoadWait.NotReached:
+          return result(ReviewRoadFailure.TunnelNotReached, last);
+      }
       await pause(PROBE_GAP_MS);
     }
   }
@@ -293,7 +298,10 @@ export function createRouterConnection(deps: {
     let tested: ReviewRoadTestDto;
     try {
       tested = await probe(current.address, current.install);
-      if (tested.failure === ReviewRoadFailure.TunnelDown) {
+      if (tested.failure === ReviewRoadFailure.TunnelNotReached) {
+        problem =
+          "Cloudflare hasn't reached the new tunnel yet: its name still answered 522 after a minute. This usually settles within a few minutes of Connect; Test again.";
+      } else if (tested.failure === ReviewRoadFailure.TunnelDown) {
         const road = deps.tunnel.status();
         problem =
           road.refusal ??
