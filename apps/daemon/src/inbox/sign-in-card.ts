@@ -169,7 +169,7 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
   deps.inbox.flag({
     projectId: failure.projectId,
     workstreamId: null,
-    tier: offer.options === undefined ? CardTier.Status : CardTier.Ask,
+    tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
@@ -204,7 +204,7 @@ export function raiseNoSignInOffer(deps: CardDeps, projectId: ProjectId): void {
   deps.inbox.flag({
     projectId,
     workstreamId: null,
-    tier: offer.options === undefined ? CardTier.Status : CardTier.Ask,
+    tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
@@ -247,7 +247,7 @@ export function applySignInSetupChoice(
   flagCard(ctx, {
     projectId,
     workstreamId: null,
-    tier: CardTier.Status,
+    tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
@@ -276,7 +276,7 @@ export function cannotSignInCard(
   deps.inbox.flag({
     projectId,
     workstreamId: null,
-    tier: CardTier.Status,
+    tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
