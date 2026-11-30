@@ -424,7 +424,9 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
   /**
    * Where a task that started at `start` would have started on `base`: the base itself for one that
    * started where the batch did, else the merge of its start with `base`, kept reachable at a 10db
-   * ref. Null when that merge conflicts or git refuses it; the task then keeps its start.
+   * ref. Null when that merge conflicts or git refuses it; the task then keeps its start. A fix
+   * batch starts on its pull request's own head, which holds work the base lacks, so its task's start
+   * is always that merge.
    */
   async function startOnBase(
     path: string,
@@ -432,8 +434,9 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     start: string,
     old: string | null,
     base: string,
+    fix: boolean,
   ): Promise<string | null> {
-    if (start === old) return base;
+    if (start === old && !fix) return base;
     return ctx.git
       .mergedCommit({
         repo: path,
@@ -448,12 +451,16 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
   /**
    * The batch now starts from `base`, which its branch holds, and so does each of its tasks, so their
    * changes read against the base they will merge onto. Only ever forward: a base branch forced back
-   * or sideways leaves both where they were.
+   * or sideways leaves both where they were. A fix batch's base is its pull request's head, which the
+   * base branch never holds: its tasks' starts move onto the merge of that head and the base, and the
+   * batch's own base stays, so the run's changes leave out what the base brought in.
    */
   async function moveBase(batch: BatchDto, path: string, base: string): Promise<void> {
     const old = getBatch(db, batch.id).baseSha;
     if (old === base) return;
-    if (old !== null && !(await ctx.git.isAncestor(path, old, base))) {
+    const fix = batch.ciFixOf !== null;
+    const forward = old === null || (await ctx.git.isAncestor(path, old, base));
+    if (!forward && !fix) {
       ctx.logger.info({ batchId: batch.id, old, base }, 'batch base not moved back');
       return;
     }
@@ -461,7 +468,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     for (const ws of listWorkstreams(db, { batchId: batch.id })) {
       const start = getWorkstreamRow(db, ws.id).baseHead;
       if (start === null || start === base) continue;
-      const to = await startOnBase(path, ws.id, start, old, base);
+      const to = await startOnBase(path, ws.id, start, old, base, fix);
       if (to === null) {
         ctx.logger.warn(
           { batchId: batch.id, workstreamId: ws.id },
@@ -472,7 +479,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       starts.set(ws.id, { from: start, to });
     }
     ctx.state.write((w) => {
-      patchBatch(w, batch.id, { baseSha: base });
+      if (forward) patchBatch(w, batch.id, { baseSha: base });
       for (const [id, { from, to }] of starts)
         if (getWorkstreamRow(w.tx, id).baseHead === from)
           patchWorkstream(w, id, null, { baseHead: to });
