@@ -782,9 +782,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       };
     },
     busy: () =>
-      [...runtimes.values()]
-        .filter((rt) => BUSY.has(rt.state) && !isErrand(rt))
-        .map((rt) => rt.id),
+      [...runtimes.values()].filter((rt) => BUSY.has(rt.state) && !isErrand(rt)).map((rt) => rt.id),
     parked: (id) => runtimeOf(id).parked,
     settled,
     async retire(id) {

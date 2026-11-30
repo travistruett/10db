@@ -249,11 +249,7 @@ export function judgeChatCall(
  * and an edit inside the chat's root, which needs the folder hold the turn took. A call after the turn gave
  * the hold back is refused whoever makes it, a background agent's included.
  */
-export function judgeFullAccessCall(
-  call: ChatCall,
-  root: string,
-  folder: ChatPlace,
-): ShapeVerdict {
+export function judgeFullAccessCall(call: ChatCall, root: string, folder: ChatPlace): ShapeVerdict {
   if (HARNESS_TOOLS.has(call.toolName)) return ALLOW;
   if (!folder.holds()) {
     const named = editPathOf(call.toolName, call.input);
