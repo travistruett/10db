@@ -98,7 +98,9 @@ export const queueWait = {
     endless: false,
     on: null,
   }),
-  account: (why: 'signing in' | 'reading its models' | 'not ready' | 'blocked'): FoundWait => ({
+  account: (
+    why: 'signing in' | 'reading its models' | 'not ready' | 'blocked' | 'unable to start sessions',
+  ): FoundWait => ({
     kind: QueueWaitKind.Account,
     line:
       why === 'blocked'

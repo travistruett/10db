@@ -29,6 +29,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
+import { startWait } from '../runner';
 
 type DeadlockPairs = ReturnType<ReturnType<typeof queuingPairsReader>>;
 
@@ -60,6 +61,8 @@ export interface TickReads {
   openPasses(): readonly OpenPass[];
   /** Whether the run has had a session. */
   hasSession(id: WorkstreamId): boolean;
+  /** When the run may start again after sessions that failed before their first prompt; null when it waits for nothing. */
+  startsAfter(id: WorkstreamId): Date | null;
   /** What the task's dependencies still wait for; empty for a task with none, which reads nothing. */
   dependencyWaits(taskId: TaskId): readonly DependencyWait[];
   claimConflict(ask: ClaimAsk): ReturnType<typeof claimConflictIn>;
@@ -87,6 +90,7 @@ export function createTickReads(db: DbReader): TickReads {
   let active: ProjectDto[] | null = null;
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
   const waits = new Map<TaskId, readonly DependencyWait[]>();
+  const startsAfter = new Map<WorkstreamId, Date | null>();
 
   const livePasses = (): PassDto[] => (live ??= listLivePasses(db));
 
@@ -117,6 +121,12 @@ export function createTickReads(db: DbReader): TickReads {
       });
     },
     hasSession: (id) => read.started.has(id),
+    startsAfter(id) {
+      // A run with no session has none to have failed; read the others' sessions once per tick.
+      if (!read.started.has(id)) return null;
+      if (!startsAfter.has(id)) startsAfter.set(id, startWait(db, id).until);
+      return startsAfter.get(id) ?? null;
+    },
     dependencyWaits(taskId) {
       if (!read.dependents.has(taskId)) return [];
       const known = waits.get(taskId) ?? dependencyWaits(db, taskId);

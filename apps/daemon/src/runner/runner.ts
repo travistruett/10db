@@ -317,6 +317,7 @@ import {
   createPermissionBroker,
   raiseGateHostCards,
   createProjectMcpReader,
+  failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
   postNotice,
@@ -494,6 +495,7 @@ import {
   resumedSessionOf,
   withUndelivered,
 } from './next-action';
+import { neverStarted, START_WAITS_BEFORE_ASK, startWait, unsentExit } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
 import { takesPictures, taskInLocalCopy } from '../pictures';
 import { checkTaskAnchors } from '../plan-record';
@@ -621,7 +623,10 @@ export interface RunnerOptions {
   /** Builds each session's launch, and the env the gate runs in. */
   readonly launcher: Pick<Launcher, 'projectEnv' | 'session' | 'probe'>;
   /** Usage limits, refusals and the monthly cap, per account. */
-  readonly accounts: Pick<AccountRuntime, 'blocked' | 'rateLimited' | 'refused' | 'sessionEnded'> &
+  readonly accounts: Pick<
+    AccountRuntime,
+    'blocked' | 'rateLimited' | 'refused' | 'sessionEnded' | 'startFailed' | 'startedClean'
+  > &
     Pick<AccountPreparer, 'prepare'> &
     Pick<AccountLimits, 'usageReported'>;
   /** One start at a time on a subscription account. */
@@ -838,12 +843,16 @@ type Outcome =
       readonly kind: 'crashed';
       readonly message: string;
       readonly providerSessionId: string | null;
+      /** The adapter sent no prompt and the cause may pass: the run waits and tries again (`startWait`). */
+      readonly beforeFirstTurn?: true;
     }
   | {
       /** A billing check refused the session; a retry would be refused the same way. */
       readonly kind: 'refused';
       readonly message: string;
       readonly providerSessionId: string | null;
+      /** As `crashed`: a start that failed transiently, which `refused` carries when the adapter ended it so. */
+      readonly beforeFirstTurn?: true;
       /** What the run fails as; a refusal that names none is a session that failed. */
       readonly failure?: WorkstreamFailure;
     }
@@ -1546,6 +1555,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         { state: S.Failed, failureKind: kind ?? null },
         secondReviewRequested(db, row.id),
       ),
+      // A run that never sent a prompt has no work to ship, with or without it.
+      neverStarted(db, row.id),
     );
     const oom = outOfMoves
       ? outOfMovesFields({
@@ -1559,8 +1570,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
+      const cause = failureCauseLine(kind ?? null);
       flagFailedRun(ctx, row, {
-        body: reason,
+        body: cause === null ? reason : `${cause}\n\n${reason}`,
         ...(options ? { options } : {}),
         ...(batch || oom || review || lane
           ? {
@@ -2953,6 +2965,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       case 'refused':
       case 'background_hung':
+        if (outcome.kind === 'refused' && outcome.beforeFirstTurn) {
+          waitToStartAgain(id, ctl, outcome);
+          return;
+        }
         // A retry would hang the same way, and the work it left is for the builder to see.
         fail(id, ctl.fence, {
           kind:
@@ -2963,6 +2979,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
         return;
       case 'crashed': {
+        if (outcome.beforeFirstTurn) {
+          waitToStartAgain(id, ctl, outcome);
+          return;
+        }
         const attempts = row.recoveryAttempts + 1;
         if (attempts > opts.limits.maxRecoveryAttempts) {
           fail(id, ctl.fence, {
@@ -2997,6 +3017,38 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       }
     }
+  }
+
+  /**
+   * A session ended before the adapter sent any prompt, on a cause that may pass: the run goes back to the
+   * queue with its next action and its recovery attempts as they were, and the scheduler holds it for
+   * `startWait`. The account's card says what is wrong; nothing ran, so the daily ceiling is not charged.
+   */
+  function waitToStartAgain(
+    id: WorkstreamId,
+    ctl: Control,
+    outcome: Extract<Terminal, { kind: 'crashed' | 'refused' }>,
+  ): void {
+    const row = getWorkstreamRow(db, id);
+    opts.state.write((ctx) => {
+      transitionWorkstream(ctx, id, {
+        to: S.Recovering,
+        fence: ctl.fence,
+        reason: outcome.message.slice(0, 200),
+      });
+      transitionWorkstream(ctx, id, {
+        to: S.Queued,
+        fence: ctl.fence,
+        reason: 'waiting to start the session again',
+      });
+      clearLease(ctx, id);
+    });
+    const account = getAccountRow(db, ctl.accountId);
+    opts.accounts.startFailed(account, row.projectId, {
+      cause: outcome.message,
+      // The session just ended is recorded by `finishSession`, so it is already among the waits.
+      asks: startWait(db, id).waits >= START_WAITS_BEFORE_ASK,
+    });
   }
 
   /**
@@ -4832,10 +4884,22 @@ export function createRunner(opts: RunnerOptions): Runner {
       });
     };
     let outcome: Outcome;
+    /** Whether the session has shown the account takes prompts: its card about failed starts is closed. */
+    let tookPrompt = false;
     try {
       for await (const event of meteredItems(WorkKind.SessionEvent, handle.events, (item) =>
         EVENTS_THAT_AWAIT.has(item.type) ? null : `session event ${item.type}`,
       )) {
+        if (
+          !tookPrompt &&
+          (event.type === 'message' ||
+            event.type === 'text_delta' ||
+            event.type === 'tool_call' ||
+            event.type === 'turn_complete')
+        ) {
+          tookPrompt = true;
+          opts.accounts.startedClean(getAccountRow(db, ctl.accountId));
+        }
         switch (event.type) {
           case 'started': {
             st.providerSessionId = event.providerSessionId;
@@ -5322,6 +5386,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'refused',
                     message: event.message ?? 'The lane sandbox could not start',
                     providerSessionId: st.providerSessionId,
+                    ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Error:
@@ -5330,6 +5395,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'crashed',
                     message: event.message ?? 'the session stopped unexpectedly',
                     providerSessionId: st.providerSessionId,
+                    ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Completed:
@@ -5450,7 +5516,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       endSession(
         ctx,
         sessionId,
-        outcome.kind === 'stopped' && outcome.reason === 'shutdown' ? 'shutdown' : outcome.kind,
+        outcome.kind === 'stopped' && outcome.reason === 'shutdown'
+          ? 'shutdown'
+          : (outcome.kind === 'crashed' || outcome.kind === 'refused') && outcome.beforeFirstTurn
+            ? unsentExit(outcome.kind)
+            : outcome.kind,
       );
       patchWorkstream(ctx, id, ctl.fence, {
         currentSessionId: null,

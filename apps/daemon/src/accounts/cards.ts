@@ -67,7 +67,7 @@ function detail(
 const agentOf = (account: Pick<AccountRow, 'kind' | 'label' | 'settings'>): string =>
   requireHarness(account) === Provider.Codex ? 'Codex' : 'Claude Code';
 
-function signInAgain(account: AccountRow): string {
+export function signInAgain(account: AccountRow): string {
   if (signsInWithLogin(account.kind)) return `Sign in again with: ${signInCommandFor(account)}`;
   if (account.kind === AccountKind.Bedrock) {
     const settings = BedrockSettings.safeParse(account.settings);
@@ -524,5 +524,43 @@ export function credentialsCard(account: AccountRow, refusal: AccountRefusal): A
     foldKey: accountFoldKey(account.id, AccountProblem.WrongCredentials),
     detail: detail(account, null, AccountProblem.WrongCredentials, null),
     options: [checkAgain(account)],
+  };
+}
+
+/** The detail key a start-failure card is found by: the account it speaks for and whether it asks. */
+export const START_FAILED_DETAIL = 'startFailed';
+const START_FAILED = 'start_failed';
+
+/** The fold key of an account's start-failure card; one per account in each project. */
+export const startFailedFoldKey = (id: AccountId): string => accountFoldKey(id, START_FAILED);
+
+/**
+ * Sessions on the account failed before their first prompt, on a cause that may pass: its runs wait 1, 5
+ * and then 15 minutes between tries. A status until a run has waited three times, an ask after. It closes
+ * when a session on the account takes a turn, or when no run is waiting any more.
+ */
+export function startFailedCard(account: AccountRow, cause: string, asks: boolean): AccountCard {
+  const why = cause.replace(/\s*No (prompt|message) was sent\.?\s*$/, '').replace(/[.\s]+$/, '');
+  return {
+    tier: asks ? CardTier.Ask : CardTier.Status,
+    urgency: asks ? Urgency.High : Urgency.Normal,
+    closesWhen: {
+      by: 'withdrawn',
+      when: 'a session on the account sends its first prompt, or no run on it waits to start (accounts/stale-cards)',
+    },
+    decision: decidedByBuilder(BuilderOwns.YourHands),
+    title: `${account.label} can't start sessions: ${why}`,
+    body: [
+      `${agentOf(account)} did not get as far as its first prompt, so nothing ran and nothing was lost.`,
+      asks
+        ? `${account.label}'s work keeps waiting and 10db tries again every 15 minutes.`
+        : `${account.label}'s work waits and 10db tries again after 1 minute, then 5, then 15.`,
+      `${signInAgain(account)} This card closes itself when a session starts.`,
+    ].join(' '),
+    foldKey: startFailedFoldKey(account.id),
+    detail: {
+      ...detail(account, null, null, null),
+      [START_FAILED_DETAIL]: { accountId: account.id, ask: asks },
+    },
   };
 }

@@ -50,6 +50,8 @@ export interface FakeSessionCore {
     message: string | null,
     refusal?: AccountRefusal,
     basis?: ModelMarkBasis,
+    /** Ends before any prompt went out, on a cause that may pass: the end says so (`beforeFirstTurn`). */
+    unsent?: boolean,
   ): void;
   ended(): boolean;
   onEnd(cleanup: () => void): void;
@@ -81,7 +83,7 @@ export function createFakeSessionCore(): FakeSessionCore {
     emit(event) {
       if (!isEnded) channel.push(event);
     },
-    end(reason, message, refusal, basis) {
+    end(reason, message, refusal, basis, unsent) {
       if (isEnded) return;
       isEnded = true;
       channel.push({
@@ -90,6 +92,7 @@ export function createFakeSessionCore(): FakeSessionCore {
         message,
         ...(refusal ? { refusal } : {}),
         ...(basis ? { refusalBasis: basis } : {}),
+        ...(unsent === true ? { beforeFirstTurn: true as const } : {}),
       });
       channel.end();
       for (const cleanup of cleanups) cleanup();
@@ -171,8 +174,8 @@ export function runFakeLaneSession(
   const emit = (event: SessionEvent): void => {
     core.emit(event);
   };
-  const end: FakeSessionCore['end'] = (reason, message, refusal, basis) => {
-    core.end(reason, message, refusal, basis);
+  const end: FakeSessionCore['end'] = (reason, message, refusal, basis, unsent) => {
+    core.end(reason, message, refusal, basis, unsent);
   };
   const abort = new AbortController();
   const messages: string[] = [];
@@ -577,6 +580,9 @@ export function runFakeLaneSession(
         return 'continue';
       case 'crash':
         end('error', step.message);
+        return 'halt';
+      case 'start_fails':
+        end('error', step.message, undefined, undefined, true);
         return 'halt';
       case 'billing_refused':
         end(SessionEndReason.BillingRefused, step.message);

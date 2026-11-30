@@ -23,6 +23,7 @@ import { moveTargets, projectsWithWork } from './moves';
 import { usageLimitEnd, type AccountPause, type AccountPauses, type PauseRequest } from './pauses';
 import { unready } from './readiness';
 import { closeSettledCards } from './stale-cards';
+import { createStartFailures } from './start-failures';
 
 /** What the scheduler and the runner ask about an account before and after a session. */
 export interface AccountRuntime {
@@ -34,6 +35,19 @@ export interface AccountRuntime {
   refused(account: AccountRow, projectId: ProjectId, refusal: AccountRefusal): void;
   /** A session on it ended: an open cap card shows the spend so far. */
   sessionEnded(account: AccountRow, projectId: ProjectId): void;
+  /** A session on it ended before its first prompt, on a cause that may pass: its card says so. */
+  startFailed(
+    account: AccountRow,
+    projectId: ProjectId,
+    input: { readonly cause: string; readonly asks: boolean },
+  ): void;
+  /** A session on it sent its first prompt: the card about failed starts closes. */
+  startedClean(account: AccountRow): void;
+  /**
+   * Closes the failed-start cards no queued run waits for any more (stopped, cancelled or moved away);
+   * `waiting` says whether a queued run of the project waits to start on the account.
+   */
+  closeIdleStartCards(waiting: (accountId: AccountId, projectId: ProjectId) => boolean): number;
   isPaused(accountId: AccountId): boolean;
   /** It was saved: a cap or refusal pause ends, and the next check decides again. */
   saved(accountId: AccountId, answering?: InboxItemId): void;
@@ -50,6 +64,7 @@ export function createAccountRuntime(opts: {
   // Projects already given the cap card of the account's current cap pause, so a card the builder
   // dismissed is not raised again while the pause lasts.
   const capCarded = new Map<AccountId, Set<ProjectId>>();
+  const startFailures = createStartFailures({ db, inbox: opts.inbox });
 
   /** A cap pause holds every project on the account; each gets its own card (accounts spec §6). */
   function ensureCapCard(account: AccountRow, projectId: ProjectId, pause: PauseRequest): void {
@@ -186,6 +201,13 @@ export function createAccountRuntime(opts: {
           return;
       }
     },
+    startFailed: (account, projectId, input) => {
+      startFailures.failed(account, projectId, input);
+    },
+    startedClean: (account) => {
+      startFailures.clean(account);
+    },
+    closeIdleStartCards: (waiting) => startFailures.closeUnlessWaiting(waiting),
     isPaused: (accountId) => opts.pauses.pausedFor(accountId) !== null,
     saved(accountId, answering) {
       // A ready account no longer needs the cards that asked the builder to make it ready.

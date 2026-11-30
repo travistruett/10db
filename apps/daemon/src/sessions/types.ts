@@ -491,6 +491,12 @@ export type SessionEvent =
        * `wording` is an error's text alone, which a later session settles.
        */
       readonly refusalBasis?: ModelMarkBasis;
+      /**
+       * The session ended on a cause that may pass by itself (an unanswered account read, a start that
+       * died) before any prompt was handed to the agent, so nothing was run and a retry costs nothing.
+       * Set only by an adapter that knows both; absent means the session is charged as a crash.
+       */
+      readonly beforeFirstTurn?: true;
     };
 
 /**

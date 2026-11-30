@@ -852,7 +852,7 @@ function startSession(
   const onDenied = (toolUseId: string, denial: ClaudeDenial): void => {
     for (const event of toolCalls.deny(toolUseId, denial)) emit(event);
   };
-  const end = (reason: SessionEndReason, message: string | null): void => {
+  const end = (reason: SessionEndReason, message: string | null, transientStart = false): void => {
     if (ended) return;
     ended = true;
     toolCalls.clear();
@@ -864,6 +864,8 @@ function startSession(
         type: 'ended',
         reason,
         message,
+        // Claude Code died before the prompt went in: nothing ran, so the runner waits and tries again.
+        ...(transientStart && !promptSent ? { beforeFirstTurn: true as const } : {}),
         ...(failureRefusal && reason === SessionEndReason.AccountRefused
           ? { refusal: failureRefusal }
           : {}),
@@ -1398,7 +1400,7 @@ function startSession(
       if (session.profile === 'lane' && !started) await accountStep;
       if (failure) end(failureReason, failure);
       else if (stopRequested) end('stopped', null);
-      else end('error', message);
+      else end('error', message, true);
     }
   };
   void pump();

@@ -102,12 +102,18 @@ export function batchCardFields(
    * rejected it too (`shipAnywayOffered`), so the card says only what the builder can do meanwhile.
    */
   shipAnyway = true,
+  /** The run never sent a prompt: only Retry makes sense, so the ship answers are left out. */
+  neverStarted = false,
 ): { options: InboxOption[]; detail: Record<string, Json> } | null {
   if (row.batchId === null) return null;
   const card = { batchId: row.batchId, workstreamId: row.id };
   const offered = revert ? REVERTED_OPTIONS : OPTIONS;
   return {
-    options: offered.filter((o) => shipAnyway || o.label !== BatchCardChoice.ShipAnyway),
+    options: offered.filter((o) =>
+      neverStarted
+        ? o.label === BatchCardChoice.Retry
+        : shipAnyway || o.label !== BatchCardChoice.ShipAnyway,
+    ),
     detail: {
       [BATCH_CARD_DETAIL]: revert
         ? { ...card, revert, ...(covers ? { covers: [...covers] } : {}) }

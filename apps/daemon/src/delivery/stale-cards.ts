@@ -168,3 +168,36 @@ export function resolveShipCards(db: DbReader, inbox: InboxService, batch: Batch
     when.event === 'batch_shipped' && when.batchId === batch.id ? `"${batch.title}" shipped` : null,
   );
 }
+
+/**
+ * Closes the open failed-run card of every task that has a newer run than the one the card names: the
+ * builder or 10db started the task again, so the failure is no longer the task's state and no card waits
+ * on its batch to end. Returns how many it closed.
+ */
+export function resolveRerunFailedCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Flag || !isFailedRunTitle(item.title)) continue;
+    const newer = item.targets.some((t) => {
+      try {
+        const run = getWorkstreamRow(db, t.workstreamId);
+        const { workstreamId } = getTask(db, run.taskId);
+        return (
+          workstreamId !== null &&
+          workstreamId !== run.id &&
+          getWorkstreamRow(db, workstreamId).createdAt > run.createdAt
+        );
+      } catch (error) {
+        if (error instanceof NotFoundError) return false;
+        throw error;
+      }
+    });
+    if (!newer) continue;
+    inbox.resolve(item.id, 'The task has a newer run');
+    closed += 1;
+  }
+  return closed;
+}

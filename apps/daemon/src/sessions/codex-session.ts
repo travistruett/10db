@@ -212,10 +212,18 @@ class StartRefused extends Error {
   override readonly name = 'StartRefused';
   readonly reason: SessionEndReason;
   readonly refusal: AccountRefusal | undefined;
-  constructor(reason: SessionEndReason, message: string, refusal?: AccountRefusal) {
+  /** The check failed for a cause that may pass on its own (an unanswered read), so a retry costs nothing. */
+  readonly transient: boolean;
+  constructor(
+    reason: SessionEndReason,
+    message: string,
+    refusal?: AccountRefusal,
+    transient = false,
+  ) {
     super(message);
     this.reason = reason;
     this.refusal = refusal;
+    this.transient = transient;
   }
 }
 
@@ -268,6 +276,8 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   let rpc: CodexRpc | null = null;
   let done = false;
   let started = false;
+  /** Set just before the first prompt is handed to Codex. */
+  let firstTurnSent = false;
   /** Refused calls shown so far, so two refused calls of one script keep distinct ids. */
   let refusals = 0;
   /** `stop` was called: the process is expected to end, and what it says no longer matters. */
@@ -352,10 +362,18 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     reason: SessionEndReason,
     message: string | null,
     refusal?: AccountRefusal,
+    transientStart = false,
   ): void => {
     if (done) return;
     done = true;
-    events.push({ type: 'ended', reason, message, ...(refusal ? { refusal } : {}) });
+    events.push({
+      type: 'ended',
+      reason,
+      message,
+      ...(refusal ? { refusal } : {}),
+      // Only a transient failure before any prompt went out: the runner waits and tries again.
+      ...(transientStart && !firstTurnSent ? { beforeFirstTurn: true as const } : {}),
+    });
     events.end();
     rpc?.close();
     // Closing the socket refuses every call still waiting on a card, and an escalation's card goes too.
@@ -443,7 +461,12 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         `${refusal.message}. ${NO_PROMPT}`,
         refusal,
       );
-    throw new StartRefused(SessionEndReason.Error, `${unread.message}. ${printed}. ${NO_PROMPT}`);
+    throw new StartRefused(
+      SessionEndReason.Error,
+      `${unread.message}. ${printed}. ${NO_PROMPT}`,
+      undefined,
+      true,
+    );
   };
 
   /**
@@ -1210,6 +1233,8 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     events.push({ type: 'started', providerSessionId: thread.thread.id, pid: child.pid ?? null });
     events.push({ type: 'commands', commands: CODEX_COMMANDS });
     const notes = await signedOutNotes(thread.thread.id);
+    // Set before the call: a prompt that may have gone out is never a start failure.
+    firstTurnSent = true;
     try {
       await startTurn(thread.thread.id, {
         text: notes.length === 0 ? spec.prompt : `${notes.join('\n')}\n\n${spec.prompt}`,
@@ -1229,19 +1254,21 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   sends = run().catch((error: unknown) => {
     if (error instanceof SessionOver) return;
     if (error instanceof StartRefused) {
-      finish(error.reason, error.message, error.refusal);
+      finish(error.reason, error.message, error.refusal, error.transient);
       return;
     }
     // A start that cannot finish its checks is refused, not a crash the runner would retry.
     const failed = started ? SessionEndReason.Error : SessionEndReason.SandboxRefused;
     if (error instanceof CallTimeout) {
-      finish(failed, `${error.message}.${unlessStarted(started)}`);
+      finish(failed, `${error.message}.${unlessStarted(started)}`, undefined, true);
       return;
     }
     if (error instanceof CodexRpcError) {
       finish(
         failed,
         `Codex could not start the session. ${noAccountWhy(START_CALL_MS, [stderrTail], spec.account.harness).printed}.${unlessStarted(started)}`,
+        undefined,
+        true,
       );
       return;
     }

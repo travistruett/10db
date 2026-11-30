@@ -97,6 +97,7 @@ import {
 } from '@10db/db';
 import { readSkillBody } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startWait } from './start-wait';
 import {
   BACKGROUND_DONE_NUDGE,
   BACKGROUND_DONE_NUDGE_READ_ONLY,
@@ -2324,6 +2325,35 @@ const recordSpecs = (): LaneSessionSpec[] => {
   };
   return specs;
 };
+
+describe('a start that sent no prompt', () => {
+  // Escaped bug: a two-minute provider timeout used six runs' retries in 68 seconds and left six failed cards.
+  const startFails = {
+    do: 'start_fails' as const,
+    message: 'Codex could not read the account (account/read). No prompt was sent.',
+  };
+
+  it('waits and tries again without charging a recovery attempt, and six runs raise one account card', async () => {
+    const titles = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
+    engine = await createTestEngine(Object.fromEntries(titles.map((t) => [t, [[startFails]]])), {
+      areas: titles.map((t) => ({ name: t.toLowerCase(), globs: [`src/${t.toLowerCase()}/**`] })),
+    });
+    const runs = titles.map((title) => engine.addTask(title, [title.toLowerCase()]).workstream);
+    for (const run of runs) {
+      engine.launch(run.id);
+      await engine.runner.idle();
+    }
+
+    for (const run of runs) {
+      expect(ws(run.id)).toMatchObject({ state: 'QUEUED', recoveryAttempts: 0 });
+      expect(startWait(engine.store.db, run.id)).toMatchObject({ waits: 1 });
+    }
+    const open = listInbox(engine.store.db, { states: ['OPEN'] });
+    expect(open.map((card) => card.title)).toEqual([
+      expect.stringContaining("can't start sessions: Codex could not read the account"),
+    ]);
+  });
+});
 
 describe('moving accounts', () => {
   it("briefs for the account a lane moved to, session by session, with a task's kinds' skills named for Claude and inlined for Codex", async () => {
