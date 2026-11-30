@@ -1572,7 +1572,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null);
       flagFailedRun(ctx, row, {
-        body: cause === null ? reason : `${cause}\n\n${reason}`,
+        body: cause === null ? reason : `${reason}\n\n${cause}`,
         ...(options ? { options } : {}),
         ...(batch || oom || review || lane
           ? {

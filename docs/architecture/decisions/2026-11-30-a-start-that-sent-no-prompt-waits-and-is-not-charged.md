@@ -20,7 +20,7 @@
   waited three times and an ask after (the status is withdrawn and the ask raised, and an ask is never made a
   status again). It names the provider's own fix and closes when a session on the account shows model output, or
   when no queued run on the account waits any more.
-- A failed-run card opens with its cause (from `failure_kind`), offers only Retry for a run that never sent a
+- A failed-run card ends with its cause (from `failure_kind`), offers only Retry for a run that never sent a
   prompt, and closes when its task has a newer run.
 
 ## Why
