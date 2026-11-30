@@ -37,7 +37,9 @@ that sends `Origin: tauri://localhost` (`windowOrigin`), with the shell's host l
 process (`fakeTauriShell` in `tauri-window.ts`). It adds the Mac as its host by name and code in Settings › Host, checks every request
 then goes to the host and no URL or web storage holds the token, and that the rail names the host. The switcher's This
 Mac reloads onto this Mac's daemon with no request to the host; with the stand-in closed, choosing the host shows
-it unreachable with Retry and Use This Mac; a faked newer `/health` shows which side is older. Revoke on the main
+it unreachable with Retry and Use This Mac, and with the window's clock paused (installed when the page opens, so
+its own one-second retries can't fire, and the host's `/health` refused until the click, so a try already in
+flight can't reach the stand-in first and take the Retry button away) Retry's own `/health` reaches the restarted stand-in; a faked newer `/health` shows which side is older. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
 `prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
 

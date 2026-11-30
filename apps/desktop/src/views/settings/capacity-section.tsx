@@ -1,9 +1,11 @@
 import {
+  CapacityField,
   DEFAULT_CAPACITY_SETTINGS,
   GATE_SLOTS_MAX,
   type CapacitySettingsDto,
+  type CapacitySettingsInput,
 } from '@10db/contracts';
-import { Button, Group, NumberInput, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, NumberInput, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import {
@@ -107,6 +109,44 @@ function Suggestion({
   );
 }
 
+function fieldLabel(field: CapacityField, machineCap: string): string {
+  switch (field) {
+    case CapacityField.MachineLaneCap:
+      return machineCap;
+    case CapacityField.DiskFloorGb:
+      return DISK_LABEL;
+    case CapacityField.GateSlots:
+      return GATES_LABEL;
+  }
+}
+
+/** Names the saved limits the daemon couldn't read, which run on the values shown, and saves those. */
+function UnreadableAlert({
+  fields,
+  machineCap,
+  saving,
+  onSave,
+}: {
+  readonly fields: readonly CapacityField[];
+  readonly machineCap: string;
+  readonly saving: boolean;
+  readonly onSave: () => void;
+}) {
+  return (
+    <Alert color="yellow" title="10db couldn't read some saved limits">
+      <Stack gap="xs" align="flex-start">
+        <Text size="sm">
+          {fields.map((field) => fieldLabel(field, machineCap)).join(', ')}. 10db is using the
+          values shown.
+        </Text>
+        <Button size="compact-sm" variant="default" loading={saving} onClick={onSave}>
+          Save These Values
+        </Button>
+      </Stack>
+    </Alert>
+  );
+}
+
 /** One read-only line per project or account: its name, and the cap set there. */
 function CapList({
   rows,
@@ -147,6 +187,11 @@ export function CapacitySection() {
   const projects = useProjects();
   const accounts = useAccounts();
   const current: CapacitySettingsDto = capacity.data ?? DEFAULT_CAPACITY_SETTINGS;
+  const limits: CapacitySettingsInput = {
+    machineLaneCap: current.machineLaneCap,
+    diskFloorGb: current.diskFloorGb,
+    gateSlots: current.gateSlots,
+  };
   const loaded = capacity.data !== undefined;
   const projectRows = (projects.data ?? []).map((p) => ({
     id: p.id,
@@ -159,6 +204,16 @@ export function CapacitySection() {
   return (
     <Stack gap="xl">
       <SettingsCard title={host?.name ?? 'This Mac'} description={factsLine}>
+        {current.unreadable.length === 0 ? null : (
+          <UnreadableAlert
+            fields={current.unreadable}
+            machineCap={machineCap}
+            saving={save.isPending}
+            onSave={() => {
+              save.mutate(limits);
+            }}
+          />
+        )}
         <SettingRow
           label={machineCap}
           description={`Across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.machineLaneCap)}; applies from the next task start.`}
@@ -172,7 +227,7 @@ export function CapacitySection() {
                     value={current.machineLaneCap}
                     disabled={!loaded}
                     onUse={(machineLaneCap) => {
-                      save.mutate({ ...current, machineLaneCap });
+                      save.mutate({ ...limits, machineLaneCap });
                     }}
                   />
                 ),
@@ -187,7 +242,7 @@ export function CapacitySection() {
             max={32}
             disabled={!loaded}
             onSave={(machineLaneCap) => {
-              save.mutate({ ...current, machineLaneCap });
+              save.mutate({ ...limits, machineLaneCap });
             }}
           />
         </SettingRow>
@@ -204,7 +259,7 @@ export function CapacitySection() {
                     value={current.gateSlots}
                     disabled={!loaded}
                     onUse={(gateSlots) => {
-                      save.mutate({ ...current, gateSlots });
+                      save.mutate({ ...limits, gateSlots });
                     }}
                   />
                 ),
@@ -219,7 +274,7 @@ export function CapacitySection() {
             max={GATE_SLOTS_MAX}
             disabled={!loaded}
             onSave={(gateSlots) => {
-              save.mutate({ ...current, gateSlots });
+              save.mutate({ ...limits, gateSlots });
             }}
           />
         </SettingRow>
@@ -236,7 +291,7 @@ export function CapacitySection() {
             suffix=" GB"
             disabled={!loaded}
             onSave={(diskFloorGb) => {
-              save.mutate({ ...current, diskFloorGb });
+              save.mutate({ ...limits, diskFloorGb });
             }}
           />
         </SettingRow>

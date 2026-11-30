@@ -17,16 +17,20 @@ export function parseFileVault(stdout: string): boolean | null {
   return match[1] === 'On';
 }
 
+type AutoRestart = Pick<PowerFactsDto, 'restartsAfterPowerFailure' | 'restartUnreadable'>;
+
 /**
- * Restart after a power failure from `pmset -g`: its `autorestart` line, 1 or 0. A Mac without the setting (a
- * laptop) prints no such line, which is null.
+ * Restart after a power failure from `pmset -g`'s stdout, or null when the tool failed: its `autorestart`
+ * line, 1 or 0. A Mac without the setting (a laptop) prints no such line, which reads as null and readable.
+ * A failed run or any other value is unreadable.
  */
-export function parseAutoRestart(stdout: string): boolean | null {
+export function readAutoRestart(stdout: string | null): AutoRestart {
+  if (stdout === null) return { restartsAfterPowerFailure: null, restartUnreadable: true };
   const match = /^\s*autorestart\s+(\S+)\s*$/m.exec(stdout);
-  if (match === null) return null;
-  if (match[1] === '1') return true;
-  if (match[1] === '0') return false;
-  return null;
+  if (match === null) return { restartsAfterPowerFailure: null, restartUnreadable: false };
+  if (match[1] === '1') return { restartsAfterPowerFailure: true, restartUnreadable: false };
+  if (match[1] === '0') return { restartsAfterPowerFailure: false, restartUnreadable: false };
+  return { restartsAfterPowerFailure: null, restartUnreadable: true };
 }
 
 /** Runs a macOS tool with no shell; stdout, or null when it can't run, exits non-zero or times out. */
@@ -44,14 +48,16 @@ function runTool(file: string, args: readonly string[]): Promise<string | null> 
 }
 
 async function readNow(): Promise<PowerFactsDto> {
-  if (process.platform !== 'darwin') return { fileVault: null, restartsAfterPowerFailure: null };
+  if (process.platform !== 'darwin') {
+    return { fileVault: null, restartsAfterPowerFailure: null, restartUnreadable: true };
+  }
   const [fileVault, pmset] = await Promise.all([
     runTool('/usr/bin/fdesetup', ['status']),
     runTool('/usr/bin/pmset', ['-g']),
   ]);
   return {
     fileVault: fileVault === null ? null : parseFileVault(fileVault),
-    restartsAfterPowerFailure: pmset === null ? null : parseAutoRestart(pmset),
+    ...readAutoRestart(pmset),
   };
 }
 

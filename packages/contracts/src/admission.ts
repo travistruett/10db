@@ -33,15 +33,25 @@ export type AdmissionDto = z.infer<typeof AdmissionDto>;
 /** The most gates Settings › Capacity, or `TENDB_GATE_SLOTS`, lets run at once. */
 export const GATE_SLOTS_MAX = 64;
 
+/** A saved Capacity limit, as `CapacitySettingsDto.unreadable` names it. */
+export const CapacityField = {
+  MachineLaneCap: 'machineLaneCap',
+  DiskFloorGb: 'diskFloorGb',
+  GateSlots: 'gateSlots',
+} as const;
+export type CapacityField = (typeof CapacityField)[keyof typeof CapacityField];
+
 /**
  * Settings › This Mac › Capacity: the lane cap across all projects, the free-disk floor and the gates
  * at once. `GET /settings/capacity` answers the values in effect, so `gateSlots` is the limit the
- * slots hold now, which `TENDB_GATE_SLOTS` sets until a value is saved here.
+ * slots hold now, which `TENDB_GATE_SLOTS` sets until a value is saved here. `unreadable` names each
+ * saved limit that couldn't be read and reads as its default; a save clears it.
  */
 export const CapacitySettingsDto = z.object({
   machineLaneCap: z.number().int().min(1).max(32),
   diskFloorGb: z.number().int().min(1).max(10_000),
   gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX).default(1),
+  unreadable: z.array(z.enum(CapacityField)).default([]),
 });
 export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
 
@@ -49,7 +59,7 @@ export type CapacitySettingsDto = z.infer<typeof CapacitySettingsDto>;
  * `PUT /settings/capacity`'s body. An app older than Gates at Once sends no `gateSlots`, and the
  * limit in effect stays, rather than reading as the default of 1 and cutting the host's gates.
  */
-export const CapacitySettingsInput = CapacitySettingsDto.extend({
+export const CapacitySettingsInput = CapacitySettingsDto.omit({ unreadable: true }).extend({
   gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX).optional(),
 });
 export type CapacitySettingsInput = z.infer<typeof CapacitySettingsInput>;
@@ -59,6 +69,7 @@ export const DEFAULT_CAPACITY_SETTINGS: CapacitySettingsDto = {
   machineLaneCap: 4,
   diskFloorGb: 20,
   gateSlots: 1,
+  unreadable: [],
 };
 
 /** This Mac's cores and memory, and the limits suggested for them (`GET /settings/capacity/machine`). */
