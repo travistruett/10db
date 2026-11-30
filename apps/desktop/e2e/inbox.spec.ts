@@ -511,7 +511,7 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
-  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
   const after = await openTotal(request);
   expect(after).toBe(openBefore);
