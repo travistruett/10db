@@ -58,7 +58,7 @@ import type { PassReviewDeps } from './pass-review';
 import { scratchBranchName } from './scratch-gate';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.5, §8.3, W6, W8: Open Pull Request pushes the pass's branch and opens a draft on
 // any delivery; the gate then reads the pushed commit in a scratch worktree, never the folder.

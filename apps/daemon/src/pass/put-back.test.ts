@@ -10,7 +10,7 @@ import {
   setTaskKeptWork,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NO_COPY_RUNS, openPassWorld, type PassWorld } from '../../test/pass-world';
+import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import type { PutBackKeptWork } from '../delivery';
 import {
   foldHandEdits,
@@ -21,7 +21,7 @@ import {
   takeOutSteps,
   TakeOutWithin,
 } from './index';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.4: a later pass that takes a taken-out task puts its kept work back file by file:
 // a file still as the take-out left it takes the kept version, any other merges three ways, and one
@@ -34,7 +34,7 @@ afterEach(() => {
 
 const stopLane = (): Promise<void> => Promise.resolve();
 const wrote = (): Promise<void> => Promise.resolve();
-const read = (rel: string) => readFileSync(join(w.h.repo, rel), 'utf8');
+const read = (rel: string) => readFileSync(join(w.copy, rel), 'utf8');
 const lastNotice = () =>
   listTaskThreadRows(w.h.store.db, w.settings.id)
     .filter((m) => m.kind === 'notice')
@@ -43,11 +43,11 @@ const lastNotice = () =>
 /** Settings worked a turn (its page edited in a block of lines, a file added, one deleted), then taken out. */
 async function takenOut(): Promise<void> {
   w = await openPassWorld();
-  w.h.commit('src/settings/long.tsx', 'one\ntwo\nthree\nfour\nfive\nsix\n');
+  w.commit('src/settings/long.tsx', 'one\ntwo\nthree\nfour\nfive\nsix\n');
   const turn = w.startTurn(w.settings);
   w.write('src/settings/long.tsx', 'one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
   w.write('src/settings/new.tsx', 'added by the task\n');
-  unlinkSync(join(w.h.repo, 'src/settings/old.tsx'));
+  unlinkSync(join(w.copy, 'src/settings/old.tsx'));
   await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
   w.endTurn(turn);
   await takeOutSteps(
@@ -57,7 +57,7 @@ async function takenOut(): Promise<void> {
   expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
 }
 
-const putBack = () => putBackKeptWork(w.deps, { repo: w.h.repo, taskId: w.settings.id });
+const putBack = () => putBackKeptWork(w.deps, { repo: w.copy, taskId: w.settings.id });
 
 const runOfSettings = () => {
   const run = getTask(w.h.store.db, w.settings.id).workstreamId;
@@ -75,9 +75,8 @@ async function inLaterPass(put: PutBackKeptWork): Promise<void> {
     setAbandonStep(ctx, w.opened.pass.id, AbandonStep.Abandoning);
     abandonPassAndBatch(ctx, w.opened.pass.id);
   });
-  // The folder goes home with what landed on the pass's branch, as a close's fast-forward leaves it.
-  w.h.git$('branch', '-f', 'main', 'HEAD');
-  w.h.git$('switch', '-q', 'main');
+  // What landed on the pass's branch is in the base now, as a merged pull request leaves it.
+  w.git$('push', '-q', 'origin', 'HEAD:main');
   await openPass(
     w.h.ctx,
     { projectId: w.h.project.id, name: 'Again', taskIds: [w.settings.id] },
@@ -95,10 +94,10 @@ describe('putBackKeptWork', () => {
     });
     expect(read('src/settings/long.tsx')).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
     expect(read('src/settings/new.tsx')).toBe('added by the task\n');
-    expect(existsSync(join(w.h.repo, 'src/settings/old.tsx'))).toBe(false);
+    expect(existsSync(join(w.copy, 'src/settings/old.tsx'))).toBe(false);
     // The work is in the folder now; its ref stays until it lands.
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
-    expect(w.h.git$('for-each-ref', keptRef(w.settings.id))).not.toBe('');
+    expect(w.git$('for-each-ref', keptRef(w.settings.id))).not.toBe('');
     expect(lastNotice()).toBe('Put back its saved UI Workbench work: 3 files.');
 
     // The daemon died before the write that ends the put-back.
@@ -155,11 +154,11 @@ describe('putBackKeptWork', () => {
     const saved = getTaskKeptWork(w.h.store.db, w.settings.id);
     expect(saved?.keptBaseSha).toBe(first?.keptBaseSha);
     const narrowed = saved?.keptSha ?? 'none';
-    expect(w.h.git$('rev-parse', keptRef(w.settings.id))).toBe(narrowed);
-    expect(w.h.git$('diff', '--name-only', first?.keptBaseSha ?? 'none', narrowed)).toBe(
+    expect(w.git$('rev-parse', keptRef(w.settings.id))).toBe(narrowed);
+    expect(w.git$('diff', '--name-only', first?.keptBaseSha ?? 'none', narrowed)).toBe(
       'src/settings/new.tsx',
     );
-    expect(w.h.git$('show', `${narrowed}:src/settings/new.tsx`)).toBe('added by the task');
+    expect(w.git$('show', `${narrowed}:src/settings/new.tsx`)).toBe('added by the task');
 
     // The page works in the new pass and is taken out again: the saved file is not written over.
     w.write('src/settings/long.tsx', 'one\ntwo, by the task\nthree, again\nfour\nfive\nsix\n');
@@ -169,12 +168,12 @@ describe('putBackKeptWork', () => {
     );
     const second = getTaskKeptWork(w.h.store.db, w.settings.id);
     const ref = keptRef(w.settings.id);
-    expect(second?.keptSha).toBe(w.h.git$('rev-parse', ref));
-    expect(w.h.git$('rev-parse', `${ref}^2`)).toBe(narrowed);
-    expect(w.h.git$('show', `${ref}:src/settings/long.tsx`)).toBe(
+    expect(second?.keptSha).toBe(w.git$('rev-parse', ref));
+    expect(w.git$('rev-parse', `${ref}^2`)).toBe(narrowed);
+    expect(w.git$('show', `${ref}:src/settings/long.tsx`)).toBe(
       'one\ntwo, by the task\nthree, again\nfour\nfive\nsix',
     );
-    expect(w.h.git$('show', `${ref}^2:src/settings/new.tsx`)).toBe('added by the task');
+    expect(w.git$('show', `${ref}^2:src/settings/new.tsx`)).toBe('added by the task');
   });
 
   it('runs again at start-up for a task whose put-back the daemon stopped in', async () => {
@@ -183,7 +182,7 @@ describe('putBackKeptWork', () => {
     expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
 
     const restarted = { ...w.restart(), stopLane, wrote };
-    await resumePassWork(restarted, NO_COPY_RUNS);
+    await resumePassWork(restarted, w.copies);
     await restarted.jobs.idle();
 
     expect(read('src/settings/long.tsx')).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');

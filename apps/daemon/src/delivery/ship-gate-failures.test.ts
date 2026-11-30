@@ -17,7 +17,7 @@ import type { GateRunner } from '../verify';
 import { shipFailureFoldKey } from './cards';
 import { readGateFix } from './gate-fix';
 import { DEFAULT_DELIVERY_LIMITS, type PutBackKeptWork } from './index';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 const PAGES: Partial<ProjectInput> = {
   areas: [

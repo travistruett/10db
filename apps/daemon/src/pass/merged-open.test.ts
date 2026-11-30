@@ -34,7 +34,7 @@ import { closeSteps, createPassCloses, type CloseDeps, type PassCloses } from '.
 import { closeGateOf } from './close-lists';
 import { keepTurnWork, putBackKeptWork, subscribeMergedPasses } from './index';
 import { carryOverDue, followOnPush, mergedClosePlan } from './merged-open';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.4, call 6: a pull request that merges while its pass is open closes the pass,
 // with no gate and no push: its unfinished pages are taken out and carry over to a follow-on pass
@@ -92,7 +92,7 @@ async function world(
 
 /** Settings is signed off: its commit is on the pass's branch and its run is done. */
 function settingsSignedOff(): void {
-  w.h.commit('src/settings/page.tsx', 'signed off\n');
+  w.commit('src/settings/page.tsx', 'signed off\n');
   w.h.settle(w.runOf(w.settings), 'DONE');
 }
 
@@ -103,7 +103,7 @@ async function opened(): Promise<{ url: string; pushed: string }> {
   await prs.pushPassBranch(w.opened.pass.id, signal);
   const pr = await prs.ensurePassPr({ passId: w.opened.pass.id, ready: false }, signal);
   if (pr === null) throw new Error('no pull request');
-  return { url: pr.url, pushed: w.h.git$('rev-parse', w.branch) };
+  return { url: pr.url, pushed: w.git$('rev-parse', w.branch) };
 }
 
 /** GitHub merged the pull request, and the watch read it. */
@@ -140,8 +140,8 @@ describe('a pull request that merges while its pass is open', () => {
       settingsSignedOff();
       const { url, pushed } = await opened();
       // A page signed off after the push.
-      w.h.commit('src/settings/old.tsx', 'signed off later\n');
-      const tip = w.h.git$('rev-parse', w.branch);
+      w.commit('src/settings/old.tsx', 'signed off later\n');
+      const tip = w.git$('rev-parse', w.branch);
       const turn = w.startTurn(w.people);
       w.write('src/people/page.tsx', 'people, unfinished\n');
       w.endTurn(turn);
@@ -168,7 +168,7 @@ describe('a pull request that merges while its pass is open', () => {
       expect(w.h.origin$('rev-parse', w.branch)).toBe(pushed);
       expect(w.h.gh.prCreates()).toHaveLength(1);
       // D8: the branch the folder came from holds every signed-off page.
-      expect(w.h.git$('rev-parse', 'main')).toBe(tip);
+      expect(w.git$('rev-parse', 'main')).toBe(tip);
       expect(followOnCards()).toEqual([]);
       expect(followOnNotice()).toMatchObject({ tone: 'info', taskId: null });
       const followOnPassId = getTask(db, w.people.id).passId;
@@ -182,24 +182,24 @@ describe('a pull request that merges while its pass is open', () => {
       expect(getTask(db, w.people.id).passId).toBe(b.id);
       // The follow-on pass took the base in by a merge that changes no file: its pull request shows
       // the later sign-offs and its own pages, not the merged pass's commits.
-      const head = w.h.git$('rev-parse', `refs/heads/${getBatch(db, b.batchId).branch ?? ''}`);
-      expect(w.h.git$('rev-parse', `${head}^2`)).toBe(squash);
-      expect(w.h.git$('rev-parse', `${head}^{tree}`)).toBe(w.h.git$('rev-parse', `${tip}^{tree}`));
+      const head = w.git$('rev-parse', `refs/heads/${getBatch(db, b.batchId).branch ?? ''}`);
+      expect(w.git$('rev-parse', `${head}^2`)).toBe(squash);
+      expect(w.git$('rev-parse', `${head}^{tree}`)).toBe(w.git$('rev-parse', `${tip}^{tree}`));
       expect(getPassProgress(db, b.id).notices).toEqual([]);
       // The unfinished page's work is back in the folder, in the follow-on pass.
-      expect(w.h.git$('show', `:src/people/page.tsx`)).toBe('people');
-      expect(w.h.git$('diff', '--name-only')).toBe('src/people/page.tsx');
+      expect(w.git$('show', `:src/people/page.tsx`)).toBe('people');
+      expect(w.git$('diff', '--name-only')).toBe('src/people/page.tsx');
     },
   );
 
   it('with every page signed off, pushes the later sign-offs and opens a follow-on pull request', async () => {
     await world();
     settingsSignedOff();
-    w.h.commit('src/people/page.tsx', 'people, signed off\n');
+    w.commit('src/people/page.tsx', 'people, signed off\n');
     w.h.settle(w.runOf(w.people), 'DONE');
     const { url, pushed } = await opened();
-    w.h.commit('src/settings/old.tsx', 'signed off later\n');
-    const tip = w.h.git$('rev-parse', w.branch);
+    w.commit('src/settings/old.tsx', 'signed off later\n');
+    const tip = w.git$('rev-parse', w.branch);
     // GitHub squash-merged the pull request as pushed.
     const squash = w.h.origin$('commit-tree', '-p', 'main', '-m', 'squash', `${pushed}^{tree}`);
     w.h.origin$('update-ref', 'refs/heads/main', squash);
@@ -215,8 +215,8 @@ describe('a pull request that merges while its pass is open', () => {
     // The base came into the branch by a merge that changes no file, so the follow-on pull request
     // shows only the later sign-offs; the branch, with it, is pushed.
     const head = w.h.origin$('rev-parse', w.branch);
-    expect(w.h.git$('rev-parse', `${head}^1`, `${head}^2`)).toBe(`${tip}\n${squash}`);
-    expect(w.h.git$('rev-parse', `${head}^{tree}`)).toBe(w.h.git$('rev-parse', `${tip}^{tree}`));
+    expect(w.git$('rev-parse', `${head}^1`, `${head}^2`)).toBe(`${tip}\n${squash}`);
+    expect(w.git$('rev-parse', `${head}^{tree}`)).toBe(w.git$('rev-parse', `${tip}^{tree}`));
     const creates = w.h.gh.prCreates();
     expect(creates).toHaveLength(2);
     expect(creates).toContainEqual(
@@ -265,10 +265,10 @@ describe('a pull request that merges while its pass is open', () => {
     const { deps } = await world();
     unsubscribe();
     settingsSignedOff();
-    w.h.commit('src/people/page.tsx', 'people, signed off\n');
+    w.commit('src/people/page.tsx', 'people, signed off\n');
     w.h.settle(w.runOf(w.people), 'DONE');
     const { url } = await opened();
-    w.h.commit('src/settings/old.tsx', 'signed off later\n');
+    w.commit('src/settings/old.tsx', 'signed off later\n');
     merged(url);
     const plan = mergedClosePlan(w.h.store.db, w.opened.pass.id);
     // The daemon stops just after the push reached origin.
