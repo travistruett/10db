@@ -74,6 +74,8 @@ export interface OpenPageControl {
    * no Preview: outside the desktop app, and for 10db's own window, which the shell itself serves.
    */
   readonly preview: (() => Promise<void>) | null;
+  /** Why there is no Preview, said under Mark Up Page in the menu; null when `preview` is set. */
+  readonly previewOff: string | null;
   /** What Share for Review needs of the page; null where the page's project is not known. */
   readonly share: ShareTarget | null;
 }
@@ -203,6 +205,14 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
             });
           })
       : null;
+  const previewOff =
+    preview !== null
+      ? null
+      : !previewAvailable()
+        ? 'Only in the 10db desktop app.'
+        : devUi || ownWindow
+          ? "Not for 10db's own pages: open them in the browser."
+          : "Not here: this page's project isn't known.";
   return {
     opened,
     refusal:
@@ -226,6 +236,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
     launch,
     copy: copyLink,
     preview,
+    previewOff,
     share:
       about === undefined
         ? null

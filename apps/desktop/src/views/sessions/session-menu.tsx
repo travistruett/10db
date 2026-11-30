@@ -39,7 +39,7 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
         </Menu.Item>
       )}
       {actions.onMakeTask === undefined ? null : (
-        <Menu.Item onClick={actions.onMakeTask}>Make a Board Task…</Menu.Item>
+        <Menu.Item onClick={actions.onMakeTask}>Make a Board Task</Menu.Item>
       )}
       {actions.onToggleFullAccess === undefined ? null : (
         <Menu.Item disabled={actions.fullAccessBusy === true} onClick={actions.onToggleFullAccess}>
@@ -47,7 +47,7 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
             ? 'Waits for the Turn to End'
             : actions.fullAccess === true
               ? 'Turn Off Full Access'
-              : 'Turn On Full Access…'}
+              : 'Turn On Full Access'}
         </Menu.Item>
       )}
       {actions.onArchive === undefined ? null : (

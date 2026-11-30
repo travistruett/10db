@@ -1,20 +1,11 @@
 import type { AreaDef, PassStartPageDto } from '@10db/contracts';
 import type { TaskId } from '@10db/contracts';
-import {
-  ActionIcon,
-  Checkbox,
-  Divider,
-  Group,
-  Menu,
-  Paper,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { ActionIcon, Group, Menu, Stack, Text, Title } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
-import { Fragment, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useRemoveTask } from '../../daemon/queries';
+import { TickCard, TickRow } from './tick-list';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import {
   blockedReason,
@@ -33,61 +24,6 @@ export interface PageListProps {
   readonly onTicks: (ticks: PickTicks) => void;
   /** Now, in epoch milliseconds: when each page's files last changed is said from here. */
   readonly now: number;
-}
-
-/** One tickable row: its words on the line, and what holds it or why it cannot join under them. */
-function TickRow({
-  label,
-  checked,
-  disabled,
-  onChange,
-  detail,
-  aside,
-  notes,
-  menu,
-}: {
-  readonly label: string;
-  readonly checked: boolean;
-  readonly disabled: boolean;
-  readonly onChange: (checked: boolean) => void;
-  readonly detail?: string | null;
-  readonly aside: string;
-  readonly notes: readonly string[];
-  /** The row's own actions, after its aside. */
-  readonly menu?: ReactNode;
-}) {
-  return (
-    <Stack gap={0} px="md" py={8}>
-      <Group justify="space-between" gap="sm" wrap="nowrap">
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-          <Checkbox
-            label={label}
-            checked={checked}
-            disabled={disabled}
-            onChange={(event) => {
-              onChange(event.currentTarget.checked);
-            }}
-          />
-          {detail === undefined ? null : (
-            <Text size="xs" c="dimmed" ff="monospace" truncate>
-              {detail ?? 'No route'}
-            </Text>
-          )}
-        </Group>
-        <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Text size="xs" c="dimmed">
-            {aside}
-          </Text>
-          {menu}
-        </Group>
-      </Group>
-      {notes.map((note) => (
-        <Text key={note} size="xs" c="dimmed" pl={28}>
-          {note}
-        </Text>
-      ))}
-    </Stack>
-  );
 }
 
 /** A titled list on the start page: a heading with its count and one dimmed line, then the rows in a card. */
@@ -115,14 +51,7 @@ function TickSection({
           {line}
         </Text>
       </Stack>
-      <Paper withBorder radius="md">
-        {children.map((row, i) => (
-          <Fragment key={i}>
-            {i > 0 ? <Divider /> : null}
-            {row}
-          </Fragment>
-        ))}
-      </Paper>
+      <TickCard>{children}</TickCard>
     </Stack>
   );
 }
@@ -155,14 +84,14 @@ function TaskMenu({ taskId, title }: { readonly taskId: TaskId; readonly title: 
               setAsking(true);
             }}
           >
-            Remove Task
+            Discard Task
           </Menu.Item>
         </Menu.Dropdown>
       </Menu>
       <ConfirmModal
         opened={asking}
-        title="Remove Task"
-        confirmLabel="Remove Task"
+        title="Discard Task"
+        confirmLabel="Discard Task"
         destructive
         loading={remove.isPending}
         error={remove.isError ? remove.error.message : null}

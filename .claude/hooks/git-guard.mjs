@@ -926,6 +926,69 @@ function stagedPaths(cwd) {
   return gitOutput(cwd, ['diff', '--cached', '--name-only', '-z']).split('\0').filter(Boolean);
 }
 
+/**
+ * The paths a merge in progress stopped on, repository-relative: those still unmerged in the index
+ * and those an earlier `git add` already resolved, which the index remembers as resolve-undo
+ * entries. Null when no merge is in progress or git can't say.
+ * @param {string} cwd
+ * @returns {string[] | null}
+ */
+function mergeConflicts(cwd) {
+  if (attempt(() => gitOutput(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])) === null) {
+    return null;
+  }
+  const list = (/** @type {string} */ option) =>
+    gitOutput(cwd, ['ls-files', '-z', '--full-name', option])
+      .split('\0')
+      .filter(Boolean)
+      .map((entry) => entry.slice(entry.indexOf('\t') + 1));
+  const paths = attempt(() => [...list('--unmerged'), ...list('--resolve-undo')]);
+  return paths === null ? null : [...new Set(paths)];
+}
+
+// A line git writes to open or close a conflict in a file.
+const CONFLICT_MARKER = /^(<{7}|>{7})( |$)/m;
+
+/**
+ * True when the file still holds a conflict git wrote. A file deleted to resolve the conflict holds none.
+ * @param {string} path
+ */
+function holdsConflictMarkers(path) {
+  return attempt(() => CONFLICT_MARKER.test(readFileSync(path, 'utf8'))) === true;
+}
+
+/**
+ * The real path of `path`, resolving every symlink in it (`/tmp` to `/private/tmp` on macOS), so
+ * two spellings of one place compare equal. The part that doesn't exist yet is kept as written.
+ * @param {string} path an absolute path
+ * @returns {string}
+ */
+function realPath(path) {
+  const parent = posix.dirname(path);
+  try {
+    return realpathSync(path);
+  } catch {
+    return parent === path ? path : posix.join(realPath(parent), posix.basename(path));
+  }
+}
+
+/**
+ * An absolute pathspec as a repository-relative path, compared by real path with the repository's
+ * top, so a path through a symlink names the same file. Null when it lies outside the repository.
+ * @param {string} path
+ * @param {string} top the repository's top directory
+ * @returns {string | null}
+ */
+function absoluteInRepo(path, top) {
+  const relative = posix.relative(realPath(top), realPath(posix.normalize(path)));
+  return relative === '' ||
+    relative === '..' ||
+    relative.startsWith('../') ||
+    posix.isAbsolute(relative)
+    ? null
+    : relative;
+}
+
 /** The checked-out branch, or '' when HEAD is detached or unreadable. @param {string} cwd */
 function currentBranch(cwd) {
   return attempt(() => gitOutput(cwd, ['symbolic-ref', '--short', '-q', 'HEAD']).trim()) ?? '';
@@ -963,7 +1026,9 @@ function inAgentWorktree(cwd) {
   if (linked !== true) return false;
   const checkout = posix.dirname(common);
   const beside = posix.dirname(checkout);
-  return OWN_WORKTREE_FOLDERS.some((folder) => posix.dirname(top) === posix.join(beside, folder));
+  return OWN_WORKTREE_FOLDERS.some(
+    (folder) => realPath(posix.dirname(top)) === realPath(posix.join(beside, folder)),
+  );
 }
 
 // Words that make a command act on a directory other than the cwd the guard judged: a change of
@@ -1166,6 +1231,14 @@ function judge(command, cwd, whole = command, startDir = cwd) {
     }
     return prefix;
   };
+  /** @type {string | null | undefined} the repository's top directory, looked up like `prefix` */
+  let topDir;
+  const repoTop = () => {
+    if (topDir === undefined) {
+      topDir = attempt(() => gitOutput(dir ?? cwd, ['rev-parse', '--show-toplevel']).trim());
+    }
+    return topDir;
+  };
   for (const [index, seg] of segs.entries()) {
     const start = commandStart(seg.words);
     const previous = index > 0 ? segs[index - 1].separator : '';
@@ -1299,7 +1372,15 @@ function judge(command, cwd, whole = command, startDir = cwd) {
           });
         }
         const paths = a.filter((x) => !x.startsWith('-'));
-        addedPaths.push(...paths.map((p) => repoRelative(repoPrefix() ?? '', p)));
+        // An absolute path is read by real path, so it matches the index however it is spelled.
+        const root = repoTop();
+        addedPaths.push(
+          ...paths.map((p) =>
+            posix.isAbsolute(p) && root
+              ? (absoluteInRepo(p, root) ?? p)
+              : repoRelative(repoPrefix() ?? '', p),
+          ),
+        );
         const dirs = paths.filter(
           (p) =>
             !BULK_ADD.includes(p) &&
@@ -1342,18 +1423,38 @@ function judge(command, cwd, whole = command, startDir = cwd) {
           // When git can't list the index (no repository), this one rule is skipped.
           const covered = (/** @type {string} */ p) =>
             addedPaths.some((added) => p === added || p.startsWith(`${added}/`));
-          const staged = attempt(() => stagedPaths(dir ?? cwd));
-          const foreign =
-            staged === null
-              ? []
-              : addedPaths.length === 0
-                ? ['(nothing added in this command)']
-                : staged.filter((p) => !covered(p));
-          if (foreign.length > 0) {
-            verdicts.push({
-              decision: 'deny',
-              reason: `This commit would take the whole index, including ${foreign.slice(0, 3).join(', ')}. Name the paths: git commit -m '...' -- <path> <path>.`,
-            });
+          // A merge that stopped on conflicts can only be finished by a commit of the whole index
+          // (git refuses a pathspec then), and git merge starts only from an index that matches
+          // HEAD, so the rest of the index is the merge's own. It passes when this command names
+          // every conflicted path and none still holds conflict markers.
+          const conflicts = mergeConflicts(dir ?? cwd);
+          const root = repoTop();
+          if (conflicts !== null && conflicts.length > 0 && root) {
+            const unnamed = conflicts.filter((p) => !addedPaths.includes(p));
+            const marked = conflicts.filter((p) => holdsConflictMarkers(join(root, p)));
+            if (unnamed.length > 0 || marked.length > 0) {
+              verdicts.push({
+                decision: 'deny',
+                reason:
+                  unnamed.length > 0
+                    ? `This merge commit leaves out conflicted paths: ${unnamed.slice(0, 5).join(', ')}. Add every conflicted path in the same command: git add <path> <path> && git commit -m '...'.`
+                    : `${marked.slice(0, 5).join(', ')} still holds conflict markers. Resolve them, then git add <path> <path> && git commit -m '...'.`,
+              });
+            }
+          } else {
+            const staged = attempt(() => stagedPaths(dir ?? cwd));
+            const foreign =
+              staged === null
+                ? []
+                : addedPaths.length === 0
+                  ? ['(nothing added in this command)']
+                  : staged.filter((p) => !covered(p));
+            if (foreign.length > 0) {
+              verdicts.push({
+                decision: 'deny',
+                reason: `This commit would take the whole index, including ${foreign.slice(0, 3).join(', ')}. Name the paths: git commit -m '...' -- <path> <path>.`,
+              });
+            }
           }
         }
       }

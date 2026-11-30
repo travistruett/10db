@@ -13,7 +13,7 @@ export interface PageTitleActionsProps {
 }
 
 /**
- * The shown page's actions in its title row: Open in Browser, then Commit. Discard Page is the queue
+ * The shown page's actions, on the pane's bar under the title row: the open control, then Commit. Discard Page is the queue
  * row's alone, where every page has it, the shown one included.
  */
 export function PageTitleActions({

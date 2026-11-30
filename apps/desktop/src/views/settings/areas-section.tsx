@@ -137,7 +137,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
               <code>src/api/**</code> means everything inside src/api/.
             </Text>
             <Text size="sm">
-              Not sure where to start? Add Area › Suggest from the repository proposes areas from
+              Not sure where to start? Add Area › Suggest from the Repository proposes areas from
               the code: a page per screen, the code pages share, and the rest.
             </Text>
           </>
@@ -159,7 +159,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
                 setSuggesting(true);
               }}
             >
-              Suggest from the repository…
+              Suggest from the Repository
             </Menu.Item>
           </SplitButton>
         }
