@@ -84,6 +84,8 @@ function whatHappened(kind: string | null, step: string | null): string {
       return `The ${step ? `${step} step` : 'run'} ran out of fix attempts.`;
     case WorkstreamFailure.RejectedAtLimit:
       return `The ${step ? `${step} step` : 'review'} rejected the work with no fix attempts left.`;
+    case WorkstreamFailure.NothingBuilt:
+      return `The ${step ? `${step} step` : 'review'} rejected the work, and the run made no changes to ship.`;
     case WorkstreamFailure.InstallBroken:
       return 'The copy’s installed packages are broken, so the checks could not start. Nothing in the task’s code was at fault.';
     case WorkstreamFailure.NoPnpm:

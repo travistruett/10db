@@ -24,7 +24,8 @@ export type OutOfMovesChoice = (typeof OutOfMovesChoice)[keyof typeof OutOfMoves
 
 /**
  * What ran out of moves: a batch's ship gate, a run's retries, a run's recovery, a pull request's CI fixes,
- * or a run that stalled again after its one restart.
+ * a run that stalled again after its one restart, or a run
+ * that made no changes at all.
  */
 export const OutOfMovesKind = {
   Gate: 'gate',
@@ -32,6 +33,7 @@ export const OutOfMovesKind = {
   Recovery: 'recovery',
   Ci: 'ci',
   Stall: 'stall',
+  NothingBuilt: 'nothing_built',
 } as const;
 export type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
 
@@ -84,6 +86,21 @@ function options(input: {
         },
         { label: OutOfMovesChoice.Change, description: 'The same, with your note in its brief' },
         { label: OutOfMovesChoice.Drop, description: 'Cancels the run' },
+      ];
+    case OutOfMovesKind.NothingBuilt:
+      return [
+        {
+          label: OutOfMovesChoice.Change,
+          description:
+            'Runs the task again with your note, so the next run can start on what blocked this one',
+        },
+        {
+          label: OutOfMovesChoice.Drop,
+          description:
+            input.batchId === null
+              ? "Cancels the task's run"
+              : 'Leaves this task out and ships the finished tasks; with none finished, cancels it and gives up the work',
+        },
       ];
     case OutOfMovesKind.Run:
     case OutOfMovesKind.Recovery:
@@ -217,7 +234,8 @@ export function createOutOfMovesAnswers(
         return;
       }
       case OutOfMovesKind.Run:
-      case OutOfMovesKind.Recovery: {
+      case OutOfMovesKind.Recovery:
+      case OutOfMovesKind.NothingBuilt: {
         if (card.workstreamId === null) return;
         if (choice === OutOfMovesChoice.More) deps.retry(card.workstreamId);
         else if (choice === OutOfMovesChoice.Change) deps.retry(card.workstreamId, note);

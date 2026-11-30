@@ -1,6 +1,6 @@
 import { coverageSection } from '../evals';
 import { proofNeedsHands } from './hands';
-import { unaskedDescription, unprovenResults } from './read';
+import { foundNote, unaskedDescription, unprovenResults } from './read';
 import {
   AcceptanceChoice,
   AcceptanceDetail,
@@ -39,10 +39,23 @@ export function criteriaOnlyBuilderCanCheck(
     .map((c) => c.criterion);
 }
 
+/** The follow-up task that already holds this run's review findings, when one was filed. */
+export interface FindingsFollowUp {
+  readonly title: string;
+}
+
+/** The card's last line: what the builder can say, given whether the review findings are already a task. */
+function followUpLine(followUp: FindingsFollowUp | null): string {
+  return followUp === null
+    ? 'Say it looks done, say it is not needed, or send the work back with a note.'
+    : `The review findings are already filed as the task "${followUp.title}", which will send the work back. Say it looks done, or say it is not needed.`;
+}
+
 function bodyOf(
   detail: AcceptanceDetail,
   reviewFollows: boolean,
   evalLines: readonly string[],
+  followUp: FindingsFollowUp | null,
 ): string {
   const unasked = unaskedDescription(detail.unasked);
   const where = reviewFollows ? 'The work went on to review' : 'The work shipped';
@@ -54,11 +67,11 @@ function bodyOf(
     ...coverageSection(evalLines),
   ];
   return [
-    `${where}. 10db asked for fixes as often as it could and still couldn't confirm ${open.length === 1 ? 'this is' : 'these are'} done:`,
-    ...open.map((c) => `- ${c.criterion} (${c.note})`),
+    `${where}. 10db sent the work back for fixes as often as it could, and this is what it found ${open.length === 1 ? 'for the criterion' : 'for each criterion'} it could not prove:`,
+    ...open.map((c) => `- ${c.criterion}: ${foundNote(c.note)}`),
     ...extra,
     '',
-    'Say it looks done, say it is not needed, or send the work back with a note.',
+    followUpLine(followUp),
   ].join('\n');
 }
 
@@ -76,6 +89,38 @@ const OPTIONS: readonly InboxOption[] = [
     description: 'It needs work: files a follow-up task with your note',
   },
 ];
+
+/** What the card offers: with the findings already filed as a task, Needs Work would file a second one. */
+const optionsFor = (followUp: FindingsFollowUp | null): InboxOption[] =>
+  OPTIONS.filter((o) => followUp === null || o.label !== AcceptanceChoice.SendBack);
+
+/** The follow-up filed for the run's review findings, read from the steps that shipped at the limit. */
+function findingsFollowUpOf(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+): FindingsFollowUp | null {
+  const filed = getWorkstreamRow(ctx.tx, workstreamId).steps.find((s) => s.shippedAtLimit);
+  return filed?.shippedAtLimit ? { title: filed.shippedAtLimit.followUpTitle } : null;
+}
+
+/**
+ * Says on the run's open acceptance card that its review findings are now a follow-up task, and drops the
+ * Needs Work answer, which would file a second one. Does nothing when the run has no open acceptance card.
+ */
+export function noteFindingsFollowUp(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  followUp: FindingsFollowUp,
+): void {
+  const live = openItemsForWorkstream(ctx.tx, workstreamId).find(
+    (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
+  );
+  if (!live) return;
+  // The card's closing line is the one that offers the answers; what was found above it stays as it is.
+  const lines = live.body.split('\n');
+  lines[lines.length - 1] = followUpLine(followUp);
+  updateInboxItem(ctx, live.id, { body: lines.join('\n'), options: optionsFor(followUp) });
+}
 
 /**
  * Tells the builder which criteria the acceptance check could not settle on a run that went on. A workstream has
@@ -105,17 +150,19 @@ export function raiseAcceptanceCard(
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
   );
-  const body = bodyOf(asked, input.reviewFollows, input.evalLines);
+  const followUp = findingsFollowUpOf(ctx, input.workstreamId);
+  const body = bodyOf(asked, input.reviewFollows, input.evalLines, followUp);
   const title = `10db couldn't confirm this is done: ${input.taskTitle}`;
   // The stored detail lists only what the card asks, so Looks Done never accepts a criterion it left off.
   const detail = { ...asked, reviewFollows: input.reviewFollows };
-  if (live) return updateInboxItem(ctx, live.id, { title, body, options: OPTIONS, detail });
+  if (live)
+    return updateInboxItem(ctx, live.id, { title, body, options: optionsFor(followUp), detail });
   return insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Acceptance,
     title,
     body,
-    options: [...OPTIONS],
+    options: optionsFor(followUp),
     // Never Accept: a rule that recommended accepting unproven work would lower the builder's bar.
     recommendation: null,
     category: 'product',

@@ -46,3 +46,4 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
+- A run that committed nothing (`ownCommitCount`, null when git can't say) never ships at the review limit: `shipsAtRetryLimit` is false for it and `builtNothing` makes the failure `nothing_built`, whose reason and card title are "Nothing was built: <blocker>" (`nothing-built.ts`) and whose card offers Change the Task and Drop It (`OutOfMovesKind.NothingBuilt`). A run review approved still ends Done (`decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`).

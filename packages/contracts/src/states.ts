@@ -444,6 +444,11 @@ export const WorkstreamFailure = {
   /** A reviewer rejected the work with no fix attempt left. */
   RejectedAtLimit: 'rejected_at_limit',
   /**
+   * A reviewer rejected the work with no fix attempt left, and the run made no commits: there is
+   * nothing to ship, so the run fails with the blocker named instead of ending Done.
+   */
+  NothingBuilt: 'nothing_built',
+  /**
    * The copy's packages do not resolve what its lockfile names, even after 10db installed again: no
    * gate ran, and no attempt of the task's code was counted.
    */
