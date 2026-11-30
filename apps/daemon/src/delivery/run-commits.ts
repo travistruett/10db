@@ -1,4 +1,4 @@
-import { McpToolName, McpToolOutputs } from '@10db/contracts';
+import { McpToolName, McpToolOutputs, type BatchId, type ProjectId } from '@10db/contracts';
 import {
   getProject,
   listToolOpResults,
@@ -7,6 +7,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import type { Git } from '../git';
+import { batchBaseRef } from './base-ref';
 import { laneBranchOf, type LaneBranch } from './lane-branch';
 
 type DiffSince = Awaited<ReturnType<Git['diffSince']>>;
@@ -52,16 +53,73 @@ export function sharesBatchWorktree(db: DbReader, row: WorkstreamRow, checkout: 
 }
 
 /**
+ * The ref whose commits a merge of the base brings into a run's branch, none of them the run's own:
+ * its batch's base, for a run in a copy of its own. Null for a run in the builder's checkout, Your
+ * folder's lanes included, which 10db never merges the base into and whose work lands on that very
+ * branch.
+ */
+function runBaseRef(
+  db: DbReader,
+  run: { readonly batchId: BatchId | null; readonly projectId: ProjectId },
+  checkout: string,
+): string | null {
+  if (run.batchId === null || checkout === getProject(db, run.projectId).repoPath) return null;
+  return batchBaseRef(db, run.batchId);
+}
+
+/**
+ * Where a run's own work starts in a worktree only it works in: `base`, or, once a merge of the base
+ * brought in newer commits, the newest base commit the run holds, so the merge's files are not the
+ * run's. The run's changes since that commit are the same changes the whole range made, less the
+ * base's.
+ */
+async function ownStart(
+  deps: { readonly db: DbReader; readonly git: Pick<Git, 'mergeBase' | 'isAncestor'> },
+  row: WorkstreamRow,
+  checkout: string,
+  base: string,
+  head: string,
+): Promise<string> {
+  const ref = runBaseRef(deps.db, row, checkout);
+  if (ref === null) return base;
+  try {
+    const merged = await deps.git.mergeBase(checkout, head, ref);
+    if (merged === null || merged === base) return base;
+    return (await deps.git.isAncestor(checkout, base, merged)) ? merged : base;
+  } catch {
+    // A base ref not there (never fetched, say) leaves the range as it was.
+    return base;
+  }
+}
+
+/**
+ * The paths the run's own commits and uncommitted work changed since `base`, leaving out what a merge
+ * of the base brought in.
+ */
+export function ownChangedPaths(
+  deps: { readonly db: DbReader; readonly git: Pick<Git, 'changedFilesSince'> },
+  row: WorkstreamRow,
+  checkout: string,
+  base: string,
+): Promise<string[]> {
+  return deps.git.changedFilesSince(checkout, base, runBaseRef(deps.db, row, checkout));
+}
+
+/**
  * The run's commits from `base` to `head`, each range starting at its first commit's parent. The
  * builder's own checkout is shared: the builder and other tools commit on its branch too, so only the
  * commits the run's sessions made through the commit tool are the run's, and a commit of anyone
  * else's between two of them splits their history in two ranges. A batch worktree several runs share
  * is read the same way: its other runs, and 10db's base merges and regenerations, commit on its
  * branch too. A worktree only this run works in holds only its own and 10db's commits: every commit
- * is the run's, in one range from `base` to `head`.
+ * is the run's, in one range from `base` to `head`, starting after the last base commit a merge of the
+ * base brought in.
  */
 export async function runCommits(
-  deps: { readonly db: DbReader; readonly git: Pick<Git, 'commitsSince' | 'branchTip'> },
+  deps: {
+    readonly db: DbReader;
+    readonly git: Pick<Git, 'commitsSince' | 'branchTip' | 'mergeBase' | 'isAncestor'>;
+  },
   row: WorkstreamRow,
   checkout: string,
   base: string,
@@ -74,7 +132,10 @@ export async function runCommits(
     checkout !== getProject(deps.db, row.projectId).repoPath &&
     !sharesBatchWorktree(deps.db, row, checkout)
   )
-    return { commits: all, ranges: [{ base, head }] };
+    return {
+      commits: all,
+      ranges: [{ base: await ownStart(deps, row, checkout, base, head), head }],
+    };
   const own = committedByRun(deps.db, row);
   const ranges: CommitRange[] = [];
   let open: { base: string; head: string } | null = null;

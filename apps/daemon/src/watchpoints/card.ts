@@ -7,6 +7,7 @@ import {
   isUnchangedStarter,
   KnowledgeScope,
   SourceKind,
+  Urgency,
   WatchpointChoice,
   WatchpointCardDetail,
   WatchpointLoudness,
@@ -38,6 +39,7 @@ import {
 } from '@10db/db';
 import { CardTier, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
+import { reviewerNotesOf } from './notes';
 import { holdingHits, holdsMerge } from './read';
 import { raiseReadDisagreement } from './read-disagreement-card';
 
@@ -165,6 +167,50 @@ function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
   });
 }
 
+/** The reviewer's note marks a problem with this, and a check that passed with `✓`. */
+const WARNING_MARK = '⚠';
+
+/** What the reviewer found wrong with each file of the run, newest note per file, the mark taken off. */
+function reviewerWarnings(db: DbReader, workstreamId: WorkstreamId): Map<string, string> {
+  const warnings = new Map<string, string>();
+  for (const [path, note] of reviewerNotesOf(getWorkstreamRow(db, workstreamId).steps))
+    if (note.startsWith(WARNING_MARK)) warnings.set(path, note.slice(WARNING_MARK.length).trim());
+  return warnings;
+}
+
+/** The most the reviewer's warnings a card's body leads with; the rest are on the diff. */
+const WARNINGS_SHOWN = 3;
+
+/** The reviewer's warnings on the files the card names, as the lines the body leads with; none when it found none. */
+function warningWords(
+  hits: readonly WatchpointHit[],
+  warnings: ReadonlyMap<string, string>,
+): string | null {
+  const found = [...new Set(hits.flatMap((h) => h.files.map((f) => f.path)))].flatMap((path) => {
+    const note = warnings.get(path);
+    return note === undefined ? [] : [`${path}: ${note}`];
+  });
+  if (found.length === 0) return null;
+  const more = found.length - WARNINGS_SHOWN;
+  return [
+    'Reviewer found a problem:',
+    ...found.slice(0, WARNINGS_SHOWN),
+    ...(more > 0 ? [`and ${String(more)} more in the diff`] : []),
+  ].join('\n');
+}
+
+const TITLE_WORDS = 80;
+
+/**
+ * The task's name for a card's title: a Fix CI task ("Fix CI: <job> on <pull request title>") is named by the
+ * work it fixes, not the CI job, and a long title is cut.
+ */
+function shortTaskName(title: string): string {
+  const fixed = /^Fix CI: .+? on (.+)$/s.exec(title)?.[1] ?? title;
+  const line = fixed.replace(/\s+/g, ' ').trim();
+  return line.length <= TITLE_WORDS ? line : `${line.slice(0, TITLE_WORDS - 1).trimEnd()}…`;
+}
+
 /**
  * Gives the workstream its one Look card for a reading, or updates the one it has, or closes it when the reading
  * leaves nothing to look at (a skipped reading closes nothing: it says nothing about the change). The hits it names
@@ -192,10 +238,12 @@ export function raiseLookCard(
     ]),
   );
   const cleared = new Set(cleanReadHits(detail).map((h) => h.watchpoint.key));
+  const warnings = reviewerWarnings(ctx.tx, input.workstreamId);
   const hits = (detail?.hits ?? []).filter(
     (h) =>
-      (h.watchpoint.loudness === WatchpointLoudness.Ask ||
-        h.watchpoint.loudness === WatchpointLoudness.Hold) &&
+      // A reviewer's warning on a file a Show watchpoint matched is worth a card the watchpoint alone is not.
+      (h.watchpoint.loudness !== WatchpointLoudness.Show ||
+        h.files.some((f) => warnings.has(f.path))) &&
       !cleared.has(h.watchpoint.key) &&
       (holding.has(h.watchpoint.key) ? !merged(h) : !looked.has(h.watchpoint.key)),
   );
@@ -237,27 +285,31 @@ export function raiseLookCard(
         { label: WatchpointChoice.LooksRight, description: 'The changes are right as they are' },
         { label: WatchpointChoice.SendBack, description: 'Send it back with a note' },
       ];
-  const body = lookBody(hits, held ? landing : null, {
+  const warned = warningWords(hits, warnings);
+  const touched = lookBody(hits, held ? landing : null, {
     unreadable: held && hits.some((h) => holding.has(h.watchpoint.key) && h.hash === undefined),
     cantHold:
       landing === null && hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Hold),
   });
+  const body = warned === null ? touched : `${warned}\n\n${touched}`;
+  const title = `${labelsOf(hits)}: ${shortTaskName(input.taskTitle)}`;
+  const urgency = warned === null ? Urgency.Normal : Urgency.High;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live) {
-    updateInboxItem(ctx, live.id, { body, options, detail: cardDetail });
+    updateInboxItem(ctx, live.id, { title, body, options, urgency, detail: cardDetail });
     return;
   }
   insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Watchpoint,
-    title: `Look at these changes: ${input.taskTitle}`,
+    title,
     body,
     options,
     recommendation: null,
     category: 'product',
-    urgency: 'normal',
+    urgency,
     detail: cardDetail,
     foldKey: null,
     targets: [{ workstreamId: input.workstreamId, sessionId: null }],

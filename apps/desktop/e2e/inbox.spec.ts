@@ -532,7 +532,7 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
     );
     await page.goto(inboxUrl(''));
-    const row = rowsOf(page).filter({ hasText: `Look at these changes: ${HELD_TASK}` });
+    const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
     await row.click();
     // A held card names the pull request and the watchpoint's verdict, and answers Merge or Send Back.
     await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(

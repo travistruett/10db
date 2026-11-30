@@ -128,7 +128,7 @@ export function LookCardPicture() {
         </Text>
       </Group>
       <Text size="xs" fw={600} truncate>
-        {`Look at these changes: ${TASK}`}
+        {`Greetings: ${TASK}`}
       </Text>
       <Group justify="flex-end" gap={6} pt={6} style={{ borderTop: ON_PAGE.border }}>
         <Button size="compact-xs" variant="default" tabIndex={-1}>

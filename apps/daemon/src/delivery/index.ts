@@ -100,8 +100,7 @@ export {
 export { recoverBatches } from './recover';
 export { moveRetiredLandings } from './retired-landings';
 export { checkoutChanges, workstreamChanges } from './workstream-changes';
-export { diffOfRanges, runCommits, sharesBatchWorktree } from './run-commits';
-export { runBaseRef } from './base-ref';
+export { diffOfRanges, ownChangedPaths, runCommits, sharesBatchWorktree } from './run-commits';
 export {
   allCheckouts,
   checkoutOf,
