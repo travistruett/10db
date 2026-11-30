@@ -28,6 +28,32 @@ describe('readMatchAnswer', () => {
       null,
     ],
     ['a key Linear showed with another issue id', found({ issueId: 'iss-57' }), SEEN, null],
+    [
+      'the key of one issue Linear showed and the id of another',
+      found({ issueId: 'iss-1' }),
+      ['{"issues":[{"id":"iss-1","identifier":"AMP-1"},{"id":"iss-56","identifier":"AMP-56"}]}'],
+      null,
+    ],
+    [
+      'a key that is only part of the key Linear showed',
+      found({ id: 'AMP-5', url: 'https://linear.app/ampsio/issue/AMP-5' }),
+      SEEN,
+      null,
+    ],
+    [
+      'a url other than the one Linear showed for the issue',
+      found({ url: 'https://linear.app/ampsio/issue/AMP-57' }),
+      ['{"id":"iss-56","identifier":"AMP-56","url":"https://linear.app/ampsio/issue/AMP-56"}'],
+      null,
+    ],
+    [
+      'an issue Linear showed with its url, nested in a page',
+      found(),
+      [
+        '{"data":{"nodes":[{"id":"iss-56","identifier":"AMP-56","url":"https://linear.app/ampsio/issue/AMP-56"}]}}',
+      ],
+      'AMP-56',
+    ],
     ['an unsure match', found({ confident: false }), SEEN, null],
     ['a url off linear.app', found({ url: 'https://evil.example/AMP-56' }), SEEN, null],
     ['no match', `${MATCH_FIRST_LINE}\n{"none":"nothing open asks for this"}`, SEEN, null],

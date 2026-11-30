@@ -10,8 +10,11 @@
 - A project works from Linear when its Linear reporting is not blocked and at least one of its tasks is linked
   to an issue. Reporting defaults to on, so "on" alone would open match sessions in projects that never used
   Linear.
-- The session is the judge. 10db links only an answer marked confident whose issue key and Linear id both
-  appear in what Linear itself returned to that run, so a made-up issue links nothing.
+- The session is the judge. 10db links only an answer marked confident whose issue key, Linear id and URL
+  name the same issue in what Linear itself returned to that run: one issue object there must carry that key
+  and that id, and that URL when it has one. A made-up issue links nothing, and neither does the key of one
+  issue with the id of another, which would report the task on an issue another task may hold (the reporter
+  writes by Linear id, while the store's one-task-per-issue check reads the key).
 - An issue is held by one task in a project: the store refuses a link to an issue another task holds, and the
   `tasks_external_idx` unique index backs the refusal. The link is re-checked inside the write, so a builder's
   link made while the run read Linear is kept.

@@ -105,10 +105,49 @@ function answerJson(text: string): unknown {
   }
 }
 
+/** An issue as Linear's tools return it: its own id, its key, and its url when the tool gives one. */
+const ShownIssue = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  url: z.string().optional(),
+});
+type ShownIssue = z.infer<typeof ShownIssue>;
+
+/** How deep into a Linear answer the issues are looked for; a page of issues sits two or three levels down. */
+const SHOWN_MAX_DEPTH = 8;
+
+/** Every issue object in the text of one Linear answer, wherever it sits; none when the text is not JSON. */
+function issuesIn(text: string): ShownIssue[] {
+  let parsed: unknown;
+  try {
+    // A boundary: a Linear tool's text, walked and checked by zod below.
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    return [];
+  }
+  const found: ShownIssue[] = [];
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > SHOWN_MAX_DEPTH || value === null || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        walk(item, depth + 1);
+      });
+      return;
+    }
+    const issue = ShownIssue.safeParse(value);
+    if (issue.success) found.push(issue.data);
+    Object.values(value).forEach((item) => {
+      walk(item, depth + 1);
+    });
+  };
+  walk(parsed, 0);
+  return found;
+}
+
 /**
  * Pure: what 10db makes of a match run's last message. It links only a confident answer, in the answer's shape,
- * on linear.app, whose key and Linear id both appear in what Linear itself answered the run (`seen`), so an
- * answer the agent made up links nothing. Whether another task holds the issue is the caller's to check.
+ * on linear.app, whose key, Linear id and url name one issue in what Linear itself answered the run (`seen`), so
+ * an answer the agent made up or mixed up links nothing. Whether another task holds the issue is the caller's to check.
  */
 export function readMatchAnswer(said: string | undefined, seen: readonly string[]): MatchOutcome {
   if (said === undefined) return { kind: 'none', reason: 'the session answered with nothing' };
@@ -131,7 +170,16 @@ export function readMatchAnswer(said: string | undefined, seen: readonly string[
     url: answer.url,
   });
   if (!link.success) return { kind: 'none', reason: `${answer.id} came back without a Linear url` };
-  const shown = seen.some((text) => text.includes(answer.id) && text.includes(answer.issueId));
+  // One issue Linear returned must carry both the key and the id, and the url when it has one: a key of one
+  // issue with the id of another would report this task on an issue another task may hold.
+  const shown = seen
+    .flatMap(issuesIn)
+    .some(
+      (issue) =>
+        issue.identifier === answer.id &&
+        issue.id === answer.issueId &&
+        (issue.url === undefined || issue.url === answer.url),
+    );
   if (!shown) return { kind: 'none', reason: `Linear did not show ${answer.id} to the session` };
   return { kind: 'link', link: link.data };
 }
