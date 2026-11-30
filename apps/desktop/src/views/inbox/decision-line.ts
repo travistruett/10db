@@ -65,7 +65,7 @@ const DISMISS_LINE = 'Dismiss only hides this card.';
 function proposalLine(item: InboxItemDto): string | null {
   if (isPrincipleCard(item)) return 'Accepting adds a rule.';
   const kind = item.detail?.['proposalKind'];
-  if (kind === ProposalKind.NewTask) return 'Accepting creates a task.';
+  if (kind === ProposalKind.NewTask) return 'Create Task adds it to the Board.';
   if (kind === ProposalKind.Watchpoint) return 'Accepting changes your watchpoints.';
   if (kind === ProposalKind.PlanReview)
     return 'Accepting adds a Plan Review step after the plan, while the plan is still being written.';

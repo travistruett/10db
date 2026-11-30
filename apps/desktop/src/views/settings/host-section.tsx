@@ -1,15 +1,11 @@
-import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
+import { Alert, Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDaemon } from '../../daemon/provider';
 import { removeHost, type HostEntry } from '../../hosts/host-store';
-import {
-  HOST_STATE_KEY,
-  HostSwitcher,
-  useHostState,
-  useHostSwitch,
-} from '../../hosts/host-switcher';
+import { HostSwitcher, useHostSwitch } from '../../hosts/host-switcher';
 import { useRemoteHost } from '../../hosts/remote-host';
+import { HOST_STATE_KEY, useHostState } from '../../hosts/use-host-state';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
@@ -28,7 +24,8 @@ export function HostSection() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   const remote = useRemoteHost();
-  const hosts = useHostState().data?.hosts ?? [];
+  const hostState = useHostState();
+  const hosts = hostState.data?.hosts ?? [];
   const { addHost, dialogs } = useHostSwitch();
   const [removing, setRemoving] = useState<HostEntry | null>(null);
   const [pending, setPending] = useState(false);
@@ -72,7 +69,11 @@ export function HostSection() {
         <ConnectionStatus tone={ConnectionTone.Works} label={`Connected to ${shown}`} />
         <HostSwitcher place="settings" />
       </Group>
-      {hosts.length === 0 ? (
+      {hostState.isError ? (
+        <Alert color="red" title="Can't Read the Host List">
+          {hostState.error.message}
+        </Alert>
+      ) : hosts.length === 0 ? (
         <Text size="sm" c="dimmed">
           No hosts yet. Add Host pairs this window with another Mac&apos;s 10db by its tailnet name
           and a code from its Settings › Devices.

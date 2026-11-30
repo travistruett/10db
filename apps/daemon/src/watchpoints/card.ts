@@ -1,10 +1,13 @@
 import {
+  Answerer,
   CARD_RESOLUTION,
   InboxAnswerRefused,
   InboxKind,
   InboxState,
+  isUnchangedStarter,
   KnowledgeScope,
   SourceKind,
+  Urgency,
   WatchpointChoice,
   WatchpointCardDetail,
   WatchpointLoudness,
@@ -36,6 +39,7 @@ import {
 } from '@10db/db';
 import { CardTier, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
+import { reviewerNotesOf } from './notes';
 import { holdingHits, holdsMerge } from './read';
 import { raiseReadDisagreement } from './read-disagreement-card';
 
@@ -163,6 +167,59 @@ function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
   });
 }
 
+/** The reviewer's note marks a problem with this, and a check that passed with `✓`. */
+const WARNING_MARK = '⚠';
+
+/** What the reviewer found wrong with each file of the run, newest note per file, the mark taken off. */
+function reviewerWarnings(db: DbReader, workstreamId: WorkstreamId): Map<string, string> {
+  const warnings = new Map<string, string>();
+  for (const [path, note] of reviewerNotesOf(getWorkstreamRow(db, workstreamId).steps))
+    if (note.startsWith(WARNING_MARK))
+      warnings.set(
+        path,
+        note
+          .slice(WARNING_MARK.length)
+          .replace(/^\uFE0F/, '')
+          .trim(),
+      );
+  return warnings;
+}
+
+/** The most the reviewer's warnings a card's body leads with; the rest are on the diff. */
+const WARNINGS_SHOWN = 3;
+
+/** The reviewer's warnings on the files the card names, as the lines the body leads with; none when it found none. */
+function warningWords(
+  hits: readonly WatchpointHit[],
+  warnings: ReadonlyMap<string, string>,
+): string | null {
+  const found = [...new Set(hits.flatMap((h) => h.files.map((f) => f.path)))].flatMap((path) => {
+    const note = warnings.get(path);
+    return note === undefined ? [] : [`${path}: ${note}`];
+  });
+  if (found.length === 0) return null;
+  const more = found.length - WARNINGS_SHOWN;
+  return [
+    'Reviewer found a problem:',
+    ...found.slice(0, WARNINGS_SHOWN),
+    ...(more > 0 ? [`and ${String(more)} more in the diff`] : []),
+  ].join('\n');
+}
+
+const TITLE_WORDS = 80;
+
+/**
+ * The name a card's title carries: a Fix CI run is named by the batch it fixes, not the CI job its own task is
+ * titled for; a long name is cut.
+ */
+function shortTaskName(db: DbReader, workstreamId: WorkstreamId, taskTitle: string): string {
+  const batchId = getWorkstreamRow(db, workstreamId).batchId;
+  const fixed = batchId === null ? null : getBatch(db, batchId).ciFixOf;
+  const named = fixed === null ? taskTitle : getBatch(db, fixed).title;
+  const line = named.replace(/\s+/g, ' ').trim();
+  return line.length <= TITLE_WORDS ? line : `${line.slice(0, TITLE_WORDS - 1).trimEnd()}…`;
+}
+
 /**
  * Gives the workstream its one Look card for a reading, or updates the one it has, or closes it when the reading
  * leaves nothing to look at (a skipped reading closes nothing: it says nothing about the change). The hits it names
@@ -190,10 +247,12 @@ export function raiseLookCard(
     ]),
   );
   const cleared = new Set(cleanReadHits(detail).map((h) => h.watchpoint.key));
+  const warnings = reviewerWarnings(ctx.tx, input.workstreamId);
   const hits = (detail?.hits ?? []).filter(
     (h) =>
-      (h.watchpoint.loudness === WatchpointLoudness.Ask ||
-        h.watchpoint.loudness === WatchpointLoudness.Hold) &&
+      // A reviewer's warning on a file a Show watchpoint matched is worth a card the watchpoint alone is not.
+      (h.watchpoint.loudness !== WatchpointLoudness.Show ||
+        h.files.some((f) => warnings.has(f.path))) &&
       !cleared.has(h.watchpoint.key) &&
       (holding.has(h.watchpoint.key) ? !merged(h) : !looked.has(h.watchpoint.key)),
   );
@@ -235,31 +294,57 @@ export function raiseLookCard(
         { label: WatchpointChoice.LooksRight, description: 'The changes are right as they are' },
         { label: WatchpointChoice.SendBack, description: 'Send it back with a note' },
       ];
-  const body = lookBody(hits, held ? landing : null, {
+  const warned = warningWords(hits, warnings);
+  const touched = lookBody(hits, held ? landing : null, {
     unreadable: held && hits.some((h) => holding.has(h.watchpoint.key) && h.hash === undefined),
     cantHold:
       landing === null && hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Hold),
   });
+  const body = warned === null ? touched : `${warned}\n\n${touched}`;
+  const title = `${labelsOf(hits)}: ${shortTaskName(ctx.tx, input.workstreamId, input.taskTitle)}`;
+  const urgency = warned === null ? Urgency.Normal : Urgency.High;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live) {
-    updateInboxItem(ctx, live.id, { body, options, detail: cardDetail });
+    updateInboxItem(ctx, live.id, { title, body, options, urgency, detail: cardDetail });
     return;
   }
   insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Watchpoint,
-    title: `Look at these changes: ${input.taskTitle}`,
+    title,
     body,
     options,
     recommendation: null,
     category: 'product',
-    urgency: 'normal',
+    urgency,
     detail: cardDetail,
     foldKey: null,
     targets: [{ workstreamId: input.workstreamId, sessionId: null }],
   });
+}
+
+/**
+ * The sentence for a change that touched watchpoints that don't hold the pull request: a starter the builder never
+ * edited is 10db's check, and only a watchpoint the builder wrote or edited is something they asked for.
+ */
+function touchedWords(hits: readonly WatchpointHit[]): string {
+  const starters = hits.filter((h) => isUnchangedStarter(h.watchpoint));
+  const asked = hits.filter((h) => !isUnchangedStarter(h.watchpoint));
+  const sentences = [
+    ...(starters.length === 0
+      ? []
+      : [
+          `The change touched ${labelsOf(starters)}, which ${starters.length === 1 ? 'is' : 'are'} 10db's starter ${starters.length === 1 ? 'check' : 'checks'}.`,
+        ]),
+    ...(asked.length === 0
+      ? []
+      : [
+          `${starters.length === 0 ? 'The change touched' : 'It also touched'} ${labelsOf(asked)}, which you asked to look at yourself.`,
+        ]),
+  ];
+  return sentences.join(' ');
 }
 
 /** What a Look card says: what the change touched and, on a held card, what each answer does to the pull request. */
@@ -269,7 +354,7 @@ function lookBody(
   says: { readonly unreadable: boolean; readonly cantHold: boolean },
 ): string {
   if (landing === null) {
-    const touched = `The change touched ${labelsOf(hits)}, which you asked to look at yourself.`;
+    const touched = touchedWords(hits);
     return says.cantHold ? `${touched}\n\n${CANT_HOLD}` : touched;
   }
   const others =
@@ -309,13 +394,15 @@ export type WatchpointHoldEffect =
  * looked at and why it was fine. Send back files one Ready follow-up task for the watchpoints the card named, holding
  * the builder's note. On a card that holds a pull request, Merge is the release itself (the answered card is what the
  * hold reads), and is refused for a diff 10db could not read in full; Send Back also names the pull request in the
- * task. What the shipper does once the write commits is returned: arm the pull request after Merge, close it after
+ * task. `answerer` names who answered: a Looks Right from an agent is recorded as the agent's decision, not the
+ * builder's. What the shipper does once the write commits is returned: arm the pull request after Merge, close it after
  * Send Back.
  */
 export function applyWatchpointAnswer(
   ctx: WriteContext,
   item: InboxItemDto,
   answer: Pick<InboxAnswer, 'choice' | 'note'>,
+  answerer: Answerer,
 ): WatchpointHoldEffect | undefined {
   const target = item.targets[0];
   if (!target) return undefined;
@@ -363,7 +450,8 @@ export function applyWatchpointAnswer(
         : `Did the changes to ${labels.join(', ')} in ${task} look right?`,
     choice: 'Looks right',
     rationale: note === '' ? 'Looked at in the Inbox' : note,
-    decidedBy: BUILDER_HANDLE,
+    // An agent's answer is its own decision, and `watchpointReadAgreement` leaves its card out of the score.
+    decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     sourceId: insertSource(ctx, SourceKind.InboxAnswer, { inboxId: item.id }),
   });
   return undefined;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AcceptanceCriterionResult, AcceptanceVerdict } from '@10db/contracts';
+import {
+  NOT_MET_NOTE,
+  type AcceptanceCriterionResult,
+  type AcceptanceVerdict,
+} from '@10db/contracts';
 import {
   AcceptanceMove,
   acceptanceMove,
@@ -34,7 +38,7 @@ describe('readAcceptance', () => {
     expect(secondQuestions([A, B, C], none, first, 0.8)).toEqual([B, C]);
     const out = read({ first, second: { [B]: 0.75, [C]: 0.1 } });
     expect(verdicts(out)).toEqual(['met', 'met', 'not_met']);
-    expect(out[2]?.note).toBe('read as not met');
+    expect(out[2]?.note).toBe(NOT_MET_NOTE);
   });
 
   it('reads the second at its floor: met, not met, or unclear between', () => {
@@ -121,6 +125,8 @@ describe('proofNeedsHands', () => {
     expect(proofNeedsHands('the build runs on the host')).toContain('Run it on your Mac');
     expect(proofNeedsHands('a user signed in to Linear sees the issue')).toContain('Sign in');
     expect(proofNeedsHands('the sign-in page shows an error for a bad password')).toBeNull();
+    expect(proofNeedsHands('the import finishes in a live run')).toContain('live app');
+    expect(proofNeedsHands('errors in production builds are not logged')).toBeNull();
     expect(proofNeedsHands('adds the flag')).toBeNull();
   });
 });
