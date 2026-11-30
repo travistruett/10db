@@ -6,11 +6,12 @@ import {
   type AccountDto,
   type AccountId,
 } from '@10db/contracts';
-import { Badge, Drawer, Group, Stack, Text, Title } from '@mantine/core';
-import { useCallback, useState } from 'react';
+import { Badge, Group, Stack, Text, Title } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAccounts } from '../../../daemon/account-queries';
 import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
+import { SurfaceDrawer } from '../../../shell/surface-drawer';
 import { ACCOUNT_KIND_LABEL } from '../account-kind-label';
 import { AccountBalance } from './account-balance';
 import { AccountPause } from './account-pause';
@@ -52,7 +53,7 @@ function AccountDrawerBody({
   readonly onClose: () => void;
   readonly onArchived: () => void;
 }) {
-  // Each finished browser sign-in asks the identity check to run once.
+  // Each finished browser sign-in, and each click on the steps' check, asks the identity check to run once.
   const [checkRequests, setCheckRequests] = useState(0);
   const onConnected = useCallback(() => {
     setCheckRequests((n) => n + 1);
@@ -60,9 +61,22 @@ function AccountDrawerBody({
   const projects = useProjects();
   const judge = useJudgeStatus();
   const agents = harnessOf(account) !== null;
+  // The sign-in steps carry the check's button on Connect's line.
+  const signInSteps = signsInWithLogin(account.kind) && !account.archived;
   return (
     <Stack gap="lg">
-      <Stack gap={2}>
+      <Stack gap={6}>
+        {/* The kind and Default repeat the table's row for the eye; the drawer's name is the title alone. */}
+        <Group gap="xs" aria-hidden>
+          <Badge size="sm" variant="light" color="gray" {...WHOLE_BADGE}>
+            {ACCOUNT_KIND_LABEL[account.kind]}
+          </Badge>
+          {account.isDefault ? (
+            <Badge size="sm" variant="light" color="gray" {...WHOLE_BADGE}>
+              Default
+            </Badge>
+          ) : null}
+        </Group>
         <Text size="xs" c="dimmed">
           {usedByText(accountUsedBy(account, projects.data ?? [], judge.data))}
         </Text>
@@ -75,12 +89,16 @@ function AccountDrawerBody({
       {account.archived || !agents ? null : <AccountPause account={account} />}
       <Stack gap="xs">
         <Title order={4}>{sectionTitle(account)}</Title>
-        {signsInWithLogin(account.kind) && !account.archived ? (
-          <SignInSteps account={account} onConnected={onConnected} />
+        {signInSteps ? (
+          <SignInSteps account={account} onConnected={onConnected} onCheck={onConnected} />
         ) : null}
         {needsSecret(account.kind, account.settings) ? <SecretForm account={account} /> : null}
         {agents ? (
-          <IdentityCheck account={account} checkRequests={checkRequests} />
+          <IdentityCheck
+            account={account}
+            checkRequests={checkRequests}
+            withButton={!signInSteps}
+          />
         ) : account.archived ? null : (
           <TestAccount account={account} />
         )}
@@ -115,8 +133,7 @@ function AccountDrawerBody({
 }
 
 /**
- * One account's identity, sign-in, usage, settings and archive. The drawer stays mounted so Mantine returns focus to the
- * opener and plays the exit transition; `accountId` keeps the last account while it closes. The body
+ * One account's identity, sign-in, usage, settings and archive, in the content's slide-out drawer. The body
  * is keyed by account so a check made for another account never carries over.
  */
 export function AccountDrawer({
@@ -129,44 +146,30 @@ export function AccountDrawer({
   readonly accountId: AccountId | null;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Called once the exit transition has finished, after Mantine has returned focus. */
+  /** Called once it has closed, after the drawer has returned focus to its opener. */
   readonly onClosed?: () => void;
   /** Called when the account has been archived, just before the drawer closes. */
   readonly onArchived?: () => void;
 }) {
   const accounts = useAccounts();
-  // Mantine's Modal and Drawer both listen for Escape on the window, so the drawer must sit it out
-  // while the archive confirmation is open.
+  // The archive confirmation's open state; the drawer leaves Esc to a modal open over it.
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const account = accounts.data?.find((a) => a.id === accountId);
+  // The drawer returns focus in its own effect's cleanup, which runs before this effect, so a caller's
+  // focus move here wins.
+  const wasOpen = useRef(opened);
+  useEffect(() => {
+    if (wasOpen.current && !opened) onClosed?.();
+    wasOpen.current = opened;
+  }, [opened, onClosed]);
+  const name = account ? accountDisplayName(account) : 'Account';
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      closeOnEscape={!confirmingArchive}
-      {...(onClosed ? { onExitTransitionEnd: onClosed } : {})}
-      position="right"
-      size="md"
-      title={
-        account ? (
-          <Group component="span" gap="xs" wrap="nowrap">
-            {/* The drawer is named by its title: the label and the identity, as the accounts table says it.
-                The badges repeat the kind and Default for the eye, so they stay out of the name. */}
-            <span>{accountDisplayName(account)}</span>
-            <Badge size="sm" variant="light" color="gray" aria-hidden {...WHOLE_BADGE}>
-              {ACCOUNT_KIND_LABEL[account.kind]}
-            </Badge>
-            {account.isDefault ? (
-              <Badge size="sm" variant="light" color="gray" aria-hidden {...WHOLE_BADGE}>
-                Default
-              </Badge>
-            ) : null}
-          </Group>
-        ) : (
-          'Account'
-        )
-      }
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      label={name}
+      title={name}
+      {...(account ? { showing: account.id } : {})}
     >
       {account ? (
         <AccountDrawerBody
@@ -180,6 +183,6 @@ export function AccountDrawer({
       ) : (
         <Text c="dimmed">This account is no longer listed.</Text>
       )}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }

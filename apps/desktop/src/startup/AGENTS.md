@@ -1,7 +1,7 @@
 # startup
 
 The window's startup screen: what `DaemonProvider` shows until the daemon first answers. The 10db wordmark fills the
-window (about 760 px at 1440 px wide, scaling with the window): "10" solid, "db" in cyan, an outline that traces
+window (about 760 px at 1440 px wide, scaling with the window): "10" solid, "db" in cyan, a hairline outline that always shows, a stroke that traces
 while 10db starts and fills on the first healthy answer, with one status line under it and a quiet Show Steps / Hide Steps
 button that opens the boot list in place (the choice is kept in `localStorage`, `tendb.startup-steps-open`).
 
@@ -9,7 +9,7 @@ button that opens the boot list in place (the choice is kept in `localStorage`, 
   reports one); slow (after 4 s: "Taking longer than usual. 10db keeps trying."; Details, the last attempt's error as
   a tooltip, shows from the first failed attempt); can't start (the shell says the daemon exited and won't come back by
   itself: the outline turns red and stands still, the reason and the log's last lines show, Try Again and Open Log);
-  updating (the shell says this launch followed a self-update: "Installing the update to <sha>…"); filled.
+  updating (the shell says this launch followed a self-update: "Installing the update…"); filled.
 - The provider holds the filled mark for 600 ms only when the screen has been up for 400 ms or more, so a daemon that
   answers at once never flashes it; with reduced motion the app comes straight away.
 - Steps (`startup-steps.ts`): "Window loaded", then what the shell reports (`startup_status`: "Daemon started" and the

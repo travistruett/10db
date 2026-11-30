@@ -11,7 +11,8 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconCheck, IconCopy } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
+import { IconCheck, IconCopy, IconRefresh, IconTerminal2 } from '@tabler/icons-react';
 import { useAccountSignIn } from '../../../daemon/account-queries';
 import type { HostRef } from '../../../daemon/connection';
 import { useRemoteHost } from '../../../hosts/remote-host';
@@ -95,35 +96,81 @@ function TerminalSteps({
   );
 }
 
+/** An icon button with its name as a tooltip. */
+function IconAction({
+  label,
+  icon,
+  onClick,
+  expanded,
+}: {
+  readonly label: string;
+  readonly icon: ReactNode;
+  readonly onClick: () => void;
+  readonly expanded?: boolean;
+}) {
+  return (
+    <Tooltip label={label} withArrow>
+      <ActionIcon
+        variant="default"
+        size={36}
+        aria-label={label}
+        {...(expanded === undefined ? {} : { 'aria-expanded': expanded })}
+        onClick={onClick}
+      >
+        {icon}
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
 /**
- * How to sign a subscription in: Connect, with the Terminal steps behind a fallback. The check itself is
- * `IdentityCheck`. In a window showing another Mac a Claude plan gets the Terminal steps alone: its
- * Connect would open a browser on that Mac's screen, where nobody here sees it.
+ * How to sign a subscription in: Connect, with the Terminal steps and the check as icon buttons on its line.
+ * The check's result is `IdentityCheck`'s. In a window showing another Mac a Claude plan gets the Terminal
+ * steps alone: its Connect would open a browser on that Mac's screen, where nobody here sees it.
  */
 export function SignInSteps({
   account,
   onConnected,
+  onCheck,
 }: {
   readonly account: AccountDto;
   /** The account's browser sign-in finished. */
   readonly onConnected: () => void;
+  /** Runs the identity check. */
+  readonly onCheck: () => void;
 }) {
   const [terminal, { toggle }] = useDisclosure(false);
   const host = useRemoteHost();
   if (host !== null && account.kind === AccountKind.ClaudeSubscription)
-    return <TerminalSteps account={account} host={host} />;
+    return (
+      <Stack gap="xs">
+        <TerminalSteps account={account} host={host} />
+        <Button variant="default" style={{ alignSelf: 'flex-start' }} onClick={onCheck}>
+          Check sign-in
+        </Button>
+      </Stack>
+    );
   return (
     <Stack gap="xs">
-      <ConnectAccount account={account} onConnected={onConnected} />
-      <Button
-        variant="subtle"
-        size="compact-sm"
-        style={{ alignSelf: 'flex-start' }}
-        aria-expanded={terminal}
-        onClick={toggle}
-      >
-        Sign In from Terminal Instead
-      </Button>
+      <ConnectAccount
+        account={account}
+        onConnected={onConnected}
+        beside={
+          <>
+            <IconAction
+              label="Sign In from Terminal Instead"
+              icon={<IconTerminal2 size={18} stroke={1.5} />}
+              expanded={terminal}
+              onClick={toggle}
+            />
+            <IconAction
+              label="Check sign-in"
+              icon={<IconRefresh size={18} stroke={1.5} />}
+              onClick={onCheck}
+            />
+          </>
+        }
+      />
       <Collapse expanded={terminal}>
         {terminal ? <TerminalSteps account={account} host={host} /> : null}
       </Collapse>
