@@ -46,7 +46,7 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   - **A lane's first response's input is 36,524 tokens**, by Claude Code's own count. The goal's 35k is about 1.5k
     away.
   - **The sandbox text and auto mode** went from 5,220 tokens to 4,742, a cut of 478 a call. That is the same
-    script, run without `--write` on #1088's merge commit just before #1091. The profile there printed 35
+    script, run without `--write` on #1088's merge commit just before #1091. After the cuts the profile prints 35
     `denyRead` and 142 `allowRead` entries. The cut is modest because Claude Code prints only the first 50 entries
     of each list, and `allowRead` still passes 50 (tsk_01a229da).
   - **The first run's 3,582 for this row doesn't compare**: it was measured before #1088 split the sandbox's
