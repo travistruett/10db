@@ -9,9 +9,9 @@ import {
 } from '@10db/db';
 
 /** The detail key of a proposal card that lists the other lanes' proposals joined to it. */
-export const JOINED_PROPOSALS_DETAIL = 'joinedProposalIds';
+const JOINED_PROPOSALS_DETAIL = 'joinedProposalIds';
 /** The detail key of a proposal card that holds how many lanes asked for its work. */
-export const ASKED_BY_LANES_DETAIL = 'askedByLanes';
+const ASKED_BY_LANES_DETAIL = 'askedByLanes';
 
 /** The proposals joined to a proposal card; none on a card nothing joined. */
 export function joinedProposalIds(detail: InboxItemDto['detail']): ProposalId[] {
