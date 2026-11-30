@@ -154,16 +154,26 @@ flowchart TD
 Decision: `decisions/2026-11-30-a-live-eval-bills-an-account-the-builder-picks.md`. An eval bills one of the
 builder's existing accounts; 10db stores no new secret and makes no key of its own.
 
-- **The account.** Run's confirm lists the builder's accounts that aren't archived, defaulting to the project's
-  own, and names the one the eval bills. An automatic eval bills the project's account. The picked account is the
-  one 10db reads spend from and the one the eval's row names.
-- **The key.** The builder's Run keeps the key its `.env` already gives the eval. If that key isn't the picked
-  account's, 10db sees none of its spend; the confirm says so. Automatic evals run in throwaway worktrees with no
-  `.env`, so slice 1 passes the project account's key to both arms as `env`: a new input of the gate runner that
-  only the eval path sets, under the suite's `live.keys[].env` name only, never on a command line, and scrubbed from
-  the eval's stored output.
-- **`live.keys`**, each `{ env, provider: 'openrouter' }`: the env var the suite's command reads its key from. `env`
-  must match `SECRET_LOOKING_ENV_NAME` (contracts), so every env dump and log 10db writes masks it.
+- **The account.** _Built._ Run's confirm, under **Charge to**, lists only the builder's accounts that aren't
+  archived and can pay for the suite's key (`PAYS_FOR`, `evals/eval-spend.ts`), defaulting to the project's own
+  when it is one of them. The picked account is the one whose key the eval spends, the one 10db reads spend from
+  and the one the eval's row names. A suite with no `live.keys` bills no account; one whose key comes from an env
+  file bills that file's key. An automatic eval bills the project's account.
+- **The key.** _Built for Run._ 10db hands the picked account's key to the run (never its stop command) under the
+  suite's `live.keys[0].env` name: a `secretEnv` input of the gate runner that only the eval path sets. It is set
+  in srt's own host env, never on a command line, in the inner command or in srt's debug log, and the gate runner
+  scrubs it from the eval's log and tail (`verify/secret-scrub.ts`). A key 10db can't read refuses the run rather
+  than running it without its key. Automatic evals (slice 1) pass the project account's key the same way.
+- **`live.keys`**, at most one (one account pays a run), each `{ env, provider, envFile? }`: the env var the
+  suite's command reads its key from and the provider it pays (`openrouter`, `anthropic`, `openai`). `env` must
+  match `SECRET_LOOKING_ENV_NAME` (contracts), so every env dump and log 10db writes masks it, and be a name the
+  shell, a tool and the sandbox leave alone (`isEvalKeyEnvName`). `envFile`, one of a Docker suite's `envFiles`,
+  says the command reads the key from that file itself (its compose passes it on), so 10db hands it none and the
+  confirm says it bills "The <ENV> in this project's <file>". An assessment asks for `live.keys` when the text
+  shows them; a key it gets wrong is dropped from that suite alone.
+- **Provider parity.** An OpenRouter, Anthropic API key or OpenAI API key account pays for suites of its own
+  provider. Bedrock and the plans pay for none: a suite they can't pay for doesn't offer them, and when no account
+  of the builder's can pay, the confirm names the account kinds that can and links to Settings › Accounts.
 - The gate's env allowlist (`allowlisted` in `sandbox/srt-launch.ts`, which `sandbox/gate-sandbox.ts` applies; a
   Docker suite's extra names skip any `SECRET_LOOKING` one, `sandbox/docker-access.ts`) drops `OPENROUTER_API_KEY`
   today, so a gate command never sees a key from the daemon's env.
@@ -171,9 +181,14 @@ builder's existing accounts; 10db stores no new secret and makes no key of its o
 
 | Kind | Spend | The confirm says |
 | --- | --- | --- |
-| OpenRouter | Live: `GET /api/v1/key` usage minus the usage at the start, every 15 s; stopped at the cap (§2) | The cap, and the key's own limit and what's left of it when the builder set one on openrouter.ai |
-| Anthropic API key, Bedrock | Reported: the cost in the eval's newest report once it ends; no cap during the run | "The cap is counted from the eval's reported cost when it ends." |
-| Claude plan, ChatGPT/Codex plan | Unmeasured | "Spend can't be measured on this account." |
+| OpenRouter | Live: `GET /api/v1/key` usage minus the usage at the start, every 15 s; stopped at the cap (§2) | **Stop at** with the cap, one quiet line with the key's own limit and what's left of it when the builder set one on openrouter.ai, and **Run · up to $N** |
+| Anthropic API key, Bedrock | Reported: the cost in the eval's newest report once it ends; no cap during the run | "10db learns what this account spent only when the eval ends, so it can't stop it at a cap." |
+| Claude plan, ChatGPT/Codex plan, or no account | Unmeasured | "10db can't read this key's spend, so it can't stop the run at a cap." |
+
+- **Run's confirm**, top to bottom: "Run <suite> live"; Charge to; "About $x, from the last run" or "No estimate
+  yet"; Stop at (Live only); the one line above when a cap can't be held; "Evals call paid models and cost
+  money."; and the Run button. The command, containers, stop command and time limit sit behind a **Details** toggle,
+  closed by default. A model sweep's confirm shows them all, as before.
 
 - `GET /api/v1/key` works with an ordinary key and returns `usage`, `limit` and `limit_remaining` (the account's
   hourly credits reading uses the same call, `judge/credits-read.ts`).
@@ -334,10 +349,13 @@ suite has a verdict or a skip, on Stop, archive or takeover, or at the deadline.
 - **The lane's account** (Claude plan, Bedrock, an API key, ChatGPT/Codex plan) changes nothing: the eval starts no
   lane session; fix rounds are ordinary sessions on the project's account. A Codex lane is refused held-out files as
   a Claude lane is (§6).
-- **The account an eval bills** (§3): every kind runs. OpenRouter is capped live. An Anthropic API key and Bedrock
-  show the cost the eval reports when it ends, with no cap during the run; a Claude plan and a ChatGPT/Codex plan
-  run with spend unmeasured. The confirm says which. Each gap has a follow-up: a live cap on an Anthropic API key,
-  on Bedrock, and a spend measure on each plan.
+- **The account an eval bills** (§3): a suite that names its key is charged only to an account that can pay for
+  that key's provider: an OpenRouter, Anthropic API key or OpenAI API key account for its own provider's suites.
+  Bedrock and the plans aren't offered for such a suite, and the confirm names the account kinds that can pay. A
+  suite that names no key runs on every kind. OpenRouter is capped live. An Anthropic API key and Bedrock show the
+  cost the eval reports when it ends, with no cap during the run; a Claude plan and a ChatGPT/Codex plan run with
+  spend unmeasured. The confirm says which. Each gap has a follow-up: a live cap on an Anthropic API key, on
+  Bedrock, and a spend measure on each plan.
 - **The product's provider:** OpenRouter suites run by themselves from slice 1. Direct Anthropic and OpenAI suites,
   and Bedrock suites (orgtools), stay click only until the eval proxy (slice 6) and Bedrock signing (slice 7); their
   rows say what they lack, and slice 1 files both follow-ups.

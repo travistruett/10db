@@ -80,22 +80,28 @@
   not drawn and one dim line says why; the wizard works the same by hand. Models come from `useModels` on the
   project's account with each one's score and price where known, plus a free-text id.
 - Run (`live-run-modal.tsx`, `LiveRunControls`): beside a suite's live command in the drawer ("Run") and in a covered
-  task's Evals block ("Run now"). The window (`GET .../evals/:suiteKey/live`) shows the command as stored, whether it
-  runs in the builder's containers (and which env files compose may read) or which hosts it may reach, how Stop
-  ends it and its time limit. Its billing block (`Billing`) is its own read
-  (`useEvalLiveBilling`, `GET .../evals/:suiteKey/live/billing?account=`), made only while the open window shows its
-  confirm and keyed outside `evalsKeys` so no event reads it again: the daemon reads the account's key for it, so
-  the preview, which the drawer and the sweep windows read on every event, never carries it. Until it lands the
-  block says "Reading which account this bills" and Run is held. It shows even when the run is
-  refused: "Evals call paid models and cost money.", a **Bills** picker over the builder's accounts (the project's
-  own by default; picking one reads the billing again with `?account=`, keeping the window drawn), "Should cost
-  about $x, from the last run" or "No estimate yet", and a **Spend cap** (default `billing.defaultCapUsd`, up to
-  `EVAL_LIVE_MAX_CAP_USD`) on an account whose spend is live or reported, with one line on how it is counted
-  (`SPEND_WORDS`: an OpenRouter key's own limit where it has one, and the eval's own key going unseen; reported cost
-  at the end with nothing stopping it; or spend that can't be measured, with no cap). A refusal shows its reason and
-  no Run (`docker_off` links to Settings › Allow Docker; `busy` with no running run means a stop command left by an
-  interrupted run is still going; `spend_unreadable` says try again or bill another account). Run posts the hash
-  the window showed with the account and cap; a `manifest_changed` 409 reloads the preview and says the window now
+  task's Evals block ("Run now"). The window, titled "Run <suite label or key> live" (`GET .../evals/:suiteKey/live`),
+  uses `ConfirmBody`'s Brief layout: its billing first, then a refusal or error, then a **Details** toggle (closed by
+  default, `aria-expanded`, its content drawn only when open) holding the command as stored and `Notes` (whether it
+  runs in the builder's containers and which env files compose may read, or which hosts it may reach, how Stop ends
+  it and its time limit). A sweep's confirm keeps the Full layout, all of it shown. The billing block (`Billing`) is
+  its own read (`useEvalLiveBilling`, `GET .../evals/:suiteKey/live/billing?account=`), made only while the open
+  window shows its confirm and keyed outside `evalsKeys` so no event reads it again: the daemon reads the account's
+  key for it, so the preview, which the drawer and the sweep windows read on every event, never carries it. Until it
+  lands the block says "Reading which account this charges" and Run is held. It shows even when the run is refused,
+  top to bottom: **Charge to** (a picker over the accounts that can pay for the suite's key, the project's own by
+  default; picking one reads the billing again with `?account=`, keeping the window drawn; with none: "The <ENV> in
+  this project's <file>" for a key read from an env file, "The keys in this suite's own setup" for a suite naming
+  no key, or "No account of yours can pay for <provider>. <kinds> can." with Open Settings › Accounts, and no Run);
+  "About $x, from the last run" or "No estimate yet"; **Stop at** (default `billing.defaultCapUsd`, up to
+  `EVAL_LIVE_MAX_CAP_USD`) only for an account whose spend is live, with the key's own OpenRouter limit under it in
+  one dim line where it has one; one line when a cap can't be held (`NO_CAP_WORDS`: reported at the end, or a key
+  10db can't read); and "Evals call paid models and cost money.". The button reads "Run · up to $N" (whole dollars
+  drop cents) when a live cap is held, else "Run". A refusal shows its reason and no Run (`docker_off` links to
+  Settings › Allow Docker; `busy` with no running run means a stop command left by an interrupted run is still
+  going; `spend_unreadable` says try again or bill another account). Run posts the hash the window showed, the
+  account only when it is a listed payer and the cap only for a live account; a `manifest_changed` 409 reloads the
+  preview and says the window now
   shows what changed. Rows and the run read "Spent $x of $cap" while a live-spend run goes, and "Cost $x" or
   "Cost unknown" once a billed run ends; a capped run reads "Stopped at its spend cap". A running run shows elapsed time and Stop; Stop answers at
   once and the run reads "Stopping" until its row settles. The end shows the state in words (text, never a pill),
