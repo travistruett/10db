@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AbandonStep } from '@10db/contracts';
 import {
@@ -21,7 +21,7 @@ import {
   takeOutSteps,
   TakeOutWithin,
 } from './index';
-import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
+import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.4: a later pass that takes a taken-out task puts its kept work back file by file:
 // a file still as the take-out left it takes the kept version, any other merges three ways, and one
@@ -65,8 +65,11 @@ const runOfSettings = () => {
   return run;
 };
 
-/** The first pass is abandoned and the folder goes home; a later pass takes Settings with `put`. */
-async function inLaterPass(put: PutBackKeptWork): Promise<void> {
+/**
+ * The first pass is abandoned; a later pass takes Settings, and its own copy is cut from the base the
+ * first pass's work reached, putting the saved work back with `put`. Returns that copy's folder.
+ */
+async function inLaterPass(put: PutBackKeptWork): Promise<string> {
   await takeOutSteps(
     { ...w.deps, stopLane, wrote },
     { taskId: w.people.id, within: TakeOutWithin.Alone },
@@ -77,11 +80,13 @@ async function inLaterPass(put: PutBackKeptWork): Promise<void> {
   });
   // What landed on the pass's branch is in the base now, as a merged pull request leaves it.
   w.git$('push', '-q', 'origin', 'HEAD:main');
-  await openPass(
-    w.h.ctx,
+  const ctx = { ...w.h.ctx, putBack: put };
+  const later = await openPass(
+    ctx,
     { projectId: w.h.project.id, name: 'Again', taskIds: [w.settings.id] },
     { leaseMs: 60_000, putBack: put },
   );
+  return copyFolderOf(ctx, later);
 }
 
 describe('putBackKeptWork', () => {
@@ -134,8 +139,10 @@ describe('putBackKeptWork', () => {
 
   it('runs when a later pass takes the task', async () => {
     await takenOut();
-    await inLaterPass((input) => putBackKeptWork(w.deps, input));
-    expect(read('src/settings/long.tsx')).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
+    const later = await inLaterPass((input) => putBackKeptWork(w.deps, input));
+    expect(readFileSync(join(later, 'src/settings/long.tsx'), 'utf8')).toBe(
+      'one\ntwo, by the task\nthree\nfour\nfive\nsix\n',
+    );
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
     // What went back is the task's own work, kept with it in the new pass: never a hand edit.
     expect(await foldHandEdits(w.deps, { workstreamId: runOfSettings() })).toMatchObject({
@@ -147,8 +154,9 @@ describe('putBackKeptWork', () => {
   it('keeps what did not go back saved with the task, and a second take-out keeps it on its own', async () => {
     await takenOut();
     const first = getTaskKeptWork(w.h.store.db, w.settings.id);
-    w.write('src/settings/new.tsx', 'the builder made this file too\n');
-    await inLaterPass((input) => putBackKeptWork(w.deps, input));
+    // The builder's file reaches the base the later pass's copy is cut from.
+    w.commit('src/settings/new.tsx', 'the builder made this file too\n');
+    const later = await inLaterPass((input) => putBackKeptWork(w.deps, input));
 
     // Only the file that did not merge is still saved, on the commit the work was kept on.
     const saved = getTaskKeptWork(w.h.store.db, w.settings.id);
@@ -161,7 +169,10 @@ describe('putBackKeptWork', () => {
     expect(w.git$('show', `${narrowed}:src/settings/new.tsx`)).toBe('added by the task');
 
     // The page works in the new pass and is taken out again: the saved file is not written over.
-    w.write('src/settings/long.tsx', 'one\ntwo, by the task\nthree, again\nfour\nfive\nsix\n');
+    writeFileSync(
+      join(later, 'src/settings/long.tsx'),
+      'one\ntwo, by the task\nthree, again\nfour\nfive\nsix\n',
+    );
     await takeOutSteps(
       { ...w.deps, stopLane, wrote },
       { taskId: w.settings.id, within: TakeOutWithin.Alone },
@@ -178,14 +189,15 @@ describe('putBackKeptWork', () => {
 
   it('runs again at start-up for a task whose put-back the daemon stopped in', async () => {
     await takenOut();
-    await inLaterPass(() => Promise.reject(new Error('the daemon died')));
-    expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
+    const later = await inLaterPass(() => Promise.reject(new Error('the daemon died')));
+    const readLater = () => readFileSync(join(later, 'src/settings/long.tsx'), 'utf8');
+    expect(readLater()).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
 
     const restarted = { ...w.restart(), stopLane, wrote };
     await resumePassWork(restarted, w.copies);
     await restarted.jobs.idle();
 
-    expect(read('src/settings/long.tsx')).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
+    expect(readLater()).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');
     expect(getTaskKeptWork(w.h.store.db, w.settings.id)).toBeNull();
   });
 });

@@ -172,7 +172,7 @@ describe('Add Page', () => {
     expect(getTaskKeptWork(w.h.store.db, home.id)).toBeNull();
   });
 
-  it("refuses a join while the folder is off the pass's branch, writing nothing and joining nothing", async () => {
+  it("refuses a join while the copy is off the pass's branch, writing nothing and joining nothing", async () => {
     w = await openPassWorld({ project: PROJECT });
     const home = w.h.addTask('Home: tidy', { areas: ['home'] });
     const kept = keptWorkOf(home, { 'src/home/page.tsx': 'home, tidied\n' });
@@ -180,7 +180,7 @@ describe('Add Page', () => {
 
     await expect(
       join({ pages: ['billing'], taskIds: [home.id] }, (input) => putBackKeptWork(w.deps, input)),
-    ).rejects.toThrow(/Your folder is on main, not the branch of pass "Polish"/);
+    ).rejects.toThrow(/is on elsewhere, not the branch of pass "Polish"/);
 
     expect(existsSync(inRepo(w.copy, 'src/home/page.tsx'))).toBe(false);
     expect(getTaskKeptWork(w.h.store.db, home.id)?.keptSha).toBe(kept);

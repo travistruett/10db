@@ -61,7 +61,7 @@ import {
 } from '../src/delivery';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../src/events';
 import { createFolderHold } from '../src/folder-hold';
-import { createGit, type Git, type GitTrustError } from '../src/git';
+import { createGit, memoryPinStore, type Git, type GitTrustError, type PinStore } from '../src/git';
 import { createInboxService, type InboxService } from '../src/inbox';
 import type { LoadGuard } from '../src/load';
 import { silentLogger } from '../src/log';
@@ -256,6 +256,8 @@ export interface DeliveryHarness {
   readonly dataDir: string;
   /** The daemon's worktree root (its hashed level), a real path not made until the first cut. */
   readonly worktreeRoot: string;
+  /** The checkouts the harness's git pinned, which a restarted git reads as the daemon's stored pins do. */
+  readonly pins: PinStore;
   /** Where a finished worktree's only-here files are saved: a folder of the test's own, not made until a save. */
   readonly keptRoot: string;
   /** Workstreams whose runner is live, as the shipper's `isRunning` sees them. */
@@ -347,7 +349,12 @@ export function createDeliveryHarness(
   const worktrees = tempDir('worktrees');
   const worktreeRoot = join(realpathSync(worktrees.path), 'level');
   const keptRoot = join(tempDir('kept').path, 'kept');
-  const realGit = createGit({ onRefused: (error) => gitRefusals.push(error), worktreeRoot });
+  const pins = memoryPinStore();
+  const realGit = createGit({
+    onRefused: (error) => gitRefusals.push(error),
+    worktreeRoot,
+    pins,
+  });
   const git = opts.wrapGit?.(realGit) ?? realGit;
   const gh = new FakeGh();
   const jobs = createDeliveryJobs(silentLogger);
@@ -483,6 +490,7 @@ export function createDeliveryHarness(
     },
     dataDir: data.path,
     worktreeRoot,
+    pins,
     keptRoot,
     running,
     project: seeded,

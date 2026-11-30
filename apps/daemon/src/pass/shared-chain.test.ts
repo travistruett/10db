@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   activeClaims,
   getHold,
@@ -221,7 +221,12 @@ describe('landOnBranch', () => {
       paths: ['src/settings/page.tsx'],
     });
     // Another git holds the branch's ref lock, so every compare-and-swap on it fails.
-    const lock = join(w.copy, '.git', 'refs', 'heads', `${w.branch}.lock`);
+    const lock = join(
+      resolve(w.copy, w.git$('rev-parse', '--git-common-dir')),
+      'refs',
+      'heads',
+      `${w.branch}.lock`,
+    );
     writeFileSync(lock, '');
 
     await expect(

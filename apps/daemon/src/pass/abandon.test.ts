@@ -158,8 +158,6 @@ function expectAbandoned(world: PassWorld, label = ''): void {
     ]);
   // Each page's changes are deleted: the joined task is back on the Board, the one the pass made gone.
   expectBoardAfter(world, label);
-  // Nothing landed, so the folder is back where the pass came from.
-  expect.soft(world.git$('symbolic-ref', '--short', 'HEAD'), label).toBe('main');
 }
 
 describe('abandonPass', () => {
@@ -538,7 +536,6 @@ describe('abandonPass', () => {
         expect.soft(read('src/settings/page.tsx'), name).toBe('settings\n');
         // The saved work it carried back in is deleted with the pass's changes.
         expectNoKeptWork(w, w.settings, name);
-        expect.soft(w.git$('symbolic-ref', '--short', 'HEAD'), name).toBe('main');
       }
     },
   );

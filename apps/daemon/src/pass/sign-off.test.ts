@@ -655,7 +655,7 @@ describe('a Sign Off from the Ready card that does not land', () => {
     expect(landed()).toEqual([]);
     expect(getInboxItem(w.h.store.db, card).state).toBe('OPEN');
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toMatch(
-      /^Not signed off: .*main/,
+      /^Not signed off: .*elsewhere/,
     );
     // The builder can sign the page off again.
     expect(signOffRefusal(w.h.store.db, w.opened.pass.id, w.settings.id)).toBeNull();
