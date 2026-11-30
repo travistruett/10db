@@ -69,7 +69,7 @@ import {
 import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
-import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict } from '../delivery';
+import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict, passCheckout } from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import { existsAsEntry, GitTrustError } from '../git';
@@ -261,12 +261,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     ws: WorkstreamRow,
     task: QueuedTask,
     pass: PassDto,
-    project: ProjectDto,
     snapshot: CheckoutSnapshot,
     folderHeld: Set<PassId>,
   ): boolean {
     const takeOut = lastTakeOut(db, task.id);
-    const read = snapshot.branches.has(project.repoPath);
+    const copy = passCheckout(db, pass);
+    const read = snapshot.branches.has(copy);
     const latest = latestPassTurn(db, task.id);
     const untaken = untakenMessages(db, task.id);
     const stoppedAt = latest?.ending === PassTurnEnding.Stopped ? latest.endedAt : null;
@@ -279,9 +279,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         stoppedAt !== null &&
         untaken.some((messageId) => getTaskMessageRow(db, messageId).createdAt > stoppedAt),
       turnUnsettled: latest?.settledAt === null,
-      folderOn: read
-        ? snapshot.branches.get(project.repoPath) === getBatch(db, pass.batchId).branch
-        : null,
+      folderOn: read ? snapshot.branches.get(copy) === getBatch(db, pass.batchId).branch : null,
     });
     if (verdict !== PassLaunch.Launch)
       opts.logger.debug({ workstreamId: ws.id, passId: pass.id, verdict }, 'pass page held');
@@ -301,9 +299,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     snapshot: CheckoutSnapshot,
     folderHeld: ReadonlySet<PassId>,
   ): void {
-    for (const { pass, project } of reads.openPasses()) {
-      if (pass.state !== PassState.Open || !snapshot.branches.has(project.repoPath)) continue;
-      const found = snapshot.branches.get(project.repoPath) ?? null;
+    for (const { pass } of reads.openPasses()) {
+      const copy = passCheckout(db, pass);
+      if (pass.state !== PassState.Open || !snapshot.branches.has(copy)) continue;
+      const found = snapshot.branches.get(copy) ?? null;
       const on = found === getBatch(db, pass.batchId).branch;
       if (on || folderHeld.has(pass.id) || folderCardOpen(db, pass))
         folderSeenOn(opts, pass, found);
@@ -727,7 +726,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // A pass task runs a turn only when its pass's rows say so (Workbench spec §5.5), while the
       // pass holds it.
       const inPass = reads.passOf(task) ?? null;
-      if (inPass && !passPageRuns(ws, task, inPass, project, snapshot, folderHeld)) {
+      if (inPass && !passPageRuns(ws, task, inPass, snapshot, folderHeld)) {
         found(ws.id, queueWait.pass('for its next turn in the UI Workbench'));
         continue;
       }
@@ -979,9 +978,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const reads = createTickReads(db);
     for (const ws of reads.runs) {
       const project = reads.project(ws.projectId);
-      // A pass's page runs only while Your folder names the pass's branch, on any delivery.
-      if (reads.passOf(reads.task(ws.taskId))) {
-        checkouts.add(project.repoPath);
+      // A pass's page runs only while the pass's copy names the pass's branch, on any delivery.
+      const inPass = reads.passOf(reads.task(ws.taskId));
+      if (inPass) {
+        checkouts.add(passCheckout(db, inPass));
         continue;
       }
       const batch = reads.batch(ws.batchId);
@@ -996,9 +996,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       else missing.add(batch.worktreePath);
     }
     // A pass's folder card is withdrawn once Your folder is back, though no page of it is queued.
-    for (const { pass, project } of reads.openPasses()) {
+    for (const { pass } of reads.openPasses()) {
       if (pass.state === PassState.Open && folderCardOpen(db, pass))
-        checkouts.add(project.repoPath);
+        checkouts.add(passCheckout(db, pass));
     }
     const branches = new Map<string, string | null>();
     for (const path of checkouts) {
