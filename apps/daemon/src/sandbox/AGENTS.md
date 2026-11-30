@@ -17,8 +17,11 @@
   (`toolchain-reads.ts`) therefore grants each alias link as one entry (its lstat and readlink) and a
   version's contents, and its npmrc denies, once by real path; `toolchainAccess` drops a read that lies
   under another. `buildLaneProfile`'s `denyRead` keeps only the toolchain secrets an opened, setup,
-  writable or listed grant reaches (by either spelling), since the deny-all base closes the rest; Claude
-  Code's Read rules, the file-access judge and Codex still get every `secretFiles` entry. This keeps the
+  writable or listed grant reaches (by either spelling, but on macOS a granted link reaches only itself,
+  since both runtimes keep it as written and Seatbelt matches real paths), since the deny-all base
+  closes the rest; Claude Code's Read rules and the file-access judge still get every `secretFiles`
+  entry. Codex's lane permissions take the trimmed `denyRead`: its `:minimal` base keeps the rest closed,
+  and it skips a granted link that would open its whole target (`opensMoreThanItself`). This keeps the
   printed lists short: Claude Code prints only the first 50 entries of each.
   `test/gate-toolchains.seatbelt.test.ts` holds it.
 - Lane and gate commands run the pnpm on PATH (`pnpm_config_manage_package_manager_versions=false` in `packageCacheEnv`): a project whose `packageManager` pins another pnpm would otherwise have pnpm fetch that version into the run's empty cache, after locking `/tmp/pnpm-store-operation-locks-<uid>`, which only a package install may write, so every gate of such a project failed before its command ran.
