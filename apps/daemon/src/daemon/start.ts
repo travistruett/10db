@@ -4247,6 +4247,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? {}
         : { laneBrowser: { browsers: laneBrowsers, sessionOf: (id) => live.get(id)?.browser } }),
       reporter: linearReporter,
+      reviewer: shape.reviewerRuns,
       chatTools: createChatTools({
         state,
         bus,

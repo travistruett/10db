@@ -16,6 +16,7 @@ import {
   ShapeMessageKind,
   ShapeOrigin,
   ShapeProposalState,
+  ShapeReviewer,
   type AccountId,
   type AccountKind,
   type ConversationId,
@@ -106,10 +107,18 @@ import {
 import { designTargets, runDesignReview } from './design-review';
 import { createPlanParts, type PlanParts, type PlanTurnState } from './plan-parts';
 import type { ShapeJev } from './jev';
-import { rehearseNote, reviewNote } from './policy';
+import {
+  rehearsalBrief,
+  rehearseNote,
+  reviewBrief,
+  reviewNote,
+  writeSpecsNote,
+  type ReviewBriefEffort,
+} from './policy';
 import {
   dismissFinding as dismissRow,
   editedTaskKeys,
+  rehearsalTasks,
   reviewEfforts,
   unrehearsedTasks,
 } from './review';
@@ -434,6 +443,50 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, text);
     },
   });
+  /**
+   * The Plan reviews whose plan's session is writing the missing specs first: the review press's note, and the
+   * efforts its scope and engineering reviewers start on once that turn ends.
+   */
+  const specTurns = new Map<
+    ShapeId,
+    { readonly itemId: ConversationItemId; readonly effortKeys: readonly string[] }
+  >();
+  /** Each effort under review with its spec as written now, and its tasks in full. */
+  const briefEfforts = (
+    shapeId: ShapeId,
+    rows: readonly { readonly effortKey: string; readonly title: string }[],
+  ): ReviewBriefEffort[] => {
+    const specs = new Map(
+      listShapeAttachments(state.db, shapeId)
+        .filter((a) => a.kind === 'spec')
+        .map((a) => [a.key, a.body]),
+    );
+    const tasks = rehearsalTasks(state.db, shapeId);
+    return rows.map((row) => ({
+      effortKey: row.effortKey,
+      title: row.title,
+      spec: specs.get(row.effortKey) ?? null,
+      tasks: tasks.filter((t) => t.effortKey === row.effortKey).map((t) => t.text),
+    }));
+  };
+  /** Starts the scope and engineering reviewer sessions on the efforts, each over all of them. */
+  const startPlanReviewers = (
+    shapeId: ShapeId,
+    rows: readonly { readonly effortKey: string; readonly title: string }[],
+  ): void => {
+    const efforts = briefEfforts(shapeId, rows);
+    const effortKeys = efforts.map((e) => e.effortKey);
+    reviewerRuns.start(
+      shapeId,
+      getShape(state.db, shapeId).projectId,
+      [ShapeReviewer.Scope, ShapeReviewer.Engineering].map((slot) => ({
+        slot,
+        brief: reviewBrief(slot, efforts),
+        effortKeys,
+        tasks: [],
+      })),
+    );
+  };
 
   // What the ceremony rule reads about a project: the files git tracks, kept for a short while so the
   // screen refreshing on every transcript line doesn't list a large repository each time.
@@ -487,6 +540,19 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       });
     } catch {
       return STRICTEST_LIMITS;
+    }
+  };
+  /**
+   * Whether the plan's account runs no subagents, so 10db starts its reviewers as sessions of their own. A launch
+   * that can't be resolved takes the session's path, whose turn then fails with the reason.
+   */
+  const separateReviewers = (shapeId: ShapeId): boolean => {
+    try {
+      const shape = getShape(state.db, shapeId);
+      const launch = deps.launch(shape.projectId, shape.model, shape.effort);
+      return !deps.adapter.capabilities(launch.account, launch.modelId).subagents;
+    } catch {
+      return false;
     }
   };
   const { screens } = deps;
@@ -582,6 +648,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     pdfTextComing,
   });
   // A Figma press ends with the turn that took its ask (or one that has delivered it): the row stops showing it.
+  // A Plan review's spec turn starts its reviewer sessions once it ends complete.
   const planParts: PlanParts = {
     ...parts,
     onTurnEnded(shapeId, end) {
@@ -590,6 +657,24 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         (id) => end.starters.includes(id) || getItem(state.db, id).deliveredAt !== null,
       );
       parts.onTurnEnded(shapeId, end);
+      const specTurn = specTurns.get(shapeId);
+      if (specTurn === undefined || !end.starters.includes(specTurn.itemId)) return;
+      specTurns.delete(shapeId);
+      if (end.how !== 'complete') {
+        say(
+          shapeId,
+          ShapeMessageAuthor.Note,
+          ShapeMessageKind.Notice,
+          'The scope and engineering reviewers did not start: the turn writing the specs did not finish. Press Plan review again.',
+        );
+        announce(shapeId);
+        return;
+      }
+      // Efforts dropped or converted while the specs were written are left out.
+      const pressed = new Set(specTurn.effortKeys);
+      const efforts = reviewEfforts(state.db, shapeId).filter((r) => pressed.has(r.effortKey));
+      if (efforts.length > 0) startPlanReviewers(shapeId, efforts);
+      else announce(shapeId);
     },
   };
 
@@ -718,9 +803,27 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     rehearse(shapeId, proposalIds) {
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
       if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
-      if (pressPending(shapeId, ShapeEventKind.Rehearse))
+      if (
+        pressPending(shapeId, ShapeEventKind.Rehearse) ||
+        reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal)
+      )
         return { status: 'running', tasks: tasks.length };
       const { note, instruction } = rehearseNote(tasks);
+      if (separateReviewers(shapeId)) {
+        // The note only records the press; each task is read by a rehearsal session 10db starts, at its hash.
+        say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Rehearse, note);
+        reviewerRuns.start(
+          shapeId,
+          getShape(state.db, shapeId).projectId,
+          tasks.map((t) => ({
+            slot: ShapeReviewer.Rehearsal,
+            brief: rehearsalBrief(t),
+            effortKeys: [t.effortKey],
+            tasks: [{ effortKey: t.effortKey, taskKey: t.taskKey, hash: t.hash }],
+          })),
+        );
+        return { status: 'started', tasks: tasks.length };
+      }
       // The note is a row in the transcript, and the turn lists each task at the hash it was read at.
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
@@ -738,9 +841,52 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     review(shapeId, proposalIds) {
       const rows = reviewEfforts(state.db, shapeId, proposalIds);
       if (rows.length === 0) return { status: 'nothing', tasks: 0 };
-      if (pressPending(shapeId, ShapeEventKind.Review))
+      const conversation = conversationOf(shapeId);
+      const specTurn = specTurns.get(shapeId);
+      // A spec turn whose press no longer waits and whose turn no longer runs was taken off the queue.
+      if (
+        specTurn !== undefined &&
+        !pressPending(shapeId, ShapeEventKind.Review) &&
+        !turnRuns(conversation)
+      )
+        specTurns.delete(shapeId);
+      if (
+        pressPending(shapeId, ShapeEventKind.Review) ||
+        specTurns.has(shapeId) ||
+        reviewerRuns.running(shapeId, ShapeReviewer.Scope) ||
+        reviewerRuns.running(shapeId, ShapeReviewer.Engineering)
+      )
         return { status: 'running', tasks: rows.length };
       const { note, instruction } = reviewNote(rows);
+      if (separateReviewers(shapeId)) {
+        const specs = new Set(
+          listShapeAttachments(state.db, shapeId)
+            .filter((a) => a.kind === 'spec')
+            .map((a) => a.key),
+        );
+        const missing = rows.filter((r) => !specs.has(r.effortKey));
+        if (missing.length === 0) {
+          // The note only records the press: the reviewers are sessions 10db starts, not a turn of this one.
+          say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Review, note);
+          startPlanReviewers(shapeId, rows);
+          return { status: 'started', tasks: rows.length };
+        }
+        // The plan's own session writes the specs it owes; its reviewers start once that turn ends.
+        const pressed = state.write((ctx) =>
+          insertShapeMessage(ctx, shapeId, {
+            author: ShapeMessageAuthor.Note,
+            kind: ShapeMessageKind.Review,
+            body: note,
+            prompt: writeSpecsNote(missing),
+          }),
+        );
+        specTurns.set(shapeId, {
+          itemId: pressed.id,
+          effortKeys: rows.map((r) => r.effortKey),
+        });
+        engine.queued(conversation);
+        return { status: 'started', tasks: rows.length };
+      }
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
           author: ShapeMessageAuthor.Note,
@@ -759,24 +905,28 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       const targets = designTargets(state.db, shapeId, project.areas, proposalIds);
       if (targets.length === 0 || deps.pictures === undefined)
         return { status: 'nothing', tasks: 0 };
-      if (takingPictures.has(shapeId) || pressPending(shapeId, ShapeEventKind.DesignReview))
+      if (
+        takingPictures.has(shapeId) ||
+        pressPending(shapeId, ShapeEventKind.DesignReview) ||
+        reviewerRuns.running(shapeId, ShapeReviewer.Design)
+      )
         return { status: 'running', tasks: targets.length };
+      const separate = separateReviewers(shapeId);
       takingPictures.add(shapeId);
-      try {
-        await runDesignReview(
-          { state, pictures: deps.pictures, planFilesDir: (id) => join(deps.filesDir, id) },
-          shapeId,
-          project,
-          targets,
-          (line) => {
-            say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, line);
-          },
-          false,
-        );
-      } finally {
+      const job = await runDesignReview(
+        { state, pictures: deps.pictures, planFilesDir: (id) => join(deps.filesDir, id) },
+        shapeId,
+        project,
+        targets,
+        (line) => {
+          say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, line);
+        },
+        separate,
+      ).finally(() => {
         takingPictures.delete(shapeId);
-      }
-      engine.queued(conversationOf(shapeId));
+      });
+      if (separate) reviewerRuns.start(shapeId, projectId, [job]);
+      else engine.queued(conversationOf(shapeId));
       return { status: 'started', tasks: targets.length };
     },
 
@@ -932,7 +1082,9 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           running: turnRuns(conversation),
           queued: live.queued,
           proposing: pressPending(shapeId, ShapeEventKind.Propose),
-          rehearsing: pressPending(shapeId, ShapeEventKind.Rehearse),
+          rehearsing:
+            pressPending(shapeId, ShapeEventKind.Rehearse) ||
+            reviewerRuns.running(shapeId, ShapeReviewer.Rehearsal),
           waitingForUpdate: engine.parked(conversation) && live.queued > 0,
         },
         worldOfShape(shapeId),
