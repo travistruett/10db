@@ -20,4 +20,13 @@
   `queueWait.ceiling()` each tick, after the account checks and before the lane room check, and is named on the project's one
   ceiling card. A run the builder started is never looked at. It launches once the day's allowance rises (Carry On Today wakes
   the scheduler) or the local day changes. See `accounts/auto-ceiling.ts`.
+- A run waiting to run holds no claim a running run waits for. After its launches, `launchQueued` calls
+  `freeAwaitedClaims`: each claim a live `request_claim` wait names (`opts.awaitedClaims`,
+  `ClaimWaits.awaitedClaims`) whose holder is `Queued` or `PausedLimit`, did not launch this tick and is not
+  running is released from it in one write, with `recordTaken` and a claim-wait notice on the holder. When the
+  holder's task areas include a claim the waiter holds (a cycle), one Inbox notice names both runs and the claim.
+  The holder takes its claims again at its next launch. A run parked on a claim (`mcp/claim-parks.ts`) asks for
+  that claim with its task's areas (`TickReads.parks`), so it launches only once the claim frees, holding it; the
+  launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
+  the runs and the claim.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.

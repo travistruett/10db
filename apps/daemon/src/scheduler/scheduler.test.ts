@@ -69,6 +69,7 @@ import {
   type AccountRuntime,
 } from '../accounts';
 import { ManualClock } from '../clock';
+import { ClaimWaits, parkedClaims, parkOnClaim } from '../mcp';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../events';
 import { createGit, GitTrustError } from '../git';
 import { createInboxService, type InboxService } from '../inbox';
@@ -159,9 +160,11 @@ function scheduler(
   // The launch rule for saved Workbench work is the delivery harness's (kept-work-start.test.ts).
   keptWork: { ready(run: WorkstreamDto): boolean } = { ready: () => true },
   waits?: ReturnType<typeof createQueueWaits>,
+  claimWaits?: ClaimWaits,
 ) {
   return createScheduler({
     ...(waits ? { waits } : {}),
+    ...(claimWaits ? { awaitedClaims: () => claimWaits.awaitedClaims() } : {}),
     folderHold,
     keptWork,
     state,
@@ -618,6 +621,110 @@ describe('scheduler', () => {
     expect(await scheduler({ global: 2 }, new Set([holder.workstream.id])).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([holder.workstream.id]);
     expect(getWorkstream(store.db, holder.workstream.id).state).toBe('STARTING');
+  });
+
+  describe('claim waits between runs', () => {
+    const lease = () => new Date(clock.now().getTime() + 60_000).toISOString();
+    const claim = (id: WorkstreamId, project: { id: ProjectId }, name: string): void => {
+      state.write((ctx) => {
+        const held = acquireClaims(ctx, {
+          projectId: project.id,
+          workstreamId: id,
+          requests: [{ kind: 'area', name }],
+          leaseExpiresAt: lease(),
+        });
+        if (!held.ok) throw new Error(`${name} was not claimed`);
+      });
+    };
+    const notices = (): { taskId: string; line: string }[] => {
+      const out: { taskId: string; line: string }[] = [];
+      bus.subscribe((event) => {
+        const line = event.data['line'];
+        if (event.type === 'notice.posted' && typeof line === 'string')
+          out.push({ taskId: event.entityId, line });
+      });
+      return out;
+    };
+    const held = (id: WorkstreamId) =>
+      activeClaims(store.db, id)
+        .map((c) => c.name)
+        .toSorted();
+
+    it('frees a deadlock between a queued run and a running one: the queued run gives up its area at the next tick, and both finish', async () => {
+      const a = queue({}, ['ui', 'api']);
+      const b = add(a.project, ['api']);
+      // Run A crashed while it held ui and is queued to resume; run B runs holding api.
+      claim(a.workstream.id, a.project, 'ui');
+      claim(b.workstream.id, a.project, 'api');
+      moveWorkstream(b.workstream.id, 'STARTING');
+      running.add(b.workstream.id);
+      const posted = notices();
+      const waits = new ClaimWaits();
+      const wait = waits.join({
+        state,
+        inbox,
+        projectId: a.project.id,
+        workstreamId: b.workstream.id,
+        kind: 'area',
+        name: 'ui',
+        reason: 'the ui flow',
+        signal: new AbortController().signal,
+        pollMs: 5,
+        now: () => clock.now().getTime(),
+        handOver: () => Promise.resolve([]),
+        reportRepeat: () => null,
+      });
+      expect(wait.state.heldBy).toBe(a.workstream.id);
+
+      expect(await scheduler(undefined, undefined, undefined, undefined, waits).tick()).toBe(0);
+      expect(held(a.workstream.id)).toEqual([]);
+      await waitFor(() => held(b.workstream.id).includes('ui'));
+      expect((await wait.done).granted).toBe(true);
+      expect(getWorkstream(store.db, a.workstream.id).notice?.line).toContain('ui');
+      // One Inbox line names both runs and the claim.
+      expect(posted).toHaveLength(1);
+      expect(posted[0]?.line).toContain('ui');
+
+      state.write((ctx) => {
+        for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
+          transitionWorkstream(ctx, b.workstream.id, { to, fence: null });
+        releaseClaims(ctx, b.workstream.id);
+      });
+      running.delete(b.workstream.id);
+      expect(await scheduler(undefined, undefined, undefined, undefined, waits).tick()).toBe(1);
+      expect(launched.map((l) => l.id)).toEqual([a.workstream.id]);
+      expect(held(a.workstream.id)).toEqual(['api', 'ui']);
+    });
+
+    it('launches a run parked on a claim holding it once it frees, and says once in the Inbox when the wait passes an hour', async () => {
+      const a = queue({}, ['api']);
+      const holder = add(a.project, ['ui']);
+      claim(holder.workstream.id, a.project, 'ui');
+      moveWorkstream(holder.workstream.id, 'STARTING');
+      running.add(holder.workstream.id);
+      state.write((ctx) => {
+        parkOnClaim(ctx, { workstreamId: a.workstream.id, kind: 'area', name: 'ui' });
+      });
+      const posted = notices();
+      const s = scheduler();
+
+      expect(await s.tick()).toBe(0);
+      expect(getWorkstream(store.db, a.workstream.id).state).toBe('QUEUED');
+      clock.advance(61 * 60_000);
+      await s.tick();
+      await s.tick();
+      expect(posted).toHaveLength(1);
+      expect(posted[0]?.line).toContain('ui');
+
+      state.write((ctx) => {
+        for (const to of ['RUNNING', 'VERIFYING', 'DONE'] as const)
+          transitionWorkstream(ctx, holder.workstream.id, { to, fence: null });
+        releaseClaims(ctx, holder.workstream.id);
+      });
+      expect(await s.tick()).toBe(1);
+      expect(held(a.workstream.id)).toEqual(['api', 'ui']);
+      expect(parkedClaims(store.db, a.workstream.id)).toEqual([]);
+    });
   });
 
   it('waits for dependencies', async () => {
