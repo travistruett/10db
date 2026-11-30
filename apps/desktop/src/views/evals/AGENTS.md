@@ -82,10 +82,22 @@
 - Run (`live-run-modal.tsx`, `LiveRunControls`): beside a suite's live command in the drawer ("Run") and in a covered
   task's Evals block ("Run now"). The window (`GET .../evals/:suiteKey/live`) shows the command as stored, whether it
   runs in the builder's containers (and which env files compose may read) or which hosts it may reach, how Stop
-  ends it, its time limit and the last run's cost ("unknown" when none). A refusal shows its reason and no Run
-  (`docker_off` links to Settings › Allow Docker; `busy` with no running run means a stop command left by an
-  interrupted run is still going). Run posts the hash the window showed; a `manifest_changed` 409 reloads the
-  preview and says the window now shows what changed. A running run shows elapsed time and Stop; Stop answers at
+  ends it and its time limit. Its billing block (`Billing`) is its own read
+  (`useEvalLiveBilling`, `GET .../evals/:suiteKey/live/billing?account=`), made only while the open window shows its
+  confirm and keyed outside `evalsKeys` so no event reads it again: the daemon reads the account's key for it, so
+  the preview, which the drawer and the sweep windows read on every event, never carries it. Until it lands the
+  block says "Reading which account this bills" and Run is held. It shows even when the run is
+  refused: "Evals call paid models and cost money.", a **Bills** picker over the builder's accounts (the project's
+  own by default; picking one reads the billing again with `?account=`, keeping the window drawn), "Should cost
+  about $x, from the last run" or "No estimate yet", and a **Spend cap** (default `billing.defaultCapUsd`, up to
+  `EVAL_LIVE_MAX_CAP_USD`) on an account whose spend is live or reported, with one line on how it is counted
+  (`SPEND_WORDS`: an OpenRouter key's own limit where it has one, and the eval's own key going unseen; reported cost
+  at the end with nothing stopping it; or spend that can't be measured, with no cap). A refusal shows its reason and
+  no Run (`docker_off` links to Settings › Allow Docker; `busy` with no running run means a stop command left by an
+  interrupted run is still going; `spend_unreadable` says try again or bill another account). Run posts the hash
+  the window showed with the account and cap; a `manifest_changed` 409 reloads the preview and says the window now
+  shows what changed. Rows and the run read "Spent $x of $cap" while a live-spend run goes, and "Cost $x" or
+  "Cost unknown" once a billed run ends; a capped run reads "Stopped at its spend cap". A running run shows elapsed time and Stop; Stop answers at
   once and the run reads "Stopping" until its row settles. The end shows the state in words (text, never a pill),
   the exit code and the output's tail; an interrupted run whose stop command didn't run says the work in the
   containers may still be running. The window can close while a run goes: the drawer lists the last five runs, and

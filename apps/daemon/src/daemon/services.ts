@@ -1250,6 +1250,9 @@ export function createServices(deps: {
     evalLivePreview(projectId, suiteKey, models) {
       return deps.evalLive.preview(projectId, suiteKey, models);
     },
+    evalLiveBilling(projectId, suiteKey, accountId) {
+      return deps.evalLive.billing(projectId, suiteKey, accountId);
+    },
     startEvalSweep(projectId, suiteKey, body) {
       return deps.evalSweeps.start(projectId, suiteKey, body);
     },
@@ -1263,8 +1266,8 @@ export function createServices(deps: {
     stopEvalSweep(projectId, sweepId) {
       return deps.evalSweeps.stop(projectId, sweepId);
     },
-    startEvalLive(projectId, suiteKey, previewHash) {
-      return deps.evalLive.start(projectId, suiteKey, previewHash);
+    startEvalLive(projectId, suiteKey, previewHash, billing) {
+      return deps.evalLive.start(projectId, suiteKey, previewHash, { billing });
     },
     stopEvalLive(projectId, runId) {
       return deps.evalLive.stop(projectId, runId);

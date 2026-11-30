@@ -339,6 +339,7 @@ import { EvalMarkersDto, TaskEvalCoverageDto } from './eval-coverage';
 import {
   EvalLiveRunChangedData,
   EvalLivePreviewDto,
+  EvalLiveBillingDto,
   EvalLiveRunDto,
   RunEvalLiveBody,
   EvalSweepDto,
@@ -490,6 +491,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'watchpoint-hits-dto': WatchpointHitsDto,
   'eval-markers-dto': EvalMarkersDto,
   'eval-live-preview-dto': EvalLivePreviewDto,
+  'eval-live-billing-dto': EvalLiveBillingDto,
   'eval-live-run-dto': EvalLiveRunDto,
   'run-eval-live-body': RunEvalLiveBody,
   'eval-sweep-dto': EvalSweepDto,

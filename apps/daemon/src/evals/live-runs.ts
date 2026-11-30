@@ -1,13 +1,19 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import {
+  AccountKind,
   EvalLiveRefusal,
   EvalLiveRefused,
   EvalLiveRunState,
+  EvalLiveSpend,
   EvalSweepState,
   EventType,
+  InvalidError,
   mintId,
   NotFoundError,
+  type AccountId,
+  type EvalLiveBillingAccountDto,
+  type EvalLiveBillingDto,
   type EvalLivePreviewDto,
   type EvalLiveRunDto,
   type EvalLiveRunId,
@@ -18,23 +24,32 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
+  defaultAccountId,
+  evalLiveRunStateOf,
+  findAccountRow,
   finishEvalLiveRun,
   getEvalLiveRun,
   getEvalSweep,
   getProject,
   insertEvalLiveRun,
   interruptRunningEvalLiveRuns,
+  listAccounts,
   listEvalLiveRuns,
   markEvalLiveRunStopRan,
   runningEvalLiveRun,
   runningEvalSweep,
+  setEvalLiveRunSpent,
+  type DbReader,
   type EvalLiveRunRow,
 } from '@10db/db';
 import { z } from 'zod';
+import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
+import { readOpenRouterKey } from '../judge';
 import type { Logger } from '../log';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from '../preview';
 import type { GateRequest, GateResult, GateRunner } from '../verify';
+import { defaultCapUsd, KEY_LIMIT_READ_MS, SPEND_OF, SPEND_POLL_MS } from './eval-spend';
 import { readEvalManifest } from './manifest-store';
 import { modelEnvValue } from './model-env';
 import type { EvalsService } from './service';
@@ -51,6 +66,8 @@ const REFUSAL_TEXT: Readonly<Record<EvalLiveRefusal | 'shuttingDown' | 'archived
   [EvalLiveRefusal.Busy]: 'A live eval is already running in this project.',
   [EvalLiveRefusal.NoModels]: 'This suite takes no model from 10db, so it has no models to try.',
   [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
+  [EvalLiveRefusal.SpendUnreadable]:
+    "10db could not read this account's spend from OpenRouter, so it could not hold the cap. Try again, or pick another account.",
 };
 const SWEEP_ENDED_TEXT = 'The sweep this run belongs to has ended, so the run does not start.';
 
@@ -107,20 +124,46 @@ export interface EvalLiveRunsDeps {
   /** The project env the command is given, which the sandbox filters. */
   readonly env: () => Readonly<Record<string, string>>;
   readonly logger: Logger;
+  /** Times the spend reads of a run on a live-spend account. */
+  readonly clock: Clock;
+  /** The outbound fetch the spend reads go through. */
+  readonly fetch: typeof fetch;
+  /** The account's key, through the check every account secret passes; null when it has none usable. */
+  readonly keySecret: (accountId: AccountId) => Promise<string | null>;
+}
+
+/** Who a Run bills and the most it may spend; absent fields are the project's account and the window's default. */
+export interface EvalLiveBillingAsk {
+  readonly accountId?: AccountId;
+  readonly capUsd?: number;
 }
 
 export interface EvalLiveRuns {
-  /** What a Run would do, for `models` when a sweep step or the model picker asks (none: a plain Run). */
+  /**
+   * What a Run would do, for `models` when a sweep step or the model picker asks (none: a plain Run). A database
+   * read and the manifest's own fields: it reads no account's key and calls no provider.
+   */
   preview(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     models?: readonly string[],
   ): Promise<EvalLivePreviewDto>;
   /**
+   * Who a Run would bill and what it should cost, on `accountId` (absent: the project's account). For an
+   * OpenRouter account it reads the account's key and asks OpenRouter for the key's own limit, so only the opened
+   * Run window asks for it.
+   */
+  billing(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+    accountId?: AccountId,
+  ): Promise<EvalLiveBillingDto>;
+  /**
    * Starts the run the window showed; throws `EvalLiveRefused` and writes no row when it may not. With
    * `models` the run gets the suite's model variable; `sweepId` names the sweep it is a step of (which then
    * must still be running, checked in the write that starts the run), and `onSettled` fires once the row has
-   * ended, with the run as it stands, or null when it could not be read back.
+   * ended, with the run as it stands, or null when it could not be read back. With `billing` the run bills an
+   * account and holds a cap; without it (a sweep's step) it records neither.
    */
   start(
     projectId: ProjectId,
@@ -130,6 +173,7 @@ export interface EvalLiveRuns {
       models?: readonly string[];
       sweepId?: EvalSweepId;
       onSettled?: (run: EvalLiveRunDto | null) => void;
+      billing?: EvalLiveBillingAsk;
     },
   ): Promise<EvalLiveRunDto>;
   /** Sends the abort and answers; the run settles, and its stop command runs, in the background. Throws NotFoundError for one that is not running. */
@@ -144,7 +188,17 @@ export interface EvalLiveRuns {
 }
 
 /** Why a run was ended from outside: the state it settles in. */
-type EndedBy = typeof EvalLiveRunState.Stopped | typeof EvalLiveRunState.Interrupted;
+type EndedBy =
+  | typeof EvalLiveRunState.Stopped
+  | typeof EvalLiveRunState.Interrupted
+  | typeof EvalLiveRunState.Capped;
+
+/** How a run's spend is read while it goes: from the account's OpenRouter key, against its usage at the start. */
+interface LiveMeter {
+  readonly key: string;
+  readonly baselineUsd: number;
+  readonly capUsd: number;
+}
 
 interface ActiveRun {
   readonly projectId: ProjectId;
@@ -155,6 +209,8 @@ interface ActiveRun {
   /** Set once the run's end is decided, so a Stop that comes after changes nothing. */
   decided: boolean;
   readonly settled: Promise<void>;
+  /** The next spend read of a live-spend run; null when none is due. */
+  poll: Timer | null;
 }
 
 const PickedModels = z.array(z.string());
@@ -162,11 +218,11 @@ const PickedModels = z.array(z.string());
 const modelsOf = (row: Pick<EvalLiveRunRow, 'modelsJson'>): string[] =>
   row.modelsJson === null ? [] : PickedModels.parse(JSON.parse(row.modelsJson));
 
-const dtoOf = (row: EvalLiveRunRow, stopping = false): EvalLiveRunDto => ({
+const dtoOf = (db: DbReader, row: EvalLiveRunRow, stopping = false): EvalLiveRunDto => ({
   id: row.id,
   projectId: row.projectId,
   suiteKey: row.suiteKey,
-  state: row.state,
+  state: evalLiveRunStateOf(row),
   startedAt: row.startedAt,
   endedAt: row.endedAt,
   exitCode: row.exitCode,
@@ -174,7 +230,14 @@ const dtoOf = (row: EvalLiveRunRow, stopping = false): EvalLiveRunDto => ({
   costShownUsd: row.costShownUsd,
   stopRan: row.stopRan,
   stopping,
+  accountId: row.accountId,
+  accountLabel: row.accountId === null ? null : (findAccountRow(db, row.accountId)?.label ?? null),
+  spend: row.spendMode,
+  capUsd: row.capUsd,
+  spentUsd: row.spentUsd,
 });
+
+const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
 
 export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   const { state } = deps;
@@ -196,7 +259,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       let run: EvalLiveRunDto | null = null;
       try {
         const row = getEvalLiveRun(state.db, id);
-        run = row === null ? null : dtoOf(row);
+        run = row === null ? null : dtoOf(state.db, row);
       } catch (error) {
         deps.logger.error(
           { runId: id, err: error instanceof Error ? error.message : String(error) },
@@ -216,10 +279,111 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   const viewOf = (row: EvalLiveRunRow): EvalLiveRunDto => {
     const run = active.get(row.id);
     return dtoOf(
+      state.db,
       row,
       row.state === EvalLiveRunState.Running && run !== undefined && run.endedBy !== null,
     );
   };
+
+  /** The builder's accounts a Run can bill, with how each counts spend. */
+  const billable = (): EvalLiveBillingAccountDto[] =>
+    listAccounts(state.db).map((a) => ({
+      id: a.id,
+      label: a.label,
+      kind: a.kind,
+      spend: SPEND_OF[a.kind],
+    }));
+
+  /**
+   * The account a Run bills: the one asked for, which must be a live account of the builder's, else the project's,
+   * else the default; null when none of them is live.
+   */
+  function accountFor(
+    accounts: readonly EvalLiveBillingAccountDto[],
+    project: ProjectDto,
+    asked: AccountId | undefined,
+  ): EvalLiveBillingAccountDto | null {
+    if (asked !== undefined) {
+      const found = accounts.find((a) => a.id === asked);
+      if (found === undefined)
+        throw new InvalidError('That account is archived or not one of yours');
+      return found;
+    }
+    const fallback = defaultAccountId(state.db);
+    return (
+      accounts.find((a) => a.id === project.accountId) ??
+      accounts.find((a) => a.id === fallback) ??
+      null
+    );
+  }
+
+  /** The account's key, or null when it has none usable; never throws. */
+  async function keyOf(accountId: AccountId): Promise<string | null> {
+    try {
+      return await deps.keySecret(accountId);
+    } catch (error) {
+      deps.logger.warn(
+        { accountId, err: error instanceof Error ? error.message : String(error) },
+        'could not read an account’s key for a live eval’s spend',
+      );
+      return null;
+    }
+  }
+
+  /** What the account's OpenRouter key has spent to date; null when it can't be read. */
+  async function usageOf(key: string, timeoutMs: number): Promise<number | null> {
+    const read = await readOpenRouterKey({
+      key,
+      fetch: deps.fetch,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return read.kind === 'key' ? read.usageUsd : null;
+  }
+
+  async function billingOf(
+    project: ProjectDto,
+    asked: AccountId | undefined,
+    estimateUsd: number | null,
+  ): Promise<EvalLiveBillingDto> {
+    const accounts = billable();
+    const account = accountFor(accounts, project, asked);
+    let keyLimitUsd: number | null = null;
+    let keyLimitRemainingUsd: number | null = null;
+    if (account?.kind === AccountKind.OpenRouter) {
+      const key = await keyOf(account.id);
+      if (key !== null) {
+        const read = await readOpenRouterKey({
+          key,
+          fetch: deps.fetch,
+          signal: AbortSignal.timeout(KEY_LIMIT_READ_MS),
+        });
+        if (read.kind === 'key') {
+          keyLimitUsd = read.limitUsd;
+          keyLimitRemainingUsd = read.limitRemainingUsd;
+        }
+      }
+    }
+    return {
+      accounts,
+      accountId: account?.id ?? null,
+      estimateUsd,
+      defaultCapUsd: defaultCapUsd(estimateUsd),
+      keyLimitUsd,
+      keyLimitRemainingUsd,
+    };
+  }
+
+  /** What the newest report written since the run began says it cost; null when none says. */
+  async function reportedCostUsd(project: ProjectDto, row: EvalLiveRunRow): Promise<number | null> {
+    try {
+      const detail = await deps.evals.suite(project.id, project.repoPath, row.suiteKey, undefined);
+      // Reports carry second-precision times; the run's start is floored to match.
+      const since = Math.floor(Date.parse(row.startedAt) / 1000) * 1000;
+      return detail.runs.find((r) => Date.parse(r.at) >= since)?.costUsd ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   function suiteOf(projectId: ProjectId, suiteKey: EvalSuiteKey): EvalManifestSuite {
     const suite = readEvalManifest(state.db, projectId)?.manifest.suites.find(
@@ -383,6 +547,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     runState: EvalLiveRunState,
     result: { readonly exitCode: number | null; readonly tail: string },
     stopRan: boolean,
+    spentUsd?: number | null,
   ): void {
     state.write((ctx) => {
       const changed = finishEvalLiveRun(ctx, row.id, {
@@ -390,12 +555,58 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         exitCode: result.exitCode,
         tail: result.tail,
         stopRan,
+        ...(spentUsd === undefined ? {} : { spentUsd }),
       });
       if (!changed) return;
       announce(ctx, row, runState);
       // The Evals page and a covered task's block refetch on the project's change.
       ctx.emit({ type: EventType.ProjectChanged, entityType: 'project', entityId: row.projectId });
     });
+  }
+
+  /** Reads what a live-spend run has spent, records it, and stops the run once it reaches the cap. */
+  function watchSpend(row: EvalLiveRunRow, run: ActiveRun, meter: LiveMeter): void {
+    run.poll = deps.clock.setTimeout(() => {
+      run.poll = null;
+      void (async () => {
+        const usage = await usageOf(meter.key, SPEND_POLL_MS);
+        if (run.decided) return;
+        if (usage !== null) {
+          const spent = Math.max(0, usage - meter.baselineUsd);
+          state.write((ctx) => {
+            if (setEvalLiveRunSpent(ctx, row.id, spent))
+              announce(ctx, row, EvalLiveRunState.Running);
+          });
+          if (spent >= meter.capUsd) {
+            run.endedBy ??= EvalLiveRunState.Capped;
+            run.abort.abort();
+            return;
+          }
+        }
+        watchSpend(row, run, meter);
+      })().catch((error: unknown) => {
+        deps.logger.warn(
+          { runId: row.id, err: error instanceof Error ? error.message : String(error) },
+          'could not read a live eval’s spend',
+        );
+        if (!run.decided) watchSpend(row, run, meter);
+      });
+    }, SPEND_POLL_MS);
+  }
+
+  /** What the run cost once it ended: its key's last read, its report's cost, or nothing to say. */
+  async function finalSpend(
+    row: EvalLiveRunRow,
+    project: ProjectDto,
+    meter: LiveMeter | null,
+  ): Promise<number | null | undefined> {
+    if (meter !== null) {
+      const usage = await usageOf(meter.key, KEY_LIMIT_READ_MS);
+      // An unreadable last read keeps the spend the run's polls recorded.
+      return usage === null ? undefined : Math.max(0, usage - meter.baselineUsd);
+    }
+    if (row.spendMode === EvalLiveSpend.Reported) return reportedCostUsd(project, row);
+    return undefined;
   }
 
   async function execute(
@@ -405,7 +616,9 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     ledger: PreviewLedger,
     run: ActiveRun,
     modelEnv: GateRequest['modelEnv'],
+    meter: LiveMeter | null,
   ): Promise<void> {
+    if (meter !== null) watchSpend(row, run, meter);
     let result: GateResult | null = null;
     let crashed: string | null = null;
     try {
@@ -437,15 +650,24 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     else if (result?.timedOut === true) finalState = EvalLiveRunState.TimedOut;
     else finalState = result?.exitCode === 0 ? EvalLiveRunState.Passed : EvalLiveRunState.Failed;
     run.decided = true;
+    run.poll?.cancel();
+    run.poll = null;
     const cut = run.endedBy !== null || result?.timedOut === true || run.failure !== null;
     let outcome = { exitCode: result?.exitCode ?? null, tail: result?.tail ?? '' };
-    const why = run.failure ?? (crashed === null ? null : `The run could not start: ${crashed}`);
+    const capped =
+      finalState === EvalLiveRunState.Capped && meter !== null
+        ? `Spend reached the ${dollars(meter.capUsd)} cap, so 10db stopped the run.`
+        : null;
+    const why =
+      run.failure ?? capped ?? (crashed === null ? null : `The run could not start: ${crashed}`);
     if (why !== null)
       outcome = { exitCode: outcome.exitCode, tail: `${why}\n${outcome.tail}`.trim() };
     try {
       const stopRan = cut ? await runStop(project, suite, row.id, ledger) : false;
       await ledger.end();
-      end(row, finalState, outcome, stopRan);
+      // Read after the stop command, so what the eval spent while it wound down counts too.
+      const spent = await finalSpend(row, project, meter);
+      end(row, finalState, outcome, stopRan, spent);
     } finally {
       active.delete(row.id);
     }
@@ -484,12 +706,19 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   }
 
   return {
+    async billing(projectId, suiteKey, accountId) {
+      const project = getProject(state.db, projectId);
+      suiteOf(projectId, suiteKey);
+      return billingOf(project, accountId, await lastCostUsd(project, suiteKey));
+    },
+
     async preview(projectId, suiteKey, picked = []) {
       const project = getProject(state.db, projectId);
       const suite = suiteOf(projectId, suiteKey);
       const refused =
         refusalOf(suite, project, null) ?? (picked.length > 0 ? pickRefusal(suite, picked) : null);
       const live = suite.live;
+      const lastRunCostUsd = await lastCostUsd(project, suiteKey);
       return {
         suiteKey,
         command: suite.liveCommand ?? '',
@@ -501,7 +730,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         loopbackAsked: live?.loopback ?? false,
         timeoutMinutes: live?.timeoutMinutes ?? 0,
         models: live?.models ?? null,
-        lastRunCostUsd: await lastCostUsd(project, suiteKey),
+        lastRunCostUsd,
         previewHash: previewHash(suite, project, picked),
         refusal: refused?.refusal ?? null,
         running: refused?.running ? viewOf(refused.running) : null,
@@ -511,8 +740,22 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     async start(projectId, suiteKey, shown, opts = {}) {
       const picked = opts.models ?? [];
       const sweepId = opts.sweepId ?? null;
-      const cost = await lastCostUsd(getProject(state.db, projectId), suiteKey);
-      // Nothing below awaits before the run is registered, so a stop that comes during the cost read, or
+      const first = getProject(state.db, projectId);
+      const cost = await lastCostUsd(first, suiteKey);
+      // The account is settled, and a live-spend account's usage read, before anything is written: a cap 10db
+      // can't count from a known start is refused below, once the run is otherwise allowed.
+      const account =
+        opts.billing === undefined ? null : accountFor(billable(), first, opts.billing.accountId);
+      const capUsd = account === null ? null : (opts.billing?.capUsd ?? defaultCapUsd(cost));
+      let meter: LiveMeter | null = null;
+      let unreadable = false;
+      if (account !== null && capUsd !== null && account.spend === EvalLiveSpend.Live) {
+        const key = await keyOf(account.id);
+        const baselineUsd = key === null ? null : await usageOf(key, KEY_LIMIT_READ_MS);
+        if (key === null || baselineUsd === null) unreadable = true;
+        else meter = { key, baselineUsd, capUsd };
+      }
+      // Nothing below awaits before the run is registered, so a stop that comes during the reads above, or
       // after, finds the run or refuses it: nothing starts once the daemon or the project is stopping.
       if (closed) throw new EvalLiveRefused(EvalLiveRefusal.Busy, REFUSAL_TEXT.shuttingDown);
       const project = getProject(state.db, projectId);
@@ -542,6 +785,11 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       // Refused above when either is missing.
       if (live === undefined || command === undefined)
         throw new EvalLiveRefused(EvalLiveRefusal.NoLive, REFUSAL_TEXT[EvalLiveRefusal.NoLive]);
+      if (unreadable)
+        throw new EvalLiveRefused(
+          EvalLiveRefusal.SpendUnreadable,
+          REFUSAL_TEXT[EvalLiveRefusal.SpendUnreadable],
+        );
       const ledger = openLedger();
       if (ledger === null)
         throw new EvalLiveRefused(
@@ -573,6 +821,10 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
             logPath: join(deps.dataDir, 'logs', 'evals', `${id}.log`),
             modelsJson: picked.length === 0 ? null : JSON.stringify(picked),
             sweepId,
+            accountId: account?.id ?? null,
+            spendMode: account?.spend ?? null,
+            capUsd,
+            spentUsd: meter === null ? null : 0,
           });
           if (inserted !== null) announce(ctx, inserted, EvalLiveRunState.Running);
           return inserted;
@@ -598,9 +850,10 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         settled: new Promise<void>((resolve) => {
           settle = resolve;
         }),
+        poll: null,
       };
       active.set(id, run);
-      void execute(started, project, suite, ledger, run, modelEnv)
+      void execute(started, project, suite, ledger, run, modelEnv, meter)
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           deps.logger.error({ runId: id, err: message }, 'a live eval run could not be settled');
@@ -615,11 +868,14 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
           }
         })
         .finally(() => {
+          run.decided = true;
+          run.poll?.cancel();
+          run.poll = null;
           active.delete(id);
           settle();
           settledBy(id, opts.onSettled);
         });
-      return dtoOf(started);
+      return dtoOf(state.db, started);
     },
 
     // Answers once the abort is sent: the run's own end, and its stop command, settle in the background.
