@@ -75,6 +75,23 @@ export function powersDecisions(kind: SupportedAccountKind): boolean {
 /** Why a plan login can't be the account decisions run on. */
 export const PLAN_LOGIN_CANT_DECIDE = 'a plan login has no API for quick decisions';
 
+/**
+ * Whether the account answers decisions in a short, tool-less session on its own CLI rather than through an API: a
+ * Claude or ChatGPT plan login.
+ */
+export function decidesInSession(kind: SupportedAccountKind): boolean {
+  return signsInWithLogin(kind);
+}
+
+/** Whether decisions may run on the account: through its API, or in a short session on a plan login. */
+export function runsDecisions(kind: SupportedAccountKind): boolean {
+  return powersDecisions(kind) || decidesInSession(kind);
+}
+
+/** What a plan login does as the account decisions run on. */
+export const PLAN_LOGIN_DECIDES_IN_SESSION =
+  'a plan login answers each decision in a short session, so it is slower than an API; the limits decisions keep their rules';
+
 /** Whether the account's credential is a saved login that the builder signs in to: a Claude subscription or a ChatGPT plan. */
 export function signsInWithLogin(
   kind: SupportedAccountKind,

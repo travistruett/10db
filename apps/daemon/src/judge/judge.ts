@@ -1,5 +1,6 @@
 import {
   AccountKind,
+  decidesInSession,
   JUDGE_TIMEOUT_MS,
   JUDGE_UNATTENDED_ATTEMPTS,
   JUDGE_UNATTENDED_TIMEOUT_MS,
@@ -10,6 +11,7 @@ import {
   JudgeDecision,
   isAskedDecision,
   type JudgeCallId,
+  type JudgeConfig,
   type JudgeOutcome,
   type JudgeTestResultDto,
   type ProjectId,
@@ -17,7 +19,7 @@ import {
   type TrustPrecedentId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { getJudgeConfig, insertJudgeCall, listAccountModels } from '@10db/db';
+import { findAccountRow, getJudgeConfig, insertJudgeCall, listAccountModels } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -56,11 +58,22 @@ const SESSION_EXCLUDED: ReadonlySet<JudgeDecision> = new Set([
   JudgeDecision.OwnershipTest,
 ]);
 
-/** What a call is about, so the session judge can find the project whose account it asks on. */
+/** What a limits decision's fallback says when the Decisions account is a plan login. */
+export const PLAN_LOGIN_KEEPS_LIMIT_RULES =
+  'Decisions run on a plan login, which answers no limits decision; its rule applies.';
+/** What a call's fallback says when the plan login decisions run on can't take a question now. */
+export const PLAN_LOGIN_CANT_ASK_NOW =
+  'The plan login decisions run on is paused, over its cap or not signed in.';
+
+/**
+ * What a call is about, so the session judge can find the project whose account it asks on; or, when the Decisions
+ * account is a plan login, that account and the decision's model.
+ */
 export interface SessionScope {
   readonly taskId?: TaskId | undefined;
   readonly workstreamId?: WorkstreamId | undefined;
   readonly projectId?: ProjectId | undefined;
+  readonly account?: { readonly id: AccountId; readonly model: string } | undefined;
 }
 
 /** A one-shot, tool-less question on a project's own account. */
@@ -241,8 +254,9 @@ export interface JudgeDeps {
   /** Told how each decision's call went, so an outage the builder must fix is raised once. */
   readonly onCallHealth?: (health: JudgeCallHealth) => void;
   /**
-   * With no Decisions account, asks the call's project's own plan account in a one-shot session; null when the
-   * project's account can't. Absent: no call is asked that way.
+   * Asks in a one-shot session: on the scope's `account` when the Decisions account is a plan login, else, with no
+   * Decisions account, on the call's project's own plan account; null when that account can't. Absent: no call is
+   * asked that way.
    */
   readonly sessionJudge?: (scope: SessionScope) => SessionAsker | null;
 }
@@ -479,6 +493,43 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     }
   }
 
+  /** The Decisions account when it is a live plan login, which answers in a session; else null. */
+  function planDecisionsAccount(accountId: AccountId | null): AccountId | null {
+    if (accountId === null) return null;
+    const row = findAccountRow(deps.state.db, accountId);
+    return row !== undefined && !row.archived && decidesInSession(row.kind) ? row.id : null;
+  }
+
+  /**
+   * Where a call is asked in a session: the plan login decisions run on, or with no Decisions account the call's
+   * project. `plan` is the plan Decisions account, null when there is none.
+   */
+  type SessionRoute =
+    | { readonly kind: 'direct' }
+    | { readonly kind: 'session'; readonly asker: SessionAsker; readonly plan: AccountId | null }
+    | { readonly kind: 'plan_declined'; readonly detail: string; readonly plan: AccountId };
+
+  function sessionRoute(
+    config: JudgeConfig,
+    decision: AskedDecision,
+    scope: SessionScope,
+  ): SessionRoute {
+    const plan = planDecisionsAccount(config.accountId);
+    if (plan === null) {
+      const asker = config.accountId === null ? sessionAskerFor(decision, scope) : null;
+      return asker === null ? { kind: 'direct' } : { kind: 'session', asker, plan: null };
+    }
+    // A limits decision blocks a live tool call, where a CLI start is too slow: on a plan login it keeps its rule.
+    if (SESSION_EXCLUDED.has(decision))
+      return { kind: 'plan_declined', detail: PLAN_LOGIN_KEEPS_LIMIT_RULES, plan };
+    const asker = sessionAskerFor(decision, {
+      account: { id: plan, model: config.decisions[decision].model },
+    });
+    return asker === null
+      ? { kind: 'plan_declined', detail: PLAN_LOGIN_CANT_ASK_NOW, plan }
+      : { kind: 'session', asker, plan };
+  }
+
   /**
    * One logged call of `decision`: the config, the switches, the call and its row. `logged` turns an answer into
    * the row's answer, confidence and outcome. Never throws.
@@ -558,9 +609,15 @@ export function createJudge(deps: JudgeDeps): JudgeService {
       if (!config.enabled || !decision.enabled)
         return fallback('off', 'Switched off in Settings', null);
 
-      const asker = config.accountId === null ? sessionAskerFor(req.decision, req) : null;
-      if (asker !== null) {
-        // The project's own account answers: its health is not the Decisions account's, so it reports nothing.
+      const route = sessionRoute(config, req.decision, req);
+      // A plan login's fallbacks say nothing of an API's health, so the outage watch is never told of them.
+      if (route.kind === 'plan_declined') {
+        if (req.secondary !== true) lastFallbacks.set(route.plan, route.detail);
+        return fallback('no_key', route.detail, null);
+      }
+      if (route.kind === 'session') {
+        const { asker, plan } = route;
+        // The session's health is not an API's: it reports nothing to the outage watch.
         model = asker.model;
         const timeoutMs = Math.max(req.timeoutMs ?? 0, SESSION_JUDGE_TIMEOUT_MS);
         const result = await bounded(
@@ -577,10 +634,17 @@ export function createJudge(deps: JudgeDeps): JudgeService {
             ),
           messageOf,
         );
+        // On the plan Decisions account the session's outcome is the account's, which Settings › Decisions shows.
+        if (
+          plan !== null &&
+          req.secondary !== true &&
+          !(result.kind === 'fallback' && result.reason === 'stopped')
+        )
+          lastFallbacks.set(plan, result.kind === 'fallback' ? result.detail : null);
         if (result.kind === 'fallback')
           return fallback(
             result.reason,
-            result.reason === 'stopped'
+            result.reason === 'stopped' || plan !== null
               ? result.detail
               : `${result.detail.replace(/\.$/, '')}. ${DECISIONS_ACCOUNT_WOULD_SETTLE}`,
             result.latencyMs,
@@ -761,7 +825,8 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     try {
       const config = getJudgeConfig(deps.state.db);
       if (!config.enabled || !config.decisions[decision].enabled) return false;
-      if (config.accountId === null && sessionAskerFor(decision, scope) !== null) return true;
+      const route = sessionRoute(config, decision, scope);
+      if (route.kind !== 'direct') return route.kind === 'session';
       const credential = await untilAborted(
         deps.readCredential(config.accountId),
         controller.signal,
@@ -781,6 +846,12 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     kind: JudgeTestKind = JudgeTestKind.Choice,
   ): Promise<JudgeTestResultDto> {
     if (deps.off) return { ok: false, error: 'This daemon was started with TENDB_JUDGE=off' };
+    if (planDecisionsAccount(account) !== null)
+      return testInSession(
+        account,
+        model ?? getJudgeConfig(deps.state.db).decisions[JudgeDecision.ShapeRecord].model,
+        kind,
+      );
     const send = (transport: Transport): Promise<{ model: string; costUsd: number | null }> =>
       kind === JudgeTestKind.Nouls
         ? askModelNouls({
@@ -807,6 +878,48 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         ok: false,
         error: result.reason === 'no_key' ? NO_DECISION_CREDENTIAL : result.detail,
       };
+    return {
+      ok: true,
+      model: result.answer.model,
+      latencyMs: result.latencyMs,
+      costUsd: result.answer.costUsd,
+    };
+  }
+
+  /** The test decision asked in a session on a plan login, which has no API to call. */
+  async function testInSession(
+    account: AccountId,
+    model: string,
+    kind: JudgeTestKind,
+  ): Promise<JudgeTestResultDto> {
+    const asker =
+      deps.sessionJudge === undefined
+        ? null
+        : deps.sessionJudge({ account: { id: account, model } });
+    if (asker === null) return { ok: false, error: PLAN_LOGIN_CANT_ASK_NOW };
+    const choice = { state: TEST_STATE, question: TEST_QUESTION, options: TEST_OPTIONS };
+    const nouls = { state: { change: TEST_STATE }, questions: TEST_NOULS };
+    const result = await bounded(
+      undefined,
+      SESSION_JUDGE_TIMEOUT_MS,
+      async (signal) => {
+        const text = await untilAborted(
+          asker.ask(
+            kind === JudgeTestKind.Nouls ? sessionNoulsPrompt(nouls) : sessionChoicePrompt(choice),
+            {
+              signal,
+              timeoutMs: SESSION_JUDGE_TIMEOUT_MS + SESSION_GRACE_MS,
+            },
+          ),
+          signal,
+        );
+        return kind === JudgeTestKind.Nouls
+          ? parseSessionNouls(nouls, text, asker.model)
+          : parseSessionChoice(choice, text, asker.model);
+      },
+      messageOf,
+    );
+    if (result.kind === 'fallback') return { ok: false, error: result.detail };
     return {
       ok: true,
       model: result.answer.model,
