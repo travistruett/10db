@@ -16,6 +16,11 @@ export const ConversationOwnerKind = {
   Task: 'task',
   /** A task's Linear reporter: 10db's own errand, not a chat. `ownerId` is the TaskId. */
   Reporter: 'reporter',
+  /**
+   * One of a Plan's reviewers on an account whose sessions run no subagents: 10db's own errand, not a chat.
+   * `ownerId` is `<ShapeId>:<reviewer>`, one conversation per plan and lens.
+   */
+  Reviewer: 'reviewer',
 } as const;
 export type ConversationOwnerKind = ValueOf<typeof ConversationOwnerKind>;
 

@@ -61,6 +61,7 @@ const TASK_STATE =
 
 const REPORTER_STATE =
   "A task's Linear reporter runs on its own; its conversation takes no messages.";
+const REVIEWER_STATE = "A Plan's reviewer runs on its own; its conversation takes no messages.";
 
 /** The pictures each message of a page of items carries. */
 function filesOf(
@@ -126,6 +127,8 @@ export function createConversationServices(deps: {
         return { kind: 'chat' };
       case ConversationOwnerKind.Reporter:
         throw new ConflictError(REPORTER_STATE);
+      case ConversationOwnerKind.Reviewer:
+        throw new ConflictError(REVIEWER_STATE);
     }
   };
   /** The explore engine's conversation; ConflictError for a task's, whose state is the runner's. */
