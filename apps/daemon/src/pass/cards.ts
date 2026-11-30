@@ -7,7 +7,7 @@ import {
 } from '@10db/contracts';
 import { findPass, getBatch, getPass, getProject } from '@10db/db';
 import { z } from 'zod';
-import { jobKey, JobQueue, reserveGitNaming } from '../delivery';
+import { jobKey, JobQueue, passCheckout, reserveGitNaming } from '../delivery';
 import { FolderWaitCancelledError, type FolderHold } from '../folder-hold';
 import { GitError, type SwitchBack } from '../git';
 import {
@@ -60,7 +60,7 @@ async function switchToPass(
   }
   const branch = passBranch(db, pass);
   if (choice !== switchBackLabel(branch)) return;
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const on = await deps.git.currentBranch(repo);
   if (on === null) {
     raiseFolderCard(deps, pass, on, 'check out a branch first: 10db switches only from one');
