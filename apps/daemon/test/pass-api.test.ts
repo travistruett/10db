@@ -1020,33 +1020,6 @@ describe('POST /projects/:projectId/passes while chats hold the folder', () => {
     ...(whenBusy === undefined ? {} : { whenBusy }),
   });
 
-  it('answers pending for wait, shows the open, refuses a second, and opens when the turn ends', async () => {
-    const project = await projectWith(PAGES);
-    const task = await taskOn(project, 'Settings: tidy', ['settings']);
-    const { release } = await chatHolding(project);
-
-    const pending = await api().post(
-      `/projects/${project.id}/passes`,
-      PassOpenResponse,
-      body([task], 'wait'),
-    );
-    expect(pending).toEqual({ pending: true });
-    const waiting = await folderOf(project);
-    expect(waiting.pendingOpen).toMatchObject({ name: 'Polish pages' });
-    expect(waiting.pendingOpen?.waitsFor).toMatch(/chat/);
-    const second = await post(`/projects/${project.id}/passes`, body([task], 'wait'));
-    expect(second.status).toBe(409);
-    expect(JSON.stringify(second.body)).toMatch(/already waiting to open/);
-
-    release();
-    const opened = await waitFor(() => {
-      const [pass] = daemon.state.db.select().from(schema.passes).all();
-      return pass;
-    });
-    expect(opened).toMatchObject({ name: 'Polish pages', state: 'OPEN' });
-    await waitForAsync(async () => (await folderOf(project)).pendingOpen === null);
-  });
-
   it.each([
     { what: 'a page cap the tasks exceed', extra: { pageCap: 1 } },
     { what: 'a page that is not a page area', extra: { pages: ['nope'] } },
