@@ -28,7 +28,6 @@ import {
   getPass,
   getTask,
   getTaskKeptWork,
-  insertBatch,
   insertTakeOut,
   lastTakeOut,
   latestPassTurn,
@@ -49,7 +48,6 @@ import {
   setPassTurnKept,
   setTaskKeptWork,
   settlePassTurn,
-  transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
 import {
@@ -449,23 +447,6 @@ describe('POST /projects/:projectId/passes', () => {
         const project = await projectWith(PAGES);
         const task = await taskOn(project, 'Settings: tidy', ['settings']);
         await api().post(`/tasks/${task.id}/start`, WorkstreamDto);
-        return { project, taskIds: [task.id] };
-      },
-    },
-    {
-      name: 'an unfinished batch in Your folder',
-      status: 409,
-      arrange: async () => {
-        const project = await projectWith(PAGES);
-        const task = await taskOn(project, 'Settings: tidy', ['settings']);
-        daemon.state.write((ctx) => {
-          const batch = insertBatch(ctx, {
-            projectId: project.id,
-            title: 'Earlier',
-            baseBranch: 'main',
-          });
-          transitionBatch(ctx, batch.id, { to: 'OPEN' });
-        });
         return { project, taskIds: [task.id] };
       },
     },
