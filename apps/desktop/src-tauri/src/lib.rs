@@ -11,6 +11,7 @@ mod sign_in_state;
 mod snapshot;
 mod startup_status;
 mod supervisor;
+mod switch_gate;
 mod tray;
 mod web_link;
 
@@ -25,14 +26,15 @@ use host_tokens::{HostState, HostTokens, LoginKeychain};
 use hosts::{HostError, HostList, sidecar_wanted};
 use startup_status::StartupStatus;
 use supervisor::Supervisor;
+use switch_gate::SwitchGate;
 use tray::{TrayCounts, TrayItems};
 
 /// This Mac's daemon and what starting it again needs. The slot is `None` while a host is selected,
 /// and always with `TENDB_EXTERNAL_DAEMON=1`, when a development daemon runs outside the app.
 struct Sidecar {
     slot: Mutex<Option<Supervisor>>,
-    /// Held for the whole of a switch, so two never interleave their stops, starts and writes.
-    switching: Mutex<()>,
+    /// One switch at a time, so two never interleave their stops, starts and writes; Quit waits for it.
+    switches: SwitchGate,
     resource_dir: PathBuf,
     data_dir: PathBuf,
     external: bool,
@@ -82,19 +84,23 @@ async fn blocking<T: Send + 'static>(
 
 /// Runs one switch of host. It ends, failed or not, by matching the sidecar to the selection on disk,
 /// so a failure after the stop never leaves This Mac with no daemon. It returns once that has ended.
+/// Once Quit has begun it changes nothing and says so.
 async fn switch(
     app: AppHandle,
     step: impl FnOnce(&Sidecar, &HostTokens) -> Result<(), HostError> + Send + 'static,
 ) -> Result<(), String> {
     blocking(move || {
         let sidecar = app.state::<Sidecar>();
-        let _switching = sidecar
-            .switching
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let result = step(&sidecar, &app.state::<HostTokens>());
-        sidecar.reconcile();
-        result.map_err(|error| error.to_string())
+        sidecar
+            .switches
+            .run(|| {
+                let result = step(&sidecar, &app.state::<HostTokens>());
+                sidecar.reconcile();
+                result.map_err(|error| error.to_string())
+            })
+            .unwrap_or_else(|| {
+                Err("10db is quitting, so the Mac it shows was not changed.".to_owned())
+            })
     })
     .await
 }
@@ -121,8 +127,9 @@ async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
                 host: Some(host),
             }),
             Ok(None) => Err(format!(
-                "This Mac holds no token for {}: pair it again.",
-                host.name
+                "This Mac is no longer paired with {name}. To pair it again, open Settings › Devices on \
+                 {name}, press Pair a Device, and type the code it shows into Pair Again here.",
+                name = host.name
             )),
             Err(error) => Err(error.to_string()),
         }
@@ -334,7 +341,7 @@ pub fn run() {
                 .then(|| Supervisor::start(resource_dir.clone(), data_dir.clone()));
             app.manage(Sidecar {
                 slot: Mutex::new(supervisor),
-                switching: Mutex::new(()),
+                switches: SwitchGate::default(),
                 resource_dir,
                 data_dir,
                 external,
@@ -374,7 +381,11 @@ pub fn run() {
     app.run(|handle, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => tray::show_main_window(handle),
-        RunEvent::Exit => handle.state::<Sidecar>().stop(),
+        // A switch that is running finishes first, so the app never exits between its stop and its write.
+        RunEvent::Exit => {
+            let sidecar = handle.state::<Sidecar>();
+            sidecar.switches.quit(|| sidecar.stop());
+        }
         _ => {}
     });
 }

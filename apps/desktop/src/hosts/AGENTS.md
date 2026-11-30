@@ -30,6 +30,10 @@ the shell's list and Keychain, and the window's store of them.
   selected host, `saveHost`) reloads the window once the shell returns: to a host the shell stops this Mac's
   daemon before it writes the selection; to This Mac it writes it, then starts the daemon. Every switch ends with
   the sidecar matching the selection on disk, failed or not. `TENDB_EXTERNAL_DAEMON=1` never starts or stops one.
+  Quit waits for a running switch to end before it stops the daemon, and refuses any switch after it
+  (`src-tauri/src/switch_gate.rs`), so the app never exits between a switch's stop and its write.
+- A lookup the shell already knows the answer to never waits on a Keychain dialog open for another host; only
+  questions the Keychain must answer take turns, one dialog at a time.
 - `isLeavingHost()` is true from the start of a switch away until the reload, so a 401 watcher stands down.
 - `resolveConnection` (`daemon/connection.ts`) asks `host_state` first: a selected host that is unpaired throws
   `HostUnpairedError` and `daemon_connection` is never called for it. Its first call of a load pins the selection;

@@ -7,7 +7,9 @@ export class HostUnpairedError extends Error {
   readonly host: HostRef;
 
   constructor(host: HostRef) {
-    super(`This Mac holds no token for ${host.name}: pair it again.`);
+    super(
+      `This Mac is no longer paired with ${host.name}. To pair it again, open Settings › Devices on ${host.name}, press Pair a Device, and type the code it shows into Pair Again here.`,
+    );
     this.host = host;
   }
 }

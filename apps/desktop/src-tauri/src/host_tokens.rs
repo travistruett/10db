@@ -199,14 +199,19 @@ impl HostTokens {
     }
 
     /// Asks the store when `stale` says what is known is not enough, and keeps its answer unless a save
-    /// or forget wrote one meanwhile.
+    /// or forget wrote one meanwhile. What is known answers before `asking` is taken, so a dialog open for
+    /// one host never holds up another that is already known.
     fn ask(
         &self,
         url: &str,
         stale: fn(Option<&Item>) -> bool,
         query: impl FnOnce() -> Item,
     ) -> Item {
+        if let Some(item) = self.get(url).filter(|item| !stale(Some(item))) {
+            return item;
+        }
         let _asking = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+        // Another caller may have asked while this one waited for `asking`.
         if let Some(item) = self.get(url).filter(|item| !stale(Some(item))) {
             return item;
         }
@@ -375,8 +380,13 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::thread;
+    use std::time::Duration;
 
     const STUDIO: &str = "https://studio.tail1a2b.ts.net:4319";
+    const LAPTOP: &str = "https://laptop.tail1a2b.ts.net:4319";
+    const DEADLINE: Duration = Duration::from_secs(5);
     const TOKEN: &str = "tdb_dev01_c2VjcmV0LXRoYXQtbXVzdC1zdGF5LWluLXRoZS1rZXljaGFpbg";
 
     #[derive(Default)]
@@ -386,7 +396,12 @@ mod tests {
         refuse_deletes: bool,
         /// Every query that would show the Keychain's dialog.
         asked: AtomicUsize,
+        /// A url whose next query stands for an open dialog: it says it has opened, then waits to be closed.
+        dialog: Mutex<Option<Dialog>>,
     }
+
+    /// The url it is shown for, the sender that says it opened and the receiver that waits for it to close.
+    type Dialog = (String, Sender<()>, Receiver<()>);
 
     impl TokenStore for Arc<Memory> {
         fn exists(&self, url: &str) -> Result<bool, HostError> {
@@ -395,6 +410,15 @@ mod tests {
 
         fn read(&self, url: &str) -> Result<Option<String>, HostError> {
             self.asked.fetch_add(1, Ordering::SeqCst);
+            let dialog = self
+                .dialog
+                .lock()
+                .expect("dialog")
+                .take_if(|(shown_for, _, _)| shown_for == url);
+            if let Some((_, opened, closed)) = dialog {
+                opened.send(()).expect("the test is waiting");
+                closed.recv().expect("the test closes the dialog");
+            }
             if self.refuse_reads {
                 return Err(HostError::Store(
                     "User interaction is not allowed.".to_owned(),
@@ -561,6 +585,50 @@ mod tests {
         list.upsert("studio", STUDIO);
         list.select(Some(STUDIO)).expect("select");
         list.write(dir).expect("write");
+    }
+
+    // Value: protects=a known host's lookup never waits on another host's Keychain dialog;
+    // fails_when=ask takes the dialog lock before reading what is known; why_new=escaped bug merged in #1064;
+    // no_claim=two unknown hosts still ask one at a time.
+    #[test]
+    fn a_known_host_answers_while_a_dialog_is_open_for_another() {
+        let dir = scratch("dialog");
+        let memory = Arc::new(Memory::default());
+        memory
+            .items
+            .lock()
+            .expect("items")
+            .insert(LAPTOP.to_owned(), TOKEN.to_owned());
+        let tokens = Arc::new(HostTokens::new(Box::new(Arc::clone(&memory))));
+        tokens
+            .save_host(&dir, "studio", STUDIO, TOKEN, || {})
+            .expect("save");
+
+        let (opened_tx, opened) = mpsc::channel();
+        let (close, closed) = mpsc::channel();
+        *memory.dialog.lock().expect("dialog") = Some((LAPTOP.to_owned(), opened_tx, closed));
+        let asking = {
+            let tokens = Arc::clone(&tokens);
+            thread::spawn(move || tokens.token(LAPTOP))
+        };
+        opened.recv_timeout(DEADLINE).expect("the dialog opens");
+
+        let (answer_tx, answer) = mpsc::channel();
+        {
+            let tokens = Arc::clone(&tokens);
+            thread::spawn(move || answer_tx.send(tokens.token(STUDIO)));
+        }
+        let known = answer.recv_timeout(DEADLINE);
+        close.send(()).expect("close the dialog");
+        assert_eq!(
+            known.expect("the known host answered while the dialog was open"),
+            Ok(Some(TOKEN.to_owned()))
+        );
+        assert_eq!(
+            asking.join().expect("the asking thread"),
+            Ok(Some(TOKEN.to_owned()))
+        );
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
     }
 
     #[test]
