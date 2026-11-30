@@ -415,7 +415,10 @@ import {
   discardKeptWork,
   createPendingOpens,
   type OpenWhenBusyDeps,
+  createEditorLookup,
+  createFolderOpener,
   joinPass,
+  openPassInEditor,
   putBackKeptWork,
   resumePassWork,
   startAbandon,
@@ -426,6 +429,7 @@ import {
   takeOut,
   type AbandonDeps,
   type MoveToCopyDeps,
+  type OpenInEditorDeps,
   type PassWorkDeps,
   type TakeOutDeps,
 } from '../pass';
@@ -3011,6 +3015,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   const unsubscribeMergedPasses = subscribeMergedPasses(bus, state.db, passCloses);
   // Abandon Pass stops what ships for the pass first: its pull request's checks and its close.
+  const passEditorOpens: OpenInEditorDeps = {
+    db: state.db,
+    setting: () => sessionsSettings(state.db).editorApp,
+    lookup: createEditorLookup(),
+    opener: createFolderOpener(),
+  };
   const passAbandons: AbandonDeps = {
     ...passTakeOuts,
     stopShip: async (passId) => {
@@ -3718,6 +3728,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
+    openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
     joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     passPullRequests,
