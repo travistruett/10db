@@ -418,6 +418,7 @@ export function createWatcher(deps: {
     isSensitiveText(rel) || notHousekeeping.has(rel);
   const isGuardrailPath = (rel: string): boolean =>
     isGuardrailText(rel) || notHousekeeping.has(rel);
+  /** Splits items so sensitive paths can get their own cards and never fold into a bulk card. */
   const splitSensitive = <T>(
     items: readonly T[],
     pathOf: (item: T) => string,
