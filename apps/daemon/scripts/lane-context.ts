@@ -523,15 +523,9 @@ async function main(): Promise<void> {
             soft_deny: ['$defaults'],
             hard_deny: ['$defaults'],
           }),
-<<<<<<< ca059c179863122ce67edf9a709cb13eed7a67a0
-          setup: { instructions: null, plugins: [] },
+          setup: { instructions: null, plugins: [], skillOverrides: {} },
           builderSettings: null,
           tendbEnvNames: [],
-||||||| 32a12de81
-          setup: { instructions: null, plugins: [] },
-=======
-          setup: { instructions: null, plugins: [], skillOverrides: {} },
->>>>>>> c6a6d37f871045496bb7ea03f03e20cb34a30657
         },
         spec,
       );

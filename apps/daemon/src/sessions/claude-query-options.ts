@@ -1,16 +1,10 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-<<<<<<< ca059c179863122ce67edf9a709cb13eed7a67a0
 import {
   TENDB_CLAUDE_ENV_NAMES,
   TENDB_CLAUDE_HOOK_EVENTS,
   TENDB_CLAUDE_KEYS,
 } from '@10db/contracts';
-import type { LaneSandboxSpec } from '../sandbox';
-||||||| 32a12de81
-import type { LaneSandboxSpec } from '../sandbox';
-=======
 import type { LaneSandboxSpec, SkillOverrides } from '../sandbox';
->>>>>>> c6a6d37f871045496bb7ea03f03e20cb34a30657
 import type { ClaudeAutoModeSettings } from './claude-auto-mode';
 import { setupPromptText } from './setup-prompt';
 import type { FullAccessSettings, LanePermissionMode, ShapeAgentDefinition } from './types';
@@ -147,28 +141,25 @@ function laneOptions(
     profile.transcriptDays === undefined ? {} : { cleanupPeriodDays: profile.transcriptDays };
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
   // description is never followed; and no lane has called a bundled skill, which cost every call.
-<<<<<<< ca059c179863122ce67edf9a709cb13eed7a67a0
-  const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
-  const env = sandbox
-    ? { ...sandboxEnv(sandbox, profile.permissionMode), ...LANE_ENV }
-    : { ...LANE_ENV };
-  const builder =
-    profile.builderSettings === null
-      ? {}
-      : builderPart(
-          profile.builderSettings,
-          new Set([...profile.tendbEnvNames, ...Object.keys(env), ...TENDB_CLAUDE_ENV_NAMES]),
-        );
-||||||| 32a12de81
-  const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
-=======
   // A plugin's and a claude.ai-synced skill's description cost every call too; listed by name they stay invocable.
   const trimmed = {
     includeGitInstructions: false,
     disableBundledSkills: true,
     ...listingSettings(profile.setup),
   };
->>>>>>> c6a6d37f871045496bb7ea03f03e20cb34a30657
+  const env = sandbox
+    ? { ...sandboxEnv(sandbox, profile.permissionMode), ...LANE_ENV }
+    : { ...LANE_ENV };
+  const builder: Record<string, unknown> =
+    profile.builderSettings === null
+      ? {}
+      : builderPart(
+          profile.builderSettings,
+          new Set([...profile.tendbEnvNames, ...Object.keys(env), ...TENDB_CLAUDE_ENV_NAMES]),
+        );
+  // The builder's listing of a skill wins for that skill; every other skill keeps the setup's listing.
+  const listed = builder['skillOverrides'];
+  if (isRecord(listed)) builder['skillOverrides'] = { ...profile.setup.skillOverrides, ...listed };
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
