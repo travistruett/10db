@@ -36,6 +36,10 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
     side: FailureSide.Task,
     line: "Cause: the task's own work.",
   },
+  [WorkstreamFailure.NothingBuilt]: {
+    side: FailureSide.Task,
+    line: "Cause: the task's own work.",
+  },
 };
 
 /** The line a failed-run card opens with, from the run's failure kind; null for a kind not kept or not known. */
