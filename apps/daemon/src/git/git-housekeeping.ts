@@ -1,3 +1,5 @@
+import { lstatSync } from 'node:fs';
+
 interface HousekeepingEntry {
   /** Checkout-relative path with `/`, always under the checkout's own `.git/`. */
   readonly path: string;
@@ -66,9 +68,30 @@ export const GIT_HOUSEKEEPING: readonly HousekeepingEntry[] = [
   },
 ];
 
+/** The entry `rel` is, in the checkout's own `.git/`; null when git's upkeep does not write it. */
+export function gitHousekeepingAt(rel: string): HousekeepingEntry | null {
+  return (
+    GIT_HOUSEKEEPING.find((entry) =>
+      entry.kind === 'file' ? rel === entry.path : rel.startsWith(`${entry.path}/`),
+    ) ?? null
+  );
+}
+
 /** Whether `rel` is a file or directory git writes for its own upkeep, in the checkout's own `.git/`. */
 export function isGitHousekeeping(rel: string): boolean {
-  return GIT_HOUSEKEEPING.some((entry) =>
-    entry.kind === 'file' ? rel === entry.path : rel.startsWith(`${entry.path}/`),
-  );
+  return gitHousekeepingAt(rel) !== null;
+}
+
+/**
+ * Whether the file at `path` is what git writes for a `file` entry: a regular file with no other name, or
+ * gone (git writes a temporary file and renames it). A link, a directory, or a second name for a file that
+ * may be config is not, so the watcher judges that path as sensitive.
+ */
+export function isPlainHousekeepingFile(path: string): boolean {
+  try {
+    const st = lstatSync(path);
+    return st.isFile() && st.nlink === 1;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
 }

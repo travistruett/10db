@@ -6,6 +6,11 @@ export interface StrayDescription {
   readonly writer: string;
   /** What a bad change to it could do. */
   readonly risk: string;
+  /**
+   * Whether Dismiss is the answer to recommend. False where both answers leave the file in place and the real
+   * remedy is to undo the change.
+   */
+  readonly recommendDismiss: boolean;
 }
 
 interface StrayRow {
@@ -21,6 +26,7 @@ const FALLBACK: StrayDescription = {
   purpose: 'A file in this project.',
   writer: 'A task, or a tool you ran.',
   risk: 'No task was holding the part of the project it belongs to, so nothing was watching it.',
+  recommendDismiss: true,
 };
 
 /** First match wins. */
@@ -34,6 +40,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: "Git's settings for this project.",
       writer: 'Git itself (a branch or remote set up), a setup tool, or a task.',
       risk: 'A setting can make git run a program of its choosing, or send your code somewhere else.',
+      recommendDismiss: false,
     },
   },
   {
@@ -42,6 +49,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: 'A program git runs when you commit, push or merge.',
       writer: 'A hook installer such as lefthook or husky, or a task.',
       risk: 'It runs on your machine with your access every time git reaches that step.',
+      recommendDismiss: true,
     },
   },
   {
@@ -50,6 +58,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: "Git's own local rules for this project, such as files it should ignore.",
       writer: 'Git or a setup tool, or a task.',
       risk: 'A rule here can hide later changes from git, so they would go unnoticed.',
+      recommendDismiss: false,
     },
   },
   {
@@ -58,6 +67,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: 'Secrets and settings your app reads, such as keys and passwords.',
       writer: 'A task setting the app up, or a tool you ran.',
       risk: 'Keys written or changed here can be read by anything that runs in the project.',
+      recommendDismiss: true,
     },
   },
   {
@@ -66,6 +76,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: 'Instructions every agent working in this project follows.',
       writer: 'A task that changed the rules it works by, or you.',
       risk: 'A change here changes how every later task behaves.',
+      recommendDismiss: true,
     },
   },
   {
@@ -74,6 +85,7 @@ const ROWS: readonly StrayRow[] = [
       purpose: "The checks that run before each commit and push (lefthook's settings).",
       writer: 'A task or you.',
       risk: 'It can loosen or replace the checks, or run another program at commit time.',
+      recommendDismiss: true,
     },
   },
 ];

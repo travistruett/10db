@@ -58,8 +58,10 @@ import {
   bookkeepingAt,
   existsAsEntry,
   GitTrustError,
+  gitHousekeepingAt,
   ignoredBookkeepingWrite,
   isInsideClaudeCodeBookkeeping,
+  isPlainHousekeepingFile,
   type Git,
 } from '../git';
 import type { FlagInput, InboxService } from '../inbox';
@@ -100,15 +102,14 @@ import {
   foreignBulkFoldKey,
   isAlwaysIgnored,
   isConfigFile,
-  isGuardrailPath,
+  isGuardrailPath as isGuardrailText,
   isLefthookChecksum,
-  isSensitivePath,
-  splitSensitive,
+  isSensitivePath as isSensitiveText,
   type ClaimHolder,
   STRAY_BULK_THRESHOLD,
   strayFoldKey,
 } from './strays';
-import { strayExplanation } from './stray-describe';
+import { describeStray, strayExplanation } from './stray-describe';
 import {
   BY_ANSWER,
   CardTier,
@@ -135,9 +136,11 @@ const STRAY_WAIT_MS = 3 * 60_000;
 const TURN_END_SLACK_MS = 5_000;
 const BULK_LISTED = 20;
 /** A stamped card's last line names the version it shows; what the card says about the write is above it. */
+/** A stray card's body without the block that explains the file, which follows the card's own lines. */
+const beforeExplanation = (body: string): string => body.split('\n\nWhat it is: ')[0] ?? body;
 const withoutVersion = (body: string): string => body.replace(/\nVersion [0-9a-f]{12}$/, '');
 const GIT_CONFIG_PATH = '.git/config';
-/** A path whose content changed this many times within the window is rewritten too often to trust one version. */
+/** A path seen with this many different versions within the window is rewritten too often to trust one. */
 const CHURN_STAMPS = 3;
 const CHURN_WINDOW_MS = 10 * 60_000;
 /** The most a checksum or config file read for these rules may hold; a bigger file is never read. */
@@ -226,7 +229,8 @@ export interface Watcher {
 
 const STRAY_TITLE_PREFIX = 'A file changed that no task was working on';
 /** The title of a card for one stray write, which names its path. */
-const strayTitle = (rel: string): string => `${STRAY_TITLE_PREFIX}: ${rel}`;
+const strayTitle = (rel: string): string =>
+  `${STRAY_TITLE_PREFIX}: ${rel.replace(/\s+/g, ' ').trim()}`;
 /** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
 const EARLIER_STRAY_TITLE = 'Write outside every claim';
 /** The title of a card for one stray write. */
@@ -407,8 +411,43 @@ export function createWatcher(deps: {
     );
   }
 
+  // Housekeeping paths found to be something else (a link, a directory, a second name for another file): judged
+  // as sensitive wherever they are seen, in any checkout, until a plain file is seen at the path again.
+  const notHousekeeping = new Set<string>();
+  const isSensitivePath = (rel: string): boolean =>
+    isSensitiveText(rel) || notHousekeeping.has(rel);
+  const isGuardrailPath = (rel: string): boolean =>
+    isGuardrailText(rel) || notHousekeeping.has(rel);
+  const splitSensitive = <T>(
+    items: readonly T[],
+    pathOf: (item: T) => string,
+  ): { sensitive: T[]; ordinary: T[] } => {
+    const sensitive: T[] = [];
+    const ordinary: T[] = [];
+    for (const item of items) (isSensitivePath(pathOf(item)) ? sensitive : ordinary).push(item);
+    return { sensitive, ordinary };
+  };
+
+  /**
+   * Whether a write to `rel` in `root` is git's own upkeep and is dropped: logged with the behaviour that writes
+   * it. A single file entry must be a regular file with no other name (or gone); anything else at its path is
+   * not what git writes and stays sensitive.
+   */
+  function noteHousekeeping(root: string, rel: string): boolean {
+    const entry = gitHousekeepingAt(rel);
+    if (entry === null) return true;
+    if (entry.kind === 'file' && !isPlainHousekeepingFile(join(root, rel))) {
+      notHousekeeping.add(rel);
+      return false;
+    }
+    notHousekeeping.delete(rel);
+    deps.logger.debug({ root, path: rel, writtenBy: entry.writtenBy }, 'ignored git housekeeping');
+    return true;
+  }
+
   function enqueue(root: string, rel: string): void {
-    if (stopped || rel === '' || isAlwaysIgnored(rel)) return;
+    if (stopped || rel === '') return;
+    if (isAlwaysIgnored(rel) && noteHousekeeping(root, rel)) return;
     const set = pending.get(root) ?? new Set<string>();
     set.add(rel);
     pending.set(root, set);
@@ -579,11 +618,13 @@ export function createWatcher(deps: {
 
   // Each path's recent distinct stamps per checkout, so a file rewritten again and again is not offered Trust.
   const stampHistory = new Map<string, { sha: string; at: number }[]>();
-  /** Records the stamp of a path being carded and says whether it changed `CHURN_STAMPS` times within `CHURN_WINDOW_MS`. */
+  /** Records the stamp of a path being carded and says whether `CHURN_STAMPS` different versions of it were seen within `CHURN_WINDOW_MS`. */
   function keepsChanging(site: Site, rel: string, sha: string | null): boolean {
     if (sha === null) return false;
     const key = `${site.root}\0${rel}`;
     const now = deps.clock.now().getTime();
+    for (const [other, list] of stampHistory)
+      if (now - (list.at(-1)?.at ?? 0) >= CHURN_WINDOW_MS) stampHistory.delete(other);
     const recent = (stampHistory.get(key) ?? []).filter((e) => now - e.at < CHURN_WINDOW_MS);
     if (recent.at(-1)?.sha !== sha) recent.push({ sha, at: now });
     stampHistory.set(key, recent);
@@ -692,7 +733,7 @@ export function createWatcher(deps: {
           ...(shown === undefined
             ? {
                 // Dismiss leaves the file as it is and trusts nothing, so it is the answer to recommend.
-                recommendation: TrustChoice.Dismiss,
+                recommendation: describeStray(rel).recommendDismiss ? TrustChoice.Dismiss : null,
                 ...(churning
                   ? {
                       options: [
@@ -1319,7 +1360,7 @@ export function createWatcher(deps: {
       if (isSingleStrayTitle(item.title)) {
         const path = item.detail?.['path'];
         if (typeof path !== 'string' || !covered([path])) continue;
-        if (withoutVersion(item.body) !== labelled(site, path)) continue;
+        if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
         deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
       }

@@ -32,10 +32,10 @@ import type { Card } from './cards';
 import { detailOf } from './cards';
 import { patchCiOutOfMoves } from './ci-stop';
 import { ghCall, raiseIn, withdrawIn, type DeliveryContext } from './context';
-import { guardrailHoldKey, type GuardrailReading } from './guardrail-hold';
+import { guardrailHoldCardKey, guardrailHoldKey, type GuardrailReading } from './guardrail-hold';
+import { dropHeldConfigFromSkippedCards } from './skipped-card';
 
-/** The one card of the root batch's held pull request. */
-export const guardrailHoldCardKey = (rootId: BatchId): string => `guardrail-hold:${rootId}`;
+export { guardrailHoldCardKey };
 
 /** How many hit paths the card's body lists before it counts the rest. */
 const LISTED_PATHS = 20;
@@ -106,6 +106,7 @@ export function raiseGuardrailHold(
       withdrawIn(w, root.projectId, [key]);
     }
     raiseIn(w, root.projectId, guardrailHoldCard(root, prUrl, reading));
+    dropHeldConfigFromSkippedCards(w, root);
   });
 }
 

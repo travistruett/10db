@@ -1,5 +1,8 @@
 import {
   Approval,
+  CARD_RESOLUTION,
+  type BatchDto,
+  type CardResolution,
   BuilderOwns,
   ConflictError,
   InboxKind,
@@ -27,6 +30,7 @@ import {
 import {
   findOpenByFoldKey,
   getBatch,
+  updateInboxItem,
   approvePrecedent,
   approveSkips,
   isLocalCopy,
@@ -63,8 +67,7 @@ import type { Logger } from '../log';
 import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
 import { runBaseRef } from './base-ref';
 import { checkoutOf } from './checkout';
-import { guardrailHoldCardKey } from './guardrail-hold-card';
-import { holdRootOf } from './guardrail-hold';
+import { guardrailHoldCardKey, holdRootOf } from './guardrail-hold';
 import { followUpStart } from './follow-up-start';
 import { sourceStateOf } from './skip-follow-up';
 
@@ -76,6 +79,10 @@ import { sourceStateOf } from './skip-follow-up';
 export const SKIPPED_DETAIL = 'skippedRun';
 /** The detail key set when the item lists config the run wrote. */
 const CONFIG_DETAIL = 'listsConfig';
+/** The heading of the body's config section, and the one earlier cards carry. */
+const CONFIG_HEADING =
+  'Settings files this task changed, which run programs on your machine once they are in place:';
+const EARLIER_CONFIG_HEADING = 'Config this task wrote, which runs only after you approve it:';
 
 /** The answers the item offers; the card shows them as written. */
 export const SkippedChoice = {
@@ -597,4 +604,64 @@ function insertFollowUp(
   if (makeRoutine !== null)
     makeKindsRoutine(ctx, row.projectId, approved, makeRoutine.sourceInboxId, makeRoutine.told);
   return task;
+}
+
+/** The card's body with the guardrail paths taken out of its config section, and what is left in it. */
+function withoutGuardrailConfig(body: string): {
+  body: string;
+  changed: boolean;
+  config: number;
+  skips: boolean;
+} {
+  const lines = body.split('\n');
+  const at = lines.findIndex((l) => l === CONFIG_HEADING || l === EARLIER_CONFIG_HEADING);
+  const skips = lines.some((l) =>
+    /^(10db skipped \d+ calls? |Skipped, and not something|Questions it would have asked)/.test(l),
+  );
+  if (at === -1) return { body, changed: false, config: 0, skips };
+  let end = at + 1;
+  while (lines[end]?.startsWith('- ') === true) end += 1;
+  const kept = lines.slice(at + 1, end).filter((l) => guardrailOf(l.slice(2)) === null);
+  if (kept.length === end - at - 1) return { body, changed: false, config: kept.length, skips };
+  const head = lines.slice(0, at);
+  const tail = lines.slice(end);
+  if (kept.length === 0 && head.at(-1) === '') head.pop();
+  const out = [...head, ...(kept.length === 0 ? [] : [lines[at] ?? '', ...kept]), ...tail];
+  return { body: out.join('\n'), changed: true, config: kept.length, skips };
+}
+
+/**
+ * Brings the open skipped cards of the batches that ship into `root`'s pull request in line with its new hold
+ * card, inside the write that raises it: the guardrail paths the hold card now carries leave their config
+ * section, and a card left with no skipped call and no path is resolved. Cards of other pull requests, and
+ * paths no hold covers, stay as they are.
+ */
+export function dropHeldConfigFromSkippedCards(w: WriteContext, root: BatchDto): void {
+  for (const item of listInbox(w.tx, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Flag || item.detail?.[CONFIG_DETAIL] !== true) continue;
+    const run = WorkstreamId.safeParse(item.detail[SKIPPED_DETAIL]);
+    if (!run.success) continue;
+    const row = getWorkstreamRow(w.tx, run.data);
+    if (row.projectId !== root.projectId || row.batchId === null) continue;
+    if (holdRootOf(getBatch(w.tx, row.batchId)) !== root.id) continue;
+    const edit = withoutGuardrailConfig(item.body);
+    if (!edit.changed) continue;
+    const detail = Object.fromEntries(
+      Object.entries(item.detail).filter(([key]) => key !== CONFIG_DETAIL),
+    );
+    if (edit.config > 0) {
+      rewordCard(w, item.id, edit.body);
+    } else if (edit.skips) {
+      rewordCard(w, item.id, edit.body, { detail });
+    } else {
+      const resolution: CardResolution = {
+        by: '10db',
+        reason: "The held pull request's card now carries the change.",
+      };
+      updateInboxItem(w, item.id, {
+        state: InboxState.Resolved,
+        detail: { ...detail, [CARD_RESOLUTION]: resolution },
+      });
+    }
+  }
 }
