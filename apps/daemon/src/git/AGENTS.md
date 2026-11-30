@@ -95,3 +95,4 @@
   refuses a partial clone (`partialClone`, shared with `surveyTexts`), since a missing blob would be fetched, and
   runs `git grep -E -I --no-textconv` with the repository's `grep.column` and `grep.patternType` overridden, so its
   config can't change what is printed or how a pattern reads. A pattern git refuses is answered as `refused`.
+- `restoreCopy(repo, start, keep)` puts a pass's copy back to its start after a setup session: `reset --hard` to `start`, then `clean -ffdx` keeping the `keep` patterns (`node_modules` at any depth and the seeded directories, `copy-setup/restore.ts`). It runs under the repo lock on the copy only, with the daemon's no-attributes env, and names no other checkout.
