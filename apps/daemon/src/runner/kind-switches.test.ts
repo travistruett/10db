@@ -67,7 +67,7 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
     expect(proposalFiling(base).file).toBe(true);
     expect(proposalFiling({ ...base, kinds: ['migration'] })).toMatchObject({
       file: false,
-      reason: 'it carries the migration kind',
+      reason: "It changes stored data in a way that can't simply be undone.",
     });
   });
 });

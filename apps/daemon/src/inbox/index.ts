@@ -61,6 +61,8 @@ export {
   fileProposalByItself,
   planReviewRoute,
   proposalCardBody,
+  proposalOwns,
+  ProposalChoice,
   proposalFiling,
   raisedAsCardLine,
 } from './proposal-task';
