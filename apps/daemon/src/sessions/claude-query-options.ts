@@ -88,8 +88,9 @@ function laneOptions(
   const kept =
     profile.transcriptDays === undefined ? {} : { cleanupPeriodDays: profile.transcriptDays };
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
-  // description is never followed; and no lane has called a bundled skill, which cost every call.
-  const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
+  // description is never followed. Bundled skills stay on: `disableBundledSkills: true` measured about
+  // 4k more starting context, not less (`measure:lane-context`).
+  const trimmed = { includeGitInstructions: false };
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.

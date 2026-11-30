@@ -37,8 +37,11 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
 - **Update: lanes start without the built-ins they can't use.** Every lane now leaves out Workflow,
   SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is off, and a read-only step
   also leaves out Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode and ExitPlanMode. Lanes also drop
-  Claude Code's bundled skills and its commit/PR guidance in Bash's description. Saving: 2,210 a call for
-  the bundled skills (measured), and by character count about 1.8k for Workflow and ListAgents, about 0.4k
+  Claude Code's commit/PR guidance in Bash's description. They keep its bundled skills: the 2,210 first
+  cited was the skill listing's size, and `measure:lane-context` measured `disableBundledSkills: true` at
+  -4,005 and then -4,010, so turning them off adds about 4k a call
+  (`decisions/2026-11-30-lanes-keep-claude-codes-bundled-skills.md`; both runs had the Bedrock variables
+  set, and a plan-login run is still owed). Saving: by character count about 1.8k for Workflow and ListAgents, about 0.4k
   more on a read-only step for Edit and Write, and about 0.1k for the git guidance, not the 1-2k first
   guessed. Not yet measured: the token count of each tool and last week's calls by role, which need your
   login (see "Built-in tools a lane starts without").
@@ -350,14 +353,13 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
 model's context", together with the sandbox's own list (`LANE_DISALLOWED_TOOLS`). It is a denylist, so a
 tool a later Claude Code adds still reaches lanes; `guard/reviewed-tools.ts` makes each bump review it.
 
-| Left out                                       | When                  | Why                                                                      |
-| ---------------------------------------------- | --------------------- | ------------------------------------------------------------------------ |
-| Workflow, SendMessage, ListAgents              | every step            | the guard always asks about them (`guard/reviewed-tools.ts`)             |
-| WebSearch, WebFetch                            | the Web switch is off | the guard sends every web call to the broker then (`pre-tool-use.ts`)    |
-| Edit, Write, MultiEdit, NotebookEdit           | read-only steps       | the step changes no file, and the guard refuses each (`judge.ts`)        |
-| EnterPlanMode, ExitPlanMode                    | read-only steps       | the guard refuses both there; a plan goes through `complete_step`        |
-| bundled skills (`disableBundledSkills: true`)  | every step            | about 2.2k a call; none of 124 Skill calls in 237 lane sessions used one |
-| git guidance (`includeGitInstructions: false`) | every step            | lanes commit only through 10db's `commit` tool                           |
+| Left out                                       | When                  | Why                                                                   |
+| ---------------------------------------------- | --------------------- | --------------------------------------------------------------------- |
+| Workflow, SendMessage, ListAgents              | every step            | the guard always asks about them (`guard/reviewed-tools.ts`)          |
+| WebSearch, WebFetch                            | the Web switch is off | the guard sends every web call to the broker then (`pre-tool-use.ts`) |
+| Edit, Write, MultiEdit, NotebookEdit           | read-only steps       | the step changes no file, and the guard refuses each (`judge.ts`)     |
+| EnterPlanMode, ExitPlanMode                    | read-only steps       | the guard refuses both there; a plan goes through `complete_step`     |
+| git guidance (`includeGitInstructions: false`) | every step            | lanes commit only through 10db's `commit` tool                        |
 
 Never left out: ToolSearch (without it every MCP tool loads up front, far more than this saves), Skill,
 Agent, Bash, Read, Grep, Glob, Monitor and the Task tools. No harness skill names a left-out tool, and the
@@ -377,11 +379,12 @@ divided by four, an estimate, except the bundled skills.
 | Write (read-only steps)                                           | full schema, about 650 characters   |                   about 160 |
 | SendMessage, NotebookEdit, EnterPlanMode, ExitPlanMode, WebSearch | deferred: a name each               |                  a few each |
 | WebFetch, MultiEdit                                               | not in this Claude Code's lane list |                           0 |
-| bundled skills (14 in the listing)                                | listed                              |            2,210 (measured) |
+| bundled skills (14 in the listing; kept)                          | listed                              |     -4,005 (measured, kept) |
 | git guidance in Bash's description                                | about 450 characters                |                   about 110 |
 
-So an edit step saves about 4.1k a call and a read-only step about 4.5k, most of it the bundled skills and
-Workflow. The git guidance is far below the 1-2k first guessed: with a custom system prompt Bash carries
+The bundled skills' 2,210 is the listing's size; the measured difference of a start with them off is -4,005, so
+lanes keep them (`decisions/2026-11-30-lanes-keep-claude-codes-bundled-skills.md`). Without them, an edit step
+saves about 1.9k a call and a read-only step about 2.3k, most of it Workflow. The git guidance is far below the 1-2k first guessed: with a custom system prompt Bash carries
 only a short Git section.
 
 **A disallowed name removes the schema.** The same lane was started with the sandbox's own
