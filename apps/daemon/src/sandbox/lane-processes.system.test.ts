@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createLaneEnvFile } from './env-file';
 import {
   createLaneProcessWatch,
   createProcessLedger,
@@ -116,12 +117,14 @@ describe('lane processes on the real machine', () => {
     await watch.end();
   });
 
-  it('stops a job a command handed to launchd before any sample, by its open output file or its working directory in the temp dir, and leaves one in the checkout alone', async (ctx) => {
+  it('stops a job a command handed to launchd before any sample, by its open output file, its working directory in the temp dir or the env file its shell sourced, and leaves one in the checkout alone', async (ctx) => {
     if (!psWorks || !lsofWorks) ctx.skip();
-    // The lane's temp dir, and the checkout other lanes and the builder share.
+    // The lane's temp dir, the checkout other lanes and the builder share, and the files root.
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'lp-out-')));
     const checkout = realpathSync(mkdtempSync(join(tmpdir(), 'lp-co-')));
+    const files = realpathSync(mkdtempSync(join(tmpdir(), 'lp-files-')));
     try {
+      const envFile = createLaneEnvFile({ GIT_OPTIONAL_LOCKS: '0' }, files);
       // The session's own process, standing in for claude.
       const root = spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' });
       started.push(root);
@@ -132,38 +135,48 @@ describe('lane processes on the real machine', () => {
       const watch = createLaneProcessWatch({
         table: systemProcessTable,
         openPaths: systemOpenPaths,
-        places: [dir],
+        places: [dir, envFile],
         ledger: null,
         graceMs: 3_000,
       });
       await watch.track({ pid: rootPid, startedAt: rootRow.startedAt });
       // Commands that return at once, so each shell is gone before any sample: `sleep 304 &` in the
       // checkout, its output going to Claude Code's file in the temp dir; `sleep 303 &` run from the
-      // temp dir; and another lane's `sleep 305 > dev.log 2>&1 &` in the same checkout.
-      const run = (script: string, cwd: string) => {
-        const shell = spawn('/bin/sh', ['-c', script], { cwd, detached: true, stdio: 'ignore' });
-        started.push(shell);
-        return shell.pid ?? 0;
+      // temp dir; `nohup sleep 309 > dev.log 2>&1 &` in the checkout, from a shell that sourced the
+      // session's env file first as Claude Code's does (zsh, the user's shell, and sh); and another
+      // lane's `sleep 305 > dev.log 2>&1 &` in the same checkout.
+      const run = (script: string, cwd: string, shell = '/bin/sh') => {
+        const child = spawn(shell, ['-c', script], { cwd, detached: true, stdio: 'ignore' });
+        started.push(child);
+        return child.pid ?? 0;
       };
       const byFile = run(`sleep 304 > '${join(dir, 'b1.output')}' 2>&1 &`, checkout);
       const byCwd = run('sleep 303 > /dev/null 2>&1 &', dir);
-      const theirs = run('sleep 305 > dev.log 2>&1 &', checkout);
-      await until(
-        async () => !(await alive(byFile)) && !(await alive(byCwd)) && !(await alive(theirs)),
+      const nohupZsh = run(
+        `. '${envFile}'; nohup sleep 309 > dev.log 2>&1 &`,
+        checkout,
+        '/bin/zsh',
       );
+      const nohupSh = run(`. '${envFile}'; nohup sleep 310 > sh.log 2>&1 &`, checkout);
+      const theirs = run('sleep 305 > dev.log 2>&1 &', checkout);
+      const shells = [byFile, byCwd, nohupZsh, nohupSh, theirs];
       const job = async (group: number) =>
         (await systemProcessTable()).filter((r) => r.pgid === group && r.ppid === 1);
-      expect((await job(byFile)).length).toBe(1);
-      expect((await job(byCwd)).length).toBe(1);
-      expect((await job(theirs)).length).toBe(1);
+      await until(async () => {
+        for (const shell of shells) if ((await job(shell)).length !== 1) return false;
+        return true;
+      });
       await watch.end();
-      expect(await job(byFile)).toEqual([]);
-      expect(await job(byCwd)).toEqual([]);
+      expect.soft(await job(byFile), 'by its output file').toEqual([]);
+      expect.soft(await job(byCwd), 'by its working dir').toEqual([]);
+      expect.soft(await job(nohupZsh), 'nohup under zsh').toEqual([]);
+      expect.soft(await job(nohupSh), 'nohup under sh').toEqual([]);
       expect(await alive(rootPid)).toBe(false);
       expect((await job(theirs)).length).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(checkout, { recursive: true, force: true });
+      rmSync(files, { recursive: true, force: true });
     }
   });
 
