@@ -125,18 +125,23 @@ function Elapsed({ startedAt }: { readonly startedAt: string }) {
   return <>{elapsedText(startedAt, now)}</>;
 }
 
-/** What the run may reach and how it ends; `cost` adds the last run's cost, which a Run's billing says instead. */
+/**
+ * What the run may reach and how it ends. `billed` is a window whose billing says whose key pays and what the
+ * last run cost, so the notes leave both out; elsewhere they say the containers' own keys pay and add the cost.
+ */
 export function Notes({
   preview,
-  cost,
+  billed,
 }: {
   readonly preview: EvalLivePreviewDto;
-  readonly cost: boolean;
+  readonly billed: boolean;
 }) {
   const lines: string[] = [];
   if (preview.docker) {
     lines.push(
-      'Runs in your containers, with their keys and network. Needs your stack running.',
+      billed
+        ? 'Runs in your containers, on their network. Needs your stack running.'
+        : 'Runs in your containers, with their keys and network. Needs your stack running.',
       preview.envFiles.length > 0 ? `Compose may read: ${preview.envFiles.join(', ')}` : '',
     );
   } else {
@@ -153,7 +158,7 @@ export function Notes({
         : 'Stop ends the command',
     `Stops after ${String(preview.timeoutMinutes)} ${preview.timeoutMinutes === 1 ? 'minute' : 'minutes'}`,
   );
-  if (cost)
+  if (!billed)
     lines.push(
       preview.lastRunCostUsd === null
         ? 'Last run cost unknown'
@@ -280,7 +285,7 @@ function Details({
       {open ? (
         <Stack gap="xs" data-testid="live-details">
           <Code block>{preview.command}</Code>
-          {notes ? <Notes preview={preview} cost={false} /> : null}
+          {notes ? <Notes preview={preview} billed /> : null}
         </Stack>
       ) : null}
     </Stack>
@@ -364,7 +369,7 @@ export function ConfirmBody({
         </Stack>
       ) : (
         <>
-          {brief ? null : <Notes preview={preview} cost={billing === null} />}
+          {brief ? null : <Notes preview={preview} billed={billing !== null} />}
           {error === null ? null : (
             <Text size="sm" c="red">
               {error}

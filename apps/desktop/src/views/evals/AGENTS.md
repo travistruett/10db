@@ -84,7 +84,8 @@
   uses `ConfirmBody`'s Brief layout: its billing first, then a refusal or error, then a **Details** toggle (closed by
   default, `aria-expanded`, its content drawn only when open) holding the command as stored and `Notes` (whether it
   runs in the builder's containers and which env files compose may read, or which hosts it may reach, how Stop ends
-  it and its time limit). A sweep's confirm keeps the Full layout, all of it shown. The billing block (`Billing`) is
+  it and its time limit; with `billed`, as here, it leaves out whose keys pay and the last run's cost, which
+  Charge to and the estimate say). A sweep's confirm keeps the Full layout, all of it shown. The billing block (`Billing`) is
   its own read (`useEvalLiveBilling`, `GET .../evals/:suiteKey/live/billing?account=`), made only while the open
   window shows its confirm and keyed outside `evalsKeys` so no event reads it again: the daemon reads the account's
   key for it, so the preview, which the drawer and the sweep windows read on every event, never carries it. Until it
