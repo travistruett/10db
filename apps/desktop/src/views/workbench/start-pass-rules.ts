@@ -195,11 +195,6 @@ export function tickedWords(ticks: PickTicks): string {
   ].join(' \u00b7 ');
 }
 
-/** Every page the ticks hold: the ticked pages, then each ticked task's. */
-export function tickedPages(ticks: PickTicks): string[] {
-  return [...ticks.pages, ...ticks.tasks.flatMap((task) => task.pages)];
-}
-
 /** Board columns that count as a goal's UI work finished: merged, or shipped and in review. */
 const FINISHED: ReadonlySet<BoardStatus> = new Set([BoardStatus.Done, BoardStatus.InReview]);
 
