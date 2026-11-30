@@ -6,6 +6,8 @@ import {
   BuilderOwns,
   CardDecider,
   decisionDetail,
+  EventType,
+  isBuilderCard,
   type CardDecision,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLVES_WHEN,
@@ -347,13 +349,26 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
     // cause came back. It replaces the whole card: one that folds into another with a different
     // cause must not keep the old title or options, or the old detail its answers act on, which a
     // client still showing the old card could otherwise answer.
-    if (existing)
-      return updateInboxItem(ctx, existing.id, {
+    if (existing) {
+      // A builder's card stays the builder's: a repeat that is a status says what holds now in the
+      // builder's own card, and never hands it back to a rule.
+      const keepsBuilder = isBuilderCard(existing) && !builderDecides;
+      const item = updateInboxItem(ctx, existing.id, {
         title: input.title,
         body: input.body,
-        options: input.options ?? [],
-        detail: stored,
+        options: keepsBuilder ? existing.options : (input.options ?? []),
+        detail: keepsBuilder ? { ...existing.detail, ...input.detail } : stored,
       });
+      // A status that became the builder's is as new to them as a card that just opened.
+      if (builderDecides && !isBuilderCard(existing))
+        ctx.emit({
+          type: EventType.InboxTriaged,
+          entityType: 'inbox',
+          entityId: item.id,
+          data: { routedBy: item.routedBy, toBuilder: true },
+        });
+      return item;
+    }
   }
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
   // A status is not in Open, so a new one says so in Activity, where the builder can read it.

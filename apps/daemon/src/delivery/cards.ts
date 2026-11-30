@@ -82,7 +82,10 @@ export interface Card {
 }
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
-export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'>;
+export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
+  /** Set when time or 10db can clear the cause (a busy folder, a network read, an interrupted start). */
+  readonly clearsItself?: true;
+};
 
 /** The answers of a card that offers to delete a task's local branch. */
 export const BranchChoice = { Delete: 'Delete Branch', Keep: 'Keep' } as const;
@@ -336,6 +339,7 @@ export const startCards = {
   lanesRunning: (project: ProjectDto, lanes: number): CardText => ({
     title: `${NOT_STARTED}: work is still running in ${project.name}`,
     body: `10db switches branches only when no task is running in Your folder (${project.repoPath}); tasks in separate copies don't block it. ${String(lanes)} ${lanes === 1 ? 'task is' : 'tasks are'} running in Your folder now. Let ${lanes === 1 ? 'it' : 'them'} finish, or cancel ${lanes === 1 ? 'it' : 'them'} in the Factory view, then start again.`,
+    clearsItself: true,
   }),
   dirtyCheckout: (project: ProjectDto, paths: readonly string[]): CardText => ({
     title: `${NOT_STARTED}: the checkout has uncommitted changes`,
@@ -355,6 +359,7 @@ export const startCards = {
   fetchFailed: (base: string, error: unknown): CardText => ({
     title: `${NOT_STARTED}: git fetch origin ${base} failed`,
     body: `${detailOf(error)}\n\nCheck that ${base} exists on origin and that git reaches origin from your login shell (its credential helper or SSH agent), then start again.`,
+    clearsItself: true,
   }),
   branchMissing: (branch: string): CardText => ({
     title: `Not started: origin has no branch named ${branch}`,
@@ -372,6 +377,7 @@ export const startCards = {
   unfinishedDependencies: (blocked: readonly BlockedTask[]): CardText => ({
     title: 'Not started: tasks depend on unfinished work',
     body: `${blocked.map((b) => `- ${b.task.title} needs ${b.deps.map((d) => d.title).join(', ')}`).join('\n')}\n\nStart them together, or finish those tasks first.`,
+    clearsItself: true,
   }),
   /** `where` and `depWhere` are the placements in words ("Your folder", "a separate copy"). */
   crossPlacementDependency: (
@@ -400,11 +406,13 @@ export const startCards = {
     title: `Couldn't add to "${batch.title}": 10db stopped first`,
     body: '10db shut down before these tasks were added. Start them again.',
     detail: { batchId: batch.id },
+    clearsItself: true,
   }),
   cutInterrupted: (batch: BatchDto): CardText => ({
     title: `"${batch.title}" didn't start: 10db stopped while cutting its branch`,
     body: 'Nothing was pushed, and its tasks did not start. Start them again.',
     detail: { batchId: batch.id },
+    clearsItself: true,
   }),
 };
 
@@ -715,8 +723,9 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  return deferredAsk({
-    ...card,
+  const { clearsItself, ...text } = card;
+  const refused: Card = {
+    ...text,
     foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
     refresh: true,
     detail: {
@@ -743,7 +752,10 @@ export function forTasks(
     closesWhen:
       ids.length > 0 ? { by: 'event', when: { event: 'tasks_started', taskIds: ids } } : BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-  });
+  };
+  // The builder pressed Start, so a refusal only they can fix reaches them at once; one that time or
+  // 10db can clear is a status first.
+  return clearsItself === true ? deferredAsk(refused) : refused;
 }
 
 /**
@@ -1692,7 +1704,7 @@ export const prCards = {
   ghUnavailableText: (error: unknown): Card => {
     const kind = error instanceof GhError ? error.kind : null;
     const until =
-      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works.';
+      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works. If it is still down in half an hour this card asks you to check again.';
     const foldKey = prCardKey.ghUnavailable;
     if (kind === 'signed_out')
       return {

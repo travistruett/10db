@@ -385,7 +385,7 @@ function failureCard(input: {
     body: [
       `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
-      `It will not try again by itself until main has a newer commit. To try now, turn ${SELF_UPDATE_SWITCH} off and on in Settings, or run make install-app.`,
+      `It will not try again by itself until main has a newer commit. If this is still here in half an hour it offers Try Again. To try now, turn ${SELF_UPDATE_SWITCH} off and on in Settings, or run make install-app.`,
     ].join('\n\n'),
     foldKey: `self-update:${input.commit}`,
     refresh: true,

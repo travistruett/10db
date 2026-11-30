@@ -3,12 +3,7 @@ import { join } from 'node:path';
 import { getBatch, listBatches, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import {
-  createInboxService,
-  escalateDueStatusCards,
-  STATUS_ESCALATES_AFTER_MS,
-  type InboxService,
-} from '../inbox';
+import { createInboxService, type InboxService } from '../inbox';
 import { createStartCardAnswers, StartChoice } from './index';
 
 let h: DeliveryHarness;
@@ -25,12 +20,6 @@ afterEach(() => {
   h.close();
 });
 
-/** Lets the status card's deadline pass: it is then the builder's ask, with its answers. */
-function escalate(): void {
-  const later = new Date(Date.now() + STATUS_ESCALATES_AFTER_MS + 1000).toISOString();
-  h.state.write((ctx) => escalateDueStatusCards(ctx, later));
-}
-
 /** Refuses a start of `title`'s tasks because the checkout is dirty; returns the card. */
 async function refusedStart(...titles: string[]) {
   const tasks = titles.map((t, i) => h.addTask(t, { areas: [i === 0 ? 'api' : 'ui'] }));
@@ -44,7 +33,6 @@ describe('the answers of a refused start', () => {
   it('starts the same tasks again on Retry start, closing the card', async () => {
     const { tasks, card } = await refusedStart('Alpha', 'Beta');
     unlinkSync(join(h.repo, 'scratch.txt'));
-    escalate();
     inbox.answer(card.id, { choice: StartChoice.Retry });
     await h.jobs.idle();
     const batch = h.only(listBatches(h.store.db));
@@ -72,7 +60,6 @@ describe('the answers of a refused start', () => {
       batchId: batch.id,
     });
     await h.jobs.idle();
-    escalate();
     const card = h.only(h.cards());
     expect(card.options.map((o) => o.label)).toEqual([StartChoice.Retry, StartChoice.Cancel]);
     h.git$('switch', '-q', getBatch(h.store.db, batch.id).branch ?? '');

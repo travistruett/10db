@@ -38,11 +38,8 @@ export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
 export { createStatusSweep } from './status-sweep';
-export {
-  escalateDueStatusCards,
-  STATUS_ESCALATES_AFTER_MS,
-  type StatusEscalation,
-} from './status-escalation';
+export { STATUS_ESCALATES_AFTER_MS, type StatusEscalation } from './status-escalation';
+export { STATUS_SWEEP_MS } from './status-sweep';
 export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
   applySignInSetupChoice,

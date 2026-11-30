@@ -15,8 +15,9 @@ import { raiseWaitCard } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import {
   createInboxService,
-  escalateDueStatusCards,
+  createStatusSweep,
   STATUS_ESCALATES_AFTER_MS,
+  STATUS_SWEEP_MS,
   type InboxService,
 } from '../inbox';
 import { silentLogger } from '../log';
@@ -80,12 +81,11 @@ describe('a shipping batch past the stall threshold', () => {
     sweep.sweep();
     // A quiet batch is a status until its deadline, then the builder's ask.
     expect(stuck()[0]?.options).toEqual([]);
-    store.write((ctx) =>
-      escalateDueStatusCards(
-        ctx,
-        new Date(clock.now().getTime() + STATUS_ESCALATES_AFTER_MS).toISOString(),
-      ),
-    );
+    // The status sweep turns it into the ask once its deadline has passed.
+    const statuses = createStatusSweep({ state, clock, logger: silentLogger });
+    statuses.start();
+    clock.advance(STATUS_ESCALATES_AFTER_MS + STATUS_SWEEP_MS);
+    statuses.stop();
     const [first] = stuck();
     // Abandon Batch is not the only way out: one answer loses no work.
     expect(first?.options.map((o) => o.label)).toEqual(['Keep Waiting', 'Abandon Batch']);

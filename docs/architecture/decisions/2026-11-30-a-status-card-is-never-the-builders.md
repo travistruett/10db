@@ -19,12 +19,17 @@
   rewrites its words and leaves the ask alone.
 - **Raisers that are statuses now:** the failing pull request checks 10db is fixing, a pull request's catch-up
   conflict (30 minutes, then Check again), the base branch being red, gh being unreachable (30 minutes, then Check
-  again), a project's held gate (its own limit is the 30 minutes: after it the gate's failure raises the ship gate's
-  out-of-moves card), a run waiting on a prerequisite, a queued or batch stall (30 minutes, then its Stuck answers), a
+  again), a project's held gate (15 minutes, then Keep Waiting, before the hold's own half-hour limit ends and the gate's
+  failure stands), a run waiting on a prerequisite, a queued or batch stall (30 minutes, then its Stuck answers), a
   copy landing waiting for its base to be still, a failed self-update (30 minutes, then Try Again), Linear updates that
   are not going through (30 minutes, then Retry and Dismiss; updates held for a sign-in stay the builder's), and a
   refused start (30 minutes, then Retry and Cancel). A run that stalled again, CI that stopped, a ship gate out of
   moves and the findings-repeat card keep their asks; the findings-repeat card is Out of Moves, not Product and Taste.
+- **A repeat never hands a builder's card back to a rule.** A status that folds into an open builder card keeps its
+  decider and answers; one that turns a status into a builder's card emits the triage event that notifies.
+- **The guard checks one half of what was planned.** The repo test fails on a status that names the builder; the other
+  half, a builder card with no options, was dropped: many real asks (a closed pull request, a rerun that failed) offer
+  only Dismiss, so it would flag dozens of correct cards.
 - **The label is true.** "Yours: <tier>" appears only on a builder card, and no card 10db closes by itself is
   labelled Out of Moves.
 - **The 2026-11-28 prerequisite decision** (`decisions/2026-11-28-a-run-blocked-on-a-prerequisite-waits-as-a-queued-run-behind-a-dependency.md`)
