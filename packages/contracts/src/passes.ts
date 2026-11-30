@@ -79,7 +79,7 @@ export const PASS_FOLDER_WAIT_LINE = 'Waits for the UI Workbench pass to close';
 export const PASS_PR_WAIT_LINE = "Waits for the UI Workbench pass's pull request to merge";
 
 /**
- * Where a pass's own copy of the repository stands (spec §3). A pass opened before copies reads `gone`.
+ * Where a pass's own copy of the repository stands (spec §3). A pass with no copy reads `gone`.
  */
 export const PassCopyState = {
   Making: 'making',
