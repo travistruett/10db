@@ -169,11 +169,19 @@ export function useNewEvalTask(projectId: ProjectId) {
         }),
         TaskDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    // A suite's Run window reads the Let 10db Pick Models task it filed.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: evalsKeys.list(projectId) }),
+      ]),
   });
 }
 
-/** Files the task that switches a suite's model binding to the sweep's winner; nothing is run. */
+/**
+ * Files the task that switches a suite's model binding to the sweep's winner; nothing is run. A second call for
+ * the same model answers with the task already filed while it is open.
+ */
 export function useSwitchEvalModel(projectId: ProjectId, suiteKey: string) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -187,7 +195,11 @@ export function useSwitchEvalModel(projectId: ProjectId, suiteKey: string) {
         }),
         TaskDto,
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+        queryClient.invalidateQueries({ queryKey: evalsKeys.sweep(projectId, suiteKey) }),
+      ]),
   });
 }
 

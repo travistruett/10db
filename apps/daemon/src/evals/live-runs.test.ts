@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -395,13 +396,21 @@ describe('a model sweep, through the daemon', () => {
   const report = (slug: string, passed: boolean, cost: number) =>
     JSON.stringify({ passed, slots: [{ slug, passed, gates: {}, cost: { total: String(cost) } }] });
 
+  const reportsDir = () => join(repo.path, 'evals', 'reports', 'sweep');
+  /** The shell `case` arms that give `acme/cheap` a fail at 0.2, `acme/mid` a pass at 0.4, any other a pass at 1. */
+  const priced = [
+    `  acme/cheap) p=false; c=0.2;;`,
+    `  acme/mid) p=true; c=0.4;;`,
+    `  *) p=true; c=1;;`,
+  ];
+
   /**
-   * A project whose suite command writes the report a model earns: `acme/cheap` fails at 0.2, `acme/mid` passes
-   * at 0.4, any other passes at 1; a committed older report of `acme/dear` (1.0) is the estimates' reference.
-   * The command waits for the `release` file when a test asks it to.
+   * A project whose suite command writes the report a model earns, as `cases` set `p` and `c` (an arm may write
+   * its own or exit first); a committed older report of `acme/dear` (1.0) is the estimates' reference. The
+   * command waits for the `release` file before it runs, or after its report, when a test asks it to.
    */
-  async function sweepProject(wait: boolean) {
-    const reports = join(repo.path, 'evals', 'reports', 'sweep');
+  async function sweepProject(opts: { hold?: 'before' | 'after'; cases?: string[] } = {}) {
+    const reports = reportsDir();
     mkdirSync(reports, { recursive: true });
     writeFileSync(join(reports, '20200101T0000000Z.json'), report('acme/dear', true, 1));
     const env = isolatedGitEnv();
@@ -409,16 +418,16 @@ describe('a model sweep, through the daemon', () => {
       env,
     });
     execFileSync('git', ['-C', repo.path, 'commit', '-q', '-m', 'seed report'], { env });
+    const hold = `while [ ! -e ${join(base, 'release')} ]; do sleep 0.1; done`;
     writeFileSync(
       join(base, 'run.sh'),
       [
-        wait ? `while [ ! -e ${join(base, 'release')} ]; do sleep 0.1; done` : '',
+        opts.hold === 'before' ? hold : '',
         'case "$MODELS" in',
-        `  acme/cheap) p=false; c=0.2;;`,
-        `  acme/mid) p=true; c=0.4;;`,
-        `  *) p=true; c=1;;`,
+        ...(opts.cases ?? priced),
         'esac',
         `printf '{"passed":%s,"slots":[{"slug":"%s","passed":%s,"gates":{},"cost":{"total":"%s"}}]}' "$p" "$MODELS" "$p" "$c" > ${reports}/$(date -u +%Y%m%dT%H%M%S)$$Z.json`,
+        opts.hold === 'after' ? hold : '',
       ].join('\n'),
     );
     const price = (output: number, name: string) => ({
@@ -477,7 +486,7 @@ describe('a model sweep, through the daemon', () => {
     );
 
   it('a cheapest sweep stops at the first pass, and a later step is skipped, unpaid', async () => {
-    const { project } = await sweepProject(false);
+    const { project } = await sweepProject();
     // The request lists the dearest first; the server runs cheapest first by its own estimates.
     const models = ['acme/dear', 'acme/mid', 'acme/cheap'];
     const shown = await shownFor(project.id, models);
@@ -502,10 +511,115 @@ describe('a model sweep, through the daemon', () => {
       ['acme/dear', 'skipped'],
     ]);
     expect(sweep?.spentUsd).toBeCloseTo(0.6);
+    expect(sweep?.switchTask).toBeNull();
+    // Switch to the winner files one task: a second click, or a reopened window, finds it.
+    const switchTo = async () => {
+      const filed = await send('POST', `${at(project.id)}/sweep/switch`, {
+        model: 'acme/mid',
+        slot: null,
+      });
+      expect(filed.status).toBe(201);
+      return z.object({ id: z.string(), title: z.string() }).parse(await filed.json());
+    };
+    const first = await switchTo();
+    expect((await switchTo()).id).toBe(first.id);
+    expect((await latest(project.id))?.switchTask).toEqual(first);
+  });
+
+  /** Starts a `try` sweep of `models` as the window showed them, and answers once it has ended. */
+  async function tryToEnd(projectId: string, models: string[]) {
+    const shown = await shownFor(projectId, models);
+    const started = await send('POST', `${at(projectId)}/sweep/sweeps`, {
+      kind: 'try',
+      models,
+      capUsd: 5,
+      previewHash: shown.previewHash,
+    });
+    expect(started.status).toBe(201);
+    await vi.waitFor(
+      async () => {
+        expect((await latest(projectId))?.state).not.toBe('running');
+      },
+      { timeout: 30_000 },
+    );
+    return latest(projectId);
+  }
+
+  it('a step the sandbox refuses before it starts ends the sweep with the run’s own reason', async () => {
+    const { project } = await sweepProject({
+      cases: [`  acme/cheap) echo 'the sandbox refused the command'; exit 126;;`, ...priced],
+    });
+    const sweep = await tryToEnd(project.id, ['acme/cheap', 'acme/mid']);
+    expect(sweep).toMatchObject({
+      state: 'stopped',
+      reason: 'refused',
+      reasonText: 'the sandbox refused the command',
+    });
+    expect(sweep?.steps.map((s) => s.state)).toEqual(['stopped', 'skipped']);
+  });
+
+  it('a step reads only the report its own run wrote, never one an earlier step dated later', async () => {
+    // The first step's report is dated ahead and names the second model too, as a report written in the
+    // second the next step starts would; the second step writes none.
+    const ahead = join(reportsDir(), '29990101T0000000Z.json');
+    const both = JSON.stringify({
+      passed: false,
+      slots: [
+        { slug: 'acme/cheap', passed: false, gates: {}, cost: { total: '0.2' } },
+        { slug: 'acme/mid', passed: true, gates: {}, cost: { total: '0.4' } },
+      ],
+    });
+    const { project } = await sweepProject({
+      cases: [`  acme/cheap) printf '%s' '${both}' > ${ahead}; exit 0;;`, `  *) exit 1;;`],
+    });
+    const sweep = await tryToEnd(project.id, ['acme/cheap', 'acme/mid']);
+    expect(sweep?.steps.map((s) => [s.model, s.state])).toEqual([
+      ['acme/cheap', 'failed'],
+      ['acme/mid', 'unreadable'],
+    ]);
+    expect(sweep).toMatchObject({ state: 'stopped', reason: 'unreadable' });
+  });
+
+  it('a Stop that lands after a step wrote its report counts what that run cost', async () => {
+    const { project } = await sweepProject({ hold: 'after' });
+    const models = ['acme/cheap', 'acme/mid'];
+    const shown = await shownFor(project.id, models);
+    const started = EvalSweepDto.parse(
+      await (
+        await send('POST', `${at(project.id)}/sweep/sweeps`, {
+          kind: 'try',
+          models,
+          capUsd: 5,
+          previewHash: shown.previewHash,
+        })
+      ).json(),
+    );
+    // The first step's report is written and its run holds at the release file.
+    await vi.waitFor(
+      () => {
+        expect(readdirSync(reportsDir())).toHaveLength(2);
+      },
+      { timeout: 30_000 },
+    );
+    expect((await send('POST', `${at(project.id)}/sweeps/${started.id}/stop`)).status).toBeLessThan(
+      300,
+    );
+    await vi.waitFor(
+      async () => {
+        expect((await latest(project.id))?.spentUsd).toBeCloseTo(0.2);
+      },
+      { timeout: 30_000 },
+    );
+    const sweep = await latest(project.id);
+    expect(sweep).toMatchObject({ state: 'stopped', reason: 'by_you' });
+    expect(sweep?.steps.map((s) => [s.state, s.costUsd])).toEqual([
+      ['stopped', 0.2],
+      ['skipped', null],
+    ]);
   });
 
   it('a suite that changes between steps ends the sweep refused and starts no further step', async () => {
-    const { project, manifestWith } = await sweepProject(true);
+    const { project, manifestWith } = await sweepProject({ hold: 'before' });
     const models = ['acme/cheap', 'acme/mid'];
     const shown = await shownFor(project.id, models);
     expect(

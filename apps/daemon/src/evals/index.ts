@@ -8,4 +8,5 @@ export { subscribeEvalAssessment } from './assess-triggers';
 export { buildCandidates } from './candidates';
 export { createEvalLiveRuns, type EvalLiveRuns } from './live-runs';
 export { createEvalSweeps, type EvalSweeps } from './sweeps';
+export { FiledEvalTask, fileEvalTaskOnce, filedEvalTask } from './filed-tasks';
 export { createEvalSuggester, type EvalSuggester } from './suggest';

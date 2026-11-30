@@ -1,6 +1,7 @@
 import {
   EvalSweepState,
   NewEvalOrigin,
+  type EvalFiledTaskDto,
   type EvalSuiteDetailDto,
   type NewEvalBody,
   type ProjectId,
@@ -47,6 +48,7 @@ function pickModelsRequest(detail: EvalSuiteDetailDto): NewEvalBody {
     costCapUsd: null,
     pick: null,
     where: [],
+    suiteKey: detail.suite.key,
     origin: NewEvalOrigin.PickModels,
   };
 }
@@ -54,17 +56,21 @@ function pickModelsRequest(detail: EvalSuiteDetailDto): NewEvalBody {
 function PickModelsAction({
   detail,
   projectId,
+  kept,
 }: {
   readonly detail: EvalSuiteDetailDto;
   readonly projectId: ProjectId;
+  /** The task an earlier click filed, which the daemon keeps while it is open. */
+  readonly kept: EvalFiledTaskDto | null;
 }) {
   const file = useNewEvalTask(projectId);
+  const filed = kept ?? file.data ?? null;
   return (
     <>
       <Text size="xs" c="dimmed">
         {"This suite's command doesn't take models from 10db yet."}
       </Text>
-      {file.data === undefined ? (
+      {filed === null ? (
         <Button
           size="compact-sm"
           variant="default"
@@ -80,9 +86,9 @@ function PickModelsAction({
           Task created:{' '}
           <Anchor
             size="xs"
-            renderRoot={(props) => <Link {...props} to="/board" search={{ task: file.data.id }} />}
+            renderRoot={(props) => <Link {...props} to="/board" search={{ task: filed.id }} />}
           >
-            {file.data.title}
+            {filed.title}
           </Anchor>
         </Text>
       )}
@@ -112,7 +118,13 @@ export function SweepActions({
   const [mode, setMode] = useState<TryMode | null>(null);
   if (preview.data === undefined) return null;
   if (preview.data.models === null)
-    return <PickModelsAction detail={detail} projectId={projectId} />;
+    return (
+      <PickModelsAction
+        detail={detail}
+        projectId={projectId}
+        kept={preview.data.pickModelsTask ?? null}
+      />
+    );
   const sweep = latest.data ?? null;
   const running = sweep?.state === EvalSweepState.Running;
   return (
