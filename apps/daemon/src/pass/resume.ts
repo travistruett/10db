@@ -6,6 +6,8 @@ import {
   lastTakeOut,
   listHolds,
   listPassTasks,
+  listPassesIn,
+  passCopyFacts,
   listActiveProjects,
   listUnfinishedAbandons,
   listUnfinishedTakeOuts,
@@ -136,6 +138,17 @@ export async function resumePassWork(
         'abandon not finished at start-up',
       );
     });
+  // A copy a restart found `retiring`, or one whose pass closed before its retire began, is taken away
+  // now; every step of it is safe to repeat.
+  for (const state of [PassState.Closed, PassState.Settled, PassState.Abandoned])
+    for (const pass of listPassesIn(db, state))
+      if (pass.copy.state !== PassCopyState.Gone && passCopyFacts(db, pass.id).copyId !== null)
+        copies.retire(pass.id).catch((error: unknown) => {
+          deps.logger.warn(
+            { passId: pass.id, err: errorText(error) },
+            'pass copy not retired at start-up',
+          );
+        });
   for (const row of listUnfinishedTakeOuts(db)) {
     if (getPass(db, row.passId).state !== PassState.Open) continue;
     takeOut(deps, { taskId: row.taskId, within: TakeOutWithin.Alone }).catch((error: unknown) => {

@@ -25,7 +25,7 @@ import {
   type AppUrl,
   type CopyId,
   type PassCopyStep,
-  type PassLandStep,
+  PassLandStep,
   type PassLandWait,
   type PassNotice,
   type PassPullRequestView,
@@ -464,10 +464,16 @@ export function setAbandonStep(ctx: WriteContext, passId: PassId, step: AbandonS
   const state = step === AbandonStep.IndexRefreshed ? PassState.Abandoned : PassState.Abandoning;
   if (!from.includes(pass.state))
     throw new ConflictError(`Pass "${pass.name}" is ${pass.state.toLowerCase()}`);
-  const closed = getPassProgress(ctx.tx, passId).closeStep;
-  if (pass.state === PassState.Closing && closed !== null && closed >= CloseStep.FastForwarded)
+  // A landing in a wait writes nothing in Your folder, so Discard ends it; one at `promoting` may be
+  // writing there now.
+  const landing = getPassLanding(ctx.tx, passId);
+  if (
+    pass.state === PassState.Closing &&
+    landing?.step === PassLandStep.Promoting &&
+    landing.wait === null
+  )
     throw new ConflictError(
-      `Pass "${pass.name}" is landing: its close is moving the branch Your folder came from`,
+      `Pass "${pass.name}" is landing: its close is moving the base branch in Your folder`,
     );
   if (last !== null && step < last)
     throw new ConflictError(
@@ -637,7 +643,20 @@ export function setCloseStep(ctx: WriteContext, passId: PassId, step: CloseStep)
  */
 export function reopenClosingPass(ctx: WriteContext, passId: PassId): boolean {
   const pass = getPass(ctx.tx, passId);
-  if (!whileClosing(ctx, passId, { state: PassState.Open, closeStep: null })) return false;
+  if (
+    !whileClosing(ctx, passId, {
+      state: PassState.Open,
+      closeStep: null,
+      landStep: null,
+      landBase: null,
+      landCandidate: null,
+      landAttempt: null,
+      landWait: null,
+      landWaitDetail: null,
+      landRetryAt: null,
+    })
+  )
+    return false;
   emitPass(ctx, pass, { state: PassState.Open });
   return true;
 }

@@ -240,7 +240,8 @@ import {
   createBatchStarter,
   createDeliveryJobs,
   createPrWatch,
-  answerPassMoveCard,
+  afterPassLanding,
+  answerPassRetargetCard,
   createKeptWorkGate,
   createPassPullRequests,
   createSlackPicturePost,
@@ -3050,7 +3051,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   answerPassCards = (item, answer) => {
     answerPassCard({ ...passWork, folderHold }, item, answer);
-    answerPassMoveCard(delivery, item, answer);
+    answerPassRetargetCard(delivery, item, answer);
     void answerMoveToCopy(passMoves, item, answer);
     // Turn On has set Allow localhost: every pass of the project waiting there goes on at its app step.
     if (isPassLocalhostCard(item) && answer.choice === PassLocalhostChoice.TurnOn)
@@ -3135,6 +3136,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...passTakeOuts,
     ship: passShip,
     gateWhere: (pass) => closeGateOf(passGateKind(getProject(state.db, pass.projectId))),
+    afterLanding: (passId, range, signal) =>
+      afterPassLanding(delivery, passId, range.from, range.to, signal),
+    retireCopy: (passId) => passCopies.retire(passId),
     openFollowOn: async (input) => {
       const opened = await openPass(delivery, input, passOpenDeps);
       // Nobody is at the start page to be asked, so a project with Allow localhost off gets its one card.
@@ -3321,6 +3325,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let copyRecheck = clock.setTimeout(function recheckCopies() {
     try {
       shipper.recheckCopies();
+      passCloses.recheck();
     } catch (error) {
       logger.warn({ err: error }, 'separate copy landings not rechecked');
     } finally {

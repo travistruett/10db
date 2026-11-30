@@ -27,6 +27,7 @@ import {
   markTurnsChecked,
   offerToAgent,
   openPassTurn,
+  passCopyFacts,
   setPassCheckPid,
   setPassNotice,
   takeOffer,
@@ -227,6 +228,8 @@ function createTurnChecks(
         // With its id, as a step's check: the project's Docker rules apply.
         project,
         command,
+        // The copy's id, so a copy-aware check tests against the copy's own databases.
+        copyId: passCopyFacts(db, passId).copyId,
         logPath,
         timeoutMs: deps.timeoutMs,
         env: deps.sessionEnv(project),

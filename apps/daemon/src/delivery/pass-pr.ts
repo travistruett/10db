@@ -35,6 +35,7 @@ import { ghCall, networkCall, pushCall, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 import { shipCheck } from './local-check';
 import { createPassChecks } from './pass-checks';
+import { projectAtCheckout } from './checkout';
 import { passCheckout } from './pass-copy';
 import type { PassSlackPost } from './slack-picture-post';
 import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-review';
@@ -58,7 +59,7 @@ export interface PassShipDeps {
   gatePassTip(i: {
     passId: PassId;
     sha: string;
-    where: 'scratch' | 'folder';
+    where: 'scratch' | 'copy';
     signal: AbortSignal;
   }): Promise<{
     passed: boolean;
@@ -119,7 +120,7 @@ export function passGateKind(project: ProjectDto): PassPullRequestGate {
   if (shipCheck(project) === null) return PassPullRequestGate.None;
   return project.delivery === Delivery.PullRequest
     ? PassPullRequestGate.Scratch
-    : PassPullRequestGate.FolderAtClose;
+    : PassPullRequestGate.CopyAtClose;
 }
 
 /**
@@ -182,7 +183,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     switch (passGateKind(project)) {
       case PassPullRequestGate.None:
         return { kind: 'none' };
-      case PassPullRequestGate.FolderAtClose:
+      case PassPullRequestGate.CopyAtClose:
         return { kind: 'folder_at_close', command: command ?? '' };
       case PassPullRequestGate.Scratch:
         return { kind: 'scratch', command: command ?? '', sha, state: 'unknown' };
@@ -200,7 +201,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
   async function gatePassTip(i: {
     passId: PassId;
     sha: string;
-    where: 'scratch' | 'folder';
+    where: 'scratch' | 'copy';
     signal: AbortSignal;
   }): Promise<{
     passed: boolean;
@@ -213,23 +214,37 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     const { pass, batch, project } = placeOf(i.passId);
     const command = shipCheck(project)?.command ?? '';
     const beforeStart = () => Promise.resolve(deps.holdShips?.() !== true);
-    if (i.where === 'folder') {
-      const result = await runGate(deps, batch, project, i.signal, beforeStart);
-      if (result === null)
-        return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
-      const dirty = await deps.git.changedPaths(passCheckout(db, pass));
-      const passed = result.exitCode === 0;
-      checked.set(pass.id, { kind: 'folder', command, passed, dirty });
-      // Only a close gates in the folder: its failure's notice is the close's to write, once the
-      // pass has reopened.
-      if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
-      return {
-        passed,
-        aborted: false,
-        logPath: result.logPath,
-        tail: result.tail,
-        dirtyNamed: dirty,
-      };
+    if (i.where === 'copy') {
+      // The copy counts only while it is clean at the tip before the gate and after it: a gate that
+      // writes tracked files, or a copy that moved, checked something other than the commit that lands.
+      const copy = passCheckout(db, pass);
+      const cleanAtTip = async (): Promise<boolean> =>
+        (await deps.git.head(copy)) === i.sha && (await deps.git.changedPaths(copy)).length === 0;
+      if (await cleanAtTip()) {
+        const result = await runGate(
+          deps,
+          batch,
+          projectAtCheckout(project, copy),
+          i.signal,
+          beforeStart,
+        );
+        if (result === null)
+          return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+        if (await cleanAtTip()) {
+          const passed = result.exitCode === 0;
+          checked.set(pass.id, { kind: 'folder', command, passed, dirty: [] });
+          // Only a close gates in the copy: its failure's notice is the close's to write, once the
+          // pass has reopened.
+          if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
+          return {
+            passed,
+            aborted: false,
+            logPath: result.logPath,
+            tail: result.tail,
+            dirtyNamed: [],
+          };
+        }
+      }
     }
     const ran = await gateInScratch(deps, {
       batch,

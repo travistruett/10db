@@ -12,22 +12,22 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
-  findOpenByFoldKey,
   getBatch,
   getPass,
   getPassProgress,
   getPassPullRequest,
   getProject,
   getTask,
-  hasAnsweredByFoldKey,
-  hasNoticeKey,
   passHoldingTask,
   setPassNotice,
   type DbReader,
 } from '@10db/db';
 import type { EventBus } from '../events';
 import { CardTier, postNotice } from '../inbox';
+import { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from '../delivery';
 import type { CloseDeps } from './close';
+
+export { carryOverDue, isMergedClose };
 import { passBranch } from './kept-work';
 import { unfinishedPages } from './unowned';
 
@@ -37,18 +37,6 @@ import { unfinishedPages } from './unowned';
 // work is in the base already. The pages signed off after the last push ride the follow-on pass
 // that the unfinished pages carry over to, stacked on this one; with none unfinished, they are
 // pushed and a follow-on pull request is opened against the base.
-
-/**
- * The token of a close plan 10db wrote for a merged pull request. A builder's plan carries the
- * preview's token, which never takes this value, so the plan itself says how the close runs, also
- * across a restart.
- */
-const MERGED_CLOSE_TOKEN = 'merged-while-open';
-
-/** Whether `plan` is the close of a pass whose pull request merged while it was open. */
-export function isMergedClose(plan: PassCloseRequest): boolean {
-  return plan.token === MERGED_CLOSE_TOKEN;
-}
 
 /** Whether the open pass's pull request has merged, so the pass must close (call 6). */
 export function mergedWhileOpen(db: DbReader, passId: PassId): boolean {
@@ -61,7 +49,7 @@ export function mergedWhileOpen(db: DbReader, passId: PassId): boolean {
 /** The close plan of a merged pass: each unfinished page taken out, its shared changes kept. */
 export function mergedClosePlan(db: DbReader, passId: PassId): PassCloseRequest {
   return {
-    token: MERGED_CLOSE_TOKEN,
+    token: mergedClosePlanToken,
     pages: unfinishedPages(db, passId).map((task) => ({
       taskId: task.id,
       choice: PassClosePageChoice.TakeOut,
@@ -116,24 +104,6 @@ export async function followOnPush(
       });
     });
   }
-}
-
-/** The key of a merged pass's one follow-on notice, which also marks its carry-over done. */
-const followOnKey = (passId: PassId): string => `pass-follow-on:${passId}`;
-
-/** Whether the closed pass came from a merge and has not yet carried its pages over. */
-export function carryOverDue(db: DbReader, passId: PassId): boolean {
-  const pass = getPass(db, passId);
-  if (pass.state !== PassState.Closed && pass.state !== PassState.Settled) return false;
-  const plan = getPassProgress(db, passId).closePlan;
-  if (plan === null || !isMergedClose(plan)) return false;
-  const key = followOnKey(passId);
-  // The card checks stay for a card an earlier build raised: it marked the carry-over done too.
-  return (
-    !hasNoticeKey(db, pass.projectId, key) &&
-    findOpenByFoldKey(db, pass.projectId, key) === undefined &&
-    !hasAnsweredByFoldKey(db, pass.projectId, key)
-  );
 }
 
 /** The commits on the pass's branch since its last push, oldest first; none with no push. */
