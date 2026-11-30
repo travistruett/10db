@@ -868,7 +868,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await shot('host-unreachable');
     // Back on the same port, Retry reaches the host again. The window also tries every second by itself, so the
     // clock stays paused until Retry has sent its attempt: with no timer firing, that request is Retry's.
-    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now()));
+    // The pause lands a second ahead: the page's clock keeps moving between the read and the pause, and pausing
+    // at a time already past throws. A try that second fires finds the stand-in still closed.
+    const pageNow = await laptop.evaluate(() => Date.now());
+    await laptop.clock.pauseAt(pageNow + 1_000);
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
