@@ -50,13 +50,7 @@ import { readOpenRouterKey } from '../judge';
 import type { Logger } from '../log';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from '../preview';
 import type { GateRequest, GateResult, GateRunner } from '../verify';
-import {
-  defaultCapUsd,
-  KEY_LIMIT_READ_MS,
-  PAYS_FOR,
-  SPEND_OF,
-  SPEND_POLL_MS,
-} from './eval-spend';
+import { defaultCapUsd, KEY_LIMIT_READ_MS, PAYS_FOR, SPEND_OF, SPEND_POLL_MS } from './eval-spend';
 import { readEvalManifest } from './manifest-store';
 import { modelEnvValue } from './model-env';
 import type { EvalsService } from './service';
@@ -838,7 +832,10 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
           REFUSAL_TEXT[EvalLiveRefusal.ManifestChanged],
         );
       if (handed !== null && account === null)
-        throw new EvalLiveRefused(EvalLiveRefusal.NoAccount, REFUSAL_TEXT[EvalLiveRefusal.NoAccount]);
+        throw new EvalLiveRefused(
+          EvalLiveRefusal.NoAccount,
+          REFUSAL_TEXT[EvalLiveRefusal.NoAccount],
+        );
       if (unreadable)
         throw new EvalLiveRefused(
           EvalLiveRefusal.SpendUnreadable,
@@ -847,7 +844,9 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       if (handed !== null && accountKey === null)
         throw new EvalLiveRefused(EvalLiveRefusal.NoAccount, KEY_UNREADABLE_TEXT);
       const secretEnv =
-        handed === null || accountKey === null ? undefined : { name: handed.env, value: accountKey };
+        handed === null || accountKey === null
+          ? undefined
+          : { name: handed.env, value: accountKey };
       const ledger = openLedger();
       if (ledger === null)
         throw new EvalLiveRefused(

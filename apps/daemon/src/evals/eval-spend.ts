@@ -1,4 +1,9 @@
-import { AccountKind, EVAL_LIVE_MAX_CAP_USD, EvalKeyProvider, EvalLiveSpend } from '@10db/contracts';
+import {
+  AccountKind,
+  EVAL_LIVE_MAX_CAP_USD,
+  EvalKeyProvider,
+  EvalLiveSpend,
+} from '@10db/contracts';
 
 /**
  * The account kinds whose key a suite's command can spend, per provider. Only a key the provider itself takes
