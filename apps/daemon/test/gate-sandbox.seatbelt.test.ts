@@ -15,11 +15,12 @@ import {
 } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { mintId } from '@10db/contracts';
+import { basename, dirname, join } from 'node:path';
+import { CopyId, mintId } from '@10db/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
+import { isSecretFileName } from '../src/guard';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import {
@@ -329,6 +330,14 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   it("gives a copy app the project's loopback switch, its port and its tracked env file only", async () => {
     writeFileSync(join(checkout, '.env'), `SECRET=${token}\n`);
     writeFileSync(join(checkout, '.env.local'), `SECRET=${token}\n`);
+    // `.env` is tracked, as a committed one is at a pass's start; `.env.local` is not.
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, { cwd: checkout, env: isolatedGitEnv(), encoding: 'utf8' });
+    git('add', '-f', '.env');
+    // The files the pass app hands the sandbox: the tracked ones whose names read as secrets.
+    const readable = git('ls-files')
+      .split('\n')
+      .filter((file) => file !== '' && isSecretFileName(basename(file)));
     // A port nothing listens on, for the app to bind.
     const holder = createServer();
     await listen(holder, 0);
@@ -345,7 +354,8 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       "s.listen(+process.env.PORT,'127.0.0.1',()=>h.get('http://127.0.0.1:'+process.env.PORT,(r)=>{r.resume();r.on('end',()=>process.exit(0))}).on('error',()=>process.exit(3)))\"";
     const app = (loopback: boolean): Partial<GateRequest> => ({
       appPort: port,
-      dotEnvReadable: ['.env'],
+      copyId: CopyId.parse('0123456789ab'),
+      dotEnvReadable: readable,
       // The daemon's own PORT must not reach the app.
       env: { ...env(), PORT: '1' },
       project: { repoPath: checkout, sandboxLoopback: loopback },
@@ -369,6 +379,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       const off = await probe({ serves: serveAndAsk }, app(false));
       expect(off).toEqual({ serves: 'denied' });
     } finally {
+      git('rm', '-q', '--cached', '-f', '.env');
       rmSync(join(checkout, '.env'), { force: true });
       rmSync(join(checkout, '.env.local'), { force: true });
     }
