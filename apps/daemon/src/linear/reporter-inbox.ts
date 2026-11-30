@@ -19,7 +19,14 @@ import {
   type WriteContext,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, type InboxService } from '../inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  decidedByRule,
+  STATUS_ESCALATES_AFTER_MS,
+  type InboxService,
+} from '../inbox';
 import { linearLinkOf } from './task-link';
 
 // The project's one Inbox card for Linear updates that need the builder:
@@ -83,12 +90,19 @@ export function refreshReporterCard(
     (reason ?? counts.join(', ')).replace(/\s+/g, ' ').trim(),
     TITLE_REASON_MAX,
   );
-  deps.inbox.flag({
+  const options = [
+    { label: ReporterChoice.Retry, description: 'Try every failed update again now' },
+    {
+      label: ReporterChoice.Dismiss,
+      description: 'Close this card and stop retrying; the updates stay on the task',
+    },
+  ];
+  // Updates held for a sign-in wait on the builder's hands. Any other problem is 10db's retrying, and
+  // becomes the builder's only if it is still there after the deadline.
+  const card = {
     projectId,
-    tier: CardTier.Status,
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.Promise),
     workstreamId: null,
     title: `Linear updates for ${getProject(deps.state.db, projectId).name} ${held > 0 ? 'are held' : 'are not going through'}: ${titleReason}`,
     body: [
@@ -98,17 +112,24 @@ export function refreshReporterCard(
       ...problemLines(deps.state.db, problems),
     ].join('\n'),
     detail: { [REPORTER_DETAIL]: projectId },
-    options: [
-      { label: ReporterChoice.Retry, description: 'Try every failed update again now' },
-      {
-        label: ReporterChoice.Dismiss,
-        description: 'Close this card and stop retrying; the updates stay on the task',
-      },
-    ],
     recommendation: null,
     foldKey: linearReporterFoldKey(projectId),
     refresh: true,
-  });
+  } as const;
+  if (held > 0)
+    deps.inbox.flag({
+      ...card,
+      tier: CardTier.Ask,
+      decision: decidedByBuilder(BuilderOwns.YourHands),
+      options,
+    });
+  else
+    deps.inbox.flag({
+      ...card,
+      tier: CardTier.Status,
+      decision: decidedByRule(),
+      escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: BuilderOwns.Promise, options },
+    });
 }
 
 /**

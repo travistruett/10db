@@ -50,14 +50,14 @@ function pause(clock: Clock, ms: number, signal: AbortSignal | undefined): Promi
 export function holdStaleGates(inner: GateRunner, deps: GateHoldDeps): GateRunner {
   const { held } = deps;
 
-  function release(projectId: ProjectId): void {
+  function release(projectId: ProjectId, passed: boolean): void {
     const left = (held.get(projectId) ?? 1) - 1;
     if (left > 0) {
       held.set(projectId, left);
       return;
     }
     held.delete(projectId);
-    clearGateHoldCard(deps, projectId);
+    clearGateHoldCard(deps, projectId, passed);
   }
 
   return {
@@ -68,6 +68,7 @@ export function holdStaleGates(inner: GateRunner, deps: GateHoldDeps): GateRunne
       if (project.id === undefined || reason === null) return result;
       const projectId = project.id;
       held.set(projectId, (held.get(projectId) ?? 0) + 1);
+      let passed = false;
       try {
         const since = deps.clock.now().getTime();
         raiseGateHoldCard(deps, { projectId, reason });
@@ -79,9 +80,10 @@ export function holdStaleGates(inner: GateRunner, deps: GateHoldDeps): GateRunne
           result = await inner.run(request);
           reason = gateHoldReason(result);
         }
+        passed = true;
         return result;
       } finally {
-        release(projectId);
+        release(projectId, passed);
       }
     },
   };

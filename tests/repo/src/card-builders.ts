@@ -9,6 +9,8 @@ export interface CardBuilder {
   readonly line: number;
   /** The names of the literal's own properties (not those of objects inside it). */
   readonly properties: readonly string[];
+  /** The literal's own text: nested braces, strings and comments cut out. */
+  readonly own: string;
 }
 
 /** Where the object literal around `at` opens, or -1 when `at` is in no literal. */
@@ -69,7 +71,7 @@ export function cardBuilders(src: string): CardBuilder[] {
     if (start === -1) continue;
     const own = ownText(src, start);
     const properties = [...own.matchAll(PROPERTY_NAME)].flatMap((m) => (m[1] ? [m[1]] : []));
-    found.push({ line: src.slice(0, at).split('\n').length, properties });
+    found.push({ line: src.slice(0, at).split('\n').length, properties, own });
   }
   return found;
 }
@@ -77,4 +79,16 @@ export function cardBuilders(src: string): CardBuilder[] {
 /** The card builders in `src` that declare no `decision`. */
 export function undeclaredBuilders(src: string): CardBuilder[] {
   return cardBuilders(src).filter((builder) => !builder.properties.includes('decision'));
+}
+
+/**
+ * The card builders in `src` that name the builder as the decider of a status. A status shows what 10db is
+ * handling and asks nothing, so a builder's card is an ask; a status that may need the builder says so with
+ * an escalation, and is decided by a rule until then.
+ */
+export function builderStatuses(src: string): CardBuilder[] {
+  return cardBuilders(src).filter(
+    (builder) =>
+      /\bCardTier\.Status\b/.test(builder.own) && /\bdecidedByBuilder\(/.test(builder.own),
+  );
 }
