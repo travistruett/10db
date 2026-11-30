@@ -86,6 +86,8 @@ export type DaemonStatus =
       readonly commit: string | null;
       /** The browser origin the daemon trusts as 10db's own dev UI; null when none. */
       readonly devUiOrigin: string | null;
+      /** Every origin that is 10db's own dev UI now, a live pass copy's among them. */
+      readonly devUiOrigins: readonly string[];
     }
   | { readonly kind: 'reconnecting'; readonly since: number }
   | {
@@ -265,6 +267,7 @@ export function DaemonProvider({
                 startedAt: health.startedAt,
                 commit: health.commit,
                 devUiOrigin: health.devUiOrigin,
+                devUiOrigins: health.devUiOrigins,
               }
             : {
                 kind: 'mismatch',

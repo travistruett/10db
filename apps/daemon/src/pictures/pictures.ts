@@ -38,6 +38,7 @@ import {
   type PreviewSignInDto,
 } from '@10db/contracts';
 import {
+  findOpenPass,
   findPass,
   getBatch,
   getDesignCheck,
@@ -86,7 +87,8 @@ import {
   type ScreenToKeep,
 } from './picture-files';
 import { runCopyApp } from './copy-app';
-import { copyOfTask, taskInLocalCopy } from './copy-task';
+import { devUiOrigins } from '../screens';
+import { copyOfPass, copyOfTask, passOfTask, taskInLocalCopy } from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
   pageRoute,
@@ -480,7 +482,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** The daemon's address and token for a shot of 10db's own dev UI; null for every other app. */
   function devUiFor(appUrl: AppUrl, port: number): { url: string; token: string } | null {
-    return deps.devUi !== null && URL.parse(appUrl)?.origin === deps.devUi.origin
+    const origin = URL.parse(appUrl)?.origin;
+    return deps.devUi !== null &&
+      origin !== undefined &&
+      devUiOrigins(db, deps.devUi.origin).has(origin)
       ? { url: `http://127.0.0.1:${String(port)}`, token: deps.devUi.token }
       : null;
   }
@@ -722,6 +727,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     port: number,
     signal: AbortSignal,
   ): Promise<PictureSite | null> {
+    // Every picture of a pass page, its before included, is of the pass's own copy; a copy that is not
+    // ready has no app to shoot.
+    if (taskId !== null && passOfTask(db, taskId) !== null) {
+      const copy = copyOfTask(db, taskId);
+      return copy?.appUrl == null ? null : { appUrl: copy.appUrl, copy };
+    }
     const shared = shootableAddress(project.id, port);
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
     if (kind === ScreenKind.Before || taskId === null || project.copyAppCommand === null)
@@ -745,8 +756,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /** Whether the site is still where the project's pictures go, read again around each await. */
-  function siteStands(site: PictureSite, projectId: ProjectId, port: number): boolean {
+  function siteStands(
+    site: PictureSite,
+    projectId: ProjectId,
+    port: number,
+    taskId: TaskId,
+  ): boolean {
     if (site.copy === null) return shootableAddress(projectId, port) === site.appUrl;
+    if (site.copy.appUrl !== null) return copyOfTask(db, taskId)?.appUrl === site.appUrl;
     return getProject(db, projectId).copyAppCommand !== null && !onDaemon(site.appUrl, port);
   }
 
@@ -810,7 +827,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     let storageState = readStorageState(deps.dataDir, project.id, copyId);
     if (storageState === null && project.devLoginCommand !== null) {
-      if (!siteStands(site, project.id, port)) return skip('the app address changed');
+      if (!siteStands(site, project.id, port, task.id)) return skip('the app address changed');
       storageState = await runSignIn(project, signal, site);
       if (stopped()) return 0;
       if (storageState === null) return skip('the browser could not be signed in');
@@ -822,7 +839,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const devUi = devUiFor(appUrl, port);
     for (const target of targets) {
       const shoot = (state: StorageState | null): Promise<Shot> =>
-        siteStands(site, project.id, port)
+        siteStands(site, project.id, port, task.id)
           ? deps.camera.shoot({ appUrl, ...target, storageState: state, devUi, signal })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
       const startedAt = deps.clock.now().getTime();
@@ -835,7 +852,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         !redirectingRoutes.has(redirects)
       ) {
         signedInAgain = true;
-        if (!siteStands(site, project.id, port)) return skip('the app address changed');
+        if (!siteStands(site, project.id, port, task.id)) return skip('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
         if (storageState === null) return skip('the browser could not be signed in again');
@@ -1334,16 +1351,24 @@ export function startPictures(deps: PicturesDeps): Pictures {
   async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
     whileRunning();
     const project = getProject(db, projectId);
-    if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
     const port = listenPort ?? (await deps.daemonPort);
-    if (shootableAddress(project.id, port) === null)
-      return { ok: false, problem: APP_URL_IS_DAEMON };
+    // A live pass works in its own copy, so the Preview window signs in there; Your folder's app is
+    // the shared one.
+    const open = findOpenPass(db, projectId);
+    const copy = open === undefined ? null : copyOfPass(db, open.id);
+    if (copy?.appUrl == null) {
+      if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
+      if (shootableAddress(project.id, port) === null)
+        return { ok: false, problem: APP_URL_IS_DAEMON };
+    } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
+    const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
     if (project.devLoginCommand === null) return { ok: true, signedIn: false };
-    if (readStorageState(deps.dataDir, project.id) !== null) return { ok: true, signedIn: true };
+    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
+      return { ok: true, signedIn: true };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
-      const state = await runSignIn(project, abort.signal);
+      const state = await runSignIn(project, abort.signal, site);
       if (state !== null) return { ok: true, signedIn: true };
       return {
         ok: false,

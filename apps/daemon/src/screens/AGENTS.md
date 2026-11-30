@@ -9,3 +9,7 @@
   held request; the request's own 20 s limit still ends it. A device's claim answers `token: 'window'`
   (`WINDOW_READS`): the render token stays here, and the device's frame reads with its window's token and
   `Tendb-Screen-Read: 1`, which `api/credential.ts` turns into the render principal, so `render-access.ts` holds it.
+- `dev-ui-origins.ts` (`devUiOrigins`): the browser origins that are 10db's own dev UI: the configured one, and the app
+  origin of each live pass copy (open, closing or abandoning, copy `ready`) of a project whose app address has the
+  configured origin. It is read at each request, never cached, by the daemon's CORS check, `/health` (so the desktop's
+  Open Page hands the dev UI token to a copy) and the pictures browser's daemon reach.
