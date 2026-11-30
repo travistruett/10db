@@ -67,6 +67,11 @@ import { fullAccessEnv } from './full-access';
 import { laneToolSearchEnv } from './lane-tool-search';
 import { unknownClaudeSettingsKeys } from './claude-settings-keys';
 import {
+  laneSettingsProblem,
+  LOADED_SETTINGS_WAIT_MS,
+  readLoadedSettings,
+} from './claude-settings-loaded';
+import {
   canUseToolBridge,
   createHookCalls,
   createHookCwds,
@@ -116,6 +121,9 @@ const HALT_GRACE_MS = 1_000;
 const STDERR_LOG_CHARS = 2_000;
 /** What Claude Code's error says when it rejects the settings it was started with, the sandbox among them. */
 const SANDBOX_SETTINGS_ERROR = 'Error processing settings';
+/** Where the builder fixes a lane whose settings Claude Code refused or skipped. */
+const HARNESS_SETTINGS_HINT =
+  "Check the project's harness settings (Settings › Agents › Harness Settings): one value Claude Code refuses makes it skip them all, the sandbox included.";
 
 export type QueryFn = (params: {
   prompt: AsyncIterable<SDKUserMessage>;
@@ -782,6 +790,8 @@ function startSession(
   // A Full access session on an API key reads it through Claude Code's `apiKeyHelper`, never the environment.
   const viaKeyHelper =
     session.profile === 'explore' && session.spec.fullAccess?.apiKeyHelper != null;
+  const harnessSettings =
+    session.profile === 'lane' && (session.spec.harnessSettings ?? null) !== null;
   // A sandboxed session loads no settings file, so only the account, or the env of the project's harness
   // settings, can be at fault.
   const harnessEnv =
@@ -1077,6 +1087,26 @@ function startSession(
       // Stopped during the preflight: release the event pump, which waits on this before the first init.
       resolvePreflight(false);
       return;
+    }
+    // The builder's harness settings share one `--settings` object with 10db's sandbox and ask rules, and a
+    // value Claude Code refuses makes it skip the object whole. With none, 10db wrote every value itself.
+    const laneSandbox = spec.sandbox ?? null;
+    if (harnessSettings && laneSandbox !== null) {
+      const problem = laneSettingsProblem(
+        await settleWithin(clock, readLoadedSettings(q), LOADED_SETTINGS_WAIT_MS),
+        laneSandbox.askRules,
+      );
+      if (halted()) {
+        resolvePreflight(false);
+        return;
+      }
+      if (problem !== null) {
+        refuse(
+          SessionEndReason.SandboxRefused,
+          `The lane's settings, which carry its sandbox and ask rules, are not in force: ${problem}. ${rules.unsent} ${HARNESS_SETTINGS_HINT}`,
+        );
+        return;
+      }
     }
     // A server an earlier run found signed out stays skipped from this cache, which is stale against the
     // builder's entry a keyed session reads. The file is deleted unread, before any server connects.
@@ -1409,9 +1439,11 @@ function startSession(
       ) {
         // Final, whatever the account says: a start again would meet the same sandbox.
         log.error({ reason: message }, 'claude session sandbox refused');
+        const said = `The lane sandbox could not start: ${message.split('\n')[0] ?? message}`;
+        // The builder's harness settings are in the settings Claude Code refused, and are the part they can change.
         end(
           SessionEndReason.SandboxRefused,
-          `The lane sandbox could not start: ${message.split('\n')[0] ?? message}`,
+          harnessSettings ? `${said}. ${HARNESS_SETTINGS_HINT}` : said,
         );
         return;
       }

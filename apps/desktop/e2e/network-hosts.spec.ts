@@ -170,6 +170,10 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await expect(
     page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
   ).toContainText('sandbox');
+  // Code Mode's REPL tool is one the guard has no rule for, and the editor says what a lane does with it.
+  await expect(
+    page.getByRole('alert').filter({ hasText: "10db can't judge Code Mode's REPL tool yet" }),
+  ).toContainText('skips each REPL call');
   // The Codex card lists the installed Codex's features with their stage and state. A feature 10db sets
   // for its guard can't be switched; one the builder switches is saved with the page.
   const codeMode = page.getByRole('switch', { name: 'code_mode', exact: true });

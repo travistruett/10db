@@ -34,6 +34,7 @@ const sandbox: LaneSandboxSpec = {
   env: { TENDB_SANDBOX: '1' },
   shellEnv: {},
   disallowedTools: [],
+  secretPatterns: [],
   askRules: ['Read(//secret/**)'],
 };
 

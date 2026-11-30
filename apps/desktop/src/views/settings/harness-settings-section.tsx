@@ -1,4 +1,4 @@
-import { claudeHarnessNotes, type ProjectDto } from '@10db/contracts';
+import { claudeHarnessNotes, parseClaudeHarnessSettings, type ProjectDto } from '@10db/contracts';
 import { Alert, JsonInput, Stack, Text } from '@mantine/core';
 import { CodexFeaturesCard } from './codex-features-card';
 import { HiddenFieldAlert } from './hidden-field-alert';
@@ -8,14 +8,32 @@ import { SettingRow, SettingsCard } from './setting-row';
 const CLAUDE_HELP =
   "Claude Code's own settings, as in a settings.json file, given to every Claude lane of this project with --settings. Use it for what Claude Code reads only from settings, such as an experimental switch in env. 10db keeps its own values for the sandbox, permissions, auto mode and the hooks it adds, and for the env names it sets itself; everything else here is yours and wins over 10db's defaults. A key Claude Code doesn't know is kept, and Claude Code ignores it.";
 
-const PLACEHOLDER = '{\n  "env": { "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1" }\n}';
+const PLACEHOLDER = '{\n  "env": { "BASH_DEFAULT_TIMEOUT_MS": "300000" }\n}';
 
-/** What 10db says about the typed settings: keys Claude Code doesn't list, and keys whose value is 10db's. */
+/** The env switch for Code Mode, whose REPL tool the guard has not reviewed (`CLAUDE_TOOLS_REVIEWED`). */
+const CODE_MODE_ENV = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
+
+/** Whether settings the editor accepted switch Code Mode on or off. */
+function setsCodeMode(text: string): boolean {
+  const env = parseClaudeHarnessSettings(text)['env'];
+  return typeof env === 'object' && env !== null && CODE_MODE_ENV in env;
+}
+
+/**
+ * What 10db says about the typed settings: keys Claude Code doesn't list, keys whose value is 10db's, and a
+ * switch that turns on a tool the guard can't judge.
+ */
 function ClaudeNotes({ text }: { readonly text: string }) {
   const notes = text.trim() === '' ? null : claudeHarnessNotes(text);
   if (notes?.invalid !== null) return null;
   return (
     <>
+      {setsCodeMode(text) ? (
+        <Alert color="yellow" title="10db can't judge Code Mode's REPL tool yet">
+          A lane nobody is watching skips each REPL call, and one you are watching asks you about
+          every call. Code Mode may also need a newer Claude Code than the one 10db runs.
+        </Alert>
+      ) : null}
       {notes.unknownKeys.length > 0 ? (
         <Alert color="yellow" title="Not in Claude Code's settings">
           {notes.unknownKeys.join(', ')}

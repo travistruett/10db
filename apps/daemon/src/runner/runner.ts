@@ -1242,11 +1242,6 @@ function describeEnding(
   return `${how}${context}.`;
 }
 
-/**
- * A pass task's session that would start bare while a turn is open: it cannot resume the turn's
- * conversation, so it starts fresh from the thread's digest and the message the turn began with,
- * as Retry Turn does (Workbench spec §6.3).
- */
 /** The project's harness settings for a session on `provider`, as its adapter reads them; null for none. */
 function harnessSettingsOf(
   project: Pick<ProjectDto, 'claudeHarnessSettings' | 'codexHarnessSettings'>,
@@ -1264,6 +1259,11 @@ function harnessSettingsOf(
   }
 }
 
+/**
+ * A pass task's session that would start bare while a turn is open: it cannot resume the turn's
+ * conversation, so it starts fresh from the thread's digest and the message the turn began with,
+ * as Retry Turn does (Workbench spec §6.3).
+ */
 function turnMessageFirst(reader: DbReader, taskId: TaskId, action: NextAction): NextAction {
   if (action.kind !== 'start') return action;
   const messageId = openPassTurn(reader, taskId)?.messageId ?? null;

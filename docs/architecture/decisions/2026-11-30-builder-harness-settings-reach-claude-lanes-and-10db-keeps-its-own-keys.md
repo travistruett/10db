@@ -23,6 +23,12 @@ Every other key is the builder's and wins over 10db's defaults (`autoMemoryEnabl
 not refused: the SDK's `Settings` type ends in `[k: string]: unknown`. The text must parse to a JSON object whose
 `env`, if present, maps names to strings, and is at most 16 KiB (`ClaudeHarnessSettingsText`).
 
+A sandboxed lane with harness settings gets its prompt only after Claude Code itself reports the sandbox on and
+every ask rule present (`claude-settings-loaded.ts`: the `get_settings` control request, asked in the preflight).
+An answer that is missing, late, unreadable or without them ends the session as `sandbox_refused` before any
+prompt, with a reason naming Settings › Agents › Harness Settings and what Claude Code said was wrong. A lane with
+no harness settings is not asked: 10db wrote every value of its settings itself.
+
 The editor names each key whose value 10db keeps, and warns that the settings reach Claude Code's command line.
 Each session row records the compact JSON it started with (`sessions.harness_settings`, null for none). The
 offsite backup copy removes `env` from both columns.
@@ -46,6 +52,32 @@ The SDK puts `--settings` on `claude`'s command line, where other programs on th
 does not refuse secrets there (the builder owns their setup); the editor says so plainly, and the backup copy
 leaves the env block out.
 
+The builder's keys and 10db's travel in one object: the SDK merges its `sandbox` option into `settings` and
+passes a single `--settings` JSON. Claude Code checks that object against its schema as a whole, and its loader
+drops the object when one value fails (the SDK's bundled copy returns `settings: null`), so a wrong-typed value of
+the builder's would take 10db's sandbox, ask rules and auto mode rules with it. The editor checks only that the
+text is a JSON object with a text-valued `env`, so the lane asks Claude Code what it loaded rather than trusting
+that the object was taken. The check fails closed: if a Claude Code does not answer `get_settings`, a lane with
+harness settings does not start, and says so.
+
 Turned down: refusing unknown keys (Claude Code's own schema accepts them, and a newer Claude Code may know a key
 the pinned SDK doesn't); writing the settings to a file in the lane's checkout (a lane could rewrite it); a
 separate env field (the settings' own `env` block is what Claude Code reads).
+
+## Code Mode is not usable in a lane yet
+
+The settings reach the lane, but a lane cannot use Code Mode's `REPL` tool. The guard reviews tools by name
+(`CLAUDE_TOOLS_REVIEWED`, `apps/daemon/src/guard/reviewed-tools.ts`) and `REPL` is not among them, so an
+unattended lane skips each call and an attended one cards each. Reviewing it means showing that calls a script
+makes inside the REPL still reach the `PreToolUse` hook, on a Claude Code that has Code Mode; the SDK bundle for
+2.1.316 names neither the switch nor the tool, and 10db pins 2.1.302. The editor says this when the env block sets
+`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`. A follow-up task moves the pin and reviews the tool.
+
+## Not verified live
+
+- That the pinned Claude Code (2.1.302) answers `get_settings` with `effective.sandbox` and
+  `effective.permissions.ask` as the check reads them: the lane that wrote the check could not run the pinned
+  binary. If it does not, a lane with harness settings refuses to start instead of running unsandboxed.
+- Whether the pinned Claude Code exits or skips on a `--settings` object that fails its schema. Both end the lane
+  before a prompt: an exit through `SANDBOX_SETTINGS_ERROR`, a skip through the check above.
+- That Claude Code applies the `--settings` env block in a live session.
