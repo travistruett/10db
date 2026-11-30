@@ -35,6 +35,7 @@ import {
   type PassOpenDeps,
   type PassPageWait,
   passCheckout,
+  refuseBeforeReady,
 } from '../delivery';
 
 // Workbench spec §4.3: Add Page. Pages and open tasks join an open pass as its opening took its first
@@ -58,6 +59,7 @@ function refuseJoin(
     throw new ConflictError(
       `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page joins only an open pass`,
     );
+  refuseBeforeReady(db, pass);
   if (isWholeProjectPass(db, pass.id))
     throw new ConflictError('A pass of one holds the whole project; there is no page to add');
   const held = listPassTasks(db, pass.id);

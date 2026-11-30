@@ -35,7 +35,7 @@ import { openPassInFolder } from '../../test/open-pass-in-folder';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { worktreeLockReason } from './worktree-cut';
-import { resumePassWork, type SignOffDeps, type TakeOutDeps } from '../pass';
+import { resumePassWork, startAbandon, type SignOffDeps, type TakeOutDeps } from '../pass';
 import { PASS_HOLDS_FOLDER_REASON } from '../placement';
 import { systemProcesses } from '../recovery';
 import {
@@ -106,6 +106,7 @@ const recover = () =>
     processes: systemProcesses,
     shipper: h.shipper,
     starter: h.starter,
+    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
     logger: silentLogger,
   });
 
@@ -449,5 +450,38 @@ describe('a pass opens in its own copy', () => {
         .split('\n')
         .filter((l) => l === `worktree ${path}`),
     ).toHaveLength(1);
+  });
+
+  it('ends a pass whose cut failed when it is discarded: abandoned, its copy gone, no folder left', async () => {
+    harness();
+    // A repository that uses a git filter can't be copied, so the cut fails and its batch stays CUTTING.
+    h.commit('.gitattributes', '*.bin filter=lfs diff=lfs merge=lfs -text\n');
+    h.commit('asset.bin', 'x\n');
+    h.git$('push', '-q', 'origin', 'main');
+    const people = page('People: UI work', ['people']);
+    const runs = createPassCopyRuns(h.ctx, copyDeps);
+    const opened = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
+    );
+    await waitFor(() => copyOf(opened.pass.id).state === 'failed');
+    expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
+
+    await startAbandon(
+      {
+        ...taskDeps(),
+        stopCopy: (id) => runs.stop(id),
+        retireCopy: (id) => runs.retire(id),
+      },
+      opened.pass.id,
+    );
+
+    expect(getPass(h.store.db, opened.pass.id)).toMatchObject({ state: 'ABANDONED' });
+    expect(copyOf(opened.pass.id)).toMatchObject({ state: 'gone', folder: null });
+    expect(getBatch(h.store.db, opened.batch.id)).toMatchObject({
+      state: 'ABANDONED',
+      worktreePath: null,
+    });
   });
 });
