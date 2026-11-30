@@ -14,6 +14,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  getBatch,
   getProject,
   getTask,
   getWorkstream,
@@ -27,6 +28,7 @@ import { imagesWithinBudget } from '../conversation';
 import type { StateStore } from '../events';
 import { checkShotsOf, copyOfTask, missingLines, type Pictures } from '../pictures';
 import { approvedMockupsOf } from '../plan-record';
+import type { WorktreeServed, WorktreeServeInput } from '../preview';
 import type { ShapeImage } from '../sessions';
 import { lanePicturesSpent, sessionPictureLimits } from './picture-spend';
 import { ToolImages } from './tool-images';
@@ -42,6 +44,19 @@ export interface DesignCheckDeps {
   readonly pictures: Pick<Pictures, 'shootNow' | 'drawMockup' | 'bytesOf'>;
   /** The lane's session, whose account's picture limits apply. */
   readonly sessionId: SessionId;
+  /**
+   * Runs the project's preview command in the lane's worktree for one check, on a port of its own;
+   * absent, a task in a worktree is shot nowhere.
+   */
+  readonly serveWorktree?: (input: Omit<WorktreeServeInput, 'avoid'>) => Promise<WorktreeServed>;
+  /** Aborted when the lane ends, which stops a worktree's preview with it. */
+  readonly signal?: AbortSignal;
+}
+
+/** The folder of the worktree the lane works in; null when its batch has none. */
+function worktreeOf(db: DbReader, workstreamId: WorkstreamId): string | null {
+  const { batchId } = getWorkstream(db, workstreamId);
+  return batchId === null ? null : getBatch(db, batchId).worktreePath;
 }
 
 /** Whether the lane's task has an approved mock-up, so `check_design` is offered to it. */
@@ -52,6 +67,9 @@ export function offersDesignCheck(db: DbReader, workstreamId: WorkstreamId): boo
 /** What the tool says to a task that runs in a separate copy, where 10db serves no app. */
 const WORKTREE_TASK =
   "This task runs in a worktree, where 10db serves no app, so there is nothing to shoot. Compare by reading the approved mock-up's HTML in your brief against the code you wrote, and say in your handoff what still differs.";
+/** What the tool says when 10db could not serve the worktree's app for the check, and why. */
+const worktreeUnserved = (why: string): string =>
+  `This task runs in a worktree, and 10db could not serve its app there: ${why}. Compare by reading the approved mock-up's HTML in your brief against the code you wrote, and say in your handoff what still differs.`;
 const NO_PAGE =
   'This task names no page area with a route, so there is no page to shoot. Compare by reading the mock-up in your brief.';
 
@@ -134,24 +152,44 @@ export function checkDesignTool(
       };
       // A separate copy whose project serves it an app of its own is shot there.
       const copyServed = project.copyAppCommand !== null && copyOfTask(db, taskId) !== null;
-      if (
+      const inWorktree =
         task.workspaceMode !== WorkspaceMode.Shared &&
         passHoldingTask(db, task) === undefined &&
-        !copyServed
-      )
+        !copyServed;
+      const folder = inWorktree ? worktreeOf(db, workstreamId) : null;
+      if (inWorktree && (folder === null || deps.serveWorktree === undefined))
         return unshot(WORKTREE_TASK);
       if (routes.length === 0) return unshot(NO_PAGE);
+      // Any other worktree task is shot in its own worktree's app, served for this check alone.
+      let own: Extract<WorktreeServed, { ok: true }> | null = null;
+      if (folder !== null && deps.serveWorktree !== undefined) {
+        const served = await deps.serveWorktree({
+          project,
+          folder,
+          copyId: copyOfTask(db, taskId)?.copyId ?? null,
+          signal: deps.signal ?? new AbortController().signal,
+        });
+        if (!served.ok) return unshot(worktreeUnserved(served.why));
+        own = served;
+      }
 
       const limits = sessionPictureLimits(db, deps.sessionId);
       // What earlier calls sent: the task's checks, and the lane screens its conversation carries.
       const spent = lanePicturesSpent(db, deps.pictures.bytesOf, taskId, deps.sessionId);
 
-      const taken = await deps.pictures.shootNow({
-        projectId: project.id,
-        routes,
-        purpose: DesignCheckPurpose.LaneCheck,
-        taskId,
-      });
+      let taken: Awaited<ReturnType<Pictures['shootNow']>>;
+      try {
+        taken = await deps.pictures.shootNow({
+          projectId: project.id,
+          routes,
+          purpose: DesignCheckPurpose.LaneCheck,
+          taskId,
+          ...(own === null ? {} : { appUrl: own.appUrl }),
+        });
+      } finally {
+        // The worktree's preview lives only for the shots.
+        await own?.stop();
+      }
       const drawn = new Map<ApprovedMockup, string | null>();
       const candidates: { label: string; path: string; bytes: number }[] = [];
       const text: string[] = [
