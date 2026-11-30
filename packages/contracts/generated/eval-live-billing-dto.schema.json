@@ -42,6 +42,47 @@
         ]
       }
     },
+    "provider": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "openrouter",
+            "anthropic",
+            "openai"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "keyEnv": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "keyFile": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payKinds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "claude_subscription",
+          "anthropic_api_key",
+          "bedrock",
+          "openai_api_key",
+          "codex_signin",
+          "openrouter"
+        ]
+      }
+    },
     "accountId": {
       "anyOf": [
         {
@@ -77,6 +118,10 @@
   },
   "required": [
     "accounts",
+    "provider",
+    "keyEnv",
+    "keyFile",
+    "payKinds",
     "accountId",
     "estimateUsd",
     "defaultCapUsd",

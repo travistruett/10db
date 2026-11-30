@@ -2465,6 +2465,9 @@ export function createApp(deps: ApiDeps) {
     .post('/projects/:projectId/integrations/linear/import', async (c) =>
       c.json(await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')))),
     )
+    .post('/projects/:projectId/integrations/linear/convention', async (c) =>
+      c.json(await deps.services.readLinearConvention(ProjectId.parse(c.req.param('projectId')))),
+    )
     .put(
       '/projects/:projectId/integrations/linear',
       validator('json', (value): LinearReporterSettings => LinearReporterSettings.parse(value)),

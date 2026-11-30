@@ -6,3 +6,8 @@
 - `GateRequest.dotEnvReadable` passes through to the sandbox untouched: checkout-relative env files open for reading, never writing (`sandbox/AGENTS.md`). Only a live eval run sets it; a refused name ends the run unstarted (exit 126) with the sandbox's message.
 - A gate's timeout is `gateTimeoutFor` (`gate-timeout.ts`): the larger of the fixed floor (`limits.gateTimeoutMs`) and twice the project's median passing duration of the same command, capped at `GATE_TIMEOUT_CAP_MS` (120 minutes). Both the lane's gate and the ship gate write the `gate.finished` event it reads, with `projectId` and `command`; a gate with no history gets the floor.
 - `GateRequest.modelEnv` (the models of a live eval run) is passed to the sandbox, which refuses a reserved name or an unsafe value so nothing runs (`sandbox/AGENTS.md`). Only the live-run path sets it; an unsandboxed gate ignores it.
+- `GateRequest.secretEnv` (the billed account's key for a live eval run) is passed to the sandbox, which puts it in
+  srt's host env only (`sandbox/AGENTS.md`), and every chunk of each stream is scrubbed before the log and the tail
+  see it (`secret-scrub.ts`: the key becomes `[<NAME>]`, and the longest end of a chunk that could begin the key is
+  held back until the next chunk or the stream's close). A key the eval prints only in part, or writes into its own
+  report files, is not scrubbed. Only the live-run path sets it; an unsandboxed gate ignores it.

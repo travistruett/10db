@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  isEvalKeyEnvName,
   isReservedEnvName,
   type CopyId,
   type PermissionRuleDto,
@@ -94,6 +95,12 @@ export interface GateRunInput {
    * a shell treats as syntax.
    */
   readonly modelEnv?: { readonly name: string; readonly value: string };
+  /**
+   * A provider key a live eval run spends, set in srt's host env, which the command inherits: never on srt's
+   * command line, which srt's debug log echoes. The name must read like a secret and be none the shell, a tool or
+   * the sandbox reads; the value is one line.
+   */
+  readonly secretEnv?: { readonly name: string; readonly value: string };
   /**
    * A pass's commit or merge the builder allowed, which runs here so the hooks it starts are
    * contained: the checkout's own git dir opens for writing, but for what git reads to run a
@@ -231,6 +238,15 @@ function checkModelEnvShape(modelEnv: { readonly name: string; readonly value: s
     );
 }
 
+/** Refuses a provider key that is not a secret-looking name of its own or not one line, before anything is made. */
+function checkSecretEnvShape(secretEnv: { readonly name: string; readonly value: string }): void {
+  const { name, value } = secretEnv;
+  if (!isEvalKeyEnvName(name))
+    throw new SandboxProfileError('secretEnv', `${name}: a variable a key may not be handed under`);
+  if (value === '' || /[\n\r\0]/.test(value))
+    throw new SandboxProfileError('secretEnv', `${name}: the key is empty or not one line`);
+}
+
 /** One gate run under the sandbox: the process to spawn, and its own temp dir. */
 export interface GateRun {
   /** srt's host, which starts the network proxy and runs the command under the profile. */
@@ -293,6 +309,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
   return {
     async forRun(input) {
       if (input.modelEnv !== undefined) checkModelEnvShape(input.modelEnv);
+      if (input.secretEnv !== undefined) checkSecretEnvShape(input.secretEnv);
       checkRuntime(
         deps.runtime,
         projectWritableRoots(input.checkouts, laneRootsOf({ ...deps, tmpRoot })),
@@ -374,6 +391,11 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             );
           commandEnv[name] = value;
         }
+        if (input.secretEnv !== undefined && input.secretEnv.name in commandEnv)
+          throw new SandboxProfileError(
+            'secretEnv',
+            `${input.secretEnv.name}: the command already has this variable`,
+          );
         const opened = (input.dotEnvReadable ?? []).map((file) => openableDotEnv(checkout, file));
         if (opened.length > 0 && docker === null)
           throw new SandboxProfileError(
@@ -470,7 +492,17 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           args: [deps.runtime.cli, '--settings', settingsFile, '-c', inner],
           // SRT_DEBUG makes srt's proxy say which host it refused; the gate runner reads that line and keeps
           // the rest of the debug log out of the evidence. The command never sees the variable.
-          env: { PATH: HOST_PATH, HOME: deps.home, CLAUDE_CODE_TMPDIR: tmpDir, SRT_DEBUG: '1' },
+          // A provider key rides here alone: srt runs the command with its own env, which the inner `env` keeps, and
+          // never prints that env, while the command line above is in its debug log.
+          env: {
+            ...(input.secretEnv === undefined
+              ? {}
+              : { [input.secretEnv.name]: input.secretEnv.value }),
+            PATH: HOST_PATH,
+            HOME: deps.home,
+            CLAUDE_CODE_TMPDIR: tmpDir,
+            SRT_DEBUG: '1',
+          },
           cwd: checkout,
           tmpDir,
           commandEnv,

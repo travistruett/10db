@@ -195,6 +195,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     projectIntegrations: none,
     importFromLinear: none,
     setLinearReporter: none,
+    readLinearConvention: none,
     linkTaskToLinear: none,
     unlinkTaskFromLinear: none,
     setProjectIntegrations: none,
