@@ -13,6 +13,11 @@ export const HealthResponse = z.object({
    * hands a page there the daemon's connection. Null when none is, and for an older daemon.
    */
   devUiOrigin: z.string().nullable().default(null),
+  /**
+   * Every origin that is 10db's own dev UI now: `devUiOrigin` and the app origin of each live pass
+   * copy of the project it serves. Empty when none is opted in, and for an older daemon.
+   */
+  devUiOrigins: z.array(z.string()).default([]),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;
 
