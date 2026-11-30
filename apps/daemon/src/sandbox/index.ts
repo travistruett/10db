@@ -9,12 +9,7 @@ export {
   type LaneProfileInput,
 } from './profile';
 export { isEqualOrUnder, protectedReads } from './protected-reads';
-export {
-  expandReadPattern,
-  parseReadPattern,
-  readPatternMatches,
-  type ReadPattern,
-} from './read-patterns';
+export { expandReadPattern, parseReadPattern } from './read-patterns';
 export { realOrSelf } from './real-or-self';
 export { toolchainAccess } from './toolchain-reads';
 export { dockerAccess } from './docker-access';
