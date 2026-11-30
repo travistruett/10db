@@ -132,11 +132,15 @@ const closedSteps = (steps: readonly Step[]): Step[] =>
         : s,
   );
 
-/** A text's first line, or null when it has none. */
-const firstLineOf = (text: string): string | null => {
-  const line = text.split('\n')[0]?.trim() ?? '';
-  return line === '' ? null : line;
-};
+/**
+ * A text's last non-empty line, or null when it has none. A refused command's own message is the last
+ * thing it prints; a sandbox wrapper's notes come before it.
+ */
+const lastLineOf = (text: string): string | null =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .findLast((line) => line !== '') ?? null;
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -493,7 +497,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
         endNow(id, {
           state: EvalSweepState.Stopped,
           reason: EvalSweepReason.Refused,
-          reasonText: firstLineOf(run.tail) ?? `The run on ${step.model} could not start.`,
+          reasonText: lastLineOf(run.tail) ?? `The run on ${step.model} could not start.`,
         });
         return;
       }
