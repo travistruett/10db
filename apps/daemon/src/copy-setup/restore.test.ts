@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
 import { createPassCopyRuns, openPass, type PassCopyDeps } from '../delivery';
-import { restoreCopyToStart } from './restore';
+import { restoreCopyToStart, seededByTheCut } from './restore';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -59,24 +59,35 @@ it("puts the pass's copy back to its start, keeps its seeded packages and leaves
     mkdirSync(join(copy, path, '..'), { recursive: true });
     writeFileSync(join(copy, path), text);
   };
-  // What a setup session leaves: a tracked edit, new files (one ignored), and a package that was seeded.
+  const inCopy = (...args: string[]): string => h.git$('-C', copy, ...args);
+  // What the cut made: a seeded package. It is read before the session works, as the setup does.
+  mark('node_modules/pkg/index.js', 'seeded\n');
+  const seeded = await seededByTheCut(h.git, copy, ['node_modules']);
+  // What a setup session leaves: a tracked edit, new files (one ignored), a node_modules of its own, and a
+  // commit on another branch it switched the copy to.
   mark('src/notes.md', 'edited by the session\n');
   mark('compose.override.yml', 'services: {}\n');
   mark('dist/out.js', 'built\n');
-  mark('node_modules/pkg/index.js', 'seeded\n');
+  mark('sub/node_modules/evil.js', 'planted\n');
+  const branch = inCopy('symbolic-ref', '--short', 'HEAD');
+  inCopy('switch', '-q', '-c', 'session-work');
+  mark('session-work.txt', 'on another branch\n');
+  inCopy('add', 'session-work.txt');
+  inCopy('-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '-m', 'work');
+  const otherTip = inCopy('rev-parse', 'session-work');
   const before = folderState();
 
-  await restoreCopyToStart(h.git, {
-    main: h.repo,
-    copy,
-    start: pass.startSha,
-    seed: ['node_modules'],
-  });
+  await restoreCopyToStart(h.git, { copy, branch, start: pass.startSha, seeded });
 
   expect(readFileSync(join(copy, 'src/notes.md'), 'utf8')).toBe('notes\n');
   expect(existsSync(join(copy, 'compose.override.yml'))).toBe(false);
   expect(existsSync(join(copy, 'dist/out.js'))).toBe(false);
+  expect(existsSync(join(copy, 'sub/node_modules/evil.js'))).toBe(false);
   expect(existsSync(join(copy, 'node_modules/pkg/index.js'))).toBe(true);
   expect(await h.git.changedPaths(copy)).toEqual([]);
+  // The copy is on the pass's branch at its start again, and the branch the session made was not moved.
+  expect(inCopy('symbolic-ref', '--short', 'HEAD')).toBe(branch);
+  expect(inCopy('rev-parse', 'HEAD')).toBe(pass.startSha);
+  expect(inCopy('rev-parse', 'session-work')).toBe(otherTip);
   expect(folderState()).toBe(before);
 });

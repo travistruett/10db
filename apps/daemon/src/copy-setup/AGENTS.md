@@ -22,8 +22,10 @@ commands once and 10db saves them after checking them itself.
   task and lane start; a spent budget (20 minutes, or the 9th run of something that names `$PORT` or
   `$TENDB_APP_URL`: `ranTheApp`), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
   ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
-  takes something down), then `restoreCopyToStart` puts the copy back to `pass.startSha` (`Git.restoreCopy`: reset,
-  then `clean -ffdx` keeping `node_modules` and the seeded directories). With a hand-over, `check` runs the handed
+  takes something down), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
+  (`Git.restoreCopy`: HEAD back on that branch, only that ref moved, then `clean -ffdx` keeping only the
+  root-anchored directories the cut made, `seededByTheCut`, read before the session works; glob characters in a
+  name are escaped; a `node_modules` the session made elsewhere goes). With a hand-over, `check` runs the handed
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
   healthy run saves `copyAppCommand`, `copyTeardownCommand` when the project has none, and `devLoginCommand` when the
   project has none and `checkDevLogin` signs in with it at the project's own address, with one Activity line. An
@@ -31,3 +33,7 @@ commands once and 10db saves them after checking them itself.
   hand-over, the last clean teardown is pinned as the pass's when none is pinned.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
+- A handed dev login is held to `save_dev_login`'s rule (`realAccountProblem`, in `takeHandOver`): no real person's
+  address. Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
+  check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
+  (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.

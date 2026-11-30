@@ -7,7 +7,7 @@ import {
   SaveCopySetupInput,
   type TaskId,
 } from '@10db/contracts';
-import { maskedProse } from '../pictures';
+import { maskedProse, realAccountProblem } from '../pictures';
 import { APP_TRY_LIMIT } from './brief';
 import type { RanCommand } from './session-calls';
 
@@ -45,6 +45,9 @@ export function takeHandOver(
       ok: false,
       refusal: `Not saved. ${SAVE_COPY_SETUP_TOOL} needs both an app command and a teardown command, each a command you ran.`,
     };
+  // A dev login is held to the same rule `save_dev_login` holds one to: no real person's account.
+  const real = devLoginCommand == null ? null : realAccountProblem(devLoginCommand);
+  if (real !== null) return { ok: false, refusal: `Not saved, and not run. ${real}` };
   const named: readonly (readonly [string, string])[] = [
     ['appCommand', appCommand],
     ['teardownCommand', teardownCommand],

@@ -721,12 +721,13 @@ export interface Git extends ChatGit {
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
   /**
-   * Puts a pass's copy back to `start`: the branch, the index and every tracked file as that commit has them,
-   * and every untracked file removed, ignored ones included, except what lies under a `keep` pattern (the
-   * seeded directories, `node_modules` among them; a name with no slash matches at any depth). Runs nothing
-   * from the repository; only the copy's own checkout is read or written.
+   * Puts a pass's copy back to `start`: HEAD back on the copy's own `branch` (whatever the session switched it
+   * to, no other ref moves), that branch at `start` (compare-and-swap on the value read, so a ref that moved
+   * meanwhile fails), the index and every tracked file as that commit has them, and every untracked file
+   * removed, ignored ones included, except the `keep` paths (root-anchored directories the cut seeded). Runs
+   * nothing from the repository; only the copy's own checkout is read or written.
    */
-  restoreCopy(repo: string, start: string, keep: readonly string[]): Promise<void>;
+  restoreCopy(repo: string, branch: string, start: string, keep: readonly string[]): Promise<void>;
   /**
    * The files changed since `base`, committed or not, sorted and unique. With `without`, the base
    * branch's ref, a commit it holds is left out, and of a merge only the files it changed against
@@ -5322,11 +5323,17 @@ export function createGit(opts: GitOptions = {}): Git {
         return differing;
       });
     },
-    async restoreCopy(repo, start, keep) {
+    async restoreCopy(repo, branch, start, keep) {
       await withRepoLock(realpathSync(repo), async () => {
         const c = await pinned(repo);
         const target = await revParse(c, `${start}^{commit}`);
         if (target === null) throw new InvalidError(`The copy's start ${start} is not a commit`);
+        const ref = `refs/heads/${branch}`;
+        const held = await revParse(c, `${ref}^{commit}`);
+        // A session may have switched HEAD to another branch or detached it: HEAD goes back to the copy's own
+        // branch first, so only that ref is ever moved, and only from the value read here.
+        await git(c, ['symbolic-ref', 'HEAD', ref]);
+        await git(c, ['update-ref', ref, target, held ?? '0'.repeat(target.length)]);
         await git(c, ['reset', '--hard', '-q', target]);
         // Twice `-f` so a nested repository a try cloned goes too; `-x` so ignored files go with the rest.
         await git(c, ['clean', '-f', '-f', '-d', '-x', '-q', ...keep.flatMap((k) => ['-e', k])]);

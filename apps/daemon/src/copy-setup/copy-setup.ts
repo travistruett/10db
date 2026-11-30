@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   copySetupPassOf,
+  getBatch,
   getPass,
   getProject,
   insertCopySetupTask,
@@ -35,7 +36,7 @@ import { appStatusAt, freePort } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, SETUP_BUDGET_MS } from './brief';
-import { restoreCopyToStart } from './restore';
+import { restoreCopyToStart, seededByTheCut } from './restore';
 import { ranCommands, type RanCommand } from './session-calls';
 import { cannotWords, outOfTries, type HandedSetup, type SetupHandOver } from './tools';
 
@@ -59,7 +60,7 @@ export interface CopySetup {
 
 export interface CopySetupDeps {
   readonly state: StateStore;
-  readonly git: Pick<Git, 'restoreCopy' | 'ignoredDirectories' | 'filesAt'>;
+  readonly git: Pick<Git, 'restoreCopy' | 'untrackedAndIgnored' | 'filesAt'>;
   readonly runner: Pick<Runner, 'cancel'>;
   readonly teardown: CopyTeardown;
   /** What the app command's run needs: the gate runner's env, rules and checkouts. */
@@ -266,14 +267,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     });
     if (folder === null || facts.copyId === null)
       return cannot(`${project.name}'s copy has no folder to set up`);
-    const restore = async (): Promise<void> => {
-      await restoreCopyToStart(deps.git, {
-        main: project.repoPath,
-        copy: folder,
-        start: pass.startSha,
-        seed: project.worktreeSeed,
-      });
-    };
+    const branch = getBatch(db, pass.batchId).branch;
+    if (branch === null) return cannot(`${project.name}'s copy has no branch to set up`);
+    // What the cut made, read before any session works in the copy: the only directories a restore keeps.
+    const seeded = await seededByTheCut(deps.git, folder, project.worktreeSeed);
+    const restore = (): Promise<void> =>
+      restoreCopyToStart(deps.git, { copy: folder, branch, start: pass.startSha, seeded });
 
     // A session an earlier run left (a restart, a stop) is not resumed: the copy goes back to its start.
     const earlier = openCopySetupTasks(db, passId);
@@ -317,7 +316,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         patchPassCopy(w, passId, { teardownCommand: lastTeardown, teardownSha: pass.startSha });
       });
 
-    if (ended.kind === 'saved') return check(passId, ended.input, signal);
+    if (ended.kind === 'saved') return check(passId, ended.input, restore, signal);
     return cannot(...wordsOf(ended, ran, project.name));
   }
 
@@ -346,6 +345,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
   async function check(
     passId: PassId,
     handed: HandedSetup,
+    restore: () => Promise<void>,
     signal: AbortSignal,
   ): Promise<CopySetupOutcome> {
     const pass = getPass(db, passId);
@@ -361,12 +361,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const unhealthy = async (why: string): Promise<CopySetupOutcome> => {
       await runTeardown(passId, handed.teardownCommand, signal);
       if (signal.aborted) return { kind: 'stopped' };
-      await restoreCopyToStart(deps.git, {
-        main: project.repoPath,
-        copy: folder,
-        start: pass.startSha,
-        seed: project.worktreeSeed,
-      });
+      await restore();
       return {
         kind: 'cannot',
         problem: `The commands the setup worked out didn't start ${project.name}'s app in a fresh copy: ${why}`,
