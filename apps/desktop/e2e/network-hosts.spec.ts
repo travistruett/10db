@@ -150,4 +150,35 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await preview.fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);
+
+  // Harness Settings holds the builder's own Claude settings for the project's lanes. Text that isn't
+  // a JSON object is never saved; keys Claude Code doesn't list, and keys 10db keeps, are named.
+  await page.getByRole('link', { name: 'Harness Settings' }).click();
+  await expect(page).toHaveURL(/\/settings\/harness-settings$/);
+  const claude = page.getByRole('textbox', { name: 'Claude Settings' });
+  await expect(claude).toHaveValue('');
+  await claude.fill('{ "env": ');
+  await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Fix the fields marked in red.')).toBeVisible();
+  await expect(unsaved).toBeVisible();
+  const harness = { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, sandbox: {}, notAKey: 1 };
+  await claude.fill(JSON.stringify(harness));
+  await expect(
+    page.getByRole('alert').filter({ hasText: "Not in Claude Code's settings" }),
+  ).toContainText('notAKey');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
+  ).toContainText('sandbox');
+  await expect(page.getByText("Codex lanes don't take harness settings yet")).toBeVisible();
+  await expectAccessible(page, 'harness settings');
+  const savedHarness = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedHarness();
+  await page.reload();
+  // The editor formats the text when it loses focus, and the text is kept as it was saved.
+  await expect(claude).toHaveValue(JSON.stringify(harness, null, 2));
+  await claude.fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(unsaved).toHaveCount(0);
 });

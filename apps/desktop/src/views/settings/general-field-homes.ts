@@ -7,7 +7,8 @@ export interface FieldHome {
   readonly section: SettingsSectionKey;
 }
 
-const { General, PagesAndPictures, Sharing, NetworkHosts, Billing } = SettingsSectionKey;
+const { General, PagesAndPictures, Sharing, NetworkHosts, Billing, HarnessSettings } =
+  SettingsSectionKey;
 
 /** Where each field of the project's typed settings is shown, so a mistake in one can point to it. */
 export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
@@ -50,4 +51,5 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   guestDocker: { label: 'Docker', section: PagesAndPictures },
   guestBrowserHosts: { label: 'Browser Hosts', section: PagesAndPictures },
   screens: { label: 'Screenshot Matrix', section: PagesAndPictures },
+  claudeHarnessSettings: { label: 'Claude Settings', section: HarnessSettings },
 };

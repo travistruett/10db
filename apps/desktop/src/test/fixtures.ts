@@ -60,6 +60,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     prPictures: false,
     sandboxDocker: false,
     sandboxDockerOptOut: false,
+    claudeHarnessSettings: null,
     workspaceMode: 'shared',
     worktreeSeed: ['node_modules'],
     isolate: ['migrations', 'deps'],

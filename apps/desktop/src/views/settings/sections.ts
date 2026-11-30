@@ -9,6 +9,7 @@ export const SettingsSectionKey = {
   Watchpoints: 'watchpoints',
   AllWatchpoints: 'all-watchpoints',
   NetworkHosts: 'network-hosts',
+  HarnessSettings: 'harness-settings',
   Billing: 'billing',
   ProjectTrust: 'project-trust',
   Team: 'team',
@@ -86,6 +87,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section(SettingsSectionKey.ProjectTrust, Project, 'Agents', 'Trust'),
   // The key keeps the address the section had as Network Hosts, so an old link still lands here.
   section(SettingsSectionKey.NetworkHosts, Project, 'Agents', 'Sandbox'),
+  section(
+    SettingsSectionKey.HarnessSettings,
+    Project,
+    'Agents',
+    'Harness Settings',
+    "Planned: Codex's feature switches, and key suggestions as you type.",
+  ),
   section(SettingsSectionKey.Overview, App, null, 'Overview'),
   section(SettingsSectionKey.Accounts, App, 'AI', 'Accounts'),
   section(SettingsSectionKey.Playbook, App, 'AI', 'Playbook'),

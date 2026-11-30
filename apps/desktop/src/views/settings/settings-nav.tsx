@@ -1,5 +1,6 @@
 import { NavLink, SegmentedControl, Stack, Text } from '@mantine/core';
 import {
+  IconAdjustmentsHorizontal,
   IconEye,
   IconBolt,
   IconCoffee,
@@ -55,6 +56,7 @@ const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = 
   [SettingsSectionKey.Watchpoints]: IconEye,
   [SettingsSectionKey.AllWatchpoints]: IconEye,
   [SettingsSectionKey.NetworkHosts]: IconBox,
+  [SettingsSectionKey.HarnessSettings]: IconAdjustmentsHorizontal,
   [SettingsSectionKey.Billing]: IconCoin,
   [SettingsSectionKey.Team]: IconUsers,
   [SettingsSectionKey.RoutingRules]: IconRoute,

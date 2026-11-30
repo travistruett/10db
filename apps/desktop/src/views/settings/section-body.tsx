@@ -14,6 +14,7 @@ import { AppearanceSection } from './appearance-section';
 import { KeepAwakeSection } from './keep-awake-section';
 import { LanePermissionsSection } from './lane-permissions-section';
 import { DevicesSection } from './devices-section';
+import { HarnessSettingsSection } from './harness-settings-section';
 import { HostSection } from './host-section';
 import { RemoteAccessSection } from './remote-access-section';
 import { PeopleSection } from './people/people-section';
@@ -130,6 +131,14 @@ export function SectionBody({
         <>
           {heading}
           {project ? <SandboxSection key={project.id} project={project} /> : <NoProject />}
+        </>
+      );
+    case SettingsSectionKey.HarnessSettings:
+      return (
+        <>
+          {heading}
+          {project ? <HarnessSettingsSection key={project.id} project={project} /> : <NoProject />}
+          <PlannedRemainder section={section} />
         </>
       );
     case SettingsSectionKey.Billing:

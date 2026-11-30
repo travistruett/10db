@@ -24,6 +24,8 @@ export const SECTION_BYLINES: Readonly<Partial<Record<SettingsSectionKey, string
     'What agents may do here unasked. Defaults follow All Projects.',
   [SettingsSectionKey.NetworkHosts]:
     "What this project's tasks may run and reach from inside the sandbox.",
+  [SettingsSectionKey.HarnessSettings]:
+    "Your own agent settings for this project's lanes. Applies next session.",
   [SettingsSectionKey.Overview]: 'Every connection 10db needs, and whether each one works.',
   [SettingsSectionKey.Accounts]: 'The plans and keys 10db runs agents and decisions on.',
   [SettingsSectionKey.Playbook]:

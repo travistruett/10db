@@ -5,6 +5,7 @@ import {
   AllowedCommands,
   AppUrl,
   BranchName,
+  claudeHarnessNotes,
   GuestBrowserHost,
   Delivery,
   NAME_COPY_TEARDOWN,
@@ -119,6 +120,8 @@ export interface GeneralValues {
   readonly guestBrowserHosts: readonly string[];
   /** The viewports, an emptied number being '', and the themes each page's pictures are taken in. */
   readonly screens: ScreensValues;
+  /** The Claude harness settings JSON as typed; '' means none. */
+  readonly claudeHarnessSettings: string;
 }
 
 /** A viewport as the form holds it; an emptied number field is ''. */
@@ -181,6 +184,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     guestDocker: project.guestDocker,
     guestBrowserHosts: project.guestBrowserHosts,
     screens: project.screens,
+    claudeHarnessSettings: project.claudeHarnessSettings ?? '',
   };
 }
 
@@ -301,6 +305,9 @@ export function checkGeneral(
   const badHost = hosts.findIndex((host) => !host.success);
   if (badHost >= 0)
     errors.guestBrowserHosts = `${values.guestBrowserHosts[badHost] ?? ''} isn't a host: use a name such as api.example.com, with no scheme or path`;
+  const harnessText = values.claudeHarnessSettings.trim();
+  const harnessProblem = harnessText === '' ? null : claudeHarnessNotes(harnessText).invalid;
+  if (harnessProblem !== null) errors.claudeHarnessSettings = harnessProblem;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const patch: { -readonly [K in keyof ProjectPatch]: ProjectPatch[K] } = {};
@@ -389,6 +396,9 @@ export function checkGeneral(
   if (!sameCommands(guestHosts, project.guestBrowserHosts)) patch.guestBrowserHosts = guestHosts;
   if ('matrix' in screens && !sameMatrix(screens.matrix, project.screens))
     patch.screens = screens.matrix;
+  // Kept as typed, so the editor shows the builder's own layout back.
+  const harness = harnessText === '' ? null : harnessText;
+  if (harness !== project.claudeHarnessSettings) patch.claudeHarnessSettings = harness;
   return { ok: true, patch: Object.keys(patch).length > 0 ? patch : null };
 }
 

@@ -111,6 +111,10 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       JSON.stringify(current.screens) === JSON.stringify(seed.screens)
         ? next.screens
         : current.screens,
+    claudeHarnessSettings:
+      current.claudeHarnessSettings === seed.claudeHarnessSettings
+        ? next.claudeHarnessSettings
+        : current.claudeHarnessSettings,
   };
 }
 
