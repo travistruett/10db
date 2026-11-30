@@ -17,7 +17,7 @@ const DETAIL = 'passLocalhost';
 
 /** The answers the card offers; it shows them as written. */
 export const PassLocalhostChoice = {
-  TurnOn: 'Turn On Allow Localhost and Start',
+  TurnOn: 'Allow Localhost',
   Discard: 'Discard',
 } as const;
 export type PassLocalhostChoice = (typeof PassLocalhostChoice)[keyof typeof PassLocalhostChoice];
@@ -42,9 +42,9 @@ export function raisePassLocalhostCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${project.name}'s app needs to listen on this Mac's localhost`,
+    title: `${project.name}'s app needs Allow Localhost`,
     body: [
-      `${project.name}'s app needs to listen on this Mac's localhost to show its pages, and Allow Localhost is off for ${project.name}.`,
+      `${project.name}'s app needs Allow Localhost to show its pages.`,
       'Turning it on lets the app of every pass of this project, and its lanes, connect to local services on this Mac. Settings › Sandbox has the same switch.',
     ].join('\n'),
     options: [

@@ -7,6 +7,8 @@ export interface MenuActionProps {
   readonly byline: string;
   readonly color?: string;
   readonly disabled?: boolean;
+  /** The menu closes after the click unless this is false, for an action whose answer shows in the menu. */
+  readonly closeMenuOnClick?: boolean;
   readonly onClick: () => void;
 }
 
@@ -16,6 +18,7 @@ export function MenuAction({
   byline,
   color,
   disabled,
+  closeMenuOnClick,
   onClick,
 }: MenuActionProps): ReactNode {
   const id = useId();
@@ -23,6 +26,7 @@ export function MenuAction({
     <Menu.Item
       {...(color === undefined ? {} : { color })}
       disabled={disabled === true}
+      {...(closeMenuOnClick === undefined ? {} : { closeMenuOnClick })}
       onClick={onClick}
       aria-label={label}
       aria-describedby={id}

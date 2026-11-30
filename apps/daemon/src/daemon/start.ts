@@ -442,6 +442,7 @@ import {
   takeOut,
   type AbandonDeps,
   type MoveToCopyDeps,
+  type FolderOpener,
   type OpenInEditorDeps,
   type PassWorkDeps,
   type TakeOutDeps,
@@ -750,6 +751,8 @@ export interface DaemonOptions {
   readonly fetch?: typeof fetch;
   /** The `fetch` a Plan session's Figma tools post a mock-up with and read assets with; the real one by default. */
   readonly figmaFetch?: typeof fetch;
+  /** Opens a pass's copy in the builder's editor; `open -a` by default. */
+  readonly folderOpener?: FolderOpener;
   /**
    * Fetch the model catalogue from models.dev and keep it fresh. Off unless given, so a test never reaches
    * the network; the entry point turns it on unless `TENDB_CATALOGUE=off`.
@@ -3147,7 +3150,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     db: state.db,
     setting: () => sessionsSettings(state.db).editorApp,
     lookup: createEditorLookup(),
-    opener: createFolderOpener(),
+    opener: opts.folderOpener ?? createFolderOpener(),
   };
   const passAbandons: AbandonDeps = {
     ...passTakeOuts,
@@ -4608,7 +4611,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // shutdown reads as stopped, not failed, and goes on after the restart (spec §10).
       passCopies.stopAll();
       passAppsStopped.abort();
-      await Promise.all(listLivePasses(state.db).map((pass) => passApps.stop(pass.id)));
+      // Every app it holds, not only a live pass's: an abandoned or closed pass's app is still running.
+      await passApps.stopAll();
       await worktreePreviews.stop();
       // Each live eval run ends `interrupted` and its stop command runs, before the store closes. The
       // sweeps ended at the top of the stop, so none starts a step once its run is interrupted.

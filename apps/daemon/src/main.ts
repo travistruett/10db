@@ -13,6 +13,7 @@ import {
   stopWithin,
   WorktreeRootError,
 } from './daemon';
+import { recordingFolderOpener } from './pass';
 import { EnvError, loadEnv, type DaemonEnv } from './env';
 import {
   AA_KEY_ACCOUNT,
@@ -212,6 +213,10 @@ try {
     adapter: chooseAdapter(),
     // With the fake adapter, Figma answers as it did when the round trip was first run: no network.
     ...(env.TENDB_FAKE_SCRIPTS ? { figmaFetch: fakeFigmaFetch } : {}),
+    // Nor does Open in Editor launch an app: its opens are written to a file the e2e reads.
+    ...(env.TENDB_FAKE_SCRIPTS
+      ? { folderOpener: recordingFolderOpener(join(dataDir, 'open-in-editor.log')) }
+      : {}),
     migrationsDir: resolveMigrationsDir(),
     appDir: resolveServedAppDir(),
     harnessDir: resolveHarnessDir(),

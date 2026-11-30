@@ -100,6 +100,15 @@ export interface PassApps {
   address(passId: PassId): AppUrl | null;
 }
 
+/** What the daemon holds: the pass copy's view of the apps, and the shutdown's way to end all of them. */
+export interface RunningPassApps extends PassApps {
+  /**
+   * Stops every app and start this holds, whatever its pass's row says now: a pass that is no longer live
+   * (abandoned, closed) can still have an app that was never stopped, and none may outlive the daemon.
+   */
+  stopAll(): Promise<void>;
+}
+
 export interface PassAppsDeps {
   readonly gate: GateRunner;
   readonly state: StateStore;
@@ -200,7 +209,7 @@ const pause = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-export function createPassApps(deps: PassAppsDeps): PassApps {
+export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const { db } = deps.state;
   const timing = { ...DEFAULT_TIMING, ...deps.timing };
   const statusAt = deps.statusAt ?? defaultStatusAt;
@@ -603,8 +612,10 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         { port, envFiles: entry.envFiles },
       );
       if (!ran.ok) {
+        // Read before the drop, which aborts this start's own signal too.
+        const ended = stopped.aborted;
         await drop(passId);
-        if (stopped.aborted) return STOPPED;
+        if (ended) return STOPPED;
         return {
           up: false,
           stack: true,
@@ -622,8 +633,9 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     const health = await waitHealthy(entry, project, appUrl, stopped);
     if (!health.ok) {
       // A start ended by a stop or a newer start says nothing of the app; what it began ends with it.
+      const ended = stopped.aborted;
       if (entries.get(passId) === entry) await drop(passId);
-      if (stopped.aborted) return STOPPED;
+      if (ended) return STOPPED;
       return {
         up: false,
         stack: health.stack,
@@ -700,6 +712,22 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     return inChain(passId, () => bringUp(passId, until)).finally(release);
   }
 
+  function stop(passId: PassId): Promise<void> {
+    endNow(passId);
+    return inChain(passId, async () => {
+      await drop(passId);
+      clearNotice(passId);
+      // A copy that is going has no use for its sign-in: it is the copy's own and was kept for its app.
+      const pass = getPass(db, passId);
+      const { copyId } = passCopyFacts(db, passId);
+      if (
+        copyId !== null &&
+        (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
+      )
+        forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
+    });
+  }
+
   return {
     ensure,
     async restart(passId) {
@@ -714,20 +742,10 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         release();
       }
     },
-    stop(passId) {
-      endNow(passId);
-      return inChain(passId, async () => {
-        await drop(passId);
-        clearNotice(passId);
-        // A copy that is going has no use for its sign-in: it is the copy's own and was kept for its app.
-        const pass = getPass(db, passId);
-        const { copyId } = passCopyFacts(db, passId);
-        if (
-          copyId !== null &&
-          (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
-        )
-          forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
-      });
+    stop,
+    async stopAll() {
+      const held = new Set([...entries.keys(), ...wanted.keys(), ...chains.keys()]);
+      await Promise.all([...held].map((passId) => stop(passId)));
     },
     address(passId) {
       const entry = entries.get(passId);
