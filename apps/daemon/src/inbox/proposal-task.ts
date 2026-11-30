@@ -49,6 +49,21 @@ const RISK_WORDS: Readonly<Record<string, RegExp>> = {
   dependency: /\b(dependenc\w*|lockfile|package\.json|pnpm-lock\S*)\b/i,
 };
 
+/** What each seeded risk kind changes, in the builder's words. */
+const RISK_CONSEQUENCE: Readonly<Record<string, string>> = {
+  security: 'It changes what is exposed or trusted.',
+  auth: 'It changes who can sign in or read account data.',
+  migration: "It changes stored data in a way that can't simply be undone.",
+  dependency: 'It adds or changes code this project depends on.',
+};
+
+/** One sentence for the risk kinds a proposal carries: the seeded ones by consequence, a builder-made one by its name. */
+function riskSentence(keys: readonly string[]): string {
+  return [...new Set(keys)]
+    .map((key) => RISK_CONSEQUENCE[key] ?? `It touches work you marked ${key}.`)
+    .join(' ');
+}
+
 /**
  * Files a pending new-task proposal to the Icebox without a card and marks it accepted, in the
  * caller's write. The task's description opens with a line, shown in the task drawer, saying 10db filed
@@ -108,8 +123,8 @@ export function fileProposalByItself(
 }
 
 /**
- * Whether 10db files a lane's proposal itself, and why not when it does not. The reason is a clause
- * that reads after "Raised as a card because" (`proposalCardBody`).
+ * Whether 10db files a lane's proposal itself, and why not when it does not. The reason is one sentence in
+ * the builder's words, saying what makes the proposal theirs to decide (`proposalCardBody`).
  */
 export type ProposalFiling =
   { readonly file: true } | { readonly file: false; readonly reason: string };
@@ -121,11 +136,12 @@ export function raisedAsCardLine(reason: string): string {
 
 /**
  * The card's body: the proposal's own text (what it adds), what the lane says it costs when it said, then
- * one line saying why the builder is the one asked. A lane that gave no cost adds no line about it.
+ * one line saying why the builder is the one asked. A lane that gave no cost adds no line about it. The
+ * reason is a sentence.
  */
 export function proposalCardBody(body: string, reason: string, costs?: string): string {
   const cost = costs === undefined ? [] : [`What it costs: ${costs}`];
-  return [body, ...cost, `Why you are asked: ${reason}.`].join('\n\n');
+  return [body, ...cost, `Why you are asked: ${reason}`].join('\n\n');
 }
 
 /** The answers on a new-task proposal's card; an older card holds `accept` and `reject`. */
@@ -206,18 +222,20 @@ export function proposalFiling(proposal: {
    */
   readonly prerequisite?: boolean | undefined;
 }): ProposalFiling {
-  const carries = carriesKinds(proposal.kinds, proposal.known);
+  const asking = askingForCard(proposal.kinds, proposal.known);
+  const carries = asking.length === 0 ? null : riskSentence(asking);
   const structural = structuralReason(proposal);
   // A risk the lane declared is stated once, in the clause naming the kinds; this one names only the
   // risks its text mentions that it did not declare.
-  const named = namesRisks(undeclaredRisksNamed(proposal));
+  const namedKeys = undeclaredRisksNamed(proposal);
+  const named = namedKeys.length === 0 ? null : riskSentence(namedKeys);
   // Over the limit only counts when nothing else already sends the proposal to a person.
   const size =
     proposal.prerequisite !== true &&
     structural === null &&
     named === null &&
     proposal.title.length + proposal.body.length > proposal.limit
-      ? 'it is over the limit for filing by itself'
+      ? 'It is bigger than 10db files on its own.'
       : null;
   // A declared kind is what the builder most needs to see, so the card names every one of them first,
   // whichever other rule also raised it.
@@ -226,7 +244,7 @@ export function proposalFiling(proposal: {
   // a risk, a size or a batch request is never hidden behind it.
   if (clauses.length === 0 && proposal.stepCapReached === true)
     return { file: false, reason: STEP_CAP_REASON };
-  return clauses.length === 0 ? { file: true } : { file: false, reason: clauses.join(', and ') };
+  return clauses.length === 0 ? { file: true } : { file: false, reason: clauses.join(' ') };
 }
 
 /** What 10db does with a planner's ask for its plan to be reviewed. */
@@ -247,13 +265,16 @@ export function planReviewRoute(input: {
   readonly reviewAhead: boolean;
   readonly asking: boolean;
 }): PlanReviewRoute {
-  if (input.asking) return { kind: 'card', reason: 'you asked to decide these yourself' };
+  if (input.asking) return { kind: 'card', reason: 'You asked to decide these yourself.' };
   if (input.rigor !== Rigor.Careful && input.rigor !== Rigor.Critical)
-    return { kind: 'card', reason: 'the task is not Core work, so a person decides' };
+    return {
+      kind: 'card',
+      reason: 'This task is not Core work, so you decide whether its plan is reviewed.',
+    };
   if (input.current !== StepRole.Plan)
     return {
       kind: 'card',
-      reason: 'it came from outside the Plan step, so no review step can follow the plan',
+      reason: 'It came after planning ended, so no review step can follow the plan.',
     };
   return input.reviewAhead ? { kind: 'already' } : { kind: 'step' };
 }
@@ -292,7 +313,7 @@ export function acceptPlanReview(ctx: WriteContext, detail: InboxItemDto['detail
 }
 
 const STEP_CAP_REASON =
-  'this step has already filed as many tasks as a step may, so a person decides';
+  'This task has already filed as many follow-ups as one step may, so you decide the rest.';
 
 /** The clause naming every declared kind that asks for a card; null when none does. */
 export function carriesKinds(
@@ -310,9 +331,10 @@ function structuralReason(proposal: {
   readonly joinsRunningBatch?: boolean | undefined;
   readonly limit: number;
 }): string | null {
-  if (proposal.kind !== ProposalKind.NewTask) return 'it is not a new task';
-  if (proposal.limit <= 0) return 'filing small proposals by itself is off for this project';
-  if (proposal.joinsRunningBatch === true) return 'it asks to join a running batch';
+  if (proposal.kind !== ProposalKind.NewTask) return 'It changes a task already planned.';
+  if (proposal.limit <= 0) return 'You turned off 10db filing small proposals on its own.';
+  if (proposal.joinsRunningBatch === true)
+    return 'It asks to join a batch that is already running.';
   return null;
 }
 
@@ -330,12 +352,6 @@ ${proposal.body}`;
   return Object.entries(RISK_WORDS)
     .filter(([key, words]) => asking.has(key) && !declared.has(key) && words.test(text))
     .map(([key]) => key);
-}
-
-/** The clause naming risks the text mentions; null when there are none. */
-function namesRisks(risks: readonly string[]): string | null {
-  if (risks.length === 0) return null;
-  return `it names the ${listWords(risks)} risk${risks.length === 1 ? '' : 's'}`;
 }
 
 /** "a", "a and b", "a, b and c". */

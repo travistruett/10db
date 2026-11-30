@@ -12,6 +12,7 @@ import {
 } from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader } from './store';
+import { listTaskWindowPlaces } from './tasks';
 
 /** How many of a project's open tasks a new proposal is compared with, newest first. */
 export const OPEN_TASK_CANDIDATES = 200;
@@ -55,8 +56,9 @@ export interface TaskScope {
 }
 
 /**
- * The project's done tasks, newest first and bounded, of the same goal or tracker issue as the proposing
- * lane's task, other than that task: work that is already finished, so a proposal for it needs no answer.
+ * The project's tasks of the same goal or tracker issue as the proposing lane's task, other than that task,
+ * whose work has landed (done on the Board: a merged pull request or a finished local delivery), newest
+ * first and bounded. A task that is done but still shipping, blocked or closed without merging is not one.
  */
 export function doneTaskCandidates(
   db: DbReader,
@@ -74,6 +76,11 @@ export function doneTaskCandidates(
         ),
   ].filter((c) => c !== undefined);
   if (sameScope.length === 0) return [];
+  const landed = new Set(
+    listTaskWindowPlaces(db, projectId)
+      .filter((place) => place.settled)
+      .map((place) => place.id),
+  );
   return db
     .select({
       id: schema.tasks.id,
@@ -91,7 +98,8 @@ export function doneTaskCandidates(
     )
     .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
     .limit(OPEN_TASK_CANDIDATES)
-    .all();
+    .all()
+    .filter((task) => landed.has(task.id));
 }
 
 /**
