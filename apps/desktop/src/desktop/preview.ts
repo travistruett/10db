@@ -2,6 +2,7 @@ import {
   PickArrived,
   PickRemoved,
   PreviewShowComposer,
+  type CopyId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -21,6 +22,8 @@ export interface PreviewTarget {
   readonly taskId: TaskId;
   readonly pageLabel: string;
   readonly repoPath: string;
+  /** The pass copy the page runs in, whose own sign-in and cookie store the window uses; null for the project's app. */
+  readonly copyId: CopyId | null;
 }
 
 /** Whether this window can open a Preview: only the desktop app has one, and only on This Mac, where the app runs. */

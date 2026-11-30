@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProjectId, TaskId } from './ids';
+import { CopyId } from './local-copy';
 
 // Pick on Page spec docs/superpowers/specs/2026-11-25-10db-pick-on-page-design.md §3-§5: a pick made in
 // a project's Preview window. It is built by a page running agent-written code, checked by the shell,
@@ -100,9 +101,12 @@ export type PickRemoved = z.infer<typeof PickRemoved>;
 export const PreviewShowComposer = z.strictObject({ taskId: TaskId });
 export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
 
-/** The daemon's answer to a preview's sign-in: never a credential. */
+/**
+ * The daemon's answer to a preview's sign-in: never a credential. `copyId` names the pass copy the sign-in
+ * is kept for, whose own state file and cookie store the Preview window then uses; null for the project's own.
+ */
 export const PreviewSignInDto = z.discriminatedUnion('ok', [
-  z.strictObject({ ok: z.literal(true), signedIn: z.boolean() }),
+  z.strictObject({ ok: z.literal(true), signedIn: z.boolean(), copyId: CopyId.nullable() }),
   z.strictObject({ ok: z.literal(false), problem: z.string() }),
 ]);
 export type PreviewSignInDto = z.infer<typeof PreviewSignInDto>;

@@ -63,6 +63,7 @@ import {
   listGoalRouteScreens,
   listTaskCodexStarts,
   latestPassTurn,
+  passCopyFacts,
   listTaskPageReports,
   listTaskToolCalls,
   listWorkstreams,
@@ -310,8 +311,11 @@ export interface Pictures {
   stop(): Promise<void>;
 }
 
-/** Passes in these states hold back their afters and take no turn or before. */
-const HOLDING: readonly PassState[] = [PassState.Closing, PassState.Abandoning];
+/**
+ * Passes in these states hold back their afters and take no turn or before. A closing pass is not one:
+ * its pages are shot in its own copy, which stands until the close ends.
+ */
+const HOLDING: readonly PassState[] = [PassState.Abandoning];
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -727,14 +731,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
   async function resolveSite(
     kind: ScreenKind,
     taskId: TaskId | null,
+    passId: PassId | null,
     project: ProjectDto,
     port: number,
     signal: AbortSignal,
   ): Promise<PictureSite | null> {
-    // Every picture of a pass page, its before included, is of the pass's own copy; a copy that is not
-    // ready has no app to shoot.
-    if (taskId !== null && passOfTask(db, taskId) !== null) {
-      const copy = copyOfTask(db, taskId);
+    // Every picture of a pass page, its before included, is of the pass's own copy, never the shared
+    // app; a copy that is not ready has no app to shoot.
+    if (passId !== null) {
+      const copy = copyOfPass(db, passId);
       return copy?.appUrl == null ? null : { appUrl: copy.appUrl, copy };
     }
     const shared = shootableAddress(project.id, port);
@@ -765,8 +770,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     projectId: ProjectId,
     port: number,
     taskId: TaskId,
+    passId: PassId | null,
   ): boolean {
     if (site.copy === null) return shootableAddress(projectId, port) === site.appUrl;
+    if (passId !== null) return copyOfPass(db, passId)?.appUrl === site.appUrl;
     if (site.copy.appUrl !== null) return copyOfTask(db, taskId)?.appUrl === site.appUrl;
     return getProject(db, projectId).copyAppCommand !== null && !onDaemon(site.appUrl, port);
   }
@@ -794,7 +801,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     ]);
     if (port === null || stopped()) return 0;
     // A pass page's picture needs only its copy's app, which resolveSite finds.
-    if (passOfTask(db, task.id) === null && shootableAddress(project.id, port) === null)
+    if (request.passId === null && shootableAddress(project.id, port) === null)
       return skip("the project has no app address, or it names 10db's own port");
     // A copy task's after may be asked when it is done and again when its copy ships: one is kept.
     if (
@@ -815,7 +822,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       reportedFor(request.kind, task, request.turnId, request.passId !== null),
     );
     if (targets.length === 0) return skip('the task names no page route that loads');
-    const site = await resolveSite(request.kind, task.id, project, port, signal);
+    const site = await resolveSite(request.kind, task.id, request.passId, project, port, signal);
     if (stopped()) return 0;
     if (site === null) return skip('there is no app to shoot');
     const { appUrl } = site;
@@ -832,7 +839,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     let storageState = readStorageState(deps.dataDir, project.id, copyId);
     if (storageState === null && project.devLoginCommand !== null) {
-      if (!siteStands(site, project.id, port, task.id)) return skip('the app address changed');
+      if (!siteStands(site, project.id, port, task.id, request.passId))
+        return skip('the app address changed');
       storageState = await runSignIn(project, signal, site);
       if (stopped()) return 0;
       if (storageState === null) return skip('the browser could not be signed in');
@@ -844,7 +852,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const devUi = devUiFor(appUrl, port);
     for (const target of targets) {
       const shoot = (state: StorageState | null): Promise<Shot> =>
-        siteStands(site, project.id, port, task.id)
+        siteStands(site, project.id, port, task.id, request.passId)
           ? deps.camera.shoot({ appUrl, ...target, storageState: state, devUi, signal })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
       const startedAt = deps.clock.now().getTime();
@@ -857,7 +865,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         !redirectingRoutes.has(redirects)
       ) {
         signedInAgain = true;
-        if (!siteStands(site, project.id, port, task.id)) return skip('the app address changed');
+        if (!siteStands(site, project.id, port, task.id, request.passId))
+          return skip('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
         if (storageState === null) return skip('the browser could not be signed in again');
@@ -1201,7 +1210,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // A worktree's own preview answers already, its sign-in shared with the app's: cookies on this Mac's loopback span ports.
       const site =
         given === undefined
-          ? await resolveSite(ScreenKind.After, input.taskId ?? null, project, port, abort.signal)
+          ? await resolveSite(
+              ScreenKind.After,
+              input.taskId ?? null,
+              input.taskId === undefined ? null : passOfTask(db, input.taskId),
+              project,
+              port,
+              abort.signal,
+            )
           : { appUrl: given, copy: null };
       if (site === null) return none("the separate copy's own app did not come up");
       const { appUrl } = site;
@@ -1361,20 +1377,24 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // the shared one.
     const open = findOpenPass(db, projectId);
     const copy = open === undefined ? null : copyOfPass(db, open.id);
+    // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
+    if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
+      return { ok: false, problem: "The pass's app is starting" };
     if (copy?.appUrl == null) {
       if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
       if (shootableAddress(project.id, port) === null)
         return { ok: false, problem: APP_URL_IS_DAEMON };
     } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
+    const copyId = copy?.copyId ?? null;
     const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
-    if (project.devLoginCommand === null) return { ok: true, signedIn: false };
+    if (project.devLoginCommand === null) return { ok: true, signedIn: false, copyId };
     if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true };
+      return { ok: true, signedIn: true, copyId };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true };
+      if (state !== null) return { ok: true, signedIn: true, copyId };
       return {
         ok: false,
         problem: abort.signal.aborted

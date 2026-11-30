@@ -56,7 +56,6 @@ function livePass(project: ProjectDto, appUrl: string): PassId {
       baseBranch: 'main',
       repo: null,
       taskIds: [],
-      dirt: [],
     });
     patchPassCopy(ctx, pass.id, {
       state: PassCopyState.Ready,
@@ -82,7 +81,7 @@ describe('the origins that are 10db’s own dev UI', () => {
 
     store.write((ctx) => {
       setClosePlan(ctx, passId, { token: 't', pages: [], files: [], shared: [] });
-      closePass(ctx, passId, { settled: true });
+      closePass(ctx, passId, { settled: false });
     });
     expect([...devUiOrigins(store.db, CONFIGURED)]).toEqual([CONFIGURED]);
   });

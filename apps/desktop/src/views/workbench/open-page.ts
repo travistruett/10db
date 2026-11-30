@@ -130,7 +130,8 @@ interface Address {
 
 /** The app address and the route to open, or why there are none. */
 function addressOf(target: OpenPageTarget): Address {
-  if (target.appUrl === null) throw new Error('No app address is set for this project.');
+  if (target.appUrl === null)
+    throw new Error("The pass's app is starting, so the page has no address yet.");
   if (target.route === null) throw new Error('This page names no route.');
   return { appUrl: target.appUrl, route: target.route };
 }
@@ -183,7 +184,11 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
           : error instanceof Error
             ? error.message
             : String(error),
-        failure: unreachable ? OpenFailure.Daemon : setup ? OpenFailure.Setup : OpenFailure.Other,
+        failure: unreachable
+          ? OpenFailure.Daemon
+          : setup && target.appUrl !== null
+            ? OpenFailure.Setup
+            : OpenFailure.Other,
         action,
       });
     }
@@ -200,7 +205,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       await openAppPage(address.appUrl, address.route, (url) =>
         handed === null
           ? url
-          : handOffTo(url, originOf(address.appUrl), { url: connection.url, token: handed.token }),
+          : handOffTo(url, appOrigin, { url: connection.url, token: handed.token }),
       );
       rememberOpened(target.passId, target.taskId);
       setOpenedHere((held) => new Set(held).add(key));
@@ -279,6 +284,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
               taskId: target.taskId,
               pageLabel: about.label,
               repoPath: about.repoPath,
+              copyId: signIn.copyId,
             });
           })
       : null;
