@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -663,6 +664,91 @@ describe("git guard with another session's work already staged", () => {
       );
     } finally {
       retry.remove();
+    }
+  });
+
+  it('covers a staged file named by an absolute path, through a symlink or not', () => {
+    // On macOS the temp directory is itself reached through a symlink (/var to /private/var), and
+    // the link made here does the same on Linux.
+    const layout = mkdtempSync(join(tmpdir(), '10db-guard-link-'));
+    try {
+      const link = join(layout, 'link');
+      symlinkSync(dirty, link);
+      const real = realpathSync(dirty);
+      expectOutcomes(
+        [
+          ['through a symlink', `git add ${link}/other.ts && git commit -m 'x'`, 'allow'],
+          ['by its real path', `git add ${real}/other.ts && git commit -m 'x'`, 'allow'],
+          ['as the cwd is written', `git add ${dirty}/other.ts && git commit -m 'x'`, 'allow'],
+          ['another file still sweeps it in', `git add ${link}/a.ts && git commit -m 'x'`, 'deny'],
+        ],
+        dirty,
+      );
+    } finally {
+      rmSync(layout, { recursive: true, force: true });
+    }
+  });
+});
+
+// A merge stopped on conflicts: every path in `files` conflicts, those in `resolved` are then
+// written without markers, and incoming.ts merged cleanly, so it is staged too.
+function conflictedMerge(files: string[], resolved: string[]): ThrowawayRepo {
+  const repo = createThrowawayRepo('10db-guard-merge');
+  for (const file of files) repo.stage(file, 'base\n');
+  repo.commit('base');
+  repo.git('checkout', '-q', '-b', 'theirs');
+  for (const file of files) repo.stage(file, 'theirs\n');
+  repo.stage('incoming.ts', 'new\n');
+  repo.commit('theirs');
+  repo.git('checkout', '-q', 'feat/x');
+  for (const file of files) repo.stage(file, 'ours\n');
+  repo.commit('ours');
+  expect(() => {
+    repo.git('merge', '-q', 'theirs');
+  }).toThrow();
+  for (const file of resolved) writeFileSync(join(repo.dir, file), 'both\n');
+  return repo;
+}
+
+describe('git guard finishing a merge that stopped on conflicts', TABLE, () => {
+  it('lets a commit through when the command names every conflicted path, resolved', () => {
+    const repo = conflictedMerge(['a.ts', 'src/c.ts'], ['a.ts', 'src/c.ts']);
+    try {
+      const subject = "git commit -m 'chore: merge theirs'";
+      expectOutcomes(
+        [
+          ['every conflicted path named', `git add a.ts src/c.ts && ${subject}`, 'allow'],
+          ['one conflicted path left out', `git add a.ts && ${subject}`, 'deny'],
+          ['no path named', subject, 'deny'],
+          ['only the clean path named', `git add incoming.ts && ${subject}`, 'deny'],
+          ['from a subdirectory', `cd src && git add ../a.ts c.ts && ${subject}`, 'allow'],
+        ],
+        repo.dir,
+      );
+      expect(runHook(bash(`git add a.ts && ${subject}`, repo.dir)).reason).toContain('src/c.ts');
+      // A retry after an earlier add already resolved the paths in the index.
+      repo.git('add', 'a.ts', 'src/c.ts');
+      expectOutcomes(
+        [
+          ['a retry naming them again', `git add a.ts src/c.ts && ${subject}`, 'allow'],
+          ['a retry naming none', subject, 'deny'],
+        ],
+        repo.dir,
+      );
+    } finally {
+      repo.remove();
+    }
+  });
+
+  it('refuses a merge commit while a named path still holds conflict markers', () => {
+    const repo = conflictedMerge(['a.ts', 'b.ts'], ['a.ts']);
+    try {
+      const command = "git add a.ts b.ts && git commit -m 'chore: merge theirs'";
+      const { outcome, reason } = runHook(bash(command, repo.dir));
+      expect(outcome).toBe('deny');
+      expect(reason).toContain('b.ts');
+    } finally {
+      repo.remove();
     }
   });
 });
