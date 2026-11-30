@@ -25,3 +25,9 @@
   port when the shared address started answering instead), answers why, which `check_design` passes to the lane.
   It needs Allow localhost. The check stops it in `finally`; the lane's session signal and shutdown stop it too.
 - A hold (`hold(projectId, say)`): an on-demand picture keeps the preview up with no pass open for 5 minutes past the last ask (`holdMs`), then `reconcile` ends it unless a pass is open. `hold` waits for the app to answer, at most 60 s (`holdAnswerWithinMs`), and stops early when nothing runs to serve it. With no pass, what a header notice would say goes to the hold's `say` (a line on the plan's transcript) instead.
+- Served command (`serve-command.ts` pure, `serve-inputs.ts` reads): `webPackageOf` picks the
+  nearest package with a `dev`, the preview command's script or `start` for the page files (most files wins);
+  `inferServeCommand` runs a single-command script through `<pm> <in-package flag> exec <cmd>` with its own port and
+  host args replaced by the framework's table, and runs a chained or unreadable script by name with `PORT` alone
+  (`namesPort: false`). `readServePackages` reads every `package.json` at the start commit through the
+  `PackageJsonFields` schema; a file that doesn't parse counts as absent, and a copy's working tree is never read.
