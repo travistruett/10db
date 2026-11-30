@@ -15,7 +15,6 @@ import {
   getWorkstream,
   getWorkstreamRow,
   listWorkstreams,
-  passHoldingFolder,
   passHoldingTask,
   type DbReader,
 } from '@10db/db';
@@ -81,7 +80,7 @@ export type KeptWorkGateContext = Pick<
 
 /**
  * Whether `run` waits for its task's saved work: it is queued, its task has saved work and no pass
- * holds the task, its batch, if it has one, is open, and no pass holds the Your folder it runs in.
+ * holds the task, and its batch, if it has one, is open.
  */
 function waitsForPutBack(
   db: DbReader,
@@ -93,8 +92,7 @@ function waitsForPutBack(
     return false;
   const batch = run.batchId === null ? null : getBatch(db, run.batchId);
   if (batch !== null && batch.state !== BatchState.Open) return false;
-  // In Your folder while a pass holds it, W9 holds the run; its work goes back after.
-  return !(batch?.worktreePath == null && passHoldingFolder(db, run.projectId) !== undefined);
+  return true;
 }
 
 /**

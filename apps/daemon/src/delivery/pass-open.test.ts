@@ -24,19 +24,17 @@ import {
   getTask,
   getWorkstream,
   insertWorkstream,
-  patchTask,
   schema,
   transitionWorkstream,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { waitFor } from '../../test/fixtures';
-import { openPassInFolder } from '../../test/open-pass-in-folder';
+import { openPassInCopy } from '../../test/open-pass-in-copy';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { worktreeLockReason } from './worktree-cut';
 import { resumePassWork, startAbandon, type SignOffDeps, type TakeOutDeps } from '../pass';
-import { PASS_HOLDS_FOLDER_REASON } from '../placement';
 import { systemProcesses } from '../recovery';
 import {
   createPassCopyRuns,
@@ -48,8 +46,8 @@ import {
   type PutBackKeptWork,
 } from './index';
 
-// Workbench spec §5.1, §5.3 (W9), §5.5: a pass opens on Your folder, at its HEAD, with its batch,
-// its dirt record and its page claims; its batch never ships itself.
+// Workbench spec §5.1, §5.5: a pass opens in its own copy, with its batch and its page claims; its
+// batch never ships itself. Your folder is not the pass's business.
 
 const PAGES: Partial<ProjectInput> = {
   areas: [
@@ -74,7 +72,7 @@ function harness(project: Partial<ProjectInput> = {}, trigger = true): DeliveryH
 }
 
 function open(tasks: readonly TaskDto[], extra: Partial<PassOpenInput> = {}) {
-  return openPassInFolder(
+  return openPassInCopy(
     h.ctx,
     { projectId: h.project.id, name: 'Polish pages', taskIds: tasks.map((t) => t.id), ...extra },
     LEASE,
@@ -205,14 +203,14 @@ describe("a pass's batch", () => {
     expect(getWorkstream(h.store.db, ws.id).state).toBe('DONE');
   });
 
-  it("is refused by Ship, Ship anyway, Ship without it and Abandon, and left to its pass by start-up's recovery when the folder is off its branch", async () => {
+  it('is refused by Ship, Ship anyway, Ship without it and Abandon, which only its pass may do', async () => {
     harness({}, false);
     const task = page('People: UI work', ['people']);
     const opened = await open([task]);
     const ws = runOf(task);
     if (!ws) throw new Error('the pass task has no workstream');
     h.settle(ws.id, 'DONE');
-    // Only its pass ships or abandons it: each refusal leaves the batch and the folder as they were.
+    // Only its pass ships or abandons it: each refusal leaves the batch as it was.
     for (const { name, act } of [
       { name: 'Ship', act: () => h.shipper.ship(opened.batch.id) },
       { name: 'Ship anyway', act: () => h.shipper.shipAnyway(opened.batch.id) },
@@ -222,15 +220,7 @@ describe("a pass's batch", () => {
       expect.soft(act, name).toThrow(/UI Workbench pass/);
       await h.jobs.idle();
       expect.soft(getBatch(h.store.db, opened.batch.id).state, name).toBe('OPEN');
-      expect.soft(h.git$('symbolic-ref', '--short', 'HEAD'), name).toBe(opened.batch.branch);
     }
-
-    // The builder switched the folder while the daemon was down.
-    h.git$('switch', '-q', 'main');
-    const report = await recover();
-    expect(report.failed).toEqual([]);
-    expect(getBatch(h.store.db, opened.batch.id).state).toBe('OPEN');
-    expect(h.cards()).toEqual([]);
   });
 });
 
@@ -245,24 +235,6 @@ describe('a pass task', () => {
     expect(() => h.starter.startTask(task.id)).toThrow(/in the UI Workbench pass "Polish pages"/);
     await h.jobs.idle();
     expect(runOf(task)?.id).toBe(ws.id);
-  });
-});
-
-describe('other work in Your folder while a pass is open (W9)', () => {
-  it('starts a folder task in a separate copy, saying why, and refuses one the builder placed in the folder', async () => {
-    harness({}, false);
-    await open([page('People: UI work', ['people'])]);
-    const proposed = h.addTask('Ordinary', { areas: ['src'] });
-    const batch = h.starter.startTask(proposed.id);
-    expect(batch.worktreePath).not.toBeNull();
-    expect(getTask(h.store.db, proposed.id)).toMatchObject({
-      workspaceMode: 'worktree',
-      placementReason: PASS_HOLDS_FOLDER_REASON,
-    });
-    const placed = h.addTask('Placed', { areas: ['src'] });
-    h.state.write((w) => patchTask(w, placed.id, { workspaceMode: 'shared' }));
-    expect(() => h.starter.startTask(placed.id)).toThrow(/UI Workbench pass "Polish pages"/);
-    await h.jobs.idle();
   });
 });
 
@@ -294,19 +266,18 @@ describe('a pass of one', () => {
     wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
   });
 
-  it('opens on a project with no page area, on a branch at HEAD, linking the chat, its task and the brief', async () => {
+  it('opens on a project with no page area, in a copy on its own branch, linking the chat, its task and the brief', async () => {
     harness({ areas: [{ name: 'src', globs: ['src/**'] }] });
     const startSha = h.commit('src/a.ts', 'a\n');
-    write('src/dirty.ts', 'dirt\n');
+    h.git$('push', '-q', 'origin', 'main');
     const mine = chat();
 
-    const opened = await openPassInFolder(h.ctx, wholeOf(mine.id), LEASE);
+    const opened = await openPassInCopy(h.ctx, wholeOf(mine.id), LEASE);
 
     const branch = passBranchName('Knock it out', opened.pass.id);
-    expect(h.git$('symbolic-ref', 'HEAD')).toBe(`refs/heads/${branch}`);
     expect(h.git$('rev-parse', branch)).toBe(startSha);
+    expect(h.git$('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
     expect(opened.pass).toMatchObject({ returnBranch: 'main', startSha, state: 'OPEN' });
-    expect(opened.dirt.map((d) => d.path)).toEqual(['src/dirty.ts']);
     expect(h.store.db.select().from(schema.tasks).all()).toHaveLength(1);
     const [task] = listPassTasks(h.store.db, opened.pass.id);
     if (!task) throw new Error('the pass made no task');

@@ -2538,25 +2538,6 @@ export const passes = sqliteTable(
 );
 
 /**
- * The folder's dirt when a pass opened: each path that differed from its start, with the hash of its
- * content on disk, or null for a file deleted from the folder. The content itself is held by an
- * unsigned commit at `refs/10db/passes/<pass id>/dirt`. A record, written once.
- */
-export const passDirt = sqliteTable(
-  'pass_dirt',
-  {
-    passId: text('pass_id')
-      .$type<PassId>()
-      .notNull()
-      .references(() => passes.id),
-    path: text('path').notNull(),
-    blob: text('blob'),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.passId, t.path] })],
-);
-
-/**
  * One turn of a pass task (Workbench spec §6.2, §11): from the builder message that started it to the
  * end of the agent's work on it. `ended_at` and `ending` are written together, and `settled_at` once
  * the end has been carried through, so a restart between the two finishes the turn by its `ending`.

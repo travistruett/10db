@@ -35,7 +35,7 @@ describe('foldHandEdits', () => {
     w = await openPassWorld();
     const before = await afterFirstTurn(w);
     w.write('src/settings/page.tsx', 'settings\nby the agent\nand by hand\n');
-    unlinkSync(join(w.h.repo, 'src/settings/old.tsx'));
+    unlinkSync(join(w.copy, 'src/settings/old.tsx'));
     // A secret file in the page is never kept, so the fold does not name it.
     w.write('src/settings/.env.local', 'TOKEN=1\n');
 
@@ -48,9 +48,9 @@ describe('foldHandEdits', () => {
     expect(fold.whileWorking).toBeNull();
     // The edits ride the task's kept work, on the turn's commit.
     const ref = passKeptRef(w.opened.pass.id, w.settings.id);
-    expect(fold.kept).toMatchObject({ made: true, keptSha: w.h.git$('rev-parse', ref) });
-    expect(w.h.git$('rev-parse', `${ref}^`)).toBe(before.keptSha);
-    expect(w.h.git$('show', `${ref}:src/settings/page.tsx`)).toBe(
+    expect(fold.kept).toMatchObject({ made: true, keptSha: w.git$('rev-parse', ref) });
+    expect(w.git$('rev-parse', `${ref}^`)).toBe(before.keptSha);
+    expect(w.git$('show', `${ref}:src/settings/page.tsx`)).toBe(
       'settings\nby the agent\nand by hand',
     );
     expect(notices(w)).toEqual([
@@ -80,7 +80,7 @@ describe('foldHandEdits', () => {
     w.write('src/settings/page.tsx', 'mid-turn\n');
     const fold = await foldHandEdits(w.deps, { workstreamId: w.runOf(w.settings) });
     expect(fold).toMatchObject({ byHand: [], whileWorking: null, agentNote: null });
-    expect(w.h.git$('for-each-ref', 'refs/10db/passes/')).not.toContain(w.settings.id);
+    expect(w.git$('for-each-ref', 'refs/10db/passes/')).not.toContain(w.settings.id);
     expect(notices(w)).toEqual([]);
   });
 });

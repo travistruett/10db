@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AbandonStep,
   ConflictError,
   PassClosePageChoice,
   SharedChoiceKind,
@@ -25,7 +24,6 @@ import {
   openPassTurn,
   patchProject,
   schema,
-  setAbandonStep,
   setClosePlan,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -44,8 +42,6 @@ import {
   type PassCloses,
 } from './close';
 import { closeGateOf } from './close-lists';
-import { PassFolderOffBranchError } from '../git';
-import { folderCardOpen } from './folder';
 import {
   grantSharedHold,
   joinPass,
@@ -73,12 +69,7 @@ async function closeWorld(): Promise<void> {
 afterEach(closeWorld);
 
 async function world(project: Partial<ProjectInput>) {
-  w = await openPassWorld({
-    project,
-    before: ({ write }) => {
-      write('notes.md', 'dirt from before the pass\n');
-    },
-  });
+  w = await openPassWorld({ project });
 }
 
 /** The close's deps on `base`, with 7b's real ship over the harness and its fake gh. */
@@ -150,7 +141,7 @@ async function confirm(
 
 const passState = () => getPass(w.h.store.db, w.opened.pass.id).state;
 const batchState = () => getBatch(w.h.store.db, w.opened.pass.batchId).state;
-const read = (path: string) => readFileSync(join(w.h.repo, path), 'utf8');
+const read = (path: string) => readFileSync(join(w.copy, path), 'utf8');
 const landed = () =>
   w.h
     .git$('log', '--reverse', '--format=%s', `${w.opened.pass.startSha}..${w.branch}`)
@@ -158,7 +149,7 @@ const landed = () =>
     .filter(Boolean);
 
 describe('Finish', () => {
-  it('closes a dirty folder: signs off, places, takes out, pushes, fast-forwards, and writes no other file', async () => {
+  it('closes: signs off, places, takes out, pushes, and writes no other file', async () => {
     await world({ gateCommand: 'true' });
     await twoTurns();
     w.write('docs/new.md', 'a file no page owns\n');
@@ -171,19 +162,15 @@ describe('Finish', () => {
     expect(passState()).toBe('CLOSED');
     expect(batchState()).toBe('SHIPPED');
     expect(landed()).toEqual(['Settings: UI work', 'Settings: UI work: docs/new.md']);
-    const tip = w.h.git$('rev-parse', w.branch);
-    // D8: the branch the folder came from is at the pass's tip, and the folder is back on it.
-    expect(w.h.git$('rev-parse', 'main')).toBe(tip);
-    expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    // The dirt is still there, left out; People's page is back as it was, its work kept.
-    expect(read('notes.md')).toBe('dirt from before the pass\n');
+    const tip = w.git$('rev-parse', w.branch);
+    // People's page is back as it was, its work kept.
     expect(read('src/people/page.tsx')).toBe('people\n');
-    expect(w.h.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`)).toBe(
+    expect(w.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`)).toBe(
       'People: UI work work',
     );
     expect(getTask(w.h.store.db, w.people.id).passId).toBeNull();
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('DONE');
-    expect(w.h.git$('for-each-ref', `refs/10db/passes/${w.opened.pass.id}/${w.settings.id}`)).toBe(
+    expect(w.git$('for-each-ref', `refs/10db/passes/${w.opened.pass.id}/${w.settings.id}`)).toBe(
       '',
     );
     // Pushed, and its pull request opened ready for review, never set to merge itself.
@@ -233,7 +220,7 @@ describe('Finish', () => {
         ]);
       // Step 2 stands: Settings is signed off; nothing was pushed or fast-forwarded.
       expect.soft(landed(), name).toEqual(['Settings: UI work']);
-      expect.soft(w.h.git$('symbolic-ref', '--short', 'HEAD'), name).toBe(w.branch);
+      expect.soft(w.git$('symbolic-ref', '--short', 'HEAD'), name).toBe(w.branch);
       expect.soft(getTask(w.h.store.db, w.people.id).passId === null, name).toBe(takenOut);
       // The Workbench says so in red, the log's tail under its first line.
       const said = getPassProgress(w.h.store.db, w.opened.pass.id).notices;
@@ -311,13 +298,13 @@ describe('Finish', () => {
         if (kept === null)
           expect
             .soft(
-              w.h.git$('for-each-ref', '--format=%(refname)', `refs/10db/kept/${w.people.id}`),
+              w.git$('for-each-ref', '--format=%(refname)', `refs/10db/kept/${w.people.id}`),
               name,
             )
             .toBe('');
         else
           expect
-            .soft(w.h.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`), name)
+            .soft(w.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`), name)
             .toBe(kept);
       }
     }, 240_000);
@@ -361,14 +348,14 @@ describe('Finish', () => {
         'Shared change 1 of People: UI work',
         'People: UI work',
       ]);
-      expect(w.h.git$('show', `${w.branch}:src/button.ts`)).toBe('People: UI work shared');
+      expect(w.git$('show', `${w.branch}:src/button.ts`)).toBe('People: UI work shared');
     },
   );
 
   it("closes by the fast-forward alone with no origin, settling at once, and drops the pass's Allow this offers, leaving a Send to Agent offer", async () => {
     await world({ gateCommand: null });
     await twoTurns();
-    w.h.git$('remote', 'remove', 'origin');
+    w.git$('remote', 'remove', 'origin');
     const { denied, finding } = w.h.store.write((ctx) => {
       const stopped = insertSystemNotice(ctx, w.settings.id, 'Auto mode stopped this Bash call');
       offerAllowThis(ctx, stopped.id, 'I approve this exact Bash call.');
@@ -389,7 +376,6 @@ describe('Finish', () => {
       [finding.id, true, false],
     ]);
     expect(batchState()).toBe('SHIPPED');
-    expect(w.h.git$('rev-parse', 'main')).toBe(w.h.git$('rev-parse', w.branch));
     expect(w.h.gh.prCreates()).toEqual([]);
   });
 
@@ -429,58 +415,10 @@ describe('Finish', () => {
       expect.soft(passState(), name).toBe('CLOSED');
       expect.soft(landed(), name).toEqual(['Settings: UI work']);
       expect.soft(w.h.gh.prCreates(), name).toHaveLength(1);
-      expect.soft(w.h.git$('symbolic-ref', '--short', 'HEAD'), name).toBe('main');
     }
   }, 120_000);
 
-  it('waits with the folder card while Your folder is off its branch, and goes on once it is back', async () => {
-    await world({ gateCommand: null });
-    await twoTurns();
-    w.h.git$('remote', 'remove', 'origin');
-    const tip = w.h.commit('docs/landed.md', 'on the branch\n');
-    w.h.state.write((ctx) => {
-      setClosePlan(ctx, w.opened.pass.id, { token: 't', pages: [], files: [], shared: [] });
-    });
-    w.h.git$('switch', '-q', 'main');
-    const closing = closeSteps(
-      { ...closeDeps(), folderPollMs: 20 },
-      w.opened.pass.id,
-      new AbortController().signal,
-    );
-
-    await waitFor(() => folderCardOpen(w.h.store.db, w.opened.pass));
-    expect(passState()).toBe('CLOSING');
-    expect(getPassProgress(w.h.store.db, w.opened.pass.id).closeStep).toBe(1);
-    w.h.git$('switch', '-q', w.branch);
-    await closing;
-
-    expect(passState()).toBe('SETTLED');
-    expect(folderCardOpen(w.h.store.db, w.opened.pass)).toBe(false);
-    expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(w.h.git$('rev-parse', 'main')).toBe(tip);
-  });
-
   const STOPS = [
-    {
-      name: "Your folder was off the pass's branch twice as it pushed",
-      ship: (real: CloseShip, again: () => void): Partial<CloseShip> => {
-        let refused = 0;
-        return {
-          pushPassBranch: (passId, signal) => {
-            if (refused === 2) {
-              again();
-              return real.pushPassBranch(passId, signal);
-            }
-            refused += 1;
-            return Promise.reject(
-              new PassFolderOffBranchError('/the/folder', '10db/polish', 'main'),
-            );
-          },
-        };
-      },
-      notice:
-        /^The close stopped while pushing the pass's branch: \/the\/folder is on main, not on the pass's branch 10db\/polish; switch it back \(git switch 10db\/polish\)\./,
-    },
     {
       name: 'its gate was stopped by something other than an Abandon',
       ship: (real: CloseShip, again: () => void): Partial<CloseShip> => {
@@ -507,7 +445,7 @@ describe('Finish', () => {
     },
   ];
 
-  it("goes on with Continue Close after Your folder was off the pass's branch as it pushed, or its gate was stopped by something other than an Abandon", async () => {
+  it('goes on with Continue Close after its gate was stopped by something other than an Abandon', async () => {
     for (const [at, { name, ship, notice }] of STOPS.entries()) {
       if (at > 0) await closeWorld();
       await world({ gateCommand: 'true' });
@@ -580,42 +518,6 @@ describe('Finish', () => {
     expect(getPassProgress(w.h.store.db, w.opened.pass.id).notices).toEqual([]);
   });
 
-  it("waits with the folder card when Your folder leaves the pass's branch as it lands", async () => {
-    await world({ gateCommand: 'true' });
-    await twoTurns();
-    const deps = closeDeps();
-    let switched = false;
-    const closes = createPassCloses({
-      ...deps,
-      folderPollMs: 20,
-      ship: {
-        ...deps.ship,
-        stopPassChecks: async (passId) => {
-          await deps.ship.stopPassChecks(passId);
-          // The builder switches branch just after the close first found the folder on it.
-          if (!switched) w.h.git$('switch', '-q', 'main');
-          switched = true;
-        },
-      },
-    });
-    const shown = await closes.preview(w.opened.pass.id);
-    await closes.close(w.opened.pass.id, {
-      token: shown.token,
-      pages: [{ taskId: w.settings.id, choice: PassClosePageChoice.SignOff }],
-      files: [],
-      shared: [],
-    });
-
-    await waitFor(() => folderCardOpen(w.h.store.db, w.opened.pass));
-    expect(passState()).toBe('CLOSING');
-    expect(getPassProgress(w.h.store.db, w.opened.pass.id).notices).toEqual([]);
-    w.h.git$('switch', '-q', w.branch);
-    await w.h.jobs.idle();
-
-    expect(passState()).toBe('CLOSED');
-    expect(landed()).toEqual(['Settings: UI work']);
-  });
-
   it('lets go of a hold it cannot keep, and closes', async () => {
     await world({ gateCommand: 'true' });
     await twoTurns();
@@ -638,50 +540,12 @@ describe('Finish', () => {
       .update(schema.passHolds)
       .set({ recordSha: '0'.repeat(40) })
       .run();
-    w.h.git$('update-ref', '-d', `refs/10db/passes/${w.opened.pass.id}/holds/${hold.claimId}`);
+    w.git$('update-ref', '-d', `refs/10db/passes/${w.opened.pass.id}/holds/${hold.claimId}`);
 
     await closeSteps(closeDeps(), w.opened.pass.id, new AbortController().signal);
 
     expect(passState()).toBe('CLOSED');
     expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
-  });
-
-  it('waits for Your folder before its take-outs, so the pages it takes out are put back', async () => {
-    await world({ gateCommand: 'true' });
-    await twoTurns();
-    const deps = closeDeps();
-    const closes = createPassCloses({
-      ...deps,
-      folderPollMs: 20,
-      ship: {
-        ...deps.ship,
-        gatePassTip: async (i) => {
-          const ran = await deps.ship.gatePassTip(i);
-          // The builder switches branch as the gate finishes, before any page is taken out.
-          w.h.git$('switch', '-q', 'main');
-          return ran;
-        },
-      },
-    });
-    const shown = await closes.preview(w.opened.pass.id);
-    await closes.close(w.opened.pass.id, {
-      token: shown.token,
-      pages: [
-        { taskId: w.settings.id, choice: PassClosePageChoice.SignOff },
-        { taskId: w.people.id, choice: PassClosePageChoice.TakeOut },
-      ],
-      files: [],
-      shared: [],
-    });
-
-    await waitFor(() => folderCardOpen(w.h.store.db, w.opened.pass));
-    expect(getPassProgress(w.h.store.db, w.opened.pass.id).closeStep).toBe(3);
-    w.h.git$('switch', '-q', w.branch);
-    await w.h.jobs.idle();
-
-    expect(passState()).toBe('CLOSED');
-    expect(read('src/people/page.tsx')).toBe('people\n');
-    expect(getTask(w.h.store.db, w.people.id).passId).toBeNull();
   });
 
   const REFUSALS = [
@@ -745,35 +609,6 @@ describe('Finish', () => {
     }
   }, 120_000);
 
-  it('refuses an Abandon once its fast-forward may have moved the return branch', async () => {
-    await world({ gateCommand: 'true' });
-    await twoTurns();
-    let abandon: unknown = null;
-    const deps = closeDeps();
-    await confirm({
-      ...deps,
-      git: {
-        ...deps.git,
-        moveBranchCas: async (i) => {
-          const moved = await deps.git.moveBranchCas(i);
-          // The builder asks to Abandon just as the return branch moves.
-          try {
-            w.h.state.write((ctx) => {
-              setAbandonStep(ctx, w.opened.pass.id, AbandonStep.Abandoning);
-            });
-          } catch (error) {
-            abandon = error;
-          }
-          return moved;
-        },
-      },
-    });
-
-    expect(abandon).toBeInstanceOf(ConflictError);
-    expect(passState()).toBe('CLOSED');
-    expect(w.h.git$('rev-parse', 'main')).toBe(w.h.git$('rev-parse', w.branch));
-  });
-
   it(
     "is taken over by an Abandon while its gate runs: the gate's signal is raised and the pass ends ABANDONED",
     { timeout: 120_000 },
@@ -811,7 +646,7 @@ describe('Finish', () => {
       expect(passState()).toBe('ABANDONED');
       expect(batchState()).toBe('ABANDONED');
       expect(abandoned.reverted.sort()).toEqual([w.settings.id, w.people.id].sort());
-      expect(existsSync(join(w.h.repo, 'src/settings/page.tsx'))).toBe(true);
+      expect(existsSync(join(w.copy, 'src/settings/page.tsx'))).toBe(true);
       expect(read('src/settings/page.tsx')).toBe('settings\n');
       expect(getPassChecks(w.h.store.db, w.opened.pass.id).gate.state).not.toBe('running');
     },

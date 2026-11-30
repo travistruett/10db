@@ -21,7 +21,6 @@ import {
   getProject,
   getTask,
   getWorkstreamRow,
-  listPassDirt,
   listPassTurns,
   maxGrantedSeq,
   passHoldingTask,
@@ -74,8 +73,6 @@ export interface KeptWork {
   readonly turnFiles: readonly FileChange[];
   /** The page's files against the pass branch tip. */
   readonly pageFiles: readonly FileChange[];
-  /** Page files still exactly as they were in the folder before the pass opened. */
-  readonly fromBeforePass: readonly string[];
 }
 
 /** Where a pass task's work is kept while the task is in the pass. */
@@ -201,27 +198,6 @@ async function filesBetween(
     .map((f) => ({ path: f.path, added: f.added ?? 0, removed: f.removed ?? 0 }));
 }
 
-/** The page files still holding the content the pass's dirt record took when it opened. */
-async function stillFromBeforePass(
-  db: DbReader,
-  git: Git,
-  place: PassTaskPlace,
-  pageFiles: readonly FileChange[],
-): Promise<string[]> {
-  const pages = new Set(pageFiles.map((f) => f.path));
-  const dirt = listPassDirt(db, place.pass.id).filter((d) => pages.has(d.path));
-  if (dirt.length === 0) return [];
-  const onDisk = new Map(
-    (
-      await git.hashOnDisk(
-        place.repo,
-        dirt.map((d) => d.path),
-      )
-    ).map((f) => [f.path, f.blob]),
-  );
-  return dirt.filter((d) => onDisk.get(d.path) === d.blob).map((d) => d.path);
-}
-
 /** The facts of a kept commit: the files it changed since `previous`, and the page against the tip. */
 async function factsOf(
   deps: Pick<PassWorkDeps, 'state' | 'git'>,
@@ -241,7 +217,6 @@ async function factsOf(
         ? await filesBetween(deps.git, place.repo, previous, kept.sha, mine)
         : [],
     pageFiles,
-    fromBeforePass: await stillFromBeforePass(deps.state.db, deps.git, place, pageFiles),
   };
 }
 
