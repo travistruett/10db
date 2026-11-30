@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ function input(overrides: Partial<LaneProfileInput> = {}): LaneProfileInput {
     secretFiles: [join(checkout, '.env')],
     toolchainSecrets: [join(home, '.cargo', 'credentials.toml')],
     toolchainReads: toolchainAccess(home, {}, [], { systemPrefixes: [] }).reads,
-    toolchainListings: toolchainAccess(home, {}, [], { systemPrefixes: [] }).listings,
+    toolchainPatterns: toolchainAccess(home, {}, [], { systemPrefixes: [] }).patterns,
     allowedDomains: ['github.com', '*.npmjs.org'],
     readList: [],
     extraReads: [],
@@ -148,6 +148,49 @@ describe('buildLaneProfile', () => {
         'denyWrite given',
       )
       .toEqual([gitdirFile]);
+  });
+
+  it('lists each closed tree in denyWrite once, keeping what a link or a writable path makes differ', () => {
+    const other = join(root, 'other');
+    const shared = join(root, 'shared');
+    const target = join(root, 'target');
+    const linked = join(root, 'linked');
+    for (const dir of [
+      join(other, 'sub'),
+      join(shared, 'w', 'x'),
+      join(target, 'y'),
+      join(root, 'elsewhere'),
+    ])
+      mkdirSync(dir, { recursive: true });
+    writeFileSync(join(other, '.git'), 'gitdir: x');
+    symlinkSync(join(root, 'elsewhere'), join(other, 'ln'));
+    symlinkSync(target, linked);
+    const given = input({
+      extraWrites: [join(shared, 'w')],
+      denyWrites: [
+        other,
+        join(other, '.git'),
+        join(other, 'sub'),
+        join(other, 'ln'),
+        join(other, 'missing'),
+        shared,
+        join(shared, 'w', 'x'),
+        linked,
+        join(target, 'y'),
+      ],
+    });
+    expect(buildLaneProfile(given).filesystem.denyWrite).toEqual([
+      other,
+      // A link: Codex keys it by its own path, which the covering entry's real path may not hold.
+      join(other, 'ln'),
+      join(other, 'missing'),
+      shared,
+      // A writable path lies between: Codex narrows it, where the covering entry is left alone.
+      join(shared, 'w', 'x'),
+      linked,
+      // Under a link's target: Codex's entry for the link would decide it differently.
+      join(target, 'y'),
+    ]);
   });
 
   it('drops a read-list, extra-read or extra-write entry under a protected read or that is a secret file', () => {
@@ -424,7 +467,7 @@ describe('buildLaneProfile', () => {
 
     it('allows them to be read, with the only pattern characters the profile holds', () => {
       const { allowRead } = buildLaneProfile(
-        input({ toolchainListings: [listingGrant(installs()), childListingGrant(installs())] }),
+        input({ toolchainPatterns: [listingGrant(installs()), childListingGrant(installs())] }),
       ).filesystem;
       expect(allowRead).toEqual(
         expect.arrayContaining([listingGrant(installs()), childListingGrant(installs())]),
@@ -437,17 +480,17 @@ describe('buildLaneProfile', () => {
     it('refuses any other pattern as a listing, and a pattern in the ordinary read list', () => {
       const dir = installs();
       const rows: [string, Partial<LaneProfileInput>][] = [
-        ['the root as a child listing', { toolchainListings: ['//*'] }],
-        ['a set with no leading slash', { toolchainListings: ['[/]'] }],
-        ['an empty set', { toolchainListings: [`${dir.slice(0, -1)}[]`] }],
-        ['a recursive glob', { toolchainListings: [`${dir}/**`] }],
+        ['the root as a child listing', { toolchainPatterns: ['//*'] }],
+        ['a set with no leading slash', { toolchainPatterns: ['[/]'] }],
+        ['an empty set', { toolchainPatterns: [`${dir.slice(0, -1)}[]`] }],
+        ['a recursive glob', { toolchainPatterns: [`${dir}/**`] }],
         [
           'a wildcard in the middle',
-          { toolchainListings: [`${dirname(dirname(dir))}/*/installs`] },
+          { toolchainPatterns: [`${dirname(dirname(dir))}/*/installs`] },
         ],
-        ['a set of several characters', { toolchainListings: [`${dir}[st]`] }],
-        ['a brace', { toolchainListings: [`${dir}{a,b}`] }],
-        ['a glob with no listing dir', { toolchainListings: ['/*'] }],
+        ['a set of several characters', { toolchainPatterns: [`${dir}[st]`] }],
+        ['a brace', { toolchainPatterns: [`${dir}{a,b}`] }],
+        ['a glob with no listing dir', { toolchainPatterns: ['/*'] }],
         ['a pattern in the read list', { readList: [`${dir}/*`] }],
       ];
       for (const [name, overrides] of rows)
@@ -464,7 +507,7 @@ describe('buildLaneProfile', () => {
       const kept = [listingGrant(installs()), childListingGrant(installs())];
       const { allowRead } = buildLaneProfile(
         input({
-          toolchainListings: [
+          toolchainPatterns: [
             ...kept,
             listingGrant(tool),
             childListingGrant(tool),
@@ -481,6 +524,22 @@ describe('buildLaneProfile', () => {
         listingGrant(join(home, '.cargo')),
       ])
         expect(allowRead).not.toContain(dropped);
+    });
+
+    it('refuses a read pattern that reaches a secret in any case, and keeps one that does not', () => {
+      const version = join(installs(), 'node', '26.12.0');
+      const secret = join(version, 'etc', 'npmrc');
+      const reaching = thrownBy(() =>
+        buildLaneProfile(
+          input({ toolchainPatterns: [`${installs()}/*/*/[Eb]**`], toolchainSecrets: [secret] }),
+        ),
+      );
+      expect.soft(reaching, 'reaching').toBeInstanceOf(SandboxProfileError);
+      expect.soft(reaching, 'reaching').toHaveProperty('field', 'toolchainPatterns');
+      const { allowRead } = buildLaneProfile(
+        input({ toolchainPatterns: [`${installs()}/*/*/[bi]**`], toolchainSecrets: [secret] }),
+      ).filesystem;
+      expect.soft(allowRead, 'clear').toContain(`${installs()}/*/*/[bi]**`);
     });
   });
 });

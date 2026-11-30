@@ -35,6 +35,15 @@
   plugin disabled in Claude Code) still drops without a line.
 - `findBuilderSkills` keeps a switched-off skill's name taken: a later folder of the same name, or one that folds
   to it, is left out as switched off too, so turning `~/.claude/skills/x` off never loads `~/.agents/skills/x`.
+- `readInstalledPlugins` lists the plugins Claude Code installed and then those it synced from claude.ai
+  (`~/.claude/plugins/synced/<plugin>`, id `<manifest name>@claude.ai`), so Trust can switch each off; a lane
+  and Plan set `syncClaudeAiPlugins: false` and get the synced ones from 10db's setup dir instead.
+- A lane's and Plan's skills are listed by name only where they are a plugin's or synced from claude.ai
+  (Claude Code's `skillOverrides`, inline, so the builder's own Claude Code is untouched): `setupSkillOverrides`
+  decides the synced skills and carries the builder's own overrides (all but `on`, a bare name also as
+  `yours:<name>`), and `createSetupDir` adds each kept plugin's skills, the input's listing winning. The
+  harness's, the project's and the builder's own skills keep their descriptions. Codex has no name-only form
+  (`docs/architecture/decisions/2026-11-30-sessions-list-plugin-and-synced-skills-by-name.md`).
 - Connectors are known only to the Claude session, so `planYourMcp` returns `connectorsOff` and
   `sessions/claude-session.ts` names the turned-off ones the account has in its note. Codex and Bedrock or API
   key accounts have no connectors; the switch is stored and does nothing there.

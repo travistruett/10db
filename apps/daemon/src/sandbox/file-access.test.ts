@@ -276,6 +276,62 @@ describe('readAccess', () => {
     ]);
   });
 
+  it("closes a late toolchain version's npmrcs by the secret patterns, in any case", () => {
+    const installs = () => join(home, '.local', 'share', 'mise', 'installs');
+    const late = () => join(installs(), 'node', '9.9.9');
+    const patterns = () => ({
+      secretFiles: [join(installs(), 'node', '1.0.0', 'etc', 'npmrc')],
+      secretPatterns: [
+        join(installs(), '*', '*', 'etc'),
+        join(installs(), '*', '*', 'lib', 'node_modules', 'npm', 'npmrc'),
+      ],
+    });
+    const plant = () => {
+      mkdirSync(join(late(), 'etc'), { recursive: true });
+      mkdirSync(join(late(), 'lib', 'node_modules', 'npm'), { recursive: true });
+      writeFileSync(join(late(), 'etc', 'npmrc'), '');
+      writeFileSync(join(late(), 'lib', 'node_modules', 'npm', 'npmrc'), '');
+      writeFileSync(join(late(), 'LICENSE'), '');
+    };
+    judgeRows([
+      {
+        name: 'its global npmrc',
+        setup: plant,
+        path: () => join(late(), 'etc', 'npmrc'),
+        context: patterns,
+        expected: 'protected',
+      },
+      {
+        name: 'its global npmrc in another case',
+        setup: plant,
+        path: () => join(late(), 'ETC', 'npmrc'),
+        context: patterns,
+        expected: 'protected',
+      },
+      {
+        name: "npm's builtin npmrc",
+        setup: plant,
+        path: () => join(late(), 'lib', 'node_modules', 'npm', 'npmrc'),
+        context: patterns,
+        expected: 'protected',
+      },
+      {
+        name: 'its etc dir',
+        setup: plant,
+        path: () => join(late(), 'etc'),
+        context: patterns,
+        expected: 'protected',
+      },
+      {
+        name: 'a file beside them',
+        setup: plant,
+        path: () => join(late(), 'LICENSE'),
+        context: patterns,
+        expected: 'ask',
+      },
+    ]);
+  });
+
   it("closes the sandbox roots but for the session's own temp dir, which is judged as any outside path", () => {
     judgeRows([
       {
