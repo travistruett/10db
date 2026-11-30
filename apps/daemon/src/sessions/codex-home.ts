@@ -35,6 +35,8 @@ export interface CodexHome {
   readonly emptyHome: string;
   /** Writes config.toml and guard-hook.sh when they differ, and pins the checkout untrusted. */
   prepare(checkout: string): Promise<void>;
+  /** Removes the pin `prepare` wrote for a folder that is about to go, so one-shot folders don't pile up. */
+  release(checkout: string): Promise<void>;
   /** Writes config.toml and guard-hook.sh as `prepare` does, but pins no checkout: for a process that runs no session. */
   ensureConfig(): Promise<void>;
   /** Records the hash Codex reports for 10db's hook. */
@@ -207,6 +209,17 @@ class FileCodexHome implements CodexHome {
       const real = await realpath(checkout);
       await this.writeFiles((kept) => {
         kept.projects[real] = { trust_level: 'untrusted' };
+      });
+    });
+  }
+
+  release(checkout: string): Promise<void> {
+    return this.enqueue(async () => {
+      const real = await realpath(checkout).catch(() => resolve(checkout));
+      await this.writeFiles((kept) => {
+        // `real` is the folder's own path, read from disk, never a key a caller chose.
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete kept.projects[real];
       });
     });
   }

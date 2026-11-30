@@ -11,7 +11,7 @@ export { laneToolSearchEnv } from './lane-tool-search';
 export { ClaudeAutoModeSettings } from './claude-auto-mode';
 export { codexTakeoverNotes } from './codex-takeover';
 export { capabilitiesOf, claudeCapabilities, codexCapabilities } from './capabilities';
-export { CODEX_NO_QUESTIONS, createCodexAdapter } from './codex-adapter';
+export { createCodexAdapter } from './codex-adapter';
 export { completeWithCodex, type CodexCompleteOptions } from './codex-complete';
 export { McpAuthState } from './codex-mcp-auth';
 export { CODEX_COMMANDS } from './codex-commands';
