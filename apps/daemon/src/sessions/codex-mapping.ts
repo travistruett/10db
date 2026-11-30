@@ -248,7 +248,8 @@ export function mapCodexNotification(
       state.texts.clear();
       state.reasoning.clear();
       state.calls.clear();
-      return [];
+      // The turn is a call: reported now, since its first token report may come after its first tool call.
+      return [sessionUsage(state)];
     }
     case 'item/started': {
       const parsed = ItemStarted.safeParse(n.params);

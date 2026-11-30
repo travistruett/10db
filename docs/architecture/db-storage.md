@@ -174,13 +174,14 @@ these stores. Add a line here when a migration adds or changes a store.
 
 ## Handoff measures
 
-- Handoff measures, migration 0130 (generated; checkpoint-aware handoffs spec §5, §10): what a lane spent and
+- Handoff measures, migration 0132 (generated; checkpoint-aware handoffs spec §5, §10): what a lane spent and
   where its context went, recorded so handoff rules can be compared later. No lane behaviour reads them yet.
   - `sessions` gains `calls` (one per own assistant message on Claude, one per turn on Codex; 0 default),
     `cache_write_tokens` (the part of `input_tokens` written to cache, so uncached input is
     `input_tokens - cache_write_tokens` on both providers; 0 default), `peak_context_tokens` (the largest context
     reading, written by the runner each time it rises; null until the first), `reorient_calls` (on a continuation,
-    the calls before its first edit, commit or `complete_step`; null otherwise) and `keep_reason` (null; unused
+    the calls before its first edit, commit or `complete_step` that was not refused, a Codex code-mode script's
+    included; null otherwise) and `keep_reason` (null; unused
     until a later slice). `updateSessionUsage` writes them.
   - `workstreams.handoff_arm` names the handoff rule a workstream ran under: `insertWorkstream` writes
     `percentPairArm` of the project's pair (`percent:<handoff>/<nudge>`), and the runner writes `percent` when a

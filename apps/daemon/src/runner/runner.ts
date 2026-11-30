@@ -4957,7 +4957,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             }
             // A continuation's calls before its first edit, commit or recorded step re-oriented it; the
             // call that made this one is not counted.
-            if (st.continuation && !st.reorientWritten && isReorientAct(event.call)) {
+            if (st.continuation && !st.reorientWritten && isReorientAct(event.call, capability)) {
               st.reorientWritten = true;
               const reorientCalls = Math.max(0, (st.usage?.calls ?? 1) - 1);
               opts.state.write((ctx) => {

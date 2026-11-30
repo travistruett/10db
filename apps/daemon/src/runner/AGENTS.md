@@ -46,3 +46,15 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
+- `handoff-measures.ts` holds what a lane records for comparing handoff rules (`docs/architecture/db-storage.md`,
+  "Handoff measures"); no lane behaviour reads it. On each context reading the runner's `recordContextMeasures` writes,
+  in one write and only when one of them changed, the session's `peak_context_tokens` when the reading rises past it,
+  the workstream's `handoff_arm` as `percent` once when the window is under `BAND_MIN_WINDOW_TOKENS`, and one
+  `handoff_crossings` row per line of `HANDOFF_CROSSING_LINES` the reading first reaches (`linesNewlyCrossed`), with
+  the other sessions' totals plus this session's live usage. On a continuation (a fresh session briefed from a handoff,
+  not a resume), the first call `isReorientAct` accepts writes `reorient_calls`, once: the session's `calls` at that
+  moment less the call that made it. An act is an edit, a 10db `commit` or `complete_step`, not refused; a nested call
+  counts on an agent with no subagents (Codex, where it is a code-mode script's) and not on one with them (Claude, where
+  it is a subagent's). The count needs usage to reach the runner before the call: Claude reports it on each assistant
+  message's first frame, and `mapCodexNotification` on each `turn/started`, since a turn's first token report can come
+  after its first tool call.
