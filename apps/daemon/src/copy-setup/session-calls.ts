@@ -6,7 +6,11 @@ import {
   ToolCallStatus,
   type TaskId,
 } from '@10db/contracts';
+import { basename } from 'node:path';
 import { conversationOf, listItems, type DbReader } from '@10db/db';
+import { parseShell } from '../guard';
+
+const SHELLS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 
 // What the setup session did, read from the calls its lane recorded, never from the model's word: each Bash
 // call the lane's judge let run, in order, with the exit code its tool result gave.
@@ -18,18 +22,32 @@ export interface RanCommand {
   readonly exitCode: number | null;
 }
 
+/** What Codex records a command under (`harnessTool`); Claude Code records `Bash`. */
+const CODEX_COMMAND = 'command';
+
 /**
- * The script inside a shell invocation (`/bin/zsh -lc '<script>'`), which is how Codex can record a command,
- * else the command as it is. Only a plain one-quoted or double-quoted script is unwrapped.
+ * The script inside a shell invocation (`/bin/zsh -lc '<script>'`), which is how Codex can record a command:
+ * only when 10db's own shell parser reads the whole command as exactly `<shell> -c <one literal word>`, else
+ * the command as it is.
  */
 export function unwrapShell(command: string): string {
-  const wrapped = /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+-[a-z]*c[a-z]*\s+(['"])([\s\S]*)\1\s*$/.exec(
-    command.trim(),
-  );
-  if (wrapped === null) return command;
-  const [, quote, script] = wrapped;
-  if (script === undefined) return command;
-  return quote === "'" ? script.replace(/'\\''/g, "'") : script.replace(/\\(["\\$`])/g, '$1');
+  const { segments, certain } = parseShell(command);
+  const [only] = segments;
+  if (!certain || segments.length !== 1 || only === undefined) return command;
+  const [shell, flag, script, ...rest] = only.words;
+  if (
+    shell === undefined ||
+    flag === undefined ||
+    script === undefined ||
+    rest.length > 0 ||
+    only.nested.length > 0 ||
+    only.separator !== '' ||
+    !SHELLS.has(basename(shell)) ||
+    !/^-[a-z]*c[a-z]*$/.test(flag) ||
+    only.dynamicWords[2] === true
+  )
+    return command;
+  return script;
 }
 
 /** The session's Bash calls that ran (not denied, not still running), oldest first. */
@@ -43,6 +61,7 @@ export function ranCommands(db: DbReader, taskId: TaskId): RanCommand[] {
     if (!call.success || call.data.kind !== ToolCallKind.Command) return [];
     if (call.data.status === ToolCallStatus.Denied || call.data.status === ToolCallStatus.Running)
       return [];
-    return [{ command: unwrapShell(call.data.command), exitCode: call.data.exitCode }];
+    const { command, harnessTool, exitCode } = call.data;
+    return [{ command: harnessTool === CODEX_COMMAND ? unwrapShell(command) : command, exitCode }];
   });
 }
