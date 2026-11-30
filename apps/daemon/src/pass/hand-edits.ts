@@ -44,13 +44,8 @@ export interface HandEditFold {
 /** A mark of uncertainty: a write this close to another turn is taken to be that turn's. */
 const WINDOW_SLACK_MS = 1_000;
 
-const lines = (files: readonly FileChange[], before: ReadonlySet<string>): string =>
-  files
-    .map(
-      (f) =>
-        `- ${f.path} +${String(f.added)} −${String(f.removed)}${before.has(f.path) ? ' (from before the pass)' : ''}`,
-    )
-    .join('\n');
+const lines = (files: readonly FileChange[]): string =>
+  files.map((f) => `- ${f.path} +${String(f.added)} −${String(f.removed)}`).join('\n');
 
 const count = (n: number): string => `${String(n)} file${n === 1 ? '' : 's'}`;
 
@@ -67,29 +62,29 @@ function lastWritten(repo: string, path: string): number | undefined {
 }
 
 /** The thread's notice for a fold. */
-function noticeOf(fold: HandEditFold, before: ReadonlySet<string>): string {
+function noticeOf(fold: HandEditFold): string {
   const parts: string[] = [];
   if (fold.byHand.length > 0)
     parts.push(
-      `You edited ${count(fold.byHand.length)} by hand; ${fold.byHand.length === 1 ? 'it is' : 'they are'} kept with this page:\n${lines(fold.byHand, before)}`,
+      `You edited ${count(fold.byHand.length)} by hand; ${fold.byHand.length === 1 ? 'it is' : 'they are'} kept with this page:\n${lines(fold.byHand)}`,
     );
   if (fold.whileWorking)
     parts.push(
-      `${count(fold.whileWorking.files.length)} changed outside this page's turns, while ${fold.whileWorking.lanes.join(' and ')} was working:\n${lines(fold.whileWorking.files, before)}`,
+      `${count(fold.whileWorking.files.length)} changed outside this page's turns, while ${fold.whileWorking.lanes.join(' and ')} was working:\n${lines(fold.whileWorking.files)}`,
     );
   return parts.join('\n\n');
 }
 
 /** What the agent is told of a fold, ahead of the builder's message. */
-function agentNoteOf(fold: Omit<HandEditFold, 'agentNote'>, before: ReadonlySet<string>): string {
+function agentNoteOf(fold: Omit<HandEditFold, 'agentNote'>): string {
   const parts: string[] = [];
   if (fold.byHand.length > 0)
     parts.push(
-      `The builder edited these files by hand since your last turn. Keep their changes:\n${lines(fold.byHand, before)}`,
+      `The builder edited these files by hand since your last turn. Keep their changes:\n${lines(fold.byHand)}`,
     );
   if (fold.whileWorking)
     parts.push(
-      `These files changed outside your turns, while ${fold.whileWorking.lanes.join(' and ')} was working. Keep their changes too:\n${lines(fold.whileWorking.files, before)}`,
+      `These files changed outside your turns, while ${fold.whileWorking.lanes.join(' and ')} was working. Keep their changes too:\n${lines(fold.whileWorking.files)}`,
     );
   return parts.join('\n\n');
 }
@@ -156,7 +151,6 @@ export async function foldHandEdits(
     }
   }
   const kept = await keepTurnWork(deps, { workstreamId: input.workstreamId, turnId: null });
-  const before = new Set(kept.fromBeforePass);
   const found = {
     kept,
     byHand,
@@ -165,7 +159,7 @@ export async function foldHandEdits(
         ? null
         : { lanes: [...lanes].map((id) => getTask(db, id).title).sort(), files: whileWorking },
   };
-  const fold: HandEditFold = { ...found, agentNote: agentNoteOf(found, before) };
-  deps.state.write((ctx) => insertSystemNotice(ctx, taskId, noticeOf(fold, before)));
+  const fold: HandEditFold = { ...found, agentNote: agentNoteOf(found) };
+  deps.state.write((ctx) => insertSystemNotice(ctx, taskId, noticeOf(fold)));
   return fold;
 }

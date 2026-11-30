@@ -235,7 +235,6 @@ import {
   livePassViews,
   openTurn,
   openFailure,
-  openWhenBusy,
   postFirstMessages,
   passStartPreview,
   passView,
@@ -243,7 +242,6 @@ import {
   TakeOutWithin,
   taskTurns,
   turnLog,
-  type OpenWhenBusyDeps,
   type PassCloses,
   type PassJoined,
   type TakeOutInput,
@@ -443,12 +441,8 @@ export function createServices(deps: {
   readonly sizing: Pick<SizingService, 'settled'>;
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
-  /** What `openPass` with `whenBusy` needs: who holds the folder, the open that waits, and a chat's stop. */
-  readonly openWhenBusy: OpenWhenBusyDeps;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
   readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
-  /** What the database alone refuses an open of these pages, thrown before a pass is answered as waiting. */
-  readonly checkPassOpen: (input: PassOpenInput) => void;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -699,8 +693,6 @@ export function createServices(deps: {
     listArchivedProjects: () => listArchivedProjects(db),
     archiveProject(projectId) {
       refuseArchiveWhileRunning(db, projectId);
-      // A pass waiting to open holds no work yet, so it is cancelled rather than refused.
-      deps.openWhenBusy.pendingOpens.cancel(projectId);
       // The preview and the hazard look stop on the change this write announces.
       deps.state.write((ctx) => {
         archiveProject(ctx, projectId);
@@ -850,45 +842,25 @@ export function createServices(deps: {
         reach,
       );
     },
-    openPass(projectId, input) {
+    async openPass(projectId, input) {
       refuseArchived(db, projectId);
-      return openWhenBusy(deps.openWhenBusy, {
-        projectId,
-        name: input.name,
-        chatId: null,
-        whenBusy: input.whenBusy,
-        check: () => {
-          deps.checkPassOpen({
-            projectId,
-            name: input.name,
-            taskIds: input.taskIds,
-            ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
-            ...(input.pages === undefined ? {} : { pages: input.pages }),
-            ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
-          });
-        },
-        open: async (wait) => {
-          let opened: PassOpened;
-          try {
-            opened = await deps.openPass({
-              projectId,
-              name: input.name,
-              taskIds: input.taskIds,
-              ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
-              ...(input.pages === undefined ? {} : { pages: input.pages }),
-              ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
-              ...(wait === undefined ? {} : { wait }),
-            });
-          } catch (error) {
-            throw openFailure(error);
-          }
-          postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
-          deps.scheduler.requestTick();
-          return { ...opened, dirt: [...opened.dirt], waiting: [...opened.waiting] };
-        },
-      });
+      let opened: PassOpened;
+      try {
+        opened = await deps.openPass({
+          projectId,
+          name: input.name,
+          taskIds: input.taskIds,
+          ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
+          ...(input.pages === undefined ? {} : { pages: input.pages }),
+          ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+        });
+      } catch (error) {
+        throw openFailure(error);
+      }
+      postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
+      deps.scheduler.requestTick();
+      return { ...opened, waiting: [...opened.waiting] };
     },
-    cancelPendingOpen: (projectId) => deps.openWhenBusy.pendingOpens.cancel(projectId),
     passView: (passId) => passView(db, passId),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);

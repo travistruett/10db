@@ -19,7 +19,7 @@ import { chatBranchName, isTenDbBranch, refuseOwnBranch } from './git-names';
 import { gitSteps } from './git-steps';
 
 // Sessions spec §7.3: a chat changes git in Your folder through these tools, which run only while its turn
-// holds the folder, never on 10db's branches, and never while a closed pass waits for its pull request.
+// holds the folder, and never on 10db's branches.
 
 export interface ChatGitToolsDeps {
   readonly git: Pick<
@@ -100,11 +100,6 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatGitSession) {
       throw new ConflictError(gitNeedsFolder(holder));
     }
     const others = deps.folderHold.holders(projectId, chatId);
-    const closed = others.find((h) => h.kind === FolderHolderKind.PassClosed);
-    if (closed !== undefined)
-      throw new ConflictError(
-        `Git in your checkout waits: ${holderWords(closed)}. Its branch is the checkout's until then.`,
-      );
     const repo = deps.repoOf(projectId);
     await refuseOwnBranch(deps.git, repo, 'Your checkout');
     return {

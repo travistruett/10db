@@ -94,7 +94,6 @@ async function openPage(
       baseBranch: 'main',
       repo: null,
       taskIds: [t.id],
-      dirt: [],
     });
     const w = insertWorkstream(ctx, t.id, {
       batchId: opened.batch.id,

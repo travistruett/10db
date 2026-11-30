@@ -1,7 +1,6 @@
 import { reserveGitNaming } from './folder-wait';
 import {
   ACTIVE_STATES,
-  kindsOfTask,
   BatchStartInput,
   BatchState,
   ConflictError,
@@ -29,13 +28,11 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
-  BUILDER_CHOSE_PLACEMENT,
   deleteCuttingBatch,
   findUnfinishedBatch,
   copyInProgressOf,
   getBatch,
   getBoardColumn,
-  listKinds,
   getProject,
   getTask,
   getWorkstream,
@@ -50,16 +47,13 @@ import {
   listWorkstreams,
   patchBatch,
   patchLocalCopy,
-  passHoldingFolder,
   passHoldingTask,
   patchTask,
-  placeTaskByRule,
   setBatchNotice,
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
 import { githubRepoOf } from '../github';
-import { proposePlacement, type PlacementProposal } from '../placement';
 import {
   insertJoinedWorkstream,
   insertPlannedWorkstream,
@@ -494,16 +488,10 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const tasks = input.taskIds.map((id) => getTask(db, id));
     for (const task of tasks) checkStartable(project, task);
     // Phase 1: every part is checked before any is written, so a refused start leaves no batch.
-    const { steps, placement, proposals } = prepare(project, input, tasks, undefined, apart);
+    const { steps, placement } = prepare(project, input, tasks, undefined, apart);
     // Phase 2: one transaction writes each task's placement and every batch, then the jobs queue.
     const batches = ctx.state.write((w) => {
       for (const task of tasks) {
-        const proposal = proposals.get(task.id);
-        // The placement rule moved it, so the task says why, as a task the rule placed at its making.
-        if (proposal) {
-          placeTaskByRule(w, task.id, proposal);
-          continue;
-        }
         const mode = placement(task);
         if (task.workspaceMode !== mode) patchTask(w, task.id, { workspaceMode: mode });
       }
@@ -536,8 +524,6 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
   ): {
     steps: StartStep[];
     placement: (task: TaskDto) => WorkspaceMode;
-    /** Tasks the placement rule moves out of Your folder at this start, with why. */
-    proposals: ReadonlyMap<TaskId, PlacementProposal>;
   } {
     if (input.batchId !== undefined) {
       const copy = copyBatchOf(project, input.batchId);
@@ -548,14 +534,12 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         return {
           steps: [prepareJoinWorktree(project, copy, tasks)],
           placement: () => WorkspaceMode.Worktree,
-          proposals: new Map(),
         };
       }
       // Anything else is the shared batch's join, or a refusal saying why it can't be.
       return {
         steps: [prepareShared(project, input.title, input.batchId, tasks, ending)],
         placement: () => WorkspaceMode.Shared,
-        proposals: new Map(),
       };
     }
     refuseCrossPlacementDependency(tasks, (card, taskIds) => {
@@ -575,9 +559,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         ? prepareJoinWorktree(project, batch, joining)
         : prepareShared(project, batch.title, batch.id, joining, ending);
     });
-    const proposals = passProposals(project, landings.rest);
-    const inCopy = (task: TaskDto): boolean =>
-      task.workspaceMode === WorkspaceMode.Worktree || proposals.has(task.id);
+    const inCopy = (task: TaskDto): boolean => task.workspaceMode === WorkspaceMode.Worktree;
     // A task that ships with its goal joins the goal's open batch when it can; else it starts as usual.
     const shipping = goalShipping(db, project);
     const goalJoins = new Map<BatchId, { batch: BatchDto; tasks: TaskDto[] }>();
@@ -603,9 +585,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const goalJoinSteps = [...goalJoins.values()].map(({ batch, tasks: joining }) =>
       prepareJoinWorktree(project, batch, joining, true),
     );
-    const inFolder = unjoined.filter(
-      (task) => task.workspaceMode === WorkspaceMode.Shared && !proposals.has(task.id),
-    );
+    const inFolder = unjoined.filter((task) => task.workspaceMode === WorkspaceMode.Shared);
     const inCopies = unjoined.filter(inCopy);
     // Everything this request makes, so no batch of it counts another's tasks as use of its branch.
     const sameStart: SameStart = { tasks: new Set(tasks.map((t) => t.id)), batches: new Set() };
@@ -624,9 +604,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
           goalPairs(inCopies, shipping),
         ),
       ],
-      placement: (task) =>
-        joinedMode.get(task.id) ?? proposals.get(task.id)?.workspaceMode ?? task.workspaceMode,
-      proposals,
+      placement: (task) => joinedMode.get(task.id) ?? task.workspaceMode,
     };
   }
 
@@ -642,34 +620,6 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         batch,
         tasks: listWorkstreams(db, { batchId: batch.id }).map((w) => getTask(db, w.taskId)),
       }));
-  }
-
-  /**
-   * While a Workbench pass holds Your folder (W9), the tasks set to work there that the builder did
-   * not place there go to a separate copy instead, as the placement rule proposes. One the builder
-   * placed in the folder stays, and the shared start refuses it saying why.
-   */
-  function passProposals(
-    project: ProjectDto,
-    tasks: readonly TaskDto[],
-  ): Map<TaskId, PlacementProposal> {
-    const proposals = new Map<TaskId, PlacementProposal>();
-    if (passHoldingFolder(db, project.id) === undefined) return proposals;
-    const kinds = listKinds(db);
-    for (const task of tasks) {
-      if (task.workspaceMode !== WorkspaceMode.Shared) continue;
-      if (task.placementReason === BUILDER_CHOSE_PLACEMENT) continue;
-      const proposal = proposePlacement(
-        { ...project, passHoldsFolder: true },
-        {
-          areas: task.areas,
-          kinds: kindsOfTask(task.kinds, kinds),
-          workspaceMode: WorkspaceMode.Shared,
-        },
-      );
-      if (proposal.workspaceMode === WorkspaceMode.Worktree) proposals.set(task.id, proposal);
-    }
-    return proposals;
   }
 
   /**
@@ -704,14 +654,6 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     ending: BatchId | undefined,
     sameStart?: SameStart,
   ): StartStep {
-    // Nothing else starts in Your folder while a pass holds it (W9), its own batch included.
-    const pass = passHoldingFolder(db, project.id);
-    if (pass) {
-      const titles = tasks.map((t) => t.title).join(', ');
-      throw new ConflictError(
-        `Your folder is in the UI Workbench pass "${pass.name}", so ${titles} can't start there until the pass closes. Set ${tasks.length === 1 ? 'it' : 'them'} to a separate copy, or start ${tasks.length === 1 ? 'it' : 'them'} once the pass has closed.`,
-      );
-    }
     // Nothing starts in Your folder while a separate copy's landing may have half written it.
     const landing = copyInProgressOf(db, project.id);
     const landingCopy = landing === null ? null : getLocalCopy(db, landing.id);

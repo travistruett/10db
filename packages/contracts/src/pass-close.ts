@@ -116,8 +116,6 @@ export const PassClosePreviewDto = z.object({
       path: z.string(),
       added: z.int().min(0),
       removed: z.int().min(0),
-      /** The file was dirty when the pass opened. */
-      fromBeforePass: z.boolean(),
     }),
   ),
   foreignCommits: z.array(z.object({ sha: GitObjectName, subject: z.string() })),

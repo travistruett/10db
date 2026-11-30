@@ -253,7 +253,6 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     startBatch: track('startBatch'),
     listBatchWindow: track('listBatchWindow'),
     openPass: track('openPass'),
-    cancelPendingOpen: track('cancelPendingOpen'),
     passView: track('passView'),
     takeOutPage: track('takeOutPage'),
     takeOutPreview: track('takeOutPreview'),
