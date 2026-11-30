@@ -21,6 +21,12 @@ export const TranscriptLine = z.looseObject({
           input_tokens: z.number().optional(),
           cache_creation_input_tokens: z.number().optional(),
           cache_read_input_tokens: z.number().optional(),
+          cache_creation: z
+            .looseObject({
+              ephemeral_5m_input_tokens: z.number().optional(),
+              ephemeral_1h_input_tokens: z.number().optional(),
+            })
+            .optional(),
         })
         .optional(),
       content: z.union([
