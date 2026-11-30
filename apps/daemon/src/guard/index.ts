@@ -1,10 +1,13 @@
-export { judgeToolUse, stringField, type FileAccessJudge, type GuardVerdict } from './judge';
+export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
+export { stringField } from './tool-input';
+export { editPathOf, isEditTool } from './edit-path';
 export { judgePreToolUse } from './pre-tool-use';
 export { expandBraces } from './braces';
 export {
   areaMatches,
   classifyPath,
   foldPathCase,
+  hasGitPart,
   isOverLongPath,
   isSecretFileName,
   isWithin,
