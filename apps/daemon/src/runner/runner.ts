@@ -302,6 +302,8 @@ import { anotherWritersRound, readStartDirt, withoutStartDirt } from './start-di
 import {
   answerUnattended,
   areaMatches,
+  editPathOf,
+  isEditTool,
   judgePreToolUse,
   stringField,
   type GuardVerdict,
@@ -4447,7 +4449,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         judge,
         callKey: key,
         approvedKeys: unattended.approvedKeys,
-        path: stringField(input, 'file_path') ?? stringField(input, 'notebook_path'),
+        path: isEditTool(req.toolName)
+          ? editPathOf(req.toolName, input)
+          : stringField(input, 'file_path'),
         toolName: req.toolName,
       });
       if (answer.skip !== null)

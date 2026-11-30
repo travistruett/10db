@@ -34,8 +34,10 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { builderCommandLine, type BuilderRefusal, type BuilderRun, type Git } from '../git';
 import {
+  editPathOf,
   firstUnread,
   hazardHit,
+  isEditTool,
   passGitCall,
   runsInBackground,
   runsOutsideSandbox,
@@ -296,7 +298,6 @@ const OUTSIDE_NOT_AVAILABLE =
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
 const READ_FAMILY: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']);
-const EDIT_FAMILY: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 /** The Monitor input keys a card-free call may carry; any other (`ws`, or one added later) cards. */
 const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
 
@@ -447,11 +448,9 @@ function summarize(req: ToolRequest): string {
  * the write and raises no stray-write card for it. A sandboxed lane's is the real path the judge resolved.
  */
 function editedPath(req: ToolRequest, ask: Ask | null): string | null {
-  if (!EDIT_FAMILY.has(req.toolName)) return null;
+  if (!isEditTool(req.toolName)) return null;
   const [real, ...more] = ask?.realPaths ?? [];
-  return real !== undefined && more.length === 0
-    ? real
-    : (stringField(req.input, 'file_path') ?? stringField(req.input, 'notebook_path'));
+  return real !== undefined && more.length === 0 ? real : editPathOf(req.toolName, req.input);
 }
 
 /**
@@ -764,7 +763,7 @@ export function createPermissionBroker(
       // An edit's result depends on the file it lands on. Folded with another lane's, both lanes would read the
       // file on the one answer, before either writes, and the second write would match neither record.
       // A Write's content doesn't depend on the file, so Writes still fold.
-      foldPerLane: EDIT_FAMILY.has(req.toolName) && req.toolName !== 'Write',
+      foldPerLane: isEditTool(req.toolName) && req.toolName !== 'Write',
       // A conversation's card goes with its call: Claude Code cancels the call when the turn is stopped.
       // So does one that waits in the PreToolUse hook, which Claude Code may cancel.
       ...(cardGoesWith(req) ? { signal: AbortSignal.any([ctx.signal, req.signal]) } : {}),
@@ -1013,7 +1012,7 @@ export function createPermissionBroker(
     req: ToolRequest,
     sandbox: NonNullable<BrokerContext['sandbox']>,
   ): ToolDecision | Ask {
-    const path = stringField(req.input, 'file_path') ?? stringField(req.input, 'notebook_path');
+    const path = editPathOf(req.toolName, req.input);
     if (path === null) return UNJUDGED_PATH;
     try {
       const { realPath, access } = writeAccess(path, sandbox.fileAccess);
@@ -1115,7 +1114,7 @@ export function createPermissionBroker(
     if (req.toolName === 'Bash') verdict = judgeBash(req, sandbox);
     else if (req.toolName === 'Monitor') verdict = judgeMonitor(req, sandbox);
     else if (READ_FAMILY.has(req.toolName)) verdict = judgeRead(req, sandbox);
-    else if (EDIT_FAMILY.has(req.toolName)) verdict = judgeEdit(req, sandbox);
+    else if (isEditTool(req.toolName)) verdict = judgeEdit(req, sandbox);
     if (verdict === null) return askPermission(req, null, noted);
     if (isDecision(verdict)) {
       if (verdict.behavior === 'deny' || noted === undefined) return verdict;

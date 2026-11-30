@@ -141,6 +141,8 @@ describe('a chat’s edits', () => {
   it.each([
     ['a path in .git', join('.git', 'config')],
     ['a path under .git that does not exist', join('.git', 'hooks', 'pre-commit')],
+    ["a nested repository's hook", join('vendor', 'x', '.git', 'hooks', 'pre-commit')],
+    ["a submodule's gitfile", join('sub', '.git')],
     ['a file outside the checkout', join('..', 'outside', 'x')],
     ['a file reached through a link out of the checkout', join('link', 'x')],
     ['a relative path that climbs out', join('src', '..', '..', 'x')],
