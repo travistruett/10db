@@ -7,7 +7,6 @@ import {
 } from '@10db/contracts';
 import {
   getPass,
-  getProject,
   getTask,
   insertDrop,
   listHolds,
@@ -15,6 +14,7 @@ import {
   openHolds,
   type DbReader,
 } from '@10db/db';
+import { passCheckout } from '../delivery';
 import { readKeptRef } from './kept-work';
 import {
   extendChain,
@@ -114,7 +114,7 @@ export async function dropShared(
 ): Promise<DropDone> {
   const db = deps.state.db;
   const pass = getPass(db, input.passId);
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const change = listSharedChanges(db, pass.id).find((c) => c.seq === input.seq);
   if (!change) {
     // A hold that changed nothing has no change to drop.
@@ -174,7 +174,7 @@ export async function sharedUnlanded(
 ): Promise<SharedUnlandedDto[]> {
   const db = deps.state.db;
   const pass = getPass(db, input.passId);
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const changes = listSharedChanges(db, pass.id);
   const holding = openHolds(db, pass.id).filter((h) => h.taskId === input.taskId);
   const mine = changes.filter(

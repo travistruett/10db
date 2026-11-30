@@ -35,6 +35,7 @@ import { ghCall, networkCall, pushCall, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 import { shipCheck } from './local-check';
 import { createPassChecks } from './pass-checks';
+import { passCheckout } from './pass-copy';
 import type { PassSlackPost } from './slack-picture-post';
 import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-review';
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
@@ -216,7 +217,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       const result = await runGate(deps, batch, project, i.signal, beforeStart);
       if (result === null)
         return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
-      const dirty = await deps.git.changedPaths(project.repoPath);
+      const dirty = await deps.git.changedPaths(passCheckout(db, pass));
       const passed = result.exitCode === 0;
       checked.set(pass.id, { kind: 'folder', command, passed, dirty });
       // Only a close gates in the folder: its failure's notice is the close's to write, once the
@@ -462,7 +463,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       (await deps.git.filesChangedBetween(repo, base, pushed)).length === 0
     )
       await deps.git.mergeKeepingTree({
-        repo,
+        repo: passCheckout(db, pass),
         branch,
         theirs: base,
         message: `Merge ${batch.baseBranch}, which holds the merged pull request of pass "${pass.name}", into ${branch}`,

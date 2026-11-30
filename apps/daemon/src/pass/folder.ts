@@ -1,5 +1,6 @@
 import type { PassDto, PassId } from '@10db/contracts';
 import { findOpenByFoldKey, getPass, getProject, type DbReader } from '@10db/db';
+import { passCheckout } from '../delivery';
 import { flagCard, withdrawCard, CardTier, decidedByBuilder } from '../inbox';
 import { passBranch, type PassWorkDeps } from './kept-work';
 import { BuilderOwns, Urgency } from '@10db/contracts';
@@ -33,6 +34,10 @@ export function raiseFolderCard(
 ): void {
   const branch = passBranch(deps.state.db, pass);
   const where = found ?? 'a detached HEAD';
+  // The pass's copy once its batch has one; Your folder until then.
+  const db = deps.state.db;
+  const inCopy = passCheckout(db, pass) !== getProject(db, pass.projectId).repoPath;
+  const place = inCopy ? "The pass's copy" : 'Your folder';
   deps.state.write((ctx) =>
     flagCard(ctx, {
       projectId: pass.projectId,
@@ -41,9 +46,9 @@ export function raiseFolderCard(
       urgency: Urgency.High,
       closesWhen: { by: 'withdrawn', when: 'the folder is back, or the pass is abandoned' },
       decision: decidedByBuilder(BuilderOwns.YourHands),
-      title: `UI Workbench pass "${pass.name}" is waiting for Your folder`,
+      title: `UI Workbench pass "${pass.name}" is waiting for ${inCopy ? 'its copy' : 'Your folder'}`,
       body:
-        `Your folder is on ${where}, not on the pass's branch ${branch}, so no page of the pass ` +
+        `${place} is on ${where}, not on the pass's branch ${branch}, so no page of the pass ` +
         `runs a turn or keeps its work. Switch back to ${branch} to go on.` +
         (why === undefined ? '' : `\n\n10db could not switch it: ${why}`),
       foldKey: passFolderCardKey(pass.id),
@@ -52,7 +57,7 @@ export function raiseFolderCard(
       options: [
         {
           label: switchBackLabel(branch),
-          description: `Checks out ${branch} in Your folder, keeping uncommitted changes; refused while one lies where the switch writes`,
+          description: `Checks out ${branch} in ${inCopy ? "the pass's copy" : 'Your folder'}, keeping uncommitted changes; refused while one lies where the switch writes`,
         },
       ],
     }),
@@ -96,6 +101,5 @@ export function folderSeenOn(
 export async function passFolderOn(deps: PassWorkDeps, passId: PassId): Promise<boolean> {
   const db = deps.state.db;
   const pass = getPass(db, passId);
-  const { repoPath } = getProject(db, pass.projectId);
-  return folderSeenOn(deps, pass, await deps.git.currentBranch(repoPath));
+  return folderSeenOn(deps, pass, await deps.git.currentBranch(passCheckout(db, pass)));
 }

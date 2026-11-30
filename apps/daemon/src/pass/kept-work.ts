@@ -32,7 +32,7 @@ import {
   passAreasOf,
 } from '@10db/db';
 import type { Clock } from '../clock';
-import type { DeliveryJobs } from '../delivery';
+import { passCheckout, type DeliveryJobs } from '../delivery';
 import type { StateStore } from '../events';
 import {
   KeptRefMovedError,
@@ -115,7 +115,7 @@ export function passTaskPlace(db: DbReader, taskId: TaskId): PassTaskPlace {
     pass,
     task,
     project,
-    repo: project.repoPath,
+    repo: passCheckout(db, pass),
     branch: passBranch(db, pass),
   };
 }

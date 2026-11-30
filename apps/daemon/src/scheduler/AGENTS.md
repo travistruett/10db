@@ -30,3 +30,4 @@
   launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
   the runs and the claim.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
+- A pass's page launches only while the pass's checkout (`passCheckout`: its copy, else Your folder) names the pass's branch; the tick's branch snapshot and the pass's folder card read that checkout.

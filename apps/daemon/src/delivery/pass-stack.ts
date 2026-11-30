@@ -211,6 +211,8 @@ async function takeBase(
   if (branch === null) return;
   const before = await ctx.git.branchTip(project.repoPath, branch);
   const merged = await ctx.git.mergeKeepingTree({
+    // The project's checkout, not the copy: the pass above may have closed and its copy gone. The tree is
+    // unchanged and the swap names the old tip, so a copy that still stands keeps a matching index.
     repo: project.repoPath,
     branch,
     theirs: base,
