@@ -199,6 +199,8 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
       project.repoPath,
       answer.manifest,
       EvalManifestSource.Auto,
+      // An agent may record its manifest while the model is asked; a scheduled run leaves it.
+      { keepAgents: scheduled },
     );
     if (!recorded.ok) return refuse(recorded.message);
     return { ok: true };
