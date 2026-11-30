@@ -367,6 +367,15 @@ export async function preparePassCopy(
       fail(PassCopyStep.Setup, done.problem, done.tried, '');
       return;
     }
+    // The commands are saved, so the app starts as any pass's does: its address is then the pass's.
+    set({ state: PassCopyState.Starting, problem: null, tail: null });
+    const up = await deps.apps.ensure(passId, signal);
+    if (!live()) return;
+    if (!up.up) {
+      fail(PassCopyStep.App, up.problem, up.tried, up.tail);
+      return;
+    }
+    if (up.appUrl !== null) set({ appUrl: up.appUrl });
     state = PassCopyState.PuttingBack;
   }
 
