@@ -24,6 +24,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     name: 'Demo',
     repoPath: '/tmp/demo',
     archivedAt: null,
+    icon: null,
     gateCommand: 'true',
     changedCheckCommand: null,
     precheckCommand: null,
