@@ -19,7 +19,7 @@ import { tempDir } from '../../test/fixtures';
 import type { AgentAdapter } from '../sessions';
 import type { PutBackKeptWork } from './index';
 import { findingTargets, reviewPassTip, type PassReviewDeps } from './pass-review';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §8.3, D19, D21: the one review of a pass's pull request reads its diff once, and
 // each finding is offered to the page whose file it names, else in the pass's header; nothing is

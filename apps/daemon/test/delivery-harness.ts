@@ -286,6 +286,8 @@ export interface DeliveryHarness {
   /** Commits a file on the checked-out branch, as the commit tool does for an agent. */
   commit(path: string, content?: string): string;
   git$(...args: string[]): string;
+  /** Runs git in `dir`, a copy or worktree of the repository, with the harness's isolated environment. */
+  gitAt(dir: string, ...args: string[]): string;
   origin$(...args: string[]): string;
   /** Another clone commits `path` to `branch` on origin, as a teammate would; returns the new SHA. */
   teammatePush(branch: string, path: string, content?: string): string;
@@ -519,6 +521,7 @@ export function createDeliveryHarness(
       return run(remote.repo.path, ['rev-parse', 'HEAD']);
     },
     git$: (...args) => run(remote.repo.path, args),
+    gitAt: (dir, ...args) => run(dir, args),
     origin$: (...args) => run(remote.origin.path, args),
     teammatePush(branch, path, content = `${path}\n`) {
       const other = createTempClone(remote.origin.path);

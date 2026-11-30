@@ -103,7 +103,7 @@ describe('keepHold', () => {
 
     await keepHold(w.deps, { claimId: hold.claimId });
 
-    expect(w.h.git$('show', `${sharedRef(w.opened.pass.id)}:src/shared.ts`)).toBe('shared');
+    expect(w.git$('show', `${sharedRef(w.opened.pass.id)}:src/shared.ts`)).toBe('shared');
     expect(getHold(w.h.store.db, hold.claimId)).toMatchObject({ empty: true });
   });
 
@@ -134,7 +134,7 @@ describe('keepHold', () => {
 
     expect(getHold(w.h.store.db, hold.claimId)).toMatchObject({ empty: true });
     expect(listSharedChanges(w.h.store.db, w.opened.pass.id)).toEqual([]);
-    expect(w.h.git$('for-each-ref', sharedRef(w.opened.pass.id))).toBe('');
+    expect(w.git$('for-each-ref', sharedRef(w.opened.pass.id))).toBe('');
   });
 
   it('keeps every one of three turn ends racing for the chain', async () => {
@@ -151,11 +151,11 @@ describe('keepHold', () => {
     );
 
     const ref = sharedRef(w.opened.pass.id);
-    const line = w.h.git$('rev-list', `${w.opened.pass.startSha}..${ref}`).split('\n');
+    const line = w.git$('rev-list', `${w.opened.pass.startSha}..${ref}`).split('\n');
     expect(line.sort()).toEqual(kept.map((k) => k.sha).sort());
-    expect(w.h.git$('show', `${ref}:src/button.ts`)).toBe('button');
-    expect(w.h.git$('show', `${ref}:styles/app.css`)).toBe('app');
-    expect(w.h.git$('show', `${ref}:assets/logo.svg`)).toBe('logo');
+    expect(w.git$('show', `${ref}:src/button.ts`)).toBe('button');
+    expect(w.git$('show', `${ref}:styles/app.css`)).toBe('app');
+    expect(w.git$('show', `${ref}:assets/logo.svg`)).toBe('logo');
     expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
   });
 
@@ -172,17 +172,17 @@ describe('keepHold', () => {
     const landed = await landSharedChanges(w.deps, { passId: w.opened.pass.id, upTo: 2 });
 
     expect(landed.map((l) => l.seq)).toEqual([1, 2]);
-    const tip = w.h.git$('rev-parse', w.branch);
+    const tip = w.git$('rev-parse', w.branch);
     expect(landed[1]?.landedSha).toBe(tip);
-    expect(w.h.git$('rev-parse', `${tip}^`)).toBe(landed[0]?.landedSha);
-    expect(w.h.git$('show', '--name-only', '--format=', `${tip}^`)).toBe('src/button.ts');
-    expect(w.h.git$('show', '--name-only', '--format=', tip)).toBe('styles/app.css');
+    expect(w.git$('rev-parse', `${tip}^`)).toBe(landed[0]?.landedSha);
+    expect(w.git$('show', '--name-only', '--format=', `${tip}^`)).toBe('src/button.ts');
+    expect(w.git$('show', '--name-only', '--format=', tip)).toBe('styles/app.css');
     // Landing again lands nothing twice, even after a stop between the commits and their rows.
     expect(await landSharedChanges(w.deps, { passId: w.opened.pass.id, upTo: 2 })).toEqual([]);
     w.h.store.db.update(schema.passes).set({ sharedLanded: 0 }).run();
     w.h.store.db.update(schema.passSharedChanges).set({ landedSha: null }).run();
     expect(await landSharedChanges(w.deps, { passId: w.opened.pass.id, upTo: 2 })).toEqual(landed);
-    expect(w.h.git$('rev-parse', w.branch)).toBe(tip);
+    expect(w.git$('rev-parse', w.branch)).toBe(tip);
   });
 });
 
@@ -216,17 +216,17 @@ describe('landOnBranch', () => {
     const git = createGit({ onRefused: (error) => refused.push(error) });
     w.write('src/settings/page.tsx', 'tidied\n');
     const record = await git.recordPaths({
-      repo: w.h.repo,
-      base: w.h.git$('rev-parse', w.branch),
+      repo: w.copy,
+      base: w.git$('rev-parse', w.branch),
       paths: ['src/settings/page.tsx'],
     });
     // Another git holds the branch's ref lock, so every compare-and-swap on it fails.
-    const lock = join(w.h.repo, '.git', 'refs', 'heads', `${w.branch}.lock`);
+    const lock = join(w.copy, '.git', 'refs', 'heads', `${w.branch}.lock`);
     writeFileSync(lock, '');
 
     await expect(
       landOnBranch(git, {
-        repo: w.h.repo,
+        repo: w.copy,
         branch: w.branch,
         from: record.sha,
         paths: ['src/settings/page.tsx'],

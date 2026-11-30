@@ -218,7 +218,6 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
             baseBranch: 'main',
             repo: null,
             taskIds: [other.id],
-            dirt: [],
           }),
         );
       },

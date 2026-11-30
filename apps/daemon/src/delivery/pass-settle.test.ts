@@ -26,7 +26,6 @@ import {
   getPass,
   getPassProgress,
   getTask,
-  passHoldingFolder,
   setAbandonStep,
   setClosePlan,
   setPassPullRequest,
@@ -50,7 +49,7 @@ import {
 import { passPrBase } from './pass-pr';
 import { settleClosedPass } from './pass-settle';
 import { passMoveKey } from './pass-stack';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.3, §5.4, D22, call 29: a closed pass on a pull request project settles when its
 // pull request merges with the base's tree its tip, and otherwise offers one card, Move <branch> to
@@ -224,7 +223,6 @@ describe('a closed pass', () => {
       title: 'Move main to origin/main',
       detail: expect.objectContaining({ kind: 'pass_move', reason: 'closed' }) as unknown,
     });
-    expect(passHoldingFolder(h.store.db, h.project.id)?.id).toBe(passId);
 
     await answerMove(card);
 
@@ -232,7 +230,6 @@ describe('a closed pass', () => {
     expect(h.git$('rev-parse', 'refs/heads/main')).toBe(h.git$('rev-parse', 'origin/main'));
     expect(read('src/settings/page.tsx')).toBe('settings\n');
     expect(moveCards(passId)).toEqual([]);
-    expect(passHoldingFolder(h.store.db, h.project.id)).toBeUndefined();
   });
 
   it('refuses Move, saying so on the card, for an uncommitted change where it writes, a commit of the builder’s own or a merge made by hand on the branch', async () => {
@@ -284,7 +281,6 @@ describe('a closed pass', () => {
     resumePassSettles(h.ctx);
     await h.jobs.idle();
     expect(h.only(moveCards(passId)).id).toBe(first.id);
-    expect(passHoldingFolder(h.store.db, h.project.id)?.id).toBe(passId);
 
     const squash = squashOnOrigin(tip);
     h.origin$('update-ref', 'refs/heads/main', squash);

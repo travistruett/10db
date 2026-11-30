@@ -168,7 +168,7 @@ describe('Add Page', () => {
 
     await join({ taskIds: [home.id] }, (input) => putBackKeptWork(w.deps, input));
 
-    expect(readFileSync(inRepo(w.h.repo, 'src/home/page.tsx'), 'utf8')).toBe('home, tidied\n');
+    expect(readFileSync(inRepo(w.copy, 'src/home/page.tsx'), 'utf8')).toBe('home, tidied\n');
     expect(getTaskKeptWork(w.h.store.db, home.id)).toBeNull();
   });
 
@@ -176,13 +176,13 @@ describe('Add Page', () => {
     w = await openPassWorld({ project: PROJECT });
     const home = w.h.addTask('Home: tidy', { areas: ['home'] });
     const kept = keptWorkOf(home, { 'src/home/page.tsx': 'home, tidied\n' });
-    w.h.git$('switch', '-q', 'main');
+    w.git$('switch', '-q', '-c', 'elsewhere');
 
     await expect(
       join({ pages: ['billing'], taskIds: [home.id] }, (input) => putBackKeptWork(w.deps, input)),
     ).rejects.toThrow(/Your folder is on main, not the branch of pass "Polish"/);
 
-    expect(existsSync(inRepo(w.h.repo, 'src/home/page.tsx'))).toBe(false);
+    expect(existsSync(inRepo(w.copy, 'src/home/page.tsx'))).toBe(false);
     expect(getTaskKeptWork(w.h.store.db, home.id)?.keptSha).toBe(kept);
     expect(getTask(w.h.store.db, home.id).passId ?? null).toBeNull();
     expect(passView(w.h.store.db, w.opened.pass.id).pages).toHaveLength(2);
@@ -192,18 +192,18 @@ describe('Add Page', () => {
 /** Work a take-out saved for the task: `files` over the pass's start, at its kept ref. */
 function keptWorkOf(task: TaskDto, files: Record<string, string>): string {
   const base = w.opened.pass.startSha;
-  w.h.git$('read-tree', base);
+  w.git$('read-tree', base);
   for (const [path, content] of Object.entries(files)) {
-    const file = inRepo(w.h.repo, path);
+    const file = inRepo(w.copy, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
   }
-  w.h.git$('add', ...Object.keys(files));
-  const tree = w.h.git$('write-tree');
-  w.h.git$('read-tree', 'HEAD');
-  for (const path of Object.keys(files)) rmSync(inRepo(w.h.repo, path));
-  const sha = w.h.git$('commit-tree', '--no-gpg-sign', tree, '-p', base, '-m', 'kept');
-  w.h.git$('update-ref', `refs/10db/kept/${task.id}`, sha);
+  w.git$('add', ...Object.keys(files));
+  const tree = w.git$('write-tree');
+  w.git$('read-tree', 'HEAD');
+  for (const path of Object.keys(files)) rmSync(inRepo(w.copy, path));
+  const sha = w.git$('commit-tree', '--no-gpg-sign', tree, '-p', base, '-m', 'kept');
+  w.git$('update-ref', `refs/10db/kept/${task.id}`, sha);
   w.h.state.write((ctx) => {
     setTaskKeptWork(ctx, task.id, { keptSha: sha, keptBaseSha: base });
   });

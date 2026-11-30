@@ -4,9 +4,7 @@ import {
   ConversationState,
   EventType,
   FolderAsker,
-  FolderLimit,
   mintId,
-  PassState,
   WorkstreamState,
   type ChatId,
   type DaemonEvent,
@@ -17,7 +15,6 @@ import {
   getChat,
   insertChat,
   insertConversation,
-  insertPass,
   insertTask,
   insertWorkstream,
   schema,
@@ -97,38 +94,6 @@ function lane(title: string): void {
   });
 }
 
-function pass(name: string, passState: PassState): void {
-  store.write((ctx) => {
-    const task = insertTask(ctx, project.id, {
-      title: 'Page',
-      acceptanceCriteria: ['x'],
-      areas: ['api'],
-    });
-    const opened = insertPass(ctx, {
-      id: mintId('Pass'),
-      projectId: project.id,
-      name,
-      pageCap: 4,
-      returnBranch: 'main',
-      startSha: 'a'.repeat(40),
-      copyId: null,
-      copyState: 'gone',
-      teardownCommand: null,
-      teardownSha: null,
-      branch: '10db/pass-abc123',
-      baseBranch: 'main',
-      repo: null,
-      taskIds: [task.id],
-      dirt: [],
-    });
-    ctx.tx
-      .update(schema.passes)
-      .set({ state: passState })
-      .where(eq(schema.passes.id, opened.pass.id))
-      .run();
-  });
-}
-
 const words = (hold: FolderHold, asker: FolderAskerInput): string[] =>
   hold.blockers(project.id, asker).map((b) => holderWords(b.holder));
 
@@ -154,30 +119,6 @@ describe('blockers', () => {
     // A lane's first start shares with lanes, and 10db's git work keeps today's checks for them.
     expect(words(hold, { kind: FolderAsker.LaneStart })).toEqual([]);
     expect(words(hold, { kind: FolderAsker.GitWork })).toEqual([]);
-  });
-
-  it('names an open pass to a chat and to a lane, and a closed pass only to a lane', () => {
-    pass('Settings pass', PassState.Open);
-    const hold = newHold();
-    const me = chat('Me');
-    expect(words(hold, chatAsker(me))).toEqual(['the pass ‘Settings pass’']);
-    expect(words(hold, { kind: FolderAsker.LaneStart })).toEqual(['the pass ‘Settings pass’']);
-  });
-
-  it('lets a chat write while a closed pass waits, with the folder git limit', () => {
-    pass('Settings pass', PassState.Closed);
-    const hold = newHold();
-    const me = chat('Me');
-    expect(words(hold, chatAsker(me))).toEqual([]);
-    expect(words(hold, { kind: FolderAsker.LaneStart })).toEqual([
-      'the pass ‘Settings pass’ (until its pull request merges)',
-    ]);
-    expect(hold.takeTurn(project.id, me)).toEqual({
-      taken: true,
-      sharedWith: [],
-      limits: [FolderLimit.FolderGitUntilMerge],
-      limitPass: 'Settings pass',
-    });
   });
 
   it('keeps a lane and a chat out of 10db’s git work, and git work out of both', () => {
@@ -267,8 +208,7 @@ describe('a branch session in the terminal', () => {
 });
 
 describe('a restart', () => {
-  it('keeps a pass, a lane and a takeover from rows, and drops turns and reservations', () => {
-    pass('Settings pass', PassState.Open);
+  it('keeps a lane and a takeover from rows, and drops turns and reservations', () => {
     lane('Bump vite');
     chat('In terminal', ConversationState.TakenOver);
     const before = newHold();
@@ -276,7 +216,6 @@ describe('a restart', () => {
     expect(before.takeTurn(project.id, a).taken).toBe(false);
     const after = newHold();
     expect(after.holders(project.id).map(holderWords)).toEqual([
-      'the pass ‘Settings pass’',
       'the task ‘Bump vite’',
       'the chat ‘In terminal’ in your terminal',
     ]);
@@ -512,39 +451,6 @@ describe('10db’s git work waiting for the folder', () => {
     expect(hold.reserveGit(project.id, 'next').reserved).toBe(true);
   });
 
-  it('keeps a lane’s first start out while an open that waits with lanesWait waits, and not for other git work', async () => {
-    const hold = newHold();
-    const a = chat('A');
-    hold.takeTurn(project.id, a);
-    const other = hold.reserveGitWhenFree(project.id, 'cutting a branch');
-    // Other git work that waits keeps chats out but not a lane.
-    expect(
-      hold.blockers(project.id, { kind: FolderAsker.LaneStart }).map((b) => b.holder.kind),
-    ).toEqual(['chat_turn']);
-    hold.releaseTurn(a);
-    hold.releaseGit(await other);
-
-    hold.takeTurn(project.id, a);
-    const opening = hold.reserveGitWhenFree(project.id, 'opening a pass', {
-      lanesWait: { passName: 'Polish' },
-    });
-    expect(hold.opening(project.id)).toBe('Polish');
-    expect(
-      hold
-        .blockers(project.id, { kind: FolderAsker.LaneStart })
-        .map((b) => [b.holder.kind, b.holder.what]),
-    ).toEqual([
-      ['chat_turn', null],
-      ['git_work', 'opening a pass'],
-    ]);
-    // A chat's take is refused behind it too.
-    expect(hold.takeTurn(project.id, chat('B')).taken).toBe(false);
-    hold.releaseTurn(a);
-    hold.releaseGit(await opening);
-    expect(hold.opening(project.id)).toBeNull();
-    expect(hold.blockers(project.id, { kind: FolderAsker.LaneStart })).toEqual([]);
-  });
-
   it('serves waiting git work oldest first', async () => {
     const hold = newHold();
     const a = chat('A');
@@ -593,13 +499,6 @@ describe('a takeover', () => {
       'the task ‘Bump vite’',
     ],
     [
-      'an open pass',
-      () => {
-        pass('Settings pass', PassState.Open);
-      },
-      'the pass ‘Settings pass’',
-    ],
-    [
       '10db’s git work holding',
       (hold) => {
         hold.reserveGit(project.id, 'cutting a branch');
@@ -626,20 +525,14 @@ describe('a takeover', () => {
     expect(calls.entered).toBe(0);
   });
 
-  it('shares with a closed pass, another chat’s turn and another takeover, naming the chats', () => {
-    pass('Settings pass', PassState.Closed);
+  it('shares with another chat’s turn and another takeover, naming the chats', () => {
     chat('In terminal', ConversationState.TakenOver);
     const hold = newHold();
     const other = chat('Other');
     hold.takeTurn(project.id, other);
     const calls = { entered: 0 };
     const result = taking(hold, chat('Me'), calls);
-    expect(result).toMatchObject({
-      taken: true,
-      value: 'entered',
-      limits: [FolderLimit.FolderGitUntilMerge],
-      limitPass: 'Settings pass',
-    });
+    expect(result).toMatchObject({ taken: true, value: 'entered' });
     expect(result.taken && result.sharedWith.map(holderWords)).toEqual([
       'the chat ‘In terminal’ in your terminal',
       'the chat ‘Other’',
