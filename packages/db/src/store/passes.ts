@@ -53,7 +53,7 @@ export interface PassJoin {
   readonly folder: string | null;
 }
 
-/** Thrown when a pass row's stored `copy_tried` is not a list of strings. */
+/** Thrown when a pass row's stored landing facts are unreadable or half-written. */
 export class PassCopyRowError extends Error {
   override readonly name = 'PassCopyRowError';
   readonly passId: PassId;
@@ -65,11 +65,13 @@ export class PassCopyRowError extends Error {
 
 const CopyTried = z.array(z.string());
 
-/** `copy_tried` is JSON on disk, a boundary: it parses, or the pass's reader throws naming the pass. */
+/**
+ * `copy_tried` is JSON on disk, a boundary. It only lists what a failed copy tried, so a damaged list reads
+ * as empty rather than failing every pass reader, recovery's included.
+ */
 function readTried(row: PassRow): string[] {
   const parsed = CopyTried.safeParse(row.copyTried);
-  if (!parsed.success) throw new PassCopyRowError(row.id, 'copy_tried');
-  return parsed.data;
+  return parsed.success ? parsed.data : [];
 }
 
 /** Selects passes joined to their batch's folder; add `where` and `orderBy`, then map `toPassDto`. */
@@ -919,7 +921,7 @@ export function passOfBatch(db: DbReader, batchId: BatchId): PassDto | undefined
 }
 
 export interface PassCopyFacts {
-  /** Null for a pass opened before this build, which has no copy. */
+  /** Null while the pass has no copy. */
   readonly copyId: CopyId | null;
   readonly appPort: number | null;
   readonly teardownCommand: string | null;
@@ -977,11 +979,14 @@ export function getPassLanding(db: DbReader, passId: PassId): PassLanding | null
   if (row.step === null) return null;
   const detail = LandWaitDetail.safeParse(row.waitDetail ?? []);
   if (!detail.success) throw new PassCopyRowError(passId, 'land_wait_detail');
+  // setPassLanding writes the step with its base, candidate and attempt, so one without them is damage.
+  if (row.base === null || row.candidate === null || row.attempt === null)
+    throw new PassCopyRowError(passId, 'land_step without its base, candidate or attempt');
   return {
     step: row.step,
-    base: row.base ?? '',
-    candidate: row.candidate ?? '',
-    attempt: row.attempt ?? 0,
+    base: row.base,
+    candidate: row.candidate,
+    attempt: row.attempt,
     wait: row.wait,
     waitDetail: detail.data,
     retryAt: row.retryAt,
