@@ -7,7 +7,7 @@ export interface MenuActionProps {
   readonly byline: string;
   readonly color?: string;
   readonly disabled?: boolean;
-  /** Keeps the menu open after the click, for an action that may answer in it. */
+  /** The menu closes after the click unless this is false, for an action whose answer shows in the menu. */
   readonly closeMenuOnClick?: boolean;
   readonly onClick: () => void;
 }

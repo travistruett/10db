@@ -180,7 +180,7 @@ describe('Add Page', () => {
 
     await expect(
       join({ pages: ['billing'], taskIds: [home.id] }, (input) => putBackKeptWork(w.deps, input)),
-    ).rejects.toThrow(/Your folder is on main, not the branch of pass "Polish"/);
+    ).rejects.toThrow(/The pass's copy is on main, not the branch of pass "Polish"/);
 
     expect(existsSync(inRepo(w.h.repo, 'src/home/page.tsx'))).toBe(false);
     expect(getTaskKeptWork(w.h.store.db, home.id)?.keptSha).toBe(kept);

@@ -603,8 +603,10 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         { port, envFiles: entry.envFiles },
       );
       if (!ran.ok) {
+        // Read before the drop, which aborts this start's own signal too.
+        const ended = stopped.aborted;
         await drop(passId);
-        if (stopped.aborted) return STOPPED;
+        if (ended) return STOPPED;
         return {
           up: false,
           stack: true,
@@ -622,8 +624,9 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     const health = await waitHealthy(entry, project, appUrl, stopped);
     if (!health.ok) {
       // A start ended by a stop or a newer start says nothing of the app; what it began ends with it.
+      const ended = stopped.aborted;
       if (entries.get(passId) === entry) await drop(passId);
-      if (stopped.aborted) return STOPPED;
+      if (ended) return STOPPED;
       return {
         up: false,
         stack: health.stack,

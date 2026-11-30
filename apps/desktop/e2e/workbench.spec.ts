@@ -586,6 +586,11 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   await expect(
     copyCard.getByText("10db couldn't start workbench-failing's app in a copy."),
   ).toBeVisible();
+  // What went wrong and what 10db tried are said, not just that it failed.
+  await expect(
+    copyCard.getByText("workbench-failing's app stopped before it answered"),
+  ).toBeVisible();
+  await expect(copyCard.getByText(/^Ran the .* on its own$/)).toBeVisible();
   const tryAgain = copyCard.getByRole('button', { name: 'Try Again' });
   await expect(tryAgain).toBeVisible();
   await expect(copyCard.getByRole('button', { name: 'Discard' })).toBeVisible();

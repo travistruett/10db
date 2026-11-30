@@ -459,9 +459,8 @@ branch, no `pass-abandon` card for a folder off the branch. `PassAbandonedDto.fo
 Serving needs loopback, so before the app step or the setup (§4.1 step 4) a pass whose project has Allow
 localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
 
-- **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs to
-  listen on this Mac's localhost to show its pages, and Allow Localhost is off for <project>.", with the primary
-  **Allow Localhost** and **Cancel**. Turn On sends the existing `PATCH /projects/:id` with
+- **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs Allow
+  Localhost to show its pages.", with the primary **Allow Localhost** and **Cancel**. Allow Localhost sends the existing `PATCH /projects/:id` with
   `sandboxLoopback: true`, then `POST /passes/:passId/copy/retry`, and the start goes on from the step it waited
   at. Cancel is Discard. The builder never goes to Settings and types nothing.
 - **Unattended** (a pass the builder did not start at the start page: a follow-on pass a merged pull request
@@ -495,7 +494,7 @@ localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
 ## 8. What the builder sees
 
 - **Start Pass** sends the open and the start page shows the pass's progress card in place of the lists: one line
-  per state of §3 ("Making the pass's copy…", "Installing packages…", "Setting up copies for Ampsio…",
+  per state of §3 ("Making the pass's copy…", "Setting up copies for Ampsio…",
   "Starting Ampsio's app…"), each with its elapsed time once past two seconds, and Discard. At `ready` the
   workspace opens.
 - **Failed:** "10db couldn't start Ampsio's app in a copy." then what it tried, one line each ("Ran the
@@ -587,7 +586,7 @@ Per `.claude/rules/testing.md`: core here is worktrees, recovery, git landings a
 real-git-repo rung or the real pipeline. The pure serve-command table gets one table test. One e2e extension
 of `apps/desktop/e2e/workbench.spec.ts`: a fixture repository whose dev script serves on `PORT` opens a pass
 through the progress card, Open in Browser opens the copy's port, Open in Editor answers, and a broken dev script
-shows the failure and Try Again, and a project with Allow localhost off shows the ask and starts after Turn On.
+shows the failure and Try Again, and a project with Allow localhost off shows the ask and starts after Allow Localhost.
 The e2e runs fake sessions with an unsandboxed gate, so the env-file grant of §7 and the absence of any loopback
 grant get their own case on the Seatbelt rung (`test/gate-sandbox.seatbelt.test.ts`, the macOS
 job). The plan's cards name each test and its value card. Existing
