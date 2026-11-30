@@ -84,6 +84,7 @@ export {
 export {
   isTrusted,
   readSmallFile,
+  isSensitiveStray,
   sensitiveDetail,
   shaOf,
   shortSha,
