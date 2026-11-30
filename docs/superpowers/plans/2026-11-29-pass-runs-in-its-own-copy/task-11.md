@@ -16,7 +16,7 @@ settings store (`editorApp`); `apps/desktop/src/views/settings/sessions-section.
   `public.source-code` (else `public.plain-text`), read from
   `~/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist`'s `LSHandlers` with
   `plutil -convert json -o - <file>` and parsed through zod, when its bundle id is one of the list's; else the
-  first of the list installed (`open -Ra <name>` succeeds); else Finder. Read at each open; no prompt is ever
+  first of the list installed (one `mdfind` by its bundle ids finds it, else `/Applications/<Name>.app` or `~/Applications/<Name>.app` exists); else Finder. Read at each open; no prompt is ever
   shown.
 - The route: 409 while the copy isn't standing (`making` before a worktree exists, `retiring`, `gone`); runs
   `open -a <app> <folder>`; a failure answers 502 with "<App> isn't installed or didn't open. Choose another in
