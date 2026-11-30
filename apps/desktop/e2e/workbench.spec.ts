@@ -630,6 +630,13 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await notes.getByRole('button', { name: 'Drop note 1' }).click();
   await expect(notes.getByRole('listitem')).toHaveCount(1);
   await expect(row(page, 'Settings')).toContainText('1 note');
+  // The composer tells the daemon which notes went only after the message posts; a full page load before
+  // that answer cancels it, so the flow waits for it before leaving the page.
+  const told = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'POST' &&
+      /\/review-links\/[^/]+\/notes\/sent$/.test(new URL(r.url()).pathname),
+  );
   await message.press('Meta+Enter');
   await expect(notes).toHaveCount(0);
   await expect(settings.getByText('from Mark', { exact: true })).toBeVisible();
@@ -642,6 +649,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     settings.getByText('This button is too small to hit on a phone.', { exact: true }),
   ).toHaveCount(0);
   await expect(row(page, 'Settings')).not.toContainText('note');
+  expect((await told).ok()).toBe(true);
 
   // The card closed the sent note by the daemon's event and now reads the one left; Dismiss closes it.
   await page.goto('/inbox');
@@ -672,7 +680,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Links' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Links', exact: true })).toBeVisible();
 
   // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
   await page.goto('/settings/pages-and-pictures');
