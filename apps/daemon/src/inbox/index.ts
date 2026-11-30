@@ -37,6 +37,13 @@ export { leftWithBuilder } from './builder-card';
 export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
+export { createStatusSweep, type StatusSweep } from './status-sweep';
+export {
+  escalateDueStatusCards,
+  escalationDetail,
+  STATUS_ESCALATES_AFTER_MS,
+  type StatusEscalation,
+} from './status-escalation';
 export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
   applySignInSetupChoice,
@@ -70,6 +77,7 @@ export { cardsResolvedByEvent, resolveStaleCards } from './resolve-cards';
 export {
   createInboxService,
   flagCard,
+  StatusCardError,
   AnsweredAwayError,
   ParkedError,
   rewordCard,
@@ -104,6 +112,7 @@ export {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   type CardClosesWhen,
   type StoredTier,
 } from './card-tier';

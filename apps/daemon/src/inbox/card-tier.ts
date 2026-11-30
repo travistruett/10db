@@ -25,3 +25,8 @@ export const BY_ANSWER: CardClosesWhen = { by: 'answer' };
 export function decidedByBuilder(owns: BuilderOwns): CardDecision {
   return { decider: CardDecider.Builder, owns };
 }
+
+/** 10db settles this card itself: it is stored but never in Open, never pushed, and shows in Activity. */
+export function decidedByRule(): CardDecision {
+  return { decider: CardDecider.Rule };
+}

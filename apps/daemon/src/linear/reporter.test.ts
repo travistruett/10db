@@ -48,7 +48,7 @@ import {
   type StateStore,
 } from '../events';
 import { createGit } from '../git';
-import { createInboxService, type InboxService } from '../inbox';
+import { createInboxService, escalateDueStatusCards, type InboxService } from '../inbox';
 import { silentLogger } from '../log';
 import type { PicturesOutlook } from '../pictures';
 import { handOverEdits } from '../runner';
@@ -1200,6 +1200,11 @@ describe('the Linear reporter', () => {
       if (open === undefined) throw new Error('the card is not open');
       inbox.answer(open.id, { choice });
     };
+    // Updates that are not going through are 10db's to retry, so the card is a status, and it offers its
+    // answers once it has stood for its deadline.
+    expect(card()?.options).toEqual([]);
+    clock.advance(60 * 60_000);
+    state.write((ctx) => escalateDueStatusCards(ctx));
     expect(card()?.options.map((o) => o.label)).toEqual([
       ReporterChoice.Retry,
       ReporterChoice.Dismiss,

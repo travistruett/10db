@@ -25,7 +25,7 @@ import { cardsResolvedByEvent, resolveStaleCards, type InboxService } from '../i
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
 import { GATE_TIMEOUT_CAP_MS } from '../verify';
-import { CardTier, decidedByBuilder } from '../inbox';
+import { CardTier, decidedByRule, STATUS_ESCALATES_AFTER_MS } from '../inbox';
 import {
   DRAIN_HOLD_CAP_MS,
   drainNotBefore,
@@ -385,16 +385,20 @@ function failureCard(input: {
     body: [
       `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
-      `It will not try again by itself until main has a newer commit. To try now, answer Try Again, or turn ${SELF_UPDATE_SWITCH} off and on in Settings, or run make install-app.`,
+      `It will not try again by itself until main has a newer commit. To try now, turn ${SELF_UPDATE_SWITCH} off and on in Settings, or run make install-app.`,
     ].join('\n\n'),
     foldKey: `self-update:${input.commit}`,
     refresh: true,
-    options: [
-      {
-        label: TRY_AGAIN,
-        description: "Install main's newest finished build now, as the updater does",
-      },
-    ],
+    escalation: {
+      afterMs: STATUS_ESCALATES_AFTER_MS,
+      owns: BuilderOwns.OutOfMoves,
+      options: [
+        {
+          label: TRY_AGAIN,
+          description: "Install main's newest finished build now, as the updater does",
+        },
+      ],
+    },
     detail: { [SELF_UPDATE_CARD_DETAIL]: true },
     closesWhen: { by: 'event', when: { event: 'update_installed', commit: input.commit } },
   } as const;
@@ -714,9 +718,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     inbox.flag({
       projectId,
       workstreamId: null,
-      tier: CardTier.Ask,
+      tier: CardTier.Status,
       urgency: Urgency.Normal,
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      decision: decidedByRule(),
       ...card,
     });
   }

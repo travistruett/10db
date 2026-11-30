@@ -1,8 +1,8 @@
-import { BuilderOwns, type ProjectId, Urgency } from '@10db/contracts';
+import { type ProjectId, Urgency } from '@10db/contracts';
 import { findOpenByFoldKey, getProject } from '@10db/db';
 import type { StateStore } from '../events';
 import type { InboxService } from './service';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier, decidedByRule } from './card-tier';
 
 const RESOLVED = 'The gate got past its environment check';
 
@@ -13,7 +13,8 @@ function foldKey(projectId: ProjectId): string {
 /**
  * The one card for a project whose gates are held because its environment isn't ready (a dev stack out
  * of step with the checkout): what the gate asked for, and that 10db retries by itself. A status card
- * that closes when a held gate gets through; every held gate of the project shares it.
+ * that closes when a held gate gets through; every held gate of the project shares it. A gate is held
+ * for at most half an hour, then its real failure stands and raises the ship gate's own card.
  */
 export function raiseGateHoldCard(
   deps: { readonly state: StateStore; readonly inbox: InboxService },
@@ -29,7 +30,7 @@ export function raiseGateHoldCard(
       by: 'withdrawn',
       when: 'a held gate gets past its environment check (gate-hold)',
     },
-    decision: decidedByBuilder(BuilderOwns.YourHands),
+    decision: decidedByRule(),
     title: `${name}'s dev stack isn't in sync: its gates are waiting`,
     body: [
       `The gate printed this line (quoted as text): "${input.reason.replace(/"/g, "'")}"`,

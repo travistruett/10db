@@ -2,6 +2,7 @@ import {
   BatchFailure,
   BatchState,
   BuilderOwns,
+  CardDecider,
   CARD_OPENS,
   type CardDecision,
   type DecisionRule,
@@ -41,7 +42,10 @@ import {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   OutOfMovesKind,
+  STATUS_ESCALATES_AFTER_MS,
+  type StatusEscalation,
   outOfMovesFields,
   type CardClosesWhen,
   type NoticeInput,
@@ -73,6 +77,8 @@ export interface Card {
   readonly closesWhen: CardClosesWhen;
   /** Who decides the card; a builder card names which of the seven things only the builder owns. */
   readonly decision: CardDecision;
+  /** What a status card turns into if its cause stands; see `FlagInput.escalation`. */
+  readonly escalation?: StatusEscalation;
 }
 
 /** A refusal's words, before the step that raises it says how it closes (`forTasks`). */
@@ -709,7 +715,7 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  return {
+  return deferredAsk({
     ...card,
     foldKey: card.foldKey ?? `start-refused:${[...ids].sort().join(',')}:${card.title}`,
     refresh: true,
@@ -737,6 +743,22 @@ export function forTasks(
     closesWhen:
       ids.length > 0 ? { by: 'event', when: { event: 'tasks_started', taskIds: ids } } : BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
+  });
+}
+
+/**
+ * A card the builder only needs to answer if its cause stands: a status in Activity now, and the same
+ * card as the builder's ask, with its answers, once it has stood for `STATUS_ESCALATES_AFTER_MS`. A card
+ * that is not a builder's, or has no answers to offer, is returned as it was.
+ */
+function deferredAsk(card: Card): Card {
+  if (card.decision.decider !== CardDecider.Builder || !card.options?.length) return card;
+  const { options, ...rest } = card;
+  return {
+    ...rest,
+    tier: CardTier.Status,
+    decision: decidedByRule(),
+    escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: card.decision.owns, options },
   };
 }
 
@@ -1350,6 +1372,32 @@ export type CatchUpStop =
   /** Something else kept the base out, or the update could not finish: `why` says what. */
   | { readonly kind: 'other'; readonly why: string };
 
+/** The answer a catch-up card that waited too long offers: the builder resolved it, so read the pull request now. */
+const catchUpEscalation: StatusEscalation = {
+  afterMs: STATUS_ESCALATES_AFTER_MS,
+  owns: BuilderOwns.OutOfMoves,
+  options: [
+    {
+      label: GH_CHECK_CHOICE,
+      description: 'Read the pull request now, once you have resolved the conflict',
+    },
+  ],
+  detail: { [GH_CHECK_DETAIL]: true },
+};
+
+/** The answer a gh card that waited too long offers. */
+const ghEscalation: StatusEscalation = {
+  afterMs: STATUS_ESCALATES_AFTER_MS,
+  owns: BuilderOwns.YourHands,
+  options: [
+    {
+      label: GH_CHECK_CHOICE,
+      description: 'Read every followed pull request now, once gh works',
+    },
+  ],
+  detail: { [GH_CHECK_DETAIL]: true },
+};
+
 /** What the pull request watch tells the builder about a shipped pull request. */
 export const prCards = {
   /**
@@ -1363,47 +1411,50 @@ export const prCards = {
     switch (stop.kind) {
       case 'conflict':
         return {
-          tier: CardTier.Ask,
+          tier: CardTier.Status,
           urgency: Urgency.High,
           closesWhen: {
             by: 'withdrawn',
             when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
           },
-          decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+          decision: decidedByRule(),
           title: `Pull request for "${batch.title}" conflicts with ${base}`,
           body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
+          escalation: catchUpEscalation,
           detail: prDetail(batch, prUrl),
         };
       case 'gate':
         return {
-          tier: CardTier.Ask,
+          tier: CardTier.Status,
           urgency: Urgency.High,
           closesWhen: {
             by: 'withdrawn',
             when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
           },
-          decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+          decision: decidedByRule(),
           title: `Pull request for "${batch.title}" not updated: the ${stop.name} failed after merging ${base}`,
           body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and the ${stop.name} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
+          escalation: catchUpEscalation,
           detail: prDetail(batch, prUrl),
         };
       case 'other':
         return {
-          tier: CardTier.Ask,
+          tier: CardTier.Status,
           urgency: Urgency.High,
           closesWhen: {
             by: 'withdrawn',
             when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
           },
-          decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+          decision: decidedByRule(),
           title: `Pull request for "${batch.title}" conflicts with ${base} and 10db couldn't update it`,
           body: `${prUrl}\n\n${stop.why}\n\n${resolveOnGitHub}`,
           foldKey: prCardKey.catchUp(batch.id),
           refresh: true,
+          escalation: catchUpEscalation,
           detail: prDetail(batch, prUrl),
         };
     }
@@ -1556,10 +1607,10 @@ export const prCards = {
     readonly checks: readonly string[];
     readonly waiting: number;
   }): Card => ({
-    tier: CardTier.Ask,
+    tier: CardTier.Status,
     urgency: Urgency.High,
     closesWhen: { by: 'withdrawn', when: 'the base passes these checks again (pr-watch)' },
-    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    decision: decidedByRule(),
     title: `${input.branch} is red: ${String(input.waiting)} pull request${input.waiting === 1 ? ' waits' : 's wait'} on it`,
     body: [
       `${input.repo}'s ${input.branch} fails ${input.checks.join(', ')}, and pull requests fail the same checks.`,
@@ -1586,13 +1637,13 @@ export const prCards = {
     const more = failing.length - 1;
     const link = first?.url ?? prUrl;
     return {
-      tier: CardTier.Ask,
+      tier: CardTier.Status,
       urgency: Urgency.Normal,
       closesWhen: {
         by: 'withdrawn',
         when: 'the checks pass or the pull request merges (pr-watch)',
       },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      decision: decidedByRule(),
       title: `Pull request checks failed for "${batch.title}": ${first?.name ?? 'a check'}${more > 0 ? ` and ${String(more)} more` : ''}`,
       body: [
         link,
@@ -1636,47 +1687,44 @@ export const prCards = {
       prUrl: batch.prUrl,
       [GH_CHECK_DETAIL]: true,
     },
-    options: [
-      {
-        label: GH_CHECK_CHOICE,
-        description: 'Read every followed pull request now, once gh works',
-      },
-    ],
   }),
   /** The gh card without its detail: what an open one is rewritten with when gh fails another way. */
   ghUnavailableText: (error: unknown): Card => {
     const kind = error instanceof GhError ? error.kind : null;
     const until =
-      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking; once gh works, answer Check again to read them now.';
+      'Until then the status of shipped pull requests stays unknown here. Nothing else is affected, and 10db keeps checking until gh works.';
     const foldKey = prCardKey.ghUnavailable;
     if (kind === 'signed_out')
       return {
-        tier: CardTier.Ask,
+        tier: CardTier.Status,
         urgency: Urgency.Normal,
         closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByBuilder(BuilderOwns.YourHands),
+        decision: decidedByRule(),
         foldKey,
+        escalation: ghEscalation,
         title: 'Pull request status unknown: gh is signed out',
         body: `10db reads your pull requests' checks and merge state with gh. ${SIGN_IN_IN_SETTINGS} ${until}`,
         detail: OPEN_GITHUB_CARD,
       };
     if (kind === 'not_installed')
       return {
-        tier: CardTier.Ask,
+        tier: CardTier.Status,
         urgency: Urgency.Normal,
         closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-        decision: decidedByBuilder(BuilderOwns.YourHands),
+        decision: decidedByRule(),
         foldKey,
+        escalation: ghEscalation,
         title: 'Pull request status unknown: gh is not installed',
         body: `10db reads your pull requests' checks and merge state with gh. Install the GitHub CLI (brew install gh). ${SIGN_IN_IN_SETTINGS} ${until}`,
         detail: OPEN_GITHUB_CARD,
       };
     return {
-      tier: CardTier.Ask,
+      tier: CardTier.Status,
       urgency: Urgency.Normal,
       closesWhen: { by: 'withdrawn', when: 'gh works again (pr-watch)' },
-      decision: decidedByBuilder(BuilderOwns.YourHands),
+      decision: decidedByRule(),
       foldKey,
+      escalation: ghEscalation,
       title: 'Pull request status unknown: gh could not reach GitHub',
       body: `gh couldn't reach GitHub: ${detailOf(error)}\n\nCheck your connection and run gh auth status in a terminal to see why. ${until}`,
     };
