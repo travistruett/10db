@@ -193,7 +193,13 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     acceptanceFiguresKeys.all,
     watchpointKeys.allStats,
   ],
-  app_setting: [queryKeys.keepAwake, queryKeys.agentSkill, watchpointKeys.all, capacityKey],
+  app_setting: [
+    queryKeys.keepAwake,
+    queryKeys.offsiteBackup,
+    queryKeys.agentSkill,
+    watchpointKeys.all,
+    capacityKey,
+  ],
   // Settings › People lists people and the routes each answers; Question Routing and a task's question routes
   // name them. Step plans, which only the batch sheet shows, are not read from people; they follow personas,
   // and so do the Models page's picks.

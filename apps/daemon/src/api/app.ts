@@ -59,6 +59,7 @@ import {
   ModelsQuery,
   AgentSkillInput,
   KeepAwakeInput,
+  OffsiteBackupInput,
   ProjectWatchpoints,
   YourWatchpoints,
   SKILL_VERSION_HEADER,
@@ -2989,6 +2990,12 @@ export function createApp(deps: ApiDeps) {
       '/settings/keep-awake',
       validator('json', (value): z.infer<typeof KeepAwakeInput> => KeepAwakeInput.parse(value)),
       (c) => c.json(deps.services.setKeepAwake(c.req.valid('json').mode)),
+    )
+    .get('/settings/offsite-backup', (c) => c.json(deps.services.offsiteBackup()))
+    .put(
+      '/settings/offsite-backup',
+      validator('json', (value): OffsiteBackupInput => OffsiteBackupInput.parse(value)),
+      (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
     )
     .get('/settings/watchpoints', (c) => c.json(deps.services.yourWatchpoints()))
     .get('/settings/watchpoints/coverage', async (c) =>

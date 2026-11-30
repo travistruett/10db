@@ -16,7 +16,9 @@ between two 10db installs: each Mac keeps its own database, and the laptop then 
    app; the old Mac's web app stays until you remove it.
 5. **Know what comes along.** The repository and its remote come along, so the project's branches and pull
    requests are all there. What stays on the old Mac: its tasks, goals, history, Knowledge, settings, accounts
-   and everything under `~/Library/Application Support/10db`. Moving that database is not built.
+   and everything under `~/Library/Application Support/10db`. Moving that database while both Macs run is not
+   built; to replace a lost Mac from the nightly copy in Google Drive, follow
+   [Restoring 10db from a backup](restoring-10db-from-a-backup.md).
 6. **Know what a power cut does.** With FileVault on, after a restart the new Mac waits at the macOS login
    screen, and 10db stays down until someone signs in. FileVault on keeps the disk encrypted and needs a sign-in
    after every restart: at the Mac, or over Screen Sharing once it is at the login window. FileVault off allows

@@ -66,4 +66,9 @@ only process that writes the database.
   it is refused while a claim names the split area, and every open task that names it names each of its parts
   instead, written to `tasks.areas` directly (not through `patchTask`, whose guards would refuse a superset that
   loses no file). A project's `isolate` that names the split area gains its parts.
+- `copyWithoutSecrets` (`store/offsite-copy.ts`) writes the copy of a backup that leaves the Mac: on a scratch copy it
+  clears `review_links.url` and `review_generations.cookies` and deletes `push_subscriptions`, then `VACUUM INTO`
+  writes the copy fresh so no cleared value survives in a free page. A column that stores a secret in the clear
+  is added to its scrub in the same change, or it reaches the builder's Drive; everything else secret is in the
+  Keychain or stored as a hash. `offsite-copy.test.ts` searches the copy's bytes.
 - Separate copies (`schema.ts` `local_copies`, `store/local-copies.ts`): a batch is a local copy exactly when it has a journal row (`isLocalCopy`), written in the cut's transaction with the pinned teardown command. `copyIdOf` is the one place the id is derived and is stored, never recomputed. `unfinishedCopyOf` is every copy of the project in CUTTING, OPEN, SHIPPING or FAILED, one waiting its turn (journal step `queued`) included, and `copyInProgressOf` is the one-copy-at-a-time rule: the unfinished copy that is not queued, which `queuedCopiesOf` (oldest first) waits for (`decisions/2026-11-25-a-copy-task-waits-for-the-copy-in-progress.md`). A queued copy's CUTTING row has begun no cut, so `queuedCopyBatchIds` keeps it out of `countBatchesInFlight` and out of the Remove refusal for a batch being cut. `isLivePromoting` and a wait's `retryAt` keep a parked landing out of the in-flight count, and `patchProject` refuses a `delivery` change while a copy is unfinished.

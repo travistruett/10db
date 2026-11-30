@@ -71,6 +71,7 @@ export const DEV_UI_READS: readonly string[] = [
   // The header's status line: what pauses work, with process names and no command lines. Memory only.
   '/status',
   '/settings/keep-awake',
+  '/settings/offsite-backup',
   '/settings/watchpoints',
   '/projects/:projectId/watchpoints',
   '/projects/:projectId/watchpoints/stats',
