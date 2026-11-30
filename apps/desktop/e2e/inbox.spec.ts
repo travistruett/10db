@@ -863,8 +863,17 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await laptopStandIn.close();
     laptopStandIn = undefined;
     expect(sinceThisMac().filter((sent) => onHost(sent.url))).toEqual([]);
+    // Add Host for the paired host's name shows it, asking for no code, so the host keeps one device for this Mac.
     await rail.getByRole('button', { name: 'Host: This Mac' }).click();
-    await menu.getByRole('menuitem', { name: 'mac', exact: true }).click();
+    await menu.getByRole('menuitem', { name: 'Add Host' }).click();
+    await expect(addHost.or(leaveThisMac)).toBeVisible();
+    if (await leaveThisMac.isVisible()) {
+      await leaveThisMac.getByRole('button', { name: 'Stop and Add Host' }).click();
+    }
+    await addHost.getByLabel('Host Name').fill(fqdn);
+    await expect(addHost.getByText('Already paired with mac')).toBeVisible();
+    await expect(addHost.getByLabel('Code')).toHaveCount(0);
+    await addHost.getByRole('button', { name: 'Show mac' }).click();
     await expect(laptop.getByRole('heading', { name: 'mac is unreachable' })).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
@@ -955,8 +964,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
     await page.goto('/settings/devices');
 
-    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry. The
-    // phone's Chromium reads as a Mac too, and both are named "Mac", so its row is found by the device it added.
+    // This Mac lists the window's Mac, and revoking it brings up Pair Again there, keeping the host's entry and its
+    // Keychain item: a 401 may come from another 10db at the host's address. One device was added, so showing the
+    // host through Add Host paired nothing again. The phone's Chromium reads as a Mac too, and both are named
+    // "Mac", so its row is found by the device it added.
     await expect(pairDialog).toBeHidden();
     const devicesAfter = await deviceIds();
     const added = devicesAfter.filter((id) => !devicesBefore.includes(id));
@@ -968,8 +979,20 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('heading', { name: /^Pair Again with / })).toBeVisible();
     await expect(laptop.getByLabel('Code')).toBeVisible();
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
-    expect(shell.state()).toMatchObject({ selected: hostUrl, paired: [] });
+    await expect(laptop.getByText(/^mac didn't accept this Mac's key\./)).toBeVisible();
+    expect(shell.state()).toMatchObject({
+      selected: hostUrl,
+      paired: [hostUrl],
+      rejected: [hostUrl],
+    });
     expect(shell.state().hosts.map((host) => host.url)).toEqual([hostUrl]);
+    await shot('pair-again-rejected');
+    // Remove drops the host and its key and goes back to This Mac.
+    await laptop.getByRole('button', { name: 'Remove mac' }).click();
+    await expect.poll(() => shell.state().selected).toBeNull();
+    expect(shell.state()).toMatchObject({ hosts: [], paired: [], rejected: [] });
+    await expect(rail).toBeVisible();
+    await expect(rail.getByRole('button', { name: /^Host: / })).toHaveCount(0);
 
     // The Mac goes out of the phone's reach: once it has failed for 10 s, the phone says so and what to check.
     await standIn.close();
