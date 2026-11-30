@@ -16,7 +16,7 @@
     "allow-host-state",
     "allow-save-host",
     "allow-select-host",
-    "allow-forget-host-token",
+    "allow-reject-host-token",
     "allow-remove-host",
     "allow-startup-status",
     "allow-open-sidecar-log",

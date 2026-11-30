@@ -2,13 +2,19 @@ import {
   DevUiConnectionDto,
   handOffTo,
   PreviewSignInDto,
+  ReviewLinkDto,
+  ReviewLinkState,
   type PassId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
 import { useState } from 'react';
+import { z } from 'zod';
 import { readJson } from '../../daemon/client';
+import type { HostRef } from '../../daemon/connection';
 import { useDaemon, useDaemonStatus } from '../../daemon/provider';
+import { readLinkUrl } from '../../daemon/review-link-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { openPreview, previewAvailable } from '../../desktop/preview';
 import { appPageUrl, openAppPage } from '../../desktop/tauri';
 import type { ShareTarget } from './share-form';
@@ -67,8 +73,14 @@ export interface OpenPageControl {
   readonly act: () => Promise<void>;
   /** Opens the page whether or not it was opened before. */
   readonly launch: () => Promise<void>;
-  /** Copies the page's link (⌘L), opened or not. */
+  /**
+   * Copies the page's link (⌘L), opened or not. In a window showing another Mac, where the app's own address
+   * opens only on that Mac, it copies the page's live review link, and with none opens Share for Review.
+   */
   readonly copy: () => Promise<void>;
+  /** Share for Review is open for this page. */
+  readonly sharing: boolean;
+  readonly setSharing: (open: boolean) => void;
   /**
    * Opens the page in the project's Preview window, signed in with its dev login; null where there is
    * no Preview: outside the desktop app, and for 10db's own window, which the shell itself serves.
@@ -101,6 +113,16 @@ function rememberOpened(passId: PassId, taskId: TaskId): void {
   }
 }
 
+const LinkList = z.array(ReviewLinkDto);
+
+/** The page has no Ready review link to copy. */
+class NoReviewLinkError extends Error {
+  override name = 'NoReviewLinkError';
+  constructor() {
+    super('This page has no review link yet.');
+  }
+}
+
 interface Address {
   readonly appUrl: string;
   readonly route: string;
@@ -128,7 +150,9 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       })
     | null
   >(null);
+  const [sharing, setSharing] = useState(false);
   const { client, connection } = useDaemon();
+  const host = useRemoteHost();
   const status = useDaemonStatus();
   const devUiOrigin = status.kind === 'connected' ? status.devUiOrigin : null;
   const key = `${target.passId}/${target.taskId}`;
@@ -180,10 +204,62 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       rememberOpened(target.passId, target.taskId);
       setOpenedHere((held) => new Set(held).add(key));
     });
-  const copyLink = () => attempt(OpenAction.Copy, "Couldn't copy the page's link", copy, false);
+  const about = target.preview;
+  const copyReviewLink = async (shown: HostRef): Promise<void> => {
+    if (about === undefined) {
+      setRefused({
+        key,
+        title: "Couldn't copy the page's link",
+        reason: `This page runs on ${shown.name}. Open it there.`,
+        failure: OpenFailure.Other,
+        action: OpenAction.Copy,
+      });
+      return;
+    }
+    const lookup = { none: false };
+    const url = client['review-links']
+      .$get({ query: { projectId: about.projectId } })
+      .then((res) => readJson(res, LinkList))
+      .then((links) => {
+        // The daemon lists them oldest first, so the newest is the last that matches.
+        const link = links.findLast(
+          (one) => one.taskId === target.taskId && one.state === ReviewLinkState.Ready,
+        );
+        if (link === undefined) {
+          lookup.none = true;
+          throw new NoReviewLinkError();
+        }
+        return readLinkUrl(client, link.id);
+      });
+    try {
+      // The item holds a promise, so the write starts inside the key press; WebKit refuses one made after an await.
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/plain': url.then((text) => new Blob([text], { type: 'text/plain' })),
+        }),
+      ]);
+      setRefused(null);
+    } catch (error) {
+      if (lookup.none) {
+        setRefused(null);
+        setSharing(true);
+        return;
+      }
+      setRefused({
+        key,
+        title: "Couldn't copy the page's review link",
+        reason: error instanceof Error ? error.message : String(error),
+        failure: error instanceof TypeError || daemonDown ? OpenFailure.Daemon : OpenFailure.Other,
+        action: OpenAction.Copy,
+      });
+    }
+  };
+  const copyLink = () =>
+    host === null
+      ? attempt(OpenAction.Copy, "Couldn't copy the page's link", copy, false)
+      : copyReviewLink(host);
   const act = () => (opened ? copyLink() : launch());
   const ownWindow = originOf(target.appUrl) === window.location.origin;
-  const about = target.preview;
   const preview =
     about !== undefined && previewAvailable() && !devUi && !ownWindow
       ? () =>
@@ -235,6 +311,8 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
     act,
     launch,
     copy: copyLink,
+    sharing,
+    setSharing,
     preview,
     previewOff,
     share:

@@ -4,6 +4,7 @@
 
 use std::fmt;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -38,12 +39,16 @@ pub enum HostError {
     Unknown(String),
     /// The file or the Keychain refused; the text is their own words.
     Store(String),
+    /// The list's file is there but is not a list: its full path and what is wrong with it.
+    Unreadable(String),
 }
 
 impl fmt::Display for HostError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BadAddress(detail) | Self::Store(detail) => f.write_str(detail),
+            Self::BadAddress(detail) | Self::Store(detail) | Self::Unreadable(detail) => {
+                f.write_str(detail)
+            }
             Self::Unknown(url) => write!(f, "No host at {url} is listed on this Mac."),
         }
     }
@@ -99,22 +104,56 @@ pub fn host_url(address: &str) -> Result<String, HostError> {
 }
 
 impl HostList {
-    /// The list in `dir`; a missing or unreadable file is empty, showing This Mac.
-    #[must_use]
-    pub fn read(dir: &Path) -> HostList {
-        let Ok(text) = fs::read_to_string(dir.join(HOSTS_FILE)) else {
-            return HostList::default();
+    /// The list in `dir`; a missing file is empty, showing This Mac. A file that is there but can't be
+    /// read is an error, never an empty list, so a paired window never looks unpaired and is never
+    /// written over.
+    ///
+    /// # Errors
+    ///
+    /// `Unreadable` naming the file when it holds no list; `Store` when the file can't be opened.
+    pub fn read(dir: &Path) -> Result<HostList, HostError> {
+        let path = dir.join(HOSTS_FILE);
+        let unreadable = |detail: &dyn fmt::Display| {
+            HostError::Unreadable(format!("{}: {detail}", path.display()))
         };
-        let Ok(mut list) = serde_json::from_str::<HostList>(&text) else {
-            return HostList::default();
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(HostList::default()),
+            // Bytes that are not UTF-8 are as broken as JSON that is not a list.
+            Err(error) if error.kind() == ErrorKind::InvalidData => {
+                return Err(unreadable(&error));
+            }
+            Err(error) => {
+                return Err(HostError::Store(format!("{}: {error}", path.display())));
+            }
         };
+        let mut list =
+            serde_json::from_str::<HostList>(&text).map_err(|error| unreadable(&error))?;
         // A selection the list doesn't name shows This Mac rather than a host with no entry.
         if let Some(selected) = &list.selected
             && !list.hosts.iter().any(|host| &host.url == selected)
         {
             list.selected = None;
         }
-        list
+        Ok(list)
+    }
+
+    /// The list in `dir`, or, when its file holds no list, an empty one after the file is moved aside to
+    /// `window-hosts.json.unreadable`, its bytes kept. Only Use This Mac takes this way past a broken file.
+    ///
+    /// # Errors
+    ///
+    /// `Store` when the file can't be opened or moved aside.
+    pub fn read_or_set_aside(dir: &Path) -> Result<HostList, HostError> {
+        match Self::read(dir) {
+            Err(HostError::Unreadable(_)) => {
+                let path = dir.join(HOSTS_FILE);
+                fs::rename(&path, dir.join(format!("{HOSTS_FILE}.unreadable")))
+                    .map_err(|error| HostError::Store(format!("{}: {error}", path.display())))?;
+                Ok(HostList::default())
+            }
+            read => read,
+        }
     }
 
     /// Writes `window-hosts.json` whole beside itself, then renames it over the old one.
