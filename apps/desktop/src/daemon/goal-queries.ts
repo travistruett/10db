@@ -11,6 +11,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { chatKeys } from './chat-queries';
 import { DaemonRequestError, readJson, type DaemonClient } from './client';
 import { useDaemon } from './provider';
+import { LIST_FRESH_MS } from './queries';
 
 export const goalKeys = {
   all: ['goals'],
@@ -46,6 +47,7 @@ export function useGoals(projectId: ProjectId | null) {
             GoalListDto,
           )
         : { goals: [], ungrouped: null },
+    staleTime: LIST_FRESH_MS,
     enabled: projectId !== null,
   });
 }
