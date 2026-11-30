@@ -463,7 +463,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       (await deps.git.filesChangedBetween(repo, base, pushed)).length === 0
     )
       await deps.git.mergeKeepingTree({
-        repo,
+        repo: passCheckout(db, pass),
         branch,
         theirs: base,
         message: `Merge ${batch.baseBranch}, which holds the merged pull request of pass "${pass.name}", into ${branch}`,

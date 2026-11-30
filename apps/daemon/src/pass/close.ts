@@ -619,11 +619,11 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
           `The pull request of pass "${pass.name}" has merged: 10db closes the pass by itself, carrying its unfinished pages over`,
         );
       }
-      const repo = getProject(db, pass.projectId).repoPath;
-      const on = await deps.git.currentBranch(repo);
+      const copy = passCheckout(db, pass);
+      const on = await deps.git.currentBranch(copy);
       if (on !== passBranch(db, pass))
         throw new ConflictError(
-          `Your folder is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
+          `${copy === getProject(db, pass.projectId).repoPath ? 'Your folder' : "The pass's copy"} is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
         );
       checkCloseRequest(await closePreview(deps, passId), request, closePages(db, passId));
       // D25: the agents stop only now, and the close goes on only on the lists they leave.
