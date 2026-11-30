@@ -5,6 +5,7 @@ import {
   DesignCheckPurpose,
   ShapeMessageAuthor,
   ShapeMessageKind,
+  ShapeReviewer,
   type AreaDef,
   type ProjectDto,
   type ShapeId,
@@ -21,6 +22,7 @@ import type { StateStore } from '../events';
 import { checkShotsOf, missingLines, type Pictures } from '../pictures';
 import { designReviewNote, type DesignReviewTask } from './policy';
 import { rehearsalTasks, type RehearsalTask } from './review';
+import type { ReviewerJob } from './reviewer-runs';
 
 // Plan-in-sessions spec §4, "Design review": for each pending task that has a mock-up and a page area,
 // the mock-up is drawn to a picture and the page is shot as it is now, and the review turn is told where
@@ -96,7 +98,8 @@ function intoPlanFolder(dir: string, sha256: string, from: string): string {
 
 /**
  * Takes the pictures for each target, keeps one design check per task, and queues the review note with
- * where the pictures are. The page's shots are taken once for every route the targets share.
+ * where the pictures are. The page's shots are taken once for every route the targets share. With `separate`,
+ * the note starts no turn, and the answer is the job of the design reviewer session 10db starts.
  */
 export async function runDesignReview(
   deps: DesignReviewDeps,
@@ -104,7 +107,8 @@ export async function runDesignReview(
   project: ProjectDto,
   targets: readonly DesignTarget[],
   say: (line: string) => void,
-): Promise<void> {
+  separate = false,
+): Promise<ReviewerJob> {
   const routes = [...new Set(targets.flatMap((t) => t.routes))];
   const taken = await deps.pictures.shootNow({
     projectId: project.id,
@@ -144,14 +148,20 @@ export async function runDesignReview(
       ],
     });
   }
-  const { note, instruction, inSession } = designReviewNote(read, designMd);
+  const { note, instruction, brief } = designReviewNote(read, designMd);
+  // Where 10db starts the reviewer itself the note only records the press: it starts no turn of the plan's session.
   deps.state.write((ctx) =>
     insertShapeMessage(ctx, shapeId, {
       author: ShapeMessageAuthor.Note,
       kind: ShapeMessageKind.DesignReview,
       body: note,
-      prompt: instruction,
-      promptInSession: inSession,
+      ...(separate ? {} : { prompt: instruction }),
     }),
   );
+  return {
+    slot: ShapeReviewer.Design,
+    brief,
+    effortKeys: [...new Set(read.map((t) => t.effortKey))],
+    tasks: read.map((t) => ({ effortKey: t.effortKey, taskKey: t.taskKey, hash: null })),
+  };
 }

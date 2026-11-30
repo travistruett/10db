@@ -726,7 +726,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
       if (pressPending(shapeId, ShapeEventKind.Rehearse) || reviewInSessionBusy(shapeId))
         return { status: 'running', tasks: tasks.length };
-      const { note, instruction, inSession } = rehearseNote(tasks);
+      const { note, instruction } = rehearseNote(tasks);
       // The note is a row in the transcript, and the turn lists each task at the hash it was read at.
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
@@ -734,7 +734,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           kind: ShapeMessageKind.Rehearse,
           body: note,
           prompt: instruction,
-          promptInSession: inSession,
           rehearsing: tasks.map((t) => ({ taskKey: t.taskKey, hash: t.hash })),
         }),
       );
@@ -747,14 +746,13 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       if (rows.length === 0) return { status: 'nothing', tasks: 0 };
       if (pressPending(shapeId, ShapeEventKind.Review) || reviewInSessionBusy(shapeId))
         return { status: 'running', tasks: rows.length };
-      const { note, instruction, inSession } = reviewNote(rows);
+      const { note, instruction } = reviewNote(rows);
       state.write((ctx) =>
         insertShapeMessage(ctx, shapeId, {
           author: ShapeMessageAuthor.Note,
           kind: ShapeMessageKind.Review,
           body: note,
           prompt: instruction,
-          promptInSession: inSession,
         }),
       );
       engine.queued(conversationOf(shapeId));
@@ -783,6 +781,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           (line) => {
             say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, line);
           },
+          false,
         );
       } finally {
         takingPictures.delete(shapeId);
