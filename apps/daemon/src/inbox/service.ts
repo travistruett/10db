@@ -116,7 +116,12 @@ import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { applyMcpApproval } from './mcp-approval';
-import { acceptPlanReview, declaredKinds, taskFieldsFromProposal } from './proposal-task';
+import {
+  acceptPlanReview,
+  declaredKinds,
+  isProposalYes,
+  taskFieldsFromProposal,
+} from './proposal-task';
 import { joinedProposalIds } from './proposal-join';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
@@ -649,7 +654,7 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
   if (proposal.status !== 'pending') {
     throw new ConflictError(`Proposal ${proposal.id} is already ${proposal.status}`);
   }
-  const accepted = answer.choice === 'accept';
+  const accepted = isProposalYes(answer.choice);
   // Refused while nothing is written when the plan step that asked has ended.
   if (accepted && proposal.kind === ProposalKind.PlanReview) acceptPlanReview(ctx, item.detail);
   resolveProposal(ctx, proposalId.data, {

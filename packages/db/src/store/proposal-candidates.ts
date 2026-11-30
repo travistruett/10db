@@ -1,8 +1,10 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
 import {
   InboxState,
   ProposalKind,
   TaskStatus,
+  type ExternalKind,
+  type GoalId,
   type InboxItemId,
   type ProjectId,
   type ProposalId,
@@ -10,6 +12,7 @@ import {
 } from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader } from './store';
+import { listTaskWindowPlaces } from './tasks';
 
 /** How many of a project's open tasks a new proposal is compared with, newest first. */
 export const OPEN_TASK_CANDIDATES = 200;
@@ -43,6 +46,60 @@ export function openTaskCandidates(db: DbReader, projectId: ProjectId): OpenTask
     .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
     .limit(OPEN_TASK_CANDIDATES)
     .all();
+}
+
+/** Where a lane's task sits: the goal it belongs to and the tracker issue it came from, either of which may be none. */
+export interface TaskScope {
+  readonly goalId: GoalId | null;
+  readonly externalKind: ExternalKind | null;
+  readonly externalId: string | null;
+}
+
+/**
+ * The project's tasks of the same goal or tracker issue as the proposing lane's task, other than that task,
+ * whose work has landed (done on the Board: a merged pull request or a finished local delivery), newest
+ * first and bounded. A task that is done but still shipping, blocked or closed without merging is not one.
+ */
+export function doneTaskCandidates(
+  db: DbReader,
+  projectId: ProjectId,
+  own: TaskId,
+  scope: TaskScope,
+): OpenTaskCandidate[] {
+  const sameScope = [
+    scope.goalId === null ? undefined : eq(schema.tasks.goalId, scope.goalId),
+    scope.externalKind === null || scope.externalId === null
+      ? undefined
+      : and(
+          eq(schema.tasks.externalKind, scope.externalKind),
+          eq(schema.tasks.externalId, scope.externalId),
+        ),
+  ].filter((c) => c !== undefined);
+  if (sameScope.length === 0) return [];
+  const landed = new Set(
+    listTaskWindowPlaces(db, projectId)
+      .filter((place) => place.settled)
+      .map((place) => place.id),
+  );
+  return db
+    .select({
+      id: schema.tasks.id,
+      title: schema.tasks.title,
+      description: schema.tasks.description,
+    })
+    .from(schema.tasks)
+    .where(
+      and(
+        eq(schema.tasks.projectId, projectId),
+        eq(schema.tasks.status, TaskStatus.Done),
+        ne(schema.tasks.id, own),
+        or(...sameScope),
+      ),
+    )
+    .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
+    .limit(OPEN_TASK_CANDIDATES)
+    .all()
+    .filter((task) => landed.has(task.id));
 }
 
 /**
