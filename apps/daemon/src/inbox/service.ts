@@ -108,6 +108,7 @@ import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { applyMcpApproval } from './mcp-approval';
 import { acceptPlanReview, declaredKinds, taskFieldsFromProposal } from './proposal-task';
+import { joinedProposalIds } from './proposal-join';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
@@ -594,6 +595,14 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
     status: accepted ? 'accepted' : 'rejected',
     rationale: answer.note ?? null,
   });
+  // Other lanes' proposals for the same work joined this card, so its answer is theirs too.
+  for (const joined of joinedProposalIds(item.detail)) {
+    if (getProposal(ctx.tx, joined).status !== 'pending') continue;
+    resolveProposal(ctx, joined, {
+      status: accepted ? 'accepted' : 'rejected',
+      rationale: `Joined proposal ${proposal.id}'s card`,
+    });
+  }
   if (accepted && proposal.kind === ProposalKind.Watchpoint) {
     const change = WatchpointProposal.safeParse(item.detail?.['watchpoint']);
     const shown = ProjectWatchpointEntry.nullable().safeParse(item.detail?.['watchpointBefore']);

@@ -582,6 +582,7 @@ export async function createTestEngine(
       inbox,
       git,
       log: silentLogger,
+      judge: triageJudge,
       waitObserverFor: (id) => live.get(id)?.observer,
       sessionSignal: (id) => live.get(id)?.signal,
       askedToHandOff: (id) => live.get(id)?.askedToHandOff(),

@@ -78,6 +78,11 @@ function dice(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   return (2 * shared) / (a.size + b.size);
 }
 
+/** How much two texts' words overlap, from 0 to 1, with filler words dropped and endings stemmed. */
+export function wordOverlap(a: string, b: string): number {
+  return dice(wordsOf(a), wordsOf(b));
+}
+
 /** How alike two follow-ups read, from 0 to 1: the better of their titles' and their whole texts' overlap. */
 export function followUpSimilarity(a: FollowUpText, b: FollowUpText): number {
   const titles = dice(wordsOf(a.title), wordsOf(b.title));

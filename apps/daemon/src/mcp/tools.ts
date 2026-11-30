@@ -29,6 +29,7 @@ import {
   TaskStatus,
   ToolAccess,
   JudgeKind,
+  JudgeOutcome,
   SkipKind,
   Urgency,
   WorkspaceMode,
@@ -47,8 +48,11 @@ import {
   addPrerequisite,
   activeClaims,
   countStepToolOps,
+  findOpenProposalCard,
   findToolOp,
   FollowUpOrigin,
+  getProposal,
+  recordJudgeOutcome,
   getBatch,
   getInboxItem,
   getProject,
@@ -113,6 +117,7 @@ import {
   CardTier,
   carriesKinds,
   fileProposalByItself,
+  joinProposalCard,
   leftWithBuilder,
   PLAN_REVIEW_WORKSTREAM_DETAIL,
   askPlanReview,
@@ -152,6 +157,8 @@ import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
+import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
+import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes } from './report-pages';
 import type { LinearReporter } from '../linear';
@@ -168,6 +175,8 @@ export interface McpDeps {
   readonly inbox: InboxService;
   readonly git: Git;
   readonly log: Logger;
+  /** Asks whether a lane's new-task proposal repeats an open task or another lane's waiting proposal. */
+  readonly judge: Judge;
   waitObserverFor(sessionId: SessionId): WaitObserver | undefined;
   sessionSignal(sessionId: SessionId): AbortSignal | undefined;
   /** Tells the runner a tool's answer asked the session to hand off. */
@@ -336,7 +345,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    'Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.',
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
@@ -677,7 +686,21 @@ export function createToolHandlers(
           );
         draft = parsed.data;
       }
-      return Promise.resolve(
+      // The judge is asked before the write, which can't wait on it; the write checks its answer still holds.
+      const repeatOf =
+        input.kind === ProposalKind.NewTask && input.prerequisite !== true
+          ? findProposalRepeat(
+              { judge: deps.judge, db, log: deps.log },
+              {
+                projectId: project.id,
+                workstreamId,
+                ownTaskId: getWorkstreamRow(db, workstreamId).taskId,
+                title: input.title,
+                body: input.body,
+              },
+            )
+          : Promise.resolve(null);
+      return repeatOf.then((repeat) =>
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
           const declared = [...new Set([...(input.kinds ?? []), ...(input.riskTags ?? [])])];
@@ -693,7 +716,7 @@ export function createToolHandlers(
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: null },
+              { proposalId, taskId: null, principleId: null, note: null },
               ctx,
             );
           }
@@ -712,7 +735,7 @@ export function createToolHandlers(
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: principle.id },
+              { proposalId, taskId: null, principleId: principle.id, note: null },
               ctx,
             );
           }
@@ -782,10 +805,49 @@ export function createToolHandlers(
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: null },
+              { proposalId, taskId: null, principleId: null, note: null },
               ctx,
             );
           };
+          // A repeat of open work joins it, when what the judge matched is still open: a note on the task,
+          // or one more lane on the waiting proposal's card.
+          const joinRepeat = (found: ProposalRepeat): Out<'propose'> | null => {
+            if (found.kind === 'task') {
+              const task = getTask(ctx.tx, found.taskId);
+              if (task.status !== TaskStatus.Open) return null;
+              const lane = getTask(ctx.tx, ws.taskId);
+              insertSystemNotice(
+                ctx,
+                task.id,
+                `The lane of "${lane.title}" proposed this work again as "${input.title}", so 10db raised no card for it.\n\n${input.body}`,
+              );
+              resolveProposal(ctx, proposalId, {
+                status: 'rejected',
+                rationale: `Repeats open task ${task.id}`,
+              });
+              recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+              return {
+                proposalId,
+                taskId: task.id,
+                principleId: null,
+                note: `This repeats the open task "${task.title}" (${task.id}), so 10db raised no card and added your proposal to that task's thread. Don't propose it again.`,
+              };
+            }
+            const other = getProposal(ctx.tx, found.proposalId);
+            const card =
+              other.status === 'pending' ? findOpenProposalCard(ctx.tx, other.id) : undefined;
+            if (card === undefined) return null;
+            const asked = joinProposalCard(ctx, card, proposalId);
+            recordJudgeOutcome(ctx, found.callId, JudgeOutcome.Acted);
+            return {
+              proposalId,
+              taskId: null,
+              principleId: null,
+              note: `Another lane already proposed this work as "${other.title}", so 10db added yours to its card instead of raising another (${String(asked)} lanes asked). The builder's answer to that card answers yours. Don't propose it again.`,
+            };
+          };
+          const joined = repeat === null ? null : joinRepeat(repeat);
+          if (joined !== null) return record('propose', input.opId, joined, ctx);
           if (input.kind === ProposalKind.PlanReview) {
             const routeInput = {
               rigor: getTask(ctx.tx, ws.taskId).effectiveRigor,
@@ -823,7 +885,7 @@ export function createToolHandlers(
             return record(
               'propose',
               input.opId,
-              { proposalId, taskId: null, principleId: null },
+              { proposalId, taskId: null, principleId: null, note: null },
               ctx,
             );
           }
@@ -857,7 +919,7 @@ export function createToolHandlers(
           return record(
             'propose',
             input.opId,
-            { proposalId, taskId: task.id, principleId: null },
+            { proposalId, taskId: task.id, principleId: null, note: null },
             ctx,
           );
         }),
