@@ -204,6 +204,8 @@ export function findStalls(input: StallInput): Stall[] {
         }),
       );
     } else if (
+      // A pass's batch is its copy's, which has its own state and its own failure card.
+      (batch.passId ?? null) === null &&
       MOVING_BATCH.has(batch.state) &&
       older(counted(batch.updatedAt), STALL.batchMovingMs)
     ) {

@@ -185,7 +185,12 @@ export async function openPassInEditor(
   signal: AbortSignal,
 ): Promise<void> {
   const pass = getPass(deps.db, passId);
-  if (NOT_STANDING.has(pass.copy.state) || pass.copy.folder === null) {
+  // A failed cut or install removed its folder; a failed app or setup left the copy standing.
+  if (
+    NOT_STANDING.has(pass.copy.state) ||
+    pass.copy.folder === null ||
+    (pass.copy.state === PassCopyState.Failed && !existsSync(pass.copy.folder))
+  ) {
     throw new ConflictError("The pass's copy isn't there to open.");
   }
   // Taken before the lookup waits: a copy retired meanwhile must not turn this into Your folder.
