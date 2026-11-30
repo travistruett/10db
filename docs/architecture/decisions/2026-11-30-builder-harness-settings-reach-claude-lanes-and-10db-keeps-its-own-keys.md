@@ -24,11 +24,12 @@ not refused: the SDK's `Settings` type ends in `[k: string]: unknown`. The text 
 `env`, if present, maps names to strings, and is at most 16 KiB (`ClaudeHarnessSettingsText`).
 
 The editor names each key whose value 10db keeps, and warns that the settings reach Claude Code's command line.
-Each session row records the compact JSON it started with (`sessions.harness_settings`, null for none and for
-Codex). The offsite backup copy removes `env` from both columns.
+Each session row records the compact JSON it started with (`sessions.harness_settings`, null for none). The
+offsite backup copy removes `env` from both columns.
 
-Codex lanes take no harness settings yet; the page says so, and a follow-up task adds Codex's feature switches.
-Plan, explore sessions and Full access chats take none: they are not lanes.
+Codex lanes take the project's feature switches instead
+(`2026-11-30-a-projects-codex-feature-switches-reach-its-codex-lanes.md`). Plan, explore sessions and Full
+access chats take none: they are not lanes.
 
 ## Why
 
