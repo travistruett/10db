@@ -123,7 +123,9 @@
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and the after comes at SHIPPED, in the shared app. A copy task keeps one
   after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
-  it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app.
+  it), shoots a copy task in its copy's app, and holds no preview for it. Befores stay on the shared app. Given
+  `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
+  holds, starts and copies nothing; it refuses the daemon's own port.
 - `PicturesDeps.ensureApp` (`app-start/`, `decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`)
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the

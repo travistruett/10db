@@ -15,4 +15,13 @@
   command calls `onNoAnswer` (`lost`: starts the preview when none runs, says a running one that answered no longer
   does) instead of raising the "Nothing answers" notice. `POST /projects/:id/preview/restart` is Restart Preview.
   Shutdown stops it after the pictures.
+- Worktree previews (`worktree-preview.ts`, `worktree-port.ts`,
+  `decisions/2026-11-30-a-worktree-check-runs-the-preview-on-its-own-port.md`): `createWorktreePreviews().serve`
+  runs the project's `previewCommand` in a lane's worktree for one `check_design`, through the same unslotted gate
+  runner and ledger, on a free loopback port that is not the app address's, the daemon's or another worktree
+  preview's. The command gets `export PORT=<port>` ahead of it, the app port's whole-number occurrences on its
+  command line moved to the new one (`vite --port 5173`, `next -p 3000`), and `TENDB_APP_URL` at the new address.
+  It waits up to 120 s for that address; a nonzero exit, or the deadline (saying the command can't take another
+  port when the shared address started answering instead), answers why, which `check_design` passes to the lane.
+  It needs Allow localhost. The check stops it in `finally`; the lane's session signal and shutdown stop it too.
 - A hold (`hold(projectId, say)`): an on-demand picture keeps the preview up with no pass open for 5 minutes past the last ask (`holdMs`), then `reconcile` ends it unless a pass is open. `hold` waits for the app to answer, at most 60 s (`holdAnswerWithinMs`), and stops early when nothing runs to serve it. With no pass, what a header notice would say goes to the hold's `say` (a line on the plan's transcript) instead.

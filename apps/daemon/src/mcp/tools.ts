@@ -112,6 +112,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
   CardTier,
@@ -223,6 +224,8 @@ export interface McpDeps {
   readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
   readonly pictures?: Pick<Pictures, 'shootNow' | 'drawMockup' | 'bytesOf'>;
+  /** Serves a worktree lane's own app for one `check_design`; absent, such a lane compares by reading. */
+  readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */

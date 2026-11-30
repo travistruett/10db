@@ -451,7 +451,7 @@ import {
   type PortReaders,
   launchPlaywrightDriver,
 } from '../lane-browser';
-import { startPreview, type Preview } from '../preview';
+import { createWorktreePreviews, startPreview, type Preview } from '../preview';
 import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
@@ -3094,6 +3094,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         : null,
   });
   const previewNow = preview;
+  // A worktree lane's own app for one check_design, on a port of its own, under the same sandbox and ledger.
+  const worktreePreviews = createWorktreePreviews({
+    gate: gateRunner,
+    dataDir: opts.dataDir,
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+    logger: logger.child({ component: 'worktree-preview' }),
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
+  });
   // The project's own start command brings its dev stack up when a picture or the dev login finds the
   // app address down, run under the gate's sandbox with Docker allowed.
   const appStartNow = createAppStart({
@@ -4207,6 +4220,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
       shapeTools: shape.toolsFor,
       pictures: picturesNow,
+      serveWorktree: (input) =>
+        worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
         save: async (projectId, devLoginCommand) => {
@@ -4456,6 +4471,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await appStart?.stop();
       // The dev server 10db started ends with it; a builder's own is never 10db's to stop.
       await preview?.stop();
+      await worktreePreviews.stop();
       // Each live eval run ends `interrupted` and its stop command runs, before the store closes. The
       // sweeps ended at the top of the stop, so none starts a step once its run is interrupted.
       await evalLiveRuns.stopAll();
