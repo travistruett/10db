@@ -23,6 +23,7 @@ import {
   type LaneBranch,
 } from '../delivery';
 import type { EventBus } from '../events';
+import { SecretHandling } from '../git';
 import { CardTier, noteOnFailedCard, postNotice } from '../inbox';
 import { findClaimed } from '../watcher';
 import { withoutStartDirt } from './start-dirt';
@@ -202,9 +203,14 @@ async function takeOut(
     getTaskStartDirt(db, row.taskId),
   );
   const theirs = new Set(findClaimed(changed, project, othersClaims(db, row)));
-  const paths = [...new Set([...claimed, ...changed.filter((p) => committed.has(p))])]
+  const taken = [...new Set([...claimed, ...changed.filter((p) => committed.has(p))])]
     .filter((p) => !theirs.has(p))
     .sort();
+  // A secret file is never hashed, committed or put back to the base's version: it stays in Your
+  // folder as it is, and the card names it.
+  const secret = new Set(await git.secretPaths(checkout, taken));
+  const secrets = taken.filter((p) => secret.has(p));
+  const paths = taken.filter((p) => !secret.has(p));
   if (paths.length === 0 && before.ranges.length === 0) return { kind: 'nothing' };
   // Everything the folder holds of the run goes on the lane branch first, so nothing is lost below.
   const laneTip = await git.branchTip(checkout, lane.lane);
@@ -223,6 +229,7 @@ async function takeOut(
       paths: unsaved,
       message: '10db: unfinished work kept',
       opId: `kept-${row.id}-${row.updatedAt}`,
+      secrets: SecretHandling.LeaveOut,
     });
   const keptSha = await git.branchTip(checkout, lane.lane);
   if (keptSha === null) return { kind: 'nothing' };
@@ -245,7 +252,7 @@ async function takeOut(
     paths.map((path) => ({ path, from: baseTip })),
     onDisk.map((entry) => ({ path: entry.path, blob: entry.blob })),
   );
-  return { kind: 'kept', keptSha, keptBaseSha, left: restored.left };
+  return { kind: 'kept', keptSha, keptBaseSha, left: [...restored.left, ...secrets].sort() };
 }
 
 /** What the failed card says of the run's work once its take-out ended. */
@@ -257,7 +264,7 @@ function noteFor(lane: LaneBranch, outcome: TakeOutOutcome): string {
       const left =
         outcome.left.length === 0
           ? ''
-          : ` These changed again meanwhile and were left in Your folder: ${outcome.left.join(', ')}.`;
+          : ` These changed again meanwhile, or are secret files 10db never commits, and were left in Your folder: ${outcome.left.join(', ')}.`;
       return `Nothing of this run reached ${lane.base}. Its work is on branch ${lane.lane}, and its files in Your folder are back to ${lane.base}; Retry puts the work back.${left}`;
     }
     case 'nothing':
