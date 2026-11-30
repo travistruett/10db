@@ -237,6 +237,11 @@ describe('file edits', () => {
         input: { notebook_path: 'src/api/n.ipynb' },
         decision: 'allow',
       },
+      {
+        name: 'a notebook is judged on notebook_path, not a harmless file_path',
+        input: { file_path: 'src/api/a.ts', notebook_path: '/etc/x.ipynb' },
+        decision: 'deny',
+      },
       { name: 'an edit with no path is left to the CLI', input: {}, decision: 'allow' },
       {
         name: 'an edit with a non-string path is left to the CLI',

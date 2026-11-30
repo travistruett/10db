@@ -318,8 +318,13 @@ Under the lane sandbox (**built**), the design column holds for the file tools:
   the sealed files and ledgers, an MCP server's approved variables among them.
 - Claude Code applies its own `disallowedTools` deny rules first (live: a Read of a space-named protected
   directory was denied by a rule, and the guard never saw it). For the calls that reach the guard's `PreToolUse`
-  hook, it resolves every file-tool path through links, and refuses `.git/` internals and protected real paths. A path it can't resolve exactly is refused: a link loop, `..` past a missing
+  hook, it resolves every file-tool path through links, and refuses an edit of any `.git` folder or gitfile, at
+  any depth and in any letter case, as written or by real path (a vendored repo's `.git/hooks`, a submodule's
+  `sub/.git`), and protected real paths. An edit's path is its tool's own field: `notebook_path` for
+  NotebookEdit, `file_path` for the rest (`editPathOf`). A path it can't resolve exactly is refused: a link loop, `..` past a missing
   part, a part it can't examine (`WriteAccess` is `ok`, `git-internal`, `claude-protected` or `unresolvable`).
+  The same judge serves chats and Codex patches; a chat the builder turned Full access on for never calls it
+  (`decisions/2026-11-24-a-chat-the-builder-turns-full-access-on-for-runs-as-claude-code-does.md`).
 - **A Grep, Glob or LS of a directory that holds a protected root is refused with no card.** This narrows lane
   sandbox spec D8, which sent every read outside the checkout to the broker: a tree search of an ancestor would
   read the protected root, so no approval can make it safe. A data directory or account config directory inside the
@@ -1225,7 +1230,10 @@ guard task tests each one.
   `rm -r` takes only plain paths or one wildcard in the last segment, so `**/node_modules`, `dist/**` and any
   `rm -r` with a redirection (`rm -rf build 2>/dev/null`) are refused, and the lane must name its paths.
 - **One link check per call.** The guard's `PreToolUse` check of a file-tool path runs once, before the call. A
-  live Bash loop can swap a link after it. The kernel profile and Claude Code's own link resolution still apply.
+  live Bash loop can swap a link after it. Claude Code's edit tools write from its own process, outside the
+  kernel profile, so a write that wins the race lands wherever the link points, with the builder's rights; only
+  a write into a watched checkout's sensitive paths is seen today. Accepted, with its reach per provider, in
+  `decisions/2026-11-30-an-edit-is-judged-once-before-the-agent-writes-it.md`.
 - **`mv` of `.git/objects`.** The guard doesn't judge `mv` or redirect paths. A lane can destroy `.git/objects`
   that way. It destroys data rather than escalating, and the gap predates the sandbox.
 - **A registry token in another global npmrc under a system location stays readable.** System locations

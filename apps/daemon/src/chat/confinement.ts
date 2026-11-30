@@ -1,7 +1,13 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ChatToolName, JudgeKind, ShapeToolName, WorkPlace } from '@10db/contracts';
-import { isWithinOnEveryReading, runsOutsideSandbox, stringField } from '../guard';
+import {
+  editPathOf,
+  isEditTool,
+  isWithinOnEveryReading,
+  runsOutsideSandbox,
+  stringField,
+} from '../guard';
 import type { ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
 import { judgePlanTool, judgeShapeCall, type ShapeAccess, type ShapeReviewTurn } from '../shape';
@@ -15,7 +21,6 @@ import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git
 
 const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob']);
 const WEB_TOOLS: ReadonlySet<string> = new Set(['WebSearch', 'WebFetch']);
-const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const AGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 /**
  * Claude Code's own bookkeeping: its to-do list, loading a deferred tool's schema, its own tasks, and
@@ -109,12 +114,8 @@ export function outsideSandboxRefusal(folder: ChatPlace): string | null {
 
 /** The path a file tool names, with `~` read as the home folder and the rest resolved from the call's directory. */
 function editedPath(call: ChatCall, access: ShapeAccess): string | null {
-  if (typeof call.input !== 'object' || call.input === null) return null;
   // The field is the tool's own: another field in the same input is never read, as Claude Code reads it.
-  const named = stringField(
-    call.input,
-    call.toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path',
-  );
+  const named = editPathOf(call.toolName, call.input);
   if (named === null || named === '') return null;
   return resolve(call.cwd ?? access.checkout, expandHome(named, access.home));
 }
@@ -199,7 +200,7 @@ export function judgeChatCall(
       return deny(WAITING_FOR_CHOICE);
     }
   }
-  if (EDIT_TOOLS.has(call.toolName)) return judgeEdit(call, access, folder);
+  if (isEditTool(call.toolName)) return judgeEdit(call, access, folder);
   if (READ_TOOLS.has(call.toolName)) return judgeShapeCall(asSession, access);
   if (outside && folder !== undefined) {
     const refusal = outsideSandboxRefusal(folder);
@@ -260,10 +261,7 @@ export function judgeFullAccessCall(
 ): ShapeVerdict {
   if (HARNESS_TOOLS.has(call.toolName)) return ALLOW;
   if (!folder.holds()) {
-    const named =
-      EDIT_TOOLS.has(call.toolName) && typeof call.input === 'object' && call.input !== null
-        ? stringField(call.input, call.toolName === 'NotebookEdit' ? 'notebook_path' : 'file_path')
-        : null;
+    const named = editPathOf(call.toolName, call.input);
     if (named !== null && named !== '') {
       const path = resolve(call.cwd ?? root, expandHome(named, homedir()));
       try {
