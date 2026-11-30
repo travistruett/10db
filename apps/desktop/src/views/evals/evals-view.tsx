@@ -325,7 +325,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
   const [newEval, setNewEval] = useState<NewEvalPrefill | null>(null);
   const header = (description?: ReactNode) => (
     <>
-      <TitleRow title="Evals" meta={<ScopeBadge name={project.name} />} />
+      <TitleRow title="Evals" meta={<ScopeBadge name={project.name} projectId={project.id} />} />
       <PageIntro
         {...(description === undefined ? {} : { description })}
         tabs={<PageTabs label="Evals view" tabs={EVALS_TABS} value={page} onChange={setPage} />}

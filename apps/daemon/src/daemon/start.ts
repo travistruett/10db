@@ -447,6 +447,7 @@ import {
   launchPlaywrightDriver,
 } from '../lane-browser';
 import { startPreview, type Preview } from '../preview';
+import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
 import { createScreenBroker, createScreens, devUiMayRead, renderMayRead } from '../screens';
@@ -1479,6 +1480,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           { root, path: rel, writtenBy },
           'left a Claude Code bookkeeping file out of a commit',
         );
+    },
+    onSecretsLeftOut: (root, paths) => {
+      logger.info({ root, paths }, 'left secret files out of a commit');
     },
     refusedCheckouts: refusedTrustCheckouts(state.db),
     pins: createProjectPinStore(state, memoryPinStore()),
@@ -3665,6 +3669,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       }),
     protectedRoots: [opts.dataDir, ...allSandboxRoots, worktreeRoot],
     areaNamer,
+    projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
     listeners: opts.listeners ?? systemListeners,
     probe: opts.probe ?? loopbackProbe(),
     hazards: hazardAssessor,

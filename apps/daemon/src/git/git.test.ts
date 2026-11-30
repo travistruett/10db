@@ -26,7 +26,7 @@ import {
 import type { TempDir } from '../../test/fixtures';
 import { alive } from '../../test/orphan-gate';
 import { HANGING_SSH_URL, hangingSsh } from '../../test/hanging-ssh';
-import { createGit, GitNetworkError, type SwitchBack } from './index';
+import { createGit, GitNetworkError, SecretHandling, type SwitchBack } from './index';
 
 const git = createGit();
 let repo: TempDir;
@@ -129,27 +129,39 @@ describe('commit', () => {
   });
 
   it('commits on a lane branch of its own, leaving the base, HEAD and the index where they were', async () => {
+    mkdirSync(join(repo.path, 'src'));
+    write('src/old.ts', 'old');
+    rawGit('add', 'src/old.ts');
+    rawGit('commit', '-q', '-m', 'Add old');
     const base = rawGit('rev-parse', 'HEAD');
     write('a.txt', 'a');
+    rmSync(join(repo.path, 'src/old.ts'));
+    write('src/new.ts', 'new');
     const first = await git.commitOnBranch({
       repo: repo.path,
       branch: '10db/lane/a-123456',
       checkedOut: 'main',
       startAt: 'main',
-      paths: ['a.txt'],
+      paths: ['a.txt', 'src'],
       message: 'Add a',
       opId: 'op-lane-001',
     });
     write('a.txt', 'a again');
+    write('src/new.ts', 'new again');
+    // The base still tracks src/old.ts and the lane deleted it: naming its folder again stages only
+    // what differs from the lane's tip.
     const second = await git.commitOnBranch({
       repo: repo.path,
       branch: '10db/lane/a-123456',
       checkedOut: 'main',
       startAt: 'main',
-      paths: ['a.txt'],
+      paths: ['a.txt', 'src'],
       message: 'Change a',
       opId: 'op-lane-002',
     });
+    expect(rawGit('ls-tree', '-r', '--name-only', '10db/lane/a-123456', '--', 'src')).toBe(
+      'src/new.ts',
+    );
     const retry = await git.commitOnBranch({
       repo: repo.path,
       branch: '10db/lane/a-123456',
@@ -166,6 +178,97 @@ describe('commit', () => {
     expect(rawGit('rev-list', '--first-parent', `${base}..10db/lane/a-123456`)).toBe(
       `${second.sha}\n${first.sha}`,
     );
+  });
+
+  it('refuses a secret file, named or in a named folder, writing no object for it, and leaves one out when asked', async () => {
+    const files = (entries: Record<string, string>) => {
+      for (const [rel, text] of Object.entries(entries)) {
+        mkdirSync(join(repo.path, rel, '..'), { recursive: true });
+        write(rel, text);
+      }
+    };
+    const blobOf = (rel: string) => rawGit('hash-object', '--', rel);
+    const stored = (oid: string) => {
+      try {
+        rawGit('cat-file', '-e', oid);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const tracked = () => rawGit('ls-tree', '-r', '--name-only', 'main').split('\n');
+    const REFUSED = [
+      { name: 'a .env file named', files: { '.env.local': 'TOKEN=one\n' }, paths: ['.env.local'] },
+      {
+        name: 'a .env file in a named folder',
+        files: { 'pkg/a.ts': 'a', 'pkg/.env': 'TOKEN=two\n' },
+        paths: ['pkg'],
+      },
+      {
+        name: 'a file under a folder a .env link leads to',
+        files: { 'secrets/key.txt': 'KEY=three\n' },
+        link: true,
+        paths: ['secrets/key.txt'],
+      },
+    ];
+    for (const [i, row] of REFUSED.entries()) {
+      if (i > 0) fresh();
+      files(row.files);
+      if (row.link === true) symlinkSync('secrets', join(repo.path, '.env'));
+      const secret = Object.keys(row.files).find((rel) => !rel.endsWith('a.ts')) ?? '';
+      const blob = blobOf(secret);
+      await expect
+        .soft(
+          git.commit({
+            repo: repo.path,
+            paths: row.paths,
+            message: 'x',
+            opId: `op-secret-${String(i)}`,
+            branch: 'main',
+          }),
+          row.name,
+        )
+        .rejects.toThrow(new RegExp(`${secret.replace(/\./g, '\\.')} is a secret file`));
+      expect.soft(stored(blob), row.name).toBe(false);
+    }
+
+    fresh();
+    files({ '.env.example': 'TOKEN=\n', 'a.txt': 'a' });
+    await git.commit({
+      repo: repo.path,
+      paths: ['.env.example', 'a.txt'],
+      message: 'Add a template',
+      opId: 'op-secret-template',
+      branch: 'main',
+    });
+    expect.soft(tracked(), 'a template').toEqual(expect.arrayContaining(['.env.example', 'a.txt']));
+
+    fresh();
+    files({
+      'a.txt': 'a',
+      '.env.local': 'TOKEN=four\n',
+      'pkg/b.ts': 'b',
+      'pkg/.env': 'TOKEN=five\n',
+    });
+    const blobs = [blobOf('.env.local'), blobOf('pkg/.env')];
+    const left: string[] = [];
+    await createGit({ onSecretsLeftOut: (_repo, paths) => left.push(...paths) }).commit({
+      repo: repo.path,
+      paths: ['a.txt', '.env.local', 'pkg'],
+      message: 'Add a',
+      opId: 'op-secret-left',
+      branch: 'main',
+      secrets: SecretHandling.LeaveOut,
+    });
+    expect.soft(tracked(), 'left out').toEqual(expect.arrayContaining(['a.txt', 'pkg/b.ts']));
+    expect
+      .soft(
+        tracked().filter((rel) => rel.includes('.env')),
+        'left out',
+      )
+      .toEqual([]);
+    expect.soft(blobs.map(stored), 'left out').toEqual([false, false]);
+    expect.soft(left.sort(), 'left out').toEqual(['.env.local', 'pkg/.env']);
   });
 
   describe("Claude Code's bookkeeping", () => {

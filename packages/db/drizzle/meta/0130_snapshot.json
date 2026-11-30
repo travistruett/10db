@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b0389c5d-4f60-4af6-b28b-d172b29b647e",
+  "id": "34b39205-cf5f-4f85-804b-d2c7dd1dcf6f",
   "prevId": "0f922b32-114c-4d7f-a9e0-f35571f9e6ab",
   "tables": {
     "aa_models": {
@@ -2908,121 +2908,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "handoff_crossings": {
-      "name": "handoff_crossings",
-      "columns": {
-        "workstream_id": {
-          "name": "workstream_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "line": {
-          "name": "line",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "crossed_at": {
-          "name": "crossed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "calls": {
-          "name": "calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "uncached_input_tokens": {
-          "name": "uncached_input_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cache_write_tokens": {
-          "name": "cache_write_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cache_read_tokens": {
-          "name": "cache_read_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "handoff_crossings_workstream_id_workstreams_id_fk": {
-          "name": "handoff_crossings_workstream_id_workstreams_id_fk",
-          "tableFrom": "handoff_crossings",
-          "tableTo": "workstreams",
-          "columnsFrom": [
-            "workstream_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "handoff_crossings_session_id_sessions_id_fk": {
-          "name": "handoff_crossings_session_id_sessions_id_fk",
-          "tableFrom": "handoff_crossings",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "handoff_crossings_workstream_id_line_pk": {
-          "columns": [
-            "workstream_id",
-            "line"
-          ],
-          "name": "handoff_crossings_workstream_id_line_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "handoffs": {
       "name": "handoffs",
       "columns": {
@@ -3073,13 +2958,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "cause": {
-          "name": "cause",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "created_at": {
@@ -6487,6 +6365,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "icon": {
+          "name": "icon",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "archived_at": {
           "name": "archived_at",
           "type": "text",
@@ -8037,43 +7922,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "cache_write_tokens": {
-          "name": "cache_write_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "calls": {
-          "name": "calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "peak_context_tokens": {
-          "name": "peak_context_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "keep_reason": {
-          "name": "keep_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "reorient_calls": {
-          "name": "reorient_calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "cost_usd": {
           "name": "cost_usd",
@@ -12373,13 +12221,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "handoff_arm": {
-          "name": "handoff_arm",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

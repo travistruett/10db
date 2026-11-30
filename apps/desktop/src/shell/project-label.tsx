@@ -9,7 +9,7 @@ export function ProjectLabel({ projectId }: { readonly projectId: ProjectId }) {
   if (name === undefined) return null;
   return (
     <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
-      <ProjectTile name={name} size={16} />
+      <ProjectTile name={name} projectId={projectId} size={16} />
       <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
         {name}
       </Text>

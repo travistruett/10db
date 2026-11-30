@@ -216,3 +216,12 @@ these stores. Add a line here when a migration adds or changes a store.
   `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
   project declares one; `toProjectDto` reads null, a field left out or a value no longer allowed as the
   contract's defaults and drops a key it no longer has).
+
+## Project icons
+
+- Project icons, migration 0130 (generated, additive): `projects.icon`, nullable JSON text `{ sha256, mediaType }`
+  (`ProjectIcon`), null for a project with no icon, so existing rows need no backfill. The bytes are not in the
+  database: they are a file named by their sha256 under `<dataDir>/project-icons/` (`apps/daemon/src/projects`).
+  `setProjectIcon` (`store/projects.ts`) sets or clears the column with `updated_at` and emits `project.changed` in
+  the same write; `countProjectsWithIcon` says how many projects still use a sha, so the daemon removes a file only
+  once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.
