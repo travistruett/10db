@@ -11,7 +11,6 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
-  copySetupPassOf,
   getBatch,
   getPass,
   getProject,
@@ -421,9 +420,4 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     save: (taskId, handed) => end(taskId, { kind: 'saved', input: handed }),
     cannot: (taskId, input) => end(taskId, { kind: 'cannot', input }),
   };
-}
-
-/** Whether the task is a copy setup's, so its lane is offered the setup tools. */
-export function isCopySetupTask(db: DbReader, taskId: TaskId): boolean {
-  return copySetupPassOf(db, taskId) !== null;
 }
