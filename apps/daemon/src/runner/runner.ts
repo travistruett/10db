@@ -5607,13 +5607,23 @@ export function createRunner(opts: RunnerOptions): Runner {
     return { head, ...(await runCommits({ db, git: opts.git }, row, checkout, base, head)) };
   }
 
-  /** How many commits the run made itself, or null when git can't say. */
+  /**
+   * How many commits the run made itself, or null when git can't say: a lane branch that is gone reads as
+   * unknown, not as no commits, so a run is never failed as "nothing built" on a missing ref.
+   */
   async function ownCommitCount(row: WorkstreamRow): Promise<number | null> {
     if (row.baseHead === null) return null;
     try {
-      const { commits } = await ownWork(row, checkoutOf(db, row), row.baseHead);
+      const checkout = checkoutOf(db, row);
+      const lane = laneBranchOf(row);
+      if (lane !== null && (await opts.git.branchTip(checkout, lane.lane)) === null) return null;
+      const { commits } = await ownWork(row, checkout, row.baseHead);
       return commits.length;
-    } catch {
+    } catch (err) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
+        "the run's commits could not be counted; treating its work as built",
+      );
       return null;
     }
   }

@@ -29,8 +29,7 @@ const HANDS_CAUSES: readonly {
     where: 'Signed in as yourself',
   },
   {
-    pattern:
-      /\b(?:live|real|production)\s+(?:run|deploy(?:ment)?|traffic|users?)\b|\bagainst\s+(?:production|the\s+live)\b|\bin\s+production\b/i,
+    pattern: /\blive\s+(?:run|deploy(?:ment)?)\b/i,
     todo: 'Try it in the live app',
     where: 'In the live app',
   },

@@ -1,11 +1,12 @@
 import { coverageSection } from '../evals';
 import { proofNeedsHands } from './hands';
-import { foundNote, unaskedDescription, unprovenResults } from './read';
+import { unaskedDescription, unprovenResults } from './read';
 import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
   Answerer,
+  foundNote,
   InboxKind,
   InboxState,
   type InboxAnswer,

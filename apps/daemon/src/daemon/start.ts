@@ -348,6 +348,7 @@ import {
   createInboxService,
   createCreditsCard,
   createJudgeOutageCard,
+  applyRepeatFindingsAnswer,
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
@@ -1313,6 +1314,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       applyReadAllowedAnswer(ctx, item, answer);
       // Let 10db Decide Again on a rule-asks card sets the rule back to deciding and clears its undos.
       applyRuleAsksAnswer(ctx, item, answer);
+      applyRepeatFindingsAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
       let after: (() => void) | undefined;
       if (

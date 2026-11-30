@@ -1,29 +1,16 @@
-import { AcceptanceVerdict, type AcceptanceCriterionResult } from '@10db/contracts';
+import {
+  AcceptanceVerdict,
+  NOT_MET_NOTE,
+  UNCLEAR_NOTE,
+  UNREAD_NOTE,
+  type AcceptanceCriterionResult,
+} from '@10db/contracts';
 import { proofNeedsHands } from './hands';
 
 /** Under one half a criterion could read both met and not met at once. */
 const FLOOR_MIN = 0.5;
 
 const ACCEPTED_NOTE = 'accepted by the builder';
-
-/** What a card says of a criterion the second reading found the change does not do. */
-export const NOT_MET_NOTE = "the change doesn't appear to do this";
-/** What a card says of a criterion the second reading could not settle either way. */
-export const UNCLEAR_NOTE = "the change doesn't show whether this is done";
-/** What a card says of a criterion the second reading gave no answer for. */
-export const UNREAD_NOTE = "10db couldn't read this one";
-
-/** Notes stored before cards said what was found; a card shows the sentence that replaced each. */
-const LEGACY_NOTES: Readonly<Record<string, string>> = {
-  'read as not met': NOT_MET_NOTE,
-  unclear: UNCLEAR_NOTE,
-  'no answer': UNREAD_NOTE,
-};
-
-/** What a card says was found for a criterion: its note, with an older stored fallback reworded. */
-export function foundNote(note: string): string {
-  return LEGACY_NOTES[note] ?? note;
-}
 
 /** What `unasked` says when the check saw only a likelihood of unrequested behaviour, never what it is. */
 export const UNASKED_NO_DETAIL = "The change may do something the task didn't ask for.";

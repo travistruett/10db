@@ -113,7 +113,7 @@ export {
 export { fitNoticeKey, postNotice, type NoticeInput } from './notice';
 export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
 export {
-  fixedCriterion,
+  applyRepeatFindingsAnswer,
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsChoice,
   RepeatFindingsDetail,

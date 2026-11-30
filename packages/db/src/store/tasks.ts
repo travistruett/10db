@@ -15,6 +15,7 @@ import {
   isTerminal,
   mintId,
   NotFoundError,
+  fixedCriterion,
   parseFindings,
   passHoldsTasks,
   PullRequestState,
@@ -550,13 +551,15 @@ export function findOpenTaskByFirstLine(
 }
 
 /**
- * The title of an open or done task of the project, other than `except`, whose acceptance criteria include
- * every one of `criteria` word for word, or null. A cancelled task asks for nothing, so it never counts.
+ * The title of an open or done task of the project, other than `except` and created after `after`, whose
+ * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
+ * nothing, and an earlier one was not asked about this work, so neither counts.
  */
 export function findTaskCarryingCriteria(
   db: DbReader,
   projectId: ProjectId,
   except: TaskId,
+  after: string,
   criteria: readonly string[],
 ): string | null {
   const rows = db
@@ -570,6 +573,7 @@ export function findTaskCarryingCriteria(
       and(
         eq(schema.tasks.projectId, projectId),
         inArray(schema.tasks.status, [TaskStatus.Open, TaskStatus.Done]),
+        gt(schema.tasks.createdAt, after),
       ),
     )
     .all();
@@ -706,7 +710,7 @@ export function insertRetryLimitFollowUp(
     ].join('\n\n'),
     acceptanceCriteria:
       findings.length > 0
-        ? findings.map((f) => `Fixed: ${f.text}`)
+        ? findings.map((f) => fixedCriterion(f.text))
         : ['The findings in the description are fixed'],
     areas: source.areas,
     dependsOn: [],

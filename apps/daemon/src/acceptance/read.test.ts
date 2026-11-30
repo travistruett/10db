@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { AcceptanceCriterionResult, AcceptanceVerdict } from '@10db/contracts';
+import {
+  NOT_MET_NOTE,
+  type AcceptanceCriterionResult,
+  type AcceptanceVerdict,
+} from '@10db/contracts';
 import {
   AcceptanceMove,
   acceptanceMove,
-  NOT_MET_NOTE,
   readAcceptance,
   secondQuestions,
   unaskedDescription,
@@ -123,6 +126,7 @@ describe('proofNeedsHands', () => {
     expect(proofNeedsHands('a user signed in to Linear sees the issue')).toContain('Sign in');
     expect(proofNeedsHands('the sign-in page shows an error for a bad password')).toBeNull();
     expect(proofNeedsHands('the import finishes in a live run')).toContain('live app');
+    expect(proofNeedsHands('errors in production builds are not logged')).toBeNull();
     expect(proofNeedsHands('adds the flag')).toBeNull();
   });
 });

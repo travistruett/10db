@@ -132,49 +132,41 @@ export function resolveShippedReviewCards(
   return closed;
 }
 
-/** Whether a task is still wanted: open or done, not cancelled. */
-const standing = (status: TaskStatus): boolean =>
-  status === TaskStatus.Open || status === TaskStatus.Done;
-
-/**
- * Why the card's open findings are already someone's work, or null. A "couldn't confirm" card is covered
- * when its run shipped at the review limit and filed its findings as a task that still stands (the link the
- * run's own step records), or when another standing task of the project carries every criterion the card
- * lists. A "findings repeat" card is covered when another standing task carries the criterion for each of
- * its findings. Only exact criterion text counts, so a task that merely resembles the work covers nothing.
- */
-/** The reason when another standing task carries every one of `criteria`, else null. */
+/** The reason when a later task carries every one of `criteria`, else null. */
 function namedBy(
   db: DbReader,
-  projectId: ProjectId,
+  item: InboxItemDto,
   except: TaskId,
   criteria: readonly string[],
   reason: string,
 ): string | null {
-  const title = findTaskCarryingCriteria(db, projectId, except, criteria);
+  const title = findTaskCarryingCriteria(db, item.projectId, except, item.createdAt, criteria);
   return title === null ? null : `${reason}: "${title}"`;
 }
 
+/**
+ * Why the card's open findings are already someone's work, or null. A "couldn't confirm" card is covered
+ * when one task made after it carries every criterion the card lists; a "findings repeat" card, when one
+ * made after it carries the criterion for each of its findings. Only exact criterion text counts, so a
+ * task that merely resembles the work covers nothing, and a follow-up that names the review's findings
+ * rather than the card's criteria never closes an unproven criterion: only the builder decides that.
+ */
 function coveredBy(db: DbReader, item: InboxItemDto): string | null {
   const target = item.targets[0];
   if (item.kind === InboxKind.Acceptance) {
     const detail = AcceptanceDetail.safeParse(item.detail).data;
     if (detail === undefined || detail.tryIt || target === undefined) return null;
-    const row = getWorkstreamRow(db, target.workstreamId);
-    const filed = row.steps.find((s) => s.shippedAtLimit)?.shippedAtLimit;
-    if (filed !== undefined && standing(getTask(db, filed.followUpTaskId).status))
-      return `Its review findings are filed as "${filed.followUpTitle}"`;
     const open = detail.criteria
       .filter((c) => c.verdict !== AcceptanceVerdict.Met)
       .map((c) => c.criterion);
-    return open.length === 0
-      ? null
-      : namedBy(db, item.projectId, row.taskId, open, 'Another task already asks for it');
+    if (open.length === 0) return null;
+    const { taskId } = getWorkstreamRow(db, target.workstreamId);
+    return namedBy(db, item, taskId, open, 'A later task already asks for it');
   }
   const repeat = RepeatFindingsDetail.safeParse(item.detail?.[REPEAT_FINDINGS_DETAIL]).data;
   if (repeat === undefined || target === undefined || repeat.criteria.length === 0) return null;
-  const own = getWorkstreamRow(db, target.workstreamId).taskId;
-  return namedBy(db, item.projectId, own, repeat.criteria, 'Another task already fixes these');
+  const { taskId } = getWorkstreamRow(db, target.workstreamId);
+  return namedBy(db, item, taskId, repeat.criteria, 'A later task already fixes these');
 }
 
 /**

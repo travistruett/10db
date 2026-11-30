@@ -18,7 +18,7 @@
   rigor's rounds last, `acceptanceMove` sends the run back for proof with no card; nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`), and `acceptedCriteria` ignores a stored answer an agent or rule gave.
-- A criterion only the builder can prove (a device, the host, a sign-in: `proofNeedsHands` in `hands.ts`, a closed
+- A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it, and `raiseAcceptanceCard` raises no card for it at
   the run's gate: the change is not landed yet, so the builder has nothing to try. The acceptance evidence row records
   `reviewFollows`, and `raiseTryItCards` (`try-it.ts`) raises one "Try it" card per run (fold key `try-it:<run>`) once
@@ -37,5 +37,5 @@
 
 ## What the card says
 
-- Each open criterion is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card when that follow-up, or another standing task carrying the same criterion text, covers it.
-- A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/limit-ship.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`), so it raises no acceptance card.
+- Each open criterion is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card only when a task made after it carries every open criterion word for word; the review-findings follow-up carries the findings, not the criteria, so it never closes it.
+- A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/limit-ship.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`). An acceptance card raised before the review stays open until the builder answers it or a later task carries its criteria.
