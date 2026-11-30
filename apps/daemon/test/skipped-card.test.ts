@@ -84,7 +84,7 @@ describe('Skipped while you were away', () => {
         "- curl -s https://a.example (This call needs a person's approval on this account, and nobody is watching this task.)",
         "- curl -s https://b.example (This call needs a person's approval on this account, and nobody is watching this task.)",
         '',
-        'Config this task wrote, which runs only after you approve it:',
+        'Settings files this task changed, which run programs on your machine once they are in place:',
         '- .mcp.json',
       ].join('\n'),
     );

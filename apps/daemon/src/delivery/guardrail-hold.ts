@@ -17,6 +17,9 @@ export function holdRootOf(batch: Pick<BatchDto, 'id' | 'ciFixOf'>): BatchId {
   return batch.ciFixOf ?? batch.id;
 }
 
+/** The one card of the root batch's held pull request. */
+export const guardrailHoldCardKey = (rootId: BatchId): string => `guardrail-hold:${rootId}`;
+
 /** The app setting holding what the builder approved for the root batch's pull request. */
 export const guardrailHoldKey = (rootId: BatchId): string => `guardrail_hold.${rootId}`;
 
