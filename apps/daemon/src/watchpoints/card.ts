@@ -274,7 +274,9 @@ function touchedWords(hits: readonly WatchpointHit[]): string {
   const sentences = [
     ...(starters.length === 0
       ? []
-      : [`The change touched ${labelsOf(starters)}, which is 10db's starter check.`]),
+      : [
+          `The change touched ${labelsOf(starters)}, which ${starters.length === 1 ? 'is' : 'are'} 10db's starter ${starters.length === 1 ? 'check' : 'checks'}.`,
+        ]),
     ...(asked.length === 0
       ? []
       : [

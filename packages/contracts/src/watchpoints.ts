@@ -430,18 +430,21 @@ const sameWatchpoint = (a: Watchpoint, b: Watchpoint): boolean =>
   a.knowledge.every((k, i) => k === b.knowledge[i]);
 
 /**
- * Whether a watchpoint, as a hit records it, is a starter as 10db ships it now: its key names a starter and its
- * words and loudness are the starter's. A hit does not keep the globs, so an edit to only those is not seen.
+ * Whether a watchpoint, as a hit records it, is a starter as 10db ships it or shipped it: its key names a starter and
+ * its words and loudness are one revision's. A hit does not keep the globs, so an edit to only those is not seen.
  */
 export function isUnchangedStarter(
   entry: Pick<Watchpoint, 'key' | 'label' | 'why' | 'guidance' | 'loudness'>,
 ): boolean {
   const starter = STARTER_WATCHPOINTS.find((w) => w.key === entry.key);
-  return (
-    starter?.label === entry.label &&
-    starter.why === entry.why &&
-    starter.guidance === entry.guidance &&
-    starter.loudness === entry.loudness
+  const shipped = [starter, ...STARTER_WATCHPOINT_REVISIONS.map((r) => r.was)];
+  return shipped.some(
+    (w) =>
+      w?.key === entry.key &&
+      w.label === entry.label &&
+      w.why === entry.why &&
+      w.guidance === entry.guidance &&
+      w.loudness === entry.loudness,
   );
 }
 

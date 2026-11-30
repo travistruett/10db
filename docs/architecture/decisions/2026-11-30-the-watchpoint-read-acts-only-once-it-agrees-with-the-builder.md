@@ -1,14 +1,17 @@
 # The watchpoint read acts only once it agrees with the builder's own answers
 
 - **Date:** 2026-11-30
-- **Amends:** the shadow-week rule of the judge's watchpoint read (`readActs`)
+- **Amends:** `decisions/2026-11-28-a-watchpoint-hold-is-derived-from-readings-and-answers-not-stored.md` (when a read acts and so holds)
 
 ## Decision
 
 After its shadow week the judge's read of a watchpoint hit acts only when at least 80% of the reads scored against
 the builder's answers agreed with them. With no scored read it stays in shadow. A clean read the builder sent back
 still asks once; the new case asks nothing and raises no card. A doubt the builder answered Looks Right counts as a
-disagreement.
+disagreement. Clean reads, which always agree, cannot carry the score: the read also stays in shadow until a doubt
+has been scored and at least 80% of the scored doubts were sent back.
+
+Only the builder answers the card that lets the read act; an agent's answer to it is refused.
 
 Only answers the builder gave are scored. A Look card an agent answered is left out, and the project decision it
 records names the agent, not the builder.
