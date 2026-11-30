@@ -414,6 +414,42 @@ function toolchainSecretsInReach(
   );
 }
 
+function realOrNull(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `denyWrite` with each entry dropped that lies under another's real path, since srt denies a subpath
+ * and the covering entry already closes it. An entry stays when either is a link or doesn't resolve,
+ * or when a writable path is or lies under the covering entry: Codex keys a link by its own path and
+ * narrows a deny inside a writable root, so there the two entries can differ. The covered entry is
+ * compared by its parent's real path and its own name, as Codex keys it.
+ */
+function denyWritesOnce(denyWrites: readonly string[], writable: readonly string[]): string[] {
+  const realWritable = writable.flatMap((path) => realOrNull(path) ?? []);
+  const covering = denyWrites.flatMap((path) => {
+    const real = isLink(path) ? null : realOrNull(path);
+    return real === null || realWritable.some((root) => isEqualOrUnder(root, real))
+      ? []
+      : [{ path, real }];
+  });
+  return denyWrites.filter((path, at) => {
+    if (isLink(path) || realOrNull(path) === null) return true;
+    const own = posix.join(realOrSelf(posix.dirname(path)), posix.basename(path));
+    return !covering.some(
+      (cover) =>
+        cover.path !== path &&
+        isEqualOrUnder(own, cover.real) &&
+        // Two spellings of one tree keep the first.
+        (!pathsEqual(own, cover.real) || denyWrites.indexOf(cover.path) < at),
+    );
+  });
+}
+
 /** Builds the lane's sandbox settings from one input and validates them before they reach Claude Code. */
 export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   let checkout: string;
@@ -499,7 +535,7 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
       ],
       allowRead: [...readable, ...listings, ...setupReads],
       allowWrite: writable,
-      denyWrite: [...input.denyWrites],
+      denyWrite: denyWritesOnce([...new Set(input.denyWrites)], [checkout, ...writable]),
     },
     network: {
       allowedDomains: [...input.allowedDomains],
