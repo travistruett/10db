@@ -31,7 +31,7 @@
   first read shows `EvalsSkeleton` (`evals-skeleton.tsx`): tile placeholders over the table's real headings and five
   rows shaped like the data, after `page-loading.tsx`'s delay.
 - `assess-action.tsx` is the one **Assess** button (busy while an assessment runs, whoever started it). Where the
-  daemon says it has no model to ask (`unavailable`: a Codex-only builder with no other account), the same place
+  daemon says it has no model to ask (`unavailable`: no account to ask), the same place
   offers "Copy a Prompt for Your Own Session", the sentence to paste in a session that runs the `10db-task` skill's
   "Assess a project's evals", and says why. `AssessmentNotice` heads the Evals page with the state: assessing, unavailable,
   failed (the reason) or "Not assessed yet" with Assess. A project with no eval file and no result is the
@@ -76,7 +76,7 @@
   "Suggest Cases" (5 proposals that arrive unmarked; the builder adds each and marks it Good or Bad, never the AI)
   and "Suggest a Check" (a check type and a one-line rule; never the bar). Each is one read of the project's
   account with no tool (`POST /projects/:id/evals/suggest`). Where the daemon says it has no model to ask
-  (`GET /projects/:id/eval-suggest`: no account, or a Codex-only builder with no other account), the buttons are
+  (`GET /projects/:id/eval-suggest`: no account), the buttons are
   not drawn and one dim line says why; the wizard works the same by hand. Models come from `useModels` on the
   project's account with each one's score and price where known, plus a free-text id.
 - Run (`live-run-modal.tsx`, `LiveRunControls`): beside a suite's live command in the drawer ("Run") and in a covered

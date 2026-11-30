@@ -2934,14 +2934,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     paused: (id) => accountPauses.pausedFor(id) !== null,
     scratchRoot: tmpdir(),
-    codex: () => {
+    codexReady: () => {
       const status = opts.agents?.statuses().find((s) => s.tool === AgentTool.Codex);
-      if (status?.state !== AgentState.Ready || status.path === null) return null;
-      return {
-        codexPath: status.path,
-        logger: logger.child({ component: 'codex-complete' }),
-        homes: takeoverCodexHomes,
-      };
+      return status?.state === AgentState.Ready && status.path !== null;
     },
   };
   const answerWriter = createAnswerWriter(projectQuestions);

@@ -191,6 +191,15 @@ const blocked = (host: string): string => `Network access to \\"${host}\\" was b
 /** How long a `codex` the test ended may take to exit. */
 const EXIT_DEADLINE_MS = 15_000;
 
+/** Every rollout file Codex has written under a home's `sessions` folder, at any depth. */
+function rollouts(codexHome: string): readonly string[] {
+  const sessions = join(codexHome, 'sessions');
+  if (!existsSync(sessions)) return [];
+  return readdirSync(sessions, { recursive: true, encoding: 'utf8' }).filter((path) =>
+    /(^|\/)rollout-[^/]*\.jsonl$/.test(path),
+  );
+}
+
 const addFile = (path: string, line: string): string =>
   `*** Begin Patch\n*** Add File: ${path}\n+${line}\n*** End Patch\n`;
 
@@ -993,6 +1002,8 @@ describe.skipIf(!live)(
       mkdirSync(empty);
       const marker = join(world.root, 'ran-a-command');
       const launch = launcher.session(world.account, MODEL, []);
+      const codexHome = z.string().parse(launch.env['CODEX_HOME']);
+      const rolloutsBefore = rollouts(codexHome);
       const ask = (step: FakeStep) =>
         completeWithCodex(
           {
@@ -1039,6 +1050,13 @@ describe.skipIf(!live)(
           world.complete,
         ),
       ).resolves.toBe('Because it is.');
+
+      // The questions leave no thread and no pin for their folder in the account's Codex home.
+      expect(rollouts(codexHome)).toEqual(rolloutsBefore);
+      const pinned = z
+        .looseObject({ projects: z.record(z.string(), z.unknown()).optional() })
+        .parse(parse(readFileSync(join(codexHome, 'config.toml'), 'utf8')));
+      expect(Object.keys(pinned.projects ?? {})).not.toContain(realpathSync(empty));
     });
 
     it('ignores a planted .codex/ on a first session, a second session and a resume', async () => {
