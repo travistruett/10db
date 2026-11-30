@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z0-9][a-z0-9_.]*$"
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "tendb": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "stage",
+          "enabled",
+          "tendb"
+        ]
+      }
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "features",
+    "problem"
+  ]
+}

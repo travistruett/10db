@@ -305,6 +305,32 @@
         "null"
       ]
     },
+    "codexHarnessSettings": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "features": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z0-9][a-z0-9_.]*$"
+              },
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
+          },
+          "required": [
+            "features"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "workspaceMode": {
       "type": "string",
       "enum": [
@@ -1481,6 +1507,7 @@
     "sandboxDocker",
     "sandboxDockerOptOut",
     "claudeHarnessSettings",
+    "codexHarnessSettings",
     "workspaceMode",
     "worktreeSeed",
     "isolate",

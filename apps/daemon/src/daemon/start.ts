@@ -43,6 +43,7 @@ import {
   type ProjectId,
   type ShapeId,
   type SystemCheckDto,
+  type CodexFeaturesDto,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -771,6 +772,8 @@ export interface DaemonOptions {
     resolved: ResolvedTools,
     ghLogin: GhLoginProbe,
   ) => Promise<SystemCheckDto>;
+  /** The features the pinned Codex lists, for Settings › Harness Settings; none wired (tests) lists nothing and says so. */
+  readonly codexFeatures?: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex the daemon runs; the system check reports them. None where nothing is managed (tests). */
   readonly agents?: AgentTools;
   /** `false` turns the file watcher off (tests that don't need it). */
@@ -3579,6 +3582,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             }),
           )
         : noSystemCheck(),
+    codexFeatures:
+      opts.codexFeatures ??
+      (() => Promise.resolve({ features: [], problem: 'This daemon runs no Codex.' })),
     agents: opts.agents ?? null,
     benchmarks,
     benchmarkApi: createBenchmarkServices({

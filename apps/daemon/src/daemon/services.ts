@@ -41,6 +41,7 @@ import {
   type ProjectPatch,
   WorkstreamState,
   type SystemCheckDto,
+  type CodexFeaturesDto,
   type PassAbandonedDto,
   type PassSignOffDto,
   type PassId,
@@ -398,6 +399,8 @@ export function createServices(deps: {
   readonly status: Pick<StatusService, 'current'>;
   /** Probes the tools and gh's login; the services keep its last answer. */
   readonly systemCheck: () => Promise<SystemCheckDto>;
+  /** The features the pinned Codex lists, or why they can't be read. */
+  readonly codexFeatures: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex, read for each request; null where none are managed. */
   readonly agents: AgentTools | null;
   readonly benchmarks: BenchmarkSync;
@@ -1151,6 +1154,7 @@ export function createServices(deps: {
     eventsAfter: (after, limit) => listEventsAfter(db, after, limit),
     subscribe: (listener) => deps.bus.subscribe(listener),
     subscribeLive: (listener) => deps.liveFrames.subscribe(listener),
+    codexFeatures: () => deps.codexFeatures(),
     systemCheck: async ({ recheck }) => {
       if (recheck || lastCheck === null) {
         const probing = deps.systemCheck();

@@ -25,7 +25,13 @@ import {
   type CodexHome,
   type CodexHomeProvider,
 } from './codex-home';
-import { codexDeveloperInstructions, codexThreadConfig, LANE_PROFILE } from './codex-lane-config';
+import { listCodexFeatures } from './codex-features';
+import {
+  builderCodexFeatures,
+  codexDeveloperInstructions,
+  codexThreadConfig,
+  LANE_PROFILE,
+} from './codex-lane-config';
 import { CODEX_MCP_STATUS_BOUND_MS, McpAuthState, readCodexMcpAuth } from './codex-mcp-auth';
 import { refusedToolCalls } from './codex-refused-calls';
 import { codexMcpResult } from './codex-tool-calls';
@@ -83,6 +89,14 @@ import {
 export interface CodexSessionDeps extends CodexAdapterOptions {
   /** The home for an account's `CODEX_HOME`. */
   readonly homes: (path: string, provider: CodexHomeProvider) => CodexHome;
+  /**
+   * The names of the features the Codex a session runs lists, given the session's env and its empty home;
+   * null when they can't be read. `codex features list` unless given.
+   */
+  readonly featureNames?: (
+    env: Readonly<Record<string, string>>,
+    home: string,
+  ) => Promise<ReadonlySet<string> | null>;
 }
 
 /** How long one call of the start sequence may take before the session ends. */
@@ -561,6 +575,15 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
+  const featureNames = async (): Promise<ReadonlySet<string> | null> => {
+    const home = codexChildHome(spec.env).home;
+    if (deps.featureNames) return deps.featureNames(childEnv(), home);
+    const listed = await listCodexFeatures(deps.codexPath, childEnv(), home);
+    if (listed === null)
+      log.warn({}, 'codex features list could not be read; no switch is left out');
+    return listed === null ? null : new Set(listed.map((feature) => feature.name));
+  };
+
   const startThread = async (): Promise<z.infer<typeof ThreadResponse>> => {
     const developerInstructions = codexDeveloperInstructions(spec);
     // With no lane sandbox the profile is read-only over the checkout, whose secret files it denies.
@@ -574,13 +597,16 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         );
       }
     }
+    // Read only for a lane whose project switched a feature: a name this Codex doesn't list is left out.
+    const knownFeatures =
+      Object.keys(builderCodexFeatures(spec)).length === 0 ? null : await featureNames();
     const params = {
       cwd: spec.cwd,
       model: spec.model,
       ...approvals,
       // A Full access chat's thread runs Codex's own full-access mode; the home's lane profile gives way to it.
       ...(fullAccess ? { sandbox: FULL_ACCESS_SANDBOX } : {}),
-      config: codexThreadConfig(spec, secretFiles),
+      config: codexThreadConfig(spec, secretFiles, knownFeatures),
       ...(developerInstructions === null ? {} : { developerInstructions }),
     };
     const resumeId = spec.resumeProviderSessionId;

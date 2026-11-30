@@ -52,4 +52,5 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   guestBrowserHosts: { label: 'Browser Hosts', section: PagesAndPictures },
   screens: { label: 'Screenshot Matrix', section: PagesAndPictures },
   claudeHarnessSettings: { label: 'Claude Settings', section: HarnessSettings },
+  codexFeatures: { label: 'Codex Features', section: HarnessSettings },
 };

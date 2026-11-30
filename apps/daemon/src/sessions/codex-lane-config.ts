@@ -1,4 +1,6 @@
+import { CodexHarnessSettings } from '@10db/contracts';
 import { SandboxedMcpServer } from '../sandbox';
+import { laneCodexFeatures } from './codex-features';
 import { CODEX_TUI_DEFAULTS, MCP_TOKEN_PREFIX } from './codex-takeover';
 import { isFullAccess } from './full-access';
 import { lanePermissions, readOnlyPermissions } from './codex-lane-permissions';
@@ -53,6 +55,17 @@ function mcpServers(spec: AgentSessionSpec): Record<string, unknown> {
 }
 
 /**
+ * The features the project's harness settings switch, for a lane; none for an explore conversation or a
+ * Full access chat, which take no harness settings.
+ */
+export function builderCodexFeatures(spec: AgentSessionSpec): Readonly<Record<string, boolean>> {
+  // Only a lane's spec has the field.
+  if (!('harnessSettings' in spec)) return {};
+  const settings = CodexHarnessSettings.safeParse(spec.harnessSettings);
+  return settings.success ? settings.data.features : {};
+}
+
+/**
  * The per-session `config` for `thread/start` and `thread/resume`: a lane's, or an explore
  * conversation's on its read-only sandbox, whose checkout the profile makes `read`; with no lane sandbox it is
  * read-only too, `secretFiles` of the checkout denied. The project's servers come
@@ -62,6 +75,7 @@ function mcpServers(spec: AgentSessionSpec): Record<string, unknown> {
 export function codexThreadConfig(
   spec: AgentSessionSpec,
   secretFiles: readonly string[] = [],
+  knownFeatures: ReadonlySet<string> | null = null,
 ): Record<string, unknown> {
   const mcp = mcpServers(spec);
   // A Full access chat runs Codex's full-access mode (the thread's `sandbox` param): no permission profile, the
@@ -88,8 +102,13 @@ export function codexThreadConfig(
   // With the setup's skill roots listed, Codex tells the model of its skills; every other thread keeps
   // the account template's `false` (`codex-home.ts`).
   const skills = (spec.setup?.skillRoots ?? []).length > 0;
+  const switched = builderCodexFeatures(spec);
   return {
     ...(skills ? { skills: { include_instructions: true } } : {}),
+    // Only a lane whose project switched a feature carries the table, with 10db's own values over it.
+    ...(Object.keys(switched).length > 0
+      ? { features: laneCodexFeatures(switched, knownFeatures) }
+      : {}),
     permissions:
       sandbox === null ? readOnlyPermissions(spec.cwd, secretFiles) : lanePermissions(sandbox),
     // The thread's own setting over the home's `disabled`.

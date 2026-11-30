@@ -1231,6 +1231,23 @@ function describeEnding(
  * conversation, so it starts fresh from the thread's digest and the message the turn began with,
  * as Retry Turn does (Workbench spec §6.3).
  */
+/** The project's harness settings for a session on `provider`, as its adapter reads them; null for none. */
+function harnessSettingsOf(
+  project: Pick<ProjectDto, 'claudeHarnessSettings' | 'codexHarnessSettings'>,
+  provider: Provider,
+): Readonly<Record<string, unknown>> | null {
+  switch (provider) {
+    case Provider.Claude:
+      return project.claudeHarnessSettings === null
+        ? null
+        : parseClaudeHarnessSettings(project.claudeHarnessSettings);
+    case Provider.Codex: {
+      const settings = project.codexHarnessSettings;
+      return settings === null || Object.keys(settings.features).length === 0 ? null : settings;
+    }
+  }
+}
+
 function turnMessageFirst(reader: DbReader, taskId: TaskId, action: NextAction): NextAction {
   if (action.kind !== 'start') return action;
   const messageId = openPassTurn(reader, taskId)?.messageId ?? null;
@@ -3500,9 +3517,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const account = getAccountRow(db, ctl.accountId);
     const agent = accountAgentOf(account);
     const provider = agent.harness;
-    // The project's Claude harness settings this session runs with, recorded on its row; Codex takes none yet.
-    const harnessText = provider === Provider.Claude ? project.claudeHarnessSettings : null;
-    const harnessSettings = harnessText === null ? null : parseClaudeHarnessSettings(harnessText);
+    // The project's harness settings for this session's agent, recorded on its row: Claude's settings
+    // JSON, or the Codex features it switched.
+    const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
     const skills = stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst });

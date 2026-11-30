@@ -122,6 +122,8 @@ export interface GeneralValues {
   readonly screens: ScreensValues;
   /** The Claude harness settings JSON as typed; '' means none. */
   readonly claudeHarnessSettings: string;
+  /** The Codex features switched away from Codex's own state, by name; empty means none. */
+  readonly codexFeatures: Readonly<Record<string, boolean>>;
 }
 
 /** A viewport as the form holds it; an emptied number field is ''. */
@@ -185,6 +187,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     guestBrowserHosts: project.guestBrowserHosts,
     screens: project.screens,
     claudeHarnessSettings: project.claudeHarnessSettings ?? '',
+    codexFeatures: project.codexHarnessSettings?.features ?? {},
   };
 }
 
@@ -399,7 +402,19 @@ export function checkGeneral(
   // Kept as typed, so the editor shows the builder's own layout back.
   const harness = harnessText === '' ? null : harnessText;
   if (harness !== project.claudeHarnessSettings) patch.claudeHarnessSettings = harness;
+  if (!sameSwitches(values.codexFeatures, project.codexHarnessSettings?.features ?? {}))
+    patch.codexHarnessSettings =
+      Object.keys(values.codexFeatures).length === 0 ? null : { features: values.codexFeatures };
   return { ok: true, patch: Object.keys(patch).length > 0 ? patch : null };
+}
+
+/** Whether two sets of feature switches name the same features with the same states, in any order. */
+export function sameSwitches(
+  a: Readonly<Record<string, boolean>>,
+  b: Readonly<Record<string, boolean>>,
+): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
 }
 
 function sameCommands(a: readonly string[], b: readonly string[]): boolean {

@@ -261,6 +261,49 @@ export function parseClaudeHarnessSettings(text: string): Readonly<Record<string
   return parsed;
 }
 
+/** A Codex feature's name as `codex features list` prints it, such as `code_mode` or `guardianv2.thread_context`. */
+export const CodexFeatureName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_.]*$/)
+  .max(80);
+export type CodexFeatureName = z.infer<typeof CodexFeatureName>;
+
+/** The most features a project switches; Codex lists about 200. */
+export const CODEX_FEATURE_SWITCHES_MAX = 500;
+
+/**
+ * The builder's Codex harness settings for a project's lanes: the features switched away from Codex's own
+ * state. A feature 10db sets itself (`CodexFeatureDto.tendb`) runs with 10db's value whatever is stored here.
+ */
+export const CodexHarnessSettings = z.object({
+  features: z
+    .record(CodexFeatureName, z.boolean())
+    .refine((features) => Object.keys(features).length <= CODEX_FEATURE_SWITCHES_MAX, {
+      message: `At most ${String(CODEX_FEATURE_SWITCHES_MAX)} features`,
+    }),
+});
+export type CodexHarnessSettings = z.infer<typeof CodexHarnessSettings>;
+
+/** One line of `codex features list`, with 10db's own value where it sets the feature on every lane. */
+export const CodexFeatureDto = z.object({
+  name: CodexFeatureName,
+  /** Codex's own word for how finished the feature is: `stable`, `experimental`, `under development`, `removed`. */
+  stage: z.string().min(1).max(40),
+  /** Whether the installed Codex has it on with no config of anyone's. */
+  enabled: z.boolean(),
+  /** The value every lane runs with because 10db sets it for its sandbox or guard; null where the builder's switch decides. */
+  tendb: z.boolean().nullable(),
+});
+export type CodexFeatureDto = z.infer<typeof CodexFeatureDto>;
+
+/** What Settings lists: the installed Codex's features, or why they could not be read. */
+export const CodexFeaturesDto = z.object({
+  features: z.array(CodexFeatureDto),
+  /** A sentence for the builder when the list could not be read; null when it was. */
+  problem: z.string().nullable(),
+});
+export type CodexFeaturesDto = z.infer<typeof CodexFeaturesDto>;
+
 /** What the editor says about the text: why it can't be saved, keys Claude Code doesn't know, and keys 10db sets. */
 export interface ClaudeHarnessNotes {
   readonly invalid: string | null;

@@ -170,7 +170,16 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await expect(
     page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
   ).toContainText('sandbox');
-  await expect(page.getByText("Codex lanes don't take harness settings yet")).toBeVisible();
+  // The Codex card lists the installed Codex's features with their stage and state. A feature 10db sets
+  // for its guard can't be switched; one the builder switches is saved with the page.
+  const codeMode = page.getByRole('switch', { name: 'code_mode', exact: true });
+  await expect(codeMode).not.toBeChecked();
+  await expect(page.getByText('under development')).toBeVisible();
+  const hooks = page.getByRole('switch', { name: 'hooks', exact: true });
+  await expect(hooks).toBeChecked();
+  await expect(hooks).toBeDisabled();
+  await codeMode.check({ force: true });
+  await expect(page.getByText("1 switched for this project's Codex lanes.")).toBeVisible();
   await expectAccessible(page, 'harness settings');
   const savedHarness = await recordSaved(page);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -178,6 +187,8 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await page.reload();
   // The editor formats the text when it loses focus, and the text is kept as it was saved.
   await expect(claude).toHaveValue(JSON.stringify(harness, null, 2));
+  await expect(codeMode).toBeChecked();
+  await codeMode.uncheck({ force: true });
   await claude.fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);

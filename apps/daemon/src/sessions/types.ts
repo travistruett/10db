@@ -249,8 +249,10 @@ export interface ExploreProfile {
 export type LaneSessionSpec = AgentSessionCore & {
   readonly profile: LaneProfile;
   /**
-   * The project's Claude harness settings, parsed: a Claude lane passes them through `--settings` with
-   * 10db's own keys kept (`claude-query-options.ts`). Absent or null for none; Codex takes none yet.
+   * The project's harness settings for the session's agent. A Claude lane's are its settings JSON, parsed,
+   * passed through `--settings` with 10db's own keys kept (`claude-query-options.ts`); a Codex lane's are
+   * its `CodexHarnessSettings`, whose feature switches go into the thread's config under 10db's own
+   * (`codex-lane-config.ts`). Absent or null for none.
    */
   readonly harnessSettings?: Readonly<Record<string, unknown>> | null;
 };

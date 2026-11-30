@@ -79,6 +79,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/agent-skill',
   '/settings/lane-permissions',
   '/settings/self-update',
+  '/settings/codex-features',
   '/decisions/:id/provenance',
   '/principles/:id/provenance',
   '/shapes/:shapeId/record',

@@ -7,7 +7,7 @@ import { AllowedCommands } from './allowed-commands';
 import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
-import { ClaudeHarnessSettingsText } from './harness-settings';
+import { ClaudeHarnessSettingsText, CodexHarnessSettings } from './harness-settings';
 import { ExternalLink } from './external';
 import { GuestAdapter } from './review';
 import { ProjectIcon } from './project-icon';
@@ -783,6 +783,11 @@ export const ProjectDto = z.object({
    */
   claudeHarnessSettings: z.string().nullable(),
   /**
+   * The Codex features the builder switched for every Codex lane of the project, with 10db's own
+   * features kept; null for none.
+   */
+  codexHarnessSettings: CodexHarnessSettings.nullable(),
+  /**
    * The placement a new task gets unless it names one or its areas propose a copy; changing it
    * moves no existing task. Each task's own placement is `TaskDto.workspaceMode`.
    */
@@ -890,6 +895,8 @@ export const ProjectPatch = z
     sandboxDocker: z.boolean(),
     /** Replaces the Claude harness settings, kept as typed; null forgets them. Lanes take them at their next session. */
     claudeHarnessSettings: ClaudeHarnessSettingsText.nullable(),
+    /** Replaces the Codex feature switches; null forgets them. Lanes take them at their next session. */
+    codexHarnessSettings: CodexHarnessSettings.nullable(),
     /** The default for new tasks; it can change while work runs, and moves no existing task. */
     workspaceMode: z.enum(WorkspaceMode),
     worktreeSeed: WorktreeSeed,

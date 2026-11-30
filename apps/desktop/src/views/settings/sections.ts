@@ -92,7 +92,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     Project,
     'Agents',
     'Harness Settings',
-    "Planned: Codex's feature switches, and key suggestions as you type.",
+    "Planned: a raw Codex config override, and key suggestions as you type in Claude's settings.",
   ),
   section(SettingsSectionKey.Overview, App, null, 'Overview'),
   section(SettingsSectionKey.Accounts, App, 'AI', 'Accounts'),

@@ -1,5 +1,6 @@
 import { claudeHarnessNotes, type ProjectDto } from '@10db/contracts';
 import { Alert, JsonInput, Stack, Text } from '@mantine/core';
+import { CodexFeaturesCard } from './codex-features-card';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { MONO_INPUT, useProjectFields } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
@@ -29,9 +30,9 @@ function ClaudeNotes({ text }: { readonly text: string }) {
   );
 }
 
-/** The project's harness settings: Claude's as a JSON editor; Codex's are not taken yet. */
+/** The project's harness settings: Claude's as a JSON editor, Codex's as a switch per feature. */
 export function HarnessSettingsSection({ project }: { readonly project: ProjectDto }) {
-  const fields = useProjectFields(project, ['claudeHarnessSettings']);
+  const fields = useProjectFields(project, ['claudeHarnessSettings', 'codexFeatures']);
   const { values, set } = fields;
   const text = values.claudeHarnessSettings;
   const invalid = text.trim() === '' ? null : claudeHarnessNotes(text).invalid;
@@ -70,11 +71,12 @@ export function HarnessSettingsSection({ project }: { readonly project: ProjectD
           />
         </SettingRow>
       </SettingsCard>
-      <SettingsCard title="Codex">
-        <Text size="sm" c="dimmed">
-          Codex lanes don't take harness settings yet; they run with Codex's own defaults.
-        </Text>
-      </SettingsCard>
+      <CodexFeaturesCard
+        switches={values.codexFeatures}
+        onChange={(codexFeatures) => {
+          set({ codexFeatures });
+        }}
+      />
       <HiddenFieldAlert fields={fields} />
     </Stack>
   );

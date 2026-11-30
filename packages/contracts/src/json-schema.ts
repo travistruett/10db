@@ -247,6 +247,7 @@ import {
   ProposalVerdictAccept,
   ProposalVerdictReject,
 } from './knowledge-api';
+import { CodexFeaturesDto } from './harness-settings';
 import { SelfUpdateInput, SelfUpdateStatusDto, SelfUpdateWaitInput } from './self-update';
 import {
   AdmissionDto,
@@ -517,6 +518,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'self-update-input': SelfUpdateInput,
   'self-update-status-dto': SelfUpdateStatusDto,
   'self-update-wait-input': SelfUpdateWaitInput,
+  'codex-features-dto': CodexFeaturesDto,
   'admission-dto': AdmissionDto,
   'admission-hold-dto': AdmissionHoldDto,
   'status-dto': StatusDto,

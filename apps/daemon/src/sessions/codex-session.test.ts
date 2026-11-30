@@ -391,4 +391,29 @@ describe('a Codex session', () => {
     expect(JSON.stringify(server.sent())).not.toContain('tok-secret-1');
     await handle.stop();
   });
+
+  it("a lane's thread takes the builder's feature switches under 10db's own", async () => {
+    const server = fakeAppServer({ ...FINE });
+    const listed = ['code_mode', 'hooks', 'network_proxy', 'apps'];
+    const handle = startCodexSession(
+      specOf({
+        harnessSettings: {
+          features: { code_mode: true, hooks: false, network_proxy: false, gone_feature: true },
+        },
+      }),
+      { ...depsOf(server), featureNames: () => Promise.resolve(new Set(listed)) },
+    );
+    expect(await firstEvent(handle)).toMatchObject({ type: 'started' });
+    const started = server.sent().find((r) => r.method === 'thread/start')?.params;
+    // The fake's record of what the client sent: the shape is the client's own.
+    const config = (started as { config: Record<string, unknown> }).config;
+    // The builder's switch is on, 10db's guard hook and proxy stay on, and a name Codex doesn't list is left out.
+    expect(config['features']).toEqual({
+      code_mode: true,
+      hooks: true,
+      network_proxy: true,
+      apps: false,
+    });
+    await handle.stop();
+  });
 });

@@ -7,6 +7,7 @@ import { saveError, useJoinSaveBar } from './settings-drafts';
 import {
   checkGeneral,
   generalValues,
+  sameSwitches,
   type GeneralErrors,
   type GeneralValues,
 } from './general-values';
@@ -115,6 +116,9 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.claudeHarnessSettings === seed.claudeHarnessSettings
         ? next.claudeHarnessSettings
         : current.claudeHarnessSettings,
+    codexFeatures: sameSwitches(current.codexFeatures, seed.codexFeatures)
+      ? next.codexFeatures
+      : current.codexFeatures,
   };
 }
 
