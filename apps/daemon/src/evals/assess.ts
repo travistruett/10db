@@ -11,7 +11,7 @@ import type { StateStore } from '../events';
 import { askWithin, type AreaNamer } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
-import { CODEX_NO_QUESTIONS, CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
+import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import { parseAssessAnswer } from './assess-answer';
 import { readEvalManifest } from './manifest-store';
 import { evalAssessmentPrompt, type AssessFile } from './assess-prompt';
@@ -188,7 +188,7 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     );
     if (asked instanceof CompletionError) {
       // Only a model that can't be asked at all is final; a limit or a stopped model is tried again.
-      const final = asked.message === NO_DEFAULT_ACCOUNT || asked.message === CODEX_NO_QUESTIONS;
+      const final = asked.message === NO_DEFAULT_ACCOUNT;
       return refuse(final ? `${asked.message} Nothing changed.` : asked.message, final);
     }
     if (reply === null) return refuse('The model was not available in time, so nothing changed.');

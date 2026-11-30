@@ -2,6 +2,7 @@ import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import type { SeenAccount } from './account-check';
 import { codexCapabilities } from './capabilities';
+import { completeWithCodex } from './codex-complete';
 import { CODEX_CLIENT_INFO, readSeenAccount } from './codex-account-read';
 import { startCodexLogin } from './codex-connect';
 import { codexTakeoverCommand, codexTakeoverNotes } from './codex-takeover';
@@ -18,12 +19,7 @@ import {
 import { startCodexSession } from './codex-session';
 import { readThreadClientUuids } from './codex-thread-read';
 import type { SignInCheck } from './sign-in-check';
-import {
-  AccountProbeError,
-  CompletionError,
-  type AccountProbeSpec,
-  type AgentAdapter,
-} from './types';
+import { AccountProbeError, type AccountProbeSpec, type AgentAdapter } from './types';
 
 export interface CodexAdapterOptions {
   readonly codexPath: string;
@@ -41,9 +37,6 @@ export interface CodexAdapterOptions {
 
 /** How long a probe waits for the app-server to say who the account is. */
 const PROBE_MS = 30_000;
-
-/** Why a Codex account can't answer a one-shot question: its adapter has no such call. */
-export const CODEX_NO_QUESTIONS = "Codex accounts don't answer 10db's one-shot questions yet.";
 
 async function readAccount(rpc: CodexRpc): Promise<SeenAccount> {
   await rpc.call('initialize', { clientInfo: CODEX_CLIENT_INFO }, InitializeResponse);
@@ -100,7 +93,8 @@ export function createCodexAdapter(opts: CodexAdapterOptions): AgentAdapter {
     startLogin: (login) => startCodexLogin(login, opts),
     startMcpSignIn: (spec) => startCodexMcpSignIn(spec, { ...opts, homes }),
     mcpAuthStatus: (spec) => codexMcpAuthStatus(spec, { ...opts, homes }),
-    complete: () => Promise.reject(new CompletionError(CODEX_NO_QUESTIONS)),
+    // An ephemeral, tool-locked thread in the caller's empty folder (`codex-complete.ts`).
+    complete: (spec) => completeWithCodex(spec, { ...opts, homes }),
     // A lane and an explore conversation open the same session: the sandbox, the guard hook and the
     // judge come with the spec (sessions spec §5.5, the attended profile).
     open: (spec) => startCodexSession(spec, { ...opts, homes }),

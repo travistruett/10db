@@ -1,19 +1,17 @@
 import {
   evalGapPath,
-  harnessOf,
-  Provider,
   type EvalSuggestRequest,
   type EvalSuggestResult,
   type EvalSuggestStatusDto,
   type ProjectId,
 } from '@10db/contracts';
-import { defaultAccountId, getAccountRow, getProject, type DbReader } from '@10db/db';
+import { getProject, type DbReader } from '@10db/db';
 import { basename } from 'node:path';
 import { askWithin, type AreaNamer } from '../folders';
 import type { Git } from '../git';
 import { isSecretFileName } from '../guard';
 import type { Logger } from '../log';
-import { CODEX_NO_QUESTIONS, CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
+import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import type { AssessFile } from './assess-prompt';
 import { parseSuggestAnswer } from './suggest-answer';
 import { evalSuggestPrompt } from './suggest-prompt';
@@ -51,8 +49,6 @@ export interface EvalSuggesterDeps {
 
 const NONE_YET =
   'Suggestions need a model 10db can ask, and this project has none yet. Everything else works: fill each step in yourself.';
-const CODEX_ONLY =
-  "Suggestions aren't available on this project's account yet (a Codex account doesn't answer 10db's one-shot questions). Everything else works: fill each step in yourself.";
 
 const refuse = (message: string, unavailable: boolean): EvalSuggestResult => ({
   ok: false,
@@ -96,16 +92,10 @@ export async function readSuggestionFiles(
  * The answer is parsed and shown for the builder to accept; nothing is recorded.
  */
 export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
-  const status = (projectId: ProjectId): EvalSuggestStatusDto => {
-    if (deps.asker === null) return { available: false, reason: NONE_YET };
-    const own = getProject(deps.db, projectId).accountId;
-    // A Codex account answers no one-shot question, so the default account is asked in its place.
-    if (harnessOf(getAccountRow(deps.db, own)) !== Provider.Codex)
-      return { available: true, reason: null };
-    const fallback = defaultAccountId(deps.db);
-    if (fallback === null || harnessOf(getAccountRow(deps.db, fallback)) === Provider.Codex)
-      return { available: false, reason: CODEX_ONLY };
-    return { available: true, reason: null };
+  const status = (): EvalSuggestStatusDto => {
+    return deps.asker === null
+      ? { available: false, reason: NONE_YET }
+      : { available: true, reason: null };
   };
 
   return {
@@ -135,7 +125,6 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
           project.accountId,
         );
         if (failure instanceof CompletionError) {
-          if (failure.message === CODEX_NO_QUESTIONS) return refuse(CODEX_ONLY, true);
           if (failure.message === NO_DEFAULT_ACCOUNT) return refuse(NONE_YET, true);
           return refuse(failure.message, false);
         }

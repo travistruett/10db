@@ -121,23 +121,21 @@
   fall in, else the catch-all or the first area. It reads, files a task and runs nothing.
 - Suggestions (`suggest.ts`, `suggest-prompt.ts`, `suggest-answer.ts`, `POST /projects/:id/evals/suggest`,
   `GET /projects/:id/eval-suggest`): the wizard's three buttons (`kind`: `tighten`, `cases`, `check`) are one
-  question each, asked the assessment's way: the area namer's model on the project's account (the efficient tier;
-  a Codex account is asked on the default non-Codex account), text in and no tool, with up to 4 of the `where`
+  question each, asked the assessment's way: the area namer's model on the project's own account (the efficient tier,
+  on any harness), text in and no tool, with up to 4 of the `where`
   files read at HEAD (24 KB each, 64 KB in all, 200 lines). The builder's words and the files are data between
   markers. The reply is parsed with zod and shown, never recorded: cases arrive unmarked, a check never sets the
-  bar. `unavailable` is only for a model that can't be asked at all (no model, no default account, or a Codex-only
-  builder), which the status route reports up front so the wizard hides its buttons and says why; a slow or
+  bar. `unavailable` is only for a model that can't be asked at all (no model, or no default account for a folder
+  that is not yet a project), which the status route reports up front so the wizard hides its buttons and says why; a slow or
   unusable answer is a message the builder can retry. Tests use the pure parser; none calls a model.
 - Assessing (`assess.ts`, `assess-prompt.ts`, `assess-triggers.ts`; modelled on `hazards/`): `createEvalsAssessor`
   picks files at HEAD (the project's eval skills, eval definition files, `claude plugin eval` prompts, the files the
   stock call patterns find, root `AGENTS.md`/`Makefile`/`package.json`/`README.md`; at most 60 files, 48 KB each, 300 KB
   in all, 400 lines of 240 characters each) through `Git.survey`/`surveyTexts`/`grepAt`, gives them as numbered data
-  lines to the area namer's model (no tool; a Codex-only builder is asked on the default non-Codex account, and with
-  none the state is `unavailable`), parses an `EvalManifest` with zod and records it through `EvalsService.record`,
+  lines to the area namer's model (no tool, on the project's own account on any harness), parses an `EvalManifest` with zod and records it through `EvalsService.record`,
   whose path checks stay the gate. An unusable answer, one with no suite and no gap, a refusal or a slow model records
   nothing and keeps the reason for the page (`status`: `idle`, `assessing`, `failed`, `unavailable`; in memory, cleared
-  by the next run). `unavailable` is only for a model that can't be asked at all (`NO_DEFAULT_ACCOUNT`, or
-  `CODEX_NO_QUESTIONS` with no other account); any other failure is `failed` and Assess stays. A manifest
+  by the next run). `unavailable` is only for a model that can't be asked at all (`NO_DEFAULT_ACCOUNT`); any other failure is `failed` and Assess stays. A manifest
   records its `source`: a scheduled run only fills an empty manifest or replaces one 10db recorded (`auto`), and asks
   nothing when HEAD is the commit already assessed; it checks again in the write that records (`record`'s
   `keepAgents`), so an agent's manifest recorded while the model was asked stays and the run says nothing changed; the builder's Assess may replace any, and a manifest with no
