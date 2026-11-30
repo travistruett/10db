@@ -12,6 +12,7 @@ import {
   NotFoundError,
   type EvalCandidateDto,
   type EvalLiveRunDto,
+  type EvalLiveRunId,
   type EvalManifestSuite,
   type EvalSuiteKey,
   type EvalSweepDto,
@@ -40,6 +41,7 @@ import { readEvalManifest } from './manifest-store';
 import { modelEnvValue } from './model-env';
 import { aliasesOf } from './model-aliases';
 import type { EvalsService } from './service';
+import { UNSTARTED_EXIT } from '../verify';
 import { sweepNext } from './sweep-cost';
 
 type Step = EvalSweepDto['steps'][number];
@@ -190,6 +192,49 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     });
   }
 
+  /** The step a run belongs to in an ended sweep: the one that names it, else the one left `stopped` before it was named. */
+  function stepAt(steps: readonly Step[], runId: EvalLiveRunId): number {
+    const named = steps.findIndex((s) => s.runId === runId);
+    if (named !== -1) return named;
+    return steps.findIndex((s) => s.runId === null && s.state === EvalSweepStepState.Stopped);
+  }
+
+  /** Records what a run cost on its step of a sweep that ended before the run's verdict was written. */
+  function costInto(
+    ctx: WriteCtx,
+    row: EvalSweepRow,
+    runId: EvalLiveRunId,
+    costUsd: number | null,
+  ): void {
+    if (costUsd === null) return;
+    const steps = stepsOf(row);
+    const at = stepAt(steps, runId);
+    const step = steps[at];
+    if (step?.costUsd !== null) return;
+    steps[at] = { ...step, costUsd, runId };
+    setEvalSweepSteps(ctx, row.id, JSON.stringify(steps));
+    announce(ctx, row, row.state);
+  }
+
+  /** Reads what a run that settled after its sweep ended cost, so the sweep's spent figure counts it. */
+  async function keepCost(
+    id: EvalSweepId,
+    run: EvalLiveRunDto,
+    before: ReadonlySet<string>,
+  ): Promise<void> {
+    // After a daemon stop the database is closing: nothing more is read or written.
+    if (closed) return;
+    const row = getEvalSweep(state.db, id);
+    if (row === null || row.state === EvalSweepState.Running) return;
+    const step = stepsOf(row)[stepAt(stepsOf(row), run.id)];
+    if (step?.costUsd !== null) return;
+    const { costUsd } = await verdictOf(row, step.model, run, before);
+    state.write((ctx) => {
+      const now = getEvalSweep(ctx.tx, id);
+      if (now !== null) costInto(ctx, now, run.id, costUsd);
+    });
+  }
+
   /** The sweep's models are still ones the suite takes, shown to the builder as the window showed them. */
   function heldAgainst(row: EvalSweepRow, db: DbReader): string | null {
     const suite = suiteOf(db, row.projectId, row.suiteKey);
@@ -209,8 +254,29 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     return readEvalManifest(db, projectId)?.manifest.suites.find((s) => s.key === suiteKey) ?? null;
   }
 
-  /** What a settled step showed: its newest report since the step began that names the step's model. */
-  async function verdictOf(row: EvalSweepRow, step: Step, run: EvalLiveRunDto): Promise<Verdict> {
+  /** The suite's report files as they stand, so a step reads only a report its own run wrote. */
+  async function reportPaths(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+  ): Promise<ReadonlySet<string>> {
+    const basis = await deps.evals.candidateBasis(
+      projectId,
+      getProject(state.db, projectId).repoPath,
+      suiteKey,
+    );
+    return new Set(basis.runs.map((r) => r.path));
+  }
+
+  /**
+   * What a settled step showed: its newest report that was not there before the step began (`before`) and
+   * names the step's model. A report time is only to the second, so it alone can't tell two steps apart.
+   */
+  async function verdictOf(
+    row: EvalSweepRow,
+    model: string,
+    run: EvalLiveRunDto,
+    before: ReadonlySet<string>,
+  ): Promise<Verdict> {
     const unreadable: Verdict = {
       state: EvalSweepStepState.Unreadable,
       costUsd: null,
@@ -218,7 +284,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     };
     const suite = suiteOf(state.db, row.projectId, row.suiteKey);
     if (suite === null) return unreadable;
-    const aliases = aliasesOf(suite.live?.models, step.model);
+    const aliases = aliasesOf(suite.live?.models, model);
     const basis = await deps.evals.candidateBasis(
       row.projectId,
       getProject(state.db, row.projectId).repoPath,
@@ -227,7 +293,12 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     // Reports carry second-precision times; the run's start is floored to match.
     const since = Math.floor(Date.parse(run.startedAt) / 1000) * 1000;
     const newest = basis.runs
-      .filter((r) => Date.parse(r.at) >= since && r.models.some((m) => aliases.includes(m.model)))
+      .filter(
+        (r) =>
+          !before.has(r.path) &&
+          Date.parse(r.at) >= since &&
+          r.models.some((m) => aliases.includes(m.model)),
+      )
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
     if (newest === undefined) return unreadable;
     const results = newest.models.filter((m) => aliases.includes(m.model));
@@ -251,7 +322,13 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
   ): { projectId: ProjectId; suiteKey: EvalSuiteKey; model: string; index: number } | null {
     return state.write((ctx) => {
       const row = getEvalSweep(ctx.tx, id);
-      if (row?.state !== EvalSweepState.Running) return null;
+      if (row === null) return null;
+      if (row.state !== EvalSweepState.Running) {
+        // Ended while the verdict was read: what the run cost still counts.
+        const runId = settled?.verdict.runId ?? null;
+        if (settled !== null && runId !== null) costInto(ctx, row, runId, settled.verdict.costUsd);
+        return null;
+      }
       const steps = stepsOf(row);
       if (settled !== null) {
         const at = steps.findIndex((s) => s.state === EvalSweepStepState.Running);
@@ -310,6 +387,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     id: EvalSweepId,
     step: { projectId: ProjectId; suiteKey: EvalSuiteKey; model: string; index: number },
   ): Promise<void> {
+    const before = await reportPaths(step.projectId, step.suiteKey);
     const project = getProject(state.db, step.projectId);
     const suite = suiteOf(state.db, step.projectId, step.suiteKey);
     if (suite === null) throw new NotFoundError('eval suite', step.suiteKey);
@@ -321,7 +399,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
         models: [step.model],
         sweepId: id,
         onSettled: (settled) => {
-          afterSettle(id, settled);
+          afterSettle(id, settled, before);
         },
       },
     );
@@ -372,10 +450,19 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
   }
 
   /** A step's run has ended: read its result, then end the sweep or start the next step. */
-  function afterSettle(id: EvalSweepId, run: EvalLiveRunDto | null): void {
+  function afterSettle(
+    id: EvalSweepId,
+    run: EvalLiveRunDto | null,
+    before: ReadonlySet<string>,
+  ): void {
     void guarded(id, async () => {
       const row = getEvalSweep(state.db, id);
-      if (row?.state !== EvalSweepState.Running) return;
+      if (row === null) return;
+      if (row.state !== EvalSweepState.Running) {
+        // A Stop or a daemon stop ended the sweep first; a report the run wrote still counts.
+        if (run !== null) await keepCost(id, run, before);
+        return;
+      }
       const step = stepsOf(row).find((s) => s.state === EvalSweepStepState.Running);
       if (step === undefined) return;
       if (run === null) {
@@ -395,9 +482,13 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
               : EvalSweepReason.Interrupted,
           reasonText: null,
         });
+        await keepCost(id, run, before);
         return;
       }
-      if (run.state === EvalLiveRunState.Failed && run.exitCode === null) {
+      if (
+        run.state === EvalLiveRunState.Failed &&
+        (run.exitCode === null || run.exitCode === UNSTARTED_EXIT)
+      ) {
         // The command never ran (the sandbox refused it, or it could not spawn): there is no result to read.
         endNow(id, {
           state: EvalSweepState.Stopped,
@@ -406,7 +497,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
         });
         return;
       }
-      const verdict = await verdictOf(row, step, run);
+      const verdict = await verdictOf(row, step.model, run, before);
       const next = advance(id, { verdict });
       if (next !== null) await startStep(id, next);
     });
