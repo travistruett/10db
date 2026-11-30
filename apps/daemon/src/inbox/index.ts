@@ -69,7 +69,7 @@ export {
 export { joinProposalCard } from './proposal-join';
 export { createParkAnswers } from './park-answer';
 export { createPermissionBroker, type WaitObserver } from './permission-broker';
-export { createReadRequest, type ReadRequest, type ReadRequestContext } from './read-request';
+export { createReadRequest, type ReadRequest } from './read-request';
 export { withdrawStaleConversationCards } from './conversation-cards';
 export { cardsResolvedByEvent, resolveStaleCards } from './resolve-cards';
 export {
