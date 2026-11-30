@@ -82,3 +82,22 @@ export const AcceptanceFiguresQuery = z.strictObject({
   days: z.coerce.number().pipe(z.literal(RIGOR_FIGURES_PERIODS)).default(7),
 });
 export type AcceptanceFiguresQuery = z.output<typeof AcceptanceFiguresQuery>;
+
+/** What a card says of a criterion the second reading found the change does not do. */
+export const NOT_MET_NOTE = "the change doesn't appear to do this";
+/** What a card says of a criterion the second reading could not settle either way. */
+export const UNCLEAR_NOTE = "the change doesn't show whether this is done";
+/** What a card says of a criterion the second reading gave no answer for. */
+export const UNREAD_NOTE = "10db couldn't read this one";
+
+/** The notes cards stored before they said what was found, each as the start of the stored note. */
+const LEGACY_NOTES: readonly (readonly [string, string])[] = [
+  ['read as not met', NOT_MET_NOTE],
+  ['unclear', UNCLEAR_NOTE],
+  ['no answer', UNREAD_NOTE],
+];
+
+/** What a card says was found for a criterion: its note, with an older stored fallback reworded. */
+export function foundNote(note: string): string {
+  return LEGACY_NOTES.find(([legacy]) => note.startsWith(legacy))?.[1] ?? note;
+}

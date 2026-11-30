@@ -43,7 +43,7 @@ export function createCreditsCard(deps: {
       deps.inbox.flag({
         projectId,
         workstreamId: null,
-        tier: CardTier.Status,
+        tier: CardTier.Ask,
         urgency: Urgency.Normal,
         closesWhen: {
           by: 'withdrawn',

@@ -610,6 +610,13 @@ export const tasks = sqliteTable(
     madeByPassId: text('made_by_pass_id')
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
+    /**
+     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
+     * that pass's copy, never listed on the Board. Null for every other task.
+     */
+    copySetupPassId: text('copy_setup_pass_id')
+      .$type<PassId>()
+      .references((): AnySQLiteColumn => passes.id),
     /** The tracker the task's issue is in (`ExternalKind`); null for a task made by hand. */
     externalKind: text('external_kind').$type<ExternalKind>(),
     /** The issue's readable id (AMP-119). */
@@ -2528,25 +2535,6 @@ export const passes = sqliteTable(
       .on(t.projectId)
       .where(sql`state IN ('OPEN', 'CLOSING', 'ABANDONING')`),
   ],
-);
-
-/**
- * The folder's dirt when a pass opened: each path that differed from its start, with the hash of its
- * content on disk, or null for a file deleted from the folder. The content itself is held by an
- * unsigned commit at `refs/10db/passes/<pass id>/dirt`. A record, written once.
- */
-export const passDirt = sqliteTable(
-  'pass_dirt',
-  {
-    passId: text('pass_id')
-      .$type<PassId>()
-      .notNull()
-      .references(() => passes.id),
-    path: text('path').notNull(),
-    blob: text('blob'),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.passId, t.path] })],
 );
 
 /**

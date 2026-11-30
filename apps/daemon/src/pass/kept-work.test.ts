@@ -25,8 +25,8 @@ afterEach(() => {
 });
 
 /** A pass on two pages, Settings (which also names the `deps` hazard) and People. */
-async function openTwoPages(before?: (put: Pick<PassWorld, 'write'>) => void): Promise<PassWorld> {
-  w = await openPassWorld(before ? { before } : {});
+async function openTwoPages(): Promise<PassWorld> {
+  w = await openPassWorld();
   h = w.h;
   return w;
 }
@@ -71,7 +71,7 @@ describe('keepTurnWork', () => {
 
     expect(paths(kept.pageFiles)).toEqual(['pnpm-lock.yaml', 'src/settings/package.json']);
     expect(
-      h.git$('diff', '--name-only', opened.pass.startSha, passKeptRef(opened.pass.id, settings.id)),
+      w.git$('diff', '--name-only', opened.pass.startSha, passKeptRef(opened.pass.id, settings.id)),
     ).toBe('pnpm-lock.yaml\nsrc/settings/package.json');
   });
 
@@ -82,14 +82,14 @@ describe('keepTurnWork', () => {
     const first = startTurn(settings);
     write('src/settings/page.tsx', 'settings\nedited\n');
     write('src/settings/new.tsx', 'new\n');
-    unlinkSync(join(h.repo, 'src/settings/old.tsx'));
+    unlinkSync(join(w.copy, 'src/settings/old.tsx'));
     write('src/people/page.tsx', "a neighbour's edit\n");
     write('src/shared.ts', 'a shared edit\n');
 
     const kept = await keepTurnWork(deps(), { workstreamId: runOf(settings), turnId: first.id });
 
-    expect(kept).toMatchObject({ keptBaseSha: tip, made: true, fromBeforePass: [] });
-    expect(kept.keptSha).toBe(h.git$('rev-parse', ref));
+    expect(kept).toMatchObject({ keptBaseSha: tip, made: true });
+    expect(kept.keptSha).toBe(w.git$('rev-parse', ref));
     expect(kept.turnFiles).toEqual([
       { path: 'src/settings/new.tsx', added: 1, removed: 0 },
       { path: 'src/settings/old.tsx', added: 0, removed: 1 },
@@ -97,8 +97,8 @@ describe('keepTurnWork', () => {
     ]);
     expect(kept.pageFiles).toEqual(kept.turnFiles);
     // The neighbour's page and the shared file are not this task's work; the branch did not move.
-    expect(h.git$('diff', '--name-only', tip, ref).split('\n')).toEqual(paths(kept.pageFiles));
-    expect(h.git$('rev-parse', 'HEAD')).toBe(tip);
+    expect(w.git$('diff', '--name-only', tip, ref).split('\n')).toEqual(paths(kept.pageFiles));
+    expect(w.git$('rev-parse', 'HEAD')).toBe(tip);
     expect(getPassTurn(h.store.db, first.id)).toMatchObject({
       keptSha: kept.keptSha,
       keptBaseSha: tip,
@@ -113,7 +113,7 @@ describe('keepTurnWork', () => {
     });
     expect(again).toMatchObject({ keptSha: kept.keptSha, made: false, turnFiles: [] });
     expect(again.pageFiles).toEqual(kept.pageFiles);
-    expect(h.git$('rev-parse', ref)).toBe(kept.keptSha);
+    expect(w.git$('rev-parse', ref)).toBe(kept.keptSha);
     expect(getPassTurn(h.store.db, second.id)).toMatchObject({
       keptSha: kept.keptSha,
       keptBaseSha: tip,
@@ -146,25 +146,14 @@ describe('keepTurnWork', () => {
     expect(paths(after.pageFiles)).toEqual(['pnpm-lock.yaml', 'src/settings/page.tsx']);
   });
 
-  it('marks a page file still as it was before the pass', async () => {
-    const { settings } = await openTwoPages(({ write: put }) => {
-      put('src/settings/page.tsx', 'edited before the pass\n');
-      put('src/settings/draft.tsx', 'a draft\n');
-    });
-    write('src/settings/draft.tsx', 'a draft, worked on\n');
-    const kept = await keepTurnWork(deps(), { workstreamId: runOf(settings), turnId: null });
-    expect(paths(kept.pageFiles)).toEqual(['src/settings/draft.tsx', 'src/settings/page.tsx']);
-    expect(kept.fromBeforePass).toEqual(['src/settings/page.tsx']);
-  });
-
   it('is refused while the folder is off the pass branch, and keeps nothing', async () => {
     const { opened, settings } = await openTwoPages();
-    h.git$('switch', '-q', 'main');
+    w.git$('switch', '-q', '-c', 'elsewhere');
     write('src/settings/page.tsx', 'edited on main\n');
     await expect(
       keepTurnWork(deps(), { workstreamId: runOf(settings), turnId: null }),
     ).rejects.toThrow(PassFolderOffBranchError);
-    expect(h.git$('for-each-ref', `refs/10db/passes/${opened.pass.id}/${settings.id}`)).toBe('');
+    expect(w.git$('for-each-ref', `refs/10db/passes/${opened.pass.id}/${settings.id}`)).toBe('');
   });
 });
 
@@ -197,7 +186,7 @@ describe('keepTurnWork in a pass of one', () => {
 });
 
 describe('passFolderOn', () => {
-  it('raises one card while the folder is off the pass branch, and withdraws it once it is back', async () => {
+  it('raises one card while the copy is off the pass branch, and withdraws it once it is back', async () => {
     const { opened, branch } = await openTwoPages();
     const cards = () =>
       listInbox(h.store.db, { states: [InboxState.Open] }).filter(
@@ -206,15 +195,15 @@ describe('passFolderOn', () => {
     expect(await passFolderOn(deps(), opened.pass.id)).toBe(true);
     expect(cards()).toEqual([]);
 
-    h.git$('switch', '-q', 'main');
+    w.git$('switch', '-q', '-c', 'elsewhere');
     expect(await passFolderOn(deps(), opened.pass.id)).toBe(false);
     expect(await passFolderOn(deps(), opened.pass.id)).toBe(false);
     const [card] = cards();
     expect(cards()).toHaveLength(1);
     expect(card?.body).toContain(branch);
-    expect(card?.body).toContain('main');
+    expect(card?.body).toContain('elsewhere');
 
-    h.git$('switch', '-q', branch);
+    w.git$('switch', '-q', branch);
     expect(await passFolderOn(deps(), opened.pass.id)).toBe(true);
     expect(cards()).toEqual([]);
   });

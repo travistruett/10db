@@ -20,13 +20,13 @@ export { createDependencyChanges, type DependencyChanges } from './dependency-ch
 export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,
+  PassCopyMissingError,
   passCheckout,
   refuseBeforeReady,
   retryPassCopy,
   type PassCopyDeps,
   type PassCopyRuns,
 } from './pass-copy';
-export { stackOn, stackTarget } from './pass-stack';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
@@ -42,10 +42,7 @@ export {
   newPageTasks,
   openPass,
   passBranchName,
-  passDirtRef,
   refusePassTask,
-  returnBranchProblem,
-  checkPassOpen,
   startPassTasks,
   writePageTasks,
   type NewPageTask,
@@ -91,7 +88,9 @@ export { StartChoice } from './cards';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
 export {
+  resolveCoveredFindingCards,
   resolveFinishedFailedCards,
+  resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
 } from './stale-cards';
@@ -110,20 +109,25 @@ export {
 export { recoverBatches } from './recover';
 export { moveRetiredLandings } from './retired-landings';
 export { checkoutChanges, workstreamChanges } from './workstream-changes';
-export { diffOfRanges, runCommits, sharesBatchWorktree } from './run-commits';
-export { runBaseRef } from './base-ref';
+export {
+  diffOfRanges,
+  filesOfRanges,
+  ownChangedPaths,
+  runCommits,
+  sharesBatchWorktree,
+} from './run-commits';
 export {
   allCheckouts,
   checkoutOf,
   claimScopeOf,
   claimScopeOfBatch,
-  lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';
 export { createWorktreeDependencies } from './worktree-dependencies';
 export { createNodeModulesTemplates, templatesRoot } from './node-modules-template';
 export { createWorktreeGenerators } from './worktree-generated';
-export { createCopyTeardown } from './copy-teardown-run';
+export { createCopyTeardown, type CopyTeardown } from './copy-teardown-run';
+export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export {

@@ -49,7 +49,6 @@ import { returnCheckout } from './checkout-return';
 import { jobKey, JobQueue, type DeliveryJobs } from './jobs';
 import { raise, raiseIn, type DeliveryContext } from './context';
 import { settleLeftOutCards } from './left-out-settle';
-import { recoverUnopenedPasses } from './pass-recover';
 import { removeScratchLeftovers } from './scratch-gate';
 import type { Shipper } from './ship';
 import type { BatchStarter } from './start';
@@ -174,9 +173,6 @@ export async function recoverBatches(deps: {
       return false;
     }
   }
-
-  // 0. A pass the daemon stopped opening after its branch was made and before its row was written.
-  await recoverUnopenedPasses(deps);
 
   // 1. CUTTING rows (a pass's excepted): what git lists at the worktree path goes; an unlisted directory only when empty.
   // A row the restart interrupted is then cut again, as it is, so its tasks keep their place in line.

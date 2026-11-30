@@ -9,18 +9,16 @@ export interface StartLinesProps {
 }
 
 /** A lack in words, and the settings section where it is fixed; null where nothing there fixes it. */
-function lackLine(
-  lack: PassLackDto,
-): { readonly text: string; readonly section: SettingsSectionKey | null } | null {
+function lackLine(lack: PassLackDto): {
+  readonly text: string;
+  readonly section: SettingsSectionKey | null;
+} {
   switch (lack.kind) {
     case PassLackKind.DockerOff:
       return {
         text: 'Docker is off: the gate needs it.',
         section: SettingsSectionKey.NetworkHosts,
       };
-    case PassLackKind.AheadOfBase:
-      // The copy is cut from the base, so Your folder's commits are not in the pass.
-      return null;
     case PassLackKind.NoAppUrl:
       return {
         text: 'No app address: Open in Browser has nowhere to go.',
@@ -43,15 +41,15 @@ function Line({ children }: { readonly children: React.ReactNode }) {
 }
 
 /**
- * What Start Pass says above its button (Workbench spec §4.2), each line only when it has something:
- * what the project lacks (none blocks the pass).
+ * What Start Pass says above its button (Workbench spec §4.2), only when the project lacks something
+ * (none blocks the pass).
  */
 export function StartLines({ start }: StartLinesProps) {
   // A window showing another Mac has no Open in Browser, so a missing app address takes nothing from it.
   const remote = useRemoteHost() !== null;
   const lacks = start.lacks
     .filter((lack) => !(remote && lack.kind === PassLackKind.NoAppUrl))
-    .flatMap((lack) => lackLine(lack) ?? []);
+    .map((lack) => lackLine(lack));
   if (lacks.length === 0) return null;
   return (
     <Stack gap={4}>

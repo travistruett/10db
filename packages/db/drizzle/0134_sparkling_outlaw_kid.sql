@@ -1,0 +1,1 @@
+ALTER TABLE `tasks` ADD `copy_setup_pass_id` text REFERENCES passes(id);

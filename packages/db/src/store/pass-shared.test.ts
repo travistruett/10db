@@ -89,7 +89,6 @@ beforeEach(() => {
       baseBranch: 'main',
       repo: null,
       taskIds: [settingsTask, peopleTask],
-      dirt: [],
     }),
   ).value;
   pass = opened.pass;

@@ -53,6 +53,14 @@
   writes an event closer into `detail.resolvesWhen` on insert and on a refresh, and never throws for a missing tier
   (the contract is the compiler's). A new card builder declares its tier, urgency and `closesWhen`; a notice is
   posted, never flagged.
+- A status card is never the builder's (`decisions/2026-11-30-a-status-card-is-never-the-builders.md`): `flagCard` throws
+  `StatusCardError` for `CardTier.Status` with `decidedByBuilder`, a status declares `decidedByRule()`, and a new one posts
+  one notice (key `status:<fold key>`) so it shows in Activity. A status that may need the builder carries
+  `FlagInput.escalation` (`status-escalation.ts`: `afterMs`, what the builder then owns, its answers, and detail keys its
+  answers read); `createStatusSweep` (every minute, injected clock) turns one past its deadline into the builder's ask in
+  place (`escalateDueStatusCards`, with an `inbox.triaged` event so the desktop and phone tell the builder), and a repeat
+  of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
+  that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
   for a project whose checked runs it holds at the daily ceiling. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
   card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
@@ -94,7 +102,7 @@
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is
   a `ConflictError`.
-- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises no card for its skips alone; a card that lists config the run wrote (`detail.listsConfig`) is raised and stays after the task is done, since that config waits on the builder's approval. It keeps Dismiss, also when it rides on a failed run's card.
+- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer, whose Run These Now (`POST /workstreams/:id/skips/run`, `runSkippedCalls`) makes the follow-up the card's answer makes. A finished task's run raises no card for its skips alone; a card that lists config the run wrote (`detail.listsConfig`) is raised and stays after the task is done, since that config waits on the builder's approval. A guardrail config path (`guardrailOf` not null) is left off the card only while the guardrail hold card (`guardrail-hold:<root>`) of the run's pull request is open; otherwise (local copy, failed run, pull request not read yet) every config path is listed. When the hold card is raised, `dropHeldConfigFromSkippedCards` takes those paths off the open skipped cards of the batches that ship into it, and resolves one left with nothing. It keeps Dismiss, also when it rides on a failed run's card.
 - The precedent card (`precedent-card.ts`) is one card per project (`precedentFoldKey`). `refreshPrecedentCard`
   raises, rewords or resolves it, dropping every candidate whose key and scope have a `trust_precedents` row in any
   state, read inside its write. `applyPrecedentAnswer`: Approve writes `active`, Keep Skipping writes `declined`,
@@ -202,7 +210,7 @@
 - A lane's proposal is routed in `proposal-task.ts` (`decisions/2026-11-27-a-lanes-proposal-is-routed-by-rule.md`):
   `planReviewRoute` turns `plan_review` on Core work into a step, `proposalFiling` lets a `prerequisite` past the size
   rule only, and `fileProposalByItself` files a prerequisite once, matched by its first description line. Each move
-  posts a rule notice; a proposal that still cards says what it costs (`proposalCardBody`). Accepting a `plan_review`
+  posts a rule notice; a proposal that still cards says why the builder is asked and, when the lane said, what it costs (`proposalCardBody`); a new-task card's answers are Create Task and Not Now (`ProposalChoice`; `isProposalYes` also reads the older `accept`), and its owner follows the risk (`proposalOwns`). Accepting a `plan_review`
   card marks the lane's Plan step as the automatic route does (`acceptPlanReview`); once that step has ended the answer
   is refused, since a yes could add nothing.
 - Another lane's proposal for the same work joins a waiting proposal's card (`proposal-join.ts`, called by `propose`):

@@ -7,8 +7,9 @@ import { drawScreen, WINDOW_HIDDEN, type DrawResult } from './draw-screen';
 
 // Shape spec §5.5. The window's side of `see_screen`: it asks the daemon for a screen to draw (a long
 // poll that answers empty when there is none), draws it in a hidden frame and answers with the picture
-// or the reason there is none. A window out of sight keeps asking, so the daemon can't tell: it is the
-// window that refuses, at once. It renders nothing itself.
+// or the reason there is none. A window out of sight keeps asking, saying it is hidden, so the daemon
+// hands it a screen only when no visible window would draw it; the window then refuses, at once. It
+// renders nothing itself.
 
 /** How long a frame has to load its screen. */
 const LOAD_TIMEOUT_MS = 15_000;
@@ -26,8 +27,19 @@ function fitReason(reason: string): string {
   if (/[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
   return `${cut}…`;
 }
-/** How long to wait before asking again after the daemon could not be asked. */
+/** How long to wait before asking again after the daemon could not be asked twice running. */
 const RETRY_MS = 3_000;
+/**
+ * How long to wait after one failed ask. A long-poll that died may have carried a request, which the daemon
+ * hands back at this window's next ask, and the request's 20 s is already running.
+ */
+const FIRST_RETRY_MS = 250;
+/** How long one ask may take: past the daemon's 25 s wait, so only a dead connection reaches it. */
+const CLAIM_DEADLINE_MS = 35_000;
+
+const isVisible = (): boolean => document.visibilityState === 'visible';
+/** Why an ask was dropped when the window hid or showed while it waited. */
+const VISIBILITY_CHANGED = new Error('The window hid or showed while it waited for a screen.');
 
 async function draw(
   request: ScreenRenderRequest,
@@ -96,24 +108,51 @@ export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps
   useEffect(() => {
     const stop = new AbortController();
     void (async () => {
+      let failures = 0;
       while (!stop.signal.aborted) {
+        // Each ask says whether the window is in sight, so the daemon asks a visible window first. A window
+        // that hides or shows while it waits asks again, saying so: the daemon would otherwise hand a hidden
+        // window a screen another could draw, or hold one back from this window once it is in sight.
+        const visible = isVisible();
+        const ask = new AbortController();
+        const onVisibility = (): void => {
+          if (isVisible() !== visible) ask.abort(VISIBILITY_CHANGED);
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        // A connection that died without closing never answers: give up on it and ask again.
+        const deadline = setTimeout(() => {
+          ask.abort();
+        }, CLAIM_DEADLINE_MS);
+        // Only the wait is watched: a draw that starts goes on whatever the window does.
+        const asked = (): void => {
+          clearTimeout(deadline);
+          document.removeEventListener('visibilitychange', onVisibility);
+        };
         try {
-          // Each ask says whether the window is in sight, so the daemon asks a visible window first.
-          const res = await client.screens.claim.$post(
-            { json: { visible: document.visibilityState === 'visible' } },
-            { init: { signal: stop.signal } },
-          );
+          const res = await client.screens.claim
+            .$post(
+              { json: { visible } },
+              { init: { signal: AbortSignal.any([stop.signal, ask.signal]) } },
+            )
+            .finally(asked);
           // No screen was wanted this time: ask again.
-          if (res.status === 204) continue;
+          if (res.status === 204) {
+            failures = 0;
+            continue;
+          }
           const request = await readJson(res, ScreenRenderRequest);
-          const result: DrawResult =
-            document.visibilityState === 'visible'
-              ? await drawOne(request, daemon, windowToken)
-              : { ok: false, reason: WINDOW_HIDDEN };
+          failures = 0;
+          const result: DrawResult = isVisible()
+            ? await drawOne(request, daemon, windowToken)
+            : { ok: false, reason: WINDOW_HIDDEN };
           await answer(client, request, result);
         } catch {
-          // The daemon is gone, or is a version without screens: ask again later.
-          await wait(RETRY_MS, stop.signal);
+          // Asked again at once, saying whether the window is in sight now.
+          if (ask.signal.reason === VISIBILITY_CHANGED) continue;
+          // The daemon is gone, the long-poll died, or the daemon is a version without screens. A request
+          // the dead ask carried comes back at the next one, so the first retry is quick.
+          failures += 1;
+          await wait(failures === 1 ? FIRST_RETRY_MS : RETRY_MS, stop.signal);
         }
       }
     })();

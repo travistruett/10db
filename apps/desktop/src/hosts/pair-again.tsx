@@ -1,18 +1,8 @@
-import {
-  Alert,
-  Button,
-  Center,
-  Group,
-  MantineProvider,
-  Stack,
-  Text,
-  TextInput,
-  Title,
-} from '@mantine/core';
+import { Alert, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useState, type SyntheticEvent } from 'react';
 import type { HostRef } from '../daemon/connection';
-import { cssVariablesResolver, theme } from '../theme';
-import { readHostState } from './host-store';
+import { HostScreen } from './host-screen';
+import { readHostState, removeHost } from './host-store';
 import { hostPairingFailureText, pairWithHost } from './pair-host';
 import { UseThisMac } from './use-this-mac';
 
@@ -70,11 +60,61 @@ function KeychainRefused({
   );
 }
 
-/** The host holds no device for this Mac any more (revoked, or the item is gone): a new code pairs it again. */
-function CodeForm({ host }: { readonly host: HostRef }) {
+/**
+ * Something at the host's address answered 401 to this Mac's key this launch. The host may have revoked this Mac,
+ * or another daemon may be answering there, so the key is kept: Retry tries it again, a code pairs again, and
+ * Remove drops the host and its key, sending nothing, since the key no longer opens it.
+ */
+function RejectedActions({
+  host,
+  onError,
+}: {
+  readonly host: HostRef;
+  readonly onError: (reason: string) => void;
+}) {
+  const [busy, setBusy] = useState<'retry' | 'remove' | null>(null);
+  const failed = (error: unknown) => {
+    setBusy(null);
+    onError(error instanceof Error ? error.message : String(error));
+  };
+  return (
+    <Group>
+      <Button
+        variant="default"
+        loading={busy === 'retry'}
+        disabled={busy === 'remove'}
+        onClick={() => {
+          setBusy('retry');
+          readHostState({ retry: true }).then(() => {
+            window.location.reload();
+          }, failed);
+        }}
+      >
+        Retry
+      </Button>
+      <Button
+        variant="default"
+        color="red"
+        loading={busy === 'remove'}
+        disabled={busy === 'retry'}
+        onClick={() => {
+          setBusy('remove');
+          // Removing the shown host reloads the window onto This Mac.
+          removeHost(host.url).catch(failed);
+        }}
+      >
+        {`Remove ${host.name}`}
+      </Button>
+    </Group>
+  );
+}
+
+/** The host holds no device for this Mac any more (revoked, refused, or the item is gone): a new code pairs it. */
+function CodeForm({ host, rejected }: { readonly host: HostRef; readonly rejected: boolean }) {
   const [code, setCode] = useState('');
   const [pairing, setPairing] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
+  const how = `On ${host.name}, open Settings › Devices and press Pair a Device, then type the code shown.`;
   return (
     <Stack
       gap="md"
@@ -92,7 +132,9 @@ function CodeForm({ host }: { readonly host: HostRef }) {
     >
       <Title order={2}>{`Pair Again with ${host.name}`}</Title>
       <Text size="sm">
-        {`This Mac no longer holds a key for ${host.name}. On ${host.name}, open Settings › Devices and press Pair a Device, then type the code shown.`}
+        {rejected
+          ? `${host.name} didn't accept this Mac's key. It may have revoked this Mac, or another 10db may be answering at its address. Retry if ${host.name} was restarting; otherwise pair again. ${how}`
+          : `This Mac no longer holds a key for ${host.name}. ${how}`}
       </Text>
       {reason === null ? null : (
         <Alert color="red" title="Not Paired">
@@ -116,44 +158,40 @@ function CodeForm({ host }: { readonly host: HostRef }) {
         </Button>
         <UseThisMac onError={setReason} />
       </Group>
+      {rejected ? <RejectedActions host={host} onError={setReason} /> : null}
     </Stack>
   );
 }
 
 /**
  * What the window shows in place of the app when the selected host is unpaired: the host's name, and either the
- * Keychain's refusal with Retry, or a code field. Both offer Use This Mac.
+ * Keychain's refusal with Retry, or a code field (with Retry and Remove when the host refused this Mac's key).
+ * Each offers Use This Mac.
  */
 export function PairAgain({
   host,
   keychainError,
+  rejected,
 }: {
   readonly host: HostRef;
   readonly keychainError: string | null;
+  readonly rejected: boolean;
 }) {
   const [refused, setRefused] = useState(keychainError);
   return (
-    <MantineProvider
-      theme={theme}
-      cssVariablesResolver={cssVariablesResolver}
-      defaultColorScheme="dark"
-    >
-      <Center h="100dvh" p="lg" data-tauri-drag-region>
-        <Stack maw={460} w="100%">
-          {refused === null ? (
-            <CodeForm host={host} />
-          ) : (
-            <KeychainRefused
-              host={host}
-              words={refused}
-              onPaired={() => {
-                window.location.reload();
-              }}
-              onUnpaired={setRefused}
-            />
-          )}
-        </Stack>
-      </Center>
-    </MantineProvider>
+    <HostScreen>
+      {refused === null ? (
+        <CodeForm host={host} rejected={rejected} />
+      ) : (
+        <KeychainRefused
+          host={host}
+          words={refused}
+          onPaired={() => {
+            window.location.reload();
+          }}
+          onUnpaired={setRefused}
+        />
+      )}
+    </HostScreen>
   );
 }

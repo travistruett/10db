@@ -48,17 +48,24 @@ export interface ScreenBrokerOptions {
   readonly rendererFreshMs?: number;
 }
 
+/** A window's ask for work: whether it is in sight, and which window it is. */
+export interface ScreenAsk {
+  readonly visible: boolean;
+  /** The asking window, as the API knows it: this Mac's, or a paired device's. */
+  readonly window?: string;
+}
+
 export interface ScreenBroker {
   /** Asks the window to draw `spec` and answers with its picture, or why there is none. */
   request(spec: ScreenSpec): Promise<ScreenOutcome>;
   /**
    * The window's ask: the next request, or null once the wait ends or `signal` aborts. `ask` says whether
-   * the window is in sight; a window that says nothing is taken as one that is.
+   * the window is in sight; a window that says nothing is taken as one that is. `ask.window` names the
+   * asker: a window draws one request at a time and asks again only once it has answered, so an ask from a
+   * window still holding an unanswered request means the answer that carried it never arrived, and that
+   * request is handed out again.
    */
-  claim(
-    signal?: AbortSignal,
-    ask?: { readonly visible: boolean },
-  ): Promise<ScreenRenderRequest | null>;
+  claim(signal?: AbortSignal, ask?: ScreenAsk): Promise<ScreenRenderRequest | null>;
   /**
    * Puts a claimed request back for the next window to ask, when the window it went to can't take it (its
    * device was revoked as it was handed over); false for one already answered.
@@ -79,6 +86,8 @@ interface Open {
   readonly request: ScreenRenderRequest;
   readonly settle: (outcome: ScreenOutcome) => void;
   claimed: Claimed;
+  /** The window it was handed to, when that window named itself. */
+  claimedBy: string | undefined;
   /** Whether a hidden window may take it: the grace has passed with no visible ask. */
   graceOver: boolean;
   grace: ReturnType<typeof setTimeout> | undefined;
@@ -86,6 +95,7 @@ interface Open {
 
 interface Waiter {
   readonly visible: boolean;
+  readonly window: string | undefined;
   readonly resolve: (request: ScreenRenderRequest | null) => void;
 }
 
@@ -110,6 +120,13 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
     }, VISIBLE_WINDOW_GRACE_MS);
   };
 
+  /** A claimed request back among those waiting for a window, held for a visible ask as a new one is. */
+  const putBack = (entry: Open): void => {
+    entry.claimed = Claimed.No;
+    entry.claimedBy = undefined;
+    startGrace(entry);
+  };
+
   /** The oldest request a waiter may take, and the oldest waiter that may take it. */
   const nextPair = (): { readonly entry: Open; readonly at: number } | null => {
     const visible = waiters.findIndex((w) => w.visible);
@@ -128,6 +145,7 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
       const [waiter] = waiters.splice(pair.at, 1);
       if (waiter === undefined) return;
       pair.entry.claimed = waiter.visible ? Claimed.Visible : Claimed.Hidden;
+      pair.entry.claimedBy = waiter.window;
       clearTimeout(pair.entry.grace);
       waiter.resolve(pair.entry.request);
     }
@@ -173,6 +191,7 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
           request,
           settle,
           claimed: Claimed.No,
+          claimedBy: undefined,
           graceOver: false,
           grace: undefined,
         };
@@ -189,8 +208,12 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
           resolve(null);
           return;
         }
+        // This window's own request is still unanswered, so the answer that carried it was lost: put it back.
+        if (ask?.window !== undefined)
+          for (const entry of open.values()) if (entry.claimedBy === ask.window) putBack(entry);
         const waiter: Waiter = {
           visible: ask?.visible ?? true,
+          window: ask?.window,
           resolve: (request) => {
             clearTimeout(timer);
             signal?.removeEventListener('abort', onAbort);
@@ -216,8 +239,7 @@ export function createScreenBroker(options: ScreenBrokerOptions = {}): ScreenBro
     release(id) {
       const entry = open.get(id);
       if (entry === undefined) return false;
-      entry.claimed = Claimed.No;
-      startGrace(entry);
+      putBack(entry);
       hand();
       return true;
     },

@@ -20,7 +20,7 @@ import { ManualClock } from '../clock';
 import { PrMergeable, PrState, type CheckRollupItem } from '../github';
 import { createPrWatch, type PrWatch, type PutBackKeptWork } from './index';
 import type { PullRequestLanding } from './pr-watch';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.5, D19, D22: the watch reads a pass's pull request from the moment Open Pull
 // Request makes one, for merged and closed only while the pass is open. Failing checks are one header

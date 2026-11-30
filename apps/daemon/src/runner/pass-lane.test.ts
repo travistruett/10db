@@ -72,7 +72,6 @@ import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
 import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
-import { NO_COPY_RUNS } from '../../test/pass-world';
 
 /** One step of a fake session's script. */
 type FakeStep = FakeScriptBook[string][number][number];
@@ -142,7 +141,6 @@ async function openPage(
       baseBranch: 'main',
       repo: null,
       taskIds: [t.id],
-      dirt: [],
     });
     const w = insertWorkstream(ctx, t.id, {
       batchId: opened.batch.id,
@@ -1006,7 +1004,6 @@ describe('the guard of a pass lane', () => {
         baseBranch: 'main',
         repo: null,
         taskIds: [settings.id, people.id],
-        dirt: [],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const mine = insertWorkstream(ctx, settings.id, { batchId: opened.batch.id, first });
@@ -1176,7 +1173,6 @@ describe("a pass turn's question about a shared area", () => {
         baseBranch: 'main',
         repo: null,
         taskIds: [s.id, p.id],
-        dirt: [],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const sw = insertWorkstream(ctx, s.id, { batchId: opened.batch.id, first });
@@ -1676,7 +1672,12 @@ describe('a take-out or Abandon across a restart', () => {
         stopLane: (id) => engine.runner.stopPassLane(id),
         wrote: () => Promise.resolve(),
       },
-      NO_COPY_RUNS,
+      // These passes have no copy to run again.
+      {
+        start: (): void => undefined,
+        stop: (): Promise<void> => Promise.resolve(),
+        retire: (): Promise<void> => Promise.resolve(),
+      },
     );
     await work.jobs.idle();
   }
@@ -1749,7 +1750,6 @@ describe('a take-out or Abandon across a restart', () => {
           baseBranch: 'main',
           repo: null,
           taskIds: [task.id],
-          dirt: [],
         });
         const ws = insertWorkstream(ctx, task.id, {
           batchId: opened.batch.id,
