@@ -4,6 +4,16 @@
   (`DEFAULTS.preMigrateBackupsKept`), pruning before and after the copy and never the new one. The nightly copy keeps 7.
 - A copy is written to `10db-<label>.partial` and renamed once SQLite's backup resolves, so a killed copy leaves only
   a `.partial` (removed before the next copy), never a half-written `.sqlite` that counts as a restore point.
+- The off-Mac copy (`offsite.ts`) runs in the nightly job after the local copy and its cleanup, and never throws, so
+  a Drive that is offline or full loses only its own copy. It goes to `<folder>/10db Backup` in the Google Drive
+  folder the builder picked (`backups.offsite_folder`; `setFolder` takes only a `My Drive` folder that
+  `findGoogleDriveFolders` finds): `database/10db-offsite-<stamp>.sqlite` from `copyWithoutSecrets`, newest 3 kept,
+  and `notes/`, `~/Agents/notes` copied over the top with symlinks skipped and deletions never mirrored. A missing
+  folder is a failed copy, never made. The result is `backups.offsite_last`, shown in Settings › Backups.
+  `copyWithoutSecrets` is synchronous, so a large database holds the daemon's thread for its VACUUM. A refused
+  folder is `OffsiteFolderRefused`, an invalid `DomainError`, so `PUT /settings/offsite-backup` answers 400 with
+  its message. Why: `docs/architecture/decisions/2026-11-29-the-nightly-backup-is-copied-to-a-folder-the-builder-picks.md`;
+  restoring from the copy: `docs/restoring-10db-from-a-backup.md`.
 - The nightly run, after the copy and the old-copy cleanup, prunes session events (`session.context` and
   `session.activity` of tasks done or cancelled more than 14 days ago) in batches, so a failed copy deletes nothing.
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.
