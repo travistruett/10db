@@ -10,7 +10,10 @@
   `findGoogleDriveFolders` finds): `database/10db-offsite-<stamp>.sqlite` from `copyWithoutSecrets`, newest 3 kept,
   and `notes/`, `~/Agents/notes` copied over the top with symlinks skipped and deletions never mirrored. A missing
   folder is a failed copy, never made. The result is `backups.offsite_last`, shown in Settings › Backups.
-  `copyWithoutSecrets` is synchronous, so a large database holds the daemon's thread for its VACUUM.
+  `copyWithoutSecrets` is synchronous, so a large database holds the daemon's thread for its VACUUM. A refused
+  folder is `OffsiteFolderRefused`, an invalid `DomainError`, so `PUT /settings/offsite-backup` answers 400 with
+  its message. Why: `docs/architecture/decisions/2026-11-29-the-nightly-backup-is-copied-to-a-folder-the-builder-picks.md`;
+  restoring from the copy: `docs/restoring-10db-from-a-backup.md`.
 - The nightly run, after the copy and the old-copy cleanup, prunes session events (`session.context` and
   `session.activity` of tasks done or cancelled more than 14 days ago) in batches, so a failed copy deletes nothing.
   A copy keeps the freed pages (SQLite's backup copies every page), so the copies stop growing but do not shrink.
