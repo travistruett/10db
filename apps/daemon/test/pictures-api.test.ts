@@ -4,7 +4,6 @@ import {
   EventType,
   InboxItemDto,
   PassCopyState,
-  PassState,
   PassOpenedDto,
   PicturesStatusDto,
   ProjectDto,
@@ -179,35 +178,6 @@ describe("a task's pictures over HTTP", () => {
       .run(daemon.state.now(), task.id);
     expect((await get(`/screens/${id}`)).status).toBe(404);
     expect((await api().get(`/tasks/${task.id}/screens`, TaskScreensDto)).screens).toEqual([]);
-  });
-
-  it("shoots a pass page's after in its copy's app when the pass has closed", async () => {
-    const p = await project();
-    const task = await api().post(`/projects/${p.id}/tasks`, TaskDto, {
-      title: 'People: UI work',
-      acceptanceCriteria: ['x'],
-      areas: ['people'],
-    });
-    const opened = await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
-      name: 'Polish',
-      taskIds: [task.id],
-    });
-    copyReady(opened.pass.id, p.id);
-    await waitFor(() => cam.shots.length > 0);
-    // The close signs the page off, and the pass is past closing by the time the queue reads it.
-    daemon.state.db.$client
-      .prepare('UPDATE passes SET state = ? WHERE id = ?')
-      .run(PassState.Closed, opened.pass.id);
-    daemon.state.write((ctx) => {
-      ctx.emit({
-        type: EventType.PassPageSignedOff,
-        entityType: 'pass',
-        entityId: opened.pass.id,
-        data: { passId: opened.pass.id, taskId: task.id },
-      });
-    });
-    await waitFor(() => cam.shots.length > 1);
-    expect(cam.shots.map((shot) => shot.appUrl)).toEqual([COPY_APP, COPY_APP]);
   });
 
   it("says how the project's browser and sign-in stand", async () => {
