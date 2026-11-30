@@ -48,7 +48,8 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   - **The sandbox text and auto mode** went from 5,220 tokens to 4,742, a cut of 478 a call. That is the same
     script, run without `--write` on #1088's merge commit just before #1091. After the cuts the profile prints 35
     `denyRead` and 142 `allowRead` entries. The cut is modest because Claude Code prints only the first 50 entries
-    of each list, and `allowRead` still passes 50 (tsk_01a229da).
+    of each list, and `allowRead` still passed 50 (tsk_01a229da). Granting mise's versions and PATH-entry files by
+    read pattern then brings `allowRead` under 50 too ("What is not cut, and why").
   - **The first run's 3,582 for this row doesn't compare**: it was measured before #1088 split the sandbox's
     disallowed tools into their own row (−1,742 now).
   - **The two runs' totals** (38,908 before #1091, 36,524 after) also differ by their briefs (6,961 against
@@ -331,10 +332,18 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
   or deny spelled through an alias link never took effect, and dropping it grants nothing new. denyRead
   keeps only the secrets a grant reaches; on macOS a granted link (`/tmp`, an alias) reaches only
   itself. On the builder's Mac (2026-11-29, `buildLaneProfile` over the real home and the 10db checkout,
-  no setup) denyRead went from 130 entries to 31 and allowRead from 343 to 157. denyRead is under
-  Claude Code's 50-entry cap; allowRead still passes it, and a follow-up decides how to grant mise
-  installs in fewer entries. The script prints each list's length, and the "after" token figure waits
-  for a measured run outside a lane.
+  no setup) denyRead went from 130 entries to 31 and allowRead from 343 to 157. The script prints each
+  list's length, and the "after" token figure waits for a measured run outside a lane.
+- **Toolchain grants by read pattern** (`decisions/2026-11-30-mise-versions-open-by-a-wildcard.md`).
+  Of the 157 allowRead entries, about 22 were the base profile, 2 the installs listings, about 97 mise's
+  (8 backend records, 31 alias links, 58 version entries over 15 versions) and about 36 PATH-entry
+  files. mise's versions now open by `<installs>/*/*/[S]**`, a few `<start>**` patterns and
+  `<installs>/*/*`, with `lib` granted by name per real version; each PATH entry's files by one
+  `<entry>/[S]*`. Before: allowRead 157, denyRead 31. After, **computed** from that makeup, not measured
+  (the lane that made the change can't read the real home's versions): allowRead about 40-45, denyRead
+  unchanged at 31 or fewer, since no pattern reaches a secret and `lib`'s npmrc denies were already
+  there. The measured check is `test/gate-toolchains.seatbelt.test.ts`'s real-home case, which builds the
+  lane profile over the builder's home in `make gate` on the Mac and fails past 50 in either list.
 - **The index-mode brief** (`TENDB_LANE_BRIEF=index`) stays off. Its decision says it waits for the
   Careful eval to hold, and that eval needs a real model run. A follow-up runs it.
 - **The builder's setup.** AGENTS.md says the builder's setup comes along by default and the builder
