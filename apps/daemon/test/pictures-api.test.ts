@@ -1,5 +1,8 @@
 import {
+  AppUrl,
+  EventType,
   InboxItemDto,
+  PassCopyState,
   PassOpenedDto,
   PicturesStatusDto,
   ProjectDto,
@@ -9,7 +12,7 @@ import {
   TaskDto,
   TaskScreensDto,
 } from '@10db/contracts';
-import { getProject, latestEventSeq } from '@10db/db';
+import { getProject, latestEventSeq, patchPassCopy } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -132,9 +135,22 @@ describe("a task's pictures over HTTP", () => {
       acceptanceCriteria: ['x'],
       areas: ['people'],
     });
-    await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
+    const opened = await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
       name: 'Polish',
       taskIds: [task.id],
+    });
+    // A pass page is shot only at its own copy's app, so the copy comes up with one.
+    daemon.state.write((ctx) => {
+      patchPassCopy(ctx, opened.pass.id, {
+        state: PassCopyState.Ready,
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+      });
+      ctx.emit({
+        type: EventType.PassChanged,
+        entityType: 'pass',
+        entityId: opened.pass.id,
+        data: { projectId: p.id },
+      });
     });
     const listed = await waitForAsync(async () => {
       const screens = await api().get(`/tasks/${task.id}/screens`, TaskScreensDto);
