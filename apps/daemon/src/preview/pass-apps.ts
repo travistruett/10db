@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import {
   AppUrl,
   EventType,
+  PassCopyState,
   PassNoticeKind,
   type CopyId,
   type PassId,
@@ -27,6 +28,7 @@ import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
 import {
   firstRoutedPage,
+  forgetCopyStorageState,
   loginOutputTail,
   runCopyApp,
   type PictureSite,
@@ -645,6 +647,14 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       return inChain(passId, async () => {
         await drop(passId);
         clearNotice(passId);
+        // A copy that is going has no use for its sign-in: it is the copy's own and was kept for its app.
+        const pass = getPass(db, passId);
+        const { copyId } = passCopyFacts(db, passId);
+        if (
+          copyId !== null &&
+          (pass.copy.state === PassCopyState.Retiring || pass.copy.state === PassCopyState.Gone)
+        )
+          forgetCopyStorageState(deps.dataDir, pass.projectId, copyId);
       });
     },
     address(passId) {
