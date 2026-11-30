@@ -89,8 +89,9 @@ export interface GateRunInput {
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
   readonly copyId?: CopyId | null;
   /**
-   * The port of a pass's copy app (`PORT` and the app address are set last), whose `dotEnvReadable` files
-   * open without Docker: the app's own process reads them, not a container. Loopback stays the project's.
+   * The port of a pass's copy app (`PORT` and the app address are set last). With `copyId` too, its
+   * `dotEnvReadable` files open without Docker: the app's own process reads them, not a container. A run
+   * that is not a copy's keeps the refusal. Loopback stays the project's.
    */
   readonly appPort?: number;
   /**
@@ -404,7 +405,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             `${input.secretEnv.name}: the command already has this variable`,
           );
         const opened = (input.dotEnvReadable ?? []).map((file) => openableDotEnv(checkout, file));
-        if (opened.length > 0 && docker === null && input.appPort === undefined)
+        if (opened.length > 0 && docker === null && !(input.appPort !== undefined && input.copyId))
           throw new SandboxProfileError(
             'dotEnvReadable',
             'env files open for reading only in a run with Docker on',

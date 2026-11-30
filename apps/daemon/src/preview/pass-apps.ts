@@ -15,6 +15,7 @@ import {
   getPass,
   getPassProgress,
   getProject,
+  listPassTasks,
   passCopyFacts,
   patchPassCopy,
   patchProject,
@@ -131,7 +132,13 @@ type Plan =
   | { readonly kind: 'none'; readonly why: 'no_app' | 'cannot_tell' }
   | { readonly kind: 'stack'; readonly tried: string }
   | { readonly kind: 'started'; readonly tried: string }
-  | { readonly kind: 'served'; readonly command: string; readonly tried: string };
+  | {
+      readonly kind: 'served';
+      readonly command: string;
+      readonly tried: string;
+      /** An inferred command that names `PORT`: saved as the project's preview command once it is healthy. */
+      readonly save?: string;
+    };
 
 interface Served {
   readonly abort: AbortController;
@@ -144,6 +151,7 @@ interface Served {
 
 interface Entry {
   readonly passId: PassId;
+  readonly projectId: ProjectId;
   readonly abort: AbortController;
   readonly folder: string;
   readonly copyId: CopyId;
@@ -182,6 +190,8 @@ const FRAMEWORK_WORDS: Readonly<Record<Framework, string>> = {
   [Framework.Other]: "project's dev script",
 };
 
+const isStopped = (signal: AbortSignal): boolean => signal.aborted;
+
 const STOPPED: PassAppUp = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' };
 
 /** A real timer on purpose: it paces a real child process, as the other preview timers do. */
@@ -199,6 +209,8 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
   const entries = new Map<PassId, Entry>();
   /** One start, restart or stop of a pass at a time. */
   const chains = new Map<PassId, Promise<unknown>>();
+  /** What each pass's starts in the chain run under, so a stop ends them before it waits its turn. */
+  const wanted = new Map<PassId, Set<AbortController>>();
   const now = (): number => deps.clock.now().getTime();
 
   function inChain<T>(passId: PassId, work: () => Promise<T>): Promise<T> {
@@ -275,9 +287,17 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     });
   }
 
-  /** Saves the command a served copy runs as the project's preview command, with one line in Activity. */
-  function saveServeCommand(project: ProjectDto, command: string): void {
+  /**
+   * Saves the command a served copy ran, once it was healthy, as the project's preview command, with one
+   * Activity line; the value it replaces is in the line's body, behind Show More, so nothing is lost.
+   */
+  function saveServeCommand(projectId: ProjectId, command: string): void {
+    const project = getProject(db, projectId);
     if (project.previewCommand === command) return;
+    const before =
+      project.previewCommand === null
+        ? 'The project had no preview command.'
+        : `The preview command it replaced: ${project.previewCommand}`;
     deps.state.write((ctx) => {
       patchProject(ctx, project.id, { previewCommand: command });
       postNotice(ctx, {
@@ -287,7 +307,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         key: `preview-command-set:${project.id}`,
         tone: 'info',
         line: '10db set the preview command so each copy serves on its own port',
-        body: `${project.name}'s preview command now takes its port from PORT, so every pass's copy can serve its own app.`,
+        body: `${project.name}'s preview command now takes its port from PORT, so every pass's copy can serve its own app.\n${before}`,
       });
     });
   }
@@ -327,11 +347,11 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       };
     const inferred = web === null ? null : inferServeCommand(web, project.previewCommand);
     if (inferred !== null) {
-      if (inferred.namesPort) saveServeCommand(project, inferred.command);
       return {
         kind: 'served',
         command: inferred.command,
         tried: `Ran the ${FRAMEWORK_WORDS[inferred.framework]} on its own`,
+        ...(inferred.namesPort ? { save: inferred.command } : {}),
       };
     }
     if (project.previewCommand !== null)
@@ -361,7 +381,9 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
   // Starting and watching.
 
   /** Runs `command` in the entry's copy under the gate's sandbox, on the entry's port. */
-  function launch(entry: Entry, project: ProjectDto, command: string): Served {
+  function launch(entry: Entry, command: string): Served {
+    // Read now, so a relaunch runs under the switches as they stand.
+    const project = getProject(db, entry.projectId);
     const abort = new AbortController();
     const ledger = deps.ledgers
       ? openPreviewLedger(deps.ledgers, (failure, error) => {
@@ -377,7 +399,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       await ledger?.end();
       if (!abort.signal.aborted) served.exit = { result };
       settle();
-      if (entry.served === served) onExit(entry, served, project);
+      if (entry.served === served) onExit(entry, served);
     };
     deps.gate
       .run({
@@ -409,7 +431,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
   }
 
   /** An exit nobody asked for, once the app was healthy: started again, or left with its notice. */
-  function onExit(entry: Entry, served: Served, project: ProjectDto): void {
+  function onExit(entry: Entry, served: Served): void {
     if (!entry.healthy || entry.abort.signal.aborted || entries.get(entry.passId) !== entry) return;
     const at = now();
     entry.exits = [...entry.exits, at].filter((exited) => at - exited <= RESTART_WINDOW_MS);
@@ -420,7 +442,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       setTimeout(() => {
         if (entries.get(entry.passId) !== entry || entry.abort.signal.aborted) return;
         notice(entry.passId, PassNoticeKind.PreviewStarting, 'Starting the preview.');
-        const again = launch(entry, project, command);
+        const again = launch(entry, command);
         entry.served = again;
         void clearWhenAnswering(entry, again);
       }, timing.restartAfterMs);
@@ -513,6 +535,12 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     }
   }
 
+  /** The project's areas the pass's pages name, so its first page route is the one the pass is about. */
+  function passAreas(passId: PassId, project: ProjectDto): ProjectDto['areas'] {
+    const named = new Set(listPassTasks(db, passId).flatMap((task) => task.areas));
+    return project.areas.filter((area) => named.has(area.name));
+  }
+
   async function start(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
     const pass = getPass(db, passId);
     const project = getProject(db, pass.projectId);
@@ -542,17 +570,20 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         tail: '',
       };
     const port = await pick(facts.appPort);
+    // Read as a call: the wait above may have run past a stop.
+    if (isStopped(signal)) return STOPPED;
     deps.state.write((ctx) => {
       patchPassCopy(ctx, passId, { appPort: port });
     });
     const entry: Entry = {
       passId,
+      projectId: project.id,
       abort: new AbortController(),
       folder,
       copyId: facts.copyId,
       port,
       envFiles: trackedEnvFiles(files, folder),
-      route: firstRoutedPage(project),
+      route: firstRoutedPage({ areas: passAreas(passId, project) }),
       command: plan.kind === 'served' ? plan.command : null,
       appUrl: null,
       exits: [],
@@ -573,6 +604,7 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       );
       if (!ran.ok) {
         await drop(passId);
+        if (stopped.aborted) return STOPPED;
         return {
           up: false,
           stack: true,
@@ -584,14 +616,14 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
       appUrl = ran.appUrl;
     } else {
       appUrl = AppUrl.parse(`http://127.0.0.1:${String(port)}`);
-      entry.served = launch(entry, project, plan.command);
+      entry.served = launch(entry, plan.command);
     }
     entry.appUrl = appUrl;
     const health = await waitHealthy(entry, project, appUrl, stopped);
     if (!health.ok) {
-      // A start ended by a stop or a newer start says nothing of the app.
-      if (entries.get(passId) !== entry || stopped.aborted) return STOPPED;
-      await drop(passId);
+      // A start ended by a stop or a newer start says nothing of the app; what it began ends with it.
+      if (entries.get(passId) === entry) await drop(passId);
+      if (stopped.aborted) return STOPPED;
       return {
         up: false,
         stack: health.stack,
@@ -600,7 +632,12 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
         tail: health.tail,
       };
     }
+    if (stopped.aborted) {
+      if (entries.get(passId) === entry) await drop(passId);
+      return STOPPED;
+    }
     entry.healthy = true;
+    if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project.id, plan.save);
     // A restarted daemon may leave the app on another port: clients are told the new address.
     if (facts.everReady && pass.copy.appUrl !== appUrl)
       deps.state.write((ctx) => {
@@ -617,33 +654,68 @@ export function createPassApps(deps: PassAppsDeps): PassApps {
     return { up: true, appUrl };
   }
 
+  /** Ends every start of the pass and its running app at once, without waiting for the chain. */
+  function endNow(passId: PassId): void {
+    for (const own of wanted.get(passId) ?? []) own.abort();
+    entries.get(passId)?.abort.abort();
+  }
+
+  /** Registers a start of the pass that a stop ends; `release` once it has finished. */
+  function register(
+    passId: PassId,
+    signal: AbortSignal,
+  ): { until: AbortSignal; release: () => void } {
+    const own = new AbortController();
+    const set = wanted.get(passId) ?? new Set<AbortController>();
+    set.add(own);
+    wanted.set(passId, set);
+    return {
+      until: AbortSignal.any([signal, own.signal]),
+      release() {
+        set.delete(own);
+        if (set.size === 0 && wanted.get(passId) === set) wanted.delete(passId);
+      },
+    };
+  }
+
+  /** Brings the app up unless it is, and says in the header why not once the copy has been ready. */
+  async function bringUp(passId: PassId, until: AbortSignal): Promise<PassAppUp> {
+    if (until.aborted) return STOPPED;
+    const earlier = entries.get(passId);
+    if (earlier?.healthy === true) return { up: true as const, appUrl: earlier.appUrl };
+    await drop(passId);
+    const up = await start(passId, until);
+    // Once the copy has been ready, nothing writes its state again: a failure is the header's notice.
+    if (!up.up && up !== STOPPED && passCopyFacts(db, passId).everReady)
+      notice(
+        passId,
+        PassNoticeKind.PreviewStopped,
+        `The preview stopped: ${up.problem}.${up.tail === '' ? '' : `\n${up.tail}`}`,
+      );
+    return up;
+  }
+
   function ensure(passId: PassId, signal: AbortSignal): Promise<PassAppUp> {
-    return inChain(passId, async () => {
-      const earlier = entries.get(passId);
-      if (earlier?.healthy === true) return { up: true as const, appUrl: earlier.appUrl };
-      await drop(passId);
-      const up = await start(passId, signal);
-      // Once the copy has been ready, nothing writes its state again: a failure is the header's notice.
-      if (!up.up && passCopyFacts(db, passId).everReady)
-        notice(
-          passId,
-          PassNoticeKind.PreviewStopped,
-          `The preview stopped: ${up.problem}.${up.tail === '' ? '' : `\n${up.tail}`}`,
-        );
-      return up;
-    });
+    const { until, release } = register(passId, signal);
+    return inChain(passId, () => bringUp(passId, until)).finally(release);
   }
 
   return {
     ensure,
     async restart(passId) {
-      await inChain(passId, async () => {
-        await drop(passId);
-        clearNotice(passId);
-      });
-      await ensure(passId, new AbortController().signal);
+      const { until, release } = register(passId, new AbortController().signal);
+      try {
+        await inChain(passId, async () => {
+          await drop(passId);
+          clearNotice(passId);
+          await bringUp(passId, until);
+        });
+      } finally {
+        release();
+      }
     },
     stop(passId) {
+      endNow(passId);
       return inChain(passId, async () => {
         await drop(passId);
         clearNotice(passId);

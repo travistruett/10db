@@ -21,6 +21,7 @@ import {
   type BatchId,
   ConflictError,
   COPY_NEEDS_REVIEW,
+  PassCopyState,
   Delivery,
   TaskStatus,
   InvalidError,
@@ -1399,7 +1400,10 @@ export function createServices(deps: {
     restartPreview: async (projectId) => {
       getProject(db, projectId);
       const open = findOpenPass(db, projectId);
-      if (open !== undefined) await deps.passApps.restart(open.id);
+      // Only a ready copy has an app to restart; the restart's health wait is not the request's.
+      if (open?.copy.state === PassCopyState.Ready)
+        // A start that fails is the pass header's notice, so nothing here waits on or reports it.
+        void deps.passApps.restart(open.id).catch(() => undefined);
       await deps.preview.restart(projectId);
     },
     ...deps.benchmarkApi,
