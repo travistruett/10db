@@ -1,9 +1,12 @@
 # A lane opens mise's versions by a wildcard over the version, never reaching `etc` or `lib`
 
 - **Date:** 2026-11-30
-- **Builder's call:** awaiting the builder's agreement. This replaces the task's proposed route (open
-  mise's `installs` whole and deny `etc` and the npmrcs by glob) and keeps the rule "never open a dir
-  whole and deny secrets inside it". The builder's answer replaces this line.
+- **Builder's call:** not yet given. This replaces the task's proposed route (open mise's `installs`
+  whole and deny `etc` and the npmrcs by glob) and keeps the rule "never open a dir whole and deny
+  secrets inside it". The builder was asked while away, so the lane built the narrower design
+  on its own call; nothing here is the builder's agreement until their answer replaces this line.
+- **Unproven:** the live lane tests named below have not run. They need live sign-ins and write under
+  the builder's mise dir, which a lane's sandbox refuses.
 
 ## Decision
 
