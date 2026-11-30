@@ -1,10 +1,34 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { E2E_DIR } from './paths';
 
 // After a run, no process may still have its working directory in the run's folder: a pass's copy runs
 // its app there, and the daemon stops every app it started when it ends.
 export function leftoverApps(): string[] {
+  // lsof prints real paths; the temp dir is a symlink on macOS.
+  const root = realpathSync(E2E_DIR);
+  return process.platform === 'linux' ? fromProc(root) : fromLsof(root);
+}
+
+// Linux names each process's working directory in /proc, so no lsof is needed (a container may lack it).
+function fromProc(root: string): string[] {
+  const found: string[] = [];
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    let cwd: string;
+    let command: string;
+    try {
+      cwd = readlinkSync(`/proc/${pid}/cwd`);
+      command = readFileSync(`/proc/${pid}/comm`, 'utf8').trim();
+    } catch {
+      // The process ended, or isn't ours to read.
+      continue;
+    }
+    if (cwd.startsWith(root)) found.push(`${pid} ${command} ${cwd}`);
+  }
+  return found;
+}
+
+function fromLsof(root: string): string[] {
   let out: string;
   try {
     out = execFileSync('lsof', ['-d', 'cwd', '-Fpcn'], {
@@ -17,8 +41,6 @@ export function leftoverApps(): string[] {
     if (typeof stdout !== 'string') throw error;
     out = stdout;
   }
-  // lsof prints real paths; the temp dir is a symlink on macOS.
-  const root = realpathSync(E2E_DIR);
   const found: string[] = [];
   let pid = '';
   let command = '';
