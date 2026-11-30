@@ -1,26 +1,14 @@
 import { Button, Menu, Modal, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
 import { IconCheck, IconChevronDown, IconDeviceDesktop, IconPlus } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { useBusyLaneCount } from '../desktop/sync';
 import { ConfirmModal } from '../shell/confirm-modal';
 import { useRailMode } from '../shell/rail-mode';
 import { AddHostModal } from './add-host-modal';
-import { hostsAvailable, readHostState, selectHost } from './host-store';
+import { hostsAvailable, selectHost } from './host-store';
 import { useRemoteHost } from './remote-host';
+import { useHostState } from './use-host-state';
 import classes from '../shell/rail.module.css';
-
-/** The shell's host list: read once per load, since every switch reloads, and again after a Remove. */
-export const HOST_STATE_KEY = ['shell', 'hosts'] as const;
-
-export function useHostState() {
-  return useQuery({
-    queryKey: HOST_STATE_KEY,
-    queryFn: () => readHostState(),
-    enabled: hostsAvailable(),
-    staleTime: Infinity,
-  });
-}
 
 const THIS_MAC = 'This Mac';
 

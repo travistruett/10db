@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { isTauri } from '../desktop/tauri';
 
 /** One Mac the window may show besides this one, as the shell's `host_state` answers it. */
-export const HostEntry = z.object({ name: z.string().min(1), url: z.url(), paired: z.boolean() });
+export const HostEntry = z.object({
+  name: z.string().min(1),
+  url: z.url(),
+  /** A token is in the Keychain and nothing at the url refused it this launch. */
+  paired: z.boolean(),
+  /** Something at the url answered 401 to the token this launch; the Keychain item is kept. */
+  rejected: z.boolean(),
+});
 export type HostEntry = z.infer<typeof HostEntry>;
 
 /** The shell's hosts, the one the window shows (null: This Mac) and the Keychain's refusal of its token. */
@@ -70,9 +77,12 @@ export async function selectHost(url: string | null): Promise<void> {
   window.location.reload();
 }
 
-/** Deletes the host's token and keeps its entry, which then reads unpaired. */
-export async function forgetHostToken(url: string): Promise<void> {
-  await hostCommand('forget_host_token', { url });
+/**
+ * Something at the host's url answered 401 to its token: the host reads unpaired and rejected for the shell's
+ * launch, and its Keychain item is kept, since another 10db on the same address answers the same way.
+ */
+export async function rejectHostToken(url: string): Promise<void> {
+  await hostCommand('reject_host_token', { url });
 }
 
 /**

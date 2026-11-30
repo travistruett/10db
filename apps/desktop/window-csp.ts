@@ -11,12 +11,23 @@ import { z } from 'zod';
 
 const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
 
+/** The window's CSP lacks a directive the dev server or a check relies on. */
+export class CspDirectiveMissingError extends Error {
+  override readonly name = 'CspDirectiveMissingError';
+  readonly directive: string;
+
+  constructor(directive: string) {
+    super(`The window CSP has no ${directive} directive`);
+    this.directive = directive;
+  }
+}
+
 function directive(csp: string, name: string): string {
   const found = csp
     .split(';')
     .map((entry) => entry.trim())
     .find((entry) => entry === name || entry.startsWith(`${name} `));
-  if (found === undefined) throw new Error(`The window CSP has no ${name} directive`);
+  if (found === undefined) throw new CspDirectiveMissingError(name);
   return found;
 }
 
