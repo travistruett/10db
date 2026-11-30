@@ -32,6 +32,7 @@ import {
 import { sweepPnpmLockDir, UNLOCK_PASSES } from './pnpm-lock-dir';
 import { childListingGrant, listingGrant } from './profile';
 import { isEqualOrUnder } from './protected-reads';
+import { realOrSelf } from './real-or-self';
 
 const git = createGit();
 const RUNTIME = { node: process.execPath, cli: '/opt/srt/cli.js' };
@@ -408,13 +409,16 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         expect(allowRead).not.toContain(open);
       expect(allowRead.filter((path) => path.startsWith(join(mise, 'downloads')))).toEqual([]);
       expect(allowRead.filter((path) => path.startsWith(join(version, 'etc')))).toEqual([]);
-      // Nothing opens them, so the `/` deny closes them without a listed entry.
+      // No toolchain grant opens them. The fixture's home lies under `/tmp`, a system read on macOS
+      // (dropped on Linux, where the sandbox roots lie under it): they are denied exactly when a
+      // grant reaches them, and otherwise the `/` deny closes them without a listed entry.
       for (const secret of [
         join(version, 'etc', 'npmrc'),
         join(home, '.config', 'mise', 'age.txt'),
       ]) {
-        expect(allowRead.some((path) => isEqualOrUnder(secret, path))).toBe(false);
-        expect(denyRead).not.toContain(secret);
+        const reaching = allowRead.filter((path) => isEqualOrUnder(secret, realOrSelf(path)));
+        expect(reaching.filter((path) => !SYSTEM_READS.some((read) => read === path))).toEqual([]);
+        expect(denyRead.includes(secret)).toBe(reaching.length > 0);
       }
       // Nothing under the toolchains is writable: mise's state and installs stay read-only.
       expect(allowWrite.some((path) => isEqualOrUnder(path, home))).toBe(false);
