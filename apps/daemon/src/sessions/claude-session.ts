@@ -62,7 +62,11 @@ import {
 } from './claude-mapping';
 import { ReportedMode } from '../trust';
 import { renderClaudeAutoMode } from './claude-auto-mode';
-import { claudeQueryOptions, fullAccessOptions } from './claude-query-options';
+import {
+  claudeQueryOptions,
+  fullAccessOptions,
+  type ClaudeProfileSetup,
+} from './claude-query-options';
 import { fullAccessEnv } from './full-access';
 import { laneToolSearchEnv } from './lane-tool-search';
 import { unknownClaudeSettingsKeys } from './claude-settings-keys';
@@ -104,6 +108,7 @@ import {
   type ShapeImage,
   type ExploreSessionSpec,
   type LaneSessionSpec,
+  type SessionSetupDirs,
   type YourSessionServer,
 } from './types';
 import type { ClaudeOAuth } from './claude-oauth';
@@ -290,6 +295,18 @@ export function buildMcpServers(
   };
 }
 
+/** What the builder's setup adds to a Claude session: its instructions, plugin dirs and skill listings. */
+function claudeSetup(spec: {
+  readonly instructions?: string | null;
+  readonly setup?: SessionSetupDirs;
+}): ClaudeProfileSetup {
+  return {
+    instructions: spec.instructions ?? null,
+    plugins: spec.setup?.plugins ?? [],
+    skillOverrides: spec.setup?.skillOverrides ?? {},
+  };
+}
+
 export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Options {
   const { sandboxEnv, ...profileOptions } = claudeQueryOptions(
     {
@@ -299,7 +316,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       permissionMode: laneMode(spec, deps),
       pluginDir: deps.pluginDir,
       autoMode: renderClaudeAutoMode(spec.policy),
-      setup: { instructions: spec.instructions ?? null, plugins: spec.setup?.plugins ?? [] },
+      setup: claudeSetup(spec),
       ...(deps.transcriptDays === undefined ? {} : { transcriptDays: deps.transcriptDays }),
       builderSettings: spec.harnessSettings ?? null,
       tendbEnvNames: Object.keys({
@@ -431,7 +448,7 @@ function exploreQueryOptions(
     ...(spec.profile.fileCheckpointing === undefined
       ? {}
       : { fileCheckpointing: spec.profile.fileCheckpointing }),
-    setup: { instructions: spec.instructions ?? null, plugins: spec.setup?.plugins ?? [] },
+    setup: claudeSetup(spec),
     autoMode: spec.profile.judge === JudgeKind.Native ? renderClaudeAutoMode(spec.policy) : null,
   } as const;
   const { sandboxEnv, ...profileOptions } =

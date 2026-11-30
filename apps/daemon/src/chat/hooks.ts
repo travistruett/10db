@@ -892,7 +892,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           instructions: ready?.instructions ?? null,
           ...(setup === null
             ? {}
-            : { setup: { plugins: setup.pluginDirs, skillRoots: setup.skillRoots } }),
+            : {
+                setup: {
+                  plugins: setup.pluginDirs,
+                  skillRoots: setup.skillRoots,
+                  skillOverrides: setup.skillOverrides,
+                },
+              }),
           prompt: parts.join('\n\n'),
           ...(start.first.images.length === 0 ? {} : { images: start.first.images }),
           model: launch.model,

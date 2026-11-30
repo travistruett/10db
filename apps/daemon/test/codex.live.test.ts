@@ -815,7 +815,11 @@ async function runOnLane(
     yourMcpServers: yourSessionServers(laneSession),
     sandbox: laneSession.spec,
     ...(opts.instructions === undefined ? {} : { instructions: opts.instructions }),
-    setup: { plugins: laneSession.setup.pluginDirs, skillRoots: laneSession.setup.skillRoots },
+    setup: {
+      plugins: laneSession.setup.pluginDirs,
+      skillRoots: laneSession.setup.skillRoots,
+      skillOverrides: laneSession.setup.skillOverrides,
+    },
     mcp: { url: world.mcp.url, token: world.mcpToken, toolTimeoutMs: 60_000 },
     preToolUse: (req) => {
       const call = {
@@ -905,7 +909,11 @@ async function runExplore(
       projectMcpServers: {},
       yourMcpServers: yourSessionServers(laneSession),
       sandbox: laneSession.spec,
-      setup: { plugins: laneSession.setup.pluginDirs, skillRoots: laneSession.setup.skillRoots },
+      setup: {
+        plugins: laneSession.setup.pluginDirs,
+        skillRoots: laneSession.setup.skillRoots,
+        skillOverrides: laneSession.setup.skillOverrides,
+      },
       mcp: { url: world.mcp.url, token: world.mcpToken, toolTimeoutMs: 60_000 },
       preToolUse: (req) => {
         world.calls.push({

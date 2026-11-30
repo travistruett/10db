@@ -14,6 +14,7 @@ const lane: ClaudeProfile = {
     soft_deny: ['$defaults'],
     hard_deny: ['$defaults'],
   },
+<<<<<<< ca059c179863122ce67edf9a709cb13eed7a67a0
   setup: { instructions: 'inlined project instructions', plugins: [] },
   builderSettings: null,
   tendbEnvNames: [],
@@ -36,6 +37,11 @@ const sandbox: LaneSandboxSpec = {
   disallowedTools: [],
   secretPatterns: [],
   askRules: ['Read(//secret/**)'],
+||||||| 32a12de81
+  setup: { instructions: 'inlined project instructions', plugins: [] },
+=======
+  setup: { instructions: 'inlined project instructions', plugins: [], skillOverrides: {} },
+>>>>>>> c6a6d37f871045496bb7ea03f03e20cb34a30657
 };
 
 describe('an unsandboxed lane', () => {
