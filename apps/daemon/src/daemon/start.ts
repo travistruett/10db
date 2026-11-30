@@ -295,6 +295,7 @@ import {
   extractZipWithTar,
   REQUIRED_TOOLS,
   slackBotAccount,
+  readAccountSecretAsync,
   unavailableKeychain,
   type AgentTools,
   type Keychain,
@@ -1716,6 +1717,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     checkouts: () => allCheckouts(state.db),
     env: () => launcher.projectEnv(),
     logger: logger.child({ component: 'eval-live' }),
+    clock,
+    fetch: outbound,
+    // The key the account already holds: a live eval's spend is read with it, and nothing new is stored.
+    keySecret: async (accountId) => {
+      const account = findAccountRow(state.db, accountId);
+      if (account === undefined || account.archived) return null;
+      const secret = await readAccountSecretAsync(account, opts.keychain ?? unavailableKeychain);
+      return secret.state === 'set' ? secret.secret : null;
+    },
   });
   await evalLiveRuns.recoverAtStart();
   const evalCandidates = createEvalCandidateList({

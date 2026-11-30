@@ -394,8 +394,12 @@ const builderOnly = {
 } as const;
 const OPEN_PATHS = new Set(['/health', '/mcp']);
 /** A page of a conversation's items starts after this `seq`. */
-const EvalLiveModelsWire = z.strictObject({ models: z.string().optional() });
-// The picked models, comma-separated; each is checked against the suite when it is used.
+const EvalLiveModelsWire = z.strictObject({
+  models: z.string().optional(),
+  account: z.string().optional(),
+});
+// The picked models, comma-separated; each is checked against the suite when it is used. `account` is the one
+// the confirm window's figures are for.
 const EvalLiveModelsQuery = z.strictObject({
   models: z
     .string()
@@ -403,6 +407,7 @@ const EvalLiveModelsQuery = z.strictObject({
     .transform((v) => (v === '' ? [] : v.split(',')))
     .pipe(z.array(z.string().min(1).max(100)).max(10))
     .optional(),
+  account: AccountId.optional(),
 });
 
 const ConversationItemsQuery = z.object({
@@ -2133,19 +2138,25 @@ export function createApp(deps: ApiDeps) {
       '/projects/:projectId/evals/:suiteKey/live',
       // The validated query keeps `models` as the wire string, so the typed client's input is that string;
       // the handler reads the picks from the same schema's output.
-      validator('query', (value): { models?: string } => {
-        const { models } = EvalLiveModelsWire.parse(value);
-        EvalLiveModelsQuery.parse({ models });
-        return models === undefined ? {} : { models };
+      validator('query', (value): { models?: string; account?: string } => {
+        const { models, account } = EvalLiveModelsWire.parse(value);
+        EvalLiveModelsQuery.parse({ models, account });
+        return {
+          ...(models === undefined ? {} : { models }),
+          ...(account === undefined ? {} : { account }),
+        };
       }),
-      async (c) =>
-        c.json(
+      async (c) => {
+        const query = EvalLiveModelsQuery.parse(c.req.valid('query'));
+        return c.json(
           await deps.services.evalLivePreview(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            EvalLiveModelsQuery.parse(c.req.valid('query')).models ?? [],
+            query.models ?? [],
+            query.account,
           ),
-        ),
+        );
+      },
     )
     .post(
       '/projects/:projectId/evals/:suiteKey/sweeps',
@@ -2178,10 +2189,15 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): RunEvalLiveBody => RunEvalLiveBody.parse(value)),
       async (c) => {
         try {
+          const { previewHash, accountId, capUsd } = c.req.valid('json');
           const run = await deps.services.startEvalLive(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            c.req.valid('json').previewHash,
+            previewHash,
+            {
+              ...(accountId === undefined ? {} : { accountId }),
+              ...(capUsd === undefined ? {} : { capUsd }),
+            },
           );
           return c.json(run, 201);
         } catch (error) {

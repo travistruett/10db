@@ -1060,17 +1060,22 @@ export interface ApiServices extends PlanRecordServices {
     key: string,
     run: string | undefined,
   ): Promise<EvalSuiteDetailDto>;
-  /** What a suite's Run would do, and whether it may; nothing is started. */
+  /** What a suite's Run would do, whether it may, and what it costs on `accountId`; nothing is started. */
   evalLivePreview(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     models: readonly string[],
+    accountId?: AccountId,
   ): Promise<EvalLivePreviewDto>;
-  /** The click: starts the run the window showed; throws `EvalLiveRefused` (409) when it may not. */
+  /**
+   * The click: starts the run the window showed, billing the account picked (absent: the project's) under the cap
+   * set (absent: the window's default); throws `EvalLiveRefused` (409) when it may not.
+   */
   startEvalLive(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     previewHash: string,
+    billing: { readonly accountId?: AccountId; readonly capUsd?: number },
   ): Promise<EvalLiveRunDto>;
   /** Starts a model sweep of the suite; throws `EvalLiveRefused` (409) when it may not. */
   startEvalSweep(

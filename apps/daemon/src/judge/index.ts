@@ -19,6 +19,7 @@ export type { NoulQuestion } from './noul-questions';
 export { createDecisionModelList, type DecisionModelList } from './decision-model-list';
 export { decisionModelNumbers, typicalDecisionTokens } from './decision-model-numbers';
 export { NO_DECISION_CREDENTIAL, type JudgeCredential } from './credential';
+export { readOpenRouterKey, type KeyRead } from './credits-read';
 export {
   createCreditsWatch,
   type CreditsLow,
