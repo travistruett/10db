@@ -52,7 +52,7 @@ export function PersonAnswers({ person }: { readonly person: PersonDto }) {
             size="md"
             tt="none"
             fw={500}
-            leftSection={<ProjectTile name={project.name} size={14} />}
+            leftSection={<ProjectTile name={project.name} projectId={project.id} size={14} />}
             aria-label={`${project.name}: ${words}. Open its Question Routing`}
             style={{ cursor: 'pointer' }}
             renderRoot={(props) => (

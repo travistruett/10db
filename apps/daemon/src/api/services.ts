@@ -423,6 +423,15 @@ export interface ApiServices extends PlanRecordServices {
   /** Hides the project and stops its activity; ConflictError while work runs in it. Nothing is deleted. */
   archiveProject(projectId: ProjectId): void;
   restoreProject(projectId: ProjectId): void;
+  /** Keeps the bytes as the project's icon; InvalidError saying what is allowed when they are no PNG, JPEG or WebP within the cap. */
+  setProjectIcon(projectId: ProjectId, bytes: Uint8Array): ProjectDto;
+  /** Puts the project's initials back in place of its icon. */
+  removeProjectIcon(projectId: ProjectId): ProjectDto;
+  /** The project's icon; NotFoundError when it has none. */
+  projectIcon(projectId: ProjectId): {
+    readonly bytes: Uint8Array<ArrayBuffer>;
+    readonly mediaType: TaskPictureKind;
+  };
   /** Registers the project and allows the registries its package files name. */
   createProject(input: ProjectInput): Promise<ProjectDto>;
   /** Every task of the project, whole; the project's list route sends each as the row `toTaskRow` makes. */

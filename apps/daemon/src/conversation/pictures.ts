@@ -59,6 +59,10 @@ export function checkPicture(file: {
   return { name, mediaType: kind, bytes: file.bytes };
 }
 
+/** Where `keepPicture` keeps a picture with this hash and kind in `dir`. */
+export const keptPicturePath = (dir: string, sha256: string, mediaType: TaskPictureKind): string =>
+  join(dir, `${sha256}${EXTENSION[mediaType]}`);
+
 export interface KeptPicture {
   readonly storedPath: string;
   readonly sha256: string;
@@ -70,10 +74,13 @@ export interface KeptPicture {
  * Keeps a picture in `dir` under its hash, readable by this user alone. It is written under a
  * temporary name and renamed, so a crash leaves no half picture under its real name.
  */
-export function keepPicture(dir: string, picture: CheckedPicture): KeptPicture {
+export function keepPicture(
+  dir: string,
+  picture: Pick<CheckedPicture, 'mediaType' | 'bytes'>,
+): KeptPicture {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const sha256 = createHash('sha256').update(picture.bytes).digest('hex');
-  const storedPath = join(dir, `${sha256}${EXTENSION[picture.mediaType]}`);
+  const storedPath = keptPicturePath(dir, sha256, picture.mediaType);
   if (existsSync(storedPath)) return { storedPath, sha256, written: false };
   const temporary = join(dir, `.${sha256}.${randomUUID()}.part`);
   try {

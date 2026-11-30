@@ -9,6 +9,7 @@ import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
 import { ExternalLink } from './external';
 import { GuestAdapter } from './review';
+import { ProjectIcon } from './project-icon';
 import { HyphenatedKey } from './keys';
 import { AreaRole, AreaRoute, PageLabel, areaRolesProblem } from './page-areas';
 import { EffectiveRigorSource, Rigor, RigorSource, TaskKind } from './rigor';
@@ -726,6 +727,8 @@ export const ProjectDto = z.object({
   id: ProjectId,
   name: z.string(),
   repoPath: z.string(),
+  /** The builder's uploaded icon; null shows the name's initials. */
+  icon: ProjectIcon.nullable(),
   /** When the builder archived the project; null while it is live. */
   archivedAt: Timestamp.nullable(),
   gateCommand: z.string().nullable(),

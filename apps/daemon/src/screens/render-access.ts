@@ -22,6 +22,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/projects/:projectId/goals' },
   { route: '/projects/:projectId/shapes' },
   { route: '/projects/:projectId/board-columns' },
+  // Every screen's project tile draws the project's icon: one file read from the data directory.
+  { route: '/projects/:projectId/icon' },
   { route: '/goals/:goalId' },
   { route: '/goals/:goalId/shape' },
   { route: '/tasks/:taskId/shape' },
