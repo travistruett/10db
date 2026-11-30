@@ -124,6 +124,25 @@ export function useSetLinearReporter(projectId: ProjectId) {
   });
 }
 
+/** Reads the project's docs for its Linear status convention; the read shows in the integrations for the builder to confirm. */
+export function useReadLinearConvention(projectId: ProjectId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      readJson(
+        await client.projects[':projectId'].integrations.linear.convention.$post({
+          param: { projectId },
+        }),
+        ProjectIntegrationsDto,
+      ),
+    meta: { quiet: true },
+    onSuccess: (read) => {
+      queryClient.setQueryData(projectIntegrationsKey(projectId), read);
+    },
+  });
+}
+
 /** Binds the project to a signed-in Slack workspace, or turns Slack off for it with a null team. */
 export function useSetProjectIntegrations(projectId: ProjectId) {
   const { client } = useDaemon();

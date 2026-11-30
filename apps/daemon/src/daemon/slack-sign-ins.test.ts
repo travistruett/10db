@@ -129,10 +129,17 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     linear: { startImport: () => Promise.reject(new Error('not used')) },
     onSlackSharingSaved: () => undefined,
     reporter: {
-      settings: () => ({ on: false, note: '', blockedBy: null, through: null }),
+      settings: () => ({
+        on: false,
+        note: '',
+        blockedBy: null,
+        through: null,
+        conventionRead: null,
+      }),
       setSettings: () => undefined,
       match: () => Promise.reject(new Error('not used')),
     },
+    conventions: { read: () => Promise.reject(new Error('not used')) },
   });
 }
 

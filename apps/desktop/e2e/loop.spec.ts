@@ -397,6 +397,23 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   ).toBeVisible();
   await page.keyboard.press('Escape');
 
+  // Settings › Linear: the docs are read for a status convention on the first visit. The e2e repository's docs
+  // name no Linear convention, so the card says so; the builder fills in a row, saves, and it stays after a reload.
+  await page.goto('/settings/linear');
+  await expect(page.getByText(/couldn't read a convention from the docs/u)).toBeVisible();
+  await page.getByRole('textbox', { name: 'When it lands Status' }).fill('In Review');
+  await page.getByRole('textbox', { name: 'When it lands Label' }).fill('Ready for Release');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'When it lands Status' })).toHaveValue(
+    'In Review',
+  );
+  await expect(page.getByRole('textbox', { name: 'When it lands Label' })).toHaveValue(
+    'Ready for Release',
+  );
+
   // Settings › Integrations: Linear is on for the project; turning it off leaves the switch off.
   await page.goto('/settings/integrations');
   const reportSwitch = page.getByRole('switch', {

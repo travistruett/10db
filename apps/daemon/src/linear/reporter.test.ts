@@ -29,6 +29,7 @@ import {
   insertTaskScreen,
   insertWorkstream,
   listLinearPosts,
+  recordLinearPosts,
   seedAccount,
   seedProject,
   setAppSetting,
@@ -59,6 +60,7 @@ import {
   PICTURES_WAIT_MS,
   REPORTER_STARTER,
   type LinearReporter,
+  type ReconciledCheck,
 } from './reporter';
 import { reporterConversations } from './reporter-conversation';
 import { REPORT_DELAY_MS, subscribeLinearEvents } from './reporter-events';
@@ -107,6 +109,8 @@ let outlookCalls = 0;
 let signInRows: () => LinearSignInRowDto[];
 /** The account each run's session was launched on. */
 let launchedOn: AccountId[] = [];
+/** What the reporter told of each daily check that left the queue. */
+let reconciled: ReconciledCheck[] = [];
 let bus: EventBus;
 /** The world's Inbox, wired as `daemon/start.ts` wires it: a Retry on the reporter's card wakes the reporter. */
 let inbox: InboxService;
@@ -163,6 +167,9 @@ function makeReporter(): LinearReporter {
     picturesOutlook: () => {
       outlookCalls += 1;
       return outlook();
+    },
+    onReconciled: (check) => {
+      reconciled.push(check);
     },
     send: (url, init) => {
       sent.push({
@@ -245,6 +252,7 @@ function makeReporter(): LinearReporter {
 beforeEach(async () => {
   launchError = null;
   launchedOn = [];
+  reconciled = [];
   signInRows = () => [
     {
       accountId: project.accountId,
@@ -459,6 +467,70 @@ describe('the Linear reporter', () => {
     // The Settings switch and note save no convention: the stored one stays.
     reporter.setSettings(project.id, { on: true, note: '' });
     expect(reporter.settings(project.id).convention).toEqual(convention);
+  });
+
+  it("brings a drifted issue to its task's step on a daily check, with no comment, and tells what it changed", async () => {
+    const convention = { landed: { state: 'In Review', label: 'Ready for Release' } };
+    reporter.setSettings(project.id, { on: true, note: '', convention });
+    // The start reached Linear and left the issue In Progress; the landing's own update never did.
+    const started = oweOne();
+    store.write((ctx) => {
+      recordLinearPosts(ctx, [started], {
+        state: 'recorded',
+        commentIds: ['comment-0'],
+        statusSet: 'In Progress',
+        attachmentUrl: null,
+      });
+    });
+    clock.advance(60_000);
+    const check = oweOne('reconcile:task:2026-11-30', LinearEventKind.Reconcile, {
+      detail: { transition: 'landed' },
+    });
+    const read = { current: 'In Progress', statuses: TEAM_STATUSES };
+    book[KEY] = [
+      [
+        // A check writes no comment, and adds a label only once it knows the ones the issue has.
+        {
+          do: 'mcp',
+          tool: 'report_linear_post',
+          args: { postId: check, body: BODY, status: read },
+        },
+        {
+          do: 'mcp',
+          tool: 'report_linear_post',
+          args: { postId: check, nothingToReport: true, status: read },
+        },
+        {
+          do: 'mcp',
+          tool: 'report_linear_post',
+          args: { postId: check, nothingToReport: true, status: { ...read, labels: ['Bug'] } },
+        },
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_issue`,
+          input: { id: ISSUE, state: 'In Review', addLabels: ['Ready for Release'] },
+          result: '{}',
+        },
+        { do: 'turn_complete' },
+      ],
+    ];
+    clock.advance(30_000);
+    await expect
+      .poll(() => reconciled, { timeout: 10_000 })
+      .toEqual([
+        {
+          projectId: project.id,
+          taskId: task.id,
+          postId: check,
+          set: { state: 'In Review', label: 'Ready for Release' },
+        },
+      ]);
+    const row = rows().find((r) => r.id === check);
+    expect(row?.state).toBe(LinearPostState.Recorded);
+    expect(row?.statusSet).toBe('In Review');
+    expect(row?.commentIds).toEqual([]);
+    const results = adapter.observations.filter((o) => o.kind === 'mcp_result');
+    expect(results.map((o) => o.detail['isError'])).toEqual([true, true, false]);
   });
 
   it('ends a run that owes a start and a landing at the review status, from the one status read both carry', async () => {

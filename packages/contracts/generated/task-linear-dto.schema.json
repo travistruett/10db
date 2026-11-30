@@ -87,7 +87,8 @@
               "ended",
               "pr_opened",
               "pr_merged",
-              "landed"
+              "landed",
+              "reconcile"
             ]
           },
           "attempt": {

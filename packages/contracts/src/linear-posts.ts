@@ -12,6 +12,11 @@ export const LinearEventKind = {
   PrMerged: 'pr_merged',
   /** The work landed on its base branch with no pull request, as a Commit Directly copy does. */
   Landed: 'landed',
+  /**
+   * 10db's daily check of a linked issue against its task's state. It writes no comment; its detail names the
+   * transition the task's state gives, and its run moves the issue only when it drifted from that.
+   */
+  Reconcile: 'reconcile',
 } as const;
 export type LinearEventKind = (typeof LinearEventKind)[keyof typeof LinearEventKind];
 
@@ -19,6 +24,8 @@ export type LinearEventKind = (typeof LinearEventKind)[keyof typeof LinearEventK
 export const LinearWithheldPattern = {
   /** The update's detail lacks what its post needs, such as a pull request url. */
   NothingToReport: 'nothing to report',
+  /** A daily check whose run failed or was held: it is not retried, and the next day's check looks again. */
+  CheckNotRun: 'check did not run',
 } as const;
 export type LinearWithheldPattern =
   (typeof LinearWithheldPattern)[keyof typeof LinearWithheldPattern];
@@ -115,6 +122,38 @@ export type LinearStatusStep = z.infer<typeof LinearStatusStep>;
 export const LinearStatusConvention = z.partialRecord(z.enum(LinearTransition), LinearStatusStep);
 export type LinearStatusConvention = z.infer<typeof LinearStatusConvention>;
 
+/** What reading the repository's docs for its Linear status convention came to. */
+export const LinearConventionReadKind = {
+  /** A doc states a convention: shown for the builder to confirm, and not used until they do. */
+  Found: 'found',
+  /** No convention was read; `why` says so in a plain sentence, and the builder fills the table in. */
+  None: 'none',
+} as const;
+export type LinearConventionReadKind =
+  (typeof LinearConventionReadKind)[keyof typeof LinearConventionReadKind];
+
+/**
+ * `linear-convention.<projectId>` in app_settings: the last read of the project's docs for its convention, kept
+ * apart from the confirmed one in the reporter settings. `commit` is the HEAD it was read at.
+ */
+export const LinearConventionRead = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal(LinearConventionReadKind.Found),
+    convention: LinearStatusConvention,
+    /** The tracked file the convention was read from. */
+    source: z.string().min(1).max(500),
+    commit: z.string().min(1).max(100),
+    readAt: z.iso.datetime(),
+  }),
+  z.strictObject({
+    kind: z.literal(LinearConventionReadKind.None),
+    why: z.string().min(1).max(500),
+    commit: z.string().min(1).max(100).nullable(),
+    readAt: z.iso.datetime(),
+  }),
+]);
+export type LinearConventionRead = z.infer<typeof LinearConventionRead>;
+
 /** `linear-reporter.<projectId>` in app_settings; absent reads as { on: true, note: '' }; a malformed value reads as off. */
 export const LinearReporterSettings = z.strictObject({
   on: z.boolean(),
@@ -156,6 +195,11 @@ export const LinearIssueStatuses = z.strictObject({
   current: z.string().min(1).max(200),
   /** Every status of the issue's team, from `list_issue_statuses`. */
   statuses: z.array(LinearTeamStatus).min(1).max(100),
+  /**
+   * The names of the labels the issue has now, from `get_issue`; an empty list when it has none. Given for a
+   * `reconcile` update, so a label the issue already has is not added again and counted as a change.
+   */
+  labels: z.array(z.string().min(1).max(200)).max(250).optional(),
 });
 export type LinearIssueStatuses = z.infer<typeof LinearIssueStatuses>;
 
