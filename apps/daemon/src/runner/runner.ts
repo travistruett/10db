@@ -85,6 +85,8 @@ import {
   type TaskId,
   type TaskDto,
   Urgency,
+  HandoffArm,
+  HandoffCause,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -187,6 +189,7 @@ import {
   updateSessionUsage,
   priceSessionAtListing,
   type RetryLimitFindings,
+  type SessionRow,
   type WorkstreamRow,
   type WriteContext,
   approvedCallKeys,
@@ -201,6 +204,10 @@ import {
   listToolOpResults,
   listPrecedents,
   listPrinciples,
+  crossedLines,
+  getSession,
+  recordCrossing,
+  usageOfOtherSessions,
 } from '@10db/db';
 import {
   BACKGROUND_DONE_NUDGE,
@@ -231,6 +238,7 @@ import {
   type LinearSnapshot,
 } from '../linear';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
+import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
   isChecked,
@@ -383,6 +391,7 @@ import {
   toolCallActivity,
   type LanePermissionMode,
   type AgentAdapter,
+  type SessionEvent,
   type SessionHandle,
   type ToolTarget,
   type TurnResult,
@@ -1034,9 +1043,6 @@ interface AtLimit {
   readonly parent: TaskDto | null;
 }
 
-/** Why a session is asked to hand off: its context filled, or its account neared its usage limit. */
-type HandoffCause = 'context' | 'account';
-
 /** What a session is told when asked to hand off, by why it is asked. */
 const NUDGES: Readonly<
   Record<HandoffCause, { readonly edit: string; readonly readOnly: string; readonly firm: string }>
@@ -1157,6 +1163,36 @@ interface SessionState {
   /** Set when the session's handoff ended a run of handoffs nobody asked for: how many it held. */
   unaskedRunEnded: number | null;
   outcome: Outcome | null;
+  /** The session's usage so far as the adapter last reported it; null before any report. */
+  usage: SessionUsageEvent | null;
+  /** The largest context, in tokens, the session has reported; null before any reading. */
+  peakContextTokens: number | null;
+  /** The crossing lines the workstream has passed, this session's and its earlier ones'. */
+  crossed: Set<number>;
+  /** The session continues a handoff in a fresh conversation, so it re-orients before it works. */
+  continuation: boolean;
+  /** The continuation's re-orientation calls are written. */
+  reorientWritten: boolean;
+  /** The workstream's arm reads percent, which a window too small for a band is marked with. */
+  armMarked: boolean;
+}
+
+type SessionUsageEvent = Extract<SessionEvent, { type: 'usage' }>;
+
+/** A session's usage as its row holds it, for a reading that comes before the adapter reported any. */
+function usageOfRow(
+  row: Pick<
+    SessionRow,
+    'calls' | 'inputTokens' | 'cacheWriteTokens' | 'cachedTokens' | 'outputTokens'
+  >,
+): Omit<SessionUsageEvent, 'type'> {
+  return {
+    calls: row.calls,
+    uncachedInputTokens: Math.max(0, row.inputTokens - row.cacheWriteTokens),
+    cacheWriteTokens: row.cacheWriteTokens,
+    cachedTokens: row.cachedTokens,
+    outputTokens: row.outputTokens,
+  };
 }
 
 /**
@@ -4052,7 +4088,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       providerSessionId: resumeId,
       handoffRequested: false,
       handoffAskedByTool: false,
-      handoffCause: 'context',
+      handoffCause: HandoffCause.Context,
       briefingBaselinePct: inheritedBaselinePct,
       awaitingBriefingBaseline: briefed && inheritedBaselinePct === null,
       firmSent: false,
@@ -4072,6 +4108,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       started: false,
       unaskedRunEnded: null,
       outcome: null,
+      usage: null,
+      peakContextTokens: null,
+      crossed: new Set(crossedLines(db, id)),
+      continuation: briefed && resumeId === null,
+      reorientWritten: false,
+      armMarked: getWorkstreamRow(db, id).handoffArm === HandoffArm.Percent,
     };
     const log = opts.logger.child({ workstreamId: id, sessionId: session.id });
     /** Folds a usage report into the session's limits and writes the rise of the ceiling limit when it moved. */
@@ -4087,6 +4129,43 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.state.write((ctx) => {
         setSessionLimitShare(ctx, session.id, rise);
       });
+    };
+    /**
+     * Records what a context reading measures, apart from the handoff it may ask for: the session's
+     * peak, the percent arm for a window too small for a band, and each line the workstream first
+     * crosses with what it had spent by then. Written only when one of them changed.
+     */
+    const recordContextMeasures = (reading: {
+      readonly totalTokens: number;
+      readonly maxTokens: number;
+    }): void => {
+      const peakRose = st.peakContextTokens === null || reading.totalTokens > st.peakContextTokens;
+      const markArm =
+        !st.armMarked && reading.maxTokens > 0 && reading.maxTokens < BAND_MIN_WINDOW_TOKENS;
+      const lines = linesNewlyCrossed(reading.totalTokens, st.crossed);
+      if (!peakRose && !markArm && lines.length === 0) return;
+      const peak = peakRose ? reading.totalTokens : st.peakContextTokens;
+      opts.state.write((ctx) => {
+        if (peakRose) updateSessionUsage(ctx, session.id, { peakContextTokens: peak });
+        if (markArm) patchWorkstream(ctx, id, ctl.fence, { handoffArm: HandoffArm.Percent });
+        if (lines.length === 0) return;
+        const earlier = usageOfOtherSessions(ctx.tx, id, session.id);
+        const own = st.usage ?? usageOfRow(getSession(ctx.tx, session.id));
+        for (const line of lines)
+          recordCrossing(ctx, {
+            workstreamId: id,
+            line,
+            sessionId: session.id,
+            calls: earlier.calls + own.calls,
+            uncachedInputTokens: earlier.uncachedInputTokens + own.uncachedInputTokens,
+            cacheWriteTokens: earlier.cacheWriteTokens + own.cacheWriteTokens,
+            cacheReadTokens: earlier.cacheReadTokens + own.cachedTokens,
+            outputTokens: earlier.outputTokens + own.outputTokens,
+          });
+      });
+      st.peakContextTokens = peak;
+      if (markArm) st.armMarked = true;
+      for (const line of lines) st.crossed.add(line);
     };
     let handle: SessionHandle | null = null;
     let sawEnded = false;
@@ -4216,6 +4295,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       askedToHandOff: () => {
         st.handoffAskedByTool = true;
       },
+      handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
       // that text can hold what a page or file says, and it already reaches the model as the tool's result.
@@ -4797,6 +4877,15 @@ export function createRunner(opts: RunnerOptions): Runner {
               const oldest = seenCalls.values().next();
               if (oldest.done !== true) seenCalls.delete(oldest.value);
             }
+            // A continuation's calls before its first edit, commit or recorded step re-oriented it; the
+            // call that made this one is not counted.
+            if (st.continuation && !st.reorientWritten && isReorientAct(event.call)) {
+              st.reorientWritten = true;
+              const reorientCalls = Math.max(0, (st.usage?.calls ?? 1) - 1);
+              opts.state.write((ctx) => {
+                updateSessionUsage(ctx, session.id, { reorientCalls });
+              });
+            }
             const { summary, tool } = toolCallActivity(event.call);
             noteActivity('tool', summary, tool);
             break;
@@ -4858,8 +4947,12 @@ export function createRunner(opts: RunnerOptions): Runner {
               st.firmSent = true;
               handle.send(NUDGES[st.handoffCause].firm);
             }
+            recordContextMeasures(event);
             break;
           }
+          case 'usage':
+            st.usage = event;
+            break;
           case 'consumed': {
             const taken = messages.consumed(event.uuids);
             if (taken.length === 0) break;
@@ -4945,6 +5038,8 @@ export function createRunner(opts: RunnerOptions): Runner {
                 inputTokens: event.inputTokens,
                 outputTokens: event.outputTokens,
                 cachedTokens: event.cachedTokens,
+                cacheWriteTokens: event.cacheWriteTokens,
+                calls: event.calls,
                 costUsd: event.costUsd,
               });
               priceSessionAtListing(ctx, session.id, cacheReadPriceOf);

@@ -3,6 +3,7 @@ import {
   EventType,
   mintId,
   NotFoundError,
+  type HandoffCause,
   type HandoffDto,
   type HandoffId,
   type HandoffInput,
@@ -21,17 +22,23 @@ export interface NewHandoff {
   readonly gitHead: string;
   readonly gitChangedFiles: readonly string[];
   readonly gitCommits: readonly string[];
+  /** Why 10db asked the session to hand off; null when it didn't ask. */
+  readonly cause: HandoffCause | null;
 }
 
 export function insertHandoff(ctx: WriteContext, input: NewHandoff): HandoffDto {
+  const { cause, ...fields } = input;
   const row: HandoffDto = {
     id: mintId('Handoff'),
-    ...input,
+    ...fields,
     gitChangedFiles: [...input.gitChangedFiles],
     gitCommits: [...input.gitCommits],
     createdAt: ctx.now,
   };
-  ctx.tx.insert(schema.handoffs).values(row).run();
+  ctx.tx
+    .insert(schema.handoffs)
+    .values({ ...row, cause })
+    .run();
   ctx.emit({
     type: EventType.HandoffRecorded,
     entityType: 'handoff',
