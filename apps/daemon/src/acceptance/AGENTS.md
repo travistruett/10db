@@ -38,3 +38,4 @@
 ## What the card says
 
 - Each open criterion is shown with what was found (`foundNote`; the notes in `read.ts` are plain sentences, and the older stored fallbacks are reworded when shown). When the run's review findings are filed as a follow-up task, `noteFindingsFollowUp` names it on the open card and drops Needs Work, which would file a second one. `resolveCoveredFindingCards` (`delivery/stale-cards.ts`) closes the card when that follow-up, or another standing task carrying the same criterion text, covers it.
+- A run with no commits that review rejected at the limit fails as `nothing_built` (`runner/limit-ship.ts`, `decisions/2026-11-30-a-run-that-built-nothing-never-ends-done.md`), so it raises no acceptance card.
