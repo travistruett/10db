@@ -223,8 +223,7 @@ export function mapClaudeStreamEvent(
       // The delta names no message: it is the streaming one's, counted only once a frame of it has.
       const output = event.usage?.output_tokens;
       const current = state.usage.current;
-      if (output === undefined || current === null || current.messageId !== state.messageId)
-        return [];
+      if (output === undefined || current?.messageId !== state.messageId) return [];
       if (output <= current.figures.outputTokens) return [];
       current.figures = { ...current.figures, outputTokens: output };
       return [usageEvent(state.usage)];

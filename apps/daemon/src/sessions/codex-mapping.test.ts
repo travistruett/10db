@@ -91,7 +91,7 @@ const NO_TURN_TOKENS = {
   costUsd: 0,
 };
 
-const U1 ='c0ffee00-0000-4000-8000-000000000001';
+const U1 = 'c0ffee00-0000-4000-8000-000000000001';
 const U2 = 'c0ffee00-0000-4000-8000-000000000002';
 const userMessage = (clientId: string) => ({
   type: 'userMessage',
