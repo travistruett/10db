@@ -721,6 +721,13 @@ export interface Git extends ChatGit {
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
   /**
+   * Puts a pass's copy back to `start`: the branch, the index and every tracked file as that commit has them,
+   * and every untracked file removed, ignored ones included, except what lies under a `keep` pattern (the
+   * seeded directories, `node_modules` among them; a name with no slash matches at any depth). Runs nothing
+   * from the repository; only the copy's own checkout is read or written.
+   */
+  restoreCopy(repo: string, start: string, keep: readonly string[]): Promise<void>;
+  /**
    * The files changed since `base`, committed or not, sorted and unique. With `without`, the base
    * branch's ref, a commit it holds is left out, and of a merge only the files it changed against
    * every parent count: what a merge or fast-forward of the base brought in is not listed, while a
@@ -5313,6 +5320,16 @@ export function createGit(opts: GitOptions = {}): Git {
             });
         });
         return differing;
+      });
+    },
+    async restoreCopy(repo, start, keep) {
+      await withRepoLock(realpathSync(repo), async () => {
+        const c = await pinned(repo);
+        const target = await revParse(c, `${start}^{commit}`);
+        if (target === null) throw new InvalidError(`The copy's start ${start} is not a commit`);
+        await git(c, ['reset', '--hard', '-q', target]);
+        // Twice `-f` so a nested repository a try cloned goes too; `-x` so ignored files go with the rest.
+        await git(c, ['clean', '-f', '-f', '-d', '-x', '-q', ...keep.flatMap((k) => ['-e', k])]);
       });
     },
     async changedFilesSince(repo, base, without) {
