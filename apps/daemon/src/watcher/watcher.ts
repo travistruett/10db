@@ -412,7 +412,8 @@ export function createWatcher(deps: {
   }
 
   // Housekeeping paths found to be something else (a link, a directory, a second name for another file): judged
-  // as sensitive wherever they are seen, in any checkout, until a plain file is seen at the path again.
+  // as sensitive wherever they are seen, in any checkout. The verdict stays until the batch that took the path has
+  // run, whatever the path looks like by then, so replacing the link with a plain file cannot hide the write.
   const notHousekeeping = new Set<string>();
   const isSensitivePath = (rel: string): boolean =>
     isSensitiveText(rel) || notHousekeeping.has(rel);
@@ -437,11 +438,14 @@ export function createWatcher(deps: {
   function noteHousekeeping(root: string, rel: string): boolean {
     const entry = gitHousekeepingAt(rel);
     if (entry === null) return true;
+    if (notHousekeeping.has(rel)) return false;
+    // Only `info/refs`, a file, sits inside a sensitive directory. The other entries (objects/pack, logs,
+    // index and the rest) were never sensitive, so the carve-out changes nothing for them and a directory entry
+    // needs no link check.
     if (entry.kind === 'file' && !isPlainHousekeepingFile(join(root, rel))) {
       notHousekeeping.add(rel);
       return false;
     }
-    notHousekeeping.delete(rel);
     deps.logger.debug({ root, path: rel, writtenBy: entry.writtenBy }, 'ignored git housekeeping');
     return true;
   }
@@ -1774,6 +1778,8 @@ export function createWatcher(deps: {
           await processBatch(root, [...set].sort());
         } catch (error) {
           deps.logger.warn({ root, err: String(error) }, 'watcher batch failed');
+        } finally {
+          for (const rel of set) if (!pending.get(root)?.has(rel)) notHousekeeping.delete(rel);
         }
       });
     }
