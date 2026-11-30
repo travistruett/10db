@@ -721,6 +721,14 @@ export interface Git extends ChatGit {
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
   /**
+   * Puts a pass's copy back to `start`: HEAD back on the copy's own `branch` (whatever the session switched it
+   * to, no other ref moves), that branch at `start` (compare-and-swap on the value read, so a ref that moved
+   * meanwhile fails), the index and every tracked file as that commit has them, and every untracked file
+   * removed, ignored ones included, except the `keep` paths (root-anchored directories the cut seeded). Runs
+   * nothing from the repository; only the copy's own checkout is read or written.
+   */
+  restoreCopy(repo: string, branch: string, start: string, keep: readonly string[]): Promise<void>;
+  /**
    * The files changed since `base`, committed or not, sorted and unique. With `without`, the base
    * branch's ref, a commit it holds is left out, and of a merge only the files it changed against
    * every parent count: what a merge or fast-forward of the base brought in is not listed, while a
@@ -5313,6 +5321,35 @@ export function createGit(opts: GitOptions = {}): Git {
             });
         });
         return differing;
+      });
+    },
+    async restoreCopy(repo, branch, start, keep) {
+      await withRepoLock(realpathSync(repo), async () => {
+        const c = await pinned(repo);
+        const target = await revParse(c, `${start}^{commit}`);
+        if (target === null) throw new InvalidError(`The copy's start ${start} is not a commit`);
+        const ref = `refs/heads/${branch}`;
+        const valid = await git(c, ['check-ref-format', ref]).then(
+          () => true,
+          () => false,
+        );
+        if (!valid)
+          throw new InvalidError(`${ref} is not a branch name, so the copy is not restored`);
+        // A session may have made the branch a symbolic ref to another one: moving it would move that one.
+        const symbolic = await git(c, ['symbolic-ref', '-q', ref]).then(
+          () => true,
+          () => false,
+        );
+        if (symbolic)
+          throw new InvalidError(`${ref} is a symbolic ref, so the copy is not restored`);
+        const held = await revParse(c, `${ref}^{commit}`);
+        // A session may have switched HEAD to another branch or detached it: HEAD goes back to the copy's own
+        // branch first, so only that ref is ever moved, and only from the value read here.
+        await git(c, ['symbolic-ref', 'HEAD', ref]);
+        await git(c, ['update-ref', '--no-deref', ref, target, held ?? '0'.repeat(target.length)]);
+        await git(c, ['reset', '--hard', '-q', target]);
+        // Twice `-f` so a nested repository a try cloned goes too; `-x` so ignored files go with the rest.
+        await git(c, ['clean', '-f', '-f', '-d', '-x', '-q', ...keep.flatMap((k) => ['-e', k])]);
       });
     },
     async changedFilesSince(repo, base, without) {

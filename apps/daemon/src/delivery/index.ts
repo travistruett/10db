@@ -123,7 +123,8 @@ export {
 export { createWorktreeDependencies } from './worktree-dependencies';
 export { createNodeModulesTemplates, templatesRoot } from './node-modules-template';
 export { createWorktreeGenerators } from './worktree-generated';
-export { createCopyTeardown } from './copy-teardown-run';
+export { createCopyTeardown, type CopyTeardown } from './copy-teardown-run';
+export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 export {
