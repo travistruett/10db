@@ -407,6 +407,7 @@ import {
   countSendBack,
   failStep,
   moveAfter,
+  nextStepIndex,
   playbookInputs,
   replanSteps,
   routingInputs,
@@ -414,6 +415,7 @@ import {
   sendBackTarget,
   type StepEntry,
 } from '../team';
+import { addedStepWhy, noteStepsAdded } from './steps-added';
 import {
   fileTestValueFollowUps,
   judgeNewTests,
@@ -1688,12 +1690,49 @@ export function createRunner(opts: RunnerOptions): Runner {
    * runner read before.
    */
   function withCurrentPlan(tx: DbReader, id: WorkstreamId, leased: AccountId): WorkstreamRow {
+    return currentPlan(tx, id, leased).row;
+  }
+
+  /**
+   * `withCurrentPlan`, with the steps the re-plan added (a rigor raised mid-run adds its row's missing
+   * steps, a Plan Review ahead of a running build included) and why each was added.
+   */
+  function currentPlan(
+    tx: DbReader,
+    id: WorkstreamId,
+    leased: AccountId,
+  ): {
+    readonly row: WorkstreamRow;
+    readonly added: readonly WorkstreamStep[];
+    readonly why: (role: StepRole) => string;
+  } {
     const row = getWorkstreamRow(tx, id);
-    if (row.steps.length === 0 || row.steps.some((s) => s.fixedPlan === true)) return row;
+    const none = { row, added: [], why: () => '' };
+    if (row.steps.length === 0 || row.steps.some((s) => s.fixedPlan === true)) return none;
+    const input = planInputOf(tx, row, leased);
+    const byRigor = resolveSteps({
+      rigor: input.rigor,
+      taskKinds: [],
+      kinds: [],
+      playbook: input.playbook,
+    }).map((s) => s.role);
+    const why = addedStepWhy(input.rigor, byRigor);
+    const replanned = replanSteps(row.steps, row.stepIndex, planSteps(input).steps, why);
     return {
-      ...row,
-      steps: replanSteps(row.steps, row.stepIndex, planSteps(planInputOf(tx, row, leased)).steps),
+      row: { ...row, steps: replanned.steps, stepIndex: replanned.stepIndex },
+      added: replanned.added,
+      why,
     };
+  }
+
+  /** Inside a write that saves the re-planned steps: the drawer's notice of the steps the re-plan added. */
+  function noteAdded(ctx: WriteContext, plan: ReturnType<typeof currentPlan>): void {
+    noteStepsAdded(ctx, plan.row, {
+      title: getTask(ctx.tx, plan.row.taskId).title,
+      steps: plan.row.steps,
+      added: plan.added,
+      why: plan.why,
+    });
   }
 
   /** What planning reads for a task: its rigor and kinds, the playbook, and what the leased account offers. */
@@ -2422,15 +2461,21 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
-      const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
+      const plan = currentPlan(ctx.tx, id, ctl.accountId);
+      const current = plan.row;
       const qaAt = current.stepIndex + 1;
       const qaSkipped = ending.skipQa && current.steps[qaAt]?.role === StepRole.Qa;
+      // A QA step skipped for docs is not one the run gained.
+      noteAdded(
+        ctx,
+        qaSkipped ? { ...plan, added: plan.added.filter((s) => s.role !== StepRole.Qa) } : plan,
+      );
       const row = withAskedPlanReview(
         ctx.tx,
         ctl.accountId,
         qaSkipped ? { ...current, steps: current.steps.filter((_, i) => i !== qaAt) } : current,
       );
-      const to = row.stepIndex + 1 < row.steps.length ? row.stepIndex + 1 : -1;
+      const to = nextStepIndex(row.steps, row.stepIndex);
       const next = row.steps[to];
       if (next && approvesPlanBefore(ctx.tx, row, to)) {
         const asking = isRuleAsking(ctx.tx, row.projectId, DecisionRule.PlanGoesAhead);
@@ -5667,8 +5712,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       recordWatchpointReading(ctx, row, watchpoints);
       recordEvalCoverage(ctx, id, evalCoverage);
       countFinished(ctx, step);
-      // Planned again first: a rigor changed while the session ran decides whether a step follows.
-      const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
+      // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
+      // step it put ahead of this one runs next.
+      const plan = currentPlan(ctx.tx, id, ctl.accountId);
+      noteAdded(ctx, plan);
+      const current = plan.row;
       const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced);
       if (!reviewFollows(net.steps, current.stepIndex))
         fileTestValueFollowUps(ctx, row.taskId, testValue);
@@ -5812,6 +5860,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           target,
           entryFor(ctx, id),
         ),
+        // A step the re-plan put ahead of this one moves it along.
+        stepIndex: current.stepIndex,
         model: up.step.model,
         effort: up.step.effort,
       },
@@ -6159,8 +6209,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
-        // decides whether a Review follows or the work is done.
-        const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
+        // decides whether a Review follows or the work is done, and a step it put ahead of this one runs next.
+        const plan = currentPlan(ctx.tx, id, ctl.accountId);
+        noteAdded(ctx, plan);
+        const current = plan.row;
         const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced);
         const steps = net.steps;
         if (
