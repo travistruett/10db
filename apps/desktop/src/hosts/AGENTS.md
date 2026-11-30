@@ -6,6 +6,12 @@ the shell's list and Keychain, and the window's store of them.
 - The shell owns the list: `window-hosts.json` in the data directory (`src-tauri/src/hosts.rs`), never in the
   daemon's database, and it names no token. A host's id is its url, `https://<name>.ts.net:4319`; `host_url`
   refuses any other scheme, name, port, path or user, as the window's policy does.
+- A list that can't be read is an error naming the file, never an empty list: a missing file is the only empty
+  one. `host_state`, `daemon_connection`, `select_host` of a host, `save_host` and `remove_host` fail with it, so
+  a corrupt file is never overwritten, and the sidecar doesn't start at launch. `main.tsx` shows
+  `host-state-unreadable.tsx` in place of the app (`shownAtLoad` in `shown-mac.ts`), never This Mac; its Use This
+  Mac is `select_host(null)`, which renames bad JSON to `window-hosts.json.unreadable` and starts with no hosts.
+  Settings › Host shows the error in place of its list.
 - A host's token is a generic password in the login Keychain (`src-tauri/src/host_tokens.rs`), service
   `<bundle identifier>.hosts`, account the url, so the dev shell and the installed app never share items. The
   shell asks whether an item exists from its attributes alone, which shows no dialog, and reads the secret
@@ -13,6 +19,13 @@ the shell's list and Keychain, and the window's store of them.
   `readHostState({ retry: true })`, so a denied dialog never comes back by itself: `host_state` answers it as
   `keychainError`, the host reads unpaired and nothing is deleted. An unsigned dev build is a new
   app to the Keychain at each rebuild, so macOS asks again before it hands over the selected host's secret.
+- A 401 never deletes a token. Another 10db answering on the host's address (a second daemon on port 4319) gives
+  the same 401 as a revoke, so `watchedHostFetch` calls `rejectHostToken` (`reject_host_token`), which marks the url
+  rejected in the shell's memory for its launch: the host reads `paired: false, rejected: true`, the item stays,
+  and the window reloads to Pair Again. `readHostState({ retry: true })`, `save_host`, `remove_host` and a restart
+  clear the mark. For a rejected host Pair Again keeps its code field and adds Retry and Remove <host>, which sends
+  no revoke; `remove_host` drops a rejected host's entry even when the Keychain won't delete its item, since that
+  key no longer opens the host and a later `save_host` overwrites it.
 - `host-store.ts` is the only module that invokes the host commands. A switch (`selectHost`, `removeHost` of the
   selected host, `saveHost`) reloads the window once the shell returns: to a host the shell stops this Mac's
   daemon before it writes the selection; to This Mac it writes it, then starts the daemon. Every switch ends with
@@ -27,7 +40,9 @@ the shell's list and Keychain, and the window's store of them.
 - A token lives only in the Keychain, the shell's memory and the window's memory: never a file, web storage, a URL,
   a log line or an error's text.
 - Add Host (`add-host-modal.tsx`, in Settings › Host and the switcher) and Pair Again (`pair-again.tsx`) pair through
-  `pair-host.ts`: `POST /devices/pair` with no credential, then `saveHost`. `main.tsx` reads `host_state` before
+  `pair-host.ts`: `POST /devices/pair` with no credential, then `saveHost`. Add Host for a url already listed and
+  not rejected asks for no code and offers Show <host> (`selectHost`), disabled when it is the host shown: pairing
+  again would leave a second device for this Mac on the host. A rejected one pairs. `main.tsx` reads `host_state` before
   it mounts and shows Pair Again in place of the app for an unpaired selection; with `keychainError` it offers
   Retry (`retry: true`) and Use This Mac, no code. A host connection's fetch is `watchedHostFetch`, and
   `/events/head` checks its token once at load.
