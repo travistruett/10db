@@ -29,6 +29,7 @@ import {
 import {
   acquireClaims,
   acquireLease,
+  activeClaims,
   claimRequestsForTask,
   copyHazardNames,
   copyInProgressOf,
@@ -47,6 +48,7 @@ import {
   liveWorkstreamIds,
   latestPassTurn,
   passHoldingTask,
+  releaseClaim,
   renewClaimLeases,
   renewLeases,
   setWorkstreamNotice,
@@ -64,7 +66,7 @@ import {
   type AutoCeiling,
   type ModelListWait,
 } from '../accounts';
-import type { AutoCeilingCards, WaitingRun } from '../inbox';
+import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
 import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict } from '../delivery';
@@ -73,7 +75,16 @@ import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold
 import { existsAsEntry, GitTrustError } from '../git';
 import type { Logger } from '../log';
 import { folderCardOpen, folderSeenOn } from '../pass';
-import { endTurn, queuingPairs, turnOver } from '../mcp';
+import {
+  CLAIM_PARK_REPORT_MS,
+  clearParks,
+  endTurn,
+  markParkReported,
+  queuingPairs,
+  recordTaken,
+  turnOver,
+  type AwaitedClaim,
+} from '../mcp';
 import { createTickReads, type TickReads } from './tick-reads';
 import { untakenMessages } from '../runner';
 import { roomForLane } from './lane-room';
@@ -128,6 +139,12 @@ export interface SchedulerOptions {
    * waiters filling the lanes would keep it, and so themselves, waiting for ever.
    */
   readonly awaitedHolders?: () => ReadonlySet<WorkstreamId>;
+  /**
+   * The claims running tasks wait for inside request_claim. After each tick's launches, a holder that is
+   * queued or paused and did not launch gives the claim up, so a run that is not running never keeps a
+   * running one waiting; its next launch takes it again.
+   */
+  readonly awaitedClaims?: () => readonly AwaitedClaim[];
   /**
    * True while the Mac is overloaded: no queued work launches, awaited holders included, and it
    * launches again on the first tick after this answers false.
@@ -434,13 +451,99 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           name,
         }))
       : claimRequestsForTask(task, project);
+    // A run parked on a claim takes it with its areas, so it starts again holding what it waited for.
+    const parked = reads.parks(ws.id).map((park) => ({ kind: park.kind, name: park.name }));
     return {
       projectId: project.id,
       workstreamId: ws.id,
-      requests,
+      requests: [...requests, ...parked],
       copyHazards: copyHazardNames(project),
       ...(areaScope ? { areaScope } : {}),
     };
+  }
+
+  /**
+   * One Inbox line for each claim a run has been parked on for over an hour, naming the run, the claim and
+   * who holds it; the park is marked so later ticks say nothing more.
+   */
+  function reportLongParks(
+    reads: TickReads,
+    ws: WorkstreamRow,
+    ask: ReturnType<typeof claimAskOf>,
+  ) {
+    const now = opts.clock.now().getTime();
+    for (const park of reads.parks(ws.id)) {
+      if (park.reported || now - Date.parse(park.since) < CLAIM_PARK_REPORT_MS) continue;
+      const claim = { kind: park.kind, name: park.name };
+      const conflict = reads.claimConflict({ ...ask, requests: [claim] });
+      if (conflict === null) continue;
+      const waiter = reads.holder(ws.id);
+      const holder = reads.holder(conflict.heldBy);
+      opts.state.write((ctx) => {
+        postNotice(ctx, {
+          tier: CardTier.Notice,
+          projectId: ws.projectId,
+          taskId: ws.taskId,
+          key: `claim-park:${ws.id}:${park.kind}:${park.name}`,
+          tone: 'warning',
+          line: `"${waiter.title}" has waited over an hour for ${park.kind} ${park.name}, which "${holder.title}" holds`,
+          body: `Task "${waiter.title}" asked for ${park.kind} ${park.name} and waits in the queue, holding no session, since ${park.since}. Task "${holder.title}" holds it; "${waiter.title}" starts again once it frees.`,
+        });
+        markParkReported(ctx, ws.id, claim);
+      });
+    }
+  }
+
+  /**
+   * Takes each claim a running task waits for from a holder that is queued or paused and did not launch this
+   * tick, so a run that is not running never keeps a running one waiting (its next launch takes the claim
+   * again). The holder's card says what it gave up; when its own launch needs a claim the waiter holds, the
+   * two were deadlocked, and one Inbox line names both runs and the claim.
+   */
+  function freeAwaitedClaims(launchedIds: ReadonlySet<WorkstreamId>): void {
+    const awaited = opts.awaitedClaims?.() ?? [];
+    for (const want of awaited) {
+      if (launchedIds.has(want.holder) || opts.runner.isRunning(want.holder)) continue;
+      opts.state.write((ctx) => {
+        const holder = getWorkstreamRow(ctx.tx, want.holder);
+        if (holder.state !== WorkstreamState.Queued && holder.state !== WorkstreamState.PausedLimit)
+          return;
+        const row = activeClaims(ctx.tx, want.holder).find(
+          (c) => c.kind === want.kind && c.name === want.name,
+        );
+        if (row === undefined) return;
+        const waiterHolds = activeClaims(ctx.tx, want.waiter);
+        const needs = claimRequestsForTask(
+          getTask(ctx.tx, holder.taskId),
+          getProject(ctx.tx, holder.projectId),
+        );
+        const cycle = needs.find((r) =>
+          waiterHolds.some((c) => c.kind === r.kind && c.name === r.name),
+        );
+        const claim = { kind: want.kind, name: want.name };
+        releaseClaim(ctx, row.id);
+        recordTaken(ctx, { from: want.holder, to: want.waiter, claim });
+        const holderTitle = getTask(ctx.tx, holder.taskId).title;
+        const waiter = getWorkstreamRow(ctx.tx, want.waiter);
+        const waiterTitle = getTask(ctx.tx, waiter.taskId).title;
+        setWorkstreamNotice(ctx, want.holder, {
+          key: CLAIM_WAIT_NOTICE_KEY,
+          tone: 'info',
+          line: `Gave up ${want.kind} ${want.name} to "${waiterTitle}"; takes it again at its next start`,
+          body: `Task "${waiterTitle}" is running and asked for ${want.kind} ${want.name}, which this task held while it was not running. 10db gave it to "${waiterTitle}"; this task takes it again when it next starts.`,
+        });
+        if (cycle === undefined) return;
+        postNotice(ctx, {
+          tier: CardTier.Notice,
+          projectId: holder.projectId,
+          taskId: holder.taskId,
+          key: `claim-cycle:${want.holder}:${want.waiter}:${want.kind}:${want.name}`,
+          tone: 'info',
+          line: `"${holderTitle}" gave up ${want.kind} ${want.name} to "${waiterTitle}" to end a claim wait cycle`,
+          body: `Task "${waiterTitle}" was running and waited for ${want.kind} ${want.name}, which "${holderTitle}" held while queued; "${holderTitle}" waited for ${cycle.kind} ${cycle.name}, which "${waiterTitle}" holds. "${holderTitle}" gave up ${want.kind} ${want.name} and starts again, taking it back, once "${waiterTitle}" frees ${cycle.kind} ${cycle.name}.`,
+        });
+      });
+    }
   }
 
   function claimWait(
@@ -489,9 +592,15 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    * what changed. A run whose runner is still unwinding keeps the wait it had.
    */
   function launchQueued(snapshot: CheckoutSnapshot): number {
+    const launchedIds = new Set<WorkstreamId>();
+    const launched = launchAndRecord(snapshot, launchedIds);
+    freeAwaitedClaims(launchedIds);
+    return launched;
+  }
+
+  function launchAndRecord(snapshot: CheckoutSnapshot, launchedIds: Set<WorkstreamId>): number {
     const reads = createTickReads(db);
     const queued = reads.runs;
-    const launchedIds = new Set<WorkstreamId>();
     const byId = new Map(queued.map((ws) => [ws.id, ws]));
     // A wait that can't end is the one to say, whichever check passed the run over first: a full lane
     // or a busy Mac would otherwise hide it on some ticks and show it on others.
@@ -812,6 +921,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const conflict = reads.claimConflict(ask);
       if (conflict !== null) {
         waitForClaim(reads, ws.id, notice, conflict);
+        reportLongParks(reads, ws, ask);
         found(ws.id, claimWait(reads, conflict));
         continue;
       }
@@ -828,6 +938,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         for (const pair of pairs) endTurn(ctx, pair);
         const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
         if (!claimed.ok) return null;
+        clearParks(ctx, ws.id);
         const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
         transitionWorkstream(ctx, ws.id, {
           to: WorkstreamState.Starting,

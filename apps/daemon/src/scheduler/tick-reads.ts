@@ -28,7 +28,7 @@ import {
   type QueuedTask,
   type WorkstreamRow,
 } from '@10db/db';
-import { queuingPairsReader } from '../mcp';
+import { parksReader, queuingPairsReader, type ClaimPark } from '../mcp';
 
 type DeadlockPairs = ReturnType<ReturnType<typeof queuingPairsReader>>;
 
@@ -67,7 +67,9 @@ export interface TickReads {
   holder(id: WorkstreamId): ClaimHolderRun;
   /** The deadlock records that queue this run behind another. */
   queuingPairs(id: WorkstreamId): DeadlockPairs;
-  /** A launch wrote claims and deadlock records: what was read of them is read again. */
+  /** The claims the run was parked on, which its launch takes with its task's areas. */
+  parks(id: WorkstreamId): readonly ClaimPark[];
+  /** A launch wrote claims, deadlock records and parks: what was read of them is read again. */
   launched(): void;
 }
 
@@ -80,6 +82,7 @@ export function createTickReads(db: DbReader): TickReads {
   const read = readQueuedRuns(db);
   let claims: ClaimHolderLookup | null = null;
   let pairs: ReturnType<typeof queuingPairsReader> | null = null;
+  let parked: ReturnType<typeof parksReader> | null = null;
   let live: PassDto[] | null = null;
   let active: ProjectDto[] | null = null;
   const holders = new Map<WorkstreamId, ClaimHolderRun>();
@@ -133,9 +136,14 @@ export function createTickReads(db: DbReader): TickReads {
       pairs ??= queuingPairsReader(db);
       return pairs(id);
     },
+    parks(id) {
+      parked ??= parksReader(db);
+      return parked(id);
+    },
     launched() {
       claims = null;
       pairs = null;
+      parked = null;
     },
   };
 }
