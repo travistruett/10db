@@ -1,10 +1,19 @@
-import { AccountId, AccountKind, powersDecisions, type JudgeStatusDto } from '@10db/contracts';
+import {
+  AccountId,
+  AccountKind,
+  decidesInSession,
+  PLAN_LOGIN_DECIDES_IN_SESSION,
+  runsDecisions,
+  type AccountDto,
+  type JudgeStatusDto,
+} from '@10db/contracts';
 import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { AccountSelect } from './account-select';
+import { AccountStatus, accountStatus } from './accounts/account-status';
 import { AddAccountModal } from './accounts/add-account-modal';
 import { cantRunDecisions } from './accounts/used-by';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
@@ -38,14 +47,63 @@ function AccountLink({
   );
 }
 
-/** The state of the account that pays for decisions, beside the select. */
-function PaidByState({
+/** A plan login's state as the Decisions account: signed in, it answers in a short session; else rules answer. */
+function PlanLoginState({
   account,
+  ready,
   off,
 }: {
   readonly account: NonNullable<JudgeStatusDto['account']>;
+  readonly ready: boolean;
   readonly off: boolean;
 }) {
+  if (!ready)
+    return (
+      <Stack gap={2}>
+        <ConnectionStatus
+          tone={ConnectionTone.NeedsYou}
+          label="Not signed in: decisions use 10db’s rules until it is"
+        />
+        <AccountLink account={account}>Sign In in Accounts</AccountLink>
+      </Stack>
+    );
+  return (
+    <Stack gap={2}>
+      <Group gap="sm">
+        <ConnectionStatus
+          tone={off ? ConnectionTone.Off : ConnectionTone.Works}
+          label="Signed in: answers each decision in a short session"
+        />
+        <AccountLink account={account}>View Account</AccountLink>
+      </Group>
+      {off || !account.fallback ? null : (
+        <ConnectionStatus
+          tone={ConnectionTone.NeedsYou}
+          label={`Decisions are falling back to rules: ${account.fallback}`}
+        />
+      )}
+    </Stack>
+  );
+}
+
+/** The state of the account that pays for decisions, beside the select. */
+function PaidByState({
+  account,
+  dto,
+  off,
+}: {
+  readonly account: NonNullable<JudgeStatusDto['account']>;
+  readonly dto: AccountDto | undefined;
+  readonly off: boolean;
+}) {
+  if (dto !== undefined && decidesInSession(dto.kind))
+    return (
+      <PlanLoginState
+        account={account}
+        ready={accountStatus(dto) === AccountStatus.Ready}
+        off={off}
+      />
+    );
   if (account.secretState === 'set')
     return (
       <Stack gap={2}>
@@ -78,7 +136,10 @@ function PaidByState({
   );
 }
 
-/** Which account answers decisions: an OpenRouter, Anthropic API key or Bedrock account, whose credential 10db signs them with. */
+/**
+ * Which account answers decisions: an OpenRouter, Anthropic API key or Bedrock account through its API, or a Claude or
+ * ChatGPT plan login in a short session.
+ */
 export function PaidBy({
   status,
   disabled,
@@ -91,15 +152,16 @@ export function PaidBy({
   const { ref } = useFocusTarget<HTMLDivElement>('paid-by');
   const [adding, setAdding] = useState(false);
   const live = (accounts.data ?? []).filter((a) => !a.archived);
-  const canDecide = live.some((a) => powersDecisions(a.kind));
+  const canDecide = live.some((a) => runsDecisions(a.kind));
+  const picked = live.find((a) => a.id === status.config.accountId);
   return (
     <div ref={ref}>
       <SettingRow
         label="Account"
         help={
           <HelpText>
-            The account these calls run on and are billed to: OpenRouter, an Anthropic API key or
-            Bedrock. A Claude plan sign-in can’t make quick calls like these.
+            The account these calls run on and are billed to: OpenRouter, an Anthropic API key,
+            Bedrock, or a Claude or ChatGPT plan. On a plan, {PLAN_LOGIN_DECIDES_IN_SESSION}.
           </HelpText>
         }
       >
@@ -125,7 +187,7 @@ export function PaidBy({
               }}
             />
             {status.account === null ? null : (
-              <PaidByState account={status.account} off={status.off} />
+              <PaidByState account={status.account} dto={picked} off={status.off} />
             )}
           </Stack>
         ) : (

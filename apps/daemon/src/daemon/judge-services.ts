@@ -7,7 +7,8 @@ import {
   JudgeConfigPatch,
   needsSecret,
   parseAccountSettings,
-  powersDecisions,
+  decidesInSession,
+  runsDecisions,
   UpstreamError,
   type AccountId,
   type DecisionModelListDto,
@@ -300,7 +301,13 @@ export function createJudgeServices(deps: {
         accountId === null ? null : (account ?? findAccountRow(deps.state.db, accountId) ?? null);
       let next: JudgeConfigPatch = patch;
       if (switching) next = switchedTo(deps.state.db, account, config, patch);
-      const tests = switching ? decisionModels(config, next) : newModels(config, patch);
+      const asked = switching ? decisionModels(config, next) : newModels(config, patch);
+      // Each test on a plan login starts a CLI: a model is tried once, as a choice, since a session reads yes/no
+      // answers the same way.
+      const tests =
+        current !== null && decidesInSession(current.kind)
+          ? distinctTests(asked.map((t) => ({ model: t.model, kind: JudgeTestKind.Choice })))
+          : asked;
       if (current !== null && !switching)
         refuseUnoffered(
           deps.state.db,
@@ -358,7 +365,7 @@ export function createJudgeServices(deps: {
     },
     testAccount(id) {
       const account = getAccountRow(deps.state.db, id);
-      if (!powersDecisions(account.kind))
+      if (!runsDecisions(account.kind))
         throw new InvalidError(`Account "${account.label}" can't answer decisions`);
       if (deps.off) throw new ConflictError('This daemon was started with TENDB_JUDGE=off');
       // Each account is tried on its own default model: another account's model id means nothing to it.

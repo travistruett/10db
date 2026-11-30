@@ -10,7 +10,14 @@ import {
   type AccountId,
   type ProjectId,
 } from '@10db/contracts';
-import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
+import {
+  findAccountRow,
+  getAccountRow,
+  getProject,
+  listAccountModels,
+  type AccountRow,
+  type DbReader,
+} from '@10db/db';
 import { capStatus, unready } from '../accounts';
 import type { Clock } from '../clock';
 import type { Launcher } from '../environment';
@@ -57,12 +64,8 @@ export function prepareProjectQuestion(
 ): ProjectQuestion {
   const project = getProject(deps.db, projectId);
   const account = getAccountRow(deps.db, project.accountId);
-  const cap = capStatus(deps.db, account, deps.clock.now());
-  const overCap = cap !== null && cap.spentUsd >= cap.capUsd;
-  if (unready(account) !== null || deps.paused(account.id) || overCap)
-    return { kind: 'declined', reason: 'no_account' };
-  if (harnessOf(account) === Provider.Codex && !deps.codexReady())
-    return { kind: 'declined', reason: 'failed' };
+  const refused = refusal(deps, account);
+  if (refused !== null) return refused;
   const choice = chooseModel({
     ...routingInputs(deps.db, project),
     def: { role: StepRole.Plan, need: 0 },
@@ -75,11 +78,46 @@ export function prepareProjectQuestion(
     byScore: false,
   });
   if (isModelTier(choice.model)) return { kind: 'declined', reason: 'no_account' };
-  const launch = deps.launcher.session(
-    account,
-    choice.model,
-    listAccountModels(deps.db, account.id),
+  return asked(deps, account, choice.model);
+}
+
+/**
+ * Prepares a question on `accountId` itself, on `model` (a model id or launch id its list holds) at low effort: the
+ * plan login decisions run on. Declined as `prepareProjectQuestion` declines, and when the account is unknown or
+ * archived. Throws only what reading the account's models throws.
+ */
+export function prepareAccountQuestion(
+  deps: ProjectQuestionDeps,
+  accountId: AccountId,
+  model: string,
+): ProjectQuestion {
+  const account = findAccountRow(deps.db, accountId);
+  if (account === undefined || account.archived) return { kind: 'declined', reason: 'no_account' };
+  const refused = refusal(deps, account);
+  if (refused !== null) return refused;
+  const listed = listAccountModels(deps.db, account.id).find(
+    (m) => m.launchId === model || m.model === model,
   );
+  return asked(deps, account, listed?.model ?? model);
+}
+
+/** Why the account can't take a question now: unready, paused or over its cap, or a Codex copy not ready. */
+function refusal(
+  deps: ProjectQuestionDeps,
+  account: AccountRow,
+): Extract<ProjectQuestion, { readonly kind: 'declined' }> | null {
+  const cap = capStatus(deps.db, account, deps.clock.now());
+  const overCap = cap !== null && cap.spentUsd >= cap.capUsd;
+  if (unready(account) !== null || deps.paused(account.id) || overCap)
+    return { kind: 'declined', reason: 'no_account' };
+  if (harnessOf(account) === Provider.Codex && !deps.codexReady())
+    return { kind: 'declined', reason: 'failed' };
+  return null;
+}
+
+/** The one-shot question on `account`, on the model routing named. */
+function asked(deps: ProjectQuestionDeps, account: AccountRow, model: string): ProjectQuestion {
+  const launch = deps.launcher.session(account, model, listAccountModels(deps.db, account.id));
   return {
     kind: 'ready',
     model: launch.model,
