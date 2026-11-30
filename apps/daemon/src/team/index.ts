@@ -27,6 +27,7 @@ export {
   countSendBack,
   failStep,
   moveAfter,
+  nextStepIndex,
   sendBackSteps,
   sendBackTarget,
   type StepEntry,
