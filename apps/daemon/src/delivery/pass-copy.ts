@@ -444,7 +444,9 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       const done = preparePassCopy(ctx, deps, passId, controller.signal)
         .catch((error: unknown) => {
           ctx.logger.error({ passId, err: errorText(error) }, 'pass copy run failed');
-          failRun(passId, error);
+          // A step that rejects because the run was stopped (shutdown, Discard) is not a failure: the
+          // copy keeps its state and a restart goes on from it.
+          if (!controller.signal.aborted) failRun(passId, error);
         })
         .finally(() => {
           running.delete(passId);
