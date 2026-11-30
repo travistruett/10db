@@ -71,7 +71,7 @@ import { forTasks, startCards, wrongBranchCard, type CardText, type StartRequest
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
-import { ghCall, networkCall, raise, showNotice, type DeliveryContext } from './context';
+import { ghCall, networkCall, raise, raiseIn, showNotice, type DeliveryContext } from './context';
 import { unfinishedDependencies, unmergedDependencies, type BlockedTask } from './deps';
 import { goalJoin, goalPairs, type OpenGoalBatch } from './goal-batches';
 import { goalShipping } from './goal-shipping';
@@ -402,16 +402,17 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ctx.state.write((w) => {
         deleteCuttingBatch(w, batch.id, 'its turn came and its copy was refused');
         forgetStartSiblings(w, batch.id);
+        // In the same write, so a cancelled start always leaves its card.
+        raiseIn(
+          w,
+          project.id,
+          forTasks(
+            startCards.notStarted(error),
+            tasks.map((t) => t.id),
+            { title: batch.title },
+          ),
+        );
       });
-      raise(
-        ctx.inbox,
-        project.id,
-        forTasks(
-          startCards.notStarted(error),
-          tasks.map((t) => t.id),
-          { title: batch.title },
-        ),
-      );
       return false;
     }
     recut(batch.id);
@@ -969,8 +970,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
       ctx.state.write((w) => {
         deleteCuttingBatch(w, batchId, card.title);
         forgetStartSiblings(w, batchId);
+        // In the same write, so a cancelled start always leaves its card.
+        raiseIn(w, project.id, forTasks(card, plans.keys(), { title: batch.title }));
       });
-      raise(ctx.inbox, project.id, forTasks(card, plans.keys(), { title: batch.title }));
     };
     // A shutdown mid-cut leaves the CUTTING row; startup cuts it again (`recoverBatches`).
     const stopped = (): boolean => signal.aborted;

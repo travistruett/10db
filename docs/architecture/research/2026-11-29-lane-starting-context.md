@@ -42,6 +42,19 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   more on a read-only step for Edit and Write, and about 0.1k for the git guidance, not the 1-2k first
   guessed. Not yet measured: the token count of each tool and last week's calls by role, which need your
   login (see "Built-in tools a lane starts without").
+- **Measured after #1088, #1091 and #1096** (plan login, claude-opus-5-5, 2026-11-30; the tables below).
+  - **A lane's first response's input is 36,524 tokens**, by Claude Code's own count. The goal's 35k is about 1.5k
+    away.
+  - **The sandbox text and auto mode** went from 5,220 tokens to 4,742, a cut of 478 a call. That is the same
+    script, run without `--write` on #1088's merge commit just before #1091. After the cuts the profile prints 35
+    `denyRead` and 142 `allowRead` entries. The cut is modest because Claude Code prints only the first 50 entries
+    of each list, and `allowRead` still passes 50 (tsk_01a229da).
+  - **The first run's 3,582 for this row doesn't compare**: it was measured before #1088 split the sandbox's
+    disallowed tools into their own row (−1,742 now).
+  - **The two runs' totals** (38,908 before #1091, 36,524 after) also differ by their briefs (6,961 against
+    5,053), because each run measures the newest brief in the transcripts.
+  - **Real lanes' median first call** over the last day was 55,753, mostly from lanes that started before these
+    cuts installed at about 00:40Z. A rerun with `--days 7` after a week of lanes gives the real after.
 - **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
   Claude Code, the Claude login or `~/.claude/projects`. It fills the "Saving per call" column, the real
   skill call counts and the lane-start tables further down. Run this once on each login (the plan; Bedrock
@@ -89,94 +102,135 @@ row now keeps off. The figures in the table are not re-measured until that run.
 
 <!-- lane-context:begin -->
 
-Measured on the login's default model,auto mode, 2026-11-29; per day at 5051 calls in the last 24 h of lane transcripts.
+Measured on the login's default model, auto mode, 2026-11-30; per day at 2678 calls a day over the last 1 day(s) of lane transcripts.
 
-| Piece                                                  | Whose           | Tokens | Tokens a day |
-| ------------------------------------------------------ | --------------- | -----: | -----------: |
-| Claude Code floor (no tools, empty prompt)             | Claude Code     |    787 |      3975137 |
-| Built-in tool schemas                                  | Claude Code     |  15783 |     79719933 |
-| Sandbox instructions and auto mode                     | Claude Code     |   3582 |     18092682 |
-| Harness plugin (skills, personas)                      | 10db            |    196 |       989996 |
-| 10db MCP tools, all loaded (before)                    | 10db            |  11565 |     58414815 |
-| 10db MCP tools, six loaded (after)                     | 10db            |   4435 |     22401185 |
-| Brief (first user prompt)                              | 10db            |  11088 |     56005488 |
-| Brief, left-out text folded (after)                    | 10db            |  10558 |     53328458 |
-| Instructions snapshot (builder's and repo's)           | builder's setup |   8238 |     41610138 |
-| Builder's setup (skills, plugins, servers, connectors) | builder's setup |  10766 |     54379066 |
+| Piece                                                                         | Whose           | Tokens | Tokens a day |
+| ----------------------------------------------------------------------------- | --------------- | -----: | -----------: |
+| Claude Code floor (no tools, empty prompt)                                    | Claude Code     |    782 |      2094196 |
+| Built-in tool schemas                                                         | Claude Code     |  15783 |     42266874 |
+| Auto memory (lanes run with it off)                                           | builder's setup |      0 |            0 |
+| Sandbox instructions and auto mode                                            | Claude Code     |   4742 |     12699076 |
+| Sandbox disallowed tools (87 names)                                           | Claude Code     |  -1742 |     -4665076 |
+| Harness plugin (skills, personas)                                             | 10db            |    192 |       514176 |
+| 10db MCP tools, all loaded (before)                                           | 10db            |  11570 |     30984460 |
+| 10db MCP tools, six loaded (after)                                            | 10db            |   4445 |     11903710 |
+| Brief (first user prompt)                                                     | 10db            |   5053 |     13531934 |
+| Instructions snapshot (builder's and repo's)                                  | builder's setup |   7265 |     19455670 |
+| Builder's setup (skills, plugins, servers, connectors; memory files left out) | builder's setup |   8218 |     22007804 |
 
-| Builder setup item                                                                        | Tokens (schemas or listing) | Instructions | Lane calls (24 h) |
-| ----------------------------------------------------------------------------------------- | --------------------------: | -----------: | ----------------: |
-| MCP server claude_ai_Ampsio                                                               |       0 loaded, 73 deferred |            0 |                 0 |
-| MCP server claude_ai_Claude_Docs                                                          |     0 loaded, 2183 deferred |            0 |                 0 |
-| MCP server claude_ai_Gmail                                                                |    0 loaded, 28578 deferred |            0 |                 0 |
-| MCP server claude_ai_Google_Calendar                                                      |    0 loaded, 10222 deferred |            0 |                 0 |
-| MCP server claude_ai_Google_Drive                                                         |    0 loaded, 10662 deferred |            0 |                 0 |
-| MCP server claude_ai_Linear                                                               |    0 loaded, 39120 deferred |            0 |                 0 |
-| MCP server claude_ai_Orgtools                                                             |     0 loaded, 5160 deferred |            0 |                 0 |
-| MCP server claude_ai_Zoom_for_Claude                                                      |    0 loaded, 49531 deferred |            0 |                 0 |
-| MCP server plugin_context7_context7                                                       |     0 loaded, 2062 deferred |            0 |                 0 |
-| MCP server plugin_figma_figma                                                             |    0 loaded, 49526 deferred |            0 |                 0 |
-| Skill 10db-task (userSettings)                                                            |                         258 |            0 |                 0 |
-| Skill aside-browser (userSettings)                                                        |                          99 |            0 |                 0 |
-| Skill coordinating-builds (userSettings)                                                  |                          77 |            0 |                 0 |
-| Skill debugging (userSettings)                                                            |                          73 |            0 |                 0 |
-| Skill screens (userSettings)                                                              |                          62 |            0 |                 0 |
-| Skill test-speed-audit (userSettings)                                                     |                          83 |            0 |                 0 |
-| Skill frontend-design:frontend-design:frontend-design (plugin)                            |                          80 |            0 |                 0 |
-| Skill typesafe:typesafe:typesafe-ai (plugin)                                              |                         228 |            0 |                 0 |
-| Skill figma:figma:figma-3d-transforms (plugin)                                            |                         138 |            0 |                 0 |
-| Skill figma:figma:figma-code-connect (plugin)                                             |                          92 |            0 |                 0 |
-| Skill figma:figma:figma-code-workflows (plugin)                                           |                         161 |            0 |                 0 |
-| Skill figma:figma:figma-create-new-file (plugin)                                          |                          65 |            0 |                 0 |
-| Skill figma:figma:figma-design-to-code (plugin)                                           |                         181 |            0 |                 0 |
-| Skill figma:figma:figma-generate-design (plugin)                                          |                         330 |            0 |                 0 |
-| Skill figma:figma:figma-generate-diagram (plugin)                                         |                         270 |            0 |                 0 |
-| Skill figma:figma:figma-generate-library (plugin)                                         |                         250 |            0 |                 0 |
-| Skill figma:figma:figma-generative-plugins (plugin)                                       |                          84 |            0 |                 0 |
-| Skill figma:figma:figma-implement-motion (plugin)                                         |                         135 |            0 |                 0 |
-| Skill figma:figma:figma-shaders (plugin)                                                  |                          92 |            0 |                 0 |
-| Skill figma:figma:figma-spec (plugin)                                                     |                          89 |            0 |                 0 |
-| Skill figma:figma:figma-swiftui (plugin)                                                  |                         211 |            0 |                 0 |
-| Skill figma:figma:figma-use (plugin)                                                      |                         188 |            0 |                 0 |
-| Skill figma:figma:figma-use-figjam (plugin)                                               |                          65 |            0 |                 0 |
-| Skill figma:figma:figma-use-motion (plugin)                                               |                         109 |            0 |                 0 |
-| Skill figma:figma:figma-use-slides (plugin)                                               |                          65 |            0 |                 0 |
-| Skill cowork-plugin-management:cowork-plugin-management:cowork-plugin-customizer (plugin) |                         110 |            0 |                 0 |
-| Skill cowork-plugin-management:cowork-plugin-management:create-cowork-plugin (plugin)     |                         131 |            0 |                 0 |
-| Skill ostack:ostack:decision-room (plugin)                                                |                         175 |            0 |                 0 |
-| Skill ostack:ostack:unpack (plugin)                                                       |                         154 |            0 |                 0 |
-| Skill ostack:ostack:whats-bothering-you (plugin)                                          |                         159 |            0 |                 0 |
-| Skill dataviz (built-in)                                                                  |                         482 |            0 |                 0 |
-| Skill update-config (built-in)                                                            |                         236 |            0 |                 0 |
-| Skill keybindings-help (built-in)                                                         |                          83 |            0 |                 0 |
-| Skill code-review (built-in)                                                              |                         331 |            0 |                 0 |
-| Skill simplify (built-in)                                                                 |                          63 |            0 |                 0 |
-| Skill fewer-permission-prompts (built-in)                                                 |                          64 |            0 |                 0 |
-| Skill loop (built-in)                                                                     |                         115 |            0 |                 0 |
-| Skill schedule (built-in)                                                                 |                         127 |            0 |                 0 |
-| Skill claude-api (built-in)                                                               |                         361 |            0 |                 0 |
-| Skill workflow-authoring (built-in)                                                       |                          84 |            0 |                 0 |
-| Skill run (built-in)                                                                      |                         123 |            0 |                 0 |
-| Skill plugin-authoring (built-in)                                                         |                          89 |            0 |                 0 |
-| Skill init (built-in)                                                                     |                          22 |            0 |                 0 |
-| Skill security-review (built-in)                                                          |                          30 |            0 |                 0 |
-| Skill asset-scoring (syncedSkills)                                                        |                         221 |            0 |                 0 |
-| Skill built-in-browser (syncedSkills)                                                     |                         285 |            0 |                 0 |
-| Skill chrome-browser (syncedSkills)                                                       |                         262 |            0 |                 0 |
-| Skill computer-use (syncedSkills)                                                         |                         322 |            0 |                 0 |
-| Skill anthropic-skills:deep-research (syncedSkills)                                       |                         201 |            0 |                 0 |
-| Skill docs (syncedSkills)                                                                 |                         343 |            0 |                 0 |
-| Skill docx (syncedSkills)                                                                 |                         320 |            0 |                 0 |
-| Skill evaluator-review (syncedSkills)                                                     |                         188 |            0 |                 0 |
-| Skill google-workspace (syncedSkills)                                                     |                         330 |            0 |                 0 |
-| Skill import-memory (syncedSkills)                                                        |                          58 |            0 |                 0 |
-| Skill pdf (syncedSkills)                                                                  |                         154 |            0 |                 0 |
-| Skill pptx (syncedSkills)                                                                 |                         328 |            0 |                 0 |
-| Skill skill-creator (syncedSkills)                                                        |                         118 |            0 |                 0 |
-| Skill anthropic-skills:socratic-tutor (syncedSkills)                                      |                          11 |            0 |                 0 |
-| Skill xlsx (syncedSkills)                                                                 |                         324 |            0 |                 0 |
-| Memory file ~/.claude/CLAUDE.md                                                           |                          31 |            0 |                 - |
-| Memory file ~/Projects/agent-os/instructions/AGENTS.md                                    |                        2517 |            0 |                 - |
+| Builder setup item                                                                        | Tokens (schemas or listing) | Instructions | Saving per call | Lane calls (24 h) |
+| ----------------------------------------------------------------------------------------- | --------------------------: | -----------: | --------------: | ----------------: |
+| MCP server claude_ai_Ampsio                                                               |       0 loaded, 73 deferred |            0 |               0 |                 0 |
+| MCP server claude_ai_Claude_Docs                                                          |     0 loaded, 2183 deferred |            0 |             -90 |                 0 |
+| MCP server claude_ai_Gmail                                                                |    0 loaded, 28578 deferred |            0 |               0 |                 0 |
+| MCP server claude_ai_Google_Calendar                                                      |    0 loaded, 10222 deferred |            0 |               0 |                 0 |
+| MCP server claude_ai_Google_Drive                                                         |    0 loaded, 10662 deferred |            0 |               0 |                 0 |
+| MCP server claude_ai_Linear                                                               |    0 loaded, 39120 deferred |            0 |               0 |                 0 |
+| MCP server claude_ai_Orgtools                                                             |     0 loaded, 5160 deferred |            0 |             -90 |                 0 |
+| MCP server claude_ai_Zoom_for_Claude                                                      |    0 loaded, 49531 deferred |            0 |             -90 |                 0 |
+| MCP server plugin_context7_context7                                                       |     0 loaded, 2062 deferred |            0 |             -90 |                 0 |
+| MCP server plugin_figma_figma                                                             |    0 loaded, 49526 deferred |            0 |               0 |                 0 |
+| Skill 10db-task (userSettings)                                                            |                         258 |            0 |             258 |                 0 |
+| Skill aside-browser (userSettings)                                                        |                          99 |            0 |              99 |                 0 |
+| Skill coordinating-builds (userSettings)                                                  |                          77 |            0 |              77 |                 0 |
+| Skill debugging (userSettings)                                                            |                          73 |            0 |              73 |                 0 |
+| Skill screens (userSettings)                                                              |                          62 |            0 |              62 |                 0 |
+| Skill test-speed-audit (userSettings)                                                     |                          83 |            0 |              83 |                 0 |
+| Skill frontend-design:frontend-design:frontend-design (plugin)                            |                          80 |            0 |              80 |                 0 |
+| Skill typesafe:typesafe:typesafe-ai (plugin)                                              |                         228 |            0 |             228 |                 1 |
+| Skill figma:figma:figma-3d-transforms (plugin)                                            |                         138 |            0 |             138 |                 0 |
+| Skill figma:figma:figma-code-connect (plugin)                                             |                          92 |            0 |              92 |                 0 |
+| Skill figma:figma:figma-code-workflows (plugin)                                           |                         161 |            0 |             161 |                 0 |
+| Skill figma:figma:figma-create-new-file (plugin)                                          |                          65 |            0 |              65 |                 0 |
+| Skill figma:figma:figma-design-to-code (plugin)                                           |                         181 |            0 |             181 |                 0 |
+| Skill figma:figma:figma-generate-design (plugin)                                          |                         330 |            0 |             330 |                 0 |
+| Skill figma:figma:figma-generate-diagram (plugin)                                         |                         270 |            0 |             270 |                 0 |
+| Skill figma:figma:figma-generate-library (plugin)                                         |                         250 |            0 |             250 |                 0 |
+| Skill figma:figma:figma-generative-plugins (plugin)                                       |                          84 |            0 |              84 |                 0 |
+| Skill figma:figma:figma-implement-motion (plugin)                                         |                         135 |            0 |             135 |                 0 |
+| Skill figma:figma:figma-shaders (plugin)                                                  |                          92 |            0 |              92 |                 0 |
+| Skill figma:figma:figma-spec (plugin)                                                     |                          89 |            0 |              89 |                 0 |
+| Skill figma:figma:figma-swiftui (plugin)                                                  |                         211 |            0 |             211 |                 0 |
+| Skill figma:figma:figma-use (plugin)                                                      |                         188 |            0 |             188 |                 0 |
+| Skill figma:figma:figma-use-figjam (plugin)                                               |                          65 |            0 |              65 |                 0 |
+| Skill figma:figma:figma-use-motion (plugin)                                               |                         109 |            0 |             109 |                 0 |
+| Skill figma:figma:figma-use-slides (plugin)                                               |                          65 |            0 |              65 |                 0 |
+| Skill cowork-plugin-management:cowork-plugin-management:cowork-plugin-customizer (plugin) |                         110 |            0 |             110 |                 0 |
+| Skill cowork-plugin-management:cowork-plugin-management:create-cowork-plugin (plugin)     |                         131 |            0 |             131 |                 0 |
+| Skill ostack:ostack:decision-room (plugin)                                                |                         175 |            0 |             175 |                 0 |
+| Skill ostack:ostack:unpack (plugin)                                                       |                         154 |            0 |             154 |                 0 |
+| Skill ostack:ostack:whats-bothering-you (plugin)                                          |                         159 |            0 |             159 |                 0 |
+| Skill dataviz (built-in)                                                                  |                         482 |            0 |             482 |                 0 |
+| Skill update-config (built-in)                                                            |                         236 |            0 |             236 |                 0 |
+| Skill keybindings-help (built-in)                                                         |                          83 |            0 |              83 |                 0 |
+| Skill code-review (built-in)                                                              |                         331 |            0 |             331 |                 0 |
+| Skill simplify (built-in)                                                                 |                          63 |            0 |              63 |                 0 |
+| Skill fewer-permission-prompts (built-in)                                                 |                          64 |            0 |              64 |                 0 |
+| Skill loop (built-in)                                                                     |                         115 |            0 |             115 |                 0 |
+| Skill schedule (built-in)                                                                 |                         127 |            0 |             127 |                 0 |
+| Skill claude-api (built-in)                                                               |                         361 |            0 |             361 |                 0 |
+| Skill workflow-authoring (built-in)                                                       |                          84 |            0 |              84 |                 0 |
+| Skill run (built-in)                                                                      |                         123 |            0 |             123 |                 0 |
+| Skill plugin-authoring (built-in)                                                         |                          89 |            0 |              89 |                 0 |
+| Skill init (built-in)                                                                     |                          22 |            0 |              22 |                 0 |
+| Skill security-review (built-in)                                                          |                          30 |            0 |              30 |                 0 |
+| Skill asset-scoring (syncedSkills)                                                        |                         221 |            0 |             221 |                 0 |
+| Skill built-in-browser (syncedSkills)                                                     |                         285 |            0 |             285 |                 0 |
+| Skill chrome-browser (syncedSkills)                                                       |                         262 |            0 |             262 |                 0 |
+| Skill computer-use (syncedSkills)                                                         |                         322 |            0 |             322 |                 0 |
+| Skill anthropic-skills:deep-research (syncedSkills)                                       |                         201 |            0 |             201 |                 0 |
+| Skill docs (syncedSkills)                                                                 |                         343 |            0 |             343 |                 0 |
+| Skill docx (syncedSkills)                                                                 |                         320 |            0 |             320 |                 0 |
+| Skill evaluator-review (syncedSkills)                                                     |                         188 |            0 |             188 |                 0 |
+| Skill google-workspace (syncedSkills)                                                     |                         330 |            0 |             330 |                 0 |
+| Skill import-memory (syncedSkills)                                                        |                          58 |            0 |              58 |                 0 |
+| Skill pdf (syncedSkills)                                                                  |                         154 |            0 |             154 |                 0 |
+| Skill pptx (syncedSkills)                                                                 |                         328 |            0 |             328 |                 0 |
+| Skill skill-creator (syncedSkills)                                                        |                         118 |            0 |             118 |                 0 |
+| Skill anthropic-skills:socratic-tutor (syncedSkills)                                      |                          11 |            0 |              11 |                 0 |
+| Skill xlsx (syncedSkills)                                                                 |                         324 |            0 |             324 |                 0 |
+| Memory file ~/.claude/CLAUDE.md                                                           |                          31 |            0 |               - |                 - |
+| Memory file ~/Projects/agent-os/instructions/AGENTS.md                                    |                        2517 |            0 |               - |                 - |
+
+| Left out of a lane                           | Saving a call | Saving a day | Schema         |
+| -------------------------------------------- | ------------: | -----------: | -------------- |
+| Workflow                                     |          1982 |      5307796 | schema removed |
+| SendMessage                                  |            73 |       195494 | schema removed |
+| ListAgents                                   |           409 |      1095302 | schema removed |
+| WebSearch                                    |           141 |       377598 | schema removed |
+| WebFetch                                     |           601 |      1609478 | schema removed |
+| Edit                                         |           354 |       948012 | schema removed |
+| Write                                        |           239 |       640042 | schema removed |
+| MultiEdit                                    |             0 |            0 | schema removed |
+| NotebookEdit                                 |             7 |        18746 | schema removed |
+| EnterPlanMode                                |            14 |        37492 | schema removed |
+| ExitPlanMode                                 |            14 |        37492 | schema removed |
+| includeGitInstructions: false                |           357 |       956046 | setting        |
+| disableBundledSkills: true                   |         -4005 |    -10725390 | setting        |
+| refused set (after), read-only step, Web off |          6537 |     17506086 | schema removed |
+
+Built-in calls by role, last 1 day(s); a refused call is not counted. Refused but used: none.
+
+| Built-in      | implement | plan | review | unknown | Refused on      |
+| ------------- | --------: | ---: | -----: | ------: | --------------- |
+| Agent         |        17 |    2 |      0 |       0 | -               |
+| Bash          |      1033 |  126 |    175 |       0 | -               |
+| Edit          |       817 |    0 |      0 |       0 | read-only steps |
+| EnterPlanMode |         0 |    0 |      0 |       0 | read-only steps |
+| ExitPlanMode  |         0 |    0 |      0 |       0 | read-only steps |
+| Glob          |         5 |    6 |      6 |       0 | -               |
+| Grep          |       249 |  248 |    208 |       0 | -               |
+| ListAgents    |         0 |    0 |      0 |       0 | every step      |
+| MultiEdit     |         0 |    0 |      0 |       0 | read-only steps |
+| NotebookEdit  |         0 |    0 |      0 |       0 | read-only steps |
+| Read          |       284 |  169 |    115 |       0 | -               |
+| SendMessage   |         0 |    0 |      0 |       0 | every step      |
+| Skill         |         0 |    8 |     17 |       0 | -               |
+| ToolSearch    |        37 |    3 |      0 |       0 | -               |
+| WebFetch      |         0 |    0 |      0 |       0 | Web off         |
+| WebSearch     |         0 |    0 |      0 |       0 | Web off         |
+| Workflow      |         0 |    0 |      0 |       0 | every step      |
+| Write         |        51 |    0 |      0 |       0 | read-only steps |
 
 <!-- lane-context:end -->
 
@@ -275,10 +329,12 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
 - **The sandbox text, in part.** The profile now grants each mise version's files once, by real path,
   and each alias link (`1`, `1.7`, `latest`) as one entry. Seatbelt matches canonical paths, so a read
   or deny spelled through an alias link never took effect, and dropping it grants nothing new. denyRead
-  keeps only the secrets a read reaches. That brings denyRead under Claude Code's 50-entry cap, but
-  allowRead still grows with each installed version and passes it on a machine with many tools. A
-  follow-up decides whether to grant mise installs by glob. The script prints each list's length, and
-  the "after" figure waits for a measured run outside a lane.
+  keeps only the secrets a grant reaches; on macOS a granted link (`/tmp`, an alias) reaches only
+  itself. On the builder's Mac (2026-11-29, `buildLaneProfile` over the real home and the 10db checkout,
+  no setup) denyRead went from 130 entries to 31 and allowRead from 343 to 157. denyRead is under
+  Claude Code's 50-entry cap; allowRead still passes it, and a follow-up decides how to grant mise
+  installs in fewer entries. The script prints each list's length, and the "after" token figure waits
+  for a measured run outside a lane.
 - **The index-mode brief** (`TENDB_LANE_BRIEF=index`) stays off. Its decision says it waits for the
   Careful eval to hold, and that eval needs a real model run. A follow-up runs it.
 - **The builder's setup.** AGENTS.md says the builder's setup comes along by default and the builder
@@ -375,7 +431,20 @@ Plan:
 
 <!-- lane-start:plan:begin -->
 
-Not measured yet: a lane's sandbox can't read the Claude login. Run the command in the brief on the plan login.
+Measured on claude-opus-5-5 (plan login), auto mode, 2026-11-30. MCP tools: 6 loaded, 14 deferred.
+
+| Category (Claude Code's count)                               |    Tokens |
+| ------------------------------------------------------------ | --------: |
+| System prompt                                                |      7417 |
+| System tools                                                 |      7662 |
+| MCP tools                                                    |      4155 |
+| Skills                                                       |      2379 |
+| Messages                                                     |     14911 |
+| **Counted by category**                                      | **36524** |
+| **First response's input**                                   | **36524** |
+| **Not in any category**                                      |     **0** |
+| Median first call, 176 lane transcripts of the last 1 day(s) |     55753 |
+| Median first call, 0 of them on Bedrock model ids            |         0 |
 
 <!-- lane-start:plan:end -->
 

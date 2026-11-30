@@ -6,6 +6,7 @@ import {
   leftOutAfter,
   newPagesOf,
   setUpCount,
+  settledSetup,
   setupPatch,
   suggestionCount,
 } from './setup-rules';
@@ -245,5 +246,20 @@ describe('areasSummary', () => {
     expect(areasSummary(names, names)).toBe(
       '5 areas → 5: 0 pages, 0 shared, 5 other; a, b, c and 2 more keep their names',
     );
+  });
+});
+
+describe('settledSetup', () => {
+  it('drops the pages an Apply made or left out at once, and keeps one only a non-page area shares a name with', () => {
+    const made = settledSetup(SETUP, {
+      areas: [...CURRENT, ...PROPOSED.filter((area) => area.name === 'board')],
+      leftOutPages: ['inbox'],
+    });
+    expect(made.areas.pages).toEqual([]);
+    const notMade = settledSetup(SETUP, {
+      areas: [...CURRENT, { name: 'board', globs: ['src/views/board/**'] }],
+      leftOutPages: [],
+    });
+    expect(notMade.areas.pages.map((page) => page.name)).toEqual(['board', 'inbox']);
   });
 });
