@@ -58,12 +58,15 @@ import {
   bookkeepingAt,
   existsAsEntry,
   GitTrustError,
+  gitHousekeepingAt,
   ignoredBookkeepingWrite,
   isInsideClaudeCodeBookkeeping,
+  isPlainHousekeepingFile,
   type Git,
 } from '../git';
 import type { FlagInput, InboxService } from '../inbox';
 import {
+  isSensitiveStray,
   isTrusted,
   readSmallFile,
   sensitiveDetail,
@@ -100,14 +103,14 @@ import {
   foreignBulkFoldKey,
   isAlwaysIgnored,
   isConfigFile,
-  isGuardrailPath,
+  isGuardrailPath as isGuardrailText,
   isLefthookChecksum,
-  isSensitivePath,
-  splitSensitive,
+  isSensitivePath as isSensitiveText,
   type ClaimHolder,
   STRAY_BULK_THRESHOLD,
   strayFoldKey,
 } from './strays';
+import { describeStray, strayExplanation } from './stray-describe';
 import {
   BY_ANSWER,
   CardTier,
@@ -134,8 +137,13 @@ const STRAY_WAIT_MS = 3 * 60_000;
 const TURN_END_SLACK_MS = 5_000;
 const BULK_LISTED = 20;
 /** A stamped card's last line names the version it shows; what the card says about the write is above it. */
+/** A stray card's body without the block that explains the file, which follows the card's own lines. */
+const beforeExplanation = (body: string): string => body.split('\n\nWhat it is: ')[0] ?? body;
 const withoutVersion = (body: string): string => body.replace(/\nVersion [0-9a-f]{12}$/, '');
 const GIT_CONFIG_PATH = '.git/config';
+/** A path seen with this many different versions within the window is rewritten too often to trust one. */
+const CHURN_STAMPS = 3;
+const CHURN_WINDOW_MS = 10 * 60_000;
 /** The most a checksum or config file read for these rules may hold; a bigger file is never read. */
 const MAX_BOOKKEEPING_READ = 4 * 1024 * 1024;
 /** The checksum is a hash and a timestamp, so anything bigger is not one. */
@@ -220,13 +228,21 @@ export interface Watcher {
   stop(): void;
 }
 
-const STRAY_TITLE = 'Write outside every claim';
+const STRAY_TITLE_PREFIX = 'A file changed that no task was working on';
+/** The title of a card for one stray write, which names its path. */
+const strayTitle = (rel: string): string =>
+  `${STRAY_TITLE_PREFIX}: ${rel.replace(/\s+/g, ' ').trim()}`;
+/** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
+const EARLIER_STRAY_TITLE = 'Write outside every claim';
 /** The title of a card for one stray write. */
 const isSingleStrayTitle = (title: string): boolean =>
-  title === STRAY_TITLE || isGuardrailStrayTitle(title);
-/** The title of a single stray card, or of a bulk one: "<n> writes outside every claim". */
+  title.startsWith(STRAY_TITLE_PREFIX) ||
+  title === EARLIER_STRAY_TITLE ||
+  isGuardrailStrayTitle(title);
+/** The title of a single stray card, or of a bulk one: "<n> files changed that no task was working on". */
 const isStrayTitle = (title: string): boolean =>
-  isSingleStrayTitle(title) || /^\d+ writes outside every claim$/.test(title);
+  isSingleStrayTitle(title) ||
+  /^\d+ (files changed that no task was working on|writes outside every claim)$/.test(title);
 
 function isRealDirectory(path: string): boolean {
   try {
@@ -317,6 +333,10 @@ export function createWatcher(deps: {
     watched.get(root)?.handle.close();
     watched.delete(root);
     pending.delete(root);
+    // A batch still queued or running in this checkout keeps its verdicts until it has settled.
+    void (queues.get(root) ?? Promise.resolve()).then(() => {
+      if (!watched.has(root)) notHousekeeping.delete(root);
+    });
     heldStrays.delete(root);
     strayTimers.get(root)?.cancel();
     strayTimers.delete(root);
@@ -396,8 +416,52 @@ export function createWatcher(deps: {
     );
   }
 
+  // Housekeeping paths found to be something else (a link, a directory, a second name for another file): judged
+  // as sensitive. A checkout's verdict stays until the batch that took the path in that checkout has run, whatever
+  // the path looks like by then, so replacing the link with a plain file cannot hide the write, and one checkout's
+  // batch never clears another's. A path judged in any checkout is read as sensitive by the checks that have no
+  // checkout at hand, which can only add a card.
+  const notHousekeeping = new Map<string, Set<string>>();
+  const judgedNotHousekeeping = (rel: string): boolean =>
+    [...notHousekeeping.values()].some((rels) => rels.has(rel));
+  const isSensitivePath = (rel: string): boolean =>
+    isSensitiveText(rel) || judgedNotHousekeeping(rel);
+  const isGuardrailPath = (rel: string): boolean =>
+    isGuardrailText(rel) || judgedNotHousekeeping(rel);
+  /** Splits items so sensitive paths can get their own cards and never fold into a bulk card. */
+  const splitSensitive = <T>(
+    items: readonly T[],
+    pathOf: (item: T) => string,
+  ): { sensitive: T[]; ordinary: T[] } => {
+    const sensitive: T[] = [];
+    const ordinary: T[] = [];
+    for (const item of items) (isSensitivePath(pathOf(item)) ? sensitive : ordinary).push(item);
+    return { sensitive, ordinary };
+  };
+
+  /**
+   * Whether a write to `rel` in `root` is git's own upkeep and is dropped: logged with the behaviour that writes
+   * it. A single file entry must be a regular file with no other name (or gone); anything else at its path is
+   * not what git writes and stays sensitive.
+   */
+  function noteHousekeeping(root: string, rel: string): boolean {
+    const entry = gitHousekeepingAt(rel);
+    if (entry === null) return true;
+    if (notHousekeeping.get(root)?.has(rel) === true) return false;
+    // Only `info/refs`, a file, sits inside a sensitive directory. The other entries (objects/pack, logs,
+    // index and the rest) were never sensitive, so the carve-out changes nothing for them and a directory entry
+    // needs no link check.
+    if (entry.kind === 'file' && !isPlainHousekeepingFile(join(root, rel))) {
+      notHousekeeping.set(root, (notHousekeeping.get(root) ?? new Set<string>()).add(rel));
+      return false;
+    }
+    deps.logger.debug({ root, path: rel, writtenBy: entry.writtenBy }, 'ignored git housekeeping');
+    return true;
+  }
+
   function enqueue(root: string, rel: string): void {
-    if (stopped || rel === '' || isAlwaysIgnored(rel)) return;
+    if (stopped || rel === '') return;
+    if (isAlwaysIgnored(rel) && noteHousekeeping(root, rel)) return;
     const set = pending.get(root) ?? new Set<string>();
     set.add(rel);
     pending.set(root, set);
@@ -557,6 +621,30 @@ export function createWatcher(deps: {
   const leftNote = (runs: readonly EndedRun[]): string =>
     `\nLeft by the failed ${runs.length === 1 ? 'run' : 'runs'} of ${runs.map((run) => `"${run.title}"`).join(' and ')}, which named it`;
 
+  /** When the file was last written, for the card's body; null when it can't be read. */
+  function writtenAt(site: Site, rel: string): Date | null {
+    try {
+      return new Date(lstatSync(join(site.root, rel)).mtimeMs);
+    } catch {
+      return null;
+    }
+  }
+
+  // Each path's recent distinct stamps per checkout, so a file rewritten again and again is not offered Trust.
+  const stampHistory = new Map<string, { sha: string; at: number }[]>();
+  /** Records the stamp of a path being carded and says whether `CHURN_STAMPS` different versions of it were seen within `CHURN_WINDOW_MS`. */
+  function keepsChanging(site: Site, rel: string, sha: string | null): boolean {
+    if (sha === null) return false;
+    const key = `${site.root}\0${rel}`;
+    const now = deps.clock.now().getTime();
+    for (const [other, list] of stampHistory)
+      if (now - (list.at(-1)?.at ?? 0) >= CHURN_WINDOW_MS) stampHistory.delete(other);
+    const recent = (stampHistory.get(key) ?? []).filter((e) => now - e.at < CHURN_WINDOW_MS);
+    if (recent.at(-1)?.sha !== sha) recent.push({ sha, at: now });
+    stampHistory.set(key, recent);
+    return recent.length >= CHURN_STAMPS;
+  }
+
   const labelled = (site: Site, rel: string): string =>
     site.worktree === null ? rel : `${site.worktree}: ${rel}`;
 
@@ -620,6 +708,16 @@ export function createWatcher(deps: {
       ];
       // A path on the guardrail list is a card with the file's diff, and Keep or Revert.
       const shown = guarded.get(rel);
+      // The version the card would trust: read once, so the churn check and the card judge the same bytes.
+      const known =
+        shown !== undefined
+          ? shown.sha
+          : stamps.has(rel)
+            ? (stamps.get(rel) ?? null)
+            : stampFile(site.root, rel);
+      // Trust This Version only helps for content that holds still; the guardrail cards (Keep and Revert,
+      // with the diff) and the foreign-claim card (Keep It) are not judged by it.
+      const churning = shown === undefined && keepsChanging(site, rel, known);
       flagStamped(
         site,
         rel,
@@ -634,19 +732,35 @@ export function createWatcher(deps: {
           ...(asking && !isGuardrailPath(rel) && !sensitive.includes(rel)
             ? { sentUp: DecisionRule.StrayWrite }
             : {}),
-          title: shown === undefined ? STRAY_TITLE : guardrailStrayTitle(shown.label),
-          body: `${labelled(site, rel)}${leavers.length === 0 ? during : leftNote(leavers)}${note === undefined ? '' : `\n${note}`}`,
+          title: shown === undefined ? strayTitle(rel) : guardrailStrayTitle(shown.label),
+          body: `${labelled(site, rel)}${leavers.length === 0 ? during : leftNote(leavers)}${note === undefined ? '' : `\n${note}`}${
+            shown === undefined
+              ? `\n\n${strayExplanation(rel, writtenAt(site, rel), known !== null, churning)}`
+              : ''
+          }`,
           detail: {
             path: rel,
             candidates: leavers.length === 0 ? [...candidates] : named,
             ...(isSensitivePath(rel) ? sensitiveDetail : {}),
             ...(shown === undefined ? {} : { [GUARDRAIL_DIFF_DETAIL]: shown.diff.detail }),
           },
-          ...(shown === undefined ? {} : { options: guardrailStrayOptions(shown.diff.tracked) }),
+          ...(shown === undefined
+            ? {
+                // Dismiss leaves the file as it is and trusts nothing, so it is the answer to recommend.
+                recommendation: describeStray(rel).recommendDismiss ? TrustChoice.Dismiss : null,
+                ...(churning
+                  ? {
+                      options: [
+                        { label: TrustChoice.Dismiss, description: 'Close this card only' },
+                      ],
+                    }
+                  : {}),
+              }
+            : { options: guardrailStrayOptions(shown.diff.tracked) }),
           foldKey: strayFoldKey(site.scope, rel),
         },
         TrustChoice.Trust,
-        shown === undefined ? stamps.get(rel) : shown.sha,
+        known,
       );
     };
     sensitive.forEach(single);
@@ -665,7 +779,7 @@ export function createWatcher(deps: {
         ...(asking && unnamed.some((rel) => !isGuardrailPath(rel))
           ? { sentUp: DecisionRule.StrayWrite }
           : {}),
-        title: `${String(unnamed.length)} writes outside every claim`,
+        title: `${String(unnamed.length)} files changed that no task was working on`,
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(unnamed.length - listed.length)} more${during}`,
         detail: { count: unnamed.length, paths: listed, candidates: [...candidates] },
         foldKey: bulkFoldKey(site.scope),
@@ -1259,8 +1373,8 @@ export function createWatcher(deps: {
     for (const item of open) {
       if (isSingleStrayTitle(item.title)) {
         const path = item.detail?.['path'];
-        if (typeof path !== 'string' || !covered([path])) continue;
-        if (withoutVersion(item.body) !== labelled(site, path)) continue;
+        if (typeof path !== 'string' || isSensitiveStray(item) || !covered([path])) continue;
+        if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
         deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
       }
@@ -1422,7 +1536,7 @@ export function createWatcher(deps: {
         const root = checkoutOfScope(scope);
         let reason: string | null = null;
         if (root === null || !existsSync(root)) reason = 'Its checkout no longer exists.';
-        else if (!(paths ?? []).some(isGuardrailPath)) {
+        else if (!isSensitiveStray(item) && !(paths ?? []).some(isGuardrailPath)) {
           if (!couldBeOwned(item)) reason = 'No unfinished task could own the write.';
           else if (
             (await deps.git.changedPaths(root, partial ? undefined : (paths ?? []))).length === 0
@@ -1673,6 +1787,9 @@ export function createWatcher(deps: {
           await processBatch(root, [...set].sort());
         } catch (error) {
           deps.logger.warn({ root, err: String(error) }, 'watcher batch failed');
+        } finally {
+          for (const rel of set)
+            if (!pending.get(root)?.has(rel)) notHousekeeping.get(root)?.delete(rel);
         }
       });
     }

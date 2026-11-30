@@ -33,7 +33,12 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
         .toBe(before.review);
       expect
         .soft(
-          shipsAtRetryLimit({ role: StepRole.Review, kinds: task.kinds, evidence: [...gateRun] }),
+          shipsAtRetryLimit({
+            role: StepRole.Review,
+            kinds: task.kinds,
+            evidence: [...gateRun],
+            commits: 1,
+          }),
           `${key}: ships at the limit`,
         )
         .toBe(!before.failsAtLimit);
