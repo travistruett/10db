@@ -66,6 +66,7 @@ import {
 } from '../git';
 import type { FlagInput, InboxService } from '../inbox';
 import {
+  isSensitiveStray,
   isTrusted,
   readSmallFile,
   sensitiveDetail,
@@ -1372,7 +1373,7 @@ export function createWatcher(deps: {
     for (const item of open) {
       if (isSingleStrayTitle(item.title)) {
         const path = item.detail?.['path'];
-        if (typeof path !== 'string' || !covered([path])) continue;
+        if (typeof path !== 'string' || isSensitiveStray(item) || !covered([path])) continue;
         if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
         deps.inbox.resolve(item.id, 'The task it names now holds a claim covering it.');
         continue;
@@ -1535,7 +1536,7 @@ export function createWatcher(deps: {
         const root = checkoutOfScope(scope);
         let reason: string | null = null;
         if (root === null || !existsSync(root)) reason = 'Its checkout no longer exists.';
-        else if (!(paths ?? []).some(isGuardrailPath)) {
+        else if (!isSensitiveStray(item) && !(paths ?? []).some(isGuardrailPath)) {
           if (!couldBeOwned(item)) reason = 'No unfinished task could own the write.';
           else if (
             (await deps.git.changedPaths(root, partial ? undefined : (paths ?? []))).length === 0

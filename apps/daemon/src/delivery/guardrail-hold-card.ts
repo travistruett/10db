@@ -106,7 +106,7 @@ export function raiseGuardrailHold(
       withdrawIn(w, root.projectId, [key]);
     }
     raiseIn(w, root.projectId, guardrailHoldCard(root, prUrl, reading));
-    dropHeldConfigFromSkippedCards(w, root);
+    dropHeldConfigFromSkippedCards(w, root, reading.hits);
   });
 }
 

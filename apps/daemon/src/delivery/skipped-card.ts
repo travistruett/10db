@@ -606,8 +606,11 @@ function insertFollowUp(
   return task;
 }
 
-/** The card's body with the guardrail paths taken out of its config section, and what is left in it. */
-function withoutGuardrailConfig(body: string): {
+/** The card's body with the `held` paths taken out of its config section, and what is left in it. */
+function withoutHeldConfig(
+  body: string,
+  held: ReadonlySet<string>,
+): {
   body: string;
   changed: boolean;
   config: number;
@@ -615,13 +618,14 @@ function withoutGuardrailConfig(body: string): {
 } {
   const lines = body.split('\n');
   const at = lines.findIndex((l) => l === CONFIG_HEADING || l === EARLIER_CONFIG_HEADING);
+  // A call listed in the card, approvable or not, keeps it open.
   const skips = lines.some((l) =>
     /^(10db skipped \d+ calls? |Skipped, and not something|Questions it would have asked)/.test(l),
   );
   if (at === -1) return { body, changed: false, config: 0, skips };
   let end = at + 1;
   while (lines[end]?.startsWith('- ') === true) end += 1;
-  const kept = lines.slice(at + 1, end).filter((l) => guardrailOf(l.slice(2)) === null);
+  const kept = lines.slice(at + 1, end).filter((l) => !held.has(l.slice(2)));
   if (kept.length === end - at - 1) return { body, changed: false, config: kept.length, skips };
   const head = lines.slice(0, at);
   const tail = lines.slice(end);
@@ -633,25 +637,33 @@ function withoutGuardrailConfig(body: string): {
 /**
  * Brings the open skipped cards of the batches that ship into `root`'s pull request in line with its new hold
  * card, inside the write that raises it: the guardrail paths the hold card now carries leave their config
- * section, and a card left with no skipped call and no path is resolved. Cards of other pull requests, and
- * paths no hold covers, stay as they are.
+ * section, and a card left with no skipped call and no path is resolved. Only the paths the hold card lists
+ * (`hits`) leave; with `hits` null (the diff could not be read) nothing does. Cards of other pull requests stay
+ * as they are.
  */
-export function dropHeldConfigFromSkippedCards(w: WriteContext, root: BatchDto): void {
-  for (const item of listInbox(w.tx, { states: [InboxState.Open] })) {
+export function dropHeldConfigFromSkippedCards(
+  w: WriteContext,
+  root: BatchDto,
+  hits: readonly { readonly path: string }[] | null,
+): void {
+  if (hits === null || hits.length === 0) return;
+  const held = new Set(hits.map((hit) => hit.path));
+  for (const item of listInbox(w.tx, { states: [InboxState.Open], projectId: root.projectId })) {
     if (item.kind !== InboxKind.Flag || item.detail?.[CONFIG_DETAIL] !== true) continue;
     const run = WorkstreamId.safeParse(item.detail[SKIPPED_DETAIL]);
     if (!run.success) continue;
     const row = getWorkstreamRow(w.tx, run.data);
-    if (row.projectId !== root.projectId || row.batchId === null) continue;
+    if (row.batchId === null) continue;
     if (holdRootOf(getBatch(w.tx, row.batchId)) !== root.id) continue;
-    const edit = withoutGuardrailConfig(item.body);
+    const edit = withoutHeldConfig(item.body, held);
     if (!edit.changed) continue;
     const detail = Object.fromEntries(
       Object.entries(item.detail).filter(([key]) => key !== CONFIG_DETAIL),
     );
+    const listed = Array.isArray(item.detail['skipIds']) && item.detail['skipIds'].length > 0;
     if (edit.config > 0) {
       rewordCard(w, item.id, edit.body);
-    } else if (edit.skips) {
+    } else if (edit.skips || listed) {
       rewordCard(w, item.id, edit.body, { detail });
     } else {
       const resolution: CardResolution = {
