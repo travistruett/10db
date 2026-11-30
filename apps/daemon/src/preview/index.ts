@@ -4,7 +4,6 @@ export { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './pr
 export { restartsLeft } from './restart-budget';
 export {
   createWorktreePreviews,
-  type WorktreePreviews,
   type WorktreeServed,
   type WorktreeServeInput,
 } from './worktree-preview';
