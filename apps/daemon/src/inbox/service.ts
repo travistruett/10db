@@ -656,6 +656,7 @@ export function createInboxService(deps: {
     ctx: WriteContext,
     item: InboxItemDto,
     answer: InboxAnswer,
+    answerer: Answerer,
   ): (() => void) | undefined;
   /** Acts on an open plan card's answer as `onCheckAnswer` does a check card's, and closes the card the same way. */
   onPlanAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): () => void;
@@ -1016,7 +1017,7 @@ export function createInboxService(deps: {
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Acceptance) deps.onAcceptanceAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Watchpoint)
-          afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer);
+          afterCommit = deps.onWatchpointAnswer?.(ctx, item, answer, answerer);
         // Parking ends the run, so no session is handed the answer: the card closes with it. It is
         // 10db's control over the run, not the builder's answer to the question, so it is no decision
         // either: the question and answer live only on the parked run's notice.
