@@ -106,6 +106,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     yourWatchpointCoverage: () => Promise.resolve([]),
     keepAwake: () => ({ mode: 'while_running', active: false, reachable: false }),
     setKeepAwake: none,
+    offsiteBackup: () => ({ folder: null, found: [], notesFolder: '/notes', last: null }),
+    setOffsiteBackup: none,
     agentSkill: none,
     setAgentSkill: none,
     agentSkillInfo: none,

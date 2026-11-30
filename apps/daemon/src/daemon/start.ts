@@ -3498,6 +3498,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     moves,
     inbox,
     keepAwake,
+    offsite,
     agentSkill,
     admission,
     gateSlots,

@@ -1,7 +1,12 @@
 import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, realpath, rename, stat } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
-import { EventType, OffsiteCopyResult, type OffsiteBackupStatus } from '@10db/contracts';
+import {
+  EventType,
+  DomainError,
+  OffsiteCopyResult,
+  type OffsiteBackupStatus,
+} from '@10db/contracts';
 import {
   copyWithoutSecrets,
   deleteAppSetting,
@@ -29,9 +34,15 @@ const DATABASE_FOLDER = 'database';
 const NOTES_FOLDER = 'notes';
 const PROBE_FILE = '.10db-write-check';
 
-/** The folder can't take the copy: not absolute, not a folder, not a Drive folder found here, or not writable. */
-export class OffsiteFolderRefused extends Error {
+/**
+ * The folder can't take the copy: not absolute, not a folder, not a Drive folder found here, or not writable.
+ * An invalid DomainError, so the API answers 400 with the message.
+ */
+export class OffsiteFolderRefused extends DomainError {
   override readonly name = 'OffsiteFolderRefused';
+  constructor(message: string) {
+    super('invalid', message);
+  }
 }
 
 export interface OffsiteBackup {
