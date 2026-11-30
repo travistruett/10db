@@ -34,6 +34,7 @@ import {
   WorkspaceMode,
   withKindsNamed,
   type BatchId,
+  type HandoffCause,
   type McpToolInputs,
   type ProjectId,
   type SessionId,
@@ -176,6 +177,8 @@ export interface McpDeps {
   showImages?(sessionId: SessionId, images: ToolImages): void;
   /** The lane nobody watches a session runs in, whose questions are answered at once; absent, it asks. */
   awayFor?(sessionId: SessionId): AwayLane | undefined;
+  /** Why 10db asked a session to hand off, or null when it did not ask; absent, a handoff has no cause. */
+  handoffCauseOf?(sessionId: SessionId): HandoffCause | null;
   /**
    * Records the uncommitted edits `from` left under `claim` in the checkout it shares with `grantee`,
    * which was just granted it, as `from`'s, and answers their paths (the runner's `handOverEdits`).
@@ -1584,10 +1587,12 @@ export function createToolHandlers(
         runCommits({ db, git: deps.git }, row, checkout, base, head),
       ]);
       const commits = [...run.commits];
+      const cause = deps.handoffCauseOf?.(sessionId) ?? null;
       return deps.state.write((ctx) => {
         const handoff = insertHandoff(ctx, {
           workstreamId,
           sessionId,
+          cause,
           content,
           gitHead: head,
           gitChangedFiles: changed,

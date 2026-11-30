@@ -188,6 +188,8 @@ export function runFakeLaneSession(
   let takenThisTurn: string[] = [];
   /** A turn is running: a step of it ran and its result has not come. */
   let inTurn = false;
+  /** The turns completed so far, which stand in for the session's calls. */
+  let turns = 0;
   let said = 0;
   let thought = 0;
   // Each scripted tool call is mapped as Claude Code's would be, its before-text read as the session reads it.
@@ -204,6 +206,7 @@ export function runFakeLaneSession(
     if (takenThisTurn.length > 0) emit({ type: 'consumed', uuids: takenThisTurn });
     takenThisTurn = [];
     inTurn = false;
+    turns += 1;
     emit({
       type: 'turn_complete',
       ...(result ? { result } : {}),
@@ -212,6 +215,8 @@ export function runFakeLaneSession(
       inputTokens: 1000,
       outputTokens: 200,
       cachedTokens: 0,
+      cacheWriteTokens: 0,
+      calls: turns,
       costUsd: 0.01,
     });
   };
@@ -849,6 +854,8 @@ export function runFakeExploreSession(
         inputTokens: 100 * number,
         outputTokens: 10 * number,
         cachedTokens: 0,
+        cacheWriteTokens: 0,
+        calls: number,
         costUsd: 0,
       });
     }

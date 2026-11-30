@@ -44,6 +44,8 @@ export interface CodexTurnState {
   latest: TokenCounts;
   /** Whether a turn has started, which fixes the baseline. */
   baselineFixed: boolean;
+  /** The turns this session started: its call count, since Codex reports no per-request figure. */
+  turns: number;
   /** The last rate-limit window seen, which a hard limit takes its reset from. */
   lastLimit: RateLimitEvent | null;
   /**
@@ -64,9 +66,11 @@ export interface CodexTurnState {
   denials: Map<string, ClaudeDenial>;
 }
 
+/** A thread's token figures; `cached` and `cacheWrite` are both parts of `input`. */
 interface TokenCounts {
   input: number;
   cached: number;
+  cacheWrite: number;
   output: number;
 }
 
@@ -74,15 +78,36 @@ export function createTurnState(): CodexTurnState {
   return {
     turnId: null,
     lastText: '',
-    baseline: { input: 0, cached: 0, output: 0 },
-    latest: { input: 0, cached: 0, output: 0 },
+    baseline: { input: 0, cached: 0, cacheWrite: 0, output: 0 },
+    latest: { input: 0, cached: 0, cacheWrite: 0, output: 0 },
     baselineFixed: false,
+    turns: 0,
     lastLimit: null,
     recorded: [],
     texts: new Map(),
     reasoning: new Map(),
     calls: new Map(),
     denials: new Map(),
+  };
+}
+
+type UsageEvent = Extract<SessionEvent, { type: 'usage' }>;
+
+/**
+ * This session's usage so far: the thread's totals less what it held at the first turn. Cache writes
+ * are taken to be part of `inputTokens`, as cached reads are, so they come out of uncached input.
+ */
+function sessionUsage(state: CodexTurnState): UsageEvent {
+  const input = state.latest.input - state.baseline.input;
+  const cached = state.latest.cached - state.baseline.cached;
+  const cacheWrite = state.latest.cacheWrite - state.baseline.cacheWrite;
+  return {
+    type: 'usage',
+    calls: state.turns,
+    uncachedInputTokens: Math.max(0, input - cached - cacheWrite),
+    cacheWriteTokens: cacheWrite,
+    cachedTokens: cached,
+    outputTokens: state.latest.output - state.baseline.output,
   };
 }
 
@@ -218,6 +243,7 @@ export function mapCodexNotification(
       state.turnId = parsed.data.turn.id;
       state.lastText = '';
       state.baselineFixed = true;
+      state.turns += 1;
       state.recorded = [];
       state.texts.clear();
       state.reasoning.clear();
@@ -276,7 +302,7 @@ export function mapCodexNotification(
       const parsed = TurnCompleted.safeParse(n.params);
       if (!parsed.success) return [];
       const text = state.lastText.trim().slice(0, MAX_STEP_SUMMARY);
-      const cached = state.latest.cached - state.baseline.cached;
+      const usage = sessionUsage(state);
       const completed = parsed.data.turn.status === 'completed';
       const result = completed ? {} : { result: 'error' as const };
       // A turn that failed or was stopped before the model answered took none of what it recorded.
@@ -290,9 +316,11 @@ export function mapCodexNotification(
           type: 'turn_complete',
           ...result,
           ...(text === '' ? {} : { text }),
-          inputTokens: state.latest.input - state.baseline.input - cached,
-          outputTokens: state.latest.output - state.baseline.output,
-          cachedTokens: cached,
+          inputTokens: state.latest.input - state.baseline.input - usage.cachedTokens,
+          outputTokens: usage.outputTokens,
+          cachedTokens: usage.cachedTokens,
+          cacheWriteTokens: usage.cacheWriteTokens,
+          calls: usage.calls,
           costUsd: 0,
         },
       ];
@@ -343,17 +371,21 @@ export function mapCodexNotification(
       state.latest = {
         input: total.inputTokens ?? 0,
         cached: total.cachedInputTokens ?? 0,
+        cacheWrite: total.cacheWriteInputTokens ?? 0,
         output: total.outputTokens ?? 0,
       };
       if (!state.baselineFixed) state.baseline = state.latest;
+      // The usage goes first, so a reading of the context finds the session's tokens up to it.
+      const usage = sessionUsage(state);
       // Without a window there is no share to show; a 0% ring would claim an empty context.
       if (
         modelContextWindow === null ||
         modelContextWindow === undefined ||
         modelContextWindow <= 0
       )
-        return [];
+        return [usage];
       return [
+        usage,
         contextEvent({
           totalTokens: last.totalTokens,
           maxTokens: modelContextWindow,

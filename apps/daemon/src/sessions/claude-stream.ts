@@ -20,13 +20,117 @@ export interface ClaudeStreamState {
   readonly streamed: Set<string>;
   /** For a message that didn't stream: how many of its text frames came, which numbers the next. */
   readonly textFrames: Map<string, number>;
+  /** The session's own model calls and their tokens. */
+  readonly usage: UsageTally;
 }
+
+type UsageEvent = Extract<SessionEvent, { type: 'usage' }>;
+
+/** One model call's tokens, or a sum of them. */
+type UsageFigures = Omit<UsageEvent, 'type' | 'calls'>;
+
+/**
+ * The session's own assistant messages so far. Claude Code sends one message as several frames,
+ * each with the message's usage as it stood, so a message counts once and keeps its largest figures.
+ */
+interface UsageTally {
+  calls: number;
+  /** The messages before the current one, summed. */
+  closed: UsageFigures;
+  current: { readonly messageId: string; figures: UsageFigures } | null;
+}
+
+const NO_USAGE: UsageFigures = {
+  uncachedInputTokens: 0,
+  cacheWriteTokens: 0,
+  cachedTokens: 0,
+  outputTokens: 0,
+};
 
 /** The streamed messages a session remembers, oldest first; a finished frame follows its stream at once. */
 const STREAMED_KEPT = 256;
 
 export function createClaudeStreamState(): ClaudeStreamState {
-  return { messageId: null, blocks: new Map(), streamed: new Set(), textFrames: new Map() };
+  return {
+    messageId: null,
+    blocks: new Map(),
+    streamed: new Set(),
+    textFrames: new Map(),
+    usage: { calls: 0, closed: NO_USAGE, current: null },
+  };
+}
+
+function usageEvent(tally: UsageTally): UsageEvent {
+  const now = tally.current?.figures ?? NO_USAGE;
+  return {
+    type: 'usage',
+    calls: tally.calls,
+    uncachedInputTokens: tally.closed.uncachedInputTokens + now.uncachedInputTokens,
+    cacheWriteTokens: tally.closed.cacheWriteTokens + now.cacheWriteTokens,
+    cachedTokens: tally.closed.cachedTokens + now.cachedTokens,
+    outputTokens: tally.closed.outputTokens + now.outputTokens,
+  };
+}
+
+/** Each figure the larger of the two: a later frame of a message restates its usage, never adds to it. */
+function largest(held: UsageFigures, seen: UsageFigures): UsageFigures {
+  return {
+    uncachedInputTokens: Math.max(held.uncachedInputTokens, seen.uncachedInputTokens),
+    cacheWriteTokens: Math.max(held.cacheWriteTokens, seen.cacheWriteTokens),
+    cachedTokens: Math.max(held.cachedTokens, seen.cachedTokens),
+    outputTokens: Math.max(held.outputTokens, seen.outputTokens),
+  };
+}
+
+function rose(held: UsageFigures, next: UsageFigures): boolean {
+  return (
+    next.uncachedInputTokens > held.uncachedInputTokens ||
+    next.cacheWriteTokens > held.cacheWriteTokens ||
+    next.cachedTokens > held.cachedTokens ||
+    next.outputTokens > held.outputTokens
+  );
+}
+
+/**
+ * Folds one of the session's own assistant frames into its usage. A frame of a new message is a new
+ * call; the session's usage so far comes back when it rose, else null.
+ */
+export function tallyAssistantUsage(
+  state: ClaudeStreamState,
+  messageId: string,
+  usage: {
+    readonly input_tokens: number;
+    readonly output_tokens: number;
+    readonly cache_creation_input_tokens: number | null;
+    readonly cache_read_input_tokens: number | null;
+  },
+): UsageEvent | null {
+  const tally = state.usage;
+  const seen: UsageFigures = {
+    uncachedInputTokens: usage.input_tokens,
+    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+    cachedTokens: usage.cache_read_input_tokens ?? 0,
+    outputTokens: usage.output_tokens,
+  };
+  const current = tally.current;
+  if (current?.messageId !== messageId) {
+    if (current !== null) tally.closed = sumOf(tally.closed, current.figures);
+    tally.calls += 1;
+    tally.current = { messageId, figures: seen };
+    return usageEvent(tally);
+  }
+  if (!rose(current.figures, seen)) return null;
+  current.figures = largest(current.figures, seen);
+  return usageEvent(tally);
+}
+
+function sumOf(a: UsageFigures, b: UsageFigures): UsageFigures {
+  return {
+    uncachedInputTokens: a.uncachedInputTokens + b.uncachedInputTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    cachedTokens: a.cachedTokens + b.cachedTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+  };
 }
 
 // The Messages API's streaming events, checked loosely: only the fields 10db reads.
@@ -51,6 +155,10 @@ const StreamEvent = z.union([
     ]),
   }),
   z.looseObject({ type: z.literal('content_block_stop'), index: Index }),
+  z.looseObject({
+    type: z.literal('message_delta'),
+    usage: z.looseObject({ output_tokens: z.int().nonnegative().optional() }).optional(),
+  }),
 ]);
 
 /** One partial-message frame as session events; a subagent's frames, and every other event, give none. */
@@ -110,6 +218,15 @@ export function mapClaudeStreamEvent(
       state.blocks.delete(event.index);
       if (block?.kind !== 'text') return [];
       return [{ type: 'message', itemId: block.itemId, text: block.text }];
+    }
+    case 'message_delta': {
+      // The delta names no message: it is the streaming one's, counted only once a frame of it has.
+      const output = event.usage?.output_tokens;
+      const current = state.usage.current;
+      if (output === undefined || current?.messageId !== state.messageId) return [];
+      if (output <= current.figures.outputTokens) return [];
+      current.figures = { ...current.figures, outputTokens: output };
+      return [usageEvent(state.usage)];
     }
   }
 }
