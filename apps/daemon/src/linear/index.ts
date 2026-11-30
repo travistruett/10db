@@ -3,7 +3,7 @@ export { subscribeLinearEvents } from './reporter-events';
 export { reporterSettings } from './reporter-settings';
 export { createConventionReader, type ConventionReader } from './convention-read';
 export { createLinearReporter, type LinearReporter } from './reporter';
-export { createLinearReconciler, type LinearReconciler } from './reconcile';
+export { createLinearReconciler } from './reconcile';
 export { reporterHooks, type ReporterLaunch, type ReporterPrepared } from './reporter-owner';
 export { reporterConversations } from './reporter-conversation';
 export { answerReporterCard } from './reporter-inbox';
