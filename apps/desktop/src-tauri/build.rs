@@ -7,7 +7,7 @@ fn main() {
             "host_state",
             "save_host",
             "select_host",
-            "forget_host_token",
+            "reject_host_token",
             "remove_host",
             "startup_status",
             "open_sidecar_log",

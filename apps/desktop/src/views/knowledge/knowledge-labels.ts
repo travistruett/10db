@@ -71,10 +71,10 @@ export function shortDateText(iso: string, now: Date = new Date()): string {
 }
 export const dateTimeText = (iso: string): string => dayjs(iso).format('D MMM YYYY, HH:mm');
 
-/** The builder is `me` in the daemon's records; an agent is `agent:<session>`. */
+/** The builder is `me` in the daemon's records; an agent is `agent` or `agent:<session>`. */
 export function whoText(by: string | null): string {
   if (by === null || by === 'me' || by === 'builder') return 'you';
-  return by.startsWith('agent:') ? 'an agent' : by;
+  return by === 'agent' || by.startsWith('agent:') ? 'an agent' : by;
 }
 
 /** Tools that write on the builder's behalf and are Claude Code (`builder_mcp` is its 10db tools). */

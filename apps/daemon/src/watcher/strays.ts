@@ -1,7 +1,7 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
 import { classifyPath } from '../guard';
 import { guardrailOf } from '../guardrails';
-import { isInsideClaudeCodeBookkeeping } from '../git';
+import { isGitHousekeeping, isInsideClaudeCodeBookkeeping } from '../git';
 
 /** More strays than this in one batch become a single card. */
 export const STRAY_BULK_THRESHOLD = 50;
@@ -24,7 +24,12 @@ const SENSITIVE_BASENAME = /^\.env(\..+)?$/;
  */
 export function isSensitivePath(rel: string): boolean {
   if (isInsideClaudeCodeBookkeeping(rel)) return false;
-  if (SENSITIVE_DIRECTORIES.some((dir) => rel === dir || rel.startsWith(`${dir}/`))) return true;
+  // Git's own upkeep inside a sensitive directory (`.git/info/refs`) is carved out of the directory test only.
+  if (
+    !isGitHousekeeping(rel) &&
+    SENSITIVE_DIRECTORIES.some((dir) => rel === dir || rel.startsWith(`${dir}/`))
+  )
+    return true;
   if (SENSITIVE_FILES.some((file) => file === rel)) return true;
   if (rel === '.git/config.worktree' || WORKTREE_CONFIG.test(rel)) return true;
   return SENSITIVE_BASENAME.test(rel.slice(rel.lastIndexOf('/') + 1));
@@ -85,17 +90,6 @@ export function isConfigFile(rel: string): boolean {
   return rel === '.git/config' || rel === '.git/config.worktree' || WORKTREE_CONFIG.test(rel);
 }
 const WORKTREE_CONFIG = /^\.git\/worktrees\/[^/]+\/config\.worktree$/;
-
-/** Splits items so sensitive paths can get their own cards and never fold into a bulk card. */
-export function splitSensitive<T>(
-  items: readonly T[],
-  pathOf: (item: T) => string,
-): { sensitive: T[]; ordinary: T[] } {
-  const sensitive: T[] = [];
-  const ordinary: T[] = [];
-  for (const item of items) (isSensitivePath(pathOf(item)) ? sensitive : ordinary).push(item);
-  return { sensitive, ordinary };
-}
 
 /** Churn that is never the agent's work: git's own bookkeeping at the repo root, and Finder droppings. */
 export function isAlwaysIgnored(rel: string): boolean {

@@ -6,6 +6,9 @@
   window is in sight (`ScreenClaimInput`; none reads as visible). `broker.ts` hands a request to a visible window
   first, oldest first; with only hidden ones asking it holds the request for `VISIBLE_WINDOW_GRACE_MS`, and while a
   visible window still has a claimed request open, then hands it to a hidden one, which refuses. One grace timer per
-  held request; the request's own 20 s limit still ends it. A device's claim answers `token: 'window'`
+  held request; the request's own 20 s limit still ends it. The claim route names the asking window (`this_mac`,
+  or `device:<id>`): a window draws one request at a time and asks again only once it has answered, so its ask
+  while it still holds an unanswered request means the long-poll that carried it died, and the broker puts that
+  request back (`putBack`) for this ask. A claim whose request aborted as it was handed releases the request. A device's claim answers `token: 'window'`
   (`WINDOW_READS`): the render token stays here, and the device's frame reads with its window's token and
   `Tendb-Screen-Read: 1`, which `api/credential.ts` turns into the render principal, so `render-access.ts` holds it.

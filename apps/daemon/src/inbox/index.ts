@@ -37,6 +37,8 @@ export { leftWithBuilder } from './builder-card';
 export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
+export { createStatusSweep } from './status-sweep';
+export { STATUS_ESCALATES_AFTER_MS, type StatusEscalation } from './status-escalation';
 export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
   applySignInSetupChoice,
@@ -59,6 +61,8 @@ export {
   fileProposalByItself,
   planReviewRoute,
   proposalCardBody,
+  proposalOwns,
+  ProposalChoice,
   proposalFiling,
   raisedAsCardLine,
 } from './proposal-task';
@@ -80,6 +84,7 @@ export {
 export {
   isTrusted,
   readSmallFile,
+  isSensitiveStray,
   sensitiveDetail,
   shaOf,
   shortSha,
@@ -90,6 +95,7 @@ export {
   trustOptions,
   TrustChoice,
 } from './trusted-writes';
+export { failureCauseLine } from './failure-cause';
 export { flagFailedRun, noteOnFailedCard, withdrawFailedCard } from './failed-card';
 export {
   createOutOfMovesAnswers,
@@ -104,6 +110,7 @@ export {
   BY_ANSWER,
   CardTier,
   decidedByBuilder,
+  decidedByRule,
   type CardClosesWhen,
   type StoredTier,
 } from './card-tier';
@@ -114,3 +121,9 @@ export {
 } from './pass-localhost-card';
 export { fitNoticeKey, postNotice, type NoticeInput } from './notice';
 export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
+export {
+  applyRepeatFindingsAnswer,
+  REPEAT_FINDINGS_DETAIL,
+  RepeatFindingsChoice,
+  RepeatFindingsDetail,
+} from './repeat-findings-detail';

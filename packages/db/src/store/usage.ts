@@ -84,6 +84,8 @@ export function selfStartedToday(
       and(
         eq(schema.workstreams.projectId, projectId),
         eq(schema.sessions.selfStarted, true),
+        // A session that ended before any prompt ran nothing and spent nothing: it is not the day's work.
+        sql`coalesce(${schema.sessions.exitReason}, '') not like '%:unsent' and coalesce(${schema.sessions.exitReason}, '') not like '%:noprompt'`,
         gte(schema.sessions.startedAt, day.start),
         lt(schema.sessions.startedAt, day.end),
       ),

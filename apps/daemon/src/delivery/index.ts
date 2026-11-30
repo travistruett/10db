@@ -91,7 +91,9 @@ export { StartChoice } from './cards';
 export { createWorktreeCardAnswers } from './worktree-card';
 export { resolveBranchReadyCards } from './branch-ready';
 export {
+  resolveCoveredFindingCards,
   resolveFinishedFailedCards,
+  resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
 } from './stale-cards';
@@ -110,8 +112,13 @@ export {
 export { recoverBatches } from './recover';
 export { moveRetiredLandings } from './retired-landings';
 export { checkoutChanges, workstreamChanges } from './workstream-changes';
-export { diffOfRanges, runCommits, sharesBatchWorktree } from './run-commits';
-export { runBaseRef } from './base-ref';
+export {
+  diffOfRanges,
+  filesOfRanges,
+  ownChangedPaths,
+  runCommits,
+  sharesBatchWorktree,
+} from './run-commits';
 export {
   allCheckouts,
   checkoutOf,

@@ -204,7 +204,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     lines: [],
     question: null,
     guidance:
-      'Check that every change is additive, that nothing is removed or narrowed, and that callers are updated.',
+      'Check that nothing is removed or narrowed without its callers updated, and that nothing outside this repository breaks.',
     knowledge: [],
     loudness: WatchpointLoudness.Ask,
     starter: 'contracts',
@@ -347,11 +347,11 @@ export const INITIAL_WATCHPOINTS: readonly Watchpoint[] = STARTER_WATCHPOINTS.fi
  * The starters' revision now. A list saved before revisions existed counts as revision 1; every save stamps the
  * current one, so a revision is applied to a list once and a builder's later choice is never undone by it.
  */
-export const STARTER_REVISION = 2;
+export const STARTER_REVISION = 3;
 
 /**
- * The starters as first shipped, at show, for those whose loudness later changed. A builder's copy that still equals
- * the old version field for field takes the starter's new loudness; an edited copy is left as the builder made it.
+ * The starters as an earlier revision shipped them, for those whose loudness or guidance later changed. A builder's
+ * copy that still equals the old version field for field takes the starter's new loudness and guidance; an edited copy is left as the builder made it.
  * The old versions are literals: a later edit to a starter must not stop the upgrade.
  */
 export const STARTER_WATCHPOINT_REVISIONS: readonly {
@@ -396,6 +396,22 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       starter: 'contracts',
     },
   },
+  {
+    since: 3,
+    was: {
+      key: 'contracts',
+      label: 'Contracts and API',
+      why: 'Other code and other people depend on these shapes, and a break reaches them late.',
+      globs: ['**/contracts/**', '**/*.proto', '**/openapi*.{yaml,json}', '**/schema.graphql'],
+      lines: [],
+      question: null,
+      guidance:
+        'Check that every change is additive, that nothing is removed or narrowed, and that callers are updated.',
+      knowledge: [],
+      loudness: WatchpointLoudness.Ask,
+      starter: 'contracts',
+    },
+  },
 ];
 
 const sameWatchpoint = (a: Watchpoint, b: Watchpoint): boolean =>
@@ -414,7 +430,26 @@ const sameWatchpoint = (a: Watchpoint, b: Watchpoint): boolean =>
   a.knowledge.every((k, i) => k === b.knowledge[i]);
 
 /**
- * The stored list with each unedited copy of a starter moved to the starter's current loudness, for the revisions
+ * Whether a watchpoint, as a hit records it, is a starter as 10db ships it or shipped it: its key names a starter and
+ * its words and loudness are one revision's. A hit does not keep the globs, so an edit to only those is not seen.
+ */
+export function isUnchangedStarter(
+  entry: Pick<Watchpoint, 'key' | 'label' | 'why' | 'guidance' | 'loudness'>,
+): boolean {
+  const starter = STARTER_WATCHPOINTS.find((w) => w.key === entry.key);
+  const shipped = [starter, ...STARTER_WATCHPOINT_REVISIONS.map((r) => r.was)];
+  return shipped.some(
+    (w) =>
+      w?.key === entry.key &&
+      w.label === entry.label &&
+      w.why === entry.why &&
+      w.guidance === entry.guidance &&
+      w.loudness === entry.loudness,
+  );
+}
+
+/**
+ * The stored list with each unedited copy of a starter moved to the starter's current loudness and guidance, for the revisions
  * newer than the one the list was saved at (1 when it carries none).
  */
 export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): Watchpoint[] {
@@ -424,7 +459,7 @@ export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): 
     );
     if (revision === undefined) return entry;
     const now = STARTER_WATCHPOINTS.find((w) => w.key === entry.key);
-    return now === undefined ? entry : { ...entry, loudness: now.loudness };
+    return now === undefined ? entry : { ...entry, loudness: now.loudness, guidance: now.guidance };
   });
 }
 

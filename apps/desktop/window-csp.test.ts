@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { SHARE_PORT_DEFAULT } from '@10db/contracts';
 import { z } from 'zod';
 import config from './vite.config';
-import { IMG_SRC_DIRECTIVE, windowConnectSrc, windowImgSrc } from './window-csp';
+import {
+  CspDirectiveMissingError,
+  IMG_SRC_DIRECTIVE,
+  windowConnectSrc,
+  windowImgSrc,
+} from './window-csp';
 
 const TauriConf = z.object({ app: z.object({ security: z.object({ csp: z.string() }) }) });
 
@@ -36,6 +41,7 @@ describe('the window CSP', () => {
   });
 
   it('refuses a policy with no img-src, rather than serve a page with none', () => {
+    expect(() => windowImgSrc("default-src 'self'")).toThrow(CspDirectiveMissingError);
     expect(() => windowImgSrc("default-src 'self'")).toThrow('img-src');
   });
 
