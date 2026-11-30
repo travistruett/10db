@@ -8,6 +8,12 @@ import { prepareCommandEnv, withCopyId, withoutTempDirPaths } from './command-en
 import { dockerAccess, dockerEnvNames } from './docker-access';
 import { deniedEnvNames } from './env-allowlist';
 import { createLaneEnvFile, removeLaneEnvFile } from './env-file';
+import {
+  endSessionContainers,
+  socketEngine,
+  type ContainerEngine,
+  type EngineContainer,
+} from './lane-containers';
 import { claudeProtectedPaths, SYSTEM_DOC_ROOTS, type FileAccessContext } from './file-access';
 import {
   sandboxMcpServers,
@@ -300,7 +306,16 @@ export interface LaneSandboxDeps extends Omit<ProjectAccessDeps, 'tmpRoot'> {
    * in the session's own copy.
    */
   readonly worktreeRoot: string;
+  /**
+   * The container engine behind a session's Docker sockets, which its end stops containers through;
+   * the engine's own sockets by default. Tests pass a fake.
+   */
+  readonly containers?: (sockets: readonly string[]) => ContainerEngine;
 }
+
+/** How the log names a container: its first name, or its id, and its image. */
+const containerLabel = (container: EngineContainer): string =>
+  `${container.names[0] ?? container.id} (${container.image})`;
 
 /** What the log is told when a session's process watch fails, by what it could not do. */
 const WATCH_FAILURES: Readonly<Record<LaneProcessFailure, string>> = {
@@ -407,6 +422,9 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
   const ledgers = deps.ledgers ?? createLedgerSweep(filesRoot, processDeps);
   return {
     async forSession(input) {
+      const now = (): number => deps.clock?.now().getTime() ?? Date.now();
+      // A container the engine created before this is never the session's.
+      const sessionStart = now();
       const roots: SessionRoots = { temp: input.tempRoot ?? tmpRoot, files: filesRoot };
       // The session's own root is one lanes write, whether or not the daemon listed it.
       const laneRoots = [...new Set([...laneRootsOf({ ...deps, tmpRoot }), roots.temp])];
@@ -507,6 +525,44 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             );
           },
         });
+        // A container the session's commands started runs in the engine, outside every process
+        // tree. One tied to the temp dir, or to the checkout when that is the session's own copy, is
+        // stopped (never removed); one tied only to a folder others share is named in the log, since
+        // the builder runs their own containers there.
+        const engine = docker === null ? null : (deps.containers ?? socketEngine)(docker.sockets);
+        const ownCopy =
+          input.copyId != null ||
+          isEqualOrUnder(checkout, deps.worktreeRoot) ||
+          isEqualOrUnder(realPathOr(checkout), realPathOr(deps.worktreeRoot));
+        let engineTold = false;
+        const endContainers = async (since: number): Promise<void> => {
+          if (engine === null) return;
+          const ending = await endSessionContainers(engine, {
+            since,
+            checkout: [...new Set([checkout, realPathOr(checkout)])],
+            tempDirs: [...new Set([tmpDir, realPathOr(tmpDir)])],
+            ownCopy,
+          });
+          if (ending.named.length > 0)
+            deps.log?.warn(
+              { projectId: input.project.id, containers: ending.named.map(containerLabel) },
+              'a lane session started containers in a folder others share, so they were left running',
+            );
+          if (ending.failures.length > 0 && !engineTold) {
+            engineTold = true;
+            deps.log?.warn(
+              {
+                projectId: input.project.id,
+                failures: ending.failures.map(({ what, error }) => ({
+                  what,
+                  err: error instanceof Error ? error.message : String(error),
+                })),
+              },
+              'the container engine could not list or stop what a lane session started, so those containers may still run',
+            );
+          }
+        };
+        let markedAt: number | null = null;
         // The file carries every variable; the session env, which Claude Code and its own git run
         // with outside the sandbox, leaves out those that name a path the lane can write.
         const env: Record<string, string> = {
@@ -665,12 +721,28 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             providerSessionId = id;
           },
           trackProcesses: (root) => watch.track(root),
-          endProcesses: () => watch.end(),
+          // Containers are ended whatever the watch does, and never mask its rejection.
+          async endProcesses() {
+            try {
+              await watch.end();
+            } finally {
+              await endContainers(sessionStart);
+            }
+          },
           processMembers: () => watch.members(),
           markOwn: () => {
+            markedAt ??= now();
             watch.markOwn();
           },
-          endJobs: () => watch.endJobs(),
+          // A turn's containers are those created since the mark, so one the session's own start
+          // brought up (a Docker-based MCP server) runs on until the session ends.
+          async endJobs() {
+            try {
+              await watch.endJobs();
+            } finally {
+              if (markedAt !== null) await endContainers(markedAt);
+            }
+          },
           dispose() {
             disposed ??= removeAllAsync([
               () => ownMcp.dispose(),
