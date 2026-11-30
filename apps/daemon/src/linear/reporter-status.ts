@@ -2,59 +2,97 @@ import {
   LinearEventKind,
   LinearPostState,
   LinearStatusType,
+  LinearTransition,
   ToolCallStatus,
+  WorkstreamState,
   type LinearPostDto,
+  type LinearStatusStep,
   type LinearTeamStatus,
   type ToolCallView,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { linearCalls } from './reporter-reach';
 
-// Which Linear status an update moves its issue to, picked from the team's own statuses by type and
-// position, with the name only breaking a tie. Pure: it reads nothing, and it is the one place the
-// default moves are decided: `report_linear_post` answers the reporter the move it picks, and the reporter's
-// guard lets only that status be set.
+// Which Linear status, and which label, an update moves its issue to: the project's convention when it names
+// the update's transition, else a default picked from the team's own statuses by type and position, with the
+// name only breaking a tie. Pure: it reads nothing, and it is the one place the moves are decided:
+// `report_linear_post` answers the reporter the move it picks, and the reporter's guard lets only that status
+// and that label be set.
 
 type TeamStatus = LinearTeamStatus;
 
-/** What a default move aims at, before the team's statuses say which status that is. */
-export const StatusAim = {
-  /** The team's first started-type status. */
-  FirstStarted: 'first_started',
-  /** A started-type status after the first one, one a review sits in. */
-  ReviewLike: 'review_like',
-} as const;
-export type StatusAim = (typeof StatusAim)[keyof typeof StatusAim];
-
-/** The aim an event has by default, or null when the event moves no status. */
-export function statusAimOf(event: LinearEventKind): StatusAim | null {
-  switch (event) {
+/** The state change an update tells, or null when it moves no status: a verdict, or a run that ended done. */
+export function transitionOf(post: {
+  readonly event: LinearEventKind;
+  readonly detail: Readonly<Record<string, unknown>>;
+}): LinearTransition | null {
+  switch (post.event) {
     case LinearEventKind.RunStarted:
-      return StatusAim.FirstStarted;
-    case LinearEventKind.PrOpened:
-    case LinearEventKind.Landed:
-      return StatusAim.ReviewLike;
+      return LinearTransition.Started;
     case LinearEventKind.Waiting:
-    case LinearEventKind.Verdict:
-    case LinearEventKind.Ended:
+      return LinearTransition.Waiting;
+    case LinearEventKind.PrOpened:
+      return LinearTransition.Review;
     case LinearEventKind.PrMerged:
+    case LinearEventKind.Landed:
+      return LinearTransition.Landed;
+    case LinearEventKind.Ended: {
+      const to = post.detail['to'];
+      if (to === WorkstreamState.Failed) return LinearTransition.Failed;
+      if (to === WorkstreamState.Cancelled) return LinearTransition.Cancelled;
+      return null;
+    }
+    case LinearEventKind.Verdict:
       return null;
   }
 }
 
-/** The default moves in words, the one wording the reporter's brief carries. */
-export const STATUS_AIM_TEXT: Readonly<Record<StatusAim, string>> = {
-  [StatusAim.FirstStarted]:
+/** The default moves in words, the one wording the reporter's brief carries; null where the default is none. */
+const DEFAULT_MOVE_TEXT: Readonly<Record<LinearTransition, string | null>> = {
+  [LinearTransition.Started]:
     "the team's first started-type status (the one whose name says progress; Linear lists no order), only when the issue is in a triage, backlog or unstarted type; no move when the team's names don't say which that is",
-  [StatusAim.ReviewLike]:
+  [LinearTransition.Review]:
     "the team's review-like started-type status (the one whose name says review), only when the issue is not already at or past it; no move when the team has no such status",
+  [LinearTransition.Landed]:
+    "the team's review-like started-type status (the one whose name says review), only when the issue is not already at or past it; no move when the team has no such status",
+  [LinearTransition.Failed]:
+    "the team's first unstarted-type status, only when the issue is in a started status 10db set",
+  [LinearTransition.Cancelled]:
+    "the team's first unstarted-type status, only when the issue is in a started status 10db set",
+  [LinearTransition.Waiting]: null,
 };
+
+/** An update's status move in words for the reporter's brief: the convention's step, the default, or none. */
+export function moveText(
+  transition: LinearTransition | null,
+  step: LinearStatusStep | undefined,
+): string {
+  if (transition === null) return 'none';
+  if (step === undefined) {
+    const text = DEFAULT_MOVE_TEXT[transition];
+    return text === null ? 'none' : `to ${text}`;
+  }
+  const parts = [
+    step.state === null ? null : `to the status named ${step.state}`,
+    step.label === null ? null : `adding the label ${step.label}`,
+  ].filter((p) => p !== null);
+  return parts.length === 0 ? 'none' : `${parts.join(', ')} (the project's convention)`;
+}
+
+/** What an update sets on the issue: a status of its team, a label to add, or both. */
+export interface StatusMove {
+  readonly state: string | null;
+  readonly label: string | null;
+}
 
 const BEFORE_STARTED: ReadonlySet<string> = new Set([
   LinearStatusType.Triage,
   LinearStatusType.Backlog,
   LinearStatusType.Unstarted,
 ]);
+
+/** The types 10db moves an issue from: a closed issue, or one of a type Linear adds later, stays where it is. */
+const MOVABLE: ReadonlySet<string> = new Set([...BEFORE_STARTED, LinearStatusType.Started]);
 
 const REVIEW_NAME = /review/i;
 const PROGRESS_NAME = /progress/i;
@@ -105,6 +143,13 @@ function reviewLike(current: TeamStatus, statuses: readonly TeamStatus[]): TeamS
   return sameStatus(current, first) || sitsBefore(current, target) === true ? target : null;
 }
 
+/** The team's first unstarted-type status: the lowest position, or the only one when none shows a position. */
+function firstUnstarted(statuses: readonly TeamStatus[]): TeamStatus | null {
+  const unstarted = statuses.filter((s) => s.type === LinearStatusType.Unstarted);
+  if (positioned(unstarted)) return [...unstarted].sort(byPosition)[0] ?? null;
+  return unstarted.length === 1 ? (unstarted[0] ?? null) : null;
+}
+
 /** The status name 10db last set on the issue: the newest recorded row that set one, or null when none did. */
 export function lastStatusSet(
   rows: readonly Pick<LinearPostDto, 'state' | 'statusSet' | 'recordedAt'>[],
@@ -142,12 +187,38 @@ export function appliedStatuses(
   return applied;
 }
 
+/** The default status a transition moves to from `current`, or null to leave it. */
+function defaultMove(
+  transition: LinearTransition,
+  current: TeamStatus,
+  statuses: readonly TeamStatus[],
+  tenDbSetCurrent: boolean,
+): TeamStatus | null {
+  switch (transition) {
+    case LinearTransition.Started:
+      return BEFORE_STARTED.has(current.type) ? firstStarted(statuses) : null;
+    case LinearTransition.Review:
+    case LinearTransition.Landed:
+      return reviewLike(current, statuses);
+    case LinearTransition.Failed:
+    case LinearTransition.Cancelled:
+      // Back to before the work began, only from a started status 10db itself set: a status the builder chose
+      // stays theirs.
+      return isStarted(current) && tenDbSetCurrent ? firstUnstarted(statuses) : null;
+    case LinearTransition.Waiting:
+      return null;
+  }
+}
+
 /**
- * The status an update moves the issue to, or null to leave it. Never earlier in position or type than
- * the issue's current status, never to or from a completed, canceled or any other type past started, and
- * nothing when the builder moved the issue since 10db's last set (`lastSet` is the name 10db last set before
- * this run, null when it never has). A status with no position sits in an unknown order, so only its type and
- * name place it.
+ * What an update sets on the issue, or null to leave it. `step` is the project's convention for the transition:
+ * its status, found by name in any case (a name the team lacks moves nothing), and its label. With no step, the
+ * default: never earlier in position or type than the issue's current status, and never to a completed or
+ * canceled type. Either way nothing moves from a completed, canceled or any other type past started, or when the
+ * builder moved the issue since 10db's last set (`lastSet` is the name 10db last set before this run, null when it
+ * never has). A status the issue is already in is not set again, so a retry moves nothing twice; its label is
+ * still given, since adding a label the issue has changes nothing. A status with no position sits in an unknown
+ * order, so only its type and name place it.
  *
  * `runPick` is the status this run already picked for another of its updates. A run reads the issue once, so
  * the `current` its later updates carry is from before that pick: the pick is where the issue is, or is about
@@ -155,25 +226,36 @@ export function appliedStatuses(
  * status, and one that reports the landing first never goes back to the first started status.
  */
 export function pickStatusMove(input: {
-  readonly event: LinearEventKind;
+  readonly transition: LinearTransition;
+  readonly step?: LinearStatusStep | undefined;
   readonly current: TeamStatus;
   readonly statuses: readonly TeamStatus[];
   readonly lastSet: string | null;
   readonly runPick?: string | null;
-}): TeamStatus | null {
-  const { event, statuses, lastSet } = input;
+}): StatusMove | null {
+  const { transition, step, statuses, lastSet } = input;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
   // A run that already picked a status found the issue where 10db left it; only its first pick asks.
   if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;
   const current = picked ?? input.current;
-  switch (statusAimOf(event)) {
-    case StatusAim.FirstStarted: {
-      if (!BEFORE_STARTED.has(current.type)) return null;
-      return firstStarted(statuses);
-    }
-    case StatusAim.ReviewLike:
-      return reviewLike(current, statuses);
-    case null:
-      return null;
+  if (!MOVABLE.has(current.type)) return null;
+  if (step === undefined) {
+    const target = defaultMove(
+      transition,
+      current,
+      statuses,
+      picked !== undefined || lastSet === current.name,
+    );
+    return target === null || sameStatus(target, current)
+      ? null
+      : { state: target.name, label: null };
   }
+  let state: string | null = null;
+  if (step.state !== null) {
+    const wanted = step.state.toLowerCase();
+    const target = statuses.find((s) => s.name.toLowerCase() === wanted);
+    if (target === undefined) return null;
+    state = sameStatus(target, current) ? null : target.name;
+  }
+  return state === null && step.label === null ? null : { state, label: step.label };
 }

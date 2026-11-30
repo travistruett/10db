@@ -1,12 +1,15 @@
 import {
   LinearEventKind,
   LinearStatusType,
+  LinearTransition,
   ToolCallStatus,
+  WorkstreamState,
+  type LinearStatusStep,
   type LinearTeamStatus as TeamStatus,
   type ToolCallView,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { appliedStatuses, pickStatusMove } from './reporter-status';
+import { appliedStatuses, pickStatusMove, transitionOf } from './reporter-status';
 
 const status = (name: string, type: LinearStatusType, position: number): TeamStatus => ({
   name,
@@ -31,14 +34,14 @@ const at = (name: string): TeamStatus => {
   return found;
 };
 
-const move = (event: LinearEventKind, current: string, lastSet: string | null = null) =>
-  pickStatusMove({ event, current: at(current), statuses: TEAM, lastSet })?.name ?? null;
+const move = (transition: LinearTransition, current: string, lastSet: string | null = null) =>
+  pickStatusMove({ transition, current: at(current), statuses: TEAM, lastSet })?.state ?? null;
 
 describe('pickStatusMove', () => {
   it('moves an issue not yet started to the first started status when the run starts', () => {
-    expect(move(LinearEventKind.RunStarted, 'Triage')).toBe('In Progress');
-    expect(move(LinearEventKind.RunStarted, 'Backlog')).toBe('In Progress');
-    expect(move(LinearEventKind.RunStarted, 'Todo')).toBe('In Progress');
+    expect(move(LinearTransition.Started, 'Triage')).toBe('In Progress');
+    expect(move(LinearTransition.Started, 'Backlog')).toBe('In Progress');
+    expect(move(LinearTransition.Started, 'Todo')).toBe('In Progress');
     // Linear's MCP server lists no positions, in no fixed order: the names place the two started statuses.
     const unordered: TeamStatus[] = [
       { name: 'In Review', type: LinearStatusType.Started },
@@ -46,16 +49,18 @@ describe('pickStatusMove', () => {
       { name: 'Backlog', type: LinearStatusType.Backlog },
       { name: 'Duplicate', type: 'duplicate' },
     ];
-    const pick = (event: LinearEventKind, name: string) => {
+    const pick = (transition: LinearTransition, name: string) => {
       const current = unordered.find((s) => s.name === name);
       if (current === undefined) throw new Error(name);
-      return pickStatusMove({ event, current, statuses: unordered, lastSet: null })?.name ?? null;
+      return (
+        pickStatusMove({ transition, current, statuses: unordered, lastSet: null })?.state ?? null
+      );
     };
-    expect(pick(LinearEventKind.RunStarted, 'Backlog')).toBe('In Progress');
-    expect(pick(LinearEventKind.Landed, 'Backlog')).toBe('In Review');
-    expect(pick(LinearEventKind.Landed, 'In Progress')).toBe('In Review');
-    expect(pick(LinearEventKind.Landed, 'In Review')).toBeNull();
-    expect(pick(LinearEventKind.Landed, 'Duplicate')).toBeNull();
+    expect(pick(LinearTransition.Started, 'Backlog')).toBe('In Progress');
+    expect(pick(LinearTransition.Landed, 'Backlog')).toBe('In Review');
+    expect(pick(LinearTransition.Landed, 'In Progress')).toBe('In Review');
+    expect(pick(LinearTransition.Landed, 'In Review')).toBeNull();
+    expect(pick(LinearTransition.Landed, 'Duplicate')).toBeNull();
     // Two started statuses whose names say neither progress nor review: either would be a guess.
     const unnamed: TeamStatus[] = [
       { name: 'Building', type: LinearStatusType.Started },
@@ -64,25 +69,89 @@ describe('pickStatusMove', () => {
     ];
     const backlog = unnamed[2];
     if (backlog === undefined) throw new Error('team');
-    for (const event of [LinearEventKind.RunStarted, LinearEventKind.Landed])
+    for (const transition of [LinearTransition.Started, LinearTransition.Landed])
       expect(
-        pickStatusMove({ event, current: backlog, statuses: unnamed, lastSet: null }),
+        pickStatusMove({ transition, current: backlog, statuses: unnamed, lastSet: null }),
       ).toBeNull();
   });
 
   it('leaves a started, completed or canceled issue alone when the run starts', () => {
     for (const name of ['In Progress', 'In Review', 'Done', 'Canceled'])
-      expect(move(LinearEventKind.RunStarted, name)).toBeNull();
+      expect(move(LinearTransition.Started, name)).toBeNull();
   });
 
   it('moves to the review-like started status when work lands, never backwards or to completed', () => {
-    for (const event of [LinearEventKind.PrOpened, LinearEventKind.Landed]) {
-      expect(move(event, 'Backlog')).toBe('In Review');
-      expect(move(event, 'In Progress')).toBe('In Review');
-      expect(move(event, 'In Review')).toBeNull();
-      expect(move(event, 'Ready for Release')).toBeNull();
-      expect(move(event, 'Done')).toBeNull();
+    for (const transition of [LinearTransition.Review, LinearTransition.Landed]) {
+      expect(move(transition, 'Backlog')).toBe('In Review');
+      expect(move(transition, 'In Progress')).toBe('In Review');
+      expect(move(transition, 'In Review')).toBeNull();
+      expect(move(transition, 'Ready for Release')).toBeNull();
+      expect(move(transition, 'Done')).toBeNull();
     }
+  });
+
+  it("moves on every state change by the project's convention, with its label, and never a closed or builder-moved issue", () => {
+    const step = (state: string | null, label: string | null): LinearStatusStep => ({
+      state,
+      label,
+    });
+    const by = (
+      transition: LinearTransition,
+      current: string,
+      s: LinearStatusStep | undefined,
+      lastSet: string | null = null,
+    ) => pickStatusMove({ transition, step: s, current: at(current), statuses: TEAM, lastSet });
+    const landing = step('in review', 'Ready for Release');
+    // The convention's state, by name in any case, and its label.
+    expect(by(LinearTransition.Landed, 'In Progress', landing)).toEqual({
+      state: 'In Review',
+      label: 'Ready for Release',
+    });
+    // Already there: only the label, so a retry moves nothing twice.
+    expect(by(LinearTransition.Landed, 'In Review', landing)).toEqual({
+      state: null,
+      label: 'Ready for Release',
+    });
+    expect(by(LinearTransition.Landed, 'In Review', step('In Review', null))).toBeNull();
+    // A label alone, a step that moves nothing, a state the team does not have.
+    expect(by(LinearTransition.Waiting, 'In Progress', step(null, 'Needs Decision'))).toEqual({
+      state: null,
+      label: 'Needs Decision',
+    });
+    expect(by(LinearTransition.Started, 'Todo', step(null, null))).toBeNull();
+    expect(by(LinearTransition.Started, 'Todo', step('Doing', null))).toBeNull();
+    // A convention may name a completed status.
+    expect(by(LinearTransition.Landed, 'In Review', step('Done', 'Live'))?.state).toBe('Done');
+    // A closed issue never moves, nor one the builder moved since 10db's last set.
+    for (const closed of ['Done', 'Canceled'])
+      expect(by(LinearTransition.Started, closed, step('In Progress', 'Building'))).toBeNull();
+    expect(by(LinearTransition.Landed, 'Todo', landing, 'In Progress')).toBeNull();
+    // With no step: failed or cancelled goes back to the first unstarted status, only from a started status
+    // 10db set; waiting moves nothing.
+    for (const transition of [LinearTransition.Failed, LinearTransition.Cancelled]) {
+      expect(by(transition, 'In Progress', undefined, 'In Progress')?.state).toBe('Todo');
+      expect(by(transition, 'In Progress', undefined)).toBeNull();
+      expect(by(transition, 'Backlog', undefined, 'Backlog')).toBeNull();
+    }
+    expect(by(LinearTransition.Waiting, 'In Progress', undefined)).toBeNull();
+  });
+
+  it('reads the transition each update is', () => {
+    const post = (event: LinearEventKind, detail: Record<string, string> = {}) =>
+      transitionOf({ event, detail });
+    expect(post(LinearEventKind.RunStarted)).toBe(LinearTransition.Started);
+    expect(post(LinearEventKind.Waiting)).toBe(LinearTransition.Waiting);
+    expect(post(LinearEventKind.PrOpened)).toBe(LinearTransition.Review);
+    expect(post(LinearEventKind.PrMerged)).toBe(LinearTransition.Landed);
+    expect(post(LinearEventKind.Landed)).toBe(LinearTransition.Landed);
+    expect(post(LinearEventKind.Ended, { to: WorkstreamState.Failed })).toBe(
+      LinearTransition.Failed,
+    );
+    expect(post(LinearEventKind.Ended, { to: WorkstreamState.Cancelled })).toBe(
+      LinearTransition.Cancelled,
+    );
+    expect(post(LinearEventKind.Ended, { to: WorkstreamState.Done })).toBeNull();
+    expect(post(LinearEventKind.Verdict)).toBeNull();
   });
 
   it('picks by type and position when the names say nothing', () => {
@@ -95,8 +164,12 @@ describe('pickStatusMove', () => {
     const current = team[1];
     if (current === undefined) throw new Error('team');
     expect(
-      pickStatusMove({ event: LinearEventKind.PrOpened, current, statuses: team, lastSet: null })
-        ?.name,
+      pickStatusMove({
+        transition: LinearTransition.Review,
+        current,
+        statuses: team,
+        lastSet: null,
+      })?.state,
     ).toBe('Checking');
   });
 
@@ -109,7 +182,12 @@ describe('pickStatusMove', () => {
     const current = team[1];
     if (current === undefined) throw new Error('team');
     expect(
-      pickStatusMove({ event: LinearEventKind.Landed, current, statuses: team, lastSet: null }),
+      pickStatusMove({
+        transition: LinearTransition.Landed,
+        current,
+        statuses: team,
+        lastSet: null,
+      }),
     ).toBeNull();
   });
 
@@ -123,28 +201,32 @@ describe('pickStatusMove', () => {
     const current = team[1];
     if (current === undefined) throw new Error('team');
     expect(
-      pickStatusMove({ event: LinearEventKind.PrOpened, current, statuses: team, lastSet: null })
-        ?.name,
+      pickStatusMove({
+        transition: LinearTransition.Review,
+        current,
+        statuses: team,
+        lastSet: null,
+      })?.state,
     ).toBe('Code Review');
   });
 
   it('leaves a status the builder set since 10db last set one', () => {
-    expect(move(LinearEventKind.PrOpened, 'In Progress', 'In Progress')).toBe('In Review');
-    expect(move(LinearEventKind.PrOpened, 'Backlog', 'In Progress')).toBeNull();
-    expect(move(LinearEventKind.RunStarted, 'Todo', 'In Review')).toBeNull();
+    expect(move(LinearTransition.Review, 'In Progress', 'In Progress')).toBe('In Review');
+    expect(move(LinearTransition.Review, 'Backlog', 'In Progress')).toBeNull();
+    expect(move(LinearTransition.Started, 'Todo', 'In Review')).toBeNull();
   });
 
   it("measures a run's later update from the status the run already picked, not from the status it read", () => {
-    const inRun = (event: LinearEventKind, runPick: string, lastSet: string | null = null) =>
-      pickStatusMove({ event, current: at('Backlog'), statuses: TEAM, lastSet, runPick })?.name ??
-      null;
+    const inRun = (transition: LinearTransition, runPick: string, lastSet: string | null = null) =>
+      pickStatusMove({ transition, current: at('Backlog'), statuses: TEAM, lastSet, runPick })
+        ?.state ?? null;
     // A start then a landing, both carrying the one read of Backlog: the landing goes on from In Progress.
-    expect(inRun(LinearEventKind.Landed, 'In Progress')).toBe('In Review');
+    expect(inRun(LinearTransition.Landed, 'In Progress')).toBe('In Review');
     // The landing reported first: the start never takes the issue back.
-    expect(inRun(LinearEventKind.RunStarted, 'In Review')).toBeNull();
-    expect(inRun(LinearEventKind.Landed, 'In Review')).toBeNull();
+    expect(inRun(LinearTransition.Started, 'In Review')).toBeNull();
+    expect(inRun(LinearTransition.Landed, 'In Review')).toBeNull();
     // The run's first pick already found the issue where 10db left it.
-    expect(inRun(LinearEventKind.Landed, 'In Progress', 'Backlog')).toBe('In Review');
+    expect(inRun(LinearTransition.Landed, 'In Progress', 'Backlog')).toBe('In Review');
   });
 
   it('counts a status as set only when its save_issue came back done', () => {
@@ -179,15 +261,5 @@ describe('pickStatusMove', () => {
       ['mcp__linear__'],
     );
     expect([...applied]).toEqual(['In Review']);
-  });
-
-  it('moves nothing for events that report no progress to the status', () => {
-    for (const event of [
-      LinearEventKind.Waiting,
-      LinearEventKind.Verdict,
-      LinearEventKind.Ended,
-      LinearEventKind.PrMerged,
-    ])
-      expect(move(event, 'Backlog')).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   ConflictError,
   ConversationItemAuthor,
@@ -84,7 +85,13 @@ import {
 import { judgeReporterCall, secretIn, type ReporterRun } from './reporter-guard';
 import { nothingToReport } from './reporter-needs';
 import { accountRunStart, checkSaysSignedOut, reachOutcome } from './reporter-reach';
-import { appliedStatuses, lastStatusSet, pickStatusMove, statusAimOf } from './reporter-status';
+import {
+  appliedStatuses,
+  lastStatusSet,
+  pickStatusMove,
+  transitionOf,
+  type StatusMove,
+} from './reporter-status';
 import { reporterSettings, reporterSettingsKey } from './reporter-settings';
 import { noLinearCall, signInNeeded } from './sign-in-needed';
 import {
@@ -169,7 +176,11 @@ export type LinearCall =
     }
   | {
       readonly tool: 'save_issue';
-      readonly arguments: { readonly id: string; readonly state: string };
+      readonly arguments: {
+        readonly id: string;
+        readonly state?: string;
+        readonly addLabels?: readonly string[];
+      };
     };
 
 /** What `report_linear_post` answers the agent. `next` is the calls left to make, in order. */
@@ -314,8 +325,8 @@ interface Flight {
   taken: ReadonlySet<LinearPostId>;
   /** Rows whose comment the guard let out: recorded before the write, so a retry or a restart never repeats it. */
   readonly written: Set<LinearPostId>;
-  /** The status 10db picked for each owed update (`report_linear_post`). */
-  readonly picked: Map<LinearPostId, string>;
+  /** The status and label 10db picked for each owed update (`report_linear_post`). */
+  readonly picked: Map<LinearPostId, StatusMove>;
   /** Per owed update, its pictures on their way to Linear through the agent's sign-in, and the calls that follow them. */
   readonly uploads: Map<LinearPostId, UploadingPost>;
   /** The address each update's comment shows its first picture at, recorded on its row with the comment. */
@@ -730,10 +741,12 @@ export function createLinearReporter(
       }
     });
     const applied = appliedStatuses(runCalls, flight.guard.linearPrefixes);
-    const set = [...flight.picked].filter(([, name]) => applied.has(name));
+    const set = [...flight.picked].flatMap(([id, move]) =>
+      move.state !== null && applied.has(move.state) ? [{ id, name: move.state }] : [],
+    );
     if (set.length === 0) return;
     state.write((ctx) => {
-      for (const [id, name] of set) attachLinearStatusSet(ctx, id, name);
+      for (const { id, name } of set) attachLinearStatusSet(ctx, id, name);
     });
   };
 
@@ -907,11 +920,23 @@ export function createLinearReporter(
     guard: ReporterRun,
     post: LinearPostDto,
     read: LinearIssueStatuses | undefined,
-  ): string | null => {
-    if (guard.noteSteers || statusAimOf(post.event) === null) return null;
-    // An update handed over again keeps its pick, unless a later update of the run moved the issue past it.
+  ): StatusMove | null => {
+    const transition = transitionOf(post);
+    if (transition === null) return null;
+    // A transition the project's convention names is 10db's to move, whatever the note says.
+    const step = reporterSettings(state.db, flight.projectId).convention?.[transition];
+    if (guard.noteSteers && step === undefined) return null;
+    // An update handed over again keeps what of its pick is still allowed: a later update may have moved past it.
     const earlier = flight.picked.get(post.id);
-    if (earlier !== undefined) return earlier === flight.runPick ? earlier : null;
+    if (earlier !== undefined) {
+      const kept: StatusMove = {
+        state:
+          earlier.state !== null && guard.pickedStatuses.has(earlier.state) ? earlier.state : null,
+        label:
+          earlier.label !== null && guard.pickedLabels.has(earlier.label) ? earlier.label : null,
+      };
+      return kept.state === null && kept.label === null ? null : kept;
+    }
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
     const lower = read.current.toLowerCase();
     const current =
@@ -927,7 +952,8 @@ export function createLinearReporter(
       .concat(flight.taskId)
       .flatMap((id) => listLinearPosts(state.db, id));
     const picked = pickStatusMove({
-      event: post.event,
+      transition,
+      step,
       current,
       statuses: read.statuses,
       // A row records its status when the run settles, so these are the sets of earlier runs.
@@ -935,13 +961,17 @@ export function createLinearReporter(
       runPick: flight.runPick,
     });
     if (picked === null) return null;
-    // One status per run, the furthest: an earlier pick the session has not set yet is no longer allowed, so
-    // the issue never goes back to it.
-    guard.pickedStatuses.clear();
-    guard.pickedStatuses.add(picked.name);
-    flight.picked.set(post.id, picked.name);
-    flight.runPick = picked.name;
-    return picked.name;
+    // One status and one label per run, the newest: an earlier pick the session has not set yet is no longer
+    // allowed, so the issue never goes back to it. A move that sets no status leaves the run's status pick.
+    if (picked.state !== null) {
+      guard.pickedStatuses.clear();
+      guard.pickedStatuses.add(picked.state);
+      flight.runPick = picked.state;
+    }
+    guard.pickedLabels.clear();
+    if (picked.label !== null) guard.pickedLabels.add(picked.label);
+    flight.picked.set(post.id, picked);
+    return picked;
   };
 
   /**
@@ -1080,6 +1110,7 @@ export function createLinearReporter(
           noteSteers: false,
           uploads: new Map(),
           pickedStatuses: new Set(),
+          pickedLabels: new Set(),
         };
         flight.sessionId = input.sessionId;
         flight.accountId = input.accountId;
@@ -1108,6 +1139,7 @@ export function createLinearReporter(
         noteSteers: reporterSettings(state.db, flight.projectId).note.trim() !== '',
         uploads: new Map(),
         pickedStatuses: new Set(),
+        pickedLabels: new Set(),
       };
       flight.sessionId = input.sessionId;
       flight.accountId = input.accountId;
@@ -1179,7 +1211,18 @@ export function createLinearReporter(
       const issueId = guard.link.issueId;
       const move = statusMoveOf(flight, guard, post, input.status);
       const setStatus: LinearCall[] =
-        move === null ? [] : [{ tool: 'save_issue', arguments: { id: issueId, state: move } }];
+        move === null
+          ? []
+          : [
+              {
+                tool: 'save_issue',
+                arguments: {
+                  id: issueId,
+                  ...(move.state === null ? {} : { state: move.state }),
+                  ...(move.label === null ? {} : { addLabels: [move.label] }),
+                },
+              },
+            ];
       const withMove = setStatus.length === 0 ? {} : { next: setStatus };
       if (input.body === undefined) {
         state.write((ctx) => {
@@ -1431,7 +1474,13 @@ export function createLinearReporter(
 
     setSettings(projectId, input) {
       state.write((ctx) => {
-        setAppSetting(ctx, reporterSettingsKey(projectId), input);
+        // A save that names no convention (the Settings switch and note) keeps the stored one.
+        const convention = input.convention ?? reporterSettings(state.db, projectId).convention;
+        setAppSetting(ctx, reporterSettingsKey(projectId), {
+          on: input.on,
+          note: input.note,
+          ...(convention === undefined ? {} : { convention: z.json().parse(convention) }),
+        });
         if (!input.on) dropPendingLinearPosts(ctx, { projectId });
       });
       // Linear switched on, Connect Linear among the ways, may have signed the account in.

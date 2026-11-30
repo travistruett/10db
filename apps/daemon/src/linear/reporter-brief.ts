@@ -8,6 +8,7 @@ import {
   Verdict,
   type ExternalLink,
   type LinearEventKind,
+  type LinearStatusConvention,
   type LinearPostDto,
   type TaskId,
 } from '@10db/contracts';
@@ -24,7 +25,7 @@ import {
 } from '@10db/db';
 import { plainFact, SIGNED_OUT_LINE } from './reporter-comment';
 import { reporterSettings } from './reporter-settings';
-import { STATUS_AIM_TEXT, statusAimOf } from './reporter-status';
+import { moveText, transitionOf } from './reporter-status';
 import { linearLinkOf } from './task-link';
 
 // What the Linear reporter is handed and told: the facts 10db recorded
@@ -80,6 +81,8 @@ export interface ReporterFacts {
   /** The issue: Linear's key (`AMP-119`), Linear's own id, and its page. */
   readonly link: Pick<ExternalLink, 'id' | 'issueId' | 'url'>;
   readonly note: string;
+  /** The project's status convention: per transition, the status and label an update moves the issue to. */
+  readonly convention: LinearStatusConvention;
   /** The rows this run takes. */
   readonly owed: readonly {
     readonly id: string;
@@ -119,6 +122,7 @@ export function readReporterFacts(
   direct: boolean,
 ): ReporterFacts {
   const task = getTask(db, taskId);
+  const settings = reporterSettings(db, task.projectId);
   const linked = linearLinkOf(db, taskId);
   if (linked === null) throw new ConflictError('The task is not linked to a Linear issue.');
   const { link, followUpOf } = linked;
@@ -168,7 +172,8 @@ export function readReporterFacts(
         ? null
         : { title: followUpOf.title, acceptanceCriteria: followUpOf.acceptanceCriteria },
     link,
-    note: reporterSettings(db, task.projectId).note,
+    note: settings.note,
+    convention: settings.convention ?? {},
     owed: posts.map((p) => ({ id: p.id, event: p.event, attempt: p.attempt, detail: p.detail })),
     // A follow-up's issue is its chain's, so what 10db already set there includes every earlier task's rows.
     recorded: [...[...linked.chain].reverse(), taskId]
@@ -238,10 +243,13 @@ const data = (name: string, text: string, plain = true): string => {
 const shown = (c: Capped): string =>
   c.cut === 0 ? c.text : `${c.text}\n[${String(c.cut)} more characters cut]`;
 
-/** An owed update's default status move in words, or none. */
-const moveOf = (event: LinearEventKind): string => {
-  const aim = statusAimOf(event);
-  return aim === null ? 'none' : `to ${STATUS_AIM_TEXT[aim]}`;
+/** An owed update's status move in words: the project's convention for its transition, the default, or none. */
+const moveOf = (
+  post: ReporterFacts['owed'][number],
+  convention: LinearStatusConvention,
+): string => {
+  const transition = transitionOf(post);
+  return moveText(transition, transition === null ? undefined : convention[transition]);
 };
 
 const FENCE_NOTE =
@@ -304,7 +312,7 @@ export function reporterBrief(facts: ReporterFacts): string {
       facts.owed
         .map(
           (p) =>
-            `- ${p.id}: ${p.event}, attempt ${String(p.attempt)}, ${detailShown(p.detail)}, default status move: ${moveOf(p.event)}`,
+            `- ${p.id}: ${p.event}, attempt ${String(p.attempt)}, ${detailShown(p.detail)}, default status move: ${moveOf(p, facts.convention)}`,
         )
         .join('\n'),
       false,
