@@ -51,10 +51,13 @@ impl Sidecar {
         }
     }
 
-    /// Starts or stops this Mac's daemon to match the selection on disk.
+    /// Starts or stops this Mac's daemon to match the selection on disk. A list that can't be read
+    /// changes nothing: the window says so, and Use This Mac sets the file aside.
     fn reconcile(&self) {
-        let selected = HostList::read(&self.data_dir).selected;
-        if sidecar_wanted(self.external, selected.as_deref()) {
+        let Ok(list) = HostList::read(&self.data_dir) else {
+            return;
+        };
+        if sidecar_wanted(self.external, list.selected.as_deref()) {
             let mut slot = self.slot();
             if slot.is_none() {
                 *slot = Some(Supervisor::start(
@@ -102,7 +105,7 @@ async fn switch(
 async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
     blocking(move || {
         let dir = app.state::<Sidecar>().data_dir.clone();
-        let list = HostList::read(&dir);
+        let list = HostList::read(&dir).map_err(|error| error.to_string())?;
         let Some(host) = list
             .selected
             .and_then(|url| list.hosts.into_iter().find(|host| host.url == url))
@@ -127,15 +130,16 @@ async fn daemon_connection(app: AppHandle) -> Result<DaemonConnection, String> {
     .await
 }
 
-/// The hosts, which one the window shows and whether each is paired. Never fails: a Keychain refusal
-/// is answered in `keychainError` and kept until the window asks again with `retry`.
+/// The hosts, which one the window shows and whether each is paired. Fails only when the list's file
+/// can't be read, naming it. A Keychain refusal is answered in `keychainError`, and a 401 as a host's
+/// `rejected`; both are kept until the window asks again with `retry`.
 #[tauri::command]
 async fn host_state(app: AppHandle, retry: Option<bool>) -> Result<HostState, String> {
     blocking(move || {
         let dir = app.state::<Sidecar>().data_dir.clone();
-        Ok(app
-            .state::<HostTokens>()
-            .state(&dir, retry.unwrap_or(false)))
+        app.state::<HostTokens>()
+            .state(&dir, retry.unwrap_or(false))
+            .map_err(|error| error.to_string())
     })
     .await
 }
@@ -149,11 +153,16 @@ async fn save_host(app: AppHandle, name: String, url: String, token: String) -> 
     .await
 }
 
-/// A host: stops this Mac's daemon, then writes the selection. `None`: writes it, then starts the daemon.
+/// A host: stops this Mac's daemon, then writes the selection. `None`: writes it, then starts the daemon;
+/// a list that can't be read is set aside first, so This Mac is always a way out.
 #[tauri::command]
 async fn select_host(app: AppHandle, url: Option<String>) -> Result<(), String> {
     switch(app, move |sidecar, _| {
-        let mut list = HostList::read(&sidecar.data_dir);
+        let mut list = if url.is_some() {
+            HostList::read(&sidecar.data_dir)?
+        } else {
+            HostList::read_or_set_aside(&sidecar.data_dir)?
+        };
         list.select(url.as_deref())?;
         if url.is_some() {
             sidecar.stop();
@@ -163,15 +172,13 @@ async fn select_host(app: AppHandle, url: Option<String>) -> Result<(), String> 
     .await
 }
 
-/// Deletes a host's Keychain item and keeps its entry, which then reads unpaired.
+/// Something at a host's url answered 401 to its token: the host reads unpaired for this launch and its
+/// Keychain item is kept, since the answer may have come from another 10db on the same address.
+// Tauri hands command arguments over by value.
+#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-async fn forget_host_token(app: AppHandle, url: String) -> Result<(), String> {
-    blocking(move || {
-        app.state::<HostTokens>()
-            .forget(&url)
-            .map_err(|error| error.to_string())
-    })
-    .await
+fn reject_host_token(tokens: State<'_, HostTokens>, url: String) {
+    tokens.reject(&url);
 }
 
 /// Deletes a host's entry and its item; the selected one falls back to This Mac, whose daemon starts.
@@ -297,7 +304,7 @@ pub fn run() {
             host_state,
             save_host,
             select_host,
-            forget_host_token,
+            reject_host_token,
             remove_host,
             startup_status,
             open_sidecar_log,
@@ -321,8 +328,9 @@ pub fn run() {
             let resource_dir = app.path().resource_dir()?;
             let data_dir = connection::data_dir();
             let external = external_daemon();
-            let selected = HostList::read(&data_dir).selected;
-            let supervisor = sidecar_wanted(external, selected.as_deref())
+            // A list that can't be read starts nothing: the window says so before any daemon runs.
+            let supervisor = HostList::read(&data_dir)
+                .is_ok_and(|list| sidecar_wanted(external, list.selected.as_deref()))
                 .then(|| Supervisor::start(resource_dir.clone(), data_dir.clone()));
             app.manage(Sidecar {
                 slot: Mutex::new(supervisor),
