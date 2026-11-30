@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { DEFAULT_BOOK, DESKTOP_DIR, E2E_DATA, E2E_TOKEN } from './paths';
+import { DEFAULT_BOOK, DESKTOP_DIR, E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { e2ePorts } from './ports';
 
 const ports = await e2ePorts(process.env);
@@ -66,9 +66,9 @@ export default defineConfig({
         // The container has little free disk; the test daemon must not hold lanes for it.
         TENDB_DISK: 'off',
         TENDB_DATA_DIR: E2E_DATA,
-        // Its pass copies, and the apps run in them, stay in the run's own folder, never under the builder's
-        // ~/.10db/worktrees.
-        TENDB_WORKTREE_ROOT: resolve(E2E_DATA, 'worktrees'),
+        // Its pass copies, and the apps run in them, stay beside the data dir in the run's own folder (the daemon
+        // refuses a root inside it), never under the builder's ~/.10db/worktrees.
+        TENDB_WORKTREE_ROOT: resolve(E2E_DIR, 'worktrees'),
         TENDB_PORT: String(ports.daemon),
         TENDB_FAKE_SCRIPTS: book,
         TENDB_DEV_UI_TOKEN: E2E_TOKEN,
