@@ -23,7 +23,6 @@ import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { PrState } from '../github';
 import {
   createPassPullRequests,
-  openPass,
   passGateKind,
   subscribePassSettles,
   type PassPullRequests,
@@ -35,6 +34,7 @@ import { closeSteps, createPassCloses, type CloseDeps, type PassCloses } from '.
 import { closeGateOf } from './close-lists';
 import { keepTurnWork, putBackKeptWork, subscribeMergedPasses } from './index';
 import { carryOverDue, followOnPush, mergedClosePlan } from './merged-open';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §5.4, call 6: a pull request that merges while its pass is open closes the pass,
 // with no gate and no push: its unfinished pages are taken out and carry over to a follow-on pass

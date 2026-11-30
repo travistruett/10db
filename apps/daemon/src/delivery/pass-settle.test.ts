@@ -41,7 +41,6 @@ import { GhError, PrState } from '../github';
 import {
   answerPassMoveCard,
   createPrWatch,
-  openPass,
   removeMergedBranches,
   resumePassSettles,
   subscribePassSettles,
@@ -51,6 +50,7 @@ import {
 import { passPrBase } from './pass-pr';
 import { settleClosedPass } from './pass-settle';
 import { passMoveKey } from './pass-stack';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §5.3, §5.4, D22, call 29: a closed pass on a pull request project settles when its
 // pull request merges with the base's tree its tip, and otherwise offers one card, Move <branch> to

@@ -10,8 +10,8 @@ import {
   setTaskKeptWork,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openPassWorld, type PassWorld } from '../../test/pass-world';
-import { openPass, type PutBackKeptWork } from '../delivery';
+import { NO_COPY_RUNS, openPassWorld, type PassWorld } from '../../test/pass-world';
+import type { PutBackKeptWork } from '../delivery';
 import {
   foldHandEdits,
   keepTurnWork,
@@ -21,6 +21,7 @@ import {
   takeOutSteps,
   TakeOutWithin,
 } from './index';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §5.4: a later pass that takes a taken-out task puts its kept work back file by file:
 // a file still as the take-out left it takes the kept version, any other merges three ways, and one
@@ -182,7 +183,7 @@ describe('putBackKeptWork', () => {
     expect(read('src/settings/long.tsx')).toBe('one\ntwo\nthree\nfour\nfive\nsix\n');
 
     const restarted = { ...w.restart(), stopLane, wrote };
-    await resumePassWork(restarted);
+    await resumePassWork(restarted, NO_COPY_RUNS);
     await restarted.jobs.idle();
 
     expect(read('src/settings/long.tsx')).toBe('one\ntwo, by the task\nthree\nfour\nfive\nsix\n');

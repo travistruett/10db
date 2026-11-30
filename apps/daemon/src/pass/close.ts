@@ -7,6 +7,7 @@ import {
   DomainError,
   PassClosePageChoice,
   PassNoticeKind,
+  PassCopyState,
   PassState,
   SharedChoiceKind,
   WorkstreamState,
@@ -26,6 +27,7 @@ import {
   dropAllowThisOffers,
   getBatch,
   getPass,
+  passCopyFacts,
   getPassProgress,
   getProject,
   getTask,
@@ -612,6 +614,11 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       if (pass.state !== PassState.Open)
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open pass is closed`,
+        );
+      // A copy that never reached `ready` holds no commit and no pull request: only Discard is offered.
+      if (pass.copy.state !== PassCopyState.Gone && !passCopyFacts(db, passId).everReady)
+        throw new ConflictError(
+          `Pass "${pass.name}" has nothing to close yet: its copy is not ready. Discard it instead`,
         );
       if (mergedWhileOpen(db, passId)) {
         closeMerged(passId);

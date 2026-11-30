@@ -178,14 +178,15 @@ export async function recoverBatches(deps: {
   // 0. A pass the daemon stopped opening after its branch was made and before its row was written.
   await recoverUnopenedPasses(deps);
 
-  // 1. CUTTING rows: what git lists at the worktree path goes; an unlisted directory only when empty.
+  // 1. CUTTING rows (a pass's excepted): what git lists at the worktree path goes; an unlisted directory only when empty.
   // A row the restart interrupted is then cut again, as it is, so its tasks keep their place in line.
   // One that can't be (something is left that only a person can settle, or an earlier daemon's row
   // with no workstreams) is deleted with a card saying its tasks did not start.
   // A copy waiting for its turn has begun no cut and keeps its place; `advanceCopyQueue` cuts it.
   const waiting = new Set(queuedCopyBatchIds(db));
   for (const batch of listBatches(db, { states: [BatchState.Cutting] })) {
-    if (waiting.has(batch.id)) continue;
+    // A pass's batch is cut by the pass's own recovery (`resumePassWork`), which makes its copy again.
+    if (waiting.has(batch.id) || batch.passId != null) continue;
     const left = deps.worktrees ? await removeCutWorktree(deps.worktrees.root, batch) : null;
     if (left === null && (await cuttableAgain(batch))) {
       deps.starter.recut(batch.id);

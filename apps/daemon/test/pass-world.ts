@@ -28,18 +28,14 @@ import {
   openPassTurn,
   transitionWorkstream,
 } from '@10db/db';
-import {
-  createDeliveryJobs,
-  openPass,
-  type PassOpened,
-  type PutBackKeptWork,
-} from '../src/delivery';
+import { createDeliveryJobs, type PassOpened, type PutBackKeptWork } from '../src/delivery';
 import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
 import { createInboxService } from '../src/inbox';
 import { silentLogger } from '../src/log';
 import type { PassWorkDeps } from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
+import { openPassInFolder as openPass } from './open-pass-in-folder';
 
 // A Workbench pass on Your folder of a real repository and database: two pages, Settings and People,
 // a shared `src` area and a `deps` hazard, for the tests of a pass's work in the folder.
@@ -298,3 +294,10 @@ export async function openWholeProjectWorld(
   if (!task) throw new Error('the pass of one made no task');
   return { ...bindWorld(h, opened, write), settings: task, people: task, task, chatId };
 }
+
+/** The restart's copy runs, for a world whose passes have no copy to run again. */
+export const NO_COPY_RUNS = {
+  start: (): void => undefined,
+  stop: (): Promise<void> => Promise.resolve(),
+  retire: (): Promise<void> => Promise.resolve(),
+};

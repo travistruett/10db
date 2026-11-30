@@ -37,8 +37,12 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { waitFor } from '../../test/fixtures';
-import { openPassWorld, openWholeProjectWorld, type PassWorld } from '../../test/pass-world';
-import { openPass } from '../delivery';
+import {
+  NO_COPY_RUNS,
+  openPassWorld,
+  openWholeProjectWorld,
+  type PassWorld,
+} from '../../test/pass-world';
 import type { Git } from '../git';
 import {
   abandonPass,
@@ -57,6 +61,7 @@ import {
   type PassWorkDeps,
 } from './index';
 import { abandonPassSteps } from './abandon';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §5.4 (D23): Abandon Pass puts every unsigned page back to its state before the pass,
 // deletes its changes, and ends the pass and its batch ABANDONED, going on from its recorded step
@@ -488,7 +493,7 @@ describe('abandonPass', () => {
 
           // A daemon started again on the same database goes on with the Abandon by itself.
           const restarted = deps(w.restart());
-          await resumePassWork(restarted);
+          await resumePassWork(restarted, NO_COPY_RUNS);
           await restarted.jobs.idle();
 
           expectAbandoned(w, name);
@@ -536,7 +541,7 @@ describe('abandonPass', () => {
               setAbandonStep(ctx, w.opened.pass.id, AbandonStep.SharedDropped);
             });
             const restarted = deps(w.restart());
-            await resumePassWork(restarted);
+            await resumePassWork(restarted, NO_COPY_RUNS);
             await restarted.jobs.idle();
           },
         },
@@ -607,7 +612,7 @@ describe('abandonPass', () => {
               setAbandonStep(ctx, world.opened.pass.id, AbandonStep.Abandoning);
             });
             const restarted = deps(world.restart());
-            await resumePassWork(restarted);
+            await resumePassWork(restarted, NO_COPY_RUNS);
             await restarted.jobs.idle();
           },
         },

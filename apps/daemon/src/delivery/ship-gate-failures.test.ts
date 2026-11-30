@@ -16,7 +16,8 @@ import { tempDir } from '../../test/fixtures';
 import type { GateRunner } from '../verify';
 import { shipFailureFoldKey } from './cards';
 import { readGateFix } from './gate-fix';
-import { DEFAULT_DELIVERY_LIMITS, openPass, type PutBackKeptWork } from './index';
+import { DEFAULT_DELIVERY_LIMITS, type PutBackKeptWork } from './index';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 const PAGES: Partial<ProjectInput> = {
   areas: [

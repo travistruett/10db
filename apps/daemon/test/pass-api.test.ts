@@ -391,7 +391,8 @@ describe('POST /projects/:projectId/passes', () => {
     });
 
     expect(opened.pass).toMatchObject({ state: 'OPEN', returnBranch: 'main' });
-    expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe(opened.batch.branch);
+    // Your folder is not switched: the pass has its own copy.
+    expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
     // A task with a description starts from it; one without has nothing to start from.
     expect(firstMessages(settings)).toEqual(['Tidy the form']);
     expect(firstMessages(people)).toEqual([]);
@@ -510,6 +511,14 @@ describe('POST /projects/:projectId/passes', () => {
   });
 });
 
+/** A path in the folder of the test's one pass's copy, where its pages work. */
+const inCopy = (path: string): string => {
+  const [pass] = daemon.state.db.select().from(schema.passes).all();
+  const folder = pass && getPass(daemon.state.db, pass.id).copy.folder;
+  if (folder == null) throw new Error('the pass has no copy folder');
+  return join(folder, path);
+};
+
 /** A pass opened over HTTP on one page whose task is `title`, its first message sent. */
 async function openedPage(title: string, project: Partial<ProjectInput> = {}) {
   const made = await projectWith(PAGES, project);
@@ -519,6 +528,8 @@ async function openedPage(title: string, project: Partial<ProjectInput> = {}) {
     taskIds: [task.id],
     firstMessage: 'Tidy the form',
   });
+  // The page's lane launches once the pass's copy is ready.
+  await waitFor(() => getPass(daemon.state.db, opened.pass.id).copy.state === 'ready');
   return { project: made, task, pass: opened.pass };
 }
 
@@ -567,7 +578,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
   it('stops a working page: its turn ends stopped with its work kept, and nothing is Ready', async () => {
     const { task } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
@@ -678,7 +689,7 @@ describe('Sign Off over HTTP', () => {
 
   it('refuses a working page, a pass not open, and a cancel with no sign-off waiting, with 409', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     expect((await signOffOf(pass, task)).status).toBe(409);
     expect((await signOffOf(pass, task, 'DELETE')).status).toBe(409);
     daemon.state.db.update(schema.passes).set({ state: 'ABANDONING' }).run();
@@ -690,7 +701,7 @@ describe('Sign Off over HTTP', () => {
 describe('Close Pass over HTTP', () => {
   it('shows the lists without stopping a working page, then stops it on confirm and closes', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
 
     const shown = await api().get(`/passes/${pass.id}/close`, PassClosePreviewDto);
 
@@ -712,7 +723,7 @@ describe('Close Pass over HTTP', () => {
     expect(latestPassTurn(daemon.state.db, task.id)?.ending).toBe('stopped');
     expect(listInbox(daemon.state.db, {}).filter((i) => i.kind === 'check')).toEqual([]);
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(existsSync(join(repo.path, PAGE_FILE))).toBe(false);
+    expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(rawGit('show', `refs/10db/kept/${task.id}:${PAGE_FILE}`)).toBe('half');
   });
 });
@@ -720,7 +731,7 @@ describe('Close Pass over HTTP', () => {
 describe('a closing pass at start-up', () => {
   it('goes on with a close the daemon stopped before its job ran, and settles it', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     // The close was confirmed, and the daemon stopped before its job began.
     daemon.state.write((ctx) => {
       setClosePlan(ctx, pass.id, {
@@ -736,7 +747,7 @@ describe('a closing pass at start-up', () => {
 
     await waitFor(() => getPass(daemon.state.db, pass.id).state === 'SETTLED', 20_000);
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(existsSync(join(repo.path, PAGE_FILE))).toBe(false);
+    expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(rawGit('show', `refs/10db/kept/${task.id}:${PAGE_FILE}`)).toBe('half');
   });
 });
@@ -750,7 +761,7 @@ describe("a page's turn check at start-up", () => {
       const { task, pass } = await openedPage(WORKING, {
         changedCheckCommand: `(kill -0 ${String(orphan.pid)} 2>/dev/null && echo alive || echo dead) >> '${runs}'`,
       });
-      await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+      await waitFor(() => existsSync(inCopy(PAGE_FILE)));
       await daemon.stop();
       // The daemon stopped between the turn's end and its settling, with a check running.
       const db = openDatabase(join(data.path, '10db.sqlite'));
@@ -772,44 +783,6 @@ describe("a page's turn check at start-up", () => {
     } finally {
       orphan.cleanup();
     }
-  });
-});
-
-describe('a closing pass whose scratch gate a restart cut short', () => {
-  it('runs the gate once, after start-up recovery, with no card for its worktree or branch', async () => {
-    const first = join(data.path, 'first-gate');
-    const runs = join(data.path, 'gate-runs');
-    // The first daemon's gate says where its scratch worktree is and waits to be stopped; the next
-    // one records that it ran and finished.
-    const { task, pass } = await openedPage(WORKING, {
-      delivery: 'pull_request',
-      gateCommand: `if [ ! -e '${first}' ]; then pwd > '${first}'; sleep 60; fi; echo ran >> '${runs}'; sleep 1; echo done >> '${runs}'`,
-    });
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
-    const shown = await api().get(`/passes/${pass.id}/close`, PassClosePreviewDto);
-    const res = await post(`/passes/${pass.id}/close`, {
-      token: shown.token,
-      pages: [{ taskId: task.id, choice: 'take_out' }],
-      files: [],
-      shared: [],
-    });
-    expect(res.status).toBe(200);
-    await waitFor(() => existsSync(first) && readFileSync(first, 'utf8').trim() !== '', 30_000);
-    const scratch = readFileSync(first, 'utf8').trim();
-    await daemon.stop();
-    // The worktree the stopped gate's crash would have left: locked with the pass's batch, on its
-    // scratch branch.
-    rawGit('worktree', 'add', '-q', '-b', `10db/gate-${pass.id.slice(-6)}`, scratch, pass.startSha);
-    rawGit('worktree', 'lock', '--reason', `10db ${pass.batchId}`, scratch);
-
-    daemon = await startDaemon();
-
-    await waitFor(() => getPass(daemon.state.db, pass.id).state === 'SETTLED', 60_000);
-    expect(readFileSync(runs, 'utf8').split('\n').filter(Boolean)).toEqual(['ran', 'done']);
-    expect(
-      listInbox(daemon.state.db, {}).filter((i) => `${i.title} ${i.body}`.includes('gate-')),
-    ).toEqual([]);
-    expect(existsSync(scratch)).toBe(false);
   });
 });
 
@@ -869,21 +842,23 @@ describe("a pass's saved work and start-up over HTTP", () => {
       setTaskKeptWork(ctx, task.id, { keptSha: saved, keptBaseSha: base });
     });
 
-    await api().post(`/projects/${project.id}/passes`, PassOpenedDto, {
+    const opened = await api().post(`/projects/${project.id}/passes`, PassOpenedDto, {
       name: 'Polish',
       taskIds: [task.id],
     });
+    await waitFor(() => getPass(daemon.state.db, opened.pass.id).copy.state === 'ready');
 
-    expect(readFileSync(join(repo.path, PAGE_FILE), 'utf8')).toBe('saved\n');
+    expect(readFileSync(inCopy(PAGE_FILE), 'utf8')).toBe('saved\n');
     expect(getTaskKeptWork(daemon.state.db, task.id)).toBeNull();
   });
 
   it('raises one card at start-up for a folder switched away while the daemon was down, and runs no turn', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const turns = listPassTurnsOf(pass.id);
+    const copy = inCopy('.');
     await daemon.stop();
-    rawGit('switch', '-q', 'main');
+    execFileSync('git', ['-C', copy, 'switch', '-q', '--detach'], { env: isolatedGitEnv() });
 
     daemon = await startDaemon();
 
@@ -891,7 +866,7 @@ describe("a pass's saved work and start-up over HTTP", () => {
       (item) => item.detail?.['passId'] === pass.id,
     );
     expect(cards.map((c) => c.title)).toEqual([
-      'UI Workbench pass "Polish" is waiting for Your folder',
+      'UI Workbench pass "Polish" is waiting for its copy',
     ]);
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
     expect(listPassTurnsOf(pass.id)).toEqual(turns);
@@ -908,7 +883,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
   it('takes a working page out: its last turn kept with the task, nothing Ready, and no session after', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
 
     const res = await takeOutOf(pass, task);
 
@@ -916,7 +891,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const result = TakeOutResultDto.parse(res.body);
     expect(result).toMatchObject({ tookOut: true, stillChanging: [], left: [] });
     expect(rawGit('show', `refs/10db/kept/${task.id}:${PAGE_FILE}`)).toBe('half');
-    expect(existsSync(join(repo.path, PAGE_FILE))).toBe(false);
+    expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(latestPassTurn(daemon.state.db, task.id)?.ending).toBe('stopped');
     expect(listInbox(daemon.state.db, {}).filter((i) => i.kind === 'check')).toEqual([]);
     expect(getTaskRow(task).passId).toBeNull();
@@ -925,7 +900,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
   it('previews the shared changes it would ask about, and refuses a Drop the preview does not offer', async () => {
     const { task, pass } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
       headers: { Authorization: `Bearer ${daemon.token}` },
     });
@@ -943,7 +918,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
   it("drops the shared change a working page's turn is making when the builder chooses Drop", async () => {
     const { task, pass } = await openedPage(SHARED);
-    await waitFor(() => existsSync(join(repo.path, SHARED_FILE)));
+    await waitFor(() => existsSync(inCopy(SHARED_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
       headers: { Authorization: `Bearer ${daemon.token}` },
     });
@@ -957,7 +932,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
     expect(res.status).toBe(200);
     expect(TakeOutResultDto.parse(res.body)).toMatchObject({ tookOut: true });
-    expect(existsSync(join(repo.path, SHARED_FILE))).toBe(false);
+    expect(existsSync(inCopy(SHARED_FILE))).toBe(false);
     expect(listSharedChanges(daemon.state.db, pass.id)).toMatchObject([
       { seq: 1, droppedBy: 2 },
       { seq: 2, dropOf: 1 },
@@ -967,7 +942,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
   it('refuses with 409 while the pass is not open, or for a task it does not hold', async () => {
     const { task, pass, project } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const other = await taskOn(project, 'People: elsewhere', ['people']);
     expect((await takeOutOf(pass, other)).status).toBe(409);
 
@@ -980,7 +955,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 describe('POST /passes/:passId/abandon', () => {
   it('abandons a pass with a working page: its changes deleted, the folder home, and a new pass opens', async () => {
     const { task, pass, project } = await openedPage(WORKING);
-    await waitFor(() => existsSync(join(repo.path, PAGE_FILE)));
+    await waitFor(() => existsSync(inCopy(PAGE_FILE)));
 
     const res = await post(`/passes/${pass.id}/abandon`, {});
 
@@ -990,7 +965,7 @@ describe('POST /passes/:passId/abandon', () => {
       folder: { branch: 'main', returned: true },
     });
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(existsSync(join(repo.path, PAGE_FILE))).toBe(false);
+    expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(rawGit('for-each-ref', '--format=%(refname)', `refs/10db/kept/${task.id}`)).toBe('');
     expect(getTaskRow(task)).toMatchObject({ passId: null, keptWork: false });
     expect((await post(`/passes/${pass.id}/abandon`, {})).status).toBe(409);
@@ -1043,18 +1018,6 @@ describe('POST /projects/:projectId/passes while chats hold the folder', () => {
     name: 'Polish pages',
     taskIds: tasks.map((t) => t.id),
     ...(whenBusy === undefined ? {} : { whenBusy }),
-  });
-
-  it('refuses at once without whenBusy, naming the chat', async () => {
-    const project = await projectWith(PAGES);
-    const task = await taskOn(project, 'Settings: tidy', ['settings']);
-    const { release } = await chatHolding(project);
-
-    const res = await post(`/projects/${project.id}/passes`, body([task]));
-
-    release();
-    expect(res.status).toBe(409);
-    expect(JSON.stringify(res.body)).toMatch(/in use by the chat/);
   });
 
   it('answers pending for wait, shows the open, refuses a second, and opens when the turn ends', async () => {

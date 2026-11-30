@@ -521,6 +521,8 @@ export interface ApiServices extends PlanRecordServices {
   abandonPass(passId: PassId): Promise<PassAbandonedDto>;
   /** Opens the pass's copy in the builder's editor; refused (409) while no copy stands, 502 when the app fails. */
   openPassInEditor(passId: PassId, signal: AbortSignal): Promise<void>;
+  /** Try Again: makes the pass's copy again from the step that failed; refused (409) unless the copy failed. */
+  retryPassCopy(passId: PassId): void;
   /** Every live pass as the Workbench reads it: open, closing, abandoning, or closed and not settled. */
   livePasses(): PassViewDto[];
   /** What Start Pass shows before a pass opens on the project; reads the folder with git. */

@@ -4,8 +4,6 @@ import {
   BRANCH_PREFIX,
   ClaimKind,
   ConflictError,
-  FolderAsker,
-  FolderHolderKind,
   InvalidError,
   mintId,
   PASS_PAGE_CAP_DEFAULT,
@@ -43,7 +41,6 @@ import {
   getGoal,
   getProject,
   getTask,
-  getTaskKeptWork,
   getPass,
   getWorkstreamRow,
   insertPass,
@@ -53,19 +50,19 @@ import {
   storeHandedTo,
   markTasksMadeByPass,
   listBatches,
-  listPassDirt,
   passHoldingTask,
   setWorkstreamNotice,
   type DbReader,
   type WriteContext,
   passAreasOf,
 } from '@10db/db';
-import { holderWords, type FolderBlocker } from '../folder-hold';
-import { githubRepoOf } from '../github';
 import { insertPlannedWorkstream, resolveStepPlan } from '../team';
 import { lanesInProjectCheckout } from './checkout';
 import type { DeliveryContext } from './context';
+import { copyIdOf } from '@10db/db';
 import { jobKey, JobQueue } from './jobs';
+import type { PassCopyRuns } from './pass-copy';
+import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { stackOn, stackTarget } from './pass-stack';
 
 // Workbench spec §5.1: opening a pass. No route reaches this yet; the route that opens a pass ships
@@ -91,11 +88,7 @@ export interface PassOpenInput {
     readonly chatId: ChatId;
     readonly acceptanceCriteria?: readonly string[];
   };
-  /**
-   * Waits for chats' turns to end instead of refusing while they hold Your folder, until `signal` aborts.
-   * Lanes' first starts wait for the open meanwhile, so it can't be starved. Anything else that holds the
-   * folder still refuses at once.
-   */
+  /** Not read: an open waits for nothing in Your folder, which it never touches. */
   readonly wait?: { readonly signal: AbortSignal };
 }
 
@@ -114,8 +107,14 @@ export type PutBackKeptWork = (input: {
 export interface PassOpenDeps {
   /** How long the page claims are leased before the scheduler renews them. */
   readonly leaseMs: number;
-  /** Called for each task with saved work, once the pass is open, inside its job. */
+  /** Called for each task with saved work, once it joins a pass's copy. */
   readonly putBack: PutBackKeptWork;
+}
+
+/** What opening a pass needs besides what joining one does: the runner of the pass's copy. */
+export interface PassOpenWithCopyDeps extends PassOpenDeps {
+  /** Runs the pass's copy once the pass is written. */
+  readonly copies: Pick<PassCopyRuns, 'start'>;
 }
 
 /** A task whose page another task held when the pass opened: it waits for it. */
@@ -235,11 +234,6 @@ export function returnBranchProblem(
   return null;
 }
 
-/** Why a pass can't open now: the attended holders of Your folder, named. */
-function folderInUse(blockers: readonly FolderBlocker[]): string {
-  return `Your folder is in use by ${blockers.map((b) => holderWords(b.holder)).join(' and ')}; a pass opens once it has finished`;
-}
-
 /**
  * What the database alone refuses an open of a pass, thrown before anything is queued or waited for, and what
  * the open then works with. A request that would be refused whatever the folder does is never answered as waiting.
@@ -272,231 +266,124 @@ export function checkPassOpen(
 }
 
 /**
- * Opens a pass on Your folder, in the project's delivery queue and under the checkout's repo lock:
- * the pass's branch at HEAD with no file written, the folder's dirt recorded with its content, the
- * pass and its batch on any delivery, each task's run on the implement step alone, and each task's
- * pages claimed through `acquireClaims`, as the scheduler claims them. A page another task holds makes
- * that task wait with the holder named. What the database already refuses is refused before anything
- * is queued; a start that slips in while git works, or a HEAD on a branch that can't be returned to,
- * is refused by the write, and the branch is taken back. Every refusal rejects; once the pass is
- * written it resolves, after each task's saved work has been put back, still in the job.
+ * Opens a pass in its own copy (spec §4.1). One write in the project's delivery queue, with no git that
+ * writes and nothing read of Your folder: the pass and its batch (CUTTING, at the copy's folder under the
+ * worktree root), the project's teardown command pinned at the start, each task's run on the implement
+ * step alone, and each task's pages claimed through `acquireClaims` scoped to the batch, as a worktree
+ * batch's lanes claim. A page another task holds makes that task wait with the holder named. What the
+ * database already refuses is refused before anything is queued; a start that slips in is refused by the
+ * write. It resolves once the pass is written: the copy is cut, installed, started and filled with the
+ * saved work of joining tasks by `deps.copies`, outside the queue, and the pages take messages once the
+ * pass's copy is `ready`.
  */
 export async function openPass(
   ctx: DeliveryContext,
   input: PassOpenInput,
-  deps: PassOpenDeps,
+  deps: PassOpenWithCopyDeps,
 ): Promise<PassOpened> {
   const db = ctx.state.db;
   const { project, pageCap, tasks, newPages } = checkPassOpen(db, input);
   const whole = input.wholeProject;
-  // The chat that asks to open is stopped before the open, so its own turn and wait are not in the way.
-  const inUse = ctx.folderHold
-    .blockers(project.id, { kind: FolderAsker.GitWork })
-    .filter((b) => b.holder.chatId !== whole?.chatId)
-    .filter((b) => input.wait === undefined || b.holder.kind !== FolderHolderKind.ChatTurn);
-  if (inUse.length > 0) throw new ConflictError(folderInUse(inUse));
   const id = mintId('Pass');
+  const batchId = mintId('Batch');
   const branch = passBranchName(input.name, id);
-  const dirtRef = passDirtRef(id);
   return new Promise<PassOpened>((resolve, reject) => {
-    ctx.jobs.run(
-      jobKey({ projectId: project.id, worktreePath: null }, JobQueue.Cut),
-      async (jobSignal) => {
-        // 10db never moves Your folder's branch under a chat's turn: the open's git calls hold the folder.
-        const what = 'opening a pass in Your folder';
-        let token: symbol;
-        if (input.wait) {
-          try {
-            token = await ctx.folderHold.reserveGitWhenFree(project.id, what, {
-              signal: AbortSignal.any([jobSignal, input.wait.signal]),
-              lanesWait: { passName: input.name },
-            });
-          } catch (error) {
-            reject(error instanceof Error ? error : new Error(String(error)));
-            return;
-          }
-        } else {
-          const reserved = ctx.folderHold.reserveGit(project.id, what);
-          if (!reserved.reserved) {
-            reject(new ConflictError(folderInUse(reserved.blockers)));
-            return;
-          }
-          token = reserved.token;
-        }
-        let opened: PassOpened;
-        try {
-          // What held at the call may not hold after the wait: a start, a batch or a pass slipped in.
-          if (input.wait)
-            refuseOpen(
-              db,
-              getProject(db, input.projectId),
-              input.taskIds.map((id) => getTask(db, id)),
-              pageCap,
-              newPages,
-              whole !== undefined,
-            );
-          opened = await ctx.git.operation(() => open());
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-          return;
-        } finally {
-          ctx.folderHold.releaseGit(token);
-        }
-        for (const task of tasks) if (getTaskKeptWork(db, task.id) !== null) await putBack(task.id);
-        resolve(opened);
-      },
-    );
+    ctx.jobs.run(jobKey({ projectId: project.id, worktreePath: null }, JobQueue.Cut), async () => {
+      try {
+        // What held at the call may not hold now: a start, a batch or a pass slipped in.
+        refuseOpen(
+          db,
+          getProject(db, input.projectId),
+          input.taskIds.map((taskId) => getTask(db, taskId)),
+          pageCap,
+          newPages,
+          whole !== undefined,
+        );
+        resolve(await open());
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      deps.copies.start(id);
+    });
   });
 
   async function open(): Promise<PassOpened> {
-    // As a cut reads it: origin's pinned push URL, never gh reading the checkout's remotes.
-    const origin = await ctx.git.remoteUrl(project.repoPath, 'origin');
-    const repo =
-      origin === null ? null : githubRepoOf(await ctx.git.pinnedPushUrl(project.repoPath));
-    const start = await ctx.git.openPassBranch({
-      repo: project.repoPath,
-      branch,
-      dirtRef,
-      message: `10db: the folder's dirt when pass ${id} opened`,
-    });
-    // A read git cannot answer stacks the pass on nothing, rather than leave its branch unwritten.
-    const below = await stackTarget(ctx, project.id, start.startSha).catch(() => null);
-    let written: { pass: PassDto; batch: BatchDto; waiting: PassPageWait[] };
-    try {
-      written = ctx.state.write((w) => {
-        const stray = returnBranchProblem(w.tx, project, start.returnBranch);
-        if (stray !== null) throw new ConflictError(stray);
-        const made = whole
-          ? [
-              insertWholeProjectTask(w, project.id, {
-                title: whole.title,
-                brief: whole.brief,
-                ...(whole.acceptanceCriteria === undefined
-                  ? {}
-                  : { acceptanceCriteria: whole.acceptanceCriteria }),
-              }),
-            ]
-          : writePageTasks(w, project, newPages);
-        const pageTasks = [...tasks, ...made];
-        const inserted = insertPass(w, {
-          id,
-          projectId: project.id,
-          name: input.name,
-          pageCap,
-          returnBranch: start.returnBranch,
-          startSha: start.startSha,
-          copyId: null,
-          copyState: PassCopyState.Gone,
-          teardownCommand: null,
-          teardownSha: null,
-          branch,
-          baseBranch: project.baseBranch,
-          repo,
-          taskIds: pageTasks.map((t) => t.id),
-          dirt: start.dirt,
-        });
-        markTasksMadeByPass(
-          w,
-          id,
-          made.map((t) => t.id),
-        );
-        if (whole) {
-          const [task] = made;
-          if (task === undefined) throw new InvalidError('A pass of one has no task');
-          linkChatToTask(w, whole.chatId, { taskId: task.id, passId: id });
-          storeHandedTo(
-            w,
-            whole.chatId,
-            { kind: 'handed_to', taskId: task.id, title: whole.title, place: 'here' },
-            false,
-          );
-        }
-        stackOn(w, id, below);
-        const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
-        const waiting = startPassTasks(
-          w,
-          project,
-          id,
-          inserted.batch.id,
-          pageTasks,
-          leaseExpiresAt,
-        );
-        return { ...inserted, waiting };
-      });
-    } catch (error) {
-      const undone = await ctx.git
-        .undoPassBranch({
-          repo: project.repoPath,
-          branch,
-          returnBranch: start.returnBranch,
-          startSha: start.startSha,
-          dirtRef,
-        })
-        .catch(() => false);
-      ctx.logger.warn(
-        {
-          projectId: project.id,
-          branch,
-          undone,
-          err: error instanceof Error ? error.message : String(error),
-        },
-        'pass not opened',
+    // Refs only, as last fetched: the cut fetches the base and moves the start to what it finds.
+    const { target, start } = await stackTarget(ctx, project.id).catch(() => ({
+      target: null,
+      start: null,
+    }));
+    if (start === null)
+      throw new ConflictError(
+        `${project.name} has no ${project.baseBranch} branch to start a pass from`,
       );
-      throw error;
-    }
-    const aheadOfBase = await countAhead(start.startSha);
+    const worktreePath = worktreePathFor(madeWorktreeRoot(ctx.worktreeRoot), project, branch);
+    const written = ctx.state.write((w) => {
+      const made = whole
+        ? [
+            insertWholeProjectTask(w, project.id, {
+              title: whole.title,
+              brief: whole.brief,
+              ...(whole.acceptanceCriteria === undefined
+                ? {}
+                : { acceptanceCriteria: whole.acceptanceCriteria }),
+            }),
+          ]
+        : writePageTasks(w, project, newPages);
+      const pageTasks = [...tasks, ...made];
+      const inserted = insertPass(w, {
+        id,
+        projectId: project.id,
+        name: input.name,
+        pageCap,
+        returnBranch: project.baseBranch,
+        startSha: start,
+        copyId: copyIdOf(batchId),
+        copyState: PassCopyState.Making,
+        teardownCommand: project.copyTeardownCommand,
+        teardownSha: project.copyTeardownCommand === null ? null : start,
+        branch,
+        baseBranch: project.baseBranch,
+        // Read from origin by the cut, which has the repository's pinned push URL to hand.
+        repo: null,
+        taskIds: pageTasks.map((t) => t.id),
+        dirt: [],
+        batchId,
+        worktreePath,
+      });
+      markTasksMadeByPass(
+        w,
+        id,
+        made.map((t) => t.id),
+      );
+      if (whole) {
+        const [task] = made;
+        if (task === undefined) throw new InvalidError('A pass of one has no task');
+        linkChatToTask(w, whole.chatId, { taskId: task.id, passId: id });
+        storeHandedTo(
+          w,
+          whole.chatId,
+          { kind: 'handed_to', taskId: task.id, title: whole.title, place: 'here' },
+          false,
+        );
+      }
+      stackOn(w, id, target);
+      const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
+      const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
+      return { ...inserted, waiting };
+    });
     ctx.logger.info(
-      { projectId: project.id, passId: id, branch, startSha: start.startSha, aheadOfBase },
+      { projectId: project.id, passId: id, branch, startSha: start, worktreePath },
       'pass opened',
     );
     return {
       pass: written.pass,
       batch: written.batch,
-      dirt: listPassDirt(db, id),
-      aheadOfBase,
+      dirt: [],
+      aheadOfBase: null,
       waiting: written.waiting,
     };
-  }
-
-  /** Puts the task's saved work back; the pass is open either way, so a failure is logged, not thrown. */
-  async function putBack(taskId: TaskId): Promise<void> {
-    try {
-      const done = await deps.putBack({ repo: project.repoPath, taskId });
-      ctx.logger.info(
-        { projectId: project.id, passId: id, taskId, applied: done.applied, left: done.left },
-        'saved work put back',
-      );
-    } catch (error) {
-      ctx.logger.warn(
-        {
-          projectId: project.id,
-          passId: id,
-          taskId,
-          err: error instanceof Error ? error.message : String(error),
-        },
-        'saved work not put back',
-      );
-    }
-  }
-
-  /** The commits `startSha` has that origin's base lacks; null with none to compare, or when git can't say. */
-  async function countAhead(startSha: string): Promise<number | null> {
-    try {
-      const base = await ctx.git.trackingTip(project.repoPath, project.baseBranch);
-      if (base === null) return null;
-      return (await ctx.git.commitsSince(project.repoPath, base, startSha)).length;
-    } catch (error) {
-      // The pass is written: a count that fails says nothing, and the pass stays open.
-      ctx.logger.warn(
-        {
-          projectId: project.id,
-          passId: id,
-          err: error instanceof Error ? error.message : String(error),
-        },
-        'commits ahead of the base not counted',
-      );
-      return null;
-    }
   }
 }
 

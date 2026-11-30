@@ -17,8 +17,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
 import type { AgentAdapter } from '../sessions';
-import { openPass, type PutBackKeptWork } from './index';
+import type { PutBackKeptWork } from './index';
 import { findingTargets, reviewPassTip, type PassReviewDeps } from './pass-review';
+import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
 
 // Workbench spec §8.3, D19, D21: the one review of a pass's pull request reads its diff once, and
 // each finding is offered to the page whose file it names, else in the pass's header; nothing is

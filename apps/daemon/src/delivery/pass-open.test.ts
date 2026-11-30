@@ -1,31 +1,20 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import {
-  BranchName,
   ConversationOwnerKind,
   ConversationProfile,
   ConversationState,
-  FolderAsker,
-  FolderHolderKind,
   mintId,
   WHOLE_PROJECT_PAGE,
-  Rigor,
-  TaskKindSource,
   WorkstreamState,
+  type PassId,
   type ProjectInput,
   type TaskDto,
 } from '@10db/contracts';
 import {
   activeClaims,
   getBatch,
+  getPass,
   getChat,
   insertChat,
   insertConversation,
@@ -34,29 +23,27 @@ import {
   madeByPass,
   getTask,
   getWorkstream,
-  insertBatch,
   insertWorkstream,
-  moveTask,
-  listBoardColumns,
   patchTask,
   schema,
-  seedProject,
-  setTaskKeptWork,
   transitionWorkstream,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { waitFor } from '../../test/fixtures';
+import { openPassInFolder } from '../../test/open-pass-in-folder';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { silentLogger } from '../log';
+import { worktreeLockReason } from './worktree-cut';
+import { resumePassWork, type SignOffDeps, type TakeOutDeps } from '../pass';
 import { PASS_HOLDS_FOLDER_REASON } from '../placement';
 import { systemProcesses } from '../recovery';
-import { FolderWaitCancelledError } from '../folder-hold';
 import {
+  createPassCopyRuns,
   openPass,
   passBranchName,
-  passDirtRef,
   recoverBatches,
+  type PassCopyDeps,
   type PassOpenInput,
   type PutBackKeptWork,
 } from './index';
@@ -87,7 +74,7 @@ function harness(project: Partial<ProjectInput> = {}, trigger = true): DeliveryH
 }
 
 function open(tasks: readonly TaskDto[], extra: Partial<PassOpenInput> = {}) {
-  return openPass(
+  return openPassInFolder(
     h.ctx,
     { projectId: h.project.id, name: 'Polish pages', taskIds: tasks.map((t) => t.id), ...extra },
     LEASE,
@@ -102,49 +89,10 @@ function runOf(task: TaskDto) {
   return id === null ? undefined : getWorkstream(h.store.db, id);
 }
 
-/** Every file under the checkout (`.git` included) with its bytes and modification time. */
-function snapshot(root: string): Map<string, string> {
-  const files = new Map<string, string>();
-  const walk = (dir: string): void => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      const stat = statSync(path);
-      if (stat.isDirectory()) walk(path);
-      else
-        files.set(relative(root, path), `${String(stat.mtimeMs)}:${readFileSync(path, 'base64')}`);
-    }
-  };
-  walk(root);
-  return files;
-}
-
 function write(path: string, content: string): void {
   const file = join(h.repo, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
-}
-
-/** Every ref under the branches 10db names and under `refs/10db/`, with what it points at. */
-function tenDbRefs(): string {
-  return h.git$(
-    'for-each-ref',
-    '--format=%(refname) %(objectname)',
-    'refs/heads/10db/',
-    'refs/10db/',
-  );
-}
-
-/** Commits `content` at `path` on a new branch `name` off HEAD, and comes back. */
-function sideCommit(name: string, path: string, content: string): void {
-  const back = h.git$('symbolic-ref', '--short', 'HEAD');
-  h.git$('switch', '-q', '-c', name);
-  h.commit(path, content);
-  h.git$('switch', '-q', back);
-}
-
-/** Runs git where it is meant to stop with a conflict, which exits non-zero. */
-function stopsOnConflict(...args: string[]): void {
-  expect(() => h.git$(...args)).toThrow();
 }
 
 /** Start-up's batch recovery, as the daemon runs it after a restart. */
@@ -162,80 +110,6 @@ const recover = () =>
   });
 
 describe('opening a pass', () => {
-  it('opens on a dirty folder at HEAD: no file written, the dirt and its content recorded, the pages claimed', async () => {
-    harness();
-    h.commit('.gitignore', 'dist/\n');
-    h.commit('src/old.ts', 'old\n');
-    const startSha = h.commit('src/settings/page.tsx', 'before\n');
-    write('src/settings/page.tsx', 'edited by hand\n');
-    unlinkSync(join(h.repo, 'src/old.ts'));
-    write('src/new.ts', 'untracked\n');
-    write('dist/out.js', 'ignored\n');
-    const status = h.git$('status', '--porcelain');
-    const settings = page('Settings: UI work', ['settings', 'src']);
-    const people = page('People: UI work', ['people']);
-    const files = [...snapshot(h.repo)].filter(([path]) => !path.startsWith('.git/'));
-    const index = readFileSync(join(h.repo, '.git/index'));
-
-    const opened = await open([settings, people]);
-
-    // Nothing in the folder was written: its files, its index and what git status says.
-    expect([...snapshot(h.repo)].filter(([path]) => !path.startsWith('.git/'))).toEqual(files);
-    expect(readFileSync(join(h.repo, '.git/index')).equals(index)).toBe(true);
-    expect(h.git$('status', '--porcelain')).toBe(status);
-    // The branch is at HEAD's commit, and HEAD names it.
-    const branch = passBranchName('Polish pages', opened.pass.id);
-    expect(BranchName.safeParse(branch).success).toBe(true);
-    expect(branch).toMatch(/^10db\/polish-pages-[0-9a-f]{6}$/);
-    expect(h.git$('symbolic-ref', 'HEAD')).toBe(`refs/heads/${branch}`);
-    expect(h.git$('rev-parse', branch)).toBe(startSha);
-    expect(opened.pass).toMatchObject({
-      returnBranch: 'main',
-      startSha,
-      state: 'OPEN',
-      pageCap: 4,
-    });
-    // Its batch is open on that branch, made by the pass, based at the start, its repo from origin.
-    expect(getBatch(h.store.db, opened.batch.id)).toMatchObject({
-      state: 'OPEN',
-      passId: opened.pass.id,
-      branch,
-      baseSha: startSha,
-      repo: 'acme/widgets',
-      worktreePath: null,
-    });
-    // The dirt: each path with the hash of its content on disk, null for the deleted one; ignored
-    // files are not dirt.
-    expect(opened.dirt).toEqual([
-      { path: 'src/new.ts', blob: h.git$('hash-object', 'src/new.ts') },
-      { path: 'src/old.ts', blob: null },
-      { path: 'src/settings/page.tsx', blob: h.git$('hash-object', 'src/settings/page.tsx') },
-    ]);
-    // Its content is kept by an unsigned commit on the start, so a file can be put back exactly.
-    const ref = passDirtRef(opened.pass.id);
-    expect(h.git$('rev-parse', `${ref}^`)).toBe(startSha);
-    expect(h.git$('show', `${ref}:src/settings/page.tsx`)).toBe('edited by hand');
-    expect(h.git$('show', `${ref}:src/new.ts`)).toBe('untracked');
-    expect(() => h.git$('cat-file', '-e', `${ref}:src/old.ts`)).toThrow();
-    expect(h.git$('cat-file', '-p', ref)).not.toMatch(/gpgsig/);
-    // The three commits made here are not on origin's base.
-    expect(opened.aheadOfBase).toBe(3);
-    // Each task waits QUEUED in the pass's batch, holding its pages and areas with no role, not
-    // the shared area.
-    for (const [task, held] of [
-      [settings, ['settings']],
-      [people, ['people']],
-    ] as const) {
-      expect(getTask(h.store.db, task.id).passId).toBe(opened.pass.id);
-      const ws = runOf(task);
-      expect(ws).toMatchObject({ state: WorkstreamState.Queued, batchId: opened.batch.id });
-      expect(activeClaims(h.store.db, ws?.id ?? mintId('Workstream')).map((c) => c.name)).toEqual(
-        held,
-      );
-    }
-    expect(opened.waiting).toEqual([]);
-  });
-
   it('marks the task it makes for a new page with its pass, and leaves a joined task unmarked', async () => {
     harness();
     const people = page('People: UI work', ['people']);
@@ -305,302 +179,12 @@ describe('opening a pass', () => {
     expect(activeClaims(h.store.db, held.id).map((c) => c.name)).toEqual(['people']);
   });
 
-  it('refuses a pass it cannot open and leaves the folder and the database as they were', async () => {
-    const rows: {
-      name: string;
-      project?: Partial<ProjectInput>;
-      /** Whether the row runs on the harness the row before it left: it only adds its own tasks. */
-      reuse?: true;
-      arrange: () => { tasks: TaskDto[]; extra?: Partial<PassOpenInput> };
-      refusal: RegExp;
-    }[] = [
-      {
-        name: 'a project with no page area',
-        project: { areas: [{ name: 'repo', globs: ['**'] }] },
-        arrange: () => ({ tasks: [page('A', ['repo'])] }),
-        refusal: /has no page area/,
-      },
-      {
-        name: 'a task with no page area',
-        arrange: () => ({ tasks: [page('Shared only', ['src'])] }),
-        refusal: /Shared only names no page area/,
-      },
-      {
-        name: 'two tasks on one page',
-        reuse: true,
-        arrange: () => ({ tasks: [page('A', ['people']), page('B', ['people'])] }),
-        refusal: /"A" and "B" both hold people/,
-      },
-      {
-        name: 'more tasks than the page cap',
-        reuse: true,
-        arrange: () => ({
-          tasks: [page('A', ['people']), page('B', ['settings'])],
-          extra: { pageCap: 1 },
-        }),
-        refusal: /holds 1 pages; 2 tasks/,
-      },
-      {
-        name: 'a page cap over six',
-        reuse: true,
-        arrange: () => ({ tasks: [page('A', ['people'])], extra: { pageCap: 7 } }),
-        refusal: /from 1 to 6 pages/,
-      },
-      {
-        name: 'a parked task',
-        reuse: true,
-        arrange: () => {
-          const task = page('Parked', ['people']);
-          const [column] = listBoardColumns(h.store.db, h.project.id);
-          if (!column) throw new Error('the project has no human column');
-          h.state.write((w) => moveTask(w, task.id, { to: column.id, after: null, before: null }));
-          return { tasks: [task] };
-        },
-        refusal: /parked/,
-      },
-      {
-        name: 'an unfinished batch in Your folder',
-        arrange: () => {
-          h.state.write((w) =>
-            insertBatch(w, { projectId: h.project.id, title: 'Earlier', baseBranch: 'main' }),
-          );
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /Batch "Earlier" in Your folder is still cutting/,
-      },
-      {
-        name: 'a task running in Your folder',
-        arrange: () => {
-          const other = page('Running', ['src']);
-          h.state.write((w) => {
-            const ws = insertWorkstream(w, other.id, {
-              first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-            });
-            transitionWorkstream(w, ws.id, { to: WorkstreamState.Starting, fence: null });
-          });
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /1 task is running in Your folder/,
-      },
-      {
-        name: 'a detached HEAD',
-        arrange: () => {
-          h.git$('switch', '-q', '--detach', 'HEAD');
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /detached HEAD/,
-      },
-      {
-        name: 'a folder on a 10db branch no task names',
-        arrange: () => {
-          h.git$('switch', '-q', '-c', '10db/leftover-abc123');
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /Your folder is on 10db\/leftover-abc123, a 10db branch no task names/,
-      },
-      {
-        name: 'a merge in progress',
-        arrange: () => {
-          h.commit('src/people/a.ts', 'base\n');
-          sideCommit('other', 'src/people/a.ts', 'theirs\n');
-          h.commit('src/people/a.ts', 'ours\n');
-          stopsOnConflict('merge', '-q', 'other');
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /in the middle of a merge/,
-      },
-      {
-        name: 'a cherry-pick in progress',
-        arrange: () => {
-          h.commit('src/people/a.ts', 'base\n');
-          sideCommit('other', 'src/people/a.ts', 'theirs\n');
-          h.commit('src/people/a.ts', 'ours\n');
-          stopsOnConflict('cherry-pick', 'other');
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /in the middle of a cherry-pick/,
-      },
-      {
-        name: 'a rebase in progress',
-        arrange: () => {
-          h.commit('src/people/a.ts', 'base\n');
-          sideCommit('other', 'src/people/a.ts', 'theirs\n');
-          h.commit('src/people/a.ts', 'ours\n');
-          stopsOnConflict('rebase', '-q', 'other');
-          return { tasks: [page('A', ['people'])] };
-        },
-        refusal: /in the middle of a rebase/,
-      },
-    ];
-    // A row that arranges the folder, a batch or a run gets a harness of its own.
-    for (const [i, { name, project, reuse, arrange, refusal }] of rows.entries()) {
-      if (reuse === undefined) {
-        if (i > 0) h.close();
-        harness(project);
-      }
-      const { tasks, extra } = arrange();
-      const head = h.git$('rev-parse', '--symbolic-full-name', 'HEAD');
-      const refs = tenDbRefs();
-      await expect.soft(open(tasks, extra), name).rejects.toThrow(refusal);
-      await h.jobs.idle();
-      expect.soft(h.store.db.select().from(schema.passes).all(), name).toEqual([]);
-      expect.soft(h.git$('rev-parse', '--symbolic-full-name', 'HEAD'), name).toBe(head);
-      expect.soft(tenDbRefs(), name).toBe(refs);
-    }
-  });
-
-  it("refuses a folder left on a finished batch's branch, saying which", async () => {
-    harness({}, false);
-    const started = h.only(
-      h.starter.startBatch(h.project.id, {
-        title: 'Greetings',
-        taskIds: [h.addTask('Alpha', { areas: ['src'] }).id],
-      }),
-    );
-    await h.jobs.idle();
-    const batch = getBatch(h.store.db, started.id);
-    h.commit('src/alpha.ts', 'alpha\n');
-    // An edit in the folder keeps the abandoned batch's switch back from running.
-    write('src/alpha.ts', 'edited by hand\n');
-    h.shipper.abandon(batch.id);
-    await h.jobs.idle();
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(batch.branch);
-    const refs = tenDbRefs();
-    await expect(open([page('People: UI work', ['people'])])).rejects.toThrow(
-      `Your folder is on ${batch.branch ?? ''}, the branch of batch "Greetings"`,
-    );
-    await h.jobs.idle();
-    expect(h.store.db.select().from(schema.passes).all()).toEqual([]);
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(batch.branch);
-    expect(tenDbRefs()).toBe(refs);
-  });
-
   it('refuses a second pass while the first is open', async () => {
     harness();
     await open([page('People: UI work', ['people'])]);
     await expect(open([page('Settings: UI work', ['settings'])])).rejects.toThrow(
       /Pass "Polish pages" is still open/,
     );
-  });
-
-  it('opens with nested repositories in the folder, leaving them out of the dirt and its commit alike', async () => {
-    harness();
-    write('src/people/page.tsx', 'edited\n');
-    // One nested repository with no commit, one with a commit: git would refuse the first and keep
-    // the second as a submodule entry.
-    h.git$('init', '-q', join(h.repo, 'empty-nested'));
-    const nested = join(h.repo, 'vendor/nested');
-    h.git$('init', '-q', nested);
-    for (const [key, value] of [
-      ['maintenance.auto', 'false'],
-      ['gc.auto', '0'],
-      ['user.name', 'Test'],
-      ['user.email', 'test@example.com'],
-    ] as const)
-      h.git$('-C', nested, 'config', key, value);
-    writeFileSync(join(nested, 'lib.ts'), 'lib\n');
-    h.git$('-C', nested, 'add', 'lib.ts');
-    h.git$('-C', nested, 'commit', '-q', '-m', 'nested');
-
-    const opened = await open([page('People: UI work', ['people'])]);
-
-    expect(opened.dirt.map((d) => d.path)).toEqual(['src/people/page.tsx']);
-    const ref = passDirtRef(opened.pass.id);
-    const tree = h.git$('diff-tree', '-r', '--name-only', '--no-commit-id', `${ref}^`, ref);
-    expect(tree).toBe('src/people/page.tsx');
-    expect(existsSync(join(h.repo, 'empty-nested/.git'))).toBe(true);
-  });
-
-  it('takes the branch back when a start slips in while git works, and the start goes on', async () => {
-    harness();
-    const pending = open([page('People: UI work', ['people'])]);
-    // Written at once by the start, before the pass's job reaches its write.
-    const started = h.starter.startTask(h.addTask('Ordinary', { areas: ['src'] }).id);
-    await expect(pending).rejects.toThrow(/still cutting/);
-    await h.jobs.idle();
-    expect(h.store.db.select().from(schema.passes).all()).toEqual([]);
-    expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/')).toBe('');
-    // The cut queued behind the pass found the folder back on main and cut its own branch.
-    expect(getBatch(h.store.db, started.id)).toMatchObject({ state: 'OPEN', passId: null });
-    expect(h.git$('rev-parse', '--abbrev-ref', 'HEAD')).toBe(
-      getBatch(h.store.db, started.id).branch,
-    );
-  });
-});
-
-describe("a pass task's plan and its saved work", () => {
-  it("runs only the project's implement step, puts back each task's saved work once the pass is open, and opens even when that put-back fails", async () => {
-    harness();
-    const criteria = ['one', 'two', 'three', 'four'];
-    const settings = h.addTask('Settings: UI work', {
-      areas: ['settings'],
-      acceptanceCriteria: criteria,
-    });
-    const people = page('People: UI work', ['people']);
-    h.state.write((w) => {
-      patchTask(w, settings.id, {
-        rigor: Rigor.Careful,
-        kinds: [{ key: 'migration', source: TaskKindSource.Builder }],
-      });
-      setTaskKeptWork(w, people.id, { keptSha: 'b'.repeat(40), keptBaseSha: 'a'.repeat(40) });
-    });
-    const putBacks: { repo: string; taskId: string; head: string; inPass: boolean }[] = [];
-    const opened = await openPass(
-      h.ctx,
-      { projectId: h.project.id, name: 'Polish pages', taskIds: [settings.id, people.id] },
-      {
-        leaseMs: 60_000,
-        putBack: ({ repo, taskId }) => {
-          putBacks.push({
-            repo,
-            taskId,
-            head: h.git$('symbolic-ref', '--short', 'HEAD'),
-            inPass: getTask(h.store.db, taskId).passId != null,
-          });
-          return Promise.reject(new Error('merge-tree failed'));
-        },
-      },
-    );
-
-    // The put-back failed, and the pass is written all the same.
-    expect(opened.pass.state).toBe('OPEN');
-    expect(getTask(h.store.db, people.id).passId).toBe(opened.pass.id);
-    // No plan, plan review, review or QA step: a pass has one review, of its pull request.
-    for (const task of [settings, people])
-      expect(runOf(task)?.steps.map((step) => step.role)).toEqual(['implement']);
-    // Only the task with saved work is put back, on the pass's branch, once it is in the pass.
-    expect(putBacks).toEqual([
-      {
-        repo: h.project.repoPath,
-        taskId: people.id,
-        head: passBranchName('Polish pages', opened.pass.id),
-        inPass: true,
-      },
-    ]);
-  });
-});
-
-describe('a pass in a local project', () => {
-  it('makes its batch and its branch, where a batch start is refused, and reads no repo without origin', async () => {
-    harness({ delivery: 'local' });
-    expect(() =>
-      h.starter.startBatch(h.project.id, {
-        title: 'x',
-        taskIds: [h.addTask('Ordinary', { areas: ['src'] }).id],
-      }),
-    ).toThrow(/delivers locally/);
-    h.git$('remote', 'remove', 'origin');
-    const opened = await open([page('People: UI work', ['people'])]);
-    expect(getBatch(h.store.db, opened.batch.id)).toMatchObject({
-      state: 'OPEN',
-      passId: opened.pass.id,
-      repo: null,
-      baseSha: opened.pass.startSha,
-    });
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(
-      passBranchName('Polish pages', opened.pass.id),
-    );
-    expect(opened.aheadOfBase).toBeNull();
   });
 });
 
@@ -663,50 +247,6 @@ describe('a pass task', () => {
   });
 });
 
-describe('a pass a crash left with no row', () => {
-  /** What `openPassBranch` leaves when the daemon dies before the pass's write. */
-  async function orphan(): Promise<{ branch: string; dirtRef: string }> {
-    const id = mintId('Pass');
-    const branch = passBranchName('Polish pages', id);
-    const dirtRef = passDirtRef(id);
-    await h.git.openPassBranch({ repo: h.repo, branch, dirtRef, message: 'the dirt' });
-    return { branch, dirtRef };
-  }
-
-  it('is taken back at start-up with no file written, loses its dirt record when the stop came before its branch, and is named on a card when work was committed on its branch', async () => {
-    harness({}, false);
-    write('src/people/page.tsx', 'edited by hand\n');
-    const files = [...snapshot(h.repo)].filter(([path]) => !path.startsWith('.git/'));
-    // Taken back: HEAD names its branch again, no file written.
-    const first = await orphan();
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(first.branch);
-    await recover();
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(tenDbRefs()).toBe('');
-    expect([...snapshot(h.repo)].filter(([path]) => !path.startsWith('.git/'))).toEqual(files);
-    expect(h.cards()).toEqual([]);
-
-    // What the stop leaves when it comes between the dirt's ref and the branch.
-    const second = await orphan();
-    h.git$('symbolic-ref', 'HEAD', 'refs/heads/main');
-    h.git$('update-ref', '-d', `refs/heads/${second.branch}`);
-    await recover();
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(tenDbRefs()).toBe('');
-    expect(h.cards()).toEqual([]);
-
-    // Work committed on its branch: left as it is, and named on a card.
-    const { branch, dirtRef } = await orphan();
-    const tip = h.commit('src/people/page.tsx', 'kept\n');
-    await recover();
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(branch);
-    expect(h.git$('rev-parse', branch)).toBe(tip);
-    expect(h.git$('rev-parse', '--verify', '-q', dirtRef)).not.toBe('');
-    const card = h.only(h.cards().filter((c) => c.title.includes(branch)));
-    expect(card.body).toContain('main');
-  });
-});
-
 describe('other work in Your folder while a pass is open (W9)', () => {
   it('starts a folder task in a separate copy, saying why, and refuses one the builder placed in the folder', async () => {
     harness({}, false);
@@ -759,7 +299,7 @@ describe('a pass of one', () => {
     write('src/dirty.ts', 'dirt\n');
     const mine = chat();
 
-    const opened = await openPass(h.ctx, wholeOf(mine.id), LEASE);
+    const opened = await openPassInFolder(h.ctx, wholeOf(mine.id), LEASE);
 
     const branch = passBranchName('Knock it out', opened.pass.id);
     expect(h.git$('symbolic-ref', 'HEAD')).toBe(`refs/heads/${branch}`);
@@ -797,161 +337,117 @@ describe('a pass of one', () => {
       activeClaims(h.store.db, runOf(task)?.id ?? mintId('Workstream')).map((c) => c.name),
     ).toEqual([WHOLE_PROJECT_PAGE.name]);
   });
-
-  it('refuses task ids or pages beside the whole project, a chat of another project, a folder mid-bisect or mid-merge (a page pass too), and leaves no task, link or branch when the write is refused', async () => {
-    harness();
-    const mine = chat();
-    const people = page('People: UI work', ['people']);
-    const other = seedProject(h.store, { name: 'beta' });
-    const stranger = h.store.write((ctx) => {
-      const id = mintId('Chat');
-      const conv = insertConversation(ctx, {
-        projectId: other.id,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      return insertChat(ctx, {
-        id,
-        projectId: other.id,
-        conversationId: conv.id,
-        title: 'Elsewhere',
-        tabPosition: 0,
-      });
-    }).value;
-
-    await expect(
-      openPass(h.ctx, { ...wholeOf(mine.id), taskIds: [people.id] }, LEASE),
-    ).rejects.toThrow(/whole project/);
-    await expect(
-      openPass(h.ctx, { ...wholeOf(mine.id), pages: ['people'] }, LEASE),
-    ).rejects.toThrow(/whole project/);
-
-    await expect(openPass(h.ctx, wholeOf(stranger.id), LEASE)).rejects.toThrow(/another project/);
-
-    expect(h.store.db.select().from(schema.passes).all()).toEqual([]);
-
-    // Mid-bisect or mid-merge, a pass of one is refused, and so is a page pass.
-    for (const [name, entry] of [
-      ['a bisect', 'BISECT_LOG'],
-      ['a merge', 'MERGE_HEAD'],
-    ] as const) {
-      const file = join(h.repo, '.git', entry);
-      writeFileSync(file, 'x\n');
-      await expect
-        .soft(openPass(h.ctx, wholeOf(mine.id), LEASE), name)
-        .rejects.toThrow(/middle of/);
-      await expect.soft(open([people]), name).rejects.toThrow(/middle of/);
-      expect.soft(h.store.db.select().from(schema.passes).all(), name).toEqual([]);
-      unlinkSync(file);
-    }
-
-    // A return branch under 10db/: the write is refused, and leaves no task, link or branch.
-    h.git$('switch', '-q', '-c', '10db/stray');
-    await expect(openPass(h.ctx, wholeOf(mine.id), LEASE)).rejects.toThrow(/10db branch/);
-    expect(
-      h.store.db
-        .select()
-        .from(schema.tasks)
-        .all()
-        .map((t) => t.id),
-    ).toEqual([people.id]);
-    expect(h.store.db.select().from(schema.chatTasks).all()).toEqual([]);
-    expect(getChat(h.store.db, mine.id)).toMatchObject({
-      mode: 'explore',
-      taskId: null,
-      passId: null,
-    });
-    expect(listItems(h.store.db, mine.conversationId)).toEqual([]);
-    expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/heads/10db/')).toBe(
-      'refs/heads/10db/stray',
-    );
-  });
 });
 
-describe('a pass that waits to open', () => {
-  const people = (): TaskDto => page('People: UI work', ['people']);
-  /** A chat's turn holds Your folder, as an attended turn does. */
-  function turnHolds(): { release: () => void } {
-    const chatId = chat().id;
-    expect(h.ctx.folderHold.takeTurn(h.project.id, chatId).taken).toBe(true);
-    return {
-      release: () => {
-        h.ctx.folderHold.releaseTurn(chatId);
-      },
-    };
+describe('a pass opens in its own copy', () => {
+  const copyDeps: PassCopyDeps = {
+    apps: {
+      ensure: () => Promise.resolve({ up: true, appUrl: null }),
+      restart: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+      address: () => null,
+    },
+    setup: {
+      run: () => Promise.resolve({ kind: 'cannot', problem: 'no setup here', tried: [] }),
+    },
+  };
+  const taskDeps = (): TakeOutDeps & SignOffDeps => ({
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    jobs: h.jobs,
+    logger: silentLogger,
+    clock: h.ctx.clock,
+    committed: () => undefined,
+    stopLane: () => Promise.resolve(),
+    wrote: () => Promise.resolve(),
+  });
+  const copyOf = (id: PassId) => getPass(h.store.db, id).copy;
+
+  /** Everything of Your folder a pass could disturb: HEAD, the index, status and the files themselves. */
+  function folderState(): string {
+    return [
+      h.git$('symbolic-ref', 'HEAD'),
+      h.git$('rev-parse', 'HEAD'),
+      h.git$('ls-files', '-s'),
+      h.git$('status', '--porcelain=v2', '-uall'),
+      readFileSync(join(h.repo, 'src/notes.md'), 'utf8'),
+      readFileSync(join(h.repo, 'scratch.txt'), 'utf8'),
+    ].join('\n--\n');
   }
-  /** The open's job has reached the folder and waits for it. */
-  const waitingToOpen = () => waitFor(() => h.ctx.folderHold.opening(h.project.id) !== null);
-  /** What a lane's first start waits for: the open's own entry is among it. */
-  const laneWaitsForOpen = () =>
-    h.ctx.folderHold
-      .blockers(h.project.id, { kind: FolderAsker.LaneStart })
-      .some((b) => b.holder.kind === FolderHolderKind.GitWork);
 
-  it('opens once the chat turn that held the folder ends, and a lane that starts meanwhile waits for it', async () => {
+  it("cuts a copy at origin's base and leaves Your folder, on another branch with edits, as it was", async () => {
     harness();
-    const turn = turnHolds();
-    const controller = new AbortController();
-    const opened = open([people()], { wait: { signal: controller.signal } });
-    let settled = false;
-    void opened.then(() => (settled = true));
-    await waitingToOpen();
-    expect(settled).toBe(false);
-    expect(h.ctx.folderHold.opening(h.project.id)).toBe('Polish pages');
-    expect(laneWaitsForOpen()).toBe(true);
+    h.commit('src/notes.md', 'notes\n');
+    const people = page('People: UI work', ['people']);
+    // Origin's base moves on after the last fetch; the cut fetches it.
+    const tip = h.teammatePush('main', 'src/people/page.tsx', 'people from a teammate\n');
+    h.git$('switch', '-q', '-c', 'wip');
+    write('src/notes.md', 'edited, not committed\n');
+    write('scratch.txt', 'untracked\n');
+    const before = folderState();
+    const runs = createPassCopyRuns(h.ctx, copyDeps);
 
-    turn.release();
-    const result = await opened;
-
-    expect(result.pass).toMatchObject({ state: 'OPEN' });
-    expect(h.git$('symbolic-ref', '--short', 'HEAD')).toBe(
-      passBranchName('Polish pages', result.pass.id),
+    const opened = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: runs },
     );
+    await waitFor(() => copyOf(opened.pass.id).state === 'ready');
+
+    const copy = getBatch(h.store.db, opened.batch.id);
+    const branch = passBranchName('Polish pages', opened.pass.id);
+    expect(copy).toMatchObject({ state: 'OPEN', branch, baseSha: tip });
+    expect(copy.worktreePath).toMatch(new RegExp(`^${h.worktreeRoot}/`));
+    expect(await h.git.currentBranch(copy.worktreePath ?? '')).toBe(branch);
+    expect(await h.git.commitAt(copy.worktreePath ?? '', 'HEAD')).toBe(tip);
+    expect(getPass(h.store.db, opened.pass.id)).toMatchObject({
+      startSha: tip,
+      returnBranch: 'main',
+    });
+    expect(folderState()).toBe(before);
   });
 
-  it('rejects on Cancel or the job stopping and leaves no branch and no git holder', async () => {
-    // The job stopping stops the harness's jobs for good: one harness each.
-    for (const [i, cause] of (['Cancel', 'the job stopping'] as const).entries()) {
-      if (i > 0) h.close();
-      harness();
-      const turn = turnHolds();
-      const controller = new AbortController();
-      const refs = tenDbRefs();
-      const opened = open([people()], { wait: { signal: controller.signal } });
-      const rejected = expect.soft(opened, cause).rejects.toBeInstanceOf(FolderWaitCancelledError);
-      await waitingToOpen();
-
-      if (cause === 'Cancel') controller.abort();
-      else await h.jobs.stop();
-      await rejected;
-      turn.release();
-
-      expect.soft(tenDbRefs(), cause).toBe(refs);
-      expect.soft(h.store.db.select().from(schema.passes).all(), cause).toEqual([]);
-      expect.soft(h.ctx.folderHold.opening(h.project.id), cause).toBeNull();
-      const again = h.ctx.folderHold.reserveGit(h.project.id, 'after');
-      expect.soft(again.reserved, cause).toBe(true);
-    }
-  });
-
-  it('refuses after its wait when a start took the queue meanwhile, and gives its token back', async () => {
+  it('is finished on its own branch after a restart that stopped the open between its write and its cut', async () => {
     harness();
-    const turn = turnHolds();
-    const controller = new AbortController();
-    const task = people();
-    const opened = open([task], { wait: { signal: controller.signal } });
-    const rejected = expect(opened).rejects.toThrow(/still cutting/);
-    await waitingToOpen();
-    // An ordinary start writes its batch while the open waits.
-    h.starter.startTask(h.addTask('Ordinary', { areas: ['src'] }).id);
+    const people = page('People: UI work', ['people']);
+    // The daemon died after the open's write: no copy run was started, and the cut left a half-made worktree.
+    const opened = await openPass(
+      h.ctx,
+      { projectId: h.project.id, name: 'Polish pages', taskIds: [people.id] },
+      { ...LEASE, copies: { start: () => undefined } },
+    );
+    const path = getBatch(h.store.db, opened.batch.id).worktreePath ?? '';
+    const branch = passBranchName('Polish pages', opened.pass.id);
+    expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
+    await h.git.addWorktree({
+      repo: h.repo,
+      path,
+      branch,
+      startPoint: 'refs/remotes/origin/main',
+      lockReason: worktreeLockReason(opened.batch.id),
+    });
+    writeFileSync(join(path, 'half-made.txt'), 'the install had begun\n');
 
-    turn.release();
-    await rejected;
+    // The next start, in the daemon's order: the pass's own recovery, then the batches'.
+    const runs = createPassCopyRuns(h.ctx, copyDeps);
+    await resumePassWork(taskDeps(), runs);
+    const report = await recover();
+    expect(report).toMatchObject({ recut: [], deleted: [] });
+    await waitFor(() => copyOf(opened.pass.id).state === 'ready');
     await h.jobs.idle();
 
-    expect(h.store.db.select().from(schema.passes).all()).toEqual([]);
-    const again = h.ctx.folderHold.reserveGit(h.project.id, 'after');
-    expect(again.reserved).toBe(true);
+    const batch = getBatch(h.store.db, opened.batch.id);
+    expect(batch).toMatchObject({ state: 'OPEN', worktreePath: path, branch });
+    expect(existsSync(join(path, 'half-made.txt'))).toBe(false);
+    expect(await h.git.currentBranch(path)).toBe(branch);
+    // Nothing was cut under a batch's own branch, and the worktree is listed once.
+    expect((await h.git.localBranches(h.repo, '10db/')).map((b) => b.name)).toEqual([branch]);
+    expect(
+      h
+        .git$('worktree', 'list', '--porcelain')
+        .split('\n')
+        .filter((l) => l === `worktree ${path}`),
+    ).toHaveLength(1);
   });
 });

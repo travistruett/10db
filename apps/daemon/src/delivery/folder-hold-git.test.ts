@@ -5,23 +5,15 @@ import {
   EventType,
   mintId,
   type ChatId,
-  type ProjectInput,
 } from '@10db/contracts';
 import { getBatch, getBatchRow, getChat, insertChat, insertConversation, schema } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { openPass, type PassOpenInput, type PutBackKeptWork } from './index';
 
-// Sessions spec §7.3: 10db's own git work (a pass's open, a batch's cut and its switch back) never moves Your
+// Sessions spec §7.3: 10db's own git work (a batch's cut and its switch back) never moves Your
 // folder's branch under a chat's turn: it is refused or waits, naming the chat, and holds the folder itself
 // while it works.
-
-const PAGES: Partial<ProjectInput> = {
-  areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' }],
-};
-const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
-const LEASE = { leaseMs: 60_000, putBack: nothingKept };
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -73,49 +65,6 @@ function setConversationState(chatId: ChatId, to: ConversationState): void {
 /** What the batch says about waiting for Your folder, if it says anything. */
 const waitLine = (batchId: Parameters<typeof getBatchRow>[1]): string | null =>
   getBatchRow(h.store.db, batchId).notices.find((n) => n.key === 'folder-hold')?.line ?? null;
-
-const openInput = (extra: Partial<PassOpenInput> = {}): PassOpenInput => ({
-  projectId: h.project.id,
-  name: 'Polish pages',
-  taskIds: [h.addTask('Settings: UI work', { areas: ['settings'] }).id],
-  ...extra,
-});
-
-describe('a pass opens', () => {
-  it('refused during a chat’s turn, naming the chat, and leaves no branch', async () => {
-    h = createDeliveryHarness(PAGES, { trigger: false });
-    const me = chat('Retry login');
-    h.ctx.folderHold.takeTurn(h.project.id, me);
-    await expect(openPass(h.ctx, openInput(), LEASE)).rejects.toThrow(
-      /in use by the chat ‘Retry login’/,
-    );
-    expect(h.git$('branch', '--list', '10db/*')).toBe('');
-    expect(h.git$('branch', '--show-current')).toBe('main');
-  });
-
-  it('holds the folder while its git work runs, so a take then is refused naming 10db’s work', async () => {
-    const me = ((): { id: ChatId | null } => ({ id: null }))();
-    const seen: string[] = [];
-    h = createDeliveryHarness(PAGES, {
-      trigger: false,
-      wrapGit: (git) => ({
-        ...git,
-        openPassBranch: (input) => {
-          if (me.id !== null) {
-            const taken = h.ctx.folderHold.takeTurn(h.project.id, me.id);
-            if (!taken.taken) seen.push(...taken.blockers.map((b) => b.holder.what ?? ''));
-          }
-          return git.openPassBranch(input);
-        },
-      }),
-    });
-    me.id = chat('Retry login');
-    await openPass(h.ctx, openInput(), LEASE);
-    expect(seen).toEqual(['opening a pass in Your folder']);
-    expect(h.ctx.folderHold.holdsTurn(me.id)).toBe(false);
-    expect(h.ctx.folderHold.holders(h.project.id).map((x) => x.kind)).toEqual(['pass_open']);
-  });
-});
 
 describe('a batch’s cut and its switch back', () => {
   it('wait for a chat’s turn, then run, and each holds the folder while it works', async () => {
