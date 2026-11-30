@@ -24,7 +24,8 @@
         "failed",
         "stopped",
         "timed_out",
-        "interrupted"
+        "interrupted",
+        "capped"
       ]
     }
   },

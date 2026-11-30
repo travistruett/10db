@@ -166,6 +166,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     evalSuite: none,
     recordEvalManifest: none,
     evalLivePreview: none,
+    evalLiveBilling: none,
     startEvalSweep: none,
     latestEvalSweep: none,
     getEvalSweep: none,
