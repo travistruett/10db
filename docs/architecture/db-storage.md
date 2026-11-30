@@ -181,8 +181,13 @@ these stores. Add a line here when a migration adds or changes a store.
     `input_tokens - cache_write_tokens` on both providers; 0 default), `peak_context_tokens` (the largest context
     reading, written by the runner each time it rises; null until the first), `reorient_calls` (on a continuation,
     the calls before its first edit, commit or `complete_step` that was not refused, a Codex code-mode script's
-    included; null otherwise) and `keep_reason` (null; unused
-    until a later slice). `updateSessionUsage` writes them.
+    included and a Claude subagent's not; null otherwise) and `keep_reason` (null; unused
+    until a later slice). `updateSessionUsage` writes them. The runner writes `reorient_calls` once, at the first
+    call `isReorientAct` (`runner/handoff-measures.ts`) accepts: the session's `calls` then, less the call that made
+    it. Usage must reach the runner before that call, so Claude reports it on each assistant message's first frame
+    and `mapCodexNotification` on each `turn/started`, since a Codex turn's first token report can follow its first
+    tool call. On each context reading `recordContextMeasures` writes the peak, the arm and the crossing rows in
+    one write, only when one changed.
   - `workstreams.handoff_arm` names the handoff rule a workstream ran under: `insertWorkstream` writes
     `percentPairArm` of the project's pair (`percent:<handoff>/<nudge>`), and the runner writes `percent` when a
     session's window is under `BAND_MIN_WINDOW_TOKENS` (800k).
