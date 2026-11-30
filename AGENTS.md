@@ -81,19 +81,19 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   minutes and a heavy track can run one implementer per card.
 - **A branch generates its migrations last**, after its final merge of `main`, and only one open pull request
   adds migrations at a time. Two branches that both number migrations renumber each other at every landing.
-- Done means the pull request's CI is green. Before a push outside a coordinated build, run `make check-changed` (the packages the diff
-  touches and their dependents); the pre-push hook runs `make precheck`. `make gate` runs every check on the Mac
-  and is optional (`docs/architecture/decisions/2026-11-13-ci-is-the-gate-before-a-merge.md`). Docs are part
-  of done. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement step: it runs
-  only the checks for what it changed (the changed packages' tests, typecheck and lint, or the failing step's
+- Done means the pull request's CI is green. While working, an agent or a person runs the tests that relate to
+  the change (`pnpm exec vitest related <files>`), plus typecheck and lint of what changed; before a push,
+  `make precheck` (format, lint, typecheck, drift, and tests/repo when the change touches a file they read; the
+  pre-push hook runs it too); then it pushes a draft PR and relies on CI for the suite
+  (`docs/architecture/decisions/2026-11-30-every-session-leaves-the-suite-to-ci.md`). `make check-changed` (the
+  packages the diff touches and their dependents, whole) and `make gate` (every check) are optional on the Mac:
+  a diff in `packages/contracts`, `packages/db` or the daemon widens check-changed to most of the suite (18-49
+  minutes on the shared Mac against 7-13 in CI's shards), and several sessions running it at once hold every
+  10db lane behind the load guard. Run one only to prove a macOS-only check CI lacks
+  (`docs/architecture/decisions/2026-11-13-ci-is-the-gate-before-a-merge.md` names them). Docs are part of
+  done. An agent in a 10db lane leaves the gate to 10db, which runs it after each implement step: it runs only
+  the checks for what it changed (the changed packages' tests, typecheck and lint, or the failing step's
   command) and never the full gate.
-- **An agent in a coordinated build** (a long-lived integration branch that several agents merge into) does not
-  run `make check-changed` before a push: it diffs against `origin/main`, so on that branch it widens to every
-  package's whole suite (18-49 minutes on the Mac against 7-13 in CI's shards) and finds nothing CI would not.
-  While working it runs the tests that relate to its change, typecheck and lint; before a push it runs
-  `make precheck` (format, lint, typecheck, drift, and tests/repo when the change touches a file they read; no
-  other tests); then it pushes a draft PR and relies on CI for
-  the suite.
 
 ## Git
 
