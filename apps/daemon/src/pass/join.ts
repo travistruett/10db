@@ -163,7 +163,7 @@ export async function joinPass(
     const head = await ctx.git.currentBranch(passCheckout(db, pass));
     if (branch === null || head === branch) return;
     throw new ConflictError(
-      `Your folder is on ${head ?? 'a detached HEAD'}, not the branch of pass "${pass.name}" (${branch}); switch it back (git switch ${branch}) to add a page`,
+      `The pass's copy is on ${head ?? 'a detached HEAD'}, not the branch of pass "${pass.name}" (${branch}), so a page can't be added until it is back on that branch`,
     );
   }
 
