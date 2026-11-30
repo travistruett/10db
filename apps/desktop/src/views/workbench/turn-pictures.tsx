@@ -1,5 +1,5 @@
 import type { TaskScreenDto } from '@10db/contracts';
-import { Group, Stack, Text } from '@mantine/core';
+import { Group, Skeleton, Stack, Text } from '@mantine/core';
 import { ZoomablePicture } from '../../conversation';
 import { useScreenPicture } from '../../daemon/screen-queries';
 import { screenAlt } from './screen-alt';
@@ -33,9 +33,18 @@ export function ScreenPicture({
     );
   if (image.data === undefined)
     return (
-      <Text size="xs" c="dimmed">
-        Loading {alt}…
-      </Text>
+      // The picture's own shape, so nothing moves when it lands.
+      <Skeleton
+        role="img"
+        aria-label={`Loading ${alt}`}
+        w={width}
+        maw="100%"
+        radius="sm"
+        style={{
+          aspectRatio: `${String(screen.width)} / ${String(screen.height)}`,
+          border: '1px solid var(--mantine-color-default-border)',
+        }}
+      />
     );
   return (
     <ZoomablePicture

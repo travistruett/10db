@@ -288,7 +288,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   // Full access: on from the ⋯ menu after its confirmation, the badge survives a reload, off from the badge.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'More session actions' }).click();
-  await page.getByRole('menuitem', { name: 'Turn On Full Access…' }).click();
+  await page.getByRole('menuitem', { name: 'Turn On Full Access' }).click();
   await expect(
     page.getByText('This project’s own settings, hooks and MCP servers load and run too.'),
   ).toBeVisible();
