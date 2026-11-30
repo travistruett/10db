@@ -118,7 +118,7 @@ function DroppableColumn({
 
 export interface BoardDndProps {
   readonly layout: readonly LayoutColumn[];
-  /** The cards to show per column (Done is cut to its limit). */
+  /** The cards to draw per column: each is windowed to the pages its foot has scrolled to. */
   readonly shown: (column: LayoutColumn) => readonly TaskDto[];
   /** A card was dropped on a target; the caller resolves it with the drop rules. */
   readonly onDrop: (taskId: TaskId, target: DropTarget) => void;

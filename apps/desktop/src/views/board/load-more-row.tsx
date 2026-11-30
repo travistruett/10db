@@ -9,9 +9,12 @@ const AHEAD = '0px 0px 400px 0px';
  * into view, and its button does the same for a click or the keyboard.
  */
 export function LoadMoreRow({
+  page,
   label,
   onMore,
 }: {
+  /** How many cards are drawn: each new page observes again, so a row still in view asks again. */
+  readonly page: number;
   readonly label: string;
   readonly onMore: () => void;
 }) {
@@ -32,7 +35,7 @@ export function LoadMoreRow({
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [page]);
   return (
     <li ref={row} style={{ display: 'flex', justifyContent: 'center' }}>
       <Button variant="subtle" color="gray" size="compact-xs" onClick={onMore}>

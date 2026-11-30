@@ -2,7 +2,6 @@ import {
   BatchState,
   BoardStatus,
   Delivery,
-  LIST_SETTLED_WINDOW,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
@@ -217,20 +216,20 @@ function BoardColumns({
     const open = column.tasks.findIndex((t) => t.id === openId);
     return Math.max(page, open + 1);
   };
+  /** Draws at least `count` cards of the column with this key; a column never shrinks under the builder. */
+  const drawAtLeast = (key: LayoutColumn['key'], count: number) => {
+    const id = columnKeyId(key);
+    setDrawn((was) => ({ ...was, [id]: Math.max(was[id] ?? BOARD_PAGE, count) }));
+  };
   const drawMore = (column: LayoutColumn) => {
-    const id = columnKeyId(column.key);
-    const next = drawnOf(column) + BOARD_PAGE;
-    setDrawn((was) => ({ ...was, [id]: next }));
-    // Done holds the newest finished tasks only; once all are drawn, the rest come from the history.
-    if (
-      isDone(column) &&
-      !showAllDone &&
-      next >= column.tasks.length &&
-      column.tasks.length >= LIST_SETTLED_WINDOW
-    )
-      onShowAllDone();
+    drawAtLeast(column.key, drawnOf(column) + BOARD_PAGE);
   };
   const setOpenId = (id: TaskId | null) => {
+    // The card a closing drawer showed stays drawn, so its column does not shrink under the builder.
+    for (const column of layout) {
+      const at = column.tasks.findIndex((t) => t.id === openId);
+      if (at >= 0) drawAtLeast(column.key, at + 1);
+    }
     setChoice({ id });
   };
   const batchOf = (ws: WorkstreamSummaryDto | undefined) =>
@@ -270,6 +269,8 @@ function BoardColumns({
     return actions.note(task, canStart(task, ws?.state, shippedAnywayAndClosed(ws, batch)));
   };
   const drop = (taskId: TaskId, target: DropTarget) => {
+    // A card moved past the drawn ones is drawn where it lands, rather than vanishing below them.
+    drawAtLeast(target.key, target.index + 1);
     actions.apply(resolveDrop(layout, taskId, target, started), allTasks.get(taskId));
   };
   const accepts = (taskId: TaskId, target: DropTarget) => {
@@ -336,7 +337,15 @@ function BoardColumns({
                   }
                 : {})}
               footer={
-                isReady(column) ? (
+                isDone(column) &&
+                !showAllDone &&
+                drawnOf(column) >= column.tasks.length &&
+                column.tasks.length >= BOARD_PAGE ? (
+                  // Done holds the newest finished tasks only; the rest of the history is asked for.
+                  <Button variant="subtle" size="xs" onClick={onShowAllDone}>
+                    Show Older
+                  </Button>
+                ) : isReady(column) ? (
                   // Hovered, it takes a card's tone, the column's own step up.
                   <CreateButton
                     label="Add Task"
@@ -347,11 +356,9 @@ function BoardColumns({
               }
             >
               {cards}
-              {drawnOf(column) < column.tasks.length ||
-              (isDone(column) && !showAllDone && column.tasks.length >= LIST_SETTLED_WINDOW) ? (
+              {drawnOf(column) < column.tasks.length ? (
                 <LoadMoreRow
-                  // A new row per page, so one still in view after a page lands asks again.
-                  key={drawnOf(column)}
+                  page={drawnOf(column)}
                   label="Show More"
                   onMore={() => {
                     drawMore(column);

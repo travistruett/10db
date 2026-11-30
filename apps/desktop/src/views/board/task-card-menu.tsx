@@ -1,7 +1,7 @@
 import { BoardStatus, TaskStatus, WorkstreamState, type TaskDto } from '@10db/contracts';
 import { ActionIcon, Menu } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import type { DropTarget, MenuMove } from './drop-rules';
 import type { HoldOption } from './task-hold';
@@ -79,6 +79,7 @@ export function TaskCardMenu(props: TaskCardMenuProps) {
       color="gray"
       size="sm"
       aria-label={`Actions for ${props.task.title}`}
+      aria-haspopup="menu"
       onClick={() => {
         setArmed(true);
       }}
@@ -111,10 +112,20 @@ function OpenableTaskCardMenu({
 }: TaskCardMenuProps) {
   const startable = canStart(task, latest, shippedAnywayClosed);
   const clipboard = useClipboard({ timeout: 1500 });
+  // Mounted already open, the menu has no opener on record to give focus back to; this button is it.
+  const opener = useRef<HTMLButtonElement>(null);
   return (
-    <Menu position="bottom-end" withinPortal defaultOpened>
+    <Menu
+      position="bottom-end"
+      withinPortal
+      defaultOpened
+      onClose={() => {
+        opener.current?.focus();
+      }}
+    >
       <Menu.Target>
         <ActionIcon
+          ref={opener}
           variant="subtle"
           color="gray"
           size="sm"
