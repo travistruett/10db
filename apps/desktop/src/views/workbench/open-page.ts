@@ -221,8 +221,8 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       .$get({ query: { projectId: about.projectId } })
       .then((res) => readJson(res, LinkList))
       .then((links) => {
-        // Newest first, as the daemon lists them.
-        const link = links.find(
+        // The daemon lists them oldest first, so the newest is the last that matches.
+        const link = links.findLast(
           (one) => one.taskId === target.taskId && one.state === ReviewLinkState.Ready,
         );
         if (link === undefined) {
