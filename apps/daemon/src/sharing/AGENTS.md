@@ -47,8 +47,9 @@ Shares this Mac's daemon on the builder's tailnet through `tailscale serve`.
   set on the host itself), and the phone's own page calls nothing there, so the route doesn't refuse one.
   `POST /sharing/certificate` runs `tailscale cert` on the Mac, so it refuses a device (403), as `connect` does.
 - `power-facts.ts` answers `GET /sharing/power`: `/usr/bin/fdesetup status` and `/usr/bin/pmset -g`, run with
-  `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. Null means unreadable, or for restart
-  after a power failure, no `autorestart` line (a laptop). Deferred FileVault enablement reads as on. 10db never
+  `execFile` (no shell, 5 s) on macOS only, on request, kept for a minute. FileVault's null means unreadable. A null
+  restart after a power failure is no `autorestart` line (a laptop) unless `restartUnreadable` says `pmset` failed,
+  printed another value, or the daemon isn't on macOS. Deferred FileVault enablement reads as on. 10db never
   runs `sudo`; Remote Access shows the `pmset` command to copy.
 - A daemon that is not sharing (no listener, not enabled) neither unserves its port on Stop or shutdown nor records an owed
   unserve: the port's mapping may be another daemon's (`notSharing` in `sharing-service.ts`). An unserve an earlier Stop

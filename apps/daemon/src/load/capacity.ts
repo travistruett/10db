@@ -1,5 +1,6 @@
 import { availableParallelism, totalmem } from 'node:os';
 import {
+  CapacityField,
   CapacitySettingsDto,
   type CapacitySettingsInput,
   DEFAULT_CAPACITY_SETTINGS,
@@ -7,21 +8,46 @@ import {
   suggestedCapacity,
   type MachineFactsDto,
 } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader } from '@10db/db';
+import { getAppSetting, setAppSetting, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
-
-// Settings › This Mac › Capacity, kept as one app setting. A missing or unreadable value reads as the
-// defaults: four lanes across all projects, a 20 GB free-disk floor and one gate at a time.
 
 const KEY = 'capacity';
 
 /** Only the gate limit, with no default, so a setting saved before it existed reads as never saved. */
 const SavedGateSlots = z.object({ gateSlots: z.number().int().min(1).max(GATE_SLOTS_MAX) });
 
+const ALL_FIELDS: readonly CapacityField[] = Object.values(CapacityField);
+
+/**
+ * Settings › This Mac › Capacity from its stored value, one field at a time, so a corrupt field
+ * takes its default without resetting the others, and is named in `unreadable`. A save writes the
+ * lane cap and the disk floor together, so either missing is unreadable; a missing gate limit is a
+ * save older than it. Nothing stored reads as the defaults.
+ */
+export function readCapacitySetting(stored: Json | undefined): CapacitySettingsDto {
+  if (stored === undefined) return DEFAULT_CAPACITY_SETTINGS;
+  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
+    return { ...DEFAULT_CAPACITY_SETTINGS, unreadable: [...ALL_FIELDS] };
+  }
+  const shape = CapacitySettingsDto.shape;
+  const unreadable: CapacityField[] = [];
+  const lane = shape.machineLaneCap.safeParse(stored[CapacityField.MachineLaneCap]);
+  if (!lane.success) unreadable.push(CapacityField.MachineLaneCap);
+  const floor = shape.diskFloorGb.safeParse(stored[CapacityField.DiskFloorGb]);
+  if (!floor.success) unreadable.push(CapacityField.DiskFloorGb);
+  const gates = shape.gateSlots.safeParse(stored[CapacityField.GateSlots]);
+  if (!gates.success) unreadable.push(CapacityField.GateSlots);
+  return {
+    machineLaneCap: lane.success ? lane.data : DEFAULT_CAPACITY_SETTINGS.machineLaneCap,
+    diskFloorGb: floor.success ? floor.data : DEFAULT_CAPACITY_SETTINGS.diskFloorGb,
+    gateSlots: gates.success ? gates.data : DEFAULT_CAPACITY_SETTINGS.gateSlots,
+    unreadable,
+  };
+}
+
 export function capacitySettings(db: DbReader): CapacitySettingsDto {
-  const parsed = CapacitySettingsDto.safeParse(getAppSetting(db, KEY));
-  return parsed.success ? parsed.data : DEFAULT_CAPACITY_SETTINGS;
+  return readCapacitySetting(getAppSetting(db, KEY));
 }
 
 /**

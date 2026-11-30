@@ -13,6 +13,10 @@
         "boolean",
         "null"
       ]
+    },
+    "restartUnreadable": {
+      "default": false,
+      "type": "boolean"
     }
   },
   "required": [

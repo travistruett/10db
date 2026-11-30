@@ -1,4 +1,4 @@
-import { CapacitySettingsDto, MachineFactsDto } from '@10db/contracts';
+import { CapacitySettingsDto, type CapacitySettingsInput, MachineFactsDto } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -35,7 +35,7 @@ export function useSetCapacitySettings() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (settings: CapacitySettingsDto) =>
+    mutationFn: async (settings: CapacitySettingsInput) =>
       readJson(await client.settings.capacity.$put({ json: settings }), CapacitySettingsDto),
     onSuccess: (settings) => {
       queryClient.setQueryData(capacityKey, settings);

@@ -74,9 +74,18 @@ export type PutSharingBody = z.infer<typeof PutSharingBody>;
 export const StayReachableBody = z.object({ enabled: z.boolean() });
 export type StayReachableBody = z.infer<typeof StayReachableBody>;
 
-/** `GET /sharing/power`: what this Mac does after a restart. Null: unreadable, or no such setting. */
+/**
+ * `GET /sharing/power`: what this Mac does after a restart. `fileVault` is null when it couldn't be read.
+ * `restartsAfterPowerFailure` is null when the Mac has no such setting (a laptop) or it couldn't be read;
+ * `restartUnreadable` tells the two apart.
+ */
 export const PowerFactsDto = z.object({
   fileVault: z.boolean().nullable(),
   restartsAfterPowerFailure: z.boolean().nullable(),
+  /**
+   * True when `pmset` couldn't run, failed or timed out, printed an `autorestart` value other than 0 or
+   * 1, or the daemon isn't on macOS. Null `restartsAfterPowerFailure` with this false: no such setting.
+   */
+  restartUnreadable: z.boolean().default(false),
 });
 export type PowerFactsDto = z.infer<typeof PowerFactsDto>;

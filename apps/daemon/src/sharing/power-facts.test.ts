@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAutoRestart, parseFileVault } from './power-facts';
+import { parseFileVault, readAutoRestart } from './power-facts';
 
 const PMSET_HEAD = 'System-wide power settings:\nCurrently in use:\n standby              1\n';
 const PMSET_TAIL =
@@ -16,10 +16,15 @@ describe('power facts', () => {
   });
 
   it.each([
-    [`${PMSET_HEAD} autorestart          1\n${PMSET_TAIL}`, true],
-    [`${PMSET_HEAD} autorestart          0\n${PMSET_TAIL}`, false],
-    [`${PMSET_HEAD}${PMSET_TAIL}`, null],
-  ])('reads pmset -g %j as %s', (stdout, expected) => {
-    expect(parseAutoRestart(stdout)).toBe(expected);
+    [`${PMSET_HEAD} autorestart          1\n${PMSET_TAIL}`, true, false],
+    [`${PMSET_HEAD} autorestart          0\n${PMSET_TAIL}`, false, false],
+    [`${PMSET_HEAD}${PMSET_TAIL}`, null, false],
+    [`${PMSET_HEAD} autorestart          2\n${PMSET_TAIL}`, null, true],
+    [null, null, true],
+  ])('reads pmset -g %j as %s, unreadable %s', (stdout, restarts, unreadable) => {
+    expect(readAutoRestart(stdout)).toEqual({
+      restartsAfterPowerFailure: restarts,
+      restartUnreadable: unreadable,
+    });
   });
 });
