@@ -84,7 +84,7 @@ async function ownStart(
   if (ref === null) return base;
   try {
     const merged = await deps.git.mergeBase(checkout, head, ref);
-    if (merged === null || merged === base) return base;
+    if (merged === null || merged === base || merged === head) return base;
     return (await deps.git.isAncestor(checkout, base, merged)) ? merged : base;
   } catch {
     // A base ref not there (never fetched, say) leaves the range as it was.
@@ -103,6 +103,21 @@ export function ownChangedPaths(
   base: string,
 ): Promise<string[]> {
   return deps.git.changedFilesSince(checkout, base, runBaseRef(deps.db, row, checkout));
+}
+
+/**
+ * The files the run's changes touched, the union over `ranges`: what a raiser or a step reads in place of
+ * `filesChangedBetween`, which a merge of the base would fill with the base's own files.
+ */
+export async function filesOfRanges(
+  git: Pick<Git, 'filesChangedBetween'>,
+  checkout: string,
+  ranges: readonly CommitRange[],
+): Promise<string[]> {
+  const files = await Promise.all(
+    ranges.map((r) => git.filesChangedBetween(checkout, r.base, r.head)),
+  );
+  return [...new Set(files.flat())];
 }
 
 /**

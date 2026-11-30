@@ -174,7 +174,14 @@ const WARNING_MARK = '⚠';
 function reviewerWarnings(db: DbReader, workstreamId: WorkstreamId): Map<string, string> {
   const warnings = new Map<string, string>();
   for (const [path, note] of reviewerNotesOf(getWorkstreamRow(db, workstreamId).steps))
-    if (note.startsWith(WARNING_MARK)) warnings.set(path, note.slice(WARNING_MARK.length).trim());
+    if (note.startsWith(WARNING_MARK))
+      warnings.set(
+        path,
+        note
+          .slice(WARNING_MARK.length)
+          .replace(/^\uFE0F/, '')
+          .trim(),
+      );
   return warnings;
 }
 
@@ -202,12 +209,14 @@ function warningWords(
 const TITLE_WORDS = 80;
 
 /**
- * The task's name for a card's title: a Fix CI task ("Fix CI: <job> on <pull request title>") is named by the
- * work it fixes, not the CI job, and a long title is cut.
+ * The name a card's title carries: a Fix CI run is named by the batch it fixes, not the CI job its own task is
+ * titled for; a long name is cut.
  */
-function shortTaskName(title: string): string {
-  const fixed = /^Fix CI: .+? on (.+)$/s.exec(title)?.[1] ?? title;
-  const line = fixed.replace(/\s+/g, ' ').trim();
+function shortTaskName(db: DbReader, workstreamId: WorkstreamId, taskTitle: string): string {
+  const batchId = getWorkstreamRow(db, workstreamId).batchId;
+  const fixed = batchId === null ? null : getBatch(db, batchId).ciFixOf;
+  const named = fixed === null ? taskTitle : getBatch(db, fixed).title;
+  const line = named.replace(/\s+/g, ' ').trim();
   return line.length <= TITLE_WORDS ? line : `${line.slice(0, TITLE_WORDS - 1).trimEnd()}…`;
 }
 
@@ -292,7 +301,7 @@ export function raiseLookCard(
       landing === null && hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Hold),
   });
   const body = warned === null ? touched : `${warned}\n\n${touched}`;
-  const title = `${labelsOf(hits)}: ${shortTaskName(input.taskTitle)}`;
+  const title = `${labelsOf(hits)}: ${shortTaskName(ctx.tx, input.workstreamId, input.taskTitle)}`;
   const urgency = warned === null ? Urgency.Normal : Urgency.High;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,

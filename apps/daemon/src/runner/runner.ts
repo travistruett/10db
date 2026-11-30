@@ -261,6 +261,7 @@ import {
   secondReviewRequested,
   shipAnywayOffered,
   diffOfRanges,
+  filesOfRanges,
   runCommits,
   sharesBatchWorktree,
   fileFlakyTests,
@@ -1669,9 +1670,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (row.baseHead === null) return false;
     try {
       const { ranges } = await ownWork(row, checkout, row.baseHead);
-      const files = (
-        await Promise.all(ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)))
-      ).flat();
+      const files = await filesOfRanges(opts.git, checkout, ranges);
       return files.length > 0 && files.every((f) => f.endsWith('.md'));
     } catch (err) {
       opts.logger.warn(
@@ -2162,14 +2161,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const base = getWorkstreamRow(db, id).baseHead;
       if (base === null) throw new Error('the task has no base to read its changes from');
       const { head, ranges } = await ownWork(row, checkout, base);
-      const files = new Set(
-        (
-          await Promise.all(
-            ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-          )
-        ).flat(),
-      );
-      const matched = matchedSuites([...files], snapshot.suites);
+      const files = await filesOfRanges(opts.git, checkout, ranges);
+      const matched = matchedSuites(files, snapshot.suites);
       const headAt = await opts.git.commitTimeOf(checkout, head).catch(() => null);
       detail = { ...snapshot, matched, headAt, skipped: null };
     } catch (error) {
@@ -5597,10 +5590,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         checkout,
         getWorkstreamRow(db, row.id).baseHead ?? head,
       );
-      const files = await Promise.all(
-        ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-      );
-      return [...new Set(files.flat())];
+      return await filesOfRanges(opts.git, checkout, ranges);
     } catch {
       return [];
     }
@@ -5625,15 +5615,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // A worktree's base is read again: the gate's base update moves the task's base.
       const base = (inWorktree ? getWorkstreamRow(db, row.id).baseHead : row.baseHead) ?? head;
       const { ranges } = await ownWork(row, checkout, base);
-      const files = [
-        ...new Set(
-          (
-            await Promise.all(
-              ranges.map((r) => opts.git.filesChangedBetween(checkout, r.base, r.head)),
-            )
-          ).flat(),
-        ),
-      ];
+      const files = await filesOfRanges(opts.git, checkout, ranges);
       const own = inWorktree
         ? files
         : withoutStartDirt(

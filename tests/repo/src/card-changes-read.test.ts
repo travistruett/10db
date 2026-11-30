@@ -5,8 +5,12 @@ import { repoRoot } from './workspace';
 /** The git reads of what changed between two commits. */
 const OWN_READ = /\.(?:diffSince|filesChangedBetween|changedFilesSince)\(/g;
 
-/** The modules that raise cards from a change; a card's decision is taken from the changes the run made. */
-const RAISERS = 'apps/daemon/src/**/*card*.ts';
+/** The modules that raise cards from a change, and the runner and handoff that read a run's changes for them. */
+const RAISERS = [
+  'apps/daemon/src/**/*card*.ts',
+  'apps/daemon/src/runner/runner.ts',
+  'apps/daemon/src/mcp/tools.ts',
+];
 
 /** Raisers whose read is not of a run's own changes, each with why. */
 const OTHER_READS: Record<string, string> = {
@@ -24,7 +28,7 @@ describe('a card raiser reads a run’s changes through one module', () => {
       .filter((file) => ownReads(readFileSync(`${repoRoot}/${file}`, 'utf8')).length > 0);
     expect(
       raw,
-      'card raisers that read changes themselves; use runCommits/diffOfRanges/ownChangedPaths (delivery/run-commits.ts), which leave out what a merge of the base brought in',
+      'card raisers that read changes themselves; use runCommits/diffOfRanges/filesOfRanges/ownChangedPaths (delivery/run-commits.ts), which leave out what a merge of the base brought in',
     ).toEqual([]);
   });
 });
