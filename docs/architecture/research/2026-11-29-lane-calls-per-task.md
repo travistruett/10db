@@ -35,6 +35,28 @@ worktree); per role counts each session alone.
 
 <!-- lane-calls:begin -->
 
-Not yet counted.
+Counted 2026-11-30 over the last 14 days of judged lane transcripts.
+
+Per task (its judged sessions in the period summed):
+
+| Period | Tasks | Sessions | Median responses | Mean responses | Bash calls | Bash chained with `&&` |
+| ------ | ----: | -------: | ---------------: | -------------: | ---------: | ---------------------: |
+| before |   185 |      768 |             75.0 |          109.6 |       59.6 |                     4% |
+| after  |     9 |       31 |             31.0 |           67.0 |       37.7 |                    27% |
+
+Per session, by role:
+
+| Role, period        | Tasks | Sessions | Median responses | Mean responses | Bash calls | Bash chained with `&&` |
+| ------------------- | ----: | -------: | ---------------: | -------------: | ---------: | ---------------------: |
+| implement, before   |   185 |      389 |             21.0 |           34.2 |       21.8 |                     6% |
+| implement, after    |     7 |       14 |             13.5 |           27.2 |       17.1 |                    25% |
+| plan, before        |    67 |       99 |             28.0 |           35.1 |       10.0 |                     0% |
+| plan, after         |     5 |        9 |              4.0 |           14.8 |        4.3 |                    38% |
+| plan_review, before |    12 |       18 |              6.5 |            7.6 |        1.2 |                     0% |
+| plan_review, after  |     0 |        0 |              0.0 |            0.0 |        0.0 |                      - |
+| qa, before          |     1 |        3 |             10.0 |           20.0 |        7.0 |                     0% |
+| qa, after           |     0 |        0 |              0.0 |            0.0 |        0.0 |                      - |
+| review, before      |   172 |      259 |             11.0 |           12.8 |        5.8 |                     0% |
+| review, after       |     5 |        8 |             11.0 |           11.1 |        7.6 |                    30% |
 
 <!-- lane-calls:end -->
