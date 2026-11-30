@@ -251,9 +251,12 @@ const PICTURE_HEADERS = {
 
 /** What the screen routes need from the screens module: the broker's window side and the kept pictures. */
 export interface ScreenRoutes {
+  /**
+   * A window's ask. `window` names it, so its next ask puts back a request whose answer never reached it.
+   */
   claim(
     signal: AbortSignal,
-    ask: { readonly visible: boolean },
+    ask: { readonly visible: boolean; readonly window: string },
   ): Promise<ScreenRenderRequest | null>;
   /** Puts a claimed request back for another window. */
   release(id: string): boolean;
@@ -1440,13 +1443,19 @@ export function createApp(deps: ApiDeps) {
         let request: ScreenRenderRequest | null = null;
         try {
           if (live())
-            request = await deps.screens.claim(
-              AbortSignal.any([c.req.raw.signal, ended.signal]),
-              c.req.valid('json'),
-            );
+            request = await deps.screens.claim(AbortSignal.any([c.req.raw.signal, ended.signal]), {
+              visible: c.req.valid('json').visible,
+              // One window per device, and this Mac's own on the main listener.
+              window: device === null ? principal.kind : `device:${device}`,
+            });
           else ended.abort();
         } finally {
           forget();
+        }
+        // The window stopped waiting as the request was handed over: the answer would go nowhere.
+        if (c.req.raw.signal.aborted) {
+          if (request !== null) deps.screens.release(request.id);
+          return c.body(null, 204);
         }
         if (ended.signal.aborted || !live()) {
           // Handed over as the ask ended: the next window to ask draws it instead.
