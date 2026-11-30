@@ -48,7 +48,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
 - `SettingRow` gives its control a column of 320 px (240 in a narrow window) and its text at least 240 px, so controls share one right edge and a `TagsInput` row never squeezes its label. The shell's `SaveBar` bleeds over the surface's side padding so its top border runs edge to edge, as the task drawer's footer does; When Checks Pass is a `Select`; the picture browser's state is a `ConnectionStatus` in the Pictures of Pages card's `action` slot, its problems behind a `HelpHint`. Planning shows a yellow `Alert` above its card while no account runs decisions. Question Routing and Allowed Hosts show an `EmptyState` with their add action when empty.
 - **Watchpoints**, at both scopes as Trust. All Projects › Watchpoints (`all-watchpoints-section.tsx`) edits `/settings/watchpoints`. This Project › Watchpoints (`watchpoints-section.tsx`) is one table from `projectRows` (`watchpoint-lists.ts`): yours, then the project's own; it PUTs only `/projects/:projectId/watchpoints`. Yours take `ProjectChoiceControl` (no Default option; `pickedChoice`); a copy shows "set here" and Use Default. Both pages share the drawer, cells, `useWatchpointEditing` and `LibraryItems`. Last 30 Days reads `/stats`. One `useWatchpointCoverage(projectId | null)` query (refetched on the `watchpoint_coverage` event) feeds `CoverageCount`, the drawer's file list and `LibraryItems`' Fits / Nothing Here Yet split; `useJustAdded` marks an added row; the controls show `LOUDNESS_WORDS` on hover. Both pages' guide and When It Matches card are `watchpoints-guide.tsx` (stills in `watchpoint-pictures.tsx`); empty, an `EmptyState` holds Add Watchpoint and the guide.
 
-- Capacity (`capacity-section.tsx`) edits `/settings/capacity`, saving on blur or Enter; Gates at Once applies at once (`apps/daemon/src/load/AGENTS.md`). Its title shows `/settings/capacity/machine`'s cores and memory; each limit's suggestion has Use. An alert names `unreadable` limits; saving clears it. Other Caps lists project and account caps read-only. The low-disk card opens it.
+- Capacity (`capacity-section.tsx`) saves `/settings/capacity` on blur or Enter; Gates at Once applies at once (`apps/daemon/src/load/AGENTS.md`). Its title shows `/settings/capacity/machine`'s cores and memory; each limit's suggestion has Use. An alert names `unreadable` limits until saved. Other Caps lists project and account caps read-only. The low-disk card opens it.
 
 ## Remote Access, Devices and Host
 
@@ -59,7 +59,7 @@ Decision Models (`decision-models-view.tsx`, Settings › Models › Decision Mo
 - `host-power-cards.tsx`, in every state but no Tailscale: Open at Login (installed app only,
   `openAtLoginAvailable()`), Stay Reachable, and After a Restart or a Power Cut (`GET /sharing/power`). Keep-Awake
   names Stay Reachable when `reachable`. `always-on-host-card.tsx`, above them, has seven rows read from other
-  queries: an unread row counts as left, a null restart passes unless `restartUnreadable`, and FileVault is a line, not a row. The page
+  queries: an unread row counts as left, a null restart passes unless `restartUnreadable`, and FileVault is a line, not a row. The
   guide's scope names `docs/moving-a-project-to-another-mac.md`.
 - `review-links-card.tsx`: Review Links (`GET /review-router`): Connect, Test, Disconnect. `review-links-table.tsx`
   lists `GET /review-links` under it (`review_link.changed` refetches); Copy Link reads `/review-links/:id/url` and forgets it.
