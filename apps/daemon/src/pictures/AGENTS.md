@@ -18,8 +18,8 @@
   shell behind `TENDB_LIVE_BROWSER=1`, never in CI; a bump of `BROWSER_PIN` or `playwright-core` passes it first.
 - `pictures/`'s service (Workbench spec §10-§13): `startPictures` (`pictures.ts`) starts after recovery and drives
   one capture queue (`capture-queue.ts`, a pure step over §3.2 of the plan: one load at a time; a newer turn
-  picture replaces the waiting one; the page's next turn, a take-out, a pass entering CLOSING or ABANDONING and a
-  changed app address abort a load, and nothing of an aborted load is written; a closing or abandoning pass's
+  picture replaces the waiting one; the page's next turn, a take-out, a pass entering ABANDONING and a
+  changed app address abort a load, and nothing of an aborted load is written; an abandoning pass's
   afters wait until it leaves that state; while the browser is fetched or checked, as start-up does when a live
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
   starts ahead of every other request, since its task's launch waits on it only so long; an after dropped by a
@@ -110,9 +110,12 @@
   file only pruned rows name is deleted, a failed removal included; befores and afters are kept. `TaskScreensDto.fromGoal` holds, for a task in
   a goal, the newest after (else before) each other task of the goal kept on its page route.
 - On-demand pictures for a design check (`decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`): `PageCamera.drawHtml` draws a mock-up's HTML (`mockupDocument` and `MOCKUP_CSP` from `@10db/contracts`, the one copy the window's iframe also reads) in a context with JavaScript off, no proxy reach (`reach` null: only `about:blank` and `data:` pass, the proxy refuses everything) and every other request refused; the live case in `browser.live.test.ts` holds all four layers at once, so no single layer's loss turns it red. `Pictures.shootNow` shoots the routes in the first viewport and theme of the project's matrix, signed in as a capture is, through the host's one-at-a-time `use`, after `holdApp` (the preview's `hold`) says the app answers; it answers `{ shots, missing }` with each missing route's reason, and keeps files only (`writePicture`), no task row. `drawMockup` caches the drawn PNG in memory by the hash of HTML, viewport and theme. `design_checks` rows (`checkShotsOf`, `design-shots.ts`) name their files, so `removeUnnamed` also asks `designCheckNames`; `prune.ts` deletes a check 14 days after its task is done or cancelled, or, with no task (a Design review), 14 days after it was made. `GET /tasks/:taskId/design-checks`, `/design-checks/:checkId/mockup` and `/shots/:index` are refused to screens.
-- A pass page's pictures, a before included, are taken at its pass's copy (`copyOfTask` answers `copyOfPass`: the
-  copy `ready`, with its folder and `appUrl`); a pass page whose copy is not ready takes none, and `siteStands`
-  holds only while the copy stays ready at that address. The Preview window's sign-in (`signInForPreview`) signs
+- A pass page's pictures, a before included, are taken at its pass's copy: `resolveSite`, capture's skip and
+  `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
+  the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
+  holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
+  stands until the close ends; the retire must wait for, or drop, any such capture still queued or running before
+  it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
   in at the live pass's copy, under its own storage state. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's

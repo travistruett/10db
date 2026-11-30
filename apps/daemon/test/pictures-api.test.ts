@@ -1,8 +1,10 @@
+import type { PassId, ProjectId } from '@10db/contracts';
 import {
   AppUrl,
   EventType,
   InboxItemDto,
   PassCopyState,
+  PassState,
   PassOpenedDto,
   PicturesStatusDto,
   ProjectDto,
@@ -127,6 +129,21 @@ async function project(more: Record<string, unknown> = {}): Promise<ProjectDto> 
   return api().patch(`/projects/${made.id}`, ProjectDto, { appUrl: APP });
 }
 
+const COPY_APP = 'http://127.0.0.1:8801';
+
+/** A pass page is shot only at its own copy's app, so the copy comes up with one. */
+function copyReady(passId: PassId, projectId: ProjectId): void {
+  daemon.state.write((ctx) => {
+    patchPassCopy(ctx, passId, { state: PassCopyState.Ready, appUrl: AppUrl.parse(COPY_APP) });
+    ctx.emit({
+      type: EventType.PassChanged,
+      entityType: 'pass',
+      entityId: passId,
+      data: { projectId },
+    });
+  });
+}
+
 describe("a task's pictures over HTTP", () => {
   it('lists them, serves one as a private PNG, and answers 404 once it is pruned', async () => {
     const p = await project();
@@ -139,19 +156,7 @@ describe("a task's pictures over HTTP", () => {
       name: 'Polish',
       taskIds: [task.id],
     });
-    // A pass page is shot only at its own copy's app, so the copy comes up with one.
-    daemon.state.write((ctx) => {
-      patchPassCopy(ctx, opened.pass.id, {
-        state: PassCopyState.Ready,
-        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-      });
-      ctx.emit({
-        type: EventType.PassChanged,
-        entityType: 'pass',
-        entityId: opened.pass.id,
-        data: { projectId: p.id },
-      });
-    });
+    copyReady(opened.pass.id, p.id);
     const listed = await waitForAsync(async () => {
       const screens = await api().get(`/tasks/${task.id}/screens`, TaskScreensDto);
       return screens.screens.length > 0 ? screens : undefined;
@@ -174,6 +179,35 @@ describe("a task's pictures over HTTP", () => {
       .run(daemon.state.now(), task.id);
     expect((await get(`/screens/${id}`)).status).toBe(404);
     expect((await api().get(`/tasks/${task.id}/screens`, TaskScreensDto)).screens).toEqual([]);
+  });
+
+  it("shoots a pass page's after in its copy's app when the pass has closed", async () => {
+    const p = await project();
+    const task = await api().post(`/projects/${p.id}/tasks`, TaskDto, {
+      title: 'People: UI work',
+      acceptanceCriteria: ['x'],
+      areas: ['people'],
+    });
+    const opened = await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
+      name: 'Polish',
+      taskIds: [task.id],
+    });
+    copyReady(opened.pass.id, p.id);
+    await waitFor(() => cam.shots.length > 0);
+    // The close signs the page off, and the pass is past closing by the time the queue reads it.
+    daemon.state.db.$client
+      .prepare('UPDATE passes SET state = ? WHERE id = ?')
+      .run(PassState.Closed, opened.pass.id);
+    daemon.state.write((ctx) => {
+      ctx.emit({
+        type: EventType.PassPageSignedOff,
+        entityType: 'pass',
+        entityId: opened.pass.id,
+        data: { passId: opened.pass.id, taskId: task.id },
+      });
+    });
+    await waitFor(() => cam.shots.length > 1);
+    expect(cam.shots.map((shot) => shot.appUrl)).toEqual([COPY_APP, COPY_APP]);
   });
 
   it("says how the project's browser and sign-in stand", async () => {
