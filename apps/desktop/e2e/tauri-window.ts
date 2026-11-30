@@ -46,7 +46,7 @@ export function fakeTauriWindow(connection: {
           'daemon_connection',
           'save_host',
           'select_host',
-          'forget_host_token',
+          'reject_host_token',
           'remove_host',
         ];
         if (shell !== undefined && hostCommands.includes(cmd)) return shell(cmd, args);
@@ -84,6 +84,8 @@ export interface FakeShellState {
   readonly selected: string | null;
   /** The urls the Keychain holds an item for. */
   readonly paired: readonly string[];
+  /** The urls whose token something answered 401 to since the last retry; their items are kept. */
+  readonly rejected: readonly string[];
 }
 
 /** A host command the fake shell refuses, as the real one answers an `Err`. */
@@ -108,11 +110,18 @@ export async function fakeTauriShell(
   let hosts: ShellHost[] = [];
   let selected: string | null = null;
   const tokens = new Map<string, string>();
+  const rejected = new Set<string>();
   const answer = (cmd: string, args: unknown): unknown => {
     switch (cmd) {
       case 'host_state':
+        if (typeof args === 'object' && args !== null && Reflect.get(args, 'retry') === true)
+          rejected.clear();
         return {
-          hosts: hosts.map((host) => ({ ...host, paired: tokens.has(host.url) })),
+          hosts: hosts.map((host) => ({
+            ...host,
+            paired: tokens.has(host.url) && !rejected.has(host.url),
+            rejected: rejected.has(host.url),
+          })),
           selected,
           keychainError: null,
         };
@@ -131,6 +140,7 @@ export async function fakeTauriShell(
           { name: stringArg(args, 'name'), url },
         ];
         tokens.set(url, stringArg(args, 'token'));
+        rejected.delete(url);
         selected = url;
         return null;
       }
@@ -140,13 +150,14 @@ export async function fakeTauriShell(
         selected = typeof url === 'string' ? url : null;
         return null;
       }
-      case 'forget_host_token':
-        tokens.delete(stringArg(args, 'url'));
+      case 'reject_host_token':
+        rejected.add(stringArg(args, 'url'));
         return null;
       case 'remove_host': {
         const url = stringArg(args, 'url');
         hosts = hosts.filter((host) => host.url !== url);
         tokens.delete(url);
+        rejected.delete(url);
         if (selected === url) selected = null;
         return null;
       }
@@ -158,5 +169,7 @@ export async function fakeTauriShell(
     answer(cmd, args),
   );
   await page.addInitScript(fakeTauriWindow, thisMac);
-  return { state: () => ({ hosts, selected, paired: [...tokens.keys()] }) };
+  return {
+    state: () => ({ hosts, selected, paired: [...tokens.keys()], rejected: [...rejected] }),
+  };
 }
