@@ -258,6 +258,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     takeOutPage: track('takeOutPage'),
     takeOutPreview: track('takeOutPreview'),
     abandonPass: track('abandonPass'),
+    openPassInEditor: track('openPassInEditor'),
     livePasses: track('livePasses'),
     passStart: track('passStart'),
     addPassPages: track('addPassPages'),
