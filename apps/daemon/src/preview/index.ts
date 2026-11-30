@@ -7,5 +7,5 @@ export {
   type WorktreeServed,
   type WorktreeServeInput,
 } from './worktree-preview';
-export { createPassApps, type PassApps, type PassAppsDeps, type PassAppUp } from './pass-apps';
+export { createPassApps, type PassApps } from './pass-apps';
 export { freePort } from './free-port';
