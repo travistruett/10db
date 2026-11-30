@@ -4,7 +4,10 @@ import {
   type DecisionRule,
   CARD_CLOSES_ITSELF,
   BuilderOwns,
+  CardDecider,
   decisionDetail,
+  EventType,
+  isBuilderCard,
   type CardDecision,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLVES_WHEN,
@@ -103,6 +106,12 @@ import {
 import { applyDockerChoice } from './docker-card';
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
+import {
+  escalationDetail,
+  hasEscalated,
+  STATUS_ESCALATION,
+  type StatusEscalation,
+} from './status-escalation';
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
@@ -112,6 +121,11 @@ import { joinedProposalIds } from './proposal-join';
 
 /** The detail key, and fold key prefix, of the flag that offers to deliver a stored answer again. */
 const REDELIVER_KEY = 'redeliverCard';
+
+/** A status card that names the builder as its decider: the raiser's bug, since a status asks nothing. */
+export class StatusCardError extends Error {
+  override readonly name = 'StatusCardError';
+}
 
 /** Rejects an answer promise when the asking session stops waiting. */
 export class ParkedError extends Error {
@@ -212,6 +226,11 @@ export interface FlagInput {
    */
   readonly refresh?: boolean;
   /**
+   * What a status card turns into if its cause stands for `afterMs`: the same card, now the builder's ask with
+   * these answers. Only a status card has one.
+   */
+  readonly escalation?: StatusEscalation;
+  /**
    * The rule that would have decided this itself had it not been set to ask: a card raised new records
    * it as sent up to the builder, once per card.
    */
@@ -293,16 +312,34 @@ export interface InboxService {
  * change it records commits both together, or neither.
  */
 export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
+  const builderDecides = input.decision.decider === CardDecider.Builder;
+  // A status shows what 10db is handling and asks nothing, so it is never the builder's: a builder card is an ask.
+  if (input.tier === CardTier.Status && builderDecides)
+    throw new StatusCardError(`the status card "${input.title}" names the builder as its decider`);
   const closesItself = input.closesWhen.by === 'event';
   const stored: Record<string, Json> = {
     ...input.detail,
     ...decisionDetail(input.decision),
+    ...(input.escalation === undefined || builderDecides
+      ? {}
+      : { [STATUS_ESCALATION]: escalationDetail(input.escalation) }),
     ...(closesItself
       ? { [CARD_RESOLVES_WHEN]: input.closesWhen.when, [CARD_CLOSES_ITSELF]: true }
       : {}),
   };
   if (input.foldKey) {
     const existing = findOpenByFoldKey(ctx.tx, input.projectId, input.foldKey);
+    // A status that stood long enough is the builder's ask now: a repeat of the status says what holds
+    // now in its words and detail, and leaves the ask, its answers and its decider as they are.
+    if (existing && !builderDecides && hasEscalated(existing)) {
+      if (input.refresh)
+        updateInboxItem(ctx, existing.id, {
+          title: input.title,
+          body: input.body,
+          detail: { ...existing.detail, ...input.detail },
+        });
+      return getInboxItem(ctx.tx, existing.id);
+    }
     // A condition card is never dismissed, so a repeat is its only way to say something new: it updates
     // in place, and one that says what the card already says changes nothing.
     if (existing && closesItself && !input.refresh && sameCard(existing, input, stored))
@@ -312,15 +349,39 @@ export function flagCard(ctx: WriteContext, input: FlagInput): InboxItemDto {
     // cause came back. It replaces the whole card: one that folds into another with a different
     // cause must not keep the old title or options, or the old detail its answers act on, which a
     // client still showing the old card could otherwise answer.
-    if (existing)
-      return updateInboxItem(ctx, existing.id, {
+    if (existing) {
+      // A builder's card stays the builder's: a repeat that is a status says what holds now in the
+      // builder's own card, and never hands it back to a rule.
+      const keepsBuilder = isBuilderCard(existing) && !builderDecides;
+      const item = updateInboxItem(ctx, existing.id, {
         title: input.title,
         body: input.body,
-        options: input.options ?? [],
-        detail: stored,
+        options: keepsBuilder ? existing.options : (input.options ?? []),
+        detail: keepsBuilder ? { ...existing.detail, ...input.detail } : stored,
       });
+      // A status that became the builder's is as new to them as a card that just opened.
+      if (builderDecides && !isBuilderCard(existing))
+        ctx.emit({
+          type: EventType.InboxTriaged,
+          entityType: 'inbox',
+          entityId: item.id,
+          data: { routedBy: item.routedBy, toBuilder: true },
+        });
+      return item;
+    }
   }
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
+  // A status is not in Open, so a new one says so in Activity, where the builder can read it.
+  if (input.tier === CardTier.Status)
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId: input.projectId,
+      taskId: null,
+      key: `status:${input.foldKey ?? input.title}`,
+      tone: 'info',
+      line: input.title,
+      body: input.body,
+    });
   return insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Flag,

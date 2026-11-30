@@ -770,6 +770,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         found(ws.id, queueWait.account('signing in'));
         continue;
       }
+      // A session that failed before its prompt waits 1, 5, then 15 minutes; the builder's Run Next skips it.
+      const startsAfter = ws.runNextAt === null ? reads.startsAfter(ws.id) : null;
+      if (startsAfter !== null && startsAfter > opts.clock.now()) {
+        found(ws.id, queueWait.account('unable to start sessions'));
+        continue;
+      }
       if (opts.modelWait?.holds(account.id)) {
         found(ws.id, queueWait.account('reading its models'));
         continue;

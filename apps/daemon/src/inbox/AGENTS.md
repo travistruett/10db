@@ -53,6 +53,14 @@
   writes an event closer into `detail.resolvesWhen` on insert and on a refresh, and never throws for a missing tier
   (the contract is the compiler's). A new card builder declares its tier, urgency and `closesWhen`; a notice is
   posted, never flagged.
+- A status card is never the builder's (`decisions/2026-11-30-a-status-card-is-never-the-builders.md`): `flagCard` throws
+  `StatusCardError` for `CardTier.Status` with `decidedByBuilder`, a status declares `decidedByRule()`, and a new one posts
+  one notice (key `status:<fold key>`) so it shows in Activity. A status that may need the builder carries
+  `FlagInput.escalation` (`status-escalation.ts`: `afterMs`, what the builder then owns, its answers, and detail keys its
+  answers read); `createStatusSweep` (every minute, injected clock) turns one past its deadline into the builder's ask in
+  place (`escalateDueStatusCards`, with an `inbox.triaged` event so the desktop and phone tell the builder), and a repeat
+  of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
+  that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
   for a project whose checked runs it holds at the daily ceiling. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
   card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
