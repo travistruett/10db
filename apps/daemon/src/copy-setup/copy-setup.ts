@@ -122,7 +122,9 @@ const TARGET_RUNNERS = /^(make|npm|pnpm|yarn|just|task)\b/;
 
 /**
  * A command that undoes what the app command made: one that names the copy's id and says it takes something
- * down, or a make, npm, pnpm, yarn, just or task target named like a teardown (which reads the id from env).
+ * down, or a make, npm, pnpm, yarn, just or task target whose name says it takes down a copy (`copy-teardown`,
+ * `copy:down`), which reads the id from env. A plain `make down` is the builder's own stack's target and is never
+ * replayed: 10db runs a teardown again after the session and at Discard, unjudged.
  */
 export function looksLikeTeardown(command: string): boolean {
   if (
@@ -131,7 +133,8 @@ export function looksLikeTeardown(command: string): boolean {
   )
     return true;
   return (
-    TARGET_RUNNERS.test(command.trim()) && /\b(copy-)?(teardown|down|destroy)\b/i.test(command)
+    TARGET_RUNNERS.test(command.trim()) &&
+    /\bcopy[-:_]?(teardown|down|destroy)\b|\b(teardown|down|destroy)[-:_]copy\b/i.test(command)
   );
 }
 

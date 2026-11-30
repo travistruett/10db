@@ -22,15 +22,17 @@ commands once and 10db saves them after checking them itself.
   task and lane start; a spent budget (20 minutes, or the 9th run of something that names `$PORT` or
   `$TENDB_APP_URL`: `ranTheApp`), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
   ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
-  takes something down), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
+  takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as
+  `copy-teardown`; a plain `make down` is the builder's own stack's and is never replayed), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
   (`Git.restoreCopy`: HEAD back on that branch, only that ref moved, then `clean -ffdx` keeping only the
   root-anchored directories the cut makes, `seededByTheCut`, worked out from the project's checkout, the seed
   names and the lockfiles at the start commit, never read from the copy; glob characters in a name are escaped; a
   `node_modules` the session made elsewhere goes; a pass branch that became a symbolic ref refuses the restore). With a hand-over, `check` runs the handed
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
   healthy run saves `copyAppCommand` and `copyTeardownCommand` (when the project has none), with one Activity line. An
-  unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. Without a
-  hand-over, the last clean teardown is pinned as the pass's when none is pinned.
+  unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
+  teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
+  stop included, when none is pinned.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
 - `save_copy_setup` takes no dev login: the sign-in setup (`save_dev_login`) stays the only way to save one.
