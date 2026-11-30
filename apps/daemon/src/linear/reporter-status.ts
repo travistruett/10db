@@ -62,16 +62,23 @@ const DEFAULT_MOVE_TEXT: Readonly<Record<LinearTransition, string | null>> = {
   [LinearTransition.Waiting]: null,
 };
 
+/**
+ * Whether an update of this transition can move the issue at all: its step names a status or a label, or, with
+ * no step, the transition has a default. What can't is told "none" in the brief and needs no read of the
+ * issue's statuses.
+ */
+export function canMove(transition: LinearTransition, step: LinearStatusStep | undefined): boolean {
+  if (step === undefined) return DEFAULT_MOVE_TEXT[transition] !== null;
+  return step.state !== null || step.label !== null;
+}
+
 /** An update's status move in words for the reporter's brief: the convention's step, the default, or none. */
 export function moveText(
   transition: LinearTransition | null,
   step: LinearStatusStep | undefined,
 ): string {
-  if (transition === null) return 'none';
-  if (step === undefined) {
-    const text = DEFAULT_MOVE_TEXT[transition];
-    return text === null ? 'none' : `to ${text}`;
-  }
+  if (transition === null || !canMove(transition, step)) return 'none';
+  if (step === undefined) return `to ${DEFAULT_MOVE_TEXT[transition] ?? ''}`;
   const parts = [
     step.state === null ? null : `to the status named ${step.state}`,
     step.label === null ? null : `adding the label ${step.label}`,
@@ -150,17 +157,27 @@ function firstUnstarted(statuses: readonly TeamStatus[]): TeamStatus | null {
   return unstarted.length === 1 ? (unstarted[0] ?? null) : null;
 }
 
-/** The status name 10db last set on the issue: the newest recorded row that set one, or null when none did. */
+/** What 10db last set on the issue. */
+export interface LastStatusSet {
+  /** The status of the row recorded last among those that set one: where 10db left the issue. */
+  readonly name: string;
+  /** When the newest update that set a status happened (its `createdAt`): an older update is behind the issue. */
+  readonly updateAt: string;
+}
+
+/** What 10db last set on the issue, from the recorded rows that set a status; null when none did. */
 export function lastStatusSet(
-  rows: readonly Pick<LinearPostDto, 'state' | 'statusSet' | 'recordedAt'>[],
-): string | null {
+  rows: readonly Pick<LinearPostDto, 'state' | 'statusSet' | 'recordedAt' | 'createdAt'>[],
+): LastStatusSet | null {
   let newest: { name: string; at: string } | null = null;
+  let updateAt = '';
   for (const row of rows) {
     if (row.state !== LinearPostState.Recorded || row.statusSet === null) continue;
     const at = row.recordedAt ?? '';
     if (newest === null || at >= newest.at) newest = { name: row.statusSet, at };
+    if (row.createdAt > updateAt) updateAt = row.createdAt;
   }
-  return newest?.name ?? null;
+  return newest === null ? null : { name: newest.name, updateAt };
 }
 
 const SaveIssueArguments = z.object({ state: z.string() });
@@ -228,12 +245,18 @@ function defaultMove(
 export function pickStatusMove(input: {
   readonly transition: LinearTransition;
   readonly step?: LinearStatusStep | undefined;
+  /** When the update happened: its `createdAt`. */
+  readonly happenedAt: string;
   readonly current: TeamStatus;
   readonly statuses: readonly TeamStatus[];
-  readonly lastSet: string | null;
+  readonly lastSet: LastStatusSet | null;
   readonly runPick?: string | null;
 }): StatusMove | null {
-  const { transition, step, statuses, lastSet } = input;
+  const { transition, step, statuses } = input;
+  // An update that happened before the newest one 10db set a status for is behind the issue: a retry of it
+  // would send the issue back, so it sets neither a status nor a label.
+  if (input.lastSet !== null && input.happenedAt < input.lastSet.updateAt) return null;
+  const lastSet = input.lastSet?.name ?? null;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
   // A run that already picked a status found the issue where 10db left it; only its first pick asks.
   if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;

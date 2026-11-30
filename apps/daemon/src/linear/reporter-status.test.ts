@@ -9,7 +9,12 @@ import {
   type ToolCallView,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { appliedStatuses, pickStatusMove, transitionOf } from './reporter-status';
+import { appliedStatuses, canMove, pickStatusMove, transitionOf } from './reporter-status';
+
+/** When the update under test happened, and when the update 10db last set a status for did: an hour before. */
+const AT = '2026-11-26T21:00:00.000Z';
+const SET_AT = '2026-11-26T20:00:00.000Z';
+const setBefore = (name: string | null) => (name === null ? null : { name, updateAt: SET_AT });
 
 const status = (name: string, type: LinearStatusType, position: number): TeamStatus => ({
   name,
@@ -35,7 +40,13 @@ const at = (name: string): TeamStatus => {
 };
 
 const move = (transition: LinearTransition, current: string, lastSet: string | null = null) =>
-  pickStatusMove({ transition, current: at(current), statuses: TEAM, lastSet })?.state ?? null;
+  pickStatusMove({
+    transition,
+    happenedAt: AT,
+    current: at(current),
+    statuses: TEAM,
+    lastSet: setBefore(lastSet),
+  })?.state ?? null;
 
 describe('pickStatusMove', () => {
   it('moves an issue not yet started to the first started status when the run starts', () => {
@@ -53,7 +64,13 @@ describe('pickStatusMove', () => {
       const current = unordered.find((s) => s.name === name);
       if (current === undefined) throw new Error(name);
       return (
-        pickStatusMove({ transition, current, statuses: unordered, lastSet: null })?.state ?? null
+        pickStatusMove({
+          transition,
+          happenedAt: AT,
+          current,
+          statuses: unordered,
+          lastSet: null,
+        })?.state ?? null
       );
     };
     expect(pick(LinearTransition.Started, 'Backlog')).toBe('In Progress');
@@ -71,7 +88,13 @@ describe('pickStatusMove', () => {
     if (backlog === undefined) throw new Error('team');
     for (const transition of [LinearTransition.Started, LinearTransition.Landed])
       expect(
-        pickStatusMove({ transition, current: backlog, statuses: unnamed, lastSet: null }),
+        pickStatusMove({
+          transition,
+          happenedAt: AT,
+          current: backlog,
+          statuses: unnamed,
+          lastSet: null,
+        }),
       ).toBeNull();
   });
 
@@ -100,7 +123,16 @@ describe('pickStatusMove', () => {
       current: string,
       s: LinearStatusStep | undefined,
       lastSet: string | null = null,
-    ) => pickStatusMove({ transition, step: s, current: at(current), statuses: TEAM, lastSet });
+      happenedAt = AT,
+    ) =>
+      pickStatusMove({
+        transition,
+        step: s,
+        happenedAt,
+        current: at(current),
+        statuses: TEAM,
+        lastSet: setBefore(lastSet),
+      });
     const landing = step('in review', 'Ready for Release');
     // The convention's state, by name in any case, and its label.
     expect(by(LinearTransition.Landed, 'In Progress', landing)).toEqual({
@@ -134,6 +166,23 @@ describe('pickStatusMove', () => {
       expect(by(transition, 'Backlog', undefined, 'Backlog')).toBeNull();
     }
     expect(by(LinearTransition.Waiting, 'In Progress', undefined)).toBeNull();
+    // An update that happened before the newest one 10db set a status for is behind the issue. A failed run's
+    // end retried after the task started again, or a start retried after the landing, moves nothing: neither
+    // the status nor the label.
+    const STALE = '2026-11-26T19:00:00.000Z';
+    for (const transition of [LinearTransition.Failed, LinearTransition.Cancelled])
+      expect(by(transition, 'In Progress', undefined, 'In Progress', STALE)).toBeNull();
+    const starting = step('In Progress', 'Building');
+    expect(by(LinearTransition.Started, 'In Review', starting, 'In Review', STALE)).toBeNull();
+    expect(by(LinearTransition.Started, 'In Review', starting, 'In Review')?.state).toBe(
+      'In Progress',
+    );
+    // What can move nothing needs no read of the issue's statuses: waiting with no step, and a step naming
+    // neither a status nor a label.
+    expect(canMove(LinearTransition.Waiting, undefined)).toBe(false);
+    expect(canMove(LinearTransition.Started, step(null, null))).toBe(false);
+    expect(canMove(LinearTransition.Waiting, step(null, 'Needs Decision'))).toBe(true);
+    expect(canMove(LinearTransition.Failed, undefined)).toBe(true);
   });
 
   it('reads the transition each update is', () => {
@@ -166,6 +215,7 @@ describe('pickStatusMove', () => {
     expect(
       pickStatusMove({
         transition: LinearTransition.Review,
+        happenedAt: AT,
         current,
         statuses: team,
         lastSet: null,
@@ -184,6 +234,7 @@ describe('pickStatusMove', () => {
     expect(
       pickStatusMove({
         transition: LinearTransition.Landed,
+        happenedAt: AT,
         current,
         statuses: team,
         lastSet: null,
@@ -203,6 +254,7 @@ describe('pickStatusMove', () => {
     expect(
       pickStatusMove({
         transition: LinearTransition.Review,
+        happenedAt: AT,
         current,
         statuses: team,
         lastSet: null,
@@ -218,8 +270,14 @@ describe('pickStatusMove', () => {
 
   it("measures a run's later update from the status the run already picked, not from the status it read", () => {
     const inRun = (transition: LinearTransition, runPick: string, lastSet: string | null = null) =>
-      pickStatusMove({ transition, current: at('Backlog'), statuses: TEAM, lastSet, runPick })
-        ?.state ?? null;
+      pickStatusMove({
+        transition,
+        happenedAt: AT,
+        current: at('Backlog'),
+        statuses: TEAM,
+        lastSet: setBefore(lastSet),
+        runPick,
+      })?.state ?? null;
     // A start then a landing, both carrying the one read of Backlog: the landing goes on from In Progress.
     expect(inRun(LinearTransition.Landed, 'In Progress')).toBe('In Review');
     // The landing reported first: the start never takes the issue back.

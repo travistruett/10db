@@ -92,6 +92,7 @@ import {
 } from './reporter-reach';
 import {
   appliedStatuses,
+  canMove,
   lastStatusSet,
   pickStatusMove,
   transitionOf,
@@ -973,6 +974,9 @@ export function createLinearReporter(
     // A transition the project's convention names is 10db's to move, whatever the note says.
     const step = reporterSettings(state.db, flight.projectId).convention?.[transition];
     if (guard.noteSteers && step === undefined) return null;
+    // What can move nothing (waiting with no step, a step naming neither status nor label) is told "none" in
+    // the brief, so it is never refused for the statuses it has no use for.
+    if (!canMove(transition, step)) return null;
     // An update handed over again keeps what of its pick is still allowed: a later update may have moved past it.
     const earlier = flight.picked.get(post.id);
     if (earlier !== undefined) {
@@ -1003,9 +1007,11 @@ export function createLinearReporter(
     const picked = pickStatusMove({
       transition,
       step,
+      happenedAt: post.createdAt,
       current,
       statuses: read.statuses,
-      // A row records its status when the run settles, so these are the sets of earlier runs.
+      // A row records its status when the run settles, so these are the sets of earlier runs: an update older
+      // than the newest of them is a retry behind the issue, and moves nothing.
       lastSet: lastStatusSet(history),
       runPick: flight.runPick,
     });
