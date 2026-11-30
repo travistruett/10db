@@ -33,6 +33,7 @@ import {
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { queueUntaken } from '../runner';
 import { GitTrustError, GitTrustFailure, type Git } from '../git';
@@ -516,8 +517,10 @@ describe('signOffSteps', () => {
 });
 
 describe("a sign-off from the pass's copy", () => {
+  const scratch = tempDir('pass-copy');
   afterEach(() => {
     w.close();
+    scratch.cleanup();
   });
 
   // Value: protects=a sign-off lands from the pass's copy; fails_when=a pass git call runs in Your
@@ -528,7 +531,7 @@ describe("a sign-off from the pass's copy", () => {
     // for a worktree, which the batch records as the cut of its copy does.
     w.h.git$('switch', '-c', 'elsewhere');
     w.write('src/people/page.tsx', "the builder's edit\n");
-    const copy = join(w.h.repo, '..', `${w.h.project.id}-copy`);
+    const copy = join(scratch.path, 'copy');
     w.h.git$('worktree', 'add', copy, w.branch);
     w.h.state.write((c) => patchBatch(c, w.opened.pass.batchId, { worktreePath: copy }));
     const folder = () => ({

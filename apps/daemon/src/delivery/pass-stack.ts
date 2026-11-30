@@ -33,6 +33,7 @@ import {
 } from '@10db/db';
 import type { Card } from './cards';
 import { ghCall, networkCall, raise, withdraw, type DeliveryContext } from './context';
+import { passCheckout } from './pass-copy';
 import { pushBranch } from './ship';
 import { CardTier, decidedByBuilder } from '../inbox';
 
@@ -211,7 +212,7 @@ async function takeBase(
   if (branch === null) return;
   const before = await ctx.git.branchTip(project.repoPath, branch);
   const merged = await ctx.git.mergeKeepingTree({
-    repo: project.repoPath,
+    repo: passCheckout(ctx.state.db, above),
     branch,
     theirs: base,
     message: `Merge ${batch.baseBranch}, which holds pass "${below.name}", into ${branch}`,
