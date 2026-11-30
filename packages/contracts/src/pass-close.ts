@@ -16,10 +16,10 @@ export const PassSignOffDto = z.object({
 });
 export type PassSignOffDto = z.infer<typeof PassSignOffDto>;
 
-/** Where the gate of a pass's pull request runs: a scratch worktree, the folder at close, or nowhere. */
+/** Where the gate of a pass's pull request runs: a scratch worktree, the pass's copy at close, or nowhere. */
 export const PassPullRequestGate = {
   Scratch: 'scratch',
-  FolderAtClose: 'folder_at_close',
+  CopyAtClose: 'copy_at_close',
   None: 'none',
 } as const;
 export type PassPullRequestGate = (typeof PassPullRequestGate)[keyof typeof PassPullRequestGate];
@@ -89,8 +89,8 @@ export type TakeOutRequest = z.infer<typeof TakeOutRequest>;
 
 /** Where a close runs its gate, and what a failure there costs (spec §5.4 step 5). */
 export const PassCloseGate = z.object({
-  where: z.enum(['scratch', 'folder', 'none']),
-  /** Said in the modal for a gate in the folder: a failure reopens the pass with pages taken out. */
+  where: z.enum(['scratch', 'copy', 'none']),
+  /** Said in the modal for a gate in the pass's copy: a failure reopens the pass with pages taken out. */
   consequence: z.string().nullable(),
 });
 export type PassCloseGate = z.infer<typeof PassCloseGate>;

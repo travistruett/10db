@@ -32,8 +32,8 @@ function gateLine(gate: PassPullRequestGate): string {
   switch (gate) {
     case PassPullRequestGate.Scratch:
       return 'The gate runs on the pushed commit in a separate copy, so you can keep working.';
-    case PassPullRequestGate.FolderAtClose:
-      return 'The gate runs in your folder when you merge.';
+    case PassPullRequestGate.CopyAtClose:
+      return "The gate runs in the pass's copy when you merge.";
     case PassPullRequestGate.None:
       return 'No gate runs for it.';
   }

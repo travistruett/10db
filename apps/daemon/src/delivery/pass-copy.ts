@@ -2,7 +2,6 @@ import {
   BatchState,
   ConflictError,
   Delivery,
-  EventType,
   InvalidError,
   PassCopyState,
   PassCopyStep,
@@ -26,7 +25,6 @@ import {
   transitionBatch,
   type DbReader,
   type PassCopyPatch,
-  type WriteContext,
 } from '@10db/db';
 import type { CopySetup } from '../copy-setup';
 import { existsAsEntry } from '../git';
@@ -36,8 +34,9 @@ import type { PassApps } from '../preview';
 import { checkoutOf } from './checkout';
 import { networkCall, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
+import { writeCopy } from './pass-copy-write';
+import { retirePassCopy } from './pass-retire';
 import { jobKey, JobQueue } from './jobs';
-import { retireWorktree } from './worktree-cleanup';
 import { removeIfEmptyDirectory } from './worktree-leftover';
 import { makeWorktree, type WorktreeMade } from './worktree-cut';
 import { madeWorktreeRoot } from './worktree-path';
@@ -254,30 +253,34 @@ export async function cutPassCopy(
 export interface PassCopyDeps {
   readonly apps: PassApps;
   readonly setup: CopySetup;
+  /** Stops a retiring pass's queued and running pictures before its copy goes (`PassRetireDeps`). */
+  readonly stopCaptures?: (passId: PassId) => Promise<void>;
 }
 
-/** Writes a copy patch and tells clients, in the caller's write. */
-export function writeCopy(w: WriteContext, passId: PassId, patch: PassCopyPatch): void {
-  const pass = patchPassCopy(w, passId, patch);
-  w.emit({
-    type: EventType.PassChanged,
-    entityType: 'pass',
-    entityId: passId,
-    data: { projectId: pass.projectId, copyState: pass.copy.state },
-  });
-}
-
-/** Runs `work` as a job in the batch's cut queue and answers what it did. */
+/**
+ * Runs `work` as a job in the batch's cut queue and answers what it did. A stop that comes before the job
+ * starts answers `stopped` at once, so a Discard never waits behind other cuts of the project.
+ */
 function inCutQueue<T>(
   ctx: DeliveryContext,
   batchId: BatchId,
   signal: AbortSignal,
+  stopped: T,
   work: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const batch = getBatch(ctx.state.db, batchId);
   return new Promise<T>((resolve, reject) => {
+    const early = (): void => {
+      resolve(stopped);
+    };
+    signal.addEventListener('abort', early, { once: true });
     ctx.jobs.run(jobKey(batch, JobQueue.Cut), async (jobSignal) => {
+      signal.removeEventListener('abort', early);
       try {
+        if (signal.aborted) {
+          resolve(stopped);
+          return;
+        }
         resolve(await work(AbortSignal.any([signal, jobSignal])));
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -321,7 +324,13 @@ export async function preparePassCopy(
 
   if (state === PassCopyState.Making) {
     if (getBatch(db, read().batchId).state === BatchState.Cutting) {
-      const cut = await inCutQueue(ctx, read().batchId, signal, (s) => cutPassCopy(ctx, passId, s));
+      const cut = await inCutQueue<PassCopyCut>(
+        ctx,
+        read().batchId,
+        signal,
+        { kind: 'stopped' },
+        (s) => cutPassCopy(ctx, passId, s),
+      );
       if (!live() || cut.kind === 'stopped') return;
       if (cut.kind === 'failed') {
         fail(cut.step, cut.problem, [], cut.tail);
@@ -388,6 +397,8 @@ export async function preparePassCopy(
     set({ state: PassCopyState.PuttingBack });
     const folder = passCheckout(db, read());
     for (const task of listPassTasks(db, passId)) {
+      // A Discard that came meanwhile stops the put-back: what it applied stays with the task.
+      if (!live()) return;
       if (getTaskKeptWork(db, task.id) === null) continue;
       // The pass is open either way, so a put-back that fails is logged, not thrown.
       try {
@@ -480,17 +491,12 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
     stop,
     async retire(passId) {
       await stop(passId);
-      const pass = getPass(ctx.state.db, passId);
-      if (pass.copy.state === PassCopyState.Gone) return;
-      ctx.state.write((w) => {
-        writeCopy(w, passId, { state: PassCopyState.Retiring });
-      });
-      const retired = await retireWorktree(ctx, pass.batchId);
-      if (retired.kind !== 'retired' && getBatch(ctx.state.db, pass.batchId).worktreePath !== null)
-        return;
-      ctx.state.write((w) => {
-        writeCopy(w, passId, { state: PassCopyState.Gone });
-      });
+      await retirePassCopy(
+        ctx,
+        { apps: deps.apps, ...(deps.stopCaptures ? { stopCaptures: deps.stopCaptures } : {}) },
+        passId,
+        new AbortController().signal,
+      );
     },
     stopAll() {
       for (const run of running.values()) run.controller.abort();

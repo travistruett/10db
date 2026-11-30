@@ -537,8 +537,6 @@ export const PassAbandonedDto = z.object({
   stays: z.array(TaskId),
   /** Files left as they are because they kept changing, each with its page. */
   left: z.array(z.object({ path: z.string(), page: z.string() })),
-  /** The branch the folder is on now, and whether it is the branch the pass returned to. */
-  folder: z.object({ branch: z.string(), returned: z.boolean() }),
   /** Shared changes that had not landed and were dropped, newest first. */
   droppedShared: z.array(z.object({ seq: z.int().min(0), paths: z.array(z.string()) })),
   /** The pass's pull request, which stays open and is no longer watched; null when it had none. */
