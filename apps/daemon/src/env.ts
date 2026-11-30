@@ -105,11 +105,9 @@ const DaemonEnv = z.object({
   TENDB_LIVE_REVIEW_SETUP_KEY: z.string().min(1).max(200).optional(),
   // Test only: the builder's Ampsio checkout that eval-reach.live.test.ts clones and probes on Docker Desktop.
   TENDB_LIVE_EVAL_COMPOSE: z.string().startsWith('/').optional(),
-  // Test only: with TENDB_LIVE_EVAL_COMPOSE, the OpenRouter provisioning key the spike mints its keys with. The
+  // Test only: with TENDB_LIVE_EVAL_COMPOSE, the builder's own OpenRouter key the spike's key rows call on. The
   // test keeps it in memory, never in a file, the Keychain or its output.
-  TENDB_LIVE_OPENROUTER_PROVISIONING_KEY: z.string().min(1).max(200).optional(),
-  // Test only: how many calls the spike keeps in flight against a minted key's limit; absent is 8.
-  TENDB_LIVE_EVAL_CONCURRENCY: z.coerce.number().int().min(1).max(64).optional(),
+  TENDB_LIVE_OPENROUTER_KEY: z.string().min(1).max(200).optional(),
 });
 export type DaemonEnv = z.infer<typeof DaemonEnv>;
 

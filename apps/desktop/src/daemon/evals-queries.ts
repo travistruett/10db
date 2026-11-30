@@ -1,5 +1,6 @@
 import {
   EvalCandidateDto,
+  EvalLiveBillingDto,
   EvalLivePreviewDto,
   EvalLiveRunDto,
   EvalMarkersDto,
@@ -9,10 +10,12 @@ import {
   EvalSuiteDetailDto,
   TaskDto,
   TaskEvalCoverageDto,
+  type AccountId,
   type EvalLiveRunId,
   type EvalSweepId,
   type StartEvalSweepBody,
   type NewEvalBody,
+  type RunEvalLiveBody,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -41,6 +44,12 @@ export const evalsKeys = {
   sweep: (projectId: ProjectId, key: string) => ['evals', projectId, 'sweep', key] as const,
   liveRuns: (projectId: ProjectId, key: string | null) =>
     ['evals', projectId, 'live-runs', key] as const,
+} as const;
+
+/** Query keys of a Run window's billing figures, apart from `evalsKeys` so a project event never reads one again. */
+export const evalBillingKeys = {
+  account: (projectId: ProjectId, key: string, account: AccountId | null) =>
+    ['eval-live-billing', projectId, key, account] as const,
 } as const;
 
 /** What 10db has found of a project's evals at its HEAD. */
@@ -198,6 +207,37 @@ export function useEvalLivePreview(
   });
 }
 
+/**
+ * Who a suite's Run would bill and what it should cost, on `account` (null: the project's own). The daemon reads
+ * the account's key for it, so only the opened Run window asks, and its key sits outside `evalsKeys`: no event
+ * reads it again.
+ */
+export function useEvalLiveBilling(
+  projectId: ProjectId,
+  suiteKey: string,
+  enabled: boolean,
+  account: AccountId | null,
+) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: evalBillingKeys.account(projectId, suiteKey, account),
+    enabled,
+    // Picking another account keeps the window drawn until its figures land.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === projectId && previousQuery.queryKey[2] === suiteKey
+        ? previous
+        : undefined,
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].evals[':suiteKey'].live.billing.$get({
+          param: { projectId, suiteKey: encodeURIComponent(suiteKey) },
+          query: account === null ? {} : { account },
+        }),
+        EvalLiveBillingDto,
+      ),
+  });
+}
+
 /** A project's newest live runs (five), of one suite or all. */
 export function useEvalLiveRuns(projectId: ProjectId, suiteKey: string | null) {
   const { client } = useDaemon();
@@ -214,16 +254,19 @@ export function useEvalLiveRuns(projectId: ProjectId, suiteKey: string | null) {
   });
 }
 
-/** The click: posts the hash the window showed. A refusal throws a `DaemonRequestError` of 409 whose body names it. */
+/**
+ * The click: posts the hash the window showed, the account it bills and its spend cap. A refusal throws a
+ * `DaemonRequestError` of 409 whose body names it.
+ */
 export function useStartEvalLive(projectId: ProjectId, suiteKey: string) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (previewHash: string) =>
+    mutationFn: async (body: RunEvalLiveBody) =>
       readJson(
         await client.projects[':projectId'].evals[':suiteKey'].live.runs.$post({
           param: { projectId, suiteKey: encodeURIComponent(suiteKey) },
-          json: { previewHash },
+          json: body,
         }),
         EvalLiveRunDto,
       ),

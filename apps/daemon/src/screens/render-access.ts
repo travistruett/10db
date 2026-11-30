@@ -59,7 +59,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/projects/:projectId/evals' },
   { route: '/projects/:projectId/evals/:suiteKey' },
   { route: '/projects/:projectId/eval-models' },
-  // Evals draws a suite's Run window and its recent live runs: a database read and the manifest's own fields.
+  // Evals draws a suite's Run window and its recent live runs: a database read, the manifest's own fields and
+  // the last result's cost. Who the run bills is a separate read, refused below.
   { route: '/projects/:projectId/evals/:suiteKey/live' },
   // Evals draws a suite's models to try: the catalogue's OpenRouter entries and the suite's own results.
   // Nothing is written or run.
@@ -208,6 +209,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/eval-suggest': "No screen draws the New Eval wizard's suggestion status.",
+  '/projects/:projectId/evals/:suiteKey/live/billing':
+    "A Run's billing reads an account's key and calls OpenRouter with it; only the 10db app's Run window asks.",
   '/projects/:projectId/eval-markers': 'No screen draws a task marker.',
   '/tasks/:taskId/eval-coverage': 'No screen draws a task marker.',
   '/projects/:projectId/watchpoints/stats': 'No screen draws a setting.',
