@@ -223,7 +223,12 @@ export async function cutPassCopy(
           loginOutputTail(steps.installed.tail),
         );
       case 'made': {
-        const repo = githubOrigin ? githubRepoOf(await ctx.git.pinnedPushUrl(main)) : null;
+        // A local project with a GitHub origin still opens its record pull request there. A push pin that no
+        // longer matches the origin leaves the pass without one; it doesn't fail the copy.
+        const repo =
+          (await ctx.git.remoteUrl(main, 'origin')) !== null
+            ? await ctx.git.pinnedPushUrl(main).then(githubRepoOf, () => null)
+            : null;
         ctx.state.write((w) => {
           if (steps.baseSha !== pass.startSha) setPassStart(w, passId, steps.baseSha);
           if (repo !== null) patchBatch(w, batch.id, { repo });

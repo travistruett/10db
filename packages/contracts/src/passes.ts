@@ -15,7 +15,6 @@ import {
   TaskMessageId,
   WorkstreamId,
 } from './ids';
-import { PassWhenBusy } from './folder-hold';
 import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
@@ -60,10 +59,10 @@ export function passHoldsTasks(state: PassState): boolean {
 }
 
 /**
- * Whether a pass still holds Your folder (W9): until its work is in the base or it is abandoned, an
- * ordinary task that would run in the folder runs in a separate copy or waits.
+ * Whether the Workbench still shows a pass: until its work is in the base or it is abandoned, a closed
+ * pass included, since its pull request is still to merge.
  */
-export function passHoldsFolder(state: PassState): boolean {
+export function passIsLive(state: PassState): boolean {
   return state !== PassState.Settled && state !== PassState.Abandoned;
 }
 
@@ -71,12 +70,6 @@ export function passHoldsFolder(state: PassState): boolean {
 export const PASS_PAGE_CAP_DEFAULT = 4;
 export const PASS_PAGE_CAP_MAX = 6;
 export const PassPageCap = z.int().min(1).max(PASS_PAGE_CAP_MAX);
-
-/** The line an ordinary task in Your folder shows while a pass holds the folder. */
-export const PASS_FOLDER_WAIT_NOTICE_KEY = 'workbench-pass';
-export const PASS_FOLDER_WAIT_LINE = 'Waits for the UI Workbench pass to close';
-/** The same line once the pass has closed and waits for its pull request to merge (D22). */
-export const PASS_PR_WAIT_LINE = "Waits for the UI Workbench pass's pull request to merge";
 
 /**
  * Where a pass's own copy of the repository stands (spec §3). A pass with no copy reads `gone`.
@@ -153,19 +146,6 @@ export const PassDto = z.object({
   updatedAt: Timestamp,
 });
 export type PassDto = z.infer<typeof PassDto>;
-
-/**
- * One path of the folder that differed from the pass's start when it opened, with the hash of its
- * content on disk; `blob` is null for a file deleted from the folder.
- */
-export const PassDirtEntry = z.object({
-  path: z.string().min(1),
-  blob: z
-    .string()
-    .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
-    .nullable(),
-});
-export type PassDirtEntry = z.infer<typeof PassDirtEntry>;
 
 /** A git object name: what a kept commit, a pass's start or a branch tip is. */
 const Sha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
@@ -508,8 +488,6 @@ export const PassOpenRequest = z
     /** The goal the new tasks join (Work on This in Factory). */
     goalId: GoalId.nullable().optional(),
     pageCap: PassPageCap.optional(),
-    /** Chats' turns are the only holders: stop them and open, or open once they end. */
-    whenBusy: z.enum(PassWhenBusy).optional(),
     /** Sent to every page as its first message; without it a task with a description starts from that. */
     firstMessage: z.string().min(1).max(TASK_MESSAGE_MAX_CHARS).optional(),
   })
@@ -530,17 +508,9 @@ export type PassPageWaitDto = z.infer<typeof PassPageWaitDto>;
 export const PassOpenedDto = z.object({
   pass: PassDto,
   batch: BatchDto,
-  /** The folder's dirt when it opened, which stays as it was. */
-  dirt: z.array(PassDirtEntry),
-  /** The commits HEAD had that the project's base lacks; null with no base to compare with. */
-  aheadOfBase: z.int().min(0).nullable(),
   waiting: z.array(PassPageWaitDto),
 });
 export type PassOpenedDto = z.infer<typeof PassOpenedDto>;
-
-/** What `POST /projects/:projectId/passes` answers: the pass, or `pending` for an open that waits for chats' turns. */
-export const PassOpenResponse = z.union([PassOpenedDto, z.object({ pending: z.literal(true) })]);
-export type PassOpenResponse = z.infer<typeof PassOpenResponse>;
 
 /** What a take-out did (spec §5.4). */
 export const TakeOutResultDto = z.object({

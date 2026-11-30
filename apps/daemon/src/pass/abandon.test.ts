@@ -2,25 +2,17 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AbandonStep,
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
   InboxState,
-  mintId,
   PassState,
   WorkstreamState,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
-  activeClaims,
   getBatch,
-  getBatchRow,
   getPass,
   getTask,
   getTaskKeptWork,
   getWorkstreamRow,
-  insertChat,
-  insertConversation,
   insertPassPageTask,
   insertTask,
   joinPass as joinPassRows,
@@ -36,24 +28,16 @@ import {
   setTaskKeptWork,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { waitFor } from '../../test/fixtures';
-import {
-  NO_COPY_RUNS,
-  openPassWorld,
-  openWholeProjectWorld,
-  type PassWorld,
-} from '../../test/pass-world';
+import { openPassWorld, openWholeProjectWorld, type PassWorld } from '../../test/pass-world';
 import type { Git } from '../git';
 import {
   abandonPass,
-  answerPassCard,
   closeHoldsOf,
   dropShared,
   grantSharedHold,
   joinPass,
   keepTurnWork,
   keptRef,
-  passFolderOn,
   putBackKeptWork,
   resumePassWork,
   takeOutSteps,
@@ -61,7 +45,7 @@ import {
   type PassWorkDeps,
 } from './index';
 import { abandonPassSteps } from './abandon';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.4 (D23): Abandon Pass puts every unsigned page back to its state before the pass,
 // deletes its changes, and ends the pass and its batch ABANDONED, going on from its recorded step
@@ -72,7 +56,7 @@ afterEach(() => {
   w.close();
 });
 
-const read = (rel: string) => readFileSync(join(w.h.repo, rel), 'utf8');
+const read = (rel: string) => readFileSync(join(w.copy, rel), 'utf8');
 const deps = (base: PassWorkDeps = w.deps, git: Git = base.git) => ({
   ...base,
   git,
@@ -91,7 +75,7 @@ const abandonCards = () =>
 /** No saved work is left for the task: no kept ref, in the pass or on the Board, and no kept columns. */
 function expectNoKeptWork(world: PassWorld, task: PassWorld['settings'], label = ''): void {
   for (const ref of [keptRef(task.id), `refs/10db/passes/${world.opened.pass.id}/${task.id}`])
-    expect.soft(world.h.git$('for-each-ref', '--format=%(refname)', ref), label).toBe('');
+    expect.soft(world.git$('for-each-ref', '--format=%(refname)', ref), label).toBe('');
   expect.soft(getTaskKeptWork(world.h.store.db, task.id), label).toBeNull();
   expect.soft(getTask(world.h.store.db, task.id).keptWork, label).toBe(false);
 }
@@ -136,15 +120,11 @@ function expectBoardAfter(world: PassWorld, label = ''): void {
 async function worked(): Promise<PassWorld> {
   const world = await openPassWorld({
     peopleByPass: true,
-    before: ({ write }) => {
-      write('src/settings/page.tsx', 'edited before the pass\n');
-      write('src/shared.ts', 'shared, edited before the pass\n');
-    },
   });
   const turn = world.startTurn(world.settings);
   await grantSharedHold(world.deps, { workstreamId: world.runOf(world.settings), area: 'src' });
   world.write('src/settings/page.tsx', 'edited before the pass\nand in the turn\n');
-  unlinkSync(join(world.h.repo, 'src/settings/old.tsx'));
+  unlinkSync(join(world.copy, 'src/settings/old.tsx'));
   world.write('src/shared.ts', 'shared, edited before the pass\nand in the turn\n');
   world.write('src/button.ts', 'a shared button\n');
   await closeHoldsOf(world.deps, world.runOf(world.settings));
@@ -161,12 +141,12 @@ function expectAbandoned(world: PassWorld, label = ''): void {
   expect.soft(getPass(db, pass.id), label).toMatchObject({ state: PassState.Abandoned });
   expect.soft(getBatch(db, batch.id).state, label).toBe('ABANDONED');
   // Every page is as it was before the pass, the earlier dirt included.
-  expect.soft(read('src/settings/page.tsx'), label).toBe('edited before the pass\n');
+  expect.soft(read('src/settings/page.tsx'), label).toBe('settings\n');
   expect.soft(read('src/settings/old.tsx'), label).toBe('old\n');
-  expect.soft(existsSync(join(world.h.repo, 'src/people/new.tsx')), label).toBe(false);
+  expect.soft(existsSync(join(world.copy, 'src/people/new.tsx')), label).toBe(false);
   // The shared change is dropped: its files are as its hold found them, the earlier edit included.
-  expect.soft(read('src/shared.ts'), label).toBe('shared, edited before the pass\n');
-  expect.soft(existsSync(join(world.h.repo, 'src/button.ts')), label).toBe(false);
+  expect.soft(read('src/shared.ts'), label).toBe('shared\n');
+  expect.soft(existsSync(join(world.copy, 'src/button.ts')), label).toBe(false);
   expect
     .soft(
       listSharedChanges(db, pass.id).map((c) => [c.seq, c.droppedBy, c.dropOf]),
@@ -178,8 +158,6 @@ function expectAbandoned(world: PassWorld, label = ''): void {
     ]);
   // Each page's changes are deleted: the joined task is back on the Board, the one the pass made gone.
   expectBoardAfter(world, label);
-  // Nothing landed, so the folder is back where the pass came from.
-  expect.soft(world.h.git$('symbolic-ref', '--short', 'HEAD'), label).toBe('main');
 }
 
 describe('abandonPass', () => {
@@ -247,7 +225,7 @@ describe('abandonPass', () => {
       markTasksMadeByPass(ctx, pass, [page.id]);
       return { made: page, joined: board };
     });
-    w.h.git$('update-ref', keptRef(joined.id), w.opened.pass.startSha);
+    w.git$('update-ref', keptRef(joined.id), w.opened.pass.startSha);
 
     await abandonPass(deps(), pass);
 
@@ -420,9 +398,9 @@ describe('abandonPass', () => {
           // Nothing names the deleted commit any more, so git may drop it before the restart.
           const kept = lastTakeOut(world.h.store.db, world.settings.id)?.keptSha;
           if (kept == null) throw new Error('the take-out kept nothing');
-          world.h.git$('reflog', 'expire', '--expire=now', '--all');
-          world.h.git$('gc', '--prune=now', '--quiet');
-          expect(() => world.h.git$('cat-file', '-e', `${kept}^{commit}`)).toThrow();
+          world.git$('reflog', 'expire', '--expire=now', '--all');
+          world.git$('gc', '--prune=now', '--quiet');
+          expect(() => world.git$('cat-file', '-e', `${kept}^{commit}`)).toThrow();
         },
       },
       {
@@ -453,24 +431,6 @@ describe('abandonPass', () => {
             });
         },
       },
-      {
-        name: 'before the folder went home',
-        step: AbandonStep.Abandoned,
-        kill: async (world) => {
-          const git = world.deps.git;
-          await expect(
-            abandonPassSteps(
-              deps(world.deps, {
-                ...git,
-                pointHeadAt: dying(1, (...a: Parameters<Git['pointHeadAt']>) =>
-                  git.pointHeadAt(...a),
-                ),
-              }),
-              world.opened.pass.id,
-            ),
-          ).rejects.toThrow('the daemon died');
-        },
-      },
     ];
     // A world per kill point.
     it(
@@ -493,7 +453,7 @@ describe('abandonPass', () => {
 
           // A daemon started again on the same database goes on with the Abandon by itself.
           const restarted = deps(w.restart());
-          await resumePassWork(restarted, NO_COPY_RUNS);
+          await resumePassWork(restarted, w.copies);
           await restarted.jobs.idle();
 
           expectAbandoned(w, name);
@@ -541,7 +501,7 @@ describe('abandonPass', () => {
               setAbandonStep(ctx, w.opened.pass.id, AbandonStep.SharedDropped);
             });
             const restarted = deps(w.restart());
-            await resumePassWork(restarted, NO_COPY_RUNS);
+            await resumePassWork(restarted, w.copies);
             await restarted.jobs.idle();
           },
         },
@@ -576,199 +536,24 @@ describe('abandonPass', () => {
         expect.soft(read('src/settings/page.tsx'), name).toBe('settings\n');
         // The saved work it carried back in is deleted with the pass's changes.
         expectNoKeptWork(w, w.settings, name);
-        expect.soft(w.h.git$('symbolic-ref', '--short', 'HEAD'), name).toBe('main');
       }
     },
   );
 
-  // A world per way the Abandon runs.
-  it(
-    "still finishes with Your folder off the pass's branch: at once, with a shared hold its stopped turn left open, and after a restart cut it short",
-    { timeout: 300_000 },
-    async () => {
-      const rows: {
-        readonly name: string;
-        /** A turn of Settings is open with a shared hold it has not kept. */
-        readonly hold?: boolean;
-        readonly run: (world: PassWorld) => Promise<void>;
-      }[] = [
-        {
-          name: 'at once',
-          run: async (world) => {
-            await abandonPass(deps(world.deps), world.opened.pass.id);
-          },
-        },
-        {
-          name: 'with a shared hold its stopped turn left open',
-          hold: true,
-          run: async (world) => {
-            await abandonPass(deps(world.deps), world.opened.pass.id);
-          },
-        },
-        {
-          name: 'after a restart cut it short',
-          run: async (world) => {
-            world.h.state.write((ctx) => {
-              setAbandonStep(ctx, world.opened.pass.id, AbandonStep.Abandoning);
-            });
-            const restarted = deps(world.restart());
-            await resumePassWork(restarted, NO_COPY_RUNS);
-            await restarted.jobs.idle();
-          },
-        },
-      ];
-      for (const [at, { name, run, hold }] of rows.entries()) {
-        if (at > 0) w.close();
-        w = await worked();
-        if (hold === true) {
-          w.startTurn(w.settings);
-          await grantSharedHold(w.deps, { workstreamId: w.runOf(w.settings), area: 'src' });
-        }
-        // The builder switched to the branch the pass came from, taking the pages' files along; the
-        // pass's folder card says so.
-        w.h.git$('switch', '-q', 'main');
-        await passFolderOn(w.deps, w.opened.pass.id);
-
-        await run(w);
-
-        const db = w.h.store.db;
-        expect.soft(getPass(db, w.opened.pass.id).state, name).toBe(PassState.Abandoned);
-        expectBoardAfter(w, name);
-        // No file is written on a branch the pass does not own: each stays as the builder has it.
-        expect
-          .soft(read('src/settings/page.tsx'), name)
-          .toBe('edited before the pass\nand in the turn\n');
-        expect.soft(existsSync(join(w.h.repo, 'src/settings/old.tsx')), name).toBe(false);
-        expect.soft(read('src/people/new.tsx'), name).toBe('added by People\n');
-        // The pass's changes are deleted: only the files the builder took along hold them.
-        expect.soft(w.h.git$('symbolic-ref', '--short', 'HEAD'), name).toBe('main');
-        // No hold stays open on an abandoned pass: one its turn left is let go, its files left as
-        // they are.
-        expect.soft(openHolds(db, w.opened.pass.id), name).toEqual([]);
-        expect.soft(activeClaims(db, w.runOf(w.settings)), name).toEqual([]);
-        // An abandoned pass waits for no folder.
-        expect
-          .soft(
-            listInbox(db, { states: [InboxState.Open] }).filter(
-              (item) => item.detail?.['passCard'] === 'folder',
-            ),
-            name,
-          )
-          .toEqual([]);
-        expect
-          .soft(
-            listTaskThreadRows(db, w.settings.id)
-              .filter((m) => m.kind === 'notice')
-              .map((m) => m.body),
-            name,
-          )
-          .toContain(
-            "Your folder was on main, not on the pass's branch, so the page's files were left as they are.",
-          );
-      }
-    },
-  );
-
-  it('abandons a pass of one: the uncommitted file is back as it was, its task is retired and the card says "Whole project"', async () => {
-    const one = await openWholeProjectWorld({
-      before: ({ write }) => {
-        write('notes.md', 'before the pass\n');
-      },
-    });
+  it('abandons a pass of one: its task is retired', async () => {
+    const one = await openWholeProjectWorld();
     w = one;
     one.startTurn(one.task);
-    one.h.commit('src/landed.ts', 'landed\n');
-    one.write('notes.md', 'before the pass\nand in the turn\n');
+    one.write('notes.md', 'in the turn\n');
     one.write('src/a.ts', 'a\n');
 
     const result = await abandonPass(deps(), one.opened.pass.id);
 
-    expect(result.folder).toEqual({ branch: one.branch, returned: false });
-    expect(read('notes.md')).toBe('before the pass\n');
-    expect(existsSync(join(one.h.repo, 'src/a.ts'))).toBe(false);
+    expect(result.reverted).toEqual([one.task.id]);
     expect(getTask(one.h.store.db, one.task.id)).toMatchObject({
       passId: null,
       status: 'cancelled',
     });
-    const [card] = abandonCards();
-    if (!card) throw new Error('no Abandon card');
-    expect(card.body).toContain('Discards: Whole project (their changes are deleted).');
-  });
-
-  it('leaves the folder on the branch that holds landed work, with a card whose answer waits for a chat’s turn and then moves it home', async () => {
-    w = await openPassWorld();
-    // A page landed on the pass's branch, as a sign-off will.
-    w.h.commit('src/settings/page.tsx', 'landed\n');
-    w.write('src/people/page.tsx', 'people, by its page\n');
-
-    const result = await abandonPass(deps(), w.opened.pass.id);
-
-    expect(result.folder).toEqual({ branch: w.branch, returned: false });
-    expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe(w.branch);
-    expect(read('src/people/page.tsx')).toBe('people\n');
-    const [card] = abandonCards();
-    if (!card) throw new Error('no Abandon card');
-    expect(card.body).toContain(`Your folder stays on ${w.branch}`);
-    // It names the pages whose changes it deleted, as its confirm did, by their labels.
-    expect(card.body).toContain('Discards: Settings, People (their changes are deleted).');
-    expect(card.options.map((o) => o.label)).toEqual(['Move to main']);
-
-    w.write('src/shared.ts', 'an uncommitted edit\n');
-    const me = w.h.state.write((ctx) => {
-      const id = mintId('Chat');
-      const conv = insertConversation(ctx, {
-        projectId: w.h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      return insertChat(ctx, {
-        id,
-        projectId: w.h.project.id,
-        conversationId: conv.id,
-        title: 'Retry login',
-        tabPosition: 0,
-      }).id;
-    });
-    w.h.ctx.folderHold.takeTurn(w.h.project.id, me);
-
-    answerPassCard({ ...w.deps, folderHold: w.h.ctx.folderHold }, card, { choice: 'Move to main' });
-    // The Move says it waits, naming the chat, before it has switched anything.
-    const waiting = await waitFor(
-      () =>
-        getBatchRow(w.h.store.db, w.opened.batch.id).notices.find((n) => n.key === 'folder-hold')
-          ?.line,
-    );
-    expect(waiting).toBe('Waits for the chat ‘Retry login’ to finish with Your folder');
-    expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe(w.branch);
-
-    w.h.ctx.folderHold.releaseTurn(me);
-    await w.h.jobs.idle();
-    expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(w.h.ctx.folderHold.holders(w.h.project.id)).toEqual([]);
-    expect(read('src/settings/page.tsx')).toBe('settings\n');
-    expect(read('src/shared.ts')).toBe('an uncommitted edit\n');
-    expect(abandonCards()).toEqual([]);
-  });
-
-  it('names on its card only the pages it discarded, not one taken out before it, whose work stays', async () => {
-    w = await openPassWorld();
-    w.h.commit('src/shared.ts', 'landed\n');
-    const turn = w.startTurn(w.settings);
-    w.write('src/settings/page.tsx', 'settings, the turn\n');
-    await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
-    w.endTurn(turn);
-    await takeOutSteps(deps(), { taskId: w.settings.id, within: TakeOutWithin.Alone });
-
-    await abandonPass(deps(), w.opened.pass.id);
-
-    const [card] = abandonCards();
-    if (!card) throw new Error('no Abandon card');
-    expect(card.body).toContain('Discards: People (their changes are deleted).');
-    expect(card.body).not.toContain('Settings');
-    expect(w.h.git$('show', `${keptRef(w.settings.id)}:src/settings/page.tsx`)).toBe(
-      'settings, the turn',
-    );
   });
 
   it('finishes when a page keeps changing, leaving its files and naming them on the card with the page', async () => {

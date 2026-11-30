@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passCheckout, passDirtRef, refuseBeforeReady } from '../delivery';
+import { jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -53,7 +53,6 @@ import {
   passBranch,
   passKeptRef,
   passTaskPlace,
-  readKeptRef,
   type KeptWork,
   type PassTaskPlace,
   type PassWorkDeps,
@@ -418,7 +417,7 @@ export async function takeOutSteps(
     if (!offBranch && keptSha !== null) {
       const leftAlready = new Set(row.left);
       const touched = new Set(await git.filesChangedBetween(repo, pass.startSha, keptBaseSha));
-      const before = (await readKeptRef(git, repo, passDirtRef(pass.id))) ?? pass.startSha;
+      const before = pass.startSha;
       const putBack = files.filter((path) => !leftAlready.has(path));
       const expect = await Promise.all(
         putBack.map(async (path) => ({ path, blob: await git.blobAt(repo, keptSha, path) })),
