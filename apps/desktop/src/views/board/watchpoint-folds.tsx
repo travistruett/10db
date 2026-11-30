@@ -1,4 +1,5 @@
 import {
+  isUnchangedStarter,
   WatchpointLoudness,
   type WatchpointFileView,
   type WatchpointHitsDto,
@@ -154,7 +155,8 @@ function Fold({ hit }: { readonly hit: Hit }) {
         <Stack gap="md">
           {watchpoint.guidance === '' ? null : (
             <Text size="sm" c="dimmed">
-              You asked: {watchpoint.guidance}
+              {isUnchangedStarter(watchpoint) ? "10db's starter check" : 'You asked'}:{' '}
+              {watchpoint.guidance}
             </Text>
           )}
           <Stack gap="lg" role="list" aria-label={`Files under ${watchpoint.label}`}>

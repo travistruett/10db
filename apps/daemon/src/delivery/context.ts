@@ -106,6 +106,7 @@ function flagOf(projectId: ProjectId, card: Card) {
     urgency: card.urgency,
     closesWhen: card.closesWhen,
     decision: card.decision,
+    ...(card.escalation ? { escalation: card.escalation } : {}),
     ...(card.detail ? { detail: card.detail } : {}),
     ...(card.options ? { options: card.options } : {}),
   };

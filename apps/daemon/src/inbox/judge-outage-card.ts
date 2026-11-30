@@ -114,7 +114,7 @@ export function createJudgeOutageCard(deps: {
       deps.inbox.flag({
         projectId,
         workstreamId: null,
-        tier: CardTier.Status,
+        tier: CardTier.Ask,
         urgency: Urgency.High,
         closesWhen: { by: 'withdrawn', when: 'the judge answers again (judge/outage)' },
         decision: decidedByBuilder(BuilderOwns.YourHands),
