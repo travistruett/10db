@@ -47,6 +47,7 @@ import type { SetupInput } from './setup-input';
 import { childListingGrant, listingGrant } from './profile';
 import { secretFilesIn } from './project-access';
 import { isEqualOrUnder } from './protected-reads';
+import { realOrSelf } from './real-or-self';
 
 const git = createGit();
 const projectId = mintId('Project');
@@ -804,7 +805,11 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       expect(config).not.toContain('secret');
       const { allowRead, denyRead } = session.spec.settings.filesystem;
       expect(allowRead.filter((path) => path.startsWith(join(home, '.config')))).toEqual([]);
-      expect(denyRead).toContain(join(home, '.config/mise/age.txt'));
+      // The age key is closed: listed when a grant reaches it, by the `/` deny otherwise.
+      const ageKey = join(home, '.config/mise/age.txt');
+      const reached = allowRead.some((path) => isEqualOrUnder(ageKey, realOrSelf(path)));
+      expect(denyRead.includes(ageKey)).toBe(reached);
+      expect(readAccess(ageKey, session.fileAccess).access).toBe('protected');
     } finally {
       await session.dispose();
     }
@@ -831,9 +836,15 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect(allowRead).not.toContain(open);
       expect(allowRead.filter((path) => path.startsWith(join(mise, 'downloads')))).toEqual([]);
       expect(allowRead.filter((path) => path.startsWith(join(version, 'etc')))).toEqual([]);
-      expect(denyRead).toEqual(
-        expect.arrayContaining([join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')]),
-      );
+      // No toolchain grant opens them. The fixture's home lies under `/tmp`, a system read on macOS
+      // (dropped on Linux, where the sandbox roots lie under it): they are denied exactly when a
+      // grant reaches them, and otherwise the `/` deny closes them. The file tools' rules name them.
+      for (const secret of [join(version, 'etc/npmrc'), join(home, '.config/mise/age.txt')]) {
+        const reaching = allowRead.filter((path) => isEqualOrUnder(secret, realOrSelf(path)));
+        expect(reaching.filter((path) => !SYSTEM_READS.some((read) => read === path))).toEqual([]);
+        expect(denyRead.includes(secret)).toBe(reaching.length > 0);
+        expect(readAccess(secret, session.fileAccess).access).toBe('protected');
+      }
       expect(allowWrite).toEqual([session.tmpDir]);
     } finally {
       await session.dispose();

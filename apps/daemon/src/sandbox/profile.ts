@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
+import { realOrSelf } from './real-or-self';
 
 /** Read-only system locations every toolchain needs, including the root links into `/private`. */
 export const SYSTEM_READS = [
@@ -345,6 +346,27 @@ export function readListOverSandboxRoots(
   return readList.filter((path) => holdsSandboxRoot(path, sandboxRoots));
 }
 
+/**
+ * The toolchain secrets some grant reaches: one that is, or lies under, an opened path, or that is a
+ * listed dir or a child of one, by its written or real spelling. The rest lie outside every grant,
+ * where the `/` deny already closes them, so listing them adds nothing the kernel enforces. Claude
+ * Code's file tools keep the whole list in their own deny rules.
+ */
+function toolchainSecretsInReach(
+  secrets: readonly string[],
+  grants: { readonly opened: readonly string[]; readonly listed: readonly string[] },
+): string[] {
+  const opened = grants.opened.flatMap(spellings);
+  const listed = grants.listed.flatMap(spellings);
+  return secrets.filter((secret) =>
+    [secret, realOrSelf(secret)].some(
+      (spelling) =>
+        opened.some((path) => isEqualOrUnder(spelling, path)) ||
+        listed.some((dir) => pathsEqual(spelling, dir) || pathsEqual(posix.dirname(spelling), dir)),
+    ),
+  );
+}
+
 /** Builds the lane's sandbox settings from one input and validates them before they reach Claude Code. */
 export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   let checkout: string;
@@ -405,6 +427,10 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
     const dir = listingDir(pattern);
     return dir === null || isAllowed(dir);
   });
+  const toolchainSecrets = toolchainSecretsInReach(input.toolchainSecrets, {
+    opened: [...readable, ...setupReads, ...writable],
+    listed: listings.flatMap((pattern) => listingDir(pattern) ?? []),
+  });
   const candidate: LaneSandboxSettings = {
     enabled: true,
     failIfUnavailable: true,
@@ -418,7 +444,7 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
         ...input.sandboxRoots,
         ...input.secretFiles,
         ...input.setupSecrets,
-        ...input.toolchainSecrets,
+        ...toolchainSecrets,
       ],
       allowRead: [...readable, ...listings, ...setupReads],
       allowWrite: writable,
