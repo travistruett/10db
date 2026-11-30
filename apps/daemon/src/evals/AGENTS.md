@@ -152,13 +152,24 @@
   stored now and refuses `manifest_changed` on a mismatch. Refusals (`no_live`, `no_sandbox`, `docker_off`, `busy`)
   write no row. The command runs through the unslotted gate runner with no project id (so `autoDocker` never turns
   Docker on), the project's Docker and loopback switches only where the suite also asks, only the suite's own hosts
-  as rules (none for Docker), the suite's env files as `dotEnvReadable`, no key, and its group in a process ledger.
+  as rules (none for Docker), the suite's env files as `dotEnvReadable`, the billed account's key as `secretEnv`
+  (below; never on the stop command), and its group in a process ledger.
   Stop, the time limit, daemon stop and archive abort it and then run the suite's `stopCommand` (2 minutes) in the
   same ledger; a start after a crash marks `running` rows `interrupted` and runs the stop command (in the background after start; a Run is refused `busy` until they settle) only when the
   suite still hashes as the row did. Exit 0 is `passed`: the suite's verdict is the result file it writes.
 - Live runs bill an account the builder picks
   (`decisions/2026-11-30-a-live-eval-bills-an-account-the-builder-picks.md`): the design is the live-evals spec's
-  §2 and §3. 10db passes no key into the eval; it keeps its `.env` key. `eval-spend.ts` maps each account kind to
+  §2 and §3. A suite's `live.keys` (at most one) names the env var its command reads its provider key from;
+  `PAYS_FOR` (`eval-spend.ts`) says which account kinds pay for each provider (OpenRouter, Anthropic API key and
+  OpenAI API key accounts for their own; Bedrock and the plans for none). `billable(suite)` is the accounts that
+  pay for a key 10db hands over (one with no `envFile`), and none for a suite with no key or a key read from its
+  env file. Billing lists only those, a Run asking for another account is refused `InvalidError`, and a suite that
+  takes a key no account pays for is refused `no_account`. Start reads the account's key once, for both the meter
+  and the run, and refuses rather than run without it; the key goes to the gate request as `secretEnv` under
+  `keys[0].env`, which the gate sandbox puts in srt's host env only and the gate runner scrubs from the log and
+  tail (`verify/AGENTS.md`). `previewHash` appends `live.keys` only when there are some, so a suite without keys
+  hashes as before. An assessment asks for `live.keys`, and `assess-answer.ts` drops a suite's keys alone when
+  they don't parse or name an env file the suite doesn't read. `eval-spend.ts` maps each account kind to
   how its spend is counted (`SPEND_OF`): an OpenRouter account is `live`, read from its key's `GET /api/v1/key`
   (`readOpenRouterKey` in `judge/credits-read.ts`, the key from the daemon keychain), an API key or Bedrock is
   `reported` (the cost of the newest report since the run began), a plan is `unmeasured`. The preview
@@ -172,8 +183,8 @@
   then every `SPEND_POLL_MS` on the injected clock, writing `spent_usd` and announcing `EvalLiveRunChanged`; at
   spent >= cap it ends `capped` through the same abort as Stop, so the stop command runs. OpenRouter's usage lags
   the calls, so a read may undercount: overshoot is up to one poll plus the calls in flight, and the last read,
-  after the stop command, keeps the polled value when it fails. Only `live` enforces the cap; the others store it
-  so the row can show cost against it. A sweep's step bills no account.
+  after the stop command, keeps the polled value when it fails. Only `live` enforces and stores the cap. A sweep's
+  step bills no account and is handed no key.
 - The live-evals spike (`test/eval-reach.live.test.ts`, run by hand outside the gate): it skips unless on a Mac
   outside a sandbox with `TENDB_LIVE_EVAL_COMPOSE` naming an Ampsio checkout, and its key rows also need
   `TENDB_LIVE_OPENROUTER_KEY`, the builder's own OpenRouter key (`TENDB_LIVE_REPORT` collects the rows). Its

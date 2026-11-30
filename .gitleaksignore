@@ -2,3 +2,6 @@
 0f0c5de304b324c25b47d798a4614636e7cf18cf:apps/daemon/test/pictures-api.test.ts:generic-api-key:163
 # The same fake token as staged in a merge or commit, which a scan of staged changes sees without a commit.
 apps/daemon/test/pictures-api.test.ts:generic-api-key:188
+# A fake OpenRouter key in a test that proves the scrubber hides it in a run's output; not a secret.
+16015b5c8f665b91f9d81bf5a202a1f444e2a4d6:apps/daemon/src/verify/secret-scrub.test.ts:generic-api-key:4
+apps/daemon/src/verify/secret-scrub.test.ts:generic-api-key:4

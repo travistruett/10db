@@ -41,8 +41,9 @@ describe('parseAssessAnswer', () => {
     for (const reply of refused) expect(parseAssessAnswer(reply).ok).toBe(false);
   });
 
-  it('keeps a suite whose model env is refused and drops only that env', () => {
+  it('keeps a suite whose model env or key is refused and drops only that setting', () => {
     const live = { docker: true, models: { env: 'PATH', ids: 'openrouter' } };
+    const key = { env: 'OPENROUTER_API_KEY', provider: 'openrouter', envFile: '.env' };
     const suites = [
       { ...MANIFEST.suites[0], live },
       {
@@ -50,11 +51,28 @@ describe('parseAssessAnswer', () => {
         key: 'b',
         live: { ...live, models: { env: 'MODELS', ids: 'openrouter' } },
       },
+      { ...MANIFEST.suites[0], key: 'c', live: { docker: true, keys: [key] } },
+      {
+        ...MANIFEST.suites[0],
+        key: 'd',
+        live: { docker: true, envFiles: ['.env'], keys: [key] },
+      },
+      {
+        ...MANIFEST.suites[0],
+        key: 'e',
+        live: { keys: [{ env: 'PATH', provider: 'openrouter' }] },
+      },
     ];
     const answer = parseAssessAnswer(JSON.stringify({ ...MANIFEST, suites }));
     expect(answer.ok && answer.manifest.suites.map((s) => s.live?.models?.env)).toEqual([
       undefined,
       'MODELS',
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(answer.ok && answer.manifest.suites.map((s) => s.live?.keys.length)).toEqual([
+      0, 0, 0, 1, 0,
     ]);
   });
 });

@@ -633,6 +633,38 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
     });
   });
 
+  it('hands a provider key to the command through the host env alone, and refuses a bad one before making anything', async () => {
+    const refused: { name: string; value: string }[] = [
+      { name: 'PATH', value: 'k' },
+      { name: 'MODELS', value: 'k' },
+      { name: 'GIT_TOKEN', value: 'k' },
+      { name: 'NODE_AUTH_TOKEN', value: 'k' },
+      { name: 'TENDB_KEY', value: 'k' },
+      { name: 'SSL_CERT_KEY', value: 'k' },
+      { name: 'openrouter_api_key', value: 'k' },
+      { name: 'OPENROUTER_API_KEY', value: '' },
+      { name: 'OPENROUTER_API_KEY', value: 'a\nb' },
+      { name: 'OPENROUTER_API_KEY', value: 'a\0b' },
+    ];
+    for (const secretEnv of refused)
+      await expect(sandbox().forRun(input({ secretEnv }))).rejects.toThrow(SandboxProfileError);
+    expect(readdirSync(tmpRoot)).toEqual([]);
+    expect(readdirSync(filesRoot)).toEqual([]);
+    const key = 'sk-or-v1-a$b c';
+    await withRun(
+      input({
+        command: 'printenv OPENROUTER_API_KEY',
+        secretEnv: { name: 'OPENROUTER_API_KEY', value: key },
+      }),
+      (run) => {
+        expect(run.env['OPENROUTER_API_KEY']).toBe(key);
+        expect(run.args.some((arg) => arg.includes('sk-or-v1'))).toBe(false);
+        expect(run.commandEnv['OPENROUTER_API_KEY']).toBeUndefined();
+        expect(runInner(run).stdout).toBe(`${key}\n`);
+      },
+    );
+  });
+
   it('leaves nothing behind when the profile is refused', async () => {
     // A .env link to the checkout's own parent would deny what every command needs.
     execFileSync('ln', ['-s', dirname(checkout), join(checkout, '.env')]);

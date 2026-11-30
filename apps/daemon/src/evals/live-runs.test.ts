@@ -10,6 +10,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AccountCreatedDto,
+  AccountDto,
+  EvalLiveBillingDto,
   EvalLiveRunDto,
   EvalLivePreviewDto,
   EvalLiveRunState,
@@ -24,11 +27,13 @@ import { createStore, insertEvalLiveRun, insertEvalSweep, openDatabase } from '@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../daemon';
+import type { Keychain } from '../environment';
 import { createEventBus, createStateStore } from '../events';
 import { FakeAdapter } from '../sessions';
 import { apiClient } from '../../test/api-client';
 import { startDaemonWithProfiles } from '../../test/daemon-with-profiles';
 import {
+  createMemoryKeychain,
   createTempRepo,
   FAKE_SRT,
   homeOutsideTemp,
@@ -41,11 +46,30 @@ let base: string;
 let homeDir: TempDir;
 let repo: TempDir;
 let daemon: RunningDaemon;
+let keychain: Keychain;
+/** What OpenRouter says the key has spent, and who asked with which key. */
+let keyUsageUsd: number;
+let keyReads: (string | null)[];
+
+const OPENROUTER_KEY = 'sk-or-v1-0123456789abcdef-NEVER-SHOWN';
+
+/** OpenRouter's key read answers with `keyUsageUsd`; nothing else is reached. */
+const fakeFetch: typeof fetch = (input, init) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url !== 'https://openrouter.ai/api/v1/key')
+    return Promise.resolve(new Response('', { status: 404 }));
+  keyReads.push(new Headers(init?.headers).get('authorization'));
+  return Promise.resolve(
+    Response.json({ data: { usage: keyUsageUsd, limit: null, limit_remaining: null } }),
+  );
+};
 
 /** Starts a daemon on the test's data directory; a second start finds what the first left. */
 const startIt = (catalogueSnapshot?: string): Promise<RunningDaemon> =>
   startDaemonWithProfiles({
     ...(catalogueSnapshot === undefined ? {} : { catalogueSnapshot }),
+    keychain,
+    fetch: fakeFetch,
     dataDir: join(base, 'data'),
     port: 0,
     adapter: new FakeAdapter({}),
@@ -70,6 +94,9 @@ beforeEach(async () => {
   mkdirSync(join(homeDir.path, 'home'));
   repo = createTempRepo();
   mkdirSync(join(base, 'sys'));
+  keychain = createMemoryKeychain();
+  keyUsageUsd = 1;
+  keyReads = [];
   daemon = await startIt();
 });
 afterEach(async () => {
@@ -86,14 +113,28 @@ const manifest = (): EvalManifest => ({
       definitionPaths: [],
       coveredPaths: [],
       liveCommand: 'sleep 60',
-      live: { docker: false, hosts: [], envFiles: [], loopback: false, timeoutMinutes: 5 },
+      live: {
+        docker: false,
+        hosts: [],
+        envFiles: [],
+        loopback: false,
+        timeoutMinutes: 5,
+        keys: [],
+      },
     },
     {
       key: 'calls-docker',
       definitionPaths: [],
       coveredPaths: [],
       liveCommand: 'docker ps',
-      live: { docker: false, hosts: [], envFiles: [], loopback: false, timeoutMinutes: 5 },
+      live: {
+        docker: false,
+        hosts: [],
+        envFiles: [],
+        loopback: false,
+        timeoutMinutes: 5,
+        keys: [],
+      },
     },
   ],
   gaps: [],
@@ -173,6 +214,99 @@ describe('a suite’s live run, through the daemon', () => {
     );
     const projects = z.array(ProjectDto).parse(await (await send('GET', '/projects')).json());
     expect(projects.find((p) => p.id === project.id)?.sandboxDocker).toBe(false);
+  });
+
+  it('hands the picked account’s key to the run alone, and refuses an account that can’t pay', async () => {
+    const api = apiClient(daemon.url, daemon.token);
+    const project = await api.post('/projects', ProjectDto, {
+      name: 'p',
+      repoPath: repo.path,
+      gateCommand: 'true',
+      defaultRigor: 'light',
+      areas: [{ name: 'src', globs: ['src/**'] }],
+    });
+    const at = `/projects/${project.id}/evals`;
+    const seen = join(repo.path, 'key.seen');
+    const stopSeen = join(repo.path, 'stop.seen');
+    const paid: EvalManifest = {
+      suites: [
+        {
+          key: 'paid',
+          definitionPaths: [],
+          coveredPaths: [],
+          liveCommand: `printenv OPENROUTER_API_KEY > ${seen}; echo "said $OPENROUTER_API_KEY"; sleep 60`,
+          live: {
+            docker: false,
+            hosts: [],
+            envFiles: [],
+            loopback: false,
+            timeoutMinutes: 5,
+            stopCommand: `env > ${stopSeen}`,
+            keys: [{ env: 'OPENROUTER_API_KEY', provider: 'openrouter' }],
+          },
+        },
+      ],
+      gaps: [],
+      callPatterns: [],
+    };
+    expect((await send('PUT', `${at}/manifest`, paid)).status).toBe(200);
+    const { account } = await api.post('/accounts', AccountCreatedDto, {
+      kind: 'openrouter',
+      label: 'Personal OpenRouter',
+    });
+    await api.put(`/accounts/${account.id}/secret`, AccountDto, { secret: OPENROUTER_KEY });
+    const { account: apiKey } = await api.post('/accounts', AccountCreatedDto, {
+      kind: 'anthropic_api_key',
+      label: 'Work key',
+    });
+
+    // Only the OpenRouter account is offered, and picked though neither the project's account nor the default
+    // can pay; another kind is refused before anything runs.
+    const billing = EvalLiveBillingDto.parse(
+      await (await send('GET', `${at}/paid/live/billing`)).json(),
+    );
+    expect(billing.accounts.map((a) => a.id)).toEqual([account.id]);
+    expect(billing.accountId).toBe(account.id);
+    expect(billing).toMatchObject({ provider: 'openrouter', payKinds: ['openrouter'] });
+    const shown = EvalLivePreviewDto.parse(await (await send('GET', `${at}/paid/live`)).json());
+    const wrong = await send('POST', `${at}/paid/live/runs`, {
+      previewHash: shown.previewHash,
+      accountId: apiKey.id,
+    });
+    expect(wrong.status).toBe(400);
+    expect(existsSync(seen)).toBe(false);
+
+    const started = await send('POST', `${at}/paid/live/runs`, {
+      previewHash: shown.previewHash,
+      accountId: account.id,
+      capUsd: 5,
+    });
+    expect(started.status).toBe(201);
+    const run = EvalLiveRunDto.parse(await started.json());
+    await vi.waitFor(() => {
+      expect(readFileSync(seen, 'utf8')).toBe(`${OPENROUTER_KEY}\n`);
+    });
+    keyUsageUsd = 1.4;
+    expect((await send('POST', `${at}/live/runs/${run.id}/stop`)).status).toBe(204);
+    const ended = await vi.waitFor(
+      async () => {
+        const [last] = z
+          .array(EvalLiveRunDto)
+          .parse(await (await send('GET', `${at}/live/runs?suite=paid`)).json());
+        expect(last?.state).toBe(EvalLiveRunState.Stopped);
+        return last;
+      },
+      { timeout: 20_000 },
+    );
+    // The spend is read with the same key the run spent.
+    expect(new Set(keyReads)).toEqual(new Set([`Bearer ${OPENROUTER_KEY}`]));
+    expect(ended?.spentUsd).toBeCloseTo(0.4);
+    // The stop command, the tail and the log never hold the key.
+    expect(readFileSync(stopSeen, 'utf8')).not.toContain(OPENROUTER_KEY);
+    expect(ended?.tail).toContain('said [OPENROUTER_API_KEY]');
+    expect(ended?.tail).not.toContain(OPENROUTER_KEY);
+    const logs = join(base, 'data', 'logs', 'evals');
+    expect(readFileSync(join(logs, `${run.id}.log`), 'utf8')).not.toContain(OPENROUTER_KEY);
   });
 });
 
