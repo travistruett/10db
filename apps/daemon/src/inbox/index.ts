@@ -63,7 +63,6 @@ export {
   proposalCardBody,
   proposalOwns,
   ProposalChoice,
-  isProposalYes,
   proposalFiling,
   raisedAsCardLine,
 } from './proposal-task';
