@@ -13,10 +13,26 @@
         "iterm",
         "copy"
       ]
+    },
+    "editorApp": {
+      "default": "default",
+      "type": "string",
+      "enum": [
+        "default",
+        "cursor",
+        "vscode",
+        "zed",
+        "windsurf",
+        "sublime",
+        "nova",
+        "bbedit",
+        "finder"
+      ]
     }
   },
   "required": [
     "notifyReplies",
-    "terminalApp"
+    "terminalApp",
+    "editorApp"
   ]
 }

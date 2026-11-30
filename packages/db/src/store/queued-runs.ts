@@ -134,8 +134,9 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
   );
   const passes = new Map(
     db
-      .select()
+      .select({ pass: schema.passes, folder: schema.batches.worktreePath })
       .from(schema.passes)
+      .leftJoin(schema.batches, eq(schema.batches.id, schema.passes.batchId))
       .where(
         inArray(
           schema.passes.id,
@@ -146,7 +147,7 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
         ),
       )
       .all()
-      .map((pass) => [pass.id, toPassDto(pass)]),
+      .map((joined) => [joined.pass.id, toPassDto(joined)]),
   );
   const started = new Set(
     db
