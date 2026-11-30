@@ -1,0 +1,47 @@
+# apps/daemon/src/copy-setup
+
+The copy setup (`docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §5.3, state-table rows D, E, F and J):
+for a stack project whose app can't start in a pass's copy from what 10db infers, one session works out the
+commands once and 10db saves them after checking them itself.
+
+- **The session is a lane of a task 10db makes** (`copySetupTask`, `brief.ts`: its description is the brief, one
+  area, `Light` rigor). The task's row carries `tasks.copy_setup_pass_id` (`insertCopySetupTask`, `packages/db`),
+  which keeps it off the Board (`listTasks`) and offers its lane the two tools; its workstream is planned in the
+  pass's own batch, so it runs in the copy on the project's account, Claude Code or Codex, with that provider's
+  judge on each Bash call. Its command env carries `PORT`, `TENDB_APP_URL` (the port 10db picked and wrote to
+  `passes.app_port`: `forSession`'s `appPort`, `withAppEnv`) and `TENDB_COPY_ID`. The runner records the lane's
+  calls as its task conversation's items, which `session-calls.ts` reads back: what the session did is read from
+  those rows, never from the model's word.
+- **The tools** (`tools.ts`, registered in `mcp/server.ts` for that lane only): `save_copy_setup` is refused
+  (`takeHandOver`) unless each command's exact text is a Bash call of the session that ran and exited 0 (Claude's
+  `exitCode` is filled in `sessions/claude-tool-calls.ts`) and the app command's latest run is after the
+  teardown's; it hands the commands to `createCopySetup` and ends the session, nothing saved. `cannot_set_up_copy`
+  stores plain words: each line is `maskedProse`, and a line with a backtick or starting with a program the session
+  ran becomes "10db tried a command of its own".
+- **`createCopySetup().run`**: an earlier session left by a restart is dropped and the copy restored, then the
+  task and lane start; a spent budget (20 minutes, or the 9th run of something that names `$PORT` or
+  `$TENDB_APP_URL`: `ranTheApp`), the lane ending without a hand-over, a tool call or a stop end the wait. Whatever
+  ended it, the last clean teardown runs (the handed one, else the last run that names `TENDB_COPY_ID` and says it
+  takes something down, or a make/npm/pnpm/yarn/just/task target whose name says it takes down a copy, such as
+  `copy-teardown`; a plain `make down` is the builder's own stack's and is never replayed), then `restoreCopyToStart` puts the copy back to `pass.startSha` on the pass's own branch
+  (`Git.restoreCopy`: HEAD back on that branch, only that ref moved, then `clean -ffdx` keeping only the
+  root-anchored directories the cut makes, `seededByTheCut`, worked out from the project's checkout, the seed
+  names and the lockfiles at the start commit, never read from the copy; glob characters in a name are escaped; a
+  `node_modules` the session made elsewhere goes; a pass branch that became a symbolic ref refuses the restore). With a hand-over, `check` runs the handed
+  app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
+  healthy run saves `copyAppCommand` and `copyTeardownCommand` (when the project has none), with one Activity line. An
+  unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. The last clean
+  teardown (the handed one, else the last recorded one) is pinned as the pass's as soon as the session ends, a
+  stop included, when none is pinned.
+- `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
+  the saved command like any pass's.
+- `save_copy_setup` takes no dev login: the sign-in setup (`save_dev_login`) stays the only way to save one.
+  Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
+  check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
+  (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.
+- The recorded command is unwrapped from a `sh -lc '<script>'` shell invocation (`unwrapShell`: how Codex can
+  record it) before it is compared with the handed text. An app try is a run that names `$PORT` or
+  `TENDB_APP_URL` and whose program is no probe (`PROBES`). The last clean teardown (`looksLikeTeardown`: names
+  `TENDB_COPY_ID` and says down, or a make/npm/pnpm/yarn/just/task target named like a teardown) is pinned for the
+  pass as soon as the session ends, even for a stop, and an earlier session's is run before the restore. The
+  setup task's plan is its implement step only, and the sizing and Linear matching listeners skip it.
