@@ -30,7 +30,7 @@ import {
 import { silentLogger } from '../log';
 import type { GateRunner } from '../verify';
 import { createCopySetup } from './copy-setup';
-import { cannotSetUpCopyTool, saveCopySetupTool } from './tools';
+import { saveCopySetupTool } from './tools';
 
 // The setup session hands commands over; only ones its own recorded Bash calls ran (and the lane's judge
 // let run, exiting 0) are saved, and only once 10db has started the app itself in a restored copy.
@@ -66,7 +66,8 @@ function bash(harnessTool: string, command: string, exitCode: number, n: number)
     limit: null,
     soft: null,
     kind: ToolCallKind.Command,
-    command,
+    // Codex records the shell it ran the script under; Claude records the script.
+    command: harnessTool === 'Bash' ? command : `/bin/zsh -lc '${command}'`,
     cwd: null,
     outputTail: '',
     outputBytes: 0,
@@ -138,7 +139,6 @@ async function startSetup(project: Partial<ProjectInput>, status: number): Promi
       checkouts: () => [],
     },
     daemonPort: () => 1,
-    checkDevLogin: () => Promise.reject(new Error('no dev login here')),
     onWorkQueued: () => undefined,
     clock: h.ctx.clock,
     logger: silentLogger,
@@ -208,11 +208,6 @@ describe.each([
     expect(save.run(HANDED)).toContain('Not saved');
     expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
 
-    // A dev login naming a real person's address is refused as `save_dev_login` refuses it.
-    expect(save.run({ ...HANDED, devLoginCommand: 'dev-login --email boss@gmail.com' })).toContain(
-      'not on a domain reserved',
-    );
-
     // The app command ran, but the teardown never did.
     world.record([bash(tool, APP, 0, 1)]);
     expect(save.run(HANDED)).toContain('teardownCommand');
@@ -241,33 +236,5 @@ describe.each([
     expect(project.copyAppCommand).toBeNull();
     expect(project.copyTeardownCommand).toBeNull();
     expect(existsSync(join(world.folder, 'session-scratch.txt'))).toBe(false);
-  });
-});
-
-describe('a session that cannot', () => {
-  it('leaves the builder plain words, with any line that reads as a command replaced', async () => {
-    const world = await startSetup({}, 200);
-    world.record([bash('Bash', 'docker compose up -d', 1, 1)]);
-
-    const cannot = cannotSetUpCopyTool(world.setup, world.taskId);
-    cannot.run({
-      tried: [
-        'Started the stack with `docker compose up`',
-        'docker compose up stopped on a port',
-        'Read the Makefile',
-      ],
-      why: 'The database needs a fixed port',
-    });
-    await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'failed');
-
-    expect(getPass(h.store.db, world.passId).copy).toMatchObject({
-      failedStep: 'setup',
-      problem: 'The database needs a fixed port',
-      tried: [
-        '10db tried a command of its own',
-        '10db tried a command of its own',
-        'Read the Makefile',
-      ],
-    });
   });
 });

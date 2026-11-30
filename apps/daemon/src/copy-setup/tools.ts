@@ -7,7 +7,7 @@ import {
   SaveCopySetupInput,
   type TaskId,
 } from '@10db/contracts';
-import { maskedProse, realAccountProblem } from '../pictures';
+import { maskedProse } from '../pictures';
 import { APP_TRY_LIMIT } from './brief';
 import type { RanCommand } from './session-calls';
 
@@ -22,16 +22,20 @@ function lastCleanRun(ran: readonly RanCommand[], command: string): number {
   return ran.findLastIndex((r) => r.command.trim() === command.trim() && r.exitCode === 0);
 }
 
+/** The index of the latest finished run of `command`, whatever its exit code, or -1. */
+function lastRun(ran: readonly RanCommand[], command: string): number {
+  return ran.findLastIndex((r) => r.command.trim() === command.trim() && r.exitCode !== null);
+}
+
 /** The commands a session handed over, each named: a blank one is no command. */
 export interface HandedSetup {
   readonly appCommand: string;
   readonly teardownCommand: string;
-  readonly devLoginCommand: string | null;
 }
 
 /**
  * Takes the handed commands, or says why not: each must be a Bash command of the session that ran and
- * exited 0, the app command's latest run after the teardown's latest.
+ * exited 0, the app command's latest run after the teardown's latest run of any outcome.
  */
 export function takeHandOver(
   ran: readonly RanCommand[],
@@ -39,35 +43,31 @@ export function takeHandOver(
 ):
   | { readonly ok: true; readonly handed: HandedSetup }
   | { readonly ok: false; readonly refusal: string } {
-  const { appCommand, teardownCommand, devLoginCommand } = input;
+  const { appCommand, teardownCommand } = input;
   if (appCommand === null || teardownCommand === null)
     return {
       ok: false,
       refusal: `Not saved. ${SAVE_COPY_SETUP_TOOL} needs both an app command and a teardown command, each a command you ran.`,
     };
-  // A dev login is held to the same rule `save_dev_login` holds one to: no real person's account.
-  const real = devLoginCommand == null ? null : realAccountProblem(devLoginCommand);
-  if (real !== null) return { ok: false, refusal: `Not saved, and not run. ${real}` };
-  const named: readonly (readonly [string, string])[] = [
-    ['appCommand', appCommand],
-    ['teardownCommand', teardownCommand],
-    ...(devLoginCommand == null ? [] : [['devLoginCommand', devLoginCommand] as const]),
-  ];
-  const unrun = named.filter(([, command]) => lastCleanRun(ran, command) < 0).map(([name]) => name);
+  const unrun = (
+    [
+      ['appCommand', appCommand],
+      ['teardownCommand', teardownCommand],
+    ] as const
+  )
+    .filter(([, command]) => lastCleanRun(ran, command) < 0)
+    .map(([name]) => name);
   if (unrun.length > 0)
     return {
       ok: false,
       refusal: `Not saved. ${unrun.join(' and ')} must be exactly a Bash command you ran in this session that exited 0. Run it as you will hand it over, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  if (lastCleanRun(ran, appCommand) < lastCleanRun(ran, teardownCommand))
+  if (lastCleanRun(ran, appCommand) < lastRun(ran, teardownCommand))
     return {
       ok: false,
-      refusal: `Not saved. The app command's latest run came before the teardown's. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
+      refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  return {
-    ok: true,
-    handed: { appCommand, teardownCommand, devLoginCommand: devLoginCommand ?? null },
-  };
+  return { ok: true, handed: { appCommand, teardownCommand } };
 }
 
 /** The program a command starts with: its first word that is no `NAME=value` assignment, as the name only. */
@@ -104,9 +104,39 @@ export function cannotWords(
   };
 }
 
-/** Whether a command is a run of the app command's shape: it names the port or the app address it was given. */
+/** Programs that look at an app or the machine and start nothing. */
+const PROBES: ReadonlySet<string> = new Set([
+  'curl',
+  'wget',
+  'nc',
+  'lsof',
+  'echo',
+  'printf',
+  'env',
+  'test',
+  '[',
+  'cat',
+  'ls',
+  'grep',
+  'rg',
+  'head',
+  'tail',
+  'ps',
+  'sleep',
+  'true',
+  'which',
+  'jq',
+  'open',
+]);
+
+/**
+ * Whether a command is a try of the app command: it names the port or the app address it was given and its
+ * program is one that starts something, not a probe.
+ */
 export function ranTheApp(command: string): boolean {
-  return /\$\{?PORT\b|\bPORT=|\bTENDB_APP_URL\b/.test(command);
+  if (!/\$\{?PORT\b|\bPORT=|\bTENDB_APP_URL\b/.test(command)) return false;
+  const program = programOf(command);
+  return program !== null && !PROBES.has(program);
 }
 
 /** How many of the session's runs were tries of the app command. */

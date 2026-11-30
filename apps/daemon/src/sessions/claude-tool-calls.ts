@@ -486,7 +486,8 @@ const tail = (text: string): string => text.slice(-OUTPUT_TAIL_CHARS);
  * ran to a zero exit. An error result without that line (an interrupt, a timeout) says no code.
  */
 function bashExitCode(isError: boolean, text: string): number | null {
-  if (!isError) return 0;
+  // A command started in the background has not finished: its result says so, and no code yet.
+  if (!isError) return text.startsWith('Command running in background') ? null : 0;
   const named = /^Exit code (-?\d+)/.exec(text);
   return named?.[1] === undefined ? null : Number(named[1]);
 }

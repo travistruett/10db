@@ -28,13 +28,18 @@ commands once and 10db saves them after checking them itself.
   names and the lockfiles at the start commit, never read from the copy; glob characters in a name are escaped; a
   `node_modules` the session made elsewhere goes; a pass branch that became a symbolic ref refuses the restore). With a hand-over, `check` runs the handed
   app command itself in that fresh copy (`runCopyApp`, started shape) and probes the first page route; only a
-  healthy run saves `copyAppCommand`, `copyTeardownCommand` when the project has none, and `devLoginCommand` when the
-  project has none and `checkDevLogin` signs in with it at the project's own address, with one Activity line. An
+  healthy run saves `copyAppCommand` and `copyTeardownCommand` (when the project has none), with one Activity line. An
   unhealthy run runs the teardown again, restores and answers `cannot`; only Try Again re-enters. Without a
   hand-over, the last clean teardown is pinned as the pass's when none is pinned.
 - `delivery/pass-copy.ts` runs the setup at `setting_up` and, once it answers `saved`, starts the pass's app with
   the saved command like any pass's.
-- A handed dev login is held to `save_dev_login`'s rule (`realAccountProblem`, in `takeHandOver`): no real person's
-  address. Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
+- `save_copy_setup` takes no dev login: the sign-in setup (`save_dev_login`) stays the only way to save one.
+  Every run of the saved commands is under the gate runner's sandbox with the project's switches: 10db's
   check and each later copy start (`runCopyApp` over `gateRunner`), the teardown here and at retire
   (`createCopyTeardown` over `gateRunner`); nothing runs one unsandboxed.
+- The recorded command is unwrapped from a `sh -lc '<script>'` shell invocation (`unwrapShell`: how Codex can
+  record it) before it is compared with the handed text. An app try is a run that names `$PORT` or
+  `TENDB_APP_URL` and whose program is no probe (`PROBES`). The last clean teardown (`looksLikeTeardown`: names
+  `TENDB_COPY_ID` and says down, or a make/npm/pnpm/yarn/just/task target named like a teardown) is pinned for the
+  pass as soon as the session ends, even for a stop, and an earlier session's is run before the restore. The
+  setup task's plan is its implement step only, and the sizing and Linear matching listeners skip it.
