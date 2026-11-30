@@ -78,3 +78,4 @@
   repo path), `listRetryableFailedRuns`, `activeClaimsOf` and `listLanePermissionRules` each answer for every run in
   one query, so a file batch and a run event make the same number of queries however many runs there are. It does
   not call `listWorkstreams`, whose DTO costs several queries per list, or read claims or rules one run at a time.
+- A pass's writes are read in the checkout the pass works in (`isPassCheckout`): its batch's copy once it has one, else Your folder. `forCheckout` and `passLanes` give the pass's areas and lanes only there, so a Board lane in Your folder is judged as any lane while a pass works in a copy.

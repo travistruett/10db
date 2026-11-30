@@ -7,6 +7,7 @@ import {
   listSharedChanges,
   type DbReader,
 } from '@10db/db';
+import { passCheckout } from '../delivery';
 import type { Git } from '../git';
 import { pageMatcher, passBranch, type PassWorkDeps } from './kept-work';
 
@@ -44,7 +45,7 @@ export async function unownedFiles(
 ): Promise<UnownedFile[]> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   const tip = await deps.git.commitAt(repo, passBranch(db, pass));
   const owners = unfinishedPages(db, pass.id).map((task) =>
     pageMatcher(db, project, task, pass.id),
