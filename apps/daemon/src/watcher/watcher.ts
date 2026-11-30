@@ -332,6 +332,7 @@ export function createWatcher(deps: {
     watched.get(root)?.handle.close();
     watched.delete(root);
     pending.delete(root);
+    notHousekeeping.delete(root);
     heldStrays.delete(root);
     strayTimers.get(root)?.cancel();
     strayTimers.delete(root);
@@ -412,13 +413,17 @@ export function createWatcher(deps: {
   }
 
   // Housekeeping paths found to be something else (a link, a directory, a second name for another file): judged
-  // as sensitive wherever they are seen, in any checkout. The verdict stays until the batch that took the path has
-  // run, whatever the path looks like by then, so replacing the link with a plain file cannot hide the write.
-  const notHousekeeping = new Set<string>();
+  // as sensitive. A checkout's verdict stays until the batch that took the path in that checkout has run, whatever
+  // the path looks like by then, so replacing the link with a plain file cannot hide the write, and one checkout's
+  // batch never clears another's. A path judged in any checkout is read as sensitive by the checks that have no
+  // checkout at hand, which can only add a card.
+  const notHousekeeping = new Map<string, Set<string>>();
+  const judgedNotHousekeeping = (rel: string): boolean =>
+    [...notHousekeeping.values()].some((rels) => rels.has(rel));
   const isSensitivePath = (rel: string): boolean =>
-    isSensitiveText(rel) || notHousekeeping.has(rel);
+    isSensitiveText(rel) || judgedNotHousekeeping(rel);
   const isGuardrailPath = (rel: string): boolean =>
-    isGuardrailText(rel) || notHousekeeping.has(rel);
+    isGuardrailText(rel) || judgedNotHousekeeping(rel);
   /** Splits items so sensitive paths can get their own cards and never fold into a bulk card. */
   const splitSensitive = <T>(
     items: readonly T[],
@@ -438,12 +443,12 @@ export function createWatcher(deps: {
   function noteHousekeeping(root: string, rel: string): boolean {
     const entry = gitHousekeepingAt(rel);
     if (entry === null) return true;
-    if (notHousekeeping.has(rel)) return false;
+    if (notHousekeeping.get(root)?.has(rel) === true) return false;
     // Only `info/refs`, a file, sits inside a sensitive directory. The other entries (objects/pack, logs,
     // index and the rest) were never sensitive, so the carve-out changes nothing for them and a directory entry
     // needs no link check.
     if (entry.kind === 'file' && !isPlainHousekeepingFile(join(root, rel))) {
-      notHousekeeping.add(rel);
+      notHousekeeping.set(root, (notHousekeeping.get(root) ?? new Set<string>()).add(rel));
       return false;
     }
     deps.logger.debug({ root, path: rel, writtenBy: entry.writtenBy }, 'ignored git housekeeping');
@@ -1779,7 +1784,8 @@ export function createWatcher(deps: {
         } catch (error) {
           deps.logger.warn({ root, err: String(error) }, 'watcher batch failed');
         } finally {
-          for (const rel of set) if (!pending.get(root)?.has(rel)) notHousekeeping.delete(rel);
+          for (const rel of set)
+            if (!pending.get(root)?.has(rel)) notHousekeeping.get(root)?.delete(rel);
         }
       });
     }
