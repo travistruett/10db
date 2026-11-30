@@ -139,7 +139,8 @@
   by the next run). `unavailable` is only for a model that can't be asked at all (`NO_DEFAULT_ACCOUNT`, or
   `CODEX_NO_QUESTIONS` with no other account); any other failure is `failed` and Assess stays. A manifest
   records its `source`: a scheduled run only fills an empty manifest or replaces one 10db recorded (`auto`), and asks
-  nothing when HEAD is the commit already assessed; the builder's Assess may replace any, and a manifest with no
+  nothing when HEAD is the commit already assessed; it checks again in the write that records (`record`'s
+  `keepAgents`), so an agent's manifest recorded while the model was asked stays and the run says nothing changed; the builder's Assess may replace any, and a manifest with no
   source is an agent's. One run per project is joined. `subscribeEvalAssessment` schedules one (`SCHEDULE_MS` later,
   bursts joined) on `ProjectCreated` and on a `CommitRecorded` whose paths include an eval definition, a `claude plugin eval`
   case or a skill folder named for evals; a commit to model-calling code alone doesn't (that would
