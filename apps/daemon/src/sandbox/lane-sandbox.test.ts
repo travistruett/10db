@@ -433,9 +433,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         // The gitfile too: the daemon's git follows it until the checkout is pinned.
         expect(denyWrite).toEqual([
           join(realpathSync(worktree), '.git'),
-          join(commonDir, 'worktrees', 'wt'),
-          commonDir,
-          // The main checkout is another registered project here, read-only as a whole.
+          // The main checkout is another registered project here, read-only as a whole, which
+          // closes its common dir and this worktree's git dir under it.
           checkout,
           pinnedToolsRoot(dataDir),
         ]);
@@ -469,15 +468,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       );
       try {
         const { allowRead, allowWrite, denyWrite } = session.spec.settings.filesystem;
-        expect(denyWrite).toEqual(
-          expect.arrayContaining([
-            checkout,
-            wtB,
-            join(wtA, '.git'),
-            join(commonDir, 'worktrees', 'a'),
-            commonDir,
-          ]),
-        );
+        expect(denyWrite).toEqual(expect.arrayContaining([checkout, wtB, join(wtA, '.git')]));
+        // The main checkout is denied whole, which closes its common dir and worktree git dirs.
         // The checkout itself is writable through the session's cwd, not an allowWrite entry.
         expect(denyWrite).not.toContain(wtA);
         expect(allowWrite).not.toContain(checkout);
@@ -576,9 +568,9 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect(session.spec.settings.filesystem.denyWrite).toEqual([
           join(checkout, '.git'),
           join(checkout, 'nested', '.git'),
-          join(realpathSync(other), '.git'),
+          // Another project is read-only as a whole, which closes its gitfile; its separate git dir
+          // lies outside it.
           realpathSync(otherGit),
-          // Another project is read-only as a whole, not only its git state.
           join(checkout, 'nested'),
           realpathSync(other),
           pinnedToolsRoot(dataDir),
@@ -1612,8 +1604,10 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     const session = await sandbox().forSession(input());
     try {
       const { allowRead, denyRead } = session.spec.settings.filesystem;
+      // `bin` opens by the read pattern over every version's top-level names (never `etc` or `lib`);
+      // `lib` opens as itself, so the deny of its builtin npmrc is re-emitted after it.
       expect(allowRead).toEqual(
-        expect.arrayContaining([join(install, 'bin'), join(install, 'lib')]),
+        expect.arrayContaining([join(home, '.nvm/versions/*/*/[b]**'), join(install, 'lib')]),
       );
       // Every lane reads the system locations. On Linux they hold this fixture's home, as `/tmp` is
       // one; on macOS a home is never inside one.

@@ -211,7 +211,8 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         expect(filesystem['denyWrite']).toEqual(
           expect.arrayContaining([
             join(checkout, '.git'),
-            join(otherCheckout, '.git'),
+            // Another project is read-only as a whole, so its git dir is closed by that entry.
+            otherCheckout,
             '/tmp/claude',
             '/private/tmp/claude',
           ]),
@@ -259,7 +260,8 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
                 (name) => join(gitDir, name),
               ),
               join(gitDir, 'packed-refs'),
-              join(realpathSync(other.path), '.git'),
+              // Another project is read-only as a whole, so its git dir is closed by that entry.
+              realpathSync(other.path),
             ]),
           );
           // Only the builder's config that is there is opened.

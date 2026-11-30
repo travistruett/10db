@@ -425,27 +425,27 @@ function realOrNull(path: string): string | null {
 /**
  * `denyWrite` with each entry dropped that lies under another's real path, since srt denies a subpath
  * and the covering entry already closes it. An entry stays when either is a link or doesn't resolve,
- * or when a writable path is or lies under the covering entry: Codex keys a link by its own path and
- * narrows a deny inside a writable root, so there the two entries can differ. The covered entry is
- * compared by its parent's real path and its own name, as Codex keys it.
+ * or when a writable path is or lies under the covering entry, or the covering entry lies inside a
+ * writable root: Codex keys a link by its own path and narrows a deny inside a writable root, so there
+ * the two entries can differ. Two spellings of one tree (`/tmp/x`, `/private/tmp/x`) both stay: a
+ * string-keyed consumer may not resolve the link. The covered entry is compared by its parent's real
+ * path and its own name, as Codex keys it.
  */
 function denyWritesOnce(denyWrites: readonly string[], writable: readonly string[]): string[] {
   const realWritable = writable.flatMap((path) => realOrNull(path) ?? []);
   const covering = denyWrites.flatMap((path) => {
     const real = isLink(path) ? null : realOrNull(path);
-    return real === null || realWritable.some((root) => isEqualOrUnder(root, real))
+    return real === null ||
+      realWritable.some((root) => isEqualOrUnder(root, real) || isEqualOrUnder(real, root))
       ? []
       : [{ path, real }];
   });
-  return denyWrites.filter((path, at) => {
+  return denyWrites.filter((path) => {
     if (isLink(path) || realOrNull(path) === null) return true;
     const own = posix.join(realOrSelf(posix.dirname(path)), posix.basename(path));
     return !covering.some(
       (cover) =>
-        cover.path !== path &&
-        isEqualOrUnder(own, cover.real) &&
-        // Two spellings of one tree keep the first.
-        (!pathsEqual(own, cover.real) || denyWrites.indexOf(cover.path) < at),
+        cover.path !== path && isEqualOrUnder(own, cover.real) && !pathsEqual(own, cover.real),
     );
   });
 }
