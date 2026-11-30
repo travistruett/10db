@@ -32,7 +32,8 @@
               "acceptance_second",
               "watchpoint_question",
               "watchpoint_read",
-              "ownership_test"
+              "ownership_test",
+              "proposal_match"
             ]
           },
           "model": {

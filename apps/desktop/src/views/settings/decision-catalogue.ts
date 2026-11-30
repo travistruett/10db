@@ -171,6 +171,16 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'the rules decided',
     mode: DecisionMode.Acting,
   },
+  [JudgeDecision.ProposalMatch]: {
+    group: DecisionGroup.Sizing,
+    label: 'Work Already Asked For',
+    asks: 'Before a lane’s new-task proposal becomes a card: does it repeat a task that is open, or another lane’s proposal that is waiting on you?',
+    onAnswer:
+      'An open task: no card, and a note on that task’s thread. A waiting proposal: no new card, and that proposal’s card says how many lanes asked.',
+    whenUnsure: 'The proposal raises its own card.',
+    fellBack: 'the proposal raised its own card',
+    mode: DecisionMode.Acting,
+  },
   [JudgeDecision.ShapeReady]: {
     group: DecisionGroup.Plan,
     label: 'Enough to Propose',
