@@ -48,6 +48,11 @@ export function isSetChar(char: string): boolean {
   return char.length === 1 && SET_CHARS.test(char);
 }
 
+/** True for text a prefix final may hold. */
+export function isPrefixText(text: string): boolean {
+  return PREFIX.test(text);
+}
+
 function finalSegment(pattern: ReadPattern): string {
   switch (pattern.final) {
     case 'any':

@@ -154,5 +154,16 @@ describe('lanePermissions and the toolchain listings', () => {
     for (const path of [join(installs, '.mise-installs.toml'), ...listable, join(tool, 'linked')])
       expect(entries).not.toHaveProperty([path]);
     expect(Object.keys(entries).some((key) => key.includes('*') || key.includes('['))).toBe(false);
+    // The read patterns that open the same versions and tool files give Codex the same paths.
+    const literal = filesystem([
+      ...listings,
+      ...reads,
+      join(tool, '.mise.backend.toml'),
+      join(tool, 'linked'),
+    ]);
+    expect(
+      filesystem([...listings, `${installs}/*/*`, `${installs}/*/*/[b]**`, join(version, 'lib')]),
+    ).toEqual(literal);
+    expect(literal[join(tool, '.mise.backend.toml')]).toBe('read');
   });
 });

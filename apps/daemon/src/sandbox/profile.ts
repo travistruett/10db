@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
+import { parseReadPattern, readPatternReaches } from './read-patterns';
 import { realOrSelf } from './real-or-self';
 
 /** Read-only system locations every toolchain needs, including the root links into `/private`. */
@@ -83,7 +84,7 @@ export function listingDir(pattern: string): string | null {
 function listedDir(dir: string): string {
   if (dir === '/' || !isSandboxPath(dir))
     throw new SandboxProfileError(
-      'toolchainListings',
+      'toolchainPatterns',
       `a toolchain dir can't be listed in the sandbox profile: ${dir} (not a plain absolute path below the root)`,
     );
   return dir;
@@ -100,15 +101,15 @@ export function childListingGrant(dir: string): string {
   return `${listedDir(dir)}/*`;
 }
 
-/** A read entry: a plain path, or one of the listing patterns. */
+/** A read entry: a plain path, one of the listing patterns, or a read pattern. */
 const sandboxReadEntry = z.string().superRefine((entry, ctx) => {
-  if (listingDir(entry) !== null) return;
+  if (listingDir(entry) !== null || parseReadPattern(entry) !== null) return;
   const parsed = sandboxPath.safeParse(entry);
   if (parsed.success) return;
   for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', message: issue.message });
 });
 
-/** Refuses a read that is not a plain path: only `toolchainListings` may hold a pattern. */
+/** Refuses a read that is not a plain path: only `toolchainPatterns` may hold a pattern. */
 function refusePatterns(reads: readonly string[]): void {
   reads.forEach((path, index) => {
     const parsed = sandboxPath.safeParse(path);
@@ -177,8 +178,11 @@ export interface LaneProfileInput {
   /** Toolchain files that can hold a registry token or a key, from `toolchainAccess`. */
   toolchainSecrets: readonly string[];
   toolchainReads: readonly string[];
-  /** Toolchain dirs a command may list but not read in, as `listingGrant` and `childListingGrant` spell them. */
-  toolchainListings: readonly string[];
+  /**
+   * Toolchain dirs a command may list but not read in, as `listingGrant` and `childListingGrant` spell
+   * them, and toolchain read patterns (`read-patterns.ts`). One that reaches a denied path is refused.
+   */
+  toolchainPatterns: readonly string[];
   allowedDomains: readonly string[];
   readList: readonly string[];
   /** Extra read-only paths, such as a linked worktree's git dirs. */
@@ -329,6 +333,28 @@ function refuseToolchainSecretsOverNeeds(
   }
 }
 
+/**
+ * srt re-emits a literal deny after the allows only when it lies under a plain grant, so a read
+ * pattern that reaches a denied path, or anything under one, would open it: the session is refused,
+ * naming both. Paths compare as the file system folds case, by written and real spelling.
+ */
+function refuseReadPatternsOverDenied(
+  patterns: readonly string[],
+  denied: readonly string[],
+): void {
+  const deniedSpellings = denied.flatMap(spellings);
+  for (const entry of patterns) {
+    const pattern = parseReadPattern(entry);
+    if (pattern === null) continue;
+    const reached = deniedSpellings.find((path) => readPatternReaches(pattern, path));
+    if (reached !== undefined)
+      throw new SandboxProfileError(
+        'toolchainPatterns',
+        `a toolchain grant, ${entry}, would reach ${reached}, which the sandbox keeps closed`,
+      );
+  }
+}
+
 /** Whether a readable path is, or holds, a sandbox root. */
 function holdsSandboxRoot(path: string, sandboxRoots: readonly string[]): boolean {
   return sandboxRoots.some((root) => isEqualOrUnder(root, path));
@@ -441,11 +467,15 @@ export function buildLaneProfile(input: LaneProfileInput): LaneSandboxSettings {
   );
   const writable = [input.tmpDir, ...input.extraWrites].filter(isAllowed);
   refusePatterns(readable);
-  // A listing of a dir that is, or lies under, a denied path opens nothing the deny keeps shut.
-  const listings = input.toolchainListings.filter((pattern) => {
+  // A listing of a dir, or a read pattern over a base, that is or lies under a denied path opens
+  // nothing the deny keeps shut.
+  const listings = input.toolchainPatterns.filter((pattern) => {
     const dir = listingDir(pattern);
-    return dir === null || isAllowed(dir);
+    if (dir !== null) return isAllowed(dir);
+    const read = parseReadPattern(pattern);
+    return read === null || isAllowed(read.base);
   });
+  refuseReadPatternsOverDenied(listings, [...protectedReads, ...input.sandboxRoots, ...secrets]);
   const toolchainSecrets = toolchainSecretsInReach(input.toolchainSecrets, {
     opened: [...readable, ...setupReads, ...writable],
     listed: listings.flatMap((pattern) => listingDir(pattern) ?? []),

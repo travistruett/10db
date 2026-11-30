@@ -167,7 +167,7 @@ describe('toolchainAccess reads', () => {
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
     mkdirSync(at('.local/share/mise/shims'), { recursive: true });
     mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
-    const { reads, listings, secretFiles } = access();
+    const { reads, patterns: listings, secretFiles } = access();
     const aliases = ['26', 'latest'].map((name) => at(`.local/share/mise/installs/node/${name}`));
     for (const dir of ['bin', 'lib', 'include', 'share'])
       for (const version of [real, other])
@@ -341,7 +341,7 @@ describe('toolchainAccess reads', () => {
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
     mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
     plant('.local/share/mise/plugins/x/secret');
-    const { reads, listings } = access();
+    const { reads, patterns: listings } = access();
     const installs = at('.local/share/mise/installs');
     expect
       .soft(listings, 'default: listings')
@@ -366,13 +366,13 @@ describe('toolchainAccess reads', () => {
     freshHome();
     nodeInstall('mise-data/installs/node/26.12.0');
     expect
-      .soft(access({ MISE_DATA_DIR: at('mise-data') }).listings, 'MISE_DATA_DIR')
+      .soft(access({ MISE_DATA_DIR: at('mise-data') }).patterns, 'MISE_DATA_DIR')
       .toEqual([
         listingGrant(at('mise-data/installs')),
         childListingGrant(at('mise-data/installs')),
       ]);
     expect
-      .soft(access({ MISE_DATA_DIR: at('absent') }).listings, 'missing MISE_DATA_DIR')
+      .soft(access({ MISE_DATA_DIR: at('absent') }).patterns, 'missing MISE_DATA_DIR')
       .toEqual([]);
 
     // An installs dir that is a link lists by its written path, and by its real path only inside a
@@ -381,7 +381,7 @@ describe('toolchainAccess reads', () => {
     nodeInstall('.local/share/mise/store/installs/node/26.12.0');
     symlinkSync(at('.local/share/mise/store/installs'), at('.local/share/mise/installs'));
     expect
-      .soft(access().listings, 'linked installs in the data dir')
+      .soft(access().patterns, 'linked installs in the data dir')
       .toEqual(
         expect.arrayContaining([
           listingGrant(at('.local/share/mise/installs')),
@@ -394,11 +394,11 @@ describe('toolchainAccess reads', () => {
     symlinkSync(at('elsewhere/installs'), at('.local/share/mise/installs'));
     const linked = access();
     expect
-      .soft(linked.listings, 'linked installs elsewhere: written path')
+      .soft(linked.patterns, 'linked installs elsewhere: written path')
       .toContain(listingGrant(at('.local/share/mise/installs')));
     expect
       .soft(
-        linked.listings.filter((path) => path.includes(at('elsewhere'))),
+        linked.patterns.filter((path) => path.includes(at('elsewhere'))),
         'linked installs elsewhere: real path listed',
       )
       .toEqual([]);
@@ -413,7 +413,7 @@ describe('toolchainAccess reads', () => {
     freshHome();
     nodeInstall('.nvm/versions/node/v22.0.0');
     nodeInstall('.volta/tools/image/node/22.0.0');
-    expect.soft(access().listings, 'nvm and volta').toEqual([]);
+    expect.soft(access().patterns, 'nvm and volta').toEqual([]);
   });
 
   it('opens a custom version-manager home under home', () => {
@@ -591,7 +591,7 @@ describe('toolchainAccess PATH', () => {
         'mise home in a checkout: reads',
       )
       .toEqual([]);
-    expect.soft(mise.listings, 'mise home in a checkout: listings').toEqual([]);
+    expect.soft(mise.patterns, 'mise home in a checkout: listings').toEqual([]);
 
     freshHome();
     plant('repo/bin/tool');

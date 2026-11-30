@@ -1,6 +1,13 @@
 import { lstatSync, readdirSync, type Dirent } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { isEqualOrUnder, listingDir, realOrSelf, type LaneSandboxSpec } from '../sandbox';
+import {
+  expandReadPattern,
+  isEqualOrUnder,
+  listingDir,
+  parseReadPattern,
+  realOrSelf,
+  type LaneSandboxSpec,
+} from '../sandbox';
 
 /**
  * What a path may do. On one path the map keeps deny over write over read; across paths Codex
@@ -106,9 +113,15 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
   };
   const denyRoots = denyRead.filter((root) => root !== '/');
   const realDenyRoots = denyRoots.map(realOrSelf);
-  const grants = [...allowRead, sandbox.checkout, ...allowWrite].filter((path) => !isPattern(path));
-  for (const path of allowRead) {
-    if (isPattern(path) || opensMoreThanItself(path, grants)) continue;
+  // Codex takes no read pattern, so a toolchain read pattern opens what it matches now, as paths.
+  const reads = allowRead.flatMap((entry) => {
+    if (!isPattern(entry)) return [entry];
+    const pattern = listingDir(entry) === null ? parseReadPattern(entry) : null;
+    return pattern === null ? [] : expandReadPattern(pattern);
+  });
+  const grants = [...reads, sandbox.checkout, ...allowWrite].filter((path) => !isPattern(path));
+  for (const path of reads) {
+    if (opensMoreThanItself(path, grants)) continue;
     // A link whose target is in a denied tree the link itself is not in would reopen that tree.
     const real = realOrSelf(path);
     const reopens = denyRoots.some(

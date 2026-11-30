@@ -582,7 +582,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           setupSecrets,
           toolchainSecrets: toolchain.secretFiles,
           toolchainReads: toolchain.reads,
-          toolchainListings: toolchain.listings,
+          toolchainPatterns: toolchain.patterns,
           allowedDomains: access.hosts,
           readList,
           // A linked worktree's common dir is read for the git a lane runs, never written.
