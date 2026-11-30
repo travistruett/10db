@@ -977,7 +977,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           // Each call by its own judge: a native session's call outside auto mode has no classifier behind it.
           preToolUse: (req) => {
             if (full !== null || fullCodex) {
-              const verdict = judgeFullAccessCall(chatCallOf(req), root, folder, reviewTurns);
+              const verdict = judgeFullAccessCall(chatCallOf(req), root, folder);
               return readsNow()?.preToolUse(req, verdict) ?? verdict;
             }
             // The first command marks what the session runs, so the jobs its commands start can be told apart.
@@ -992,7 +992,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                 judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady),
               },
               folder,
-              reviewTurns,
             );
             const settled = readsNow()?.preToolUse(req, verdict) ?? verdict;
             if (settled.decision !== 'deny') {
@@ -1044,7 +1043,6 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                         chatCallOf(req),
                         { ...access, judge: JudgeKind.Rules },
                         folder,
-                        reviewTurns,
                       );
                       // A rewrite of the call is the guard's; its decision is what the floor gives.
                       return 'updatedInput' in floor ? { decision: 'allow' } : floor;

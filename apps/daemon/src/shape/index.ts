@@ -5,6 +5,7 @@
 export { shapeAgentModels } from './agent-models';
 export {
   judgePlanTool,
+  judgeReviewerCall,
   judgeShapeCall,
   privateHostProblem,
   startsBackgroundJob,
