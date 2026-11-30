@@ -12,6 +12,11 @@ export const LinearEventKind = {
   PrMerged: 'pr_merged',
   /** The work landed on its base branch with no pull request, as a Commit Directly copy does. */
   Landed: 'landed',
+  /**
+   * 10db's daily check of a linked issue against its task's state. It writes no comment; its detail names the
+   * transition the task's state gives, and its run moves the issue only when it drifted from that.
+   */
+  Reconcile: 'reconcile',
 } as const;
 export type LinearEventKind = (typeof LinearEventKind)[keyof typeof LinearEventKind];
 
@@ -19,6 +24,8 @@ export type LinearEventKind = (typeof LinearEventKind)[keyof typeof LinearEventK
 export const LinearWithheldPattern = {
   /** The update's detail lacks what its post needs, such as a pull request url. */
   NothingToReport: 'nothing to report',
+  /** A daily check whose run failed or was held: it is not retried, and the next day's check looks again. */
+  CheckNotRun: 'check did not run',
 } as const;
 export type LinearWithheldPattern =
   (typeof LinearWithheldPattern)[keyof typeof LinearWithheldPattern];
@@ -170,6 +177,11 @@ export const LinearIssueStatuses = z.strictObject({
   current: z.string().min(1).max(200),
   /** Every status of the issue's team, from `list_issue_statuses`. */
   statuses: z.array(LinearTeamStatus).min(1).max(100),
+  /**
+   * The names of the labels the issue has now, from `get_issue`; an empty list when it has none. Given for a
+   * `reconcile` update, so a label the issue already has is not added again and counted as a change.
+   */
+  labels: z.array(z.string().min(1).max(200)).max(250).optional(),
 });
 export type LinearIssueStatuses = z.infer<typeof LinearIssueStatuses>;
 

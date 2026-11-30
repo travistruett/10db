@@ -45,6 +45,11 @@ export function transitionOf(post: {
     }
     case LinearEventKind.Verdict:
       return null;
+    case LinearEventKind.Reconcile: {
+      // The daily check names the transition its task's state gives; a detail that names none moves nothing.
+      const named = z.enum(LinearTransition).safeParse(post.detail['transition']);
+      return named.success ? named.data : null;
+    }
   }
 }
 
@@ -111,6 +116,23 @@ const sameStatus = (a: TeamStatus, b: TeamStatus): boolean => a.name === b.name;
 /** Whether `a` sits before `b`; null when either shows no position, so their order is unknown. */
 const sitsBefore = (a: TeamStatus, b: TeamStatus): boolean | null =>
   a.position === undefined || b.position === undefined ? null : a.position < b.position;
+
+/** Where a type sits in an issue's life. A canceled, duplicate or later-added type sits nowhere. */
+const TYPE_ORDER: Readonly<Record<string, number>> = {
+  [LinearStatusType.Triage]: 0,
+  [LinearStatusType.Backlog]: 1,
+  [LinearStatusType.Unstarted]: 2,
+  [LinearStatusType.Started]: 3,
+  [LinearStatusType.Completed]: 4,
+};
+
+/** Whether `to` is known to sit further on than `from`: by type, and within one type by position. */
+function furtherOn(from: TeamStatus, to: TeamStatus): boolean {
+  const a = TYPE_ORDER[from.type];
+  const b = TYPE_ORDER[to.type];
+  if (a === undefined || b === undefined) return false;
+  return a === b ? sitsBefore(from, to) === true : a < b;
+}
 
 const byPosition = (a: TeamStatus, b: TeamStatus): number => (a.position ?? 0) - (b.position ?? 0);
 
@@ -224,6 +246,37 @@ export function appliedStatuses(
   return applied;
 }
 
+const AddLabelsArguments = z.object({ addLabels: z.array(z.string()) });
+
+/** The labels Linear took in a run: the `addLabels` of each `save_issue` that came back done, as `appliedStatuses`. */
+export function appliedLabels(
+  runCalls: readonly ToolCallView[],
+  linearPrefixes: readonly string[],
+): ReadonlySet<string> {
+  const applied = new Set<string>();
+  for (const call of linearCalls(runCalls, linearPrefixes)) {
+    if (call.tool !== 'save_issue' || call.status !== ToolCallStatus.Done) continue;
+    try {
+      const parsed = AddLabelsArguments.safeParse(JSON.parse(call.argumentsPreview));
+      if (parsed.success) for (const label of parsed.data.addLabels) applied.add(label);
+    } catch {
+      // Not JSON: the preview was cut, so the call shows no label.
+    }
+  }
+  return applied;
+}
+
+/**
+ * A move without the label the issue already has (names compared in any case); null when nothing is left. The
+ * daily check uses it, so an issue already in its task's step is not changed and not counted as moved.
+ */
+export function withoutHeldLabel(move: StatusMove, labels: readonly string[]): StatusMove | null {
+  if (move.label === null) return move;
+  const wanted = move.label.toLowerCase();
+  if (!labels.some((l) => l.toLowerCase() === wanted)) return move;
+  return move.state === null ? null : { state: move.state, label: null };
+}
+
 /** The default status a transition moves to from `current`, or null to leave it. */
 function defaultMove(
   transition: LinearTransition,
@@ -271,6 +324,11 @@ export function pickStatusMove(input: {
   readonly statuses: readonly TeamStatus[];
   readonly lastSet: LastStatusSet | null;
   readonly runPick?: string | null;
+  /**
+   * The daily check's rule for a status the builder set since 10db's last: the issue still moves to a status
+   * known to sit further on than theirs, and never back past it. Without it such a status is left alone.
+   */
+  readonly forwardOnHandMove?: boolean;
 }): StatusMove | null {
   const { transition, step, statuses } = input;
   // An update that happened before the newest recorded one that could move the issue is behind it: a retry of
@@ -279,7 +337,8 @@ export function pickStatusMove(input: {
   const lastSet = input.lastSet?.name ?? null;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
   // A run that already picked a status found the issue where 10db left it; only its first pick asks.
-  if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;
+  const handMoved = picked === undefined && lastSet !== null && lastSet !== input.current.name;
+  if (handMoved && input.forwardOnHandMove !== true) return null;
   const current = picked ?? input.current;
   if (!MOVABLE.has(current.type)) return null;
   if (step === undefined) {
@@ -289,15 +348,17 @@ export function pickStatusMove(input: {
       statuses,
       picked !== undefined || lastSet === current.name,
     );
-    return target === null || sameStatus(target, current)
-      ? null
-      : { state: target.name, label: null };
+    if (target === null || sameStatus(target, current)) return null;
+    // Past a hand move only to a status known to sit further on.
+    return handMoved && !furtherOn(current, target) ? null : { state: target.name, label: null };
   }
   let state: string | null = null;
   if (step.state !== null) {
     const wanted = step.state.toLowerCase();
     const target = statuses.find((s) => s.name.toLowerCase() === wanted);
     if (target === undefined) return null;
+    // A step that would take the issue back past the builder's own status sets nothing, its label included.
+    if (handMoved && !sameStatus(target, current) && !furtherOn(current, target)) return null;
     state = sameStatus(target, current) ? null : target.name;
   }
   return state === null && step.label === null ? null : { state, label: step.label };

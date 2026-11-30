@@ -7,6 +7,7 @@ import {
   harnessOf,
   InvalidError,
   LinearEventKind,
+  LinearPostState,
   LinearWithheldPattern,
   type AccountId,
   type ConversationId,
@@ -92,11 +93,13 @@ import {
   reportingAccount,
 } from './reporter-reach';
 import {
+  appliedLabels,
   appliedStatuses,
   canMove,
   lastStatusSet,
   pickStatusMove,
   transitionOf,
+  withoutHeldLabel,
   type StatusMove,
 } from './reporter-status';
 import { conventionReadOf, reporterSettings, reporterSettingsKey } from './reporter-settings';
@@ -153,6 +156,8 @@ const ALLOWED_BY_RULE = "10db's reporter rule allows this call.";
 const SESSION_OVER = 'This reporter run is over; nothing it calls is recorded.';
 const STATUS_NEEDED =
   "This update moves the issue's status, so 10db needs what Linear shows: give status with current, the issue's status name from get_issue, and statuses, every status of its team from list_issue_statuses (each with its name and type). Then call report_linear_post again.";
+const LABELS_NEEDED =
+  "This reconcile update may add a label, so 10db needs the labels the issue has: give status.labels, the issue's label names from get_issue, an empty list when it has none. Then call report_linear_post again.";
 
 /**
  * Said with every picture step. Linear's own description of `prepare_file_upload` tells the caller to PUT the
@@ -318,7 +323,20 @@ export interface LinearReporterDeps {
   readonly picturesOutlook?: (taskId: TaskId) => PicturesOutlook;
   /** Sends a picture to Linear's storage; the platform's `fetch` when absent. */
   readonly send?: typeof fetch;
+  /** A daily check's row left the queue: what its run changed on the issue, or that it changed nothing. */
+  readonly onReconciled?: (check: ReconciledCheck) => void;
 }
+
+/** How one daily check (a `reconcile` row) ended. */
+export interface ReconciledCheck {
+  readonly projectId: ProjectId;
+  readonly taskId: TaskId;
+  readonly postId: LinearPostId;
+  /** The status and label Linear took for it; null when the issue was left as it is or the check did not run. */
+  readonly set: StatusMove | null;
+}
+
+const isCheck = (post: LinearPostDto): boolean => post.event === LinearEventKind.Reconcile;
 
 /** An owed update whose pictures go to Linear through the agent's sign-in: the upload, and what its comment needs after it. */
 interface UploadingPost {
@@ -415,11 +433,44 @@ export function createLinearReporter(
     return signInNeeded(account.label, harnessOf(account));
   };
 
+  const tellCheck = (post: LinearPostDto, set: StatusMove | null): void => {
+    try {
+      deps.onReconciled?.({
+        projectId: getTask(state.db, post.taskId).projectId,
+        taskId: post.taskId,
+        postId: post.id,
+        set,
+      });
+    } catch (error) {
+      log.error({ err: error, taskId: post.taskId }, 'a daily Linear check could not be told');
+    }
+  };
+
+  /**
+   * The rows without the daily checks among them, which are settled here: a check that did not run is withheld
+   * and dismissed, so it never retries, backs off or shows on the reporter's card. The next day's check looks again.
+   */
+  const withoutChecks = (rows: readonly LinearPostDto[]): readonly LinearPostDto[] => {
+    const checks = rows.filter(isCheck);
+    if (checks.length === 0) return rows;
+    state.write((ctx) => {
+      recordLinearPosts(
+        ctx,
+        checks.map((p) => p.id),
+        { state: 'withheld', pattern: LinearWithheldPattern.CheckNotRun },
+        { dismissed: true },
+      );
+    });
+    for (const check of checks) tellCheck(check, null);
+    return rows.filter((p) => !isCheck(p));
+  };
+
   /** Holds rows whose account can't reach Linear: no try is spent, and they are due again at `until`. */
   const hold = (
-    rows: readonly LinearPostDto[],
+    owed: readonly LinearPostDto[],
     found: { readonly reason: string; readonly until: number },
   ): void => {
+    const rows = withoutChecks(owed);
     if (rows.length === 0) return;
     state.write((ctx) => {
       holdLinearPosts(
@@ -475,7 +526,9 @@ export function createLinearReporter(
       : found;
   };
 
-  const fail = (rows: readonly LinearPostDto[], error: string): void => {
+  const fail = (owed: readonly LinearPostDto[], error: string): void => {
+    const rows = withoutChecks(owed);
+    if (rows.length === 0) return;
     const now = clock.now().getTime();
     state.write((ctx) => {
       // Each row's backoff follows its own tries.
@@ -811,14 +864,9 @@ export function createLinearReporter(
       );
   };
 
-  /**
-   * Records the statuses Linear took on the rows 10db picked them for. A `save_issue` the guard allowed says
-   * nothing by itself: only one that came back done moved the issue, and a row that claimed a status Linear
-   * never applied would read every later status as the builder's own move.
-   */
-  const settleStatuses = (flight: Flight): void => {
-    if (flight.picked.size === 0 || flight.guard === null) return;
-    const runCalls = lastItems(state.db, flight.conversationId, CALLS_READ).flatMap((item) => {
+  /** The tool calls the run's own session made, from the conversation's newest items. */
+  const ownCalls = (flight: Flight): ToolCallView[] =>
+    lastItems(state.db, flight.conversationId, CALLS_READ).flatMap((item) => {
       if (item.kind !== ConversationItemKind.ToolCall || item.seq <= flight.afterSeq) return [];
       try {
         return [parseItemBody(ConversationItemKind.ToolCall, item.body)];
@@ -827,7 +875,36 @@ export function createLinearReporter(
         return [];
       }
     });
-    const applied = appliedStatuses(runCalls, flight.guard.linearPrefixes);
+
+  /**
+   * Tells what each daily check the run recorded changed: the parts of its pick that a `save_issue` Linear took
+   * carried. A check that did not run was told when it was settled (`withoutChecks`).
+   */
+  const settleChecks = (flight: Flight): void => {
+    if (deps.onReconciled === undefined || flight.guard === null) return;
+    const checks = listLinearPosts(state.db, flight.taskId).filter(
+      (p) => isCheck(p) && flight.taken.has(p.id) && p.state === LinearPostState.Recorded,
+    );
+    if (checks.length === 0) return;
+    const calls = ownCalls(flight);
+    const states = appliedStatuses(calls, flight.guard.linearPrefixes);
+    const labels = appliedLabels(calls, flight.guard.linearPrefixes);
+    for (const check of checks) {
+      const pick = flight.picked.get(check.id);
+      const state = pick?.state != null && states.has(pick.state) ? pick.state : null;
+      const label = pick?.label != null && labels.has(pick.label) ? pick.label : null;
+      tellCheck(check, state === null && label === null ? null : { state, label });
+    }
+  };
+
+  /**
+   * Records the statuses Linear took on the rows 10db picked them for. A `save_issue` the guard allowed says
+   * nothing by itself: only one that came back done moved the issue, and a row that claimed a status Linear
+   * never applied would read every later status as the builder's own move.
+   */
+  const settleStatuses = (flight: Flight): void => {
+    if (flight.picked.size === 0 || flight.guard === null) return;
+    const applied = appliedStatuses(ownCalls(flight), flight.guard.linearPrefixes);
     const set = [...flight.picked].flatMap(([id, move]) =>
       move.state !== null && applied.has(move.state) ? [{ id, name: move.state }] : [],
     );
@@ -932,6 +1009,7 @@ export function createLinearReporter(
         if (saidSignedOut(flight)) hold(open, heldAfter(flight, flight.accountId));
         else settleUnreported(flight, open, flight.error ?? reason);
       } else fail(open, flight.error ?? reason);
+      settleChecks(flight);
       refreshCard(flight.projectId);
     } catch (error) {
       log.error({ err: error, taskId: flight.taskId }, 'a reporter run could not be settled');
@@ -1032,6 +1110,10 @@ export function createLinearReporter(
     // would go back.
     if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
+    const check = isCheck(post);
+    // A check adds its step's label only to an issue that lacks it, so it needs the labels the issue has.
+    if (check && step?.label != null && read.labels === undefined)
+      throw new InvalidError(LABELS_NEEDED);
     const lower = read.current.toLowerCase();
     const current =
       read.statuses.find((s) => s.name === read.current) ??
@@ -1045,7 +1127,9 @@ export function createLinearReporter(
     const history = [...(linked?.chain ?? [])]
       .concat(flight.taskId)
       .flatMap((id) => listLinearPosts(state.db, id));
-    const picked = pickStatusMove({
+    const pick = pickStatusMove({
+      // The daily check alone goes on past a status the builder set, and never back past it.
+      forwardOnHandMove: check,
       transition,
       step,
       happenedAt: post.createdAt,
@@ -1056,6 +1140,7 @@ export function createLinearReporter(
       lastSet: lastStatusSet(history, convention),
       runPick: flight.runPick,
     });
+    const picked = pick !== null && check ? withoutHeldLabel(pick, read.labels ?? []) : pick;
     // The update is the newest the run took that could move the issue, whatever was picked for it: a start
     // that finds the issue in progress already picks nothing, and the failed run's end handed over after it
     // must not send the issue back.
@@ -1313,6 +1398,10 @@ export function createLinearReporter(
       const nothing = input.nothingToReport === true;
       if (nothing === (input.body !== undefined))
         throw new InvalidError('Give the comment body, or nothingToReport true, and not both.');
+      if (isCheck(post) && !nothing)
+        throw new InvalidError(
+          'A reconcile update writes no comment: give its post id, nothingToReport true and status.',
+        );
       const issueId = guard.link.issueId;
       const move = statusMoveOf(flight, guard, post, input.status);
       const setStatus: LinearCall[] =

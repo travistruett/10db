@@ -11,11 +11,13 @@ import {
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  appliedLabels,
   appliedStatuses,
   canMove,
   lastStatusSet,
   pickStatusMove,
   transitionOf,
+  withoutHeldLabel,
 } from './reporter-status';
 
 /** When the update under test happened, and when the update 10db last set a status for did: an hour before. */
@@ -245,6 +247,70 @@ describe('pickStatusMove', () => {
     );
     expect(post(LinearEventKind.Ended, { to: WorkstreamState.Done })).toBeNull();
     expect(post(LinearEventKind.Verdict)).toBeNull();
+    // A daily check carries the transition its task's state gives; one that names none moves nothing.
+    expect(post(LinearEventKind.Reconcile, { transition: LinearTransition.Landed })).toBe(
+      LinearTransition.Landed,
+    );
+    expect(post(LinearEventKind.Reconcile, { transition: 'shipped' })).toBeNull();
+    expect(post(LinearEventKind.Reconcile)).toBeNull();
+  });
+
+  it("brings a drifted issue to its task's step on a daily check, and never back past a hand move", () => {
+    const landed: LinearStatusStep = { state: 'In Review', label: 'Ready for Release' };
+    const waiting: LinearStatusStep = { state: 'Backlog', label: 'Waiting for Input' };
+    const check = (
+      transition: LinearTransition,
+      by: LinearStatusStep,
+      current: string,
+      lastSet: string | null,
+      statuses: readonly TeamStatus[] = TEAM,
+    ) =>
+      pickStatusMove({
+        transition,
+        step: by,
+        happenedAt: AT,
+        current: statuses.find((s) => s.name === current) ?? at(current),
+        statuses,
+        lastSet: setBefore(lastSet),
+        forwardOnHandMove: true,
+      });
+    // The landing's own update never reached Linear: the issue is still where 10db left it.
+    expect(check(LinearTransition.Landed, landed, 'In Progress', 'In Progress')).toEqual({
+      state: 'In Review',
+      label: 'Ready for Release',
+    });
+    // The builder moved it back to Backlog by hand; the task's step is further on, so the check goes forward.
+    expect(check(LinearTransition.Landed, landed, 'Backlog', 'In Progress')?.state).toBe(
+      'In Review',
+    );
+    // The builder moved it on to review by hand: the waiting step would take it back past that.
+    expect(check(LinearTransition.Waiting, waiting, 'In Review', 'In Progress')).toBeNull();
+    // Two started statuses with no positions are in no known order: a hand move between them stays.
+    const unordered = TEAM.map(({ name, type }) => ({ name, type }));
+    expect(
+      check(LinearTransition.Landed, landed, 'In Progress', 'Ready for Release', unordered),
+    ).toBeNull();
+    // An update that is not a check never moves a status the builder set.
+    expect(
+      pickStatusMove({
+        transition: LinearTransition.Landed,
+        step: landed,
+        happenedAt: AT,
+        current: at('Backlog'),
+        statuses: TEAM,
+        lastSet: setBefore('In Progress'),
+      }),
+    ).toBeNull();
+  });
+
+  it('drops a label the issue already has from a daily check, so an issue in step is not changed', () => {
+    const inStep = { state: null, label: 'Ready for Release' };
+    expect(withoutHeldLabel(inStep, ['Bug', 'ready for release'])).toBeNull();
+    expect(withoutHeldLabel(inStep, ['Bug'])).toEqual(inStep);
+    expect(withoutHeldLabel({ state: 'In Review', label: 'Bug' }, ['Bug'])).toEqual({
+      state: 'In Review',
+      label: null,
+    });
   });
 
   it('picks by type and position when the names say nothing', () => {
@@ -347,10 +413,21 @@ describe('pickStatusMove', () => {
       kind: 'mcp',
       server,
       tool: 'save_issue',
-      argumentsPreview: JSON.stringify({ id: 'issue-uuid-1', state }),
+      argumentsPreview: JSON.stringify({
+        id: 'issue-uuid-1',
+        state,
+        addLabels: [`Label of ${state}`],
+      }),
       resultTail: null,
       error: status === ToolCallStatus.Failed ? 'Linear answered 500' : null,
     });
+    // A label counts the same way: only the one a done call carried.
+    expect([
+      ...appliedLabels(
+        [saveIssue(ToolCallStatus.Denied, 'Done'), saveIssue(ToolCallStatus.Done, 'In Review')],
+        ['mcp__linear__'],
+      ),
+    ]).toEqual(['Label of In Review']);
     const applied = appliedStatuses(
       [
         saveIssue(ToolCallStatus.Failed, 'In Progress'),

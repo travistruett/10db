@@ -12,6 +12,7 @@ const EVENT_LABELS: Readonly<Record<LinearEventKind, string>> = {
   [LinearEventKind.PrOpened]: 'Pull Request Opened',
   [LinearEventKind.PrMerged]: 'Pull Request Merged',
   [LinearEventKind.Landed]: 'Landed',
+  [LinearEventKind.Reconcile]: 'Daily Check',
 };
 
 const STATE_LABELS: Readonly<Record<LinearPostState, string>> = {

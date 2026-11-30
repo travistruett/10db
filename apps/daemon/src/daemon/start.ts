@@ -144,6 +144,7 @@ import {
   createLinearImport,
   answerReporterCard,
   createConventionReader,
+  createLinearReconciler,
   createLinearReporter,
   reporterConversations,
   reporterHooks,
@@ -2074,7 +2075,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let accountLimits: AccountLimits | null = null;
   // Built later. A move wakes it, so the project's updates held for a Linear sign-in go out on the new account,
   // and so does a Retry on its Inbox card, so the failed updates go out now.
-  let lateLinearReporter: Pick<LinearReporter, 'wake'> | null = null;
+  let lateLinearReporter: Pick<LinearReporter, 'wake' | 'poke'> | null = null;
   const moveBack = createMoveBack({
     state,
     clock,
@@ -3412,7 +3413,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     connectorNames: (account) => adapter.cachedConnectorNames?.(account),
   });
   // The Linear reporter: one short session of its own per task with updates owed, on the explore engine.
+  // The daily check of linked issues queues its rows for the reporter, which tells it what each one changed.
+  const linearReconciler = createLinearReconciler({
+    state,
+    clock,
+    log: logger.child({ component: 'linear-reconciler' }),
+    inbox,
+    poke: (taskId) => lateLinearReporter?.poke(taskId),
+  });
   const linearReporter = createLinearReporter({
+    onReconciled: (check) => {
+      linearReconciler.settled(check);
+    },
     send: outbound,
     state,
     clock,
@@ -4241,6 +4253,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   await exploreEngine.recover();
   // After recovery, which cools a reporter conversation a crash cut off: its rows are due, and run.
   linearReporter.start();
+  linearReconciler.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
   await finishSeals({
@@ -4482,6 +4495,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await preparer.idle();
       await shape.close();
       // Its rows stay as they are; a run the engine's close cuts is picked up again at the next start.
+      linearReconciler.stop();
       await linearReporter.stop();
       await exploreEngine.close();
       await createdRunner.stopAll('shutdown');
