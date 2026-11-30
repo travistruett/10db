@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { childListingGrant, listingGrant, SandboxProfileError } from './profile';
+import { childListingGrant, listingDir, listingGrant, SandboxProfileError } from './profile';
 import { homeProtectedReads, isEqualOrUnder } from './protected-reads';
-import { SYSTEM_NODE_PREFIXES, toolchainAccess } from './toolchain-reads';
+import { expandReadPattern, parseReadPattern, readPatternReaches } from './read-patterns';
+import { SYSTEM_NODE_PREFIXES, type ToolchainAccess, toolchainAccess } from './toolchain-reads';
 
 let home: string;
 
@@ -50,6 +51,22 @@ const access = (
   env: Record<string, string> = {},
   options: { untrustedRoots?: string[]; systemPrefixes?: string[] } = {},
 ) => toolchainAccess(home, env, homeProtectedReads(home), { systemPrefixes: [], ...options });
+
+/** The listing grants among an access's patterns. */
+const listingsOf = (opened: ToolchainAccess): string[] =>
+  opened.patterns.filter((pattern) => listingDir(pattern) !== null);
+
+/** The read patterns among an access's patterns. */
+const readPatternsOf = (opened: ToolchainAccess) =>
+  opened.patterns.flatMap((pattern) =>
+    listingDir(pattern) === null ? (parseReadPattern(pattern) ?? []) : [],
+  );
+
+/** Every path an access opens now: its plain reads and what each read pattern matches. */
+const opened = (from: ToolchainAccess): string[] => [
+  ...from.reads,
+  ...readPatternsOf(from).flatMap(expandReadPattern),
+];
 
 /** The registry-config entries of a secret list, leaving out cargo's and mise's own files. */
 const npmrcs = (files: readonly string[]): string[] =>
@@ -107,7 +124,7 @@ describe('toolchainAccess reads', () => {
       MISE_AGE_KEY_FILE: at('keys/age.txt'),
     });
     expect
-      .soft(xdg.reads, 'XDG: reads')
+      .soft(opened(xdg), 'XDG: reads')
       .toEqual(
         expect.arrayContaining([
           at('xdg/state/mise'),
@@ -167,7 +184,9 @@ describe('toolchainAccess reads', () => {
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
     mkdirSync(at('.local/share/mise/shims'), { recursive: true });
     mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
-    const { reads, patterns: listings, secretFiles } = access();
+    const installed = access();
+    const { secretFiles } = installed;
+    const reads = opened(installed);
     const aliases = ['26', 'latest'].map((name) => at(`.local/share/mise/installs/node/${name}`));
     for (const dir of ['bin', 'lib', 'include', 'share'])
       for (const version of [real, other])
@@ -226,17 +245,27 @@ describe('toolchainAccess reads', () => {
       .toEqual([]);
     expect.soft(reads, 'install: data dir').not.toContain(at('.local/share/mise'));
     expect.soft(reads, 'install: downloads').not.toContain(at('.local/share/mise/downloads'));
-    // A version installed after the profile is built stays closed: none is opened whole, and the
-    // only patterns are the two exact-match listings, so none reaches below a tool dir.
+    // No version opens whole, and no read pattern reaches the etc or lib of any version, one
+    // installed after the profile is built included, in any case.
     expect.soft(reads, 'install: the whole version').not.toContain(real);
-    expect.soft(listings, 'install: listings').toHaveLength(2);
+    expect.soft(listingsOf(installed), 'install: listings').toHaveLength(2);
+    const later = at('.local/share/mise/installs/node/27.0.0');
+    for (const closed of ['etc', 'ETC/npmrc', 'lib', 'LIB/node_modules/npm/npmrc', 'Lib/x'])
+      expect
+        .soft(
+          readPatternsOf(installed).filter((pattern) =>
+            readPatternReaches(pattern, join(later, closed)),
+          ),
+          `install: a later version's ${closed}`,
+        )
+        .toEqual([]);
 
     // A version linked into another granted read opens as its link, and its contents by that read.
     freshHome();
     plant('.cargo/bin/cargo');
     mkdirSync(at('.local/share/mise/installs/rust'), { recursive: true });
     symlinkSync(at('.cargo/bin'), at('.local/share/mise/installs/rust/1.99.1'));
-    const rust = access().reads;
+    const rust = opened(access());
     expect
       .soft(rust, 'linked into ~/.cargo/bin')
       .toEqual(
@@ -254,13 +283,20 @@ describe('toolchainAccess reads', () => {
     plant('elsewhere/node-22/bin/node');
     mkdirSync(at('.local/share/mise/installs/node'), { recursive: true });
     symlinkSync(at('elsewhere/node-22'), at('.local/share/mise/installs/node/22'));
-    const elsewhere = access().reads;
+    const linkedElsewhere = access();
+    const elsewhere = opened(linkedElsewhere);
     expect
       .soft(elsewhere, 'linked elsewhere: written bin')
       .toContain(at('.local/share/mise/installs/node/22/bin'));
+    // The link itself matches `<installs>/*/*`, which opens only the link, never what lies under it.
     expect
-      .soft(elsewhere, 'linked elsewhere: whole version')
-      .not.toContain(at('.local/share/mise/installs/node/22'));
+      .soft(
+        readPatternsOf(linkedElsewhere).filter((pattern) =>
+          readPatternReaches(pattern, at('.local/share/mise/installs/node/22/etc/npmrc')),
+        ),
+        'linked elsewhere: through the link',
+      )
+      .toEqual([]);
     expect
       .soft(
         elsewhere.filter((path) => path.startsWith(at('elsewhere'))),
@@ -284,7 +320,7 @@ describe('toolchainAccess reads', () => {
     // Homebrew's nvm leaves no marker.
     plant('.nvm/alias/default');
     const v22 = nodeInstall('.nvm/versions/node/v22.1.0');
-    const nvm = access().reads;
+    const nvm = opened(access());
     expect
       .soft(nvm, 'nvm: script, aliases, installs')
       .toEqual(expect.arrayContaining([at('.nvm/alias'), join(v22, 'bin'), join(v22, 'lib')]));
@@ -298,7 +334,7 @@ describe('toolchainAccess reads', () => {
     plant('.volta/tools/user/platform.json');
     const image = nodeInstall('.volta/tools/image/node/22.1.0');
     plant('.volta/tools/inventory/node/node-v22.1.0.tar.gz');
-    const volta = access().reads;
+    const volta = opened(access());
     expect
       .soft(volta, 'volta: shims, state, image')
       .toEqual(
@@ -330,7 +366,7 @@ describe('toolchainAccess reads', () => {
       .toEqual([]);
     expect
       .soft(
-        both.reads.filter((path) => /\/etc(\/|$)/.test(path)),
+        opened(both).filter((path) => /\/etc(\/|$)/.test(path)),
         'mise and nvm: etc read',
       )
       .toEqual([]);
@@ -341,10 +377,11 @@ describe('toolchainAccess reads', () => {
     plant('.local/share/mise/installs/pnpm/12.13.0/pnpm');
     mkdirSync(at('.local/share/mise/downloads'), { recursive: true });
     plant('.local/share/mise/plugins/x/secret');
-    const { reads, patterns: listings } = access();
+    const listed = access();
+    const reads = opened(listed);
     const installs = at('.local/share/mise/installs');
     expect
-      .soft(listings, 'default: listings')
+      .soft(listingsOf(listed), 'default: listings')
       .toEqual([listingGrant(installs), childListingGrant(installs)]);
     // A listing is not a read: nothing of the installs dir, or of any tool dir, opens whole.
     expect.soft(reads, 'default: installs dir').not.toContain(installs);
@@ -366,7 +403,7 @@ describe('toolchainAccess reads', () => {
     freshHome();
     nodeInstall('mise-data/installs/node/26.12.0');
     expect
-      .soft(access({ MISE_DATA_DIR: at('mise-data') }).patterns, 'MISE_DATA_DIR')
+      .soft(listingsOf(access({ MISE_DATA_DIR: at('mise-data') })), 'MISE_DATA_DIR')
       .toEqual([
         listingGrant(at('mise-data/installs')),
         childListingGrant(at('mise-data/installs')),
@@ -404,7 +441,7 @@ describe('toolchainAccess reads', () => {
       .toEqual([]);
     expect
       .soft(
-        linked.reads.filter((path) => path.startsWith(at('elsewhere'))),
+        opened(linked).filter((path) => path.startsWith(at('elsewhere'))),
         'linked installs elsewhere: real path read',
       )
       .toEqual([]);
@@ -413,7 +450,7 @@ describe('toolchainAccess reads', () => {
     freshHome();
     nodeInstall('.nvm/versions/node/v22.0.0');
     nodeInstall('.volta/tools/image/node/22.0.0');
-    expect.soft(access().patterns, 'nvm and volta').toEqual([]);
+    expect.soft(listingsOf(access()), 'nvm and volta').toEqual([]);
   });
 
   it('opens a custom version-manager home under home', () => {
@@ -429,7 +466,7 @@ describe('toolchainAccess reads', () => {
       const named = join(home, dir);
       expect
         .soft(
-          access({ [name]: named }).reads.some((path) => path.startsWith(named)),
+          opened(access({ [name]: named })).some((path) => path.startsWith(named)),
           name,
         )
         .toBe(true);
@@ -472,7 +509,7 @@ describe('toolchainAccess PATH', () => {
   it("opens a PATH entry's own files and pnpm's installs by layout, never the dir, its other subdirectories or an etc", () => {
     plant('.local/bin/tool');
     plant('.local/bin/nested/nodejs/22/etc/npmrc');
-    const own = access({ PATH: at('.local/bin') }).reads;
+    const own = opened(access({ PATH: at('.local/bin') }));
     expect.soft(own, 'own file').toContain(at('.local/bin/tool'));
     expect.soft(own, 'the dir').not.toContain(at('.local/bin'));
     expect
@@ -494,7 +531,9 @@ describe('toolchainAccess PATH', () => {
     plant('Library/pnpm/.tools/pnpm/12.13.0/etc/npmrc');
     plant('Library/pnpm/global/5/node_modules/x/index.js');
     const entry = at('Library/pnpm');
-    const { reads, secretFiles } = access({ PATH: entry });
+    const pnpmEntry = access({ PATH: entry });
+    const { secretFiles } = pnpmEntry;
+    const reads = opened(pnpmEntry);
     expect
       .soft(reads, 'pnpm: node installs and self-updates')
       .toEqual(
@@ -533,10 +572,10 @@ describe('toolchainAccess PATH', () => {
     plant('repo/node_modules/.bin/node');
     const entry = at('repo/node_modules/.bin');
     const trusted = access({ PATH: entry });
-    expect.soft(trusted.reads, 'trusted entry: reads').toContain(join(entry, 'tool'));
+    expect.soft(opened(trusted), 'trusted entry: reads').toContain(join(entry, 'tool'));
     expect.soft(npmrcs(trusted.secretFiles), 'trusted entry: npmrcs').not.toEqual([]);
     const untrusted = access({ PATH: entry }, { untrustedRoots: [at('repo')] });
-    expect.soft(untrusted.reads, 'entry in a checkout: reads').toEqual(access().reads);
+    expect.soft(opened(untrusted), 'entry in a checkout: reads').toEqual(opened(access()));
     expect
       .soft(untrusted.secretFiles, 'entry in a checkout: secrets')
       .toEqual(access().secretFiles);
@@ -551,16 +590,17 @@ describe('toolchainAccess PATH', () => {
       { PATH: at('tools') },
       { untrustedRoots: [inside, at('tools/.tools/pnpm')] },
     );
-    expect.soft(pnpm.reads, 'pnpm layout: own file').toContain(at('tools/tool'));
+    const pnpmOpened = opened(pnpm);
+    expect.soft(pnpmOpened, 'pnpm layout: own file').toContain(at('tools/tool'));
     expect
       .soft(
-        pnpm.reads.filter((path) => path.startsWith(inside)),
+        pnpmOpened.filter((path) => path.startsWith(inside)),
         'pnpm layout: node in a checkout',
       )
       .toEqual([]);
     expect
       .soft(
-        pnpm.reads.filter((path) => path.startsWith(at('tools/.tools'))),
+        pnpmOpened.filter((path) => path.startsWith(at('tools/.tools'))),
         'pnpm layout: self-update in a checkout',
       )
       .toEqual([]);
@@ -575,8 +615,8 @@ describe('toolchainAccess PATH', () => {
     nodeInstall('repo/nvm/versions/node/v22.1.0');
     expect
       .soft(
-        access({ NVM_DIR: at('repo/nvm') }, { untrustedRoots: [at('repo')] }).reads.filter((path) =>
-          path.startsWith(at('repo')),
+        opened(access({ NVM_DIR: at('repo/nvm') }, { untrustedRoots: [at('repo')] })).filter(
+          (path) => path.startsWith(at('repo')),
         ),
         'NVM_DIR in a checkout',
       )
@@ -600,13 +640,13 @@ describe('toolchainAccess PATH', () => {
     const tools = (reads: string[]) => reads.filter((path) => path.endsWith('/tool'));
     expect
       .soft(
-        tools(access({ PATH: at('linkbin') }, { untrustedRoots: [at('repo')] }).reads),
+        tools(opened(access({ PATH: at('linkbin') }, { untrustedRoots: [at('repo')] }))),
         'an entry that links into a checkout',
       )
       .toEqual([]);
     expect
       .soft(
-        tools(access({ PATH: at('repo/bin') }, { untrustedRoots: [at('repo-link')] }).reads),
+        tools(opened(access({ PATH: at('repo/bin') }, { untrustedRoots: [at('repo-link')] }))),
         'an entry in a checkout given by a link',
       )
       .toEqual([]);

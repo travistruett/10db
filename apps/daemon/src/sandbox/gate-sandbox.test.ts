@@ -401,7 +401,7 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         expect.arrayContaining([
           listingGrant(join(mise, 'installs')),
           childListingGrant(join(mise, 'installs')),
-          join(version, 'bin'),
+          `${join(mise, 'installs')}/*/*/[b]**`,
         ]),
       );
       for (const open of [join(mise, 'installs'), join(mise, 'installs', 'node'), version, mise])

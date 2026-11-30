@@ -45,9 +45,10 @@ import {
 } from './index';
 import type { LaneSandboxDeps } from './lane-sandbox';
 import type { SetupInput } from './setup-input';
-import { childListingGrant, listingGrant } from './profile';
+import { childListingGrant, listingDir, listingGrant } from './profile';
 import { secretFilesIn } from './project-access';
 import { isEqualOrUnder } from './protected-reads';
+import { parseReadPattern } from './read-patterns';
 
 const git = createGit();
 const projectId = mintId('Project');
@@ -837,7 +838,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         expect.arrayContaining([
           listingGrant(join(mise, 'installs')),
           childListingGrant(join(mise, 'installs')),
-          join(version, 'bin'),
+          `${join(mise, 'installs')}/*/*/[b]**`,
         ]),
       );
       for (const open of [join(mise, 'installs'), join(mise, 'installs', 'node'), version, mise])
@@ -1205,11 +1206,13 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       expect(allowWrite.filter((path) => isEqualOrUnder(file, path))).toEqual([]);
       expect(allowRead).toContain(file);
       // Claude Code drops the whole sandbox over a pattern it can't parse: the only ones are the
-      // exact-match listings, which it accepts (measured), and no write path has one.
-      const listings = session.spec.settings.filesystem.allowRead.filter((path) =>
+      // exact-match listings and the toolchain read patterns, and no write path has one.
+      const patterns = session.spec.settings.filesystem.allowRead.filter((path) =>
         /[*?[\]{}]/.test(path),
       );
-      expect(listings.every((path) => /(\[[^\]]\]|\/\*)$/.test(path))).toBe(true);
+      expect(
+        patterns.filter((path) => listingDir(path) === null && parseReadPattern(path) === null),
+      ).toEqual([]);
       expect(allowWrite.filter((path) => /[*?[\]{}]/.test(path))).toEqual([]);
     } finally {
       await session.dispose();

@@ -482,6 +482,22 @@ describe('buildLaneProfile', () => {
       ])
         expect(allowRead).not.toContain(dropped);
     });
+
+    it('refuses a read pattern that reaches a secret in any case, and keeps one that does not', () => {
+      const version = join(installs(), 'node', '26.12.0');
+      const secret = join(version, 'etc', 'npmrc');
+      const reaching = thrownBy(() =>
+        buildLaneProfile(
+          input({ toolchainPatterns: [`${installs()}/*/*/[Eb]**`], toolchainSecrets: [secret] }),
+        ),
+      );
+      expect.soft(reaching, 'reaching').toBeInstanceOf(SandboxProfileError);
+      expect.soft(reaching, 'reaching').toHaveProperty('field', 'toolchainPatterns');
+      const { allowRead } = buildLaneProfile(
+        input({ toolchainPatterns: [`${installs()}/*/*/[bi]**`], toolchainSecrets: [secret] }),
+      ).filesystem;
+      expect.soft(allowRead, 'clear').toContain(`${installs()}/*/*/[bi]**`);
+    });
   });
 });
 

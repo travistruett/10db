@@ -344,6 +344,8 @@ function refuseReadPatternsOverDenied(
 ): void {
   const deniedSpellings = denied.flatMap(spellings);
   for (const entry of patterns) {
+    // A listing is kept or dropped by its dir alone.
+    if (listingDir(entry) !== null) continue;
     const pattern = parseReadPattern(entry);
     if (pattern === null) continue;
     const reached = deniedSpellings.find((path) => readPatternReaches(pattern, path));
