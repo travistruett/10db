@@ -156,13 +156,15 @@
   Stop, the time limit, daemon stop and archive abort it and then run the suite's `stopCommand` (2 minutes) in the
   same ledger; a start after a crash marks `running` rows `interrupted` and runs the stop command (in the background after start; a Run is refused `busy` until they settle) only when the
   suite still hashes as the row did. Exit 0 is `passed`: the suite's verdict is the result file it writes.
+- Live runs bill an account the builder picks
+  (`decisions/2026-11-30-a-live-eval-bills-an-account-the-builder-picks.md`): the design is the live-evals spec's
+  §2 and §3. 10db passes no key into the eval; it keeps its `.env` key.
 - The live-evals spike (`test/eval-reach.live.test.ts`, run by hand outside the gate): it skips unless on a Mac
   outside a sandbox with `TENDB_LIVE_EVAL_COMPOSE` naming an Ampsio checkout, and its key rows also need
-  `TENDB_LIVE_OPENROUTER_PROVISIONING_KEY` (`TENDB_LIVE_EVAL_CONCURRENCY` sets the overshoot's calls in flight,
-  default 8; `TENDB_LIVE_REPORT` collects the rows). Its result goes in the live-evals spec's §10. The builder
-  runs it with Docker Desktop and 10db (the app or a dev daemon) running, since the daemon rows read the port from
-  its `daemon.json` (about $1-2):
-  `TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_PROVISIONING_KEY=<key> TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts`.
+  `TENDB_LIVE_OPENROUTER_KEY`, the builder's own OpenRouter key (`TENDB_LIVE_REPORT` collects the rows). Its
+  result goes in the live-evals spec's §10. The builder runs it with Docker Desktop and 10db (the app or a dev
+  daemon) running, since the daemon rows read the port from its `daemon.json` (a few cents):
+  `TENDB_LIVE_EVAL_COMPOSE=<Ampsio checkout> TENDB_LIVE_OPENROUTER_KEY=<key> TENDB_LIVE_REPORT=$TMPDIR/eval-spike.txt pnpm --filter @10db/daemon exec vitest run test/eval-reach.live.test.ts`.
   Every must-hold row held and every control ok: automatic runs go ahead. A must-hold row escaped, a control
-  failed, or a row not run or skipped: automatic runs wait and Run stays a click. A key counts as refused only on
-  401, 402 or 403, so a provider's 429 or 5xx never decides a row. §10 says how each row decides and what it means.
+  failed, or a row not run or skipped: automatic runs wait and Run stays a click. §10 says how each row decides
+  and what it means.
