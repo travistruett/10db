@@ -13,7 +13,8 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { Button, Stack, Text } from '@mantine/core';
+import { ActionIcon, Stack, Text, Tooltip } from '@mantine/core';
+import { IconSettings } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -52,8 +53,8 @@ import { StartPass } from './start-pass';
 import type { WorkbenchSearch } from './workbench-search';
 
 /**
- * The start page's header, the same while it loads, when it fails and once drawn. App Preview
- * opens the project's settings for the pages: where the app runs and how its pictures are taken.
+ * The start page's header, the same while it loads, when it fails and once drawn. Its settings icon
+ * opens Settings › App Preview: where the app runs and how its pictures are taken.
  */
 function StartPageHeader({
   project,
@@ -69,18 +70,22 @@ function StartPageHeader({
       <PageIntro
         description="Work through pages with the agents, live."
         actions={
-          <Button
-            variant="default"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.PagesAndPictures }}
-              />
-            )}
-          >
-            App Preview
-          </Button>
+          <Tooltip label="App Preview Settings" withArrow>
+            <ActionIcon
+              variant="default"
+              size={30}
+              aria-label="App Preview Settings"
+              renderRoot={(props) => (
+                <Link
+                  {...props}
+                  to="/settings/$section"
+                  params={{ section: SettingsSectionKey.PagesAndPictures }}
+                />
+              )}
+            >
+              <IconSettings size={16} stroke={1.5} />
+            </ActionIcon>
+          </Tooltip>
         }
       />
     </>

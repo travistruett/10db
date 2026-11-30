@@ -47,7 +47,7 @@ import { forgetStartSiblings } from './start-siblings';
 import type { FolderHold } from '../folder-hold';
 import { returnCheckout } from './checkout-return';
 import { jobKey, JobQueue, type DeliveryJobs } from './jobs';
-import { raise, type DeliveryContext } from './context';
+import { raise, raiseIn, type DeliveryContext } from './context';
 import { settleLeftOutCards } from './left-out-settle';
 import { recoverUnopenedPasses } from './pass-recover';
 import { removeScratchLeftovers } from './scratch-gate';
@@ -211,11 +211,12 @@ export async function recoverBatches(deps: {
       // The row was the guard against making the same fix again, so the root stops fixing; the
       // pull request's CI-stop card has the Retry.
       if (batch.ciFixOf !== null) stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
+      // The API answered 202 for its tasks; say they didn't start (a later start of them closes
+      // the card), or what was left at the path, which only moving it settles. A fix batch's start
+      // can't be repeated: a plain start would make a second fix for the pull request. In the same
+      // write, so the cancel never lands without its card.
+      raiseIn(w, batch.projectId, card);
     });
-    // The API answered 202 for its tasks; say they didn't start (a later start of them closes the
-    // card), or what was left at the path, which only moving it settles. A fix batch's start can't
-    // be repeated: a plain start would make a second fix for the pull request.
-    raise(deps.inbox, batch.projectId, card);
     report.deleted.push(batch.id);
   }
 

@@ -15,14 +15,16 @@ import {
 const MARK_UP = 'Mark Up Page';
 
 /**
- * Mark Up Page, a split button whose menu also holds Open in Browser and Copy Link (Pick on Page spec §2);
- * where there is no Preview, Open in Browser, which reads Copy Link once the page has been opened in
- * this pass. A refusal is said by `OpenPageRefusal`. A window showing another Mac has neither: the page's
- * app runs on that Mac, so a line says to open it there. Share for Review… ends the menu, and stands as a
- * button wherever there is no menu: it makes the link on the Mac the window is showing.
+ * The page's open control, one split button everywhere (Pick on Page spec §2): Mark Up Page where the
+ * desktop app has a Preview, else Open in Browser, which reads Copy Link once the page has been opened
+ * in this pass. Its menu always lists Mark Up Page, Open in Browser, Copy Link and Share for Review, each
+ * with a line saying what it does; Mark Up Page is off where there is no Preview, its line saying why. A
+ * refusal is said by `OpenPageRefusal`. A window showing another Mac has no open control: the page's app
+ * runs on that Mac, so a line says to open it there, beside Share for Review, which makes the link on the
+ * Mac the window is showing.
  */
 export function OpenPageButton({ control }: { readonly control: OpenPageControl }) {
-  const { preview, share } = control;
+  const { preview, previewOff, share } = control;
   const host = useRemoteHost();
   const [sharing, setSharing] = useState(false);
   const shareDialog =
@@ -34,93 +36,81 @@ export function OpenPageButton({ control }: { readonly control: OpenPageControl 
         }}
       />
     ) : null;
-  const shareButton =
-    share === null ? null : (
-      <Button
-        variant="default"
-        size="xs"
-        onClick={() => {
-          setSharing(true);
-        }}
-      >
-        Share for Review…
-      </Button>
-    );
+  const startSharing = () => {
+    setSharing(true);
+  };
   if (host !== null)
     return (
       <Group gap="xs" wrap="nowrap">
         <Text size="sm" c="dimmed">
           {`This page runs on ${host.name}. Open it there.`}
         </Text>
-        {shareButton}
+        {share === null ? null : (
+          <Button variant="default" size="xs" onClick={startSharing}>
+            Share for Review
+          </Button>
+        )}
         {shareDialog}
       </Group>
     );
-  if (preview !== null)
-    return (
-      <Group gap={0} wrap="nowrap">
-        <Button
-          variant="default"
-          size="xs"
-          style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
-          onClick={() => {
-            void preview();
-          }}
-        >
-          {MARK_UP}
-        </Button>
-        <Menu position="bottom-end" width={300}>
-          <Menu.Target>
-            <Button
-              variant="default"
-              size="xs"
-              px={6}
-              aria-label="More ways to open"
-              style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeftWidth: 0 }}
-            >
-              <IconChevronDown size={14} stroke={1.5} />
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item onClick={() => void preview()}>
-              <Stack gap={0}>
-                <Text size="sm">{MARK_UP}</Text>
-                <Text size="xs" c="dimmed">
-                  A 10db window: click parts of the page and say what to change.
-                </Text>
-              </Stack>
-            </Menu.Item>
-            <Menu.Item onClick={() => void control.launch()}>Open in Browser</Menu.Item>
-            <Menu.Item onClick={() => void control.copy()}>Copy Link</Menu.Item>
-            {share === null ? null : (
-              <>
-                <Menu.Divider />
-                <MenuAction
-                  label="Share for Review…"
-                  byline="One link for someone without 10db: they click the page and send notes."
-                  onClick={() => {
-                    setSharing(true);
-                  }}
-                />
-              </>
-            )}
-          </Menu.Dropdown>
-        </Menu>
-        {shareDialog}
-      </Group>
-    );
+  const browserLabel = control.opened && preview === null ? 'Copy Link' : 'Open in Browser';
+  const primary =
+    preview === null
+      ? { label: browserLabel, run: () => void control.act() }
+      : { label: MARK_UP, run: () => void preview() };
   return (
-    <Group gap="xs" wrap="nowrap">
+    <Group gap={0} wrap="nowrap">
       <Button
         variant="default"
         size="xs"
-        onClick={() => {
-          void control.act();
-        }}
+        style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+        onClick={primary.run}
       >
-        {control.opened ? 'Copy Link' : 'Open in Browser'}
+        {primary.label}
       </Button>
-      {shareButton}
+      <Menu position="bottom-end" width={300}>
+        <Menu.Target>
+          <Button
+            variant="default"
+            size="xs"
+            px={6}
+            aria-label="More ways to open"
+            style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeftWidth: 0 }}
+          >
+            <IconChevronDown size={14} stroke={1.5} />
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <MenuAction
+            label={MARK_UP}
+            byline={previewOff ?? 'A 10db window: click parts of the page and say what to change.'}
+            disabled={preview === null}
+            onClick={() => {
+              if (preview !== null) void preview();
+            }}
+          />
+          <MenuAction
+            label="Open in Browser"
+            byline="Your own browser, on the app's address."
+            onClick={() => void control.launch()}
+          />
+          <MenuAction
+            label="Copy Link"
+            byline="The page's address, to paste anywhere on this Mac."
+            onClick={() => void control.copy()}
+          />
+          {share === null ? null : (
+            <>
+              <Menu.Divider />
+              <MenuAction
+                label="Share for Review"
+                byline="One link for someone without 10db: they click the page and send notes."
+                onClick={startSharing}
+              />
+            </>
+          )}
+        </Menu.Dropdown>
+      </Menu>
       {shareDialog}
     </Group>
   );

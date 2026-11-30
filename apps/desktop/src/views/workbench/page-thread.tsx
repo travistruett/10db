@@ -9,7 +9,7 @@ import {
   type ToolCallView,
 } from '@10db/contracts';
 import { SentRows } from './sent-rows';
-import { Button, Code, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { ConversationList, ZoomablePicture } from '../../conversation';
 import type { LiveItems } from '../../conversation/live-items';
 import { useAllowed } from '../../conversation/row-state';
@@ -139,17 +139,12 @@ function PageNotice({
   );
 }
 
-/** Until the builder's first message the thread says where the page is; Open in Browser is the title row's. */
-function WherePageIs({ page }: { readonly page: PassPageDto }) {
-  if (page.route === null)
-    return (
-      <Text size="sm" c="dimmed">
-        {page.label} names no route.
-      </Text>
-    );
+/** A page with no route says so before the builder's first message: it has no address to open. */
+function NoRoute({ page }: { readonly page: PassPageDto }) {
+  if (page.route !== null) return null;
   return (
     <Text size="sm" c="dimmed">
-      <span>{page.label} is at</span> <Code>{page.route}</Code>
+      {page.label} names no route.
     </Text>
   );
 }
@@ -179,7 +174,7 @@ export function PageThread({ page, turns, live, busy, canSend, onAllow }: PageTh
   const entries = pageEntries(items, live, turns, {
     opening: () => (
       <Stack gap="xs" pt="sm" align="flex-start">
-        {spoken ? null : <WherePageIs page={page} />}
+        {spoken ? null : <NoRoute page={page} />}
         <OpeningPictures fromGoal={fromGoal} befores={befores} name={name} />
       </Stack>
     ),

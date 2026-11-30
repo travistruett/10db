@@ -23,7 +23,7 @@ import { batchBranchName } from './branch-name';
 import { forTasks, startCards, worktreeCards, type CardText } from './cards';
 import { carryCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { stopCiFixing } from './ci-stop';
-import { ghCall, networkCall, raise, showNotice, type DeliveryContext } from './context';
+import { ghCall, networkCall, raiseIn, showNotice, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { unmergedDependencies } from './deps';
 import { noticeUnbuilt, recordInstall } from './installed-lockfile';
@@ -98,10 +98,11 @@ export async function cutWorktree(
       forgetStartSiblings(w, batchId);
       // The row was the guard against making the same fix again, so the root stops fixing.
       if (batch.ciFixOf !== null) stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
+      // In the same write, so a cancelled start always leaves its card. A CI fix batch's start
+      // can't be repeated: the pull request's CI-stop card has the Retry.
+      const request = batch.ciFixOf === null ? { title: batch.title } : null;
+      raiseIn(w, project.id, forTasks(card, plans.keys(), request));
     });
-    // A CI fix batch's start can't be repeated: the pull request's CI-stop card has the Retry.
-    const request = batch.ciFixOf === null ? { title: batch.title } : null;
-    raise(ctx.inbox, project.id, forTasks(card, plans.keys(), request));
   };
   // A function, so the checks after an await are not narrowed away by the one before it.
   const stopped = (): boolean => signal.aborted;
