@@ -1,5 +1,6 @@
 import {
   EvalCandidateDto,
+  EvalLiveBillingDto,
   EvalLivePreviewDto,
   EvalLiveRunDto,
   EvalMarkersDto,
@@ -36,17 +37,19 @@ export const evalsKeys = {
   models: (projectId: ProjectId) => ['evals', projectId, 'models'] as const,
   suite: (projectId: ProjectId, key: string, run: string | null) =>
     ['evals', projectId, 'suite', key, run] as const,
-  live: (
-    projectId: ProjectId,
-    key: string,
-    models: readonly string[] = [],
-    account: AccountId | null = null,
-  ) => ['evals', projectId, 'live', key, account, ...models] as const,
+  live: (projectId: ProjectId, key: string, models: readonly string[] = []) =>
+    ['evals', projectId, 'live', key, ...models] as const,
   candidates: (projectId: ProjectId, key: string) =>
     ['evals', projectId, 'candidates', key] as const,
   sweep: (projectId: ProjectId, key: string) => ['evals', projectId, 'sweep', key] as const,
   liveRuns: (projectId: ProjectId, key: string | null) =>
     ['evals', projectId, 'live-runs', key] as const,
+} as const;
+
+/** Query keys of a Run window's billing figures, apart from `evalsKeys` so a project event never reads one again. */
+export const evalBillingKeys = {
+  account: (projectId: ProjectId, key: string, account: AccountId | null) =>
+    ['eval-live-billing', projectId, key, account] as const,
 } as const;
 
 /** What 10db has found of a project's evals at its HEAD. */
@@ -178,46 +181,59 @@ export function useSwitchEvalModel(projectId: ProjectId, suiteKey: string) {
   });
 }
 
-/** Index of the account in a `live` key. */
-const LIVE_KEY_ACCOUNT = 4;
-
-function sameButAccount(a: readonly unknown[], b: readonly unknown[]): boolean {
-  return a.length === b.length && a.every((v, i) => i === LIVE_KEY_ACCOUNT || v === b[i]);
-}
-
 /**
  * What a suite's Run would do and whether it may; read again on every project event. With `models`, the window
- * for a sweep over them: its hash covers the picks, in this order. With `account`, the billing figures are that
- * account's (null: the project's own).
+ * for a sweep over them: its hash covers the picks, in this order.
  */
 export function useEvalLivePreview(
   projectId: ProjectId,
   suiteKey: string,
   enabled: boolean,
   models: readonly string[] = [],
-  account: AccountId | null = null,
 ) {
   const { client } = useDaemon();
-  const queryKey = evalsKeys.live(projectId, suiteKey, models, account);
   return useQuery({
-    queryKey,
+    queryKey: evalsKeys.live(projectId, suiteKey, models),
     enabled,
-    // Picking another account keeps the window drawn until its figures land; the hash covers no account.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery !== undefined && sameButAccount(previousQuery.queryKey, queryKey)
-        ? previous
-        : undefined,
     queryFn: async () =>
       readJson(
         await client.projects[':projectId'].evals[':suiteKey'].live.$get({
           param: { projectId, suiteKey: encodeURIComponent(suiteKey) },
           // The route takes the picks as one comma-separated value.
-          query: {
-            ...(models.length === 0 ? {} : { models: models.join(',') }),
-            ...(account === null ? {} : { account }),
-          },
+          query: models.length === 0 ? {} : { models: models.join(',') },
         }),
         EvalLivePreviewDto,
+      ),
+  });
+}
+
+/**
+ * Who a suite's Run would bill and what it should cost, on `account` (null: the project's own). The daemon reads
+ * the account's key for it, so only the opened Run window asks, and its key sits outside `evalsKeys`: no event
+ * reads it again.
+ */
+export function useEvalLiveBilling(
+  projectId: ProjectId,
+  suiteKey: string,
+  enabled: boolean,
+  account: AccountId | null,
+) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: evalBillingKeys.account(projectId, suiteKey, account),
+    enabled,
+    // Picking another account keeps the window drawn until its figures land.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === projectId && previousQuery.queryKey[2] === suiteKey
+        ? previous
+        : undefined,
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].evals[':suiteKey'].live.billing.$get({
+          param: { projectId, suiteKey: encodeURIComponent(suiteKey) },
+          query: account === null ? {} : { account },
+        }),
+        EvalLiveBillingDto,
       ),
   });
 }

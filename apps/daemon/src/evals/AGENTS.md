@@ -161,8 +161,13 @@
   §2 and §3. 10db passes no key into the eval; it keeps its `.env` key. `eval-spend.ts` maps each account kind to
   how its spend is counted (`SPEND_OF`): an OpenRouter account is `live`, read from its key's `GET /api/v1/key`
   (`readOpenRouterKey` in `judge/credits-read.ts`, the key from the daemon keychain), an API key or Bedrock is
-  `reported` (the cost of the newest report since the run began), a plan is `unmeasured`. The preview's
-  `?account=` names whose figures the window shows, and reads the key's own limit once (5 s). A live run reads the
+  `reported` (the cost of the newest report since the run began), a plan is `unmeasured`. The preview
+  (`GET .../live`) stays a database read and the manifest: a screen, the dev UI, the drawer's controls and a sweep
+  read it, so it never reads a key or calls a provider. Who a Run bills is its own read,
+  `GET /projects/:projectId/evals/:suiteKey/live/billing?account=` (`EvalLiveRuns.billing`, `EvalLiveBillingDto`):
+  the accounts, the estimate, the default cap and, for an OpenRouter account, the key's own limit, read once
+  (5 s) with the account's key. Only the opened Run window asks for it, and it is refused to a screen and the dev
+  UI (`screens/render-access.ts`, `screens/dev-ui-access.ts`). A live run reads the
   key's usage before it writes a row (an unreadable read refuses `spend_unreadable`, after the other refusals),
   then every `SPEND_POLL_MS` on the injected clock, writing `spent_usd` and announcing `EvalLiveRunChanged`; at
   spent >= cap it ends `capped` through the same abort as Stop, so the stop command runs. OpenRouter's usage lags

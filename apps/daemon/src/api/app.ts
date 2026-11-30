@@ -394,12 +394,8 @@ const builderOnly = {
 } as const;
 const OPEN_PATHS = new Set(['/health', '/mcp']);
 /** A page of a conversation's items starts after this `seq`. */
-const EvalLiveModelsWire = z.strictObject({
-  models: z.string().optional(),
-  account: z.string().optional(),
-});
-// The picked models, comma-separated; each is checked against the suite when it is used. `account` is the one
-// the confirm window's figures are for.
+const EvalLiveModelsWire = z.strictObject({ models: z.string().optional() });
+// The picked models, comma-separated; each is checked against the suite when it is used.
 const EvalLiveModelsQuery = z.strictObject({
   models: z
     .string()
@@ -407,8 +403,10 @@ const EvalLiveModelsQuery = z.strictObject({
     .transform((v) => (v === '' ? [] : v.split(',')))
     .pipe(z.array(z.string().min(1).max(100)).max(10))
     .optional(),
-  account: AccountId.optional(),
 });
+// The account the Run window's billing figures are for; absent is the project's own.
+const EvalLiveBillingQuery = z.strictObject({ account: AccountId.optional() });
+type EvalLiveBillingQuery = z.infer<typeof EvalLiveBillingQuery>;
 
 const ConversationItemsQuery = z.object({
   afterSeq: z.coerce.number().int().nonnegative().optional(),
@@ -2138,25 +2136,32 @@ export function createApp(deps: ApiDeps) {
       '/projects/:projectId/evals/:suiteKey/live',
       // The validated query keeps `models` as the wire string, so the typed client's input is that string;
       // the handler reads the picks from the same schema's output.
-      validator('query', (value): { models?: string; account?: string } => {
-        const { models, account } = EvalLiveModelsWire.parse(value);
-        EvalLiveModelsQuery.parse({ models, account });
-        return {
-          ...(models === undefined ? {} : { models }),
-          ...(account === undefined ? {} : { account }),
-        };
+      validator('query', (value): { models?: string } => {
+        const { models } = EvalLiveModelsWire.parse(value);
+        EvalLiveModelsQuery.parse({ models });
+        return models === undefined ? {} : { models };
       }),
-      async (c) => {
-        const query = EvalLiveModelsQuery.parse(c.req.valid('query'));
-        return c.json(
+      async (c) =>
+        c.json(
           await deps.services.evalLivePreview(
             ProjectId.parse(c.req.param('projectId')),
             EvalSuiteKey.parse(c.req.param('suiteKey')),
-            query.models ?? [],
-            query.account,
+            EvalLiveModelsQuery.parse(c.req.valid('query')).models ?? [],
           ),
-        );
-      },
+        ),
+    )
+    // Apart from the preview: it reads an account's key and asks the provider about it, which no screen may do.
+    .get(
+      '/projects/:projectId/evals/:suiteKey/live/billing',
+      validator('query', (value): EvalLiveBillingQuery => EvalLiveBillingQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.evalLiveBilling(
+            ProjectId.parse(c.req.param('projectId')),
+            EvalSuiteKey.parse(c.req.param('suiteKey')),
+            c.req.valid('query').account,
+          ),
+        ),
     )
     .post(
       '/projects/:projectId/evals/:suiteKey/sweeps',

@@ -94,6 +94,7 @@ import type {
   EvalSweepDto,
   EvalSweepId,
   StartEvalSweepBody,
+  EvalLiveBillingDto,
   EvalLivePreviewDto,
   EvalLiveRunDto,
   EvalCandidateDto,
@@ -1060,13 +1061,21 @@ export interface ApiServices extends PlanRecordServices {
     key: string,
     run: string | undefined,
   ): Promise<EvalSuiteDetailDto>;
-  /** What a suite's Run would do, whether it may, and what it costs on `accountId`; nothing is started. */
+  /** What a suite's Run would do, and whether it may; nothing is started. */
   evalLivePreview(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     models: readonly string[],
-    accountId?: AccountId,
   ): Promise<EvalLivePreviewDto>;
+  /**
+   * Who a suite's Run would bill and what it should cost, on `accountId` (absent: the project's). Reads an
+   * OpenRouter account's key and asks OpenRouter for the key's own limit.
+   */
+  evalLiveBilling(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+    accountId: AccountId | undefined,
+  ): Promise<EvalLiveBillingDto>;
   /**
    * The click: starts the run the window showed, billing the account picked (absent: the project's) under the cap
    * set (absent: the window's default); throws `EvalLiveRefused` (409) when it may not.

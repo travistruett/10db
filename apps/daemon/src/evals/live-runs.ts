@@ -140,15 +140,24 @@ export interface EvalLiveBillingAsk {
 
 export interface EvalLiveRuns {
   /**
-   * What a Run would do, for `models` when a sweep step or the model picker asks (none: a plain Run), and what it
-   * would cost on `accountId` (absent: the project's account).
+   * What a Run would do, for `models` when a sweep step or the model picker asks (none: a plain Run). A database
+   * read and the manifest's own fields: it reads no account's key and calls no provider.
    */
   preview(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     models?: readonly string[],
-    accountId?: AccountId,
   ): Promise<EvalLivePreviewDto>;
+  /**
+   * Who a Run would bill and what it should cost, on `accountId` (absent: the project's account). For an
+   * OpenRouter account it reads the account's key and asks OpenRouter for the key's own limit, so only the opened
+   * Run window asks for it.
+   */
+  billing(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+    accountId?: AccountId,
+  ): Promise<EvalLiveBillingDto>;
   /**
    * Starts the run the window showed; throws `EvalLiveRefused` and writes no row when it may not. With
    * `models` the run gets the suite's model variable; `sweepId` names the sweep it is a step of (which then
@@ -697,14 +706,19 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   }
 
   return {
-    async preview(projectId, suiteKey, picked = [], accountId) {
+    async billing(projectId, suiteKey, accountId) {
+      const project = getProject(state.db, projectId);
+      suiteOf(projectId, suiteKey);
+      return billingOf(project, accountId, await lastCostUsd(project, suiteKey));
+    },
+
+    async preview(projectId, suiteKey, picked = []) {
       const project = getProject(state.db, projectId);
       const suite = suiteOf(projectId, suiteKey);
       const refused =
         refusalOf(suite, project, null) ?? (picked.length > 0 ? pickRefusal(suite, picked) : null);
       const live = suite.live;
       const lastRunCostUsd = await lastCostUsd(project, suiteKey);
-      const billing = await billingOf(project, accountId, lastRunCostUsd);
       return {
         suiteKey,
         command: suite.liveCommand ?? '',
@@ -720,7 +734,6 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         previewHash: previewHash(suite, project, picked),
         refusal: refused?.refusal ?? null,
         running: refused?.running ? viewOf(refused.running) : null,
-        billing,
       };
     },
 

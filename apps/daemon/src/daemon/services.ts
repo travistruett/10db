@@ -1242,8 +1242,11 @@ export function createServices(deps: {
       return deps.evals.suite(projectId, getProject(db, projectId).repoPath, key, run);
     },
     evalCandidates: (projectId, suiteKey) => deps.evalCandidates(projectId, suiteKey),
-    evalLivePreview(projectId, suiteKey, models, accountId) {
-      return deps.evalLive.preview(projectId, suiteKey, models, accountId);
+    evalLivePreview(projectId, suiteKey, models) {
+      return deps.evalLive.preview(projectId, suiteKey, models);
+    },
+    evalLiveBilling(projectId, suiteKey, accountId) {
+      return deps.evalLive.billing(projectId, suiteKey, accountId);
     },
     startEvalSweep(projectId, suiteKey, body) {
       return deps.evalSweeps.start(projectId, suiteKey, body);

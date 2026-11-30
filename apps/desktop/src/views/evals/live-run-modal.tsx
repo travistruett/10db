@@ -19,6 +19,7 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { DaemonRequestError } from '../../daemon/client';
 import {
   useEvals,
+  useEvalLiveBilling,
   useEvalLivePreview,
   useEvalLiveRuns,
   useStartEvalLive,
@@ -333,6 +334,8 @@ function capOf(value: number | string): number | null {
   return typeof value === 'number' && value > 0 && value <= EVAL_LIVE_MAX_CAP_USD ? value : null;
 }
 
+const COST_LINE = 'Evals call paid models and cost money.';
+
 /** The key's own OpenRouter limit, when the builder set one on openrouter.ai. */
 function keyLimitText(billing: EvalLiveBillingDto): string | null {
   if (billing.keyLimitUsd === null) return null;
@@ -361,7 +364,7 @@ function Billing({
   return (
     <Stack gap={6} data-testid="live-billing">
       <Text size="sm" fw={600}>
-        Evals call paid models and cost money.
+        {COST_LINE}
       </Text>
       {billing.accounts.length === 0 ? (
         <Text size="sm">No account to bill, so 10db can't count what this run spends.</Text>
@@ -413,12 +416,17 @@ function Confirm({
   projectId,
   suiteKey,
   preview,
+  billing,
+  billingError,
   onAccount,
   onStarted,
 }: {
   readonly projectId: ProjectId;
   readonly suiteKey: string;
   readonly preview: EvalLivePreviewDto;
+  /** Who the run bills, read apart from the preview; undefined until it lands. */
+  readonly billing: EvalLiveBillingDto | undefined;
+  readonly billingError: string | null;
   readonly onAccount: (id: AccountId) => void;
   readonly onStarted: (run: EvalLiveRunDto) => void;
 }) {
@@ -426,11 +434,13 @@ function Confirm({
   // The hash of what the builder was shown last. A refetch that swaps the preview in place changes what Run
   // would post, so Run waits until the builder has seen the new one.
   const [seen, setSeen] = useState(preview.previewHash);
-  const [cap, setCap] = useState<number | string>(preview.billing.defaultCapUsd);
-  const { accountId } = preview.billing;
+  // The cap the builder typed; null until they do, when the window's default stands.
+  const [typedCap, setTypedCap] = useState<number | string | null>(null);
+  const cap = typedCap ?? billing?.defaultCapUsd ?? '';
+  const accountId = billing?.accountId ?? null;
   const capUsd = capOf(cap);
   const capped =
-    preview.billing.accounts.find((a) => a.id === accountId)?.spend !== EvalLiveSpend.Unmeasured;
+    billing?.accounts.find((a) => a.id === accountId)?.spend !== EvalLiveSpend.Unmeasured;
   return (
     <ConfirmBody
       preview={preview}
@@ -439,8 +449,22 @@ function Confirm({
         setSeen(preview.previewHash);
       }}
       verb="Run"
-      billing={<Billing billing={preview.billing} cap={cap} onAccount={onAccount} onCap={setCap} />}
-      ready={accountId === null || !capped || capUsd !== null}
+      billing={
+        billing !== undefined ? (
+          <Billing billing={billing} cap={cap} onAccount={onAccount} onCap={setTypedCap} />
+        ) : (
+          <Stack gap={6} data-testid="live-billing">
+            <Text size="sm" fw={600}>
+              {COST_LINE}
+            </Text>
+            <Text size="sm" c={billingError === null ? 'dimmed' : 'red'}>
+              {billingError ?? 'Reading which account this bills'}
+            </Text>
+          </Stack>
+        )
+      }
+      // Run waits for the account and cap it will post: the builder sees what it bills first.
+      ready={billing !== undefined && (accountId === null || !capped || capUsd !== null)}
       error={start.isError && !changedRefusal(start.error) ? start.error.message : null}
       pending={start.isPending}
       onGo={() => {
@@ -470,13 +494,15 @@ function RunModal({
 }) {
   // The account the builder picked in the window; null is the project's own.
   const [account, setAccount] = useState<AccountId | null>(null);
-  const preview = useEvalLivePreview(projectId, suiteKey, opened, [], account);
+  const preview = useEvalLivePreview(projectId, suiteKey, opened);
   const runs = useEvalLiveRuns(projectId, suiteKey);
   const [runId, setRunId] = useState<string | null>(null);
   // A run going in the project, even one this window didn't start, is shown as running with its Stop.
   const run =
     runs.data?.find((r) => r.id === runId) ??
     (preview.data?.refusal === EvalLiveRefusal.Busy ? preview.data.running : null);
+  // Read only while the open window shows its confirm: the daemon reads the account's key for it.
+  const billing = useEvalLiveBilling(projectId, suiteKey, opened && run === null, account);
   return (
     <Modal
       opened={opened}
@@ -503,6 +529,8 @@ function RunModal({
           projectId={projectId}
           suiteKey={suiteKey}
           preview={preview.data}
+          billing={billing.data}
+          billingError={billing.isError ? billing.error.message : null}
           onAccount={setAccount}
           onStarted={(started) => {
             setRunId(started.id);

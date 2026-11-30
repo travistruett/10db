@@ -785,7 +785,10 @@ export const EvalLiveBillingAccountDto = z.object({
 });
 export type EvalLiveBillingAccountDto = z.infer<typeof EvalLiveBillingAccountDto>;
 
-/** Who pays for a Run, what it should cost, and the cap the confirm window starts at. */
+/**
+ * Who pays for a Run, what it should cost, and the cap the confirm window starts at. Read apart from the preview,
+ * by the opened Run window alone: the key limit is read from the provider with the account's key.
+ */
 export const EvalLiveBillingDto = z.object({
   /** The builder's accounts that are not archived. */
   accounts: z.array(EvalLiveBillingAccountDto),
@@ -820,7 +823,6 @@ export const EvalLivePreviewDto = z.object({
   previewHash: z.string(),
   refusal: z.enum(EvalLiveRefusal).nullable(),
   running: EvalLiveRunDto.nullable(),
-  billing: EvalLiveBillingDto,
 });
 export type EvalLivePreviewDto = z.infer<typeof EvalLivePreviewDto>;
 
