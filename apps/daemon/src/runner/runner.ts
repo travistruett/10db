@@ -322,6 +322,7 @@ import {
   flagFailedRun,
   flagMcpFailure,
   postNotice,
+  OutOfMovesChoice,
   OutOfMovesKind,
   outOfMovesFields,
   withdrawFailedCard,
@@ -437,7 +438,8 @@ import { checkedCommits, raiseBuilderCheck, waitsForCheck } from './builder-chec
 import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverage';
 import { planGate, planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
 import { outstandingFixEvidence } from './fix-evidence';
-import { shipsAtRetryLimit } from './limit-ship';
+import { builtNothing, shipsAtRetryLimit } from './limit-ship';
+import { nothingBuiltBlocker, nothingBuiltReason } from './nothing-built';
 import {
   ACCEPTANCE_DIFF_CAP,
   AcceptanceMove,
@@ -445,6 +447,7 @@ import {
   acceptanceMove,
   acceptedCriteria,
   checkAcceptance,
+  noteFindingsFollowUp,
   raiseAcceptanceCard,
 } from '../acceptance';
 import {
@@ -1562,21 +1565,30 @@ export function createRunner(opts: RunnerOptions): Runner {
       // A run that never sent a prompt has no work to ship, with or without it.
       neverStarted(db, row.id),
     );
-    const oom = outOfMoves
-      ? outOfMovesFields({
-          kind: OutOfMovesKind.Run,
-          more: opts.limits.maxFixAttempts,
-          batchId: row.batchId,
-          workstreamId: row.id,
-        })
-      : null;
+    const builtNothingKind = kind === WorkstreamFailure.NothingBuilt;
+    const oom =
+      outOfMoves || builtNothingKind
+        ? outOfMovesFields({
+            kind: builtNothingKind ? OutOfMovesKind.NothingBuilt : OutOfMovesKind.Run,
+            more: opts.limits.maxFixAttempts,
+            batchId: row.batchId,
+            workstreamId: row.id,
+          })
+        : null;
+    const blocker = builtNothingKind && review ? nothingBuiltBlocker(review.summary) : null;
     const options = oom?.options ?? batch?.options;
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
       const cause = failureCauseLine(kind ?? null);
       flagFailedRun(ctx, row, {
-        body: cause === null ? reason : `${reason}\n\n${cause}`,
+        body: builtNothingKind
+          ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+          : cause === null
+            ? reason
+            : `${reason}\n\n${cause}`,
+        ...(builtNothingKind ? { title: reason } : {}),
+        ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
         ...(batch || oom || review || lane
           ? {
@@ -2311,6 +2323,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       return steps;
     }
     const followUp = insertRetryLimitFollowUp(ctx, row.taskId, atLimit.found);
+    // The acceptance card raised before this review names the follow-up, so Needs Work files no second one.
+    noteFindingsFollowUp(ctx, row.id, { title: followUp.title });
     return steps.map((s, i) =>
       i === row.stepIndex
         ? { ...s, shippedAtLimit: { followUpTaskId: followUp.id, followUpTitle: followUp.title } }
@@ -2625,12 +2639,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
         if (atRoundLimit(step.sentBack, rounds)) {
           const result = step.result;
+          const commits = await ownCommitCount(row);
           if (
             result &&
             shipsAtRetryLimit({
               role: step.role,
               kinds: kindsOfTask(task.kinds, listKinds(db)),
               evidence: listEvidence(db, id),
+              commits,
             })
           ) {
             const found = {
@@ -2656,10 +2672,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           fail(
             id,
             ctl.fence,
-            {
-              kind: WorkstreamFailure.RejectedAtLimit,
-              reason: `The ${step.role} step rejected the work and the review rounds (${String(rounds)}) are used up`,
-            },
+            result && builtNothing({ role: step.role, commits })
+              ? {
+                  kind: WorkstreamFailure.NothingBuilt,
+                  reason: nothingBuiltReason(result.summary),
+                }
+              : {
+                  kind: WorkstreamFailure.RejectedAtLimit,
+                  reason: `The ${step.role} step rejected the work and the review rounds (${String(rounds)}) are used up`,
+                },
             result
               ? {
                   role: step.role,
@@ -5655,6 +5676,27 @@ export function createRunner(opts: RunnerOptions): Runner {
       (lane === null ? null : await opts.git.branchTip(checkout, lane.lane)) ??
       (await opts.git.head(checkout));
     return { head, ...(await runCommits({ db, git: opts.git }, row, checkout, base, head)) };
+  }
+
+  /**
+   * How many commits the run made itself, or null when git can't say: a lane branch that is gone reads as
+   * unknown, not as no commits, so a run is never failed as "nothing built" on a missing ref.
+   */
+  async function ownCommitCount(row: WorkstreamRow): Promise<number | null> {
+    if (row.baseHead === null) return null;
+    try {
+      const checkout = checkoutOf(db, row);
+      const lane = laneBranchOf(row);
+      if (lane !== null && (await opts.git.branchTip(checkout, lane.lane)) === null) return null;
+      const { commits } = await ownWork(row, checkout, row.baseHead);
+      return commits.length;
+    } catch (err) {
+      opts.logger.warn(
+        { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
+        "the run's commits could not be counted; treating its work as built",
+      );
+      return null;
+    }
   }
 
   /** The files the run's own work changed, or none when they can't be read. */
