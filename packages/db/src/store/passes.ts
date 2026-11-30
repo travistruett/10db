@@ -10,8 +10,8 @@ import {
   PassCopyState,
   PassState,
   passHeldAreas,
-  passHoldsFolder,
   passHoldsTasks,
+  passIsLive,
   TaskStatus,
   PassGateState,
   WHOLE_PROJECT_PAGE,
@@ -20,7 +20,6 @@ import {
   type BatchId,
   type PassChecksView,
   type PassCloseRequest,
-  type PassDirtEntry,
   type PassDto,
   type PassId,
   type AppUrl,
@@ -36,10 +35,10 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { and, asc, eq, inArray, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
-import { findUnfinishedBatch, getBatchRow, insertBatch, transitionBatch } from './batches';
+import { getBatchRow, insertBatch, transitionBatch } from './batches';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 import { dropAllowThisOffers, ensureTaskConversation } from './task-thread';
@@ -135,26 +134,12 @@ export function findOpenPass(db: DbReader, projectId: ProjectId): PassDto | unde
 }
 
 /**
- * The project's oldest pass that still holds Your folder (`passHoldsFolder`): while there is one, an
- * ordinary task that would run in the folder runs in a separate copy or waits (W9).
- */
-export function passHoldingFolder(db: DbReader, projectId: ProjectId): PassDto | undefined {
-  const done = Object.values(PassState).filter((s) => !passHoldsFolder(s));
-  const row = selectPasses(db)
-    .where(and(eq(schema.passes.projectId, projectId), notInArray(schema.passes.state, done)))
-    .orderBy(asc(schema.passes.createdAt))
-    .get();
-  return row ? toPassDto(row) : undefined;
-}
-
-/**
- * Every project's passes the Workbench shows, oldest first: each that still holds Your folder, so an
- * open, closing or abandoning one, and a closed one whose work is not yet in the base.
+ * Every project's passes the Workbench shows, oldest first: an open, closing or abandoning one, and a
+ * closed one whose work is not yet in the base.
  */
 export function listLivePasses(db: DbReader): PassDto[] {
-  const done = Object.values(PassState).filter((s) => !passHoldsFolder(s));
   return selectPasses(db)
-    .where(notInArray(schema.passes.state, done))
+    .where(inArray(schema.passes.state, [...OPEN_PASS_STATES, PassState.Closed]))
     .orderBy(asc(schema.passes.openedAt), asc(schema.passes.id))
     .all()
     .map(toPassDto);
@@ -168,16 +153,6 @@ export function passHoldingTask(db: DbReader, task: Pick<TaskDto, 'passId'>): Pa
   if (task.passId == null) return undefined;
   const pass = getPass(db, task.passId);
   return passHoldsTasks(pass.state) ? pass : undefined;
-}
-
-/** The folder's dirt recorded when the pass opened, by path. */
-export function listPassDirt(db: DbReader, passId: PassId): PassDirtEntry[] {
-  return db
-    .select({ path: schema.passDirt.path, blob: schema.passDirt.blob })
-    .from(schema.passDirt)
-    .where(eq(schema.passDirt.passId, passId))
-    .orderBy(asc(schema.passDirt.path))
-    .all();
 }
 
 export interface PassInsert {
@@ -200,7 +175,6 @@ export interface PassInsert {
   /** The GitHub `owner/name` read from origin, or null when there is none. */
   readonly repo: string | null;
   readonly taskIds: readonly TaskId[];
-  readonly dirt: readonly PassDirtEntry[];
   /**
    * The pass's batch id and the folder of its copy, when the open cuts one: the batch is then CUTTING at
    * that path. Absent for a pass with no copy, whose batch is OPEN in the project's own checkout.
@@ -210,10 +184,9 @@ export interface PassInsert {
 }
 
 /**
- * Writes an OPEN pass, its OPEN batch on the pass's branch with `base_sha` at the start, the folder's
- * dirt and each task's `pass_id`, in the caller's write. Refused for a task of another project or one
- * a pass still holds, and while the project has a pass open, closing or abandoning, or an unfinished
- * batch in Your folder.
+ * Writes an OPEN pass, its batch on the pass's branch with `base_sha` at the start and each task's
+ * `pass_id`, in the caller's write. Refused for a task of another project or one a pass still holds,
+ * and while the project has a pass open, closing or abandoning.
  */
 export function insertPass(
   ctx: WriteContext,
@@ -228,11 +201,6 @@ export function insertPass(
   }
   const open = findOpenPass(ctx.tx, input.projectId);
   if (open) throw new ConflictError(`Pass "${open.name}" is still ${open.state.toLowerCase()}`);
-  const unfinished = findUnfinishedBatch(ctx.tx, input.projectId);
-  if (unfinished)
-    throw new ConflictError(
-      `Batch "${unfinished.title}" in Your folder is still ${unfinished.state.toLowerCase()}`,
-    );
   ctx.tx
     .insert(schema.passes)
     .values({
@@ -274,11 +242,6 @@ export function insertPass(
     .set({ batchId: batch.id })
     .where(eq(schema.passes.id, input.id))
     .run();
-  for (const entry of input.dirt)
-    ctx.tx
-      .insert(schema.passDirt)
-      .values({ passId: input.id, path: entry.path, blob: entry.blob, createdAt: ctx.now })
-      .run();
   for (const taskId of input.taskIds) {
     ctx.tx
       .update(schema.tasks)
@@ -388,7 +351,7 @@ export function joinPass(ctx: WriteContext, passId: PassId, taskIds: readonly Ta
  */
 export function renamePass(ctx: WriteContext, passId: PassId, name: string): PassDto {
   const pass = getPass(ctx.tx, passId);
-  if (!passHoldsFolder(pass.state))
+  if (!passIsLive(pass.state))
     throw new ConflictError(
       `Pass "${pass.name}" is ${pass.state.toLowerCase()}: it keeps its name`,
     );

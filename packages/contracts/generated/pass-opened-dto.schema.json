@@ -611,45 +611,6 @@
         "updatedAt"
       ]
     },
-    "dirt": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "minLength": 1
-          },
-          "blob": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "path",
-          "blob"
-        ]
-      }
-    },
-    "aheadOfBase": {
-      "anyOf": [
-        {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "waiting": {
       "type": "array",
       "items": {
@@ -678,8 +639,6 @@
   "required": [
     "pass",
     "batch",
-    "dirt",
-    "aheadOfBase",
     "waiting"
   ]
 }

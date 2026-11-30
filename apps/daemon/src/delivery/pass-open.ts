@@ -1,7 +1,6 @@
 import {
   ACTIVE_STATES,
   AreaRole,
-  BRANCH_PREFIX,
   ClaimKind,
   ConflictError,
   InvalidError,
@@ -12,7 +11,6 @@ import {
   pageLabel,
   passHeldAreas,
   passPagesProblem,
-  PassState,
   slugOf,
   StepRole,
   TaskStatus,
@@ -23,7 +21,6 @@ import {
   type Notice,
   type AreaDef,
   PassCopyState,
-  type PassDirtEntry,
   type PassDto,
   type PassId,
   type ProjectDto,
@@ -36,12 +33,10 @@ import {
   acquireClaims,
   copyHazardNames,
   findOpenPass,
-  findUnfinishedBatch,
   getChat,
   getGoal,
   getProject,
   getTask,
-  getPass,
   getWorkstreamRow,
   insertPass,
   insertPassPageTask,
@@ -49,7 +44,6 @@ import {
   linkChatToTask,
   storeHandedTo,
   markTasksMadeByPass,
-  listBatches,
   passHoldingTask,
   setWorkstreamNotice,
   type DbReader,
@@ -57,7 +51,6 @@ import {
   passAreasOf,
 } from '@10db/db';
 import { insertPlannedWorkstream, resolveStepPlan } from '../team';
-import { lanesInProjectCheckout } from './checkout';
 import type { DeliveryContext } from './context';
 import { copyIdOf } from '@10db/db';
 import { jobKey, JobQueue } from './jobs';
@@ -88,8 +81,6 @@ export interface PassOpenInput {
     readonly chatId: ChatId;
     readonly acceptanceCriteria?: readonly string[];
   };
-  /** Not read: an open waits for nothing in Your folder, which it never touches. */
-  readonly wait?: { readonly signal: AbortSignal };
 }
 
 /** What a put-back of a task's saved work did: the files it wrote, and those it left and named. */
@@ -127,19 +118,8 @@ export interface PassPageWait {
 export interface PassOpened {
   readonly pass: PassDto;
   readonly batch: BatchDto;
-  /** The folder's dirt when it opened, which stays as it was. */
-  readonly dirt: readonly PassDirtEntry[];
-  /**
-   * The commits the folder's HEAD had that the project's base lacks, as origin's base was last
-   * fetched; null when there is no such base to compare with. The pass opens either way, and its pull
-   * request carries them until the branch they are on is pushed.
-   */
-  readonly aheadOfBase: number | null;
   readonly waiting: readonly PassPageWait[];
 }
-
-/** Where the commit holding a pass's dirt is kept. */
-export const passDirtRef = (id: PassId): string => `refs/10db/passes/${id}/dirt`;
 
 /** `10db/<slug>-<6 hex>`: the pass's name and the last six hex digits of its id. */
 export function passBranchName(name: string, id: PassId): string {
@@ -201,37 +181,6 @@ function refuseOpen(
     throw new ConflictError(
       `Pass "${open.name}" is still ${open.state.toLowerCase()} in ${project.name}`,
     );
-  const unfinished = findUnfinishedBatch(db, project.id);
-  if (unfinished)
-    throw new ConflictError(
-      `Batch "${unfinished.title}" in Your folder is still ${unfinished.state.toLowerCase()}; a pass opens once it has finished`,
-    );
-  const lanes = lanesInProjectCheckout(db, project);
-  if (lanes > 0)
-    throw new ConflictError(
-      `${String(lanes)} task${lanes === 1 ? ' is' : 's are'} running in Your folder; a pass opens once they stop`,
-    );
-}
-
-/**
- * Why the branch HEAD names can't be the pass's return branch, in words, or null. A close
- * fast-forwards that branch to the pass's tip, so it must be the builder's own: not a batch's branch
- * left checked out (a crash before the switch back, a switch back a dirty folder held off, or a ship
- * not yet switched back), nor a branch under 10db's prefix no task names. The one exception is an
- * abandoned pass's branch, which holds the work it landed: a pass opened there returns to it.
- */
-export function returnBranchProblem(
-  db: DbReader,
-  project: ProjectDto,
-  branch: string,
-): string | null {
-  const batch = listBatches(db, { projectId: project.id }).find((b) => b.branch === branch);
-  if (batch?.passId != null && getPass(db, batch.passId).state === PassState.Abandoned) return null;
-  if (batch)
-    return `Your folder is on ${branch}, the branch of ${batch.passId == null ? 'batch' : 'UI Workbench pass'} "${batch.title}"; switch it back to your own branch (git switch <your branch>) before opening a pass`;
-  if (branch.startsWith(BRANCH_PREFIX))
-    return `Your folder is on ${branch}, a 10db branch no task names; switch it to your own branch (git switch <your branch>) before opening a pass`;
-  return null;
 }
 
 /**
@@ -348,7 +297,6 @@ export async function openPass(
         // Read from origin by the cut, which has the repository's pinned push URL to hand.
         repo: null,
         taskIds: pageTasks.map((t) => t.id),
-        dirt: [],
         batchId,
         worktreePath,
       });
@@ -380,8 +328,6 @@ export async function openPass(
     return {
       pass: written.pass,
       batch: written.batch,
-      dirt: [],
-      aheadOfBase: null,
       waiting: written.waiting,
     };
   }

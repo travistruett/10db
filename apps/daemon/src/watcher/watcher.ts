@@ -39,7 +39,6 @@ import {
   listInbox,
   listOpenFlagRows,
   latestPassTurn,
-  listPassDirt,
   listSharedChanges,
   listPassTasks,
   listLanePermissionRules,
@@ -53,7 +52,7 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { checkoutOf, passDirtRef } from '../delivery';
+import { checkoutOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import {
   bookkeepingAt,
@@ -771,8 +770,7 @@ export function createWatcher(deps: {
 
   /**
    * `paths` without each that still holds what the project's pass accounts for in Your folder `root`
-   * (`accountedAt`): the folder's dirt from before the pass, and a shared change its turn kept and whose
-   * hold let the area go, are no write made in it. The content must be the one the database recorded,
+   * (`accountedAt`): a shared change its turn kept and whose hold let the area go is no write made in it. The content must be the one the database recorded,
    * and the mode the one its commit holds. An entry counts as
    * held only when its mode and content both match, so an executable bit or a link holding the same
    * bytes is a write. A sensitive path is kept, as is every path when git can't read either side.
@@ -788,8 +786,6 @@ export function createWatcher(deps: {
     const pass = findOpenPass(db, project.id);
     if (!pass) return [...paths];
     const accounted = accountedAt({
-      dirtRef: passDirtRef(pass.id),
-      dirt: listPassDirt(db, pass.id),
       shared: listSharedChanges(db, pass.id),
     });
     const named = paths.filter((rel) => accounted.has(rel) && !isSensitivePath(rel));

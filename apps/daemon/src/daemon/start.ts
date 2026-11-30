@@ -252,7 +252,6 @@ import {
   flagWrongBranch,
   resolveBranchReadyCards,
   moveRetiredLandings,
-  checkPassOpen,
   createPassCopyRuns,
   openPass,
   retryPassCopy,
@@ -342,7 +341,6 @@ import {
   applyRuleAsksAnswer,
   applySignInSetupChoice,
   cannotSignInCard,
-  CardTier,
   clearPictureSignInCard,
   createAutoCeilingAnswers,
   createAutoCeilingCards,
@@ -416,8 +414,6 @@ import {
   closeGateOf,
   createPassCloses,
   discardKeptWork,
-  createPendingOpens,
-  type OpenWhenBusyDeps,
   createEditorLookup,
   createFolderOpener,
   joinPass,
@@ -987,7 +983,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   );
   const folderHold = createFolderHold({ state, bus });
   // Opens of a pass that wait for chats' turns: memory only, so a restart drops them.
-  const pendingOpens = createPendingOpens({ state });
   const liveFrames =
     opts.liveFrames ??
     createLiveFrames((error) => {
@@ -2407,7 +2402,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             'Your ~/.claude settings and hooks don’t load on this account.',
           ];
     },
-    pendingOpens,
     clock,
     dataDir: opts.dataDir,
     shapesDir,
@@ -3561,25 +3555,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
-  const openWhenBusyDeps: OpenWhenBusyDeps = {
-    folderHold,
-    pendingOpens,
-    stopChatForOpen: (chatId) => chat.stopForOpen(chatId),
-    logger: logger.child({ component: 'pass-open' }),
-    draining: () => updateDrain.draining,
-    notify: (projectId, name, title, body) => {
-      inbox.notice({
-        tier: CardTier.Notice,
-        projectId,
-        taskId: null,
-        // A pass that waited has no id yet, so its name tells one open from another.
-        key: `pass-open-failed:${name.slice(0, 120)}`,
-        tone: 'warning',
-        line: title,
-        body,
-      });
-    },
-  };
   const services = createServices({
     state,
     watchpointCoverage,
@@ -3711,7 +3686,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       work: chatWork,
       takeover,
       folderHold,
-      pendingOpens,
       changes: createChatChanges({ state, git }),
       titleRow: createTitleRowGit({
         state,
@@ -3747,11 +3721,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     starter,
     sizing,
     sizingWaitMs: opts.sizingWaitMs ?? JUDGE_TIMEOUT_MS,
-    openWhenBusy: openWhenBusyDeps,
     openPass: (input) => openPass(delivery, input, passOpenDeps),
-    checkPassOpen: (input) => {
-      checkPassOpen(state.db, input);
-    },
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
     openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
@@ -3927,17 +3897,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         drain: {
           begin: (since) => {
             updateDrain.begin(since);
-            // An open that waits for chats' turns would hold the update's wait on 10db's jobs for good.
-            for (const { projectId, name } of pendingOpens.cancelAll())
-              inbox.notice({
-                tier: CardTier.Notice,
-                projectId,
-                taskId: null,
-                key: `pass-open-cancelled:${name.slice(0, 120)}`,
-                tone: 'info',
-                line: `Pass ‘${name}’ was cancelled for 10db’s update`,
-                body: 'It was waiting for chats’ turns to end. Open it again once the update is done.',
-              });
           },
           end: () => {
             updateDrain.end();
