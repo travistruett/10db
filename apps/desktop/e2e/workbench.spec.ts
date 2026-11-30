@@ -262,7 +262,8 @@ test('opens a pass on two pages, answers one in place, sends a picture to the ot
   expect(serverTask.ok()).toBe(true);
   const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
     headers: auth,
-    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+    // Allow localhost is on, as the builder turns it on at the start page: a pass's copy waits for it.
+    data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
   });
   expect(patched.ok()).toBe(true);
 
