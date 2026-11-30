@@ -72,13 +72,16 @@ export async function sharedPathsDiffering(
 ): Promise<string[]> {
   const { git } = deps;
   const head = await git.commitAt(input.repo, 'HEAD');
-  const candidates = [
+  const listed = [
     ...new Set([
       ...(await git.changedPaths(input.repo)),
       ...(await git.filesChangedBetween(input.repo, head, input.against)),
       ...(input.also ?? []),
     ]),
   ].filter(input.shared);
+  // A secret file is never hashed or kept on the chain: it stays on disk as it is.
+  const secret = new Set(await git.secretPaths(input.repo, listed));
+  const candidates = listed.filter((path) => !secret.has(path));
   if (candidates.length === 0) return [];
   const onDisk = await git.hashOnDisk(input.repo, candidates);
   const there = new Map(

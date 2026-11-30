@@ -36,6 +36,8 @@ describe('foldHandEdits', () => {
     const before = await afterFirstTurn(w);
     w.write('src/settings/page.tsx', 'settings\nby the agent\nand by hand\n');
     unlinkSync(join(w.h.repo, 'src/settings/old.tsx'));
+    // A secret file in the page is never kept, so the fold does not name it.
+    w.write('src/settings/.env.local', 'TOKEN=1\n');
 
     const fold = await foldHandEdits(w.deps, { workstreamId: w.runOf(w.settings) });
 

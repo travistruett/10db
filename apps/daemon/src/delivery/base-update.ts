@@ -12,7 +12,7 @@ import {
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
-import type { BranchMerge, ResolvedConflict } from '../git';
+import { SecretHandling, type BranchMerge, type ResolvedConflict } from '../git';
 import {
   baseCards,
   baseConflictKey,
@@ -685,9 +685,14 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
             : 'generating it made no migration: the schema holds nothing it adds, so an earlier migration of the batch took its changes, or the base made them';
       return notCarried(tag, reason, generated.logPath, restored);
     }
-    const changed = (await ctx.git.changedPaths(path)).filter((file) =>
+    const regenerated = (await ctx.git.changedPaths(path)).filter((file) =>
       dirs.some((dir) => file.startsWith(dir)),
     );
+    // A secret file in a generated folder is never committed: it stays in the copy, named in the log.
+    const secret = new Set(await ctx.git.secretPaths(path, regenerated));
+    if (secret.size > 0)
+      ctx.logger.warn({ batchId: batch.id, paths: [...secret] }, 'secret files left uncommitted');
+    const changed = regenerated.filter((file) => !secret.has(file));
     let head = current;
     if (changed.length > 0) {
       const { sha } = await ctx.git.commit({
@@ -696,6 +701,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
         message: `Regenerate ${dirs.join(', ')} after merging ${baseOf(batch)}`,
         opId: `regenerate-${merged.head}`,
         branch,
+        secrets: SecretHandling.LeaveOut,
       });
       head = sha;
       wrote.head = sha;
