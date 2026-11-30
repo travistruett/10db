@@ -6,6 +6,7 @@ import {
   InboxState,
   WatchpointCardDetail,
   WorkstreamState,
+  type Answerer,
   type BatchDto,
   type CardResolution,
   type InboxAnswer,
@@ -206,10 +207,11 @@ export function answerWatchpointCardBeforeShipper(
   w: WriteContext,
   item: InboxItemDto,
   answer: Pick<InboxAnswer, 'choice' | 'note'>,
+  answerer: Answerer,
 ): (() => void) | undefined {
   if (WatchpointCardDetail.safeParse(item.detail).data?.held !== undefined)
     throw new ConflictError('The shipper has not started, so the card cannot be answered yet');
-  applyWatchpointAnswer(w, item, answer);
+  applyWatchpointAnswer(w, item, answer, answerer);
   return undefined;
 }
 
@@ -227,11 +229,12 @@ export function createWatchpointHoldAnswers(
     w: WriteContext,
     item: InboxItemDto,
     answer: Pick<InboxAnswer, 'choice' | 'note'>,
+    answerer: Answerer,
   ): (() => void) | undefined;
 } {
   return {
-    onAnswerInWrite(w, item, answer) {
-      const effect = applyWatchpointAnswer(w, item, answer);
+    onAnswerInWrite(w, item, answer, answerer) {
+      const effect = applyWatchpointAnswer(w, item, answer, answerer);
       if (effect === undefined) return undefined;
       switch (effect.action) {
         case WatchpointHoldAction.Arm: {

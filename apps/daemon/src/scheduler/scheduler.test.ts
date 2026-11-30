@@ -15,6 +15,7 @@ import {
   type ProjectId,
   type WorkstreamDto,
   type WorkstreamId,
+  isBuilderCard,
 } from '@10db/contracts';
 import {
   acquireClaims,
@@ -884,7 +885,9 @@ describe('scheduler', () => {
     sweep.sweep();
     const stuck = openStuck();
     expect(stuck.map((c) => c.id)).toEqual(first.map((c) => c.id));
-    expect(stuck[0]?.options.map((o) => o.label)).toEqual(['Cancel Run']);
+    // A queued run's stall is a status: it asks nothing until its deadline.
+    expect(stuck[0]?.options).toEqual([]);
+    expect(stuck[0] === undefined || isBuilderCard(stuck[0])).toBe(false);
     // The card names a fixed time, so what it says stays true however long it stays open.
     expect(stuck[0]?.body).toBe(first[0]?.body);
     expect(stuck[0]?.body).toContain('It has not moved since ');
