@@ -255,7 +255,7 @@ describe('pickStatusMove', () => {
     expect(post(LinearEventKind.Reconcile)).toBeNull();
   });
 
-  it("brings a drifted issue to its task's step on a daily check, and never back past a hand move", () => {
+  it("brings a drifted issue to its task's step on a daily check, and leaves a hand move alone", () => {
     const landed: LinearStatusStep = { state: 'In Review', label: 'Ready for Release' };
     const waiting: LinearStatusStep = { state: 'Backlog', label: 'Waiting for Input' };
     const check = (
@@ -263,44 +263,26 @@ describe('pickStatusMove', () => {
       by: LinearStatusStep,
       current: string,
       lastSet: string | null,
-      statuses: readonly TeamStatus[] = TEAM,
     ) =>
       pickStatusMove({
         transition,
         step: by,
         happenedAt: AT,
-        current: statuses.find((s) => s.name === current) ?? at(current),
-        statuses,
+        current: at(current),
+        statuses: TEAM,
         lastSet: setBefore(lastSet),
-        forwardOnHandMove: true,
       });
     // The landing's own update never reached Linear: the issue is still where 10db left it.
     expect(check(LinearTransition.Landed, landed, 'In Progress', 'In Progress')).toEqual({
       state: 'In Review',
       label: 'Ready for Release',
     });
-    // The builder moved it back to Backlog by hand; the task's step is further on, so the check goes forward.
-    expect(check(LinearTransition.Landed, landed, 'Backlog', 'In Progress')?.state).toBe(
-      'In Review',
-    );
-    // The builder moved it on to review by hand: the waiting step would take it back past that.
+    // The builder moved it back to Backlog by hand after 10db's last move: the check leaves it.
+    expect(check(LinearTransition.Landed, landed, 'Backlog', 'In Progress')).toBeNull();
+    // The builder moved it to the step's status by hand: the check adds no label either.
+    expect(check(LinearTransition.Landed, landed, 'In Review', 'In Progress')).toBeNull();
+    // The builder moved it on to review by hand: the waiting step leaves it too.
     expect(check(LinearTransition.Waiting, waiting, 'In Review', 'In Progress')).toBeNull();
-    // Two started statuses with no positions are in no known order: a hand move between them stays.
-    const unordered = TEAM.map(({ name, type }) => ({ name, type }));
-    expect(
-      check(LinearTransition.Landed, landed, 'In Progress', 'Ready for Release', unordered),
-    ).toBeNull();
-    // An update that is not a check never moves a status the builder set.
-    expect(
-      pickStatusMove({
-        transition: LinearTransition.Landed,
-        step: landed,
-        happenedAt: AT,
-        current: at('Backlog'),
-        statuses: TEAM,
-        lastSet: setBefore('In Progress'),
-      }),
-    ).toBeNull();
   });
 
   it('drops a label the issue already has from a daily check, so an issue in step is not changed', () => {

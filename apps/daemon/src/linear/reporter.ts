@@ -1194,8 +1194,7 @@ export function createLinearReporter(
       .concat(flight.taskId)
       .flatMap((id) => listLinearPosts(state.db, id));
     const pick = pickStatusMove({
-      // The daily check alone goes on past a status the builder set, and never back past it.
-      forwardOnHandMove: check,
+      // A status the builder set since 10db's last is left alone, by a daily check as by any update.
       transition,
       step,
       happenedAt: post.createdAt,

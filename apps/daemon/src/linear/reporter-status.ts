@@ -117,23 +117,6 @@ const sameStatus = (a: TeamStatus, b: TeamStatus): boolean => a.name === b.name;
 const sitsBefore = (a: TeamStatus, b: TeamStatus): boolean | null =>
   a.position === undefined || b.position === undefined ? null : a.position < b.position;
 
-/** Where a type sits in an issue's life. A canceled, duplicate or later-added type sits nowhere. */
-const TYPE_ORDER: Readonly<Record<string, number>> = {
-  [LinearStatusType.Triage]: 0,
-  [LinearStatusType.Backlog]: 1,
-  [LinearStatusType.Unstarted]: 2,
-  [LinearStatusType.Started]: 3,
-  [LinearStatusType.Completed]: 4,
-};
-
-/** Whether `to` is known to sit further on than `from`: by type, and within one type by position. */
-function furtherOn(from: TeamStatus, to: TeamStatus): boolean {
-  const a = TYPE_ORDER[from.type];
-  const b = TYPE_ORDER[to.type];
-  if (a === undefined || b === undefined) return false;
-  return a === b ? sitsBefore(from, to) === true : a < b;
-}
-
 const byPosition = (a: TeamStatus, b: TeamStatus): number => (a.position ?? 0) - (b.position ?? 0);
 
 /** Every status shows its position. Linear's MCP server shows none, in no fixed order. */
@@ -324,11 +307,6 @@ export function pickStatusMove(input: {
   readonly statuses: readonly TeamStatus[];
   readonly lastSet: LastStatusSet | null;
   readonly runPick?: string | null;
-  /**
-   * The daily check's rule for a status the builder set since 10db's last: the issue still moves to a status
-   * known to sit further on than theirs, and never back past it. Without it such a status is left alone.
-   */
-  readonly forwardOnHandMove?: boolean;
 }): StatusMove | null {
   const { transition, step, statuses } = input;
   // An update that happened before the newest recorded one that could move the issue is behind it: a retry of
@@ -336,9 +314,9 @@ export function pickStatusMove(input: {
   if (input.lastSet !== null && input.happenedAt < input.lastSet.updateAt) return null;
   const lastSet = input.lastSet?.name ?? null;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));
-  // A run that already picked a status found the issue where 10db left it; only its first pick asks.
-  const handMoved = picked === undefined && lastSet !== null && lastSet !== input.current.name;
-  if (handMoved && input.forwardOnHandMove !== true) return null;
+  // A run that already picked a status found the issue where 10db left it; only its first pick asks. A status
+  // the builder set since 10db's last is theirs: nothing moves it, and no step's label is added to it.
+  if (picked === undefined && lastSet !== null && lastSet !== input.current.name) return null;
   const current = picked ?? input.current;
   if (!MOVABLE.has(current.type)) return null;
   if (step === undefined) {
@@ -348,17 +326,15 @@ export function pickStatusMove(input: {
       statuses,
       picked !== undefined || lastSet === current.name,
     );
-    if (target === null || sameStatus(target, current)) return null;
-    // Past a hand move only to a status known to sit further on.
-    return handMoved && !furtherOn(current, target) ? null : { state: target.name, label: null };
+    return target === null || sameStatus(target, current)
+      ? null
+      : { state: target.name, label: null };
   }
   let state: string | null = null;
   if (step.state !== null) {
     const wanted = step.state.toLowerCase();
     const target = statuses.find((s) => s.name.toLowerCase() === wanted);
     if (target === undefined) return null;
-    // A step that would take the issue back past the builder's own status sets nothing, its label included.
-    if (handMoved && !sameStatus(target, current) && !furtherOn(current, target)) return null;
     state = sameStatus(target, current) ? null : target.name;
   }
   return state === null && step.label === null ? null : { state, label: step.label };
