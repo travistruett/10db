@@ -11,6 +11,8 @@ import {
 import {
   getInboxItem,
   getProject,
+  getTask,
+  setTaskExternal,
   getPerson,
   getStakeholderTimers,
   questionRoutesForTask,
@@ -39,7 +41,7 @@ import {
   type SlackConnections,
   type StakeholderSends,
 } from '../stakeholders';
-import type { LinearImport, LinearReporter } from '../linear';
+import { linearLinkOf, type LinearImport, type LinearReporter } from '../linear';
 
 /** The stakeholder side of the HTTP API: the Slack connection, people, timers, routes and sends. */
 export type StakeholderApiServices = Pick<
@@ -50,6 +52,8 @@ export type StakeholderApiServices = Pick<
   | 'projectIntegrations'
   | 'importFromLinear'
   | 'setLinearReporter'
+  | 'linkTaskToLinear'
+  | 'unlinkTaskFromLinear'
   | 'setProjectIntegrations'
   | 'listSlackMembers'
   | 'projectSlackChannels'
@@ -111,7 +115,7 @@ export function createStakeholderApiServices(deps: {
   readonly linear: LinearImport;
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
   readonly onSlackSharingSaved: () => void;
-  readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings'>;
+  readonly reporter: Pick<LinearReporter, 'settings' | 'setSettings' | 'match'>;
   /** What a draft made by a binding change runs after its write commits. */
   readonly draftOpts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger };
 }): StakeholderApiServices {
@@ -190,6 +194,18 @@ export function createStakeholderApiServices(deps: {
       getProject(deps.state.db, projectId);
       deps.reporter.setSettings(projectId, input);
       return integrationsOf(projectId);
+    },
+
+    linkTaskToLinear: async (taskId, issue) => {
+      if (linearLinkOf(deps.state.db, taskId) !== null)
+        throw new ConflictError('The task already reports to a Linear issue.');
+      return await deps.reporter.match(taskId, issue);
+    },
+
+    unlinkTaskFromLinear: (taskId) => {
+      if (getTask(deps.state.db, taskId).external == null)
+        throw new ConflictError('The task has no Linear link of its own to take off.');
+      return deps.state.write((ctx) => setTaskExternal(ctx, taskId, null));
     },
 
     async setProjectIntegrations(projectId, input) {
