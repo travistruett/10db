@@ -13,6 +13,7 @@ import {
   type LinearPostDto,
   type LinearPostId,
   type LinearIssueStatuses,
+  type LinearConventionRead,
   type LinearReporterSettings,
   type LinearSignInRowDto,
   type LinearSignInsDto,
@@ -98,7 +99,7 @@ import {
   transitionOf,
   type StatusMove,
 } from './reporter-status';
-import { reporterSettings, reporterSettingsKey } from './reporter-settings';
+import { conventionReadOf, reporterSettings, reporterSettingsKey } from './reporter-settings';
 import { noLinearCall, signInNeeded } from './sign-in-needed';
 import {
   SNAPSHOT_FIRST_LINE,
@@ -264,11 +265,14 @@ export interface LinearReporter {
   ): void;
   /**
    * The project's settings, why it does not report now (`blockedBy`), and, when its updates go out on another
-   * account because its own is not signed in to Linear, a line naming both (`through`).
+   * account because its own is not signed in to Linear, a line naming both (`through`), and the last read of its
+   * docs for a status convention (`conventionRead`).
    */
-  settings(
-    projectId: ProjectId,
-  ): LinearReporterSettings & { blockedBy: string | null; through: string | null };
+  settings(projectId: ProjectId): LinearReporterSettings & {
+    blockedBy: string | null;
+    through: string | null;
+    conventionRead: LinearConventionRead | null;
+  };
   /** Off drops the project's pending rows. */
   setSettings(projectId: ProjectId, input: LinearReporterSettings): void;
 }
@@ -1577,6 +1581,7 @@ export function createLinearReporter(
           standIn === undefined
             ? null
             : `Updates go out through ${label(standIn)}: ${label(getProject(state.db, projectId).accountId)} isn't signed in to Linear.`,
+        conventionRead: conventionReadOf(state.db, projectId),
       };
     },
 

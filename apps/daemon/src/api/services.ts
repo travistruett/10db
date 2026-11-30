@@ -1168,6 +1168,8 @@ export interface ApiServices extends PlanRecordServices {
     projectId: ProjectId,
     input: LinearReporterSettings,
   ): Promise<ProjectIntegrationsDto>;
+  /** Reads the project's docs for its Linear status convention, for the builder to confirm; ConflictError when the model can't answer now. */
+  readLinearConvention(projectId: ProjectId): Promise<ProjectIntegrationsDto>;
   /**
    * Binds a project to a signed-in Slack workspace, or turns Slack off for it with a null team. The change takes back
    * what is out in another workspace (those cards go to the builder) and drafts again for the same people.

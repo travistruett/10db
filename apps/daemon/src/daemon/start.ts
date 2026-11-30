@@ -143,6 +143,7 @@ import { createJudgeCredentialReader, createJudgeServices } from './judge-servic
 import {
   createLinearImport,
   answerReporterCard,
+  createConventionReader,
   createLinearReporter,
   reporterConversations,
   reporterHooks,
@@ -3281,6 +3282,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // manifest, lockfile, makefile, compose file or AGENTS.md, and when Settings asks. The model gets text
   // and no tool, like the area namer, and when it is unavailable or slow nothing changes.
   const hazardAssessor = createHazardAssessor({ state, git, asker: areaNamer, logger });
+  // Reads a project's docs for its Linear status convention when Linear is turned on and when Settings asks; the
+  // builder confirms what it read before the reporter uses it.
+  const conventionReader = createConventionReader({
+    state,
+    git,
+    asker: areaNamer,
+    clock,
+    logger: logger.child({ component: 'linear-convention' }),
+  });
   const projectOfWorkstream = {
     projectOfWorkstream: (id: WorkstreamId): ProjectId | null => {
       try {
@@ -3418,6 +3428,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const whenConnectedWorks: Record<ConnectableService, (projectId: ProjectId) => void> = {
     linear: (projectId) => {
       linearReporter.setSettings(projectId, { ...reporterSettings(db, projectId), on: true });
+      conventionReader.schedule(projectId);
     },
     // Figma has no per-project switch: the builder starts every send from a mock-up.
     figma: () => undefined,
@@ -3583,9 +3594,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         // Turning updates off also drops a Connect still waiting on a sign-in, which would turn them back on.
         setSettings: (projectId, input) => {
           if (!input.on) connector.forget('linear', projectId);
+          const wasOn = reporterSettings(db, projectId).on;
           linearReporter.setSettings(projectId, input);
+          // Turning Linear on reads the docs for the project's status convention, for the builder to confirm.
+          if (input.on && !wasOn) conventionReader.schedule(projectId);
         },
       },
+      conventions: conventionReader,
     }),
     shape: createShapeServices({
       shape,

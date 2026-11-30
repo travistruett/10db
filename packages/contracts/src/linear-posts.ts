@@ -97,6 +97,38 @@ export type LinearStatusStep = z.infer<typeof LinearStatusStep>;
 export const LinearStatusConvention = z.partialRecord(z.enum(LinearTransition), LinearStatusStep);
 export type LinearStatusConvention = z.infer<typeof LinearStatusConvention>;
 
+/** What reading the repository's docs for its Linear status convention came to. */
+export const LinearConventionReadKind = {
+  /** A doc states a convention: shown for the builder to confirm, and not used until they do. */
+  Found: 'found',
+  /** No convention was read; `why` says so in a plain sentence, and the builder fills the table in. */
+  None: 'none',
+} as const;
+export type LinearConventionReadKind =
+  (typeof LinearConventionReadKind)[keyof typeof LinearConventionReadKind];
+
+/**
+ * `linear-convention.<projectId>` in app_settings: the last read of the project's docs for its convention, kept
+ * apart from the confirmed one in the reporter settings. `commit` is the HEAD it was read at.
+ */
+export const LinearConventionRead = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal(LinearConventionReadKind.Found),
+    convention: LinearStatusConvention,
+    /** The tracked file the convention was read from. */
+    source: z.string().min(1).max(500),
+    commit: z.string().min(1).max(100),
+    readAt: z.iso.datetime(),
+  }),
+  z.strictObject({
+    kind: z.literal(LinearConventionReadKind.None),
+    why: z.string().min(1).max(500),
+    commit: z.string().min(1).max(100).nullable(),
+    readAt: z.iso.datetime(),
+  }),
+]);
+export type LinearConventionRead = z.infer<typeof LinearConventionRead>;
+
 /** `linear-reporter.<projectId>` in app_settings; absent reads as { on: true, note: '' }; a malformed value reads as off. */
 export const LinearReporterSettings = z.strictObject({
   on: z.boolean(),
