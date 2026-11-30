@@ -1,5 +1,6 @@
 import {
   AcceptanceDetail,
+  AcceptanceVerdict,
   BatchState,
   InboxKind,
   InboxState,
@@ -8,12 +9,25 @@ import {
   PullRequestState,
   TaskStatus,
   type BatchDto,
+  type InboxItemDto,
   type ProjectId,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { getBatch, getTask, getWorkstreamRow, listInbox, type DbReader } from '@10db/db';
-import { resolveStaleCards, type InboxService } from '../inbox';
+import {
+  findTaskCarryingCriteria,
+  getBatch,
+  getTask,
+  getWorkstreamRow,
+  listInbox,
+  type DbReader,
+} from '@10db/db';
+import {
+  REPEAT_FINDINGS_DETAIL,
+  RepeatFindingsDetail,
+  resolveStaleCards,
+  type InboxService,
+} from '../inbox';
 
 /**
  * Whether the task has a run made at or after `since`: it started after the card that reported it
@@ -113,6 +127,69 @@ export function resolveShippedReviewCards(
     const first = batches[0];
     if (first === null || first === undefined || batches.some((b) => b === null)) continue;
     inbox.resolve(item.id, `"${first.title}" shipped more than a day ago`);
+    closed += 1;
+  }
+  return closed;
+}
+
+/** The reason when a later task carries every one of `criteria`, else null. */
+function namedBy(
+  db: DbReader,
+  item: InboxItemDto,
+  except: TaskId,
+  criteria: readonly string[],
+  reason: string,
+): string | null {
+  const title = findTaskCarryingCriteria(db, item.projectId, except, item.createdAt, criteria);
+  return title === null ? null : `${reason}: "${title}"`;
+}
+
+/**
+ * Why the card's open findings are already someone's work, or null. A "couldn't confirm" card is covered
+ * when one task made after it carries every criterion the card lists; a "findings repeat" card, when one
+ * made after it carries the criterion for each of its findings. Only exact criterion text counts, so a
+ * task that merely resembles the work covers nothing, and a follow-up that names the review's findings
+ * rather than the card's criteria never closes an unproven criterion: only the builder decides that.
+ */
+function coveredBy(db: DbReader, item: InboxItemDto): string | null {
+  const target = item.targets[0];
+  if (item.kind === InboxKind.Acceptance) {
+    const detail = AcceptanceDetail.safeParse(item.detail).data;
+    if (detail === undefined || detail.tryIt || target === undefined) return null;
+    const open = detail.criteria
+      .filter((c) => c.verdict !== AcceptanceVerdict.Met)
+      .map((c) => c.criterion);
+    if (open.length === 0) return null;
+    const { taskId } = getWorkstreamRow(db, target.workstreamId);
+    return namedBy(db, item, taskId, open, 'A later task already asks for it');
+  }
+  const repeat = RepeatFindingsDetail.safeParse(item.detail?.[REPEAT_FINDINGS_DETAIL]).data;
+  if (repeat === undefined || target === undefined || repeat.criteria.length === 0) return null;
+  const { taskId } = getWorkstreamRow(db, target.workstreamId);
+  return namedBy(db, item, taskId, repeat.criteria, 'A later task already fixes these');
+}
+
+/**
+ * Closes every open "couldn't confirm" and "findings repeat" card whose findings a later task already
+ * carries (`coveredBy`), so the builder is not asked about work that is filed. Returns how many it closed.
+ */
+export function resolveCoveredFindingCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    const repeat = item.detail?.[REPEAT_FINDINGS_DETAIL] !== undefined;
+    if (item.kind !== InboxKind.Acceptance && !(item.kind === InboxKind.Flag && repeat)) continue;
+    let why: string | null;
+    try {
+      why = coveredBy(db, item);
+    } catch (error) {
+      if (error instanceof NotFoundError) continue;
+      throw error;
+    }
+    if (why === null) continue;
+    inbox.resolve(item.id, why);
     closed += 1;
   }
   return closed;
