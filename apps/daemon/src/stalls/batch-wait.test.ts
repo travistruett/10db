@@ -17,7 +17,6 @@ import {
   createInboxService,
   createStatusSweep,
   STATUS_ESCALATES_AFTER_MS,
-  STATUS_SWEEP_MS,
   type InboxService,
 } from '../inbox';
 import { silentLogger } from '../log';
@@ -84,7 +83,7 @@ describe('a shipping batch past the stall threshold', () => {
     // The status sweep turns it into the ask once its deadline has passed.
     const statuses = createStatusSweep({ state, clock, logger: silentLogger });
     statuses.start();
-    clock.advance(STATUS_ESCALATES_AFTER_MS + STATUS_SWEEP_MS);
+    clock.advance(STATUS_ESCALATES_AFTER_MS + 60_000);
     statuses.stop();
     const [first] = stuck();
     // Abandon Batch is not the only way out: one answer loses no work.

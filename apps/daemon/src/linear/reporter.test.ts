@@ -52,7 +52,6 @@ import {
   createInboxService,
   createStatusSweep,
   STATUS_ESCALATES_AFTER_MS,
-  STATUS_SWEEP_MS,
   type InboxService,
 } from '../inbox';
 import { silentLogger } from '../log';
@@ -1211,7 +1210,7 @@ describe('the Linear reporter', () => {
     expect(card()?.options).toEqual([]);
     const statuses = createStatusSweep({ state, clock, logger: silentLogger });
     statuses.start();
-    clock.advance(STATUS_ESCALATES_AFTER_MS + STATUS_SWEEP_MS);
+    clock.advance(STATUS_ESCALATES_AFTER_MS + 60_000);
     statuses.stop();
     expect(card()?.options.map((o) => o.label)).toEqual([
       ReporterChoice.Retry,

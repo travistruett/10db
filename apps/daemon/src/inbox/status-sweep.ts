@@ -4,7 +4,7 @@ import type { Logger } from '../log';
 import { escalateDueStatusCards } from './status-escalation';
 
 /** How often open status cards are looked at for a deadline that has passed. */
-export const STATUS_SWEEP_MS = 60_000;
+const STATUS_SWEEP_MS = 60_000;
 
 export interface StatusSweep {
   start(): void;

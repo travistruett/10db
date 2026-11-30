@@ -23,7 +23,9 @@
   failure stands), a run waiting on a prerequisite, a queued or batch stall (30 minutes, then its Stuck answers), a
   copy landing waiting for its base to be still, a failed self-update (30 minutes, then Try Again), Linear updates that
   are not going through (30 minutes, then Retry and Dismiss; updates held for a sign-in stay the builder's), and a
-  refused start (30 minutes, then Retry and Cancel). A run that stalled again, CI that stopped, a ship gate out of
+  refused start that time or 10db can clear (a busy folder, a failed fetch, unfinished dependencies: 30 minutes,
+  then Retry and Cancel). A refusal only the builder's Start can help (a dirty checkout, gh signed out, a missing branch,
+  a start cut short by a restart) stays an ask at once, since they pressed Start. A run that stalled again, CI that stopped, a ship gate out of
   moves and the findings-repeat card keep their asks; the findings-repeat card is Out of Moves, not Product and Taste.
 - **A repeat never hands a builder's card back to a rule.** A status that folds into an open builder card keeps its
   decider and answers; one that turns a status into a builder's card emits the triage event that notifies.

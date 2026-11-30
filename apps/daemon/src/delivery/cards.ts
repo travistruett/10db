@@ -406,13 +406,11 @@ export const startCards = {
     title: `Couldn't add to "${batch.title}": 10db stopped first`,
     body: '10db shut down before these tasks were added. Start them again.',
     detail: { batchId: batch.id },
-    clearsItself: true,
   }),
   cutInterrupted: (batch: BatchDto): CardText => ({
     title: `"${batch.title}" didn't start: 10db stopped while cutting its branch`,
     body: 'Nothing was pushed, and its tasks did not start. Start them again.',
     detail: { batchId: batch.id },
-    clearsItself: true,
   }),
 };
 

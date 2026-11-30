@@ -10,7 +10,8 @@ import { CardTier, decidedByRule } from './card-tier';
  */
 const ASKS_AFTER_MS = 15 * 60_000;
 
-const RESOLVED = 'The gate got past its environment check';
+const PASSED = 'The gate got past its environment check';
+const STOPPED = 'The gate stopped waiting for its environment and its result stands';
 
 function foldKey(projectId: ProjectId): string {
   return `gate-hold:${projectId}`;
@@ -57,11 +58,15 @@ export function raiseGateHoldCard(
   });
 }
 
-/** Closes the project's gate-hold card, if one is open. */
+/**
+ * Closes the project's gate-hold card, if one is open. `passed` says whether the gate got past its
+ * environment check; when the hold ran out or was stopped, the card says so instead.
+ */
 export function clearGateHoldCard(
   deps: { readonly state: StateStore; readonly inbox: InboxService },
   projectId: ProjectId,
+  passed: boolean,
 ): void {
   const card = findOpenByFoldKey(deps.state.db, projectId, foldKey(projectId));
-  if (card !== undefined) deps.inbox.resolve(card.id, RESOLVED);
+  if (card !== undefined) deps.inbox.resolve(card.id, passed ? PASSED : STOPPED);
 }
