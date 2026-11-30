@@ -1,14 +1,15 @@
 # 10db: a UI Workbench pass runs in its own copy
 
-**Status:** designed on 2026-11-29, not built. The builder approved the brief in chat; plan review added two
-calls to it (the pass starts from the base; the copy app's localhost reach is bind and connect), which go to the
-builder with this pull request.
+**Status:** designed on 2026-11-29, not built. The builder approved the brief in chat, and ruled on the two
+calls review added: the pass starts from the base (confirmed), and the copy's app gets localhost only through the
+project's Allow localhost, asked for in place (§7.1).
 **Amends:** `2026-11-09-10db-workbench-design.md` (sections named in §2) and
 `2026-10-29-10db-task-placement-design.md` (Your folder is no longer where a pass runs).
 **Keeps:** `2026-10-25-10db-lane-sandbox-design.md`. **Reuses** `2026-11-24-10db-local-copy-landing-design.md`'s
 `promoteFastForward` and classifier (§6.4) and amends its §4: a pass's batch also carries a copy id, read from
 the pass, not a journal row (§3).
 **Decisions:** `decisions/2026-11-29-a-pass-runs-in-its-own-copy.md`,
+`decisions/2026-11-29-a-setting-a-pass-needs-is-asked-for-in-place.md`,
 `decisions/2026-11-29-10db-serves-a-pass-copys-app-on-a-port-it-picks.md`,
 `decisions/2026-11-29-a-copy-setup-session-works-out-a-stacks-copy-app-and-saves-it.md`,
 `decisions/2026-11-29-a-pass-with-nowhere-to-merge-lands-like-a-local-copy.md`,
@@ -51,9 +52,9 @@ the same files, the close waits and says which files, as Board copies already do
 - A pass starts from the base branch (`origin/main` for 10db and orgtools, `build` for Ampsio), not from what Your
   folder holds: unpushed commits, another branch you have checked out and uncommitted edits are not in the pass's
   app or pictures.
-- A pass's copy app may listen on and connect to localhost even where Allow localhost is off, because serving
-  needs it (§7). The cost: app code a page's agent wrote can reach other local ports, such as your dev database,
-  while it is served.
+- A copy's app needs Allow localhost to serve. Where it is off, the start page asks you in one line, with Turn
+  On Allow Localhost and Start; work you didn't start yourself skips and leaves one Inbox item with the same
+  button. You never go to Settings (§7.1).
 - The open passes you are testing with are closed or discarded when the build starts (you authorised this).
 - Move to a Separate Copy for a page that asks for a lockfile or migration change goes: in a copy that change is
   just allowed (§9).
@@ -122,6 +123,7 @@ every command run for it (its lanes, gate, app, dev login, setup checks and tear
 |---|---|---|
 | `making` | the worktree is being cut, seeded and installed | no: "Making the pass's copy…" |
 | `setting_up` | the copy setup session runs (§5.3) | no: "Setting up copies for <project>…" |
+| `needs_localhost` | the app or the setup needs Allow localhost, which is off (§7.1) | no: the one-line ask |
 | `starting` | the copy's app is starting (§5) | no: "Starting <project>'s app…" |
 | `putting_back` | joining tasks' saved work is put back, after any setup's restore | no |
 | `ready` | the app answers at `passes.app_url`, or the project shows no app (§5.1) | yes |
@@ -288,8 +290,8 @@ them) and `TENDB_COPY_ID`, so a saved command names `$PORT`, never a number:
 account: Claude Code's auto mode on a Claude plan, Bedrock or an API key; Codex's Auto-review on a ChatGPT plan;
 10db's permission broker and guard on both
 (`decisions/2026-11-25-the-judge-takes-a-copys-project-commands-as-the-copys-own.md` applies: the copy's project
-commands are the copy's own). The session's sandbox is a copy lane's, with loopback on for this session (it must
-serve to test), Docker by the project's switch. 10db runs no command string the model hands it that the lane did
+commands are the copy's own). The session's sandbox is a copy lane's, with the project's Allow localhost (on by then:
+the setup waits at the ask of §7.1 like the app), Docker by the project's switch. 10db runs no command string the model hands it that the lane did
 not run itself under that judge.
 
 **Its tools** (MCP, offered only to that lane):
@@ -443,13 +445,27 @@ branch, no `pass-abandon` card for a folder off the branch. `PassAbandonedDto.fo
 ## 7. Hard limits and the sandbox
 
 - **The copy app run** is the gate runner's, unslotted, under the gate sandbox, its checkout the copy, as the
-  preview runs now. It gets **loopback, bind and connect, whatever Allow localhost says**, as a review link's guest
-  server does (`guest-run.ts:162-175`): serving on a port is what it is for, and zero setup can't depend on a
-  switch. This is new reach for lane-written code where the switch is off: the app's code (a Vite config, a Next
-  route) runs with it, so it can connect to the builder's local services while it is served, which the built
-  preview allowed only with the switch on (`preview.ts:386-393`). Lanes themselves keep the project's switch. The
-  cost if wrong is stated in the brief. Docker follows the project's switch, for the app, the setup and the
-  teardown.
+  preview runs now. Its loopback is the project's Allow localhost (`sandboxLoopback`) and nothing else: no run
+  gets an implicit grant. Docker follows the project's switch, for the app, the setup and the teardown.
+
+### 7.1 Asking for Allow localhost in place
+
+Serving needs loopback, so before the app step or the setup (§4.1 step 4) a pass whose project has Allow
+localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
+
+- **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs to
+  listen on this Mac's localhost to show its pages, and Allow Localhost is off for <project>.", with the primary
+  **Turn On Allow Localhost and Start** and **Cancel**. Turn On sends the existing `PATCH /projects/:id` with
+  `sandboxLoopback: true`, then `POST /passes/:passId/copy/retry`, and the start goes on from the step it waited
+  at. Cancel is Discard. The builder never goes to Settings and types nothing.
+- **Unattended** (a pass the builder did not start at the start page: a follow-on pass a merged pull request
+  opens, `merged-open.ts`): the pass waits at `needs_localhost` and one Inbox item per project (fold key
+  `pass-localhost:<project>`) says the same line, with the same one-click Turn On Allow Localhost and Start, whose
+  answer the daemon applies through `patchProject` and then continues the waiting pass. Discard closes the item.
+- The ask names what the switch opens: lanes and the app of every pass of the project may then connect to local
+  services. A project with the switch on is never asked.
+- The preview hold for pictures outside a pass keeps its built refusal with the switch off (`preview.ts:386-393`),
+  now worded without a command.
 - **Env files.** The copy has no git-ignored file but the seeded directories, so no `.env*` the builder made in
   Your folder reaches it, and 10db never copies one (reading secrets is a hard limit). The copy app run opens the
   copy's `.env*` files that are *tracked at the start commit* and count as secret names (`checkoutSecrets`), and
@@ -503,8 +519,8 @@ branch, no `pass-abandon` card for a folder off the branch. `PassAbandonedDto.fo
   folder.
 - `move-copy.ts`'s hazard trigger: a pass lane's `request_claim` for `migrations` or `deps` is granted as in any
   copy. The preview-broken trigger stays.
-- The preview's run in Your folder for a pass, and its Allow localhost refusal for a pass. The hold for pictures
-  outside a pass stays (§5.1).
+- The preview's run in Your folder for a pass; its Allow localhost refusal for a pass becomes the ask in place
+  (§7.1). The hold for pictures outside a pass stays (§5.1).
 
 Kept: `returnBranch` and `startSha` (written as §4.1 says), kept work, shared holds and the chain, sign-off,
 take-out, the pull request, review links, the pass of one.
@@ -539,6 +555,9 @@ Design, not a test list. Rows the plan's cards cite by letter. "Before ready" me
 | F | OPEN | setting_up | `cannot`, budget spent, or 10db's run of the handed command not healthy | copy restored, nothing saved, failed (`setup`); only Try Again re-enters |
 | G | OPEN | starting | no stack seen; no answer in 3 minutes or the process exits | failed (`app`) |
 | H | OPEN | failed | Try Again | the failed step's state (409 while a setup runs) |
+| H2 | OPEN | making, before the app step or the setup | the app or the setup would run and Allow localhost is off | needs_localhost; the start page's ask, or for unattended work one Inbox item |
+| H3 | OPEN | needs_localhost | Turn On Allow Localhost and Start (the start page or the Inbox item) | `sandboxLoopback` patched on; the step it waited at runs |
+| H4 | OPEN | needs_localhost | Cancel | Discard (row K) |
 | I | OPEN | ready | the app exits or stops answering | restarts within the budget, else the header's "The preview stopped" with Restart Preview; stays ready; pages, Close and Discard go on |
 | J | OPEN | starting, at a later pass's open | the saved copy app command fails | setting_up, from that failure |
 | K | OPEN, before ready | making, starting, setting_up or failed | Discard | the job or the setup lane stops; ABANDONED; copy retiring (the pinned teardown) → gone |
@@ -562,8 +581,9 @@ Per `.claude/rules/testing.md`: core here is worktrees, recovery, git landings a
 real-git-repo rung or the real pipeline. The pure serve-command table gets one table test. One e2e extension
 of `apps/desktop/e2e/workbench.spec.ts`: a fixture repository whose dev script serves on `PORT` opens a pass
 through the progress card, Open in Browser opens the copy's port, Open in Editor answers, and a broken dev script
-shows the failure and Try Again. The e2e runs fake sessions with an unsandboxed gate, so the loopback and
-env-file grants of §7 get their own case on the Seatbelt rung (`test/gate-sandbox.seatbelt.test.ts`, the macOS
+shows the failure and Try Again, and a project with Allow localhost off shows the ask and starts after Turn On.
+The e2e runs fake sessions with an unsandboxed gate, so the env-file grant of §7 and the absence of any loopback
+grant get their own case on the Seatbelt rung (`test/gate-sandbox.seatbelt.test.ts`, the macOS
 job). The plan's cards name each test and its value card. Existing
 tests that assert the folder behaviour this spec removes are deleted, not ported.
 
@@ -577,5 +597,5 @@ lanes keep their built provider rules
 
 ## 13. Open questions
 
-None for the builder. The editor default (§8) and the loopback grant for the copy app (§7) are calls made here,
-logged in their decisions with what it costs if wrong.
+None for the builder. The editor default (§8) is a call made here, logged in its decision with what it costs if
+wrong.

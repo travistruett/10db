@@ -19,7 +19,7 @@ over `SaveCopySetupInput` and `CannotSetUpCopyInput`; Claude's Bash `exitCode` i
 a failed Bash call's tool result carries (`is_error`, an "Exit code <n>" line) and write it in `sessions/AGENTS.md`.
 **Calls:** the session's recorded Bash calls and their outcomes, read from its events as `ToolCallView`
 `kind: 'command'` (`packages/contracts/src/tool-call-view.ts:79-88`), never the model's word,
-`runCopyApp` with `appPort` and `serves` (task 7), `checkDevLogin` (`pictures/sign-in-check.ts`), `maskedProse`,
+`runCopyApp` with `appPort` (task 7), `checkDevLogin` (`pictures/sign-in-check.ts`), `maskedProse`,
 `patchProject`, `patchPassCopy`, `Git.changedPaths` and the daemon's own reset in the copy.
 
 **State-table rows:** D, E, F, J.
@@ -30,8 +30,8 @@ a failed Bash call's tool result carries (`is_error`, an "Exit code <n>" line) a
   saved copy app command fails at a pass's open. It writes `setting_up` and runs one session: a lane of the setup
   task in the pass's copy, on the project's account (Claude Code or Codex), before any page lane, its brief spec
   §5.3's with the picked port, the project's own teardown when set, and the failure's `problem` and `tail`.
-- **Its sandbox** is a copy lane's with loopback on for this session (`LaneSessionInput`'s loopback, set by the
-  setup task, not the project's switch) and Docker by the project's switch. Its command env carries `PORT` and
+- **Its sandbox** is a copy lane's with the project's Allow localhost (on by then: the setup waits at task 7's
+  ask in place like the app) and Docker by the project's switch. Its command env carries `PORT` and
   `TENDB_APP_URL` for the pass's picked port (`withAppEnv`, task 7) beside `TENDB_COPY_ID`, so saved commands name
   `$PORT`. The brief says saved commands must work from a freshly cut copy. Its tries are its own Bash calls under
   its provider's judge; 10db adds no tool that runs a command string.

@@ -15,7 +15,8 @@ Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design
   builder's database server through the repository's copy-aware targets; a stack of the copy's own under its own
   compose project name with no fixed host port, container name or shared volume.
 - Every try is the lane's own Bash call, judged by its provider's judge (Claude Code's auto mode or Codex's
-  Auto-review, with 10db's broker and guard). Its session gets loopback; Docker follows the project's switch.
+  Auto-review, with 10db's broker and guard). Its session has the project's Allow localhost (the setup waits at the same ask in place as the app) and Docker
+  switches.
 - `save_copy_setup` takes only commands the session ran itself, allowed and exiting 0, and ends the session.
   `cannot_set_up_copy` takes plain sentences, and a line that reads as a command is replaced before it is stored.
 - After the session 10db runs the last teardown that exited 0, restores the copy to its start (every untracked

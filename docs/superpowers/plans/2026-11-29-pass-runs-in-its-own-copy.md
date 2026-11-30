@@ -28,9 +28,9 @@ Board work and a pass no longer share a folder.
   and checks Your folder byte for byte; task 3's checks the open the same way.
 - _A Commit Directly pass overwrites the builder's edits as it lands._ It lands through `promoteFastForward`,
   whose real-git tests already hold that; task 10 adds the pass's path through it.
-- _A copy app reaches more than it should._ Task 7's Seatbelt case runs a copy app with Allow localhost off and
-  checks it serves and can't read an untracked `.env`. The grant is bind and connect: app code can reach local
-  ports while served (call 1).
+- _A copy app reaches more than it should._ It gets only the project's switches; task 7's Seatbelt case checks a
+  copy app can't bind with Allow localhost off and can't read an untracked `.env`. With the switch off the
+  builder is asked in place (spec §7.1).
 - _A local close gets stuck or lands over the builder's edits._ Its landing is one re-enterable step with its own
   state (spec §6.4); task 10's real-git tests land, wait on an edit in the way, and survive a moved base.
 - _Disk and memory per pass._ Task 14 measures a copy (du, the app's resident memory, time to ready) on each
@@ -39,16 +39,16 @@ Board work and a pass no longer share a folder.
 
 **Calls the builder might disagree with,** each with its cost if wrong:
 
-1. **The copy app may bind and connect on localhost whatever Allow localhost says** (spec §7). Cost: app code
-   a page's agent wrote can connect to the builder's local services while it is served.
+1. **Allow localhost is asked for in place** when a pass's app needs it and it is off (spec §7.1, the builder's
+   ruling). Cost: a project with it off shows one extra click at its first pass.
 2. **The inferred preview command is saved over one that names no port**, with an Activity line. Cost: a
    hand-written preview command is replaced by its port-taking form; the old value is in that line.
 3. **Move to a Separate Copy for a lockfile or migration request goes** (spec §9). Cost: a page that changes
    the lockfile changes it for every page of its pass.
 4. **The editor default is Launch Services' choice for source files** (spec §8). Cost: one setting.
 5. **Open test passes are discarded in task 1,** their committed pages kept on their branches. Cost: none known.
-6. **A pass starts from the base, not from Your folder's HEAD and edits** (spec Brief). Cost: work the builder
-   has only in Your folder is not in the pass.
+6. **A pass starts from the base, not from Your folder's HEAD and edits** (spec Brief; confirmed by the
+   builder). Cost: work the builder has only in Your folder is not in the pass.
 
 **What is needed from the builder.** Nothing. Task 1 uses the authorisation already given.
 
@@ -100,6 +100,8 @@ New or changed signatures. Cards quote the ones they implement or call.
 // packages/contracts/src/passes.ts
 export const PassCopyState = {
   Making: 'making',
+  /** Waits for the builder to turn on Allow localhost (spec §7.1). */
+  NeedsLocalhost: 'needs_localhost',
   SettingUp: 'setting_up',
   Starting: 'starting',
   /** Saved work is being put back; a restart here only reruns the put-back. */
@@ -283,8 +285,9 @@ export function withAppEnv(
   env: Readonly<Record<string, string>>,
   app: { readonly port: number } | null,
 ): Record<string, string>;
-// GateRunInput (verify/gate-runner.ts) gains `readonly appPort?: number` and `readonly serves?: true`
-// (loopback whatever the project's switch; spec §7).
+// GateRunInput (verify/gate-runner.ts) gains `readonly appPort?: number`; loopback stays the project's switch.
+// PassCopyState also has NeedsLocalhost: 'needs_localhost' (spec §7.1); POST /passes/:passId/copy/retry answers
+// 202 from `failed` or `needs_localhost`.
 
 // apps/daemon/src/preview/pass-apps.ts
 export type PassAppUp =
@@ -377,7 +380,7 @@ their rows. Summary:
 | Rows | Who handles them |
 |---|---|
 | A, B, H, K, T, U (cut, install, Try Again, Discard, a message or Close before ready) | task 3 |
-| C, G, I (app up, app fails, app exits after ready) | task 7 |
+| C, G, I, H2-H4 (app up, app fails, app exits after ready, the Allow localhost ask) | task 7 (daemon), task 12 (the start page) |
 | D, E, F, J (stack setup) | task 8 |
 | L, M, N, O, P, Q, R, S (close, discard, settle, retire) | task 10 |
 
