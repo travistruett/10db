@@ -12,8 +12,10 @@ arm (§6.4), and a person writes that amendment.
 
 **What changes for you.** A lane no longer hands off the moment it crosses one line. Past a soft line it hands off at
 its next checkpoint: a commit that leaves the tree clean, a finished step or a gate result. Past a firm line it is
-asked to hand off now, and it may say once why its context is worth keeping. At 400k it hands off, as today. Where
-the lines sit is measured, not picked: 10db runs two candidate bands and today's line side by side, gives each new
+asked to hand off now, and it may say once why its context is worth keeping. At the band's stop (400k, or 500k for
+the widest band) it hands off. Where
+the lines sit is measured, not picked, across 200k to 500k: 10db runs two candidate bands and today's line side by
+side, gives each new
 task one of them at random, and slowly moves new tasks toward the one that finishes tasks for the fewest tokens
 without more review rework. Settings › Lanes shows each band's share of tasks, its cost per finished task, and
 "can't tell" until the data can tell.
@@ -34,14 +36,19 @@ change, so the band follows the optimum instead of a guess.
   come at about 3.5, 7 and 10.5 weeks, and it declares a true 20% gap by the third look only about 60% of the time
   (§6.4). So the **paired checkpoint eval (§8) is the main instrument for cost**, and it answers in days. The live
   loop is the slow check on quality and on drift. The eval runs on the plan's usage, not dollars: about a twelfth of
-  one day's lane use for its pilot, and under half a day at its cap, once per question.
+  one day's lane use for its pilot, and under half a day at its cap, once per question. The widest band differs from
+  today's line only on tasks that pass 300k (9% of them, about 3 a day), so live it would take months; the paired
+  eval is how that one is answered.
+- *Quality past 400k.* Recall degrades as context grows, so the widest band is the one most likely to cost review
+  rework. The harm test (§6.3) pulls it back if it does, and lanes still hand off by 500k, half the 1M window.
 - *The eval touching something live.* It runs against a local copy of the repository and a scratch daemon, with
   no push remote (§8.2).
 
 **Calls you might disagree with.**
-1. **The arms** (soft/firm, stop at 400k): A = 200k/300k, B = 250k/350k, and control = today's 300k line run under
-   the new rules (300k/380k). 150k is not a live arm: its break-even is 26 calls, and the paired eval can test it if
-   you want it measured.
+1. **The arms span 200k to 500k** (soft/firm/stop): A = 200k/300k/400k; control = today's 300k line under the new
+   rules, 300k/380k/400k; C = 400k/450k/500k. C goes past today's 400k hard point, as asked. 150k is not an arm,
+   live or in the paired eval: it seems too low, and its break-even is 26 calls. Three arms 100k apart, rather than
+   more, keeps each comparison measurable.
 2. **Only 1M windows learn.** On a smaller window (Codex's 272k, a 200k Claude model) a lane keeps today's
    `handoffPct`/`nudgePct` exactly, and Settings says the band isn't learned there. A follow-up task designs
    small-window arms.
@@ -54,7 +61,7 @@ change, so the band follows the optimum instead of a guess.
    takes about 800 tasks per band, over a year. 10 points at 90% confidence takes about 150 per band. A band that
    shows harm at any size is pulled back regardless.
 
-**What is needed from you.** A reply to this brief, and saying whether 150k should be measured.
+**What is needed from you.** Nothing more: the builder answered the one open question (no 150k arm).
 
 ---
 
@@ -103,7 +110,7 @@ aren't a random sample, so the loop reports it and decides nothing from it.
 
 ### 4.1 Lines
 
-An arm is `soft < firm < stop`, in tokens, with `stop` at most 400k. The runner turns each `context` reading into
+An arm is `soft < firm < stop`, in tokens, with `stop` at most 500k. The runner turns each `context` reading into
 tokens with the session's window. The conversion and the comparison form one pure rule table, `bandLine(arm,
 window, reading, baselineTokens)`. The briefing margin becomes 50k past the briefing's first reading, the token
 form of today's 5 points on a 1M window.
@@ -174,16 +181,15 @@ All of it comes from rows the daemon writes; none of it needs transcripts.
 - **Cost**: weighted tokens per session. `sessions.input_tokens` today merges uncached input with cache writes;
   slice 1 adds `cache_write_tokens`.
 - **Crossing**: each session's peak context in tokens (`sessions.peak_context_tokens`). The workstream records the
-  moment it first crosses the lowest soft line among the arms (`handoff_crossed_at`) and its cost up to then
-  (`handoff_cost_at_crossing`), because context events are pruned after 14 days.
+  moment it first crosses each arm's soft line (`handoff_crossings`: line, time and cost up to then), because context events are pruned after 14 days.
 - **Quality**: first pass (no step's `sentBack` above 0), rework (the sum of `sentBack`), and the outcome
   (finished, failed, abandoned).
 - **Handoffs**: count, cause (`context` or `account`), `keep_context` reasons, and re-orientation calls (calls
   before the continuation's first edit, commit or `complete_step`, the same definition as §1). Account-cause
   handoffs are left out of re-orientation.
 
-**The unit** is a workstream that crossed 200k, the lowest soft line among the arms. Below it every arm behaves the
-same, so the outcome is the **post-crossing cost**: the total cost less `handoff_cost_at_crossing`. A failed or
+**The unit** of a comparison with control is a workstream that crossed the lower of the two arms' soft lines: 200k
+for A, 300k for C. Below that line both arms behave the same, so the outcome is the **post-crossing cost**: the total cost less its cost at that crossing. A failed or
 abandoned crossing workstream's post-crossing cost counts toward its arm's cost and adds no finished task.
 
 ## 6. The loop
@@ -225,7 +231,8 @@ Control never shows harm against itself.
 
 ### 6.4 Declaring
 
-The loop declares at three fixed looks only: at 300, 600 and 900 crossing workstreams in total. The
+Each comparison with control (A, C) declares at three fixed looks only: at 200, 400 and 600 of its crossing
+workstreams, counted over both of its arms. The
 confidence at those looks is 99.9%, 99.5% and 95%, so the three looks together keep the false-declaration rate under
 6% (0.1 + 0.5 + 5 points). An arm is declared when, at a look:
 - its bootstrap interval on the cost ratio to control excludes 1 in its favour, and
@@ -240,7 +247,9 @@ to be amended. The weights keep 10% on the runner-up, so a later change in model
 shows up as the runner-up winning draws again.
 
 **When.** About 12 workstreams a day cross 200k: 34% of 108 finished tasks over 2026-11-26 to 11-29, and 26 on the
-busiest day. So the looks come at about 25, 50 and 75 days. Each look's confidence sets the gap it can see. If the
+busiest day. With three arms splitting equally, A's comparison gains about 8 a day, so its looks come at about 25,
+50 and 75 days. Only 9% of tasks pass 300k, so C's comparison gains about 2 a day and its looks would take 3 to 10
+months. C is answered by the paired eval (§8), and its live looks confirm later. Each look's confidence sets the gap it can see. If the
 spread of post-crossing cost is about equal to its mean (the spread of whole-task cost measured so far), the first
 look needs an observed gap near 45%, the second near 28% and the third near 16%. A true 20% gap is then declared by
 the third look about 60% of the time. The first look measures the real spread, and Settings restates these figures
@@ -260,10 +269,11 @@ which is the loop's to judge.
 
 ### 8.1 Checkpoints
 
-Checkpoints are commits from sessions that crossed the lower arm's soft line and committed a clean tree before any
-handoff nudge. Only commits before the nudge then in force count: under 300k before the trial, under 150k during
-it. That rules out the 15% trial's sessions for these arms, and it means nothing above 300k can be evaluated.
-Checkpoints are chosen across roles.
+A checkpoint is a clean commit within 50k below the lower arm's soft line (150–200k for A against control, 250–300k
+for C against control). It comes from a session that really did go on past that line, because a pair only informs
+where its arms disagree. Below the lower soft line the two arms behave the same, so from the checkpoint each runs as
+itself and they part where their lines do. The commit must come before any handoff nudge then in force, which rules
+out the 15% trial's sessions. Checkpoints are chosen across roles.
 
 ### 8.2 Sealed runs, through the runner
 
@@ -317,7 +327,7 @@ pilot and under half a day at the cap, on plan usage.
 ## 10. Slices
 
 1. **Measure (Feature).** `sessions.calls`, `cache_write_tokens`, `peak_context_tokens`, `keep_reason`; the
-   workstream's `handoff_arm`, `handoff_crossed_at` and `handoff_cost_at_crossing`; re-orientation calls; handoff
+   workstream's `handoff_arm` and `handoff_crossings`; re-orientation calls; handoff
    cause. Generated migrations, last on the branch. A coordinating-session check that the rows match the
    transcripts (§11).
 2. **Band (Core).** `bandLine`, the state table (§4.3), checkpoints, `keep_context`, `orientation.files`, the
