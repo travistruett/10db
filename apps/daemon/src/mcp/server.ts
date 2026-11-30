@@ -106,7 +106,13 @@ function laneTools(
   // A task with an approved mock-up is also offered the tool that shows it beside the app.
   if (deps.pictures !== undefined && offersDesignCheck(deps.state.db, workstreamId)) {
     const check = checkDesignTool(
-      { state: deps.state, pictures: deps.pictures, sessionId },
+      {
+        state: deps.state,
+        pictures: deps.pictures,
+        sessionId,
+        serveWorktree: deps.serveWorktree,
+        signal: deps.sessionSignal(sessionId),
+      },
       workstreamId,
     );
     tools.push({
