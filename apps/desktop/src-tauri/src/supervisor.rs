@@ -287,8 +287,9 @@ fn lock_holder(data_dir: &Path) -> Option<u32> {
 
 /// Blocks while another daemon holds the data directory and is healthy. Returns when a daemon of
 /// this shell's own may be tried: the lock is free, its holder is gone, the holder has not answered
-/// /health as the daemon `daemon.json` names for `HOLDER_SILENCE`, or the shell is quitting. It
-/// never signals the holder; the new daemon's instance lock decides whether to replace it.
+/// /health as the daemon `daemon.json` names for `HOLDER_SILENCE`, Try Again was pressed, or the
+/// shell is quitting. It never signals the holder; the new daemon's instance lock decides whether
+/// to replace it.
 fn wait_for_holder(shared: &Mutex<Shared>, data_dir: &Path, log_dir: &Path) {
     report(
         log_dir,
@@ -296,7 +297,9 @@ fn wait_for_holder(shared: &Mutex<Shared>, data_dir: &Path, log_dir: &Path) {
     );
     let mut last_answer = Instant::now();
     loop {
-        thread::sleep(HOLDER_POLL);
+        if rest(shared, HOLDER_POLL) {
+            break;
+        }
         if lock(shared).quitting {
             return;
         }
@@ -319,6 +322,8 @@ fn wait_for_holder(shared: &Mutex<Shared>, data_dir: &Path, log_dir: &Path) {
     report(log_dir, "the other daemon is gone or silent; starting one");
 }
 
+// Each flag is a separate fact the loop and the commands read under one lock, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default)]
 struct Shared {
     child: Option<Child>,
@@ -335,8 +340,13 @@ struct Shared {
     started_at_ms: Option<u64>,
     /// Daemons in a row that ended before they came up.
     failed_starts: u32,
-    /// Why the daemon is not coming up, once that is certain enough to tell the builder.
+    /// Why the daemon is not coming up, once that is certain enough to tell the builder. It stays
+    /// through the restarts that follow, until a daemon serves or Try Again is pressed, so the
+    /// startup screen does not fall back to Starting between failed attempts.
     exit: Option<ExitReport>,
+    /// Try Again was pressed while the loop is alive: its backoff or its wait on another daemon ends
+    /// at once and a daemon is started.
+    wake: bool,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -401,16 +411,21 @@ impl Supervisor {
         self.log_dir.join(SIDECAR_LOG)
     }
 
-    /// Starts the daemon again after the supervisor gave up on it. A supervisor still running is
-    /// already trying, so there is nothing to do then.
+    /// Starts the daemon again, from the startup screen's Try Again: clears the failure report and,
+    /// when the loop is alive, cuts its backoff or its wait on another daemon short; when the
+    /// supervisor gave up, starts the loop again.
     pub fn retry(&self) {
         {
             let mut guard = lock(&self.shared);
-            if guard.running || guard.quitting {
+            if guard.quitting {
                 return;
             }
             guard.failed_starts = 0;
             guard.exit = None;
+            if guard.running {
+                guard.wake = true;
+                return;
+            }
             // Claimed here, under the same lock that checked it, so two clicks start one loop.
             guard.running = true;
         }
@@ -496,6 +511,8 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
                 return;
             }
             guard.spawning = true;
+            // A Try Again pressed before this start is answered by it.
+            guard.wake = false;
         }
         let started = Instant::now();
         let frozen_after = freezes.frozen_after(started);
@@ -509,7 +526,6 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
                     guard.stdin = child.stdin.take();
                     guard.child = Some(child);
                     guard.started_at_ms = Some(now_ms());
-                    guard.exit = None;
                     drop(guard);
                     wait_for_exit(
                         shared,
@@ -552,7 +568,32 @@ fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_di
         if started.elapsed() >= HEALTHY_UPTIME && !end.killed_as_start_hung {
             backoff.reset();
         }
-        thread::sleep(backoff.next_delay());
+        if rest(shared, backoff.next_delay()) {
+            backoff.reset();
+        }
+    }
+}
+
+/// Waits `delay`, ending early when the shell quits or Try Again is pressed. Answers whether Try
+/// Again ended it, and takes that press.
+fn rest(shared: &Mutex<Shared>, delay: Duration) -> bool {
+    let deadline = Instant::now() + delay;
+    loop {
+        {
+            let mut guard = lock(shared);
+            if guard.wake {
+                guard.wake = false;
+                return true;
+            }
+            if guard.quitting {
+                return false;
+            }
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        thread::sleep(POLL_INTERVAL.min(deadline - now));
     }
 }
 
@@ -948,6 +989,41 @@ mod tests {
             "3.2 s, 10.0 s, no answer, no answer"
         );
         assert_eq!(describe_probes(&[]), "none");
+    }
+
+    #[test]
+    fn try_again_while_the_loop_waits_clears_the_report_and_cuts_the_wait_short() {
+        // Try Again once did nothing while the loop sat in its backoff between failed starts.
+        let shared = Arc::new(Mutex::new(Shared {
+            running: true,
+            failed_starts: 2,
+            exit: Some(ExitReport {
+                reason: "The daemon exited with code 1.".to_owned(),
+                detail: String::new(),
+            }),
+            ..Shared::default()
+        }));
+        let data_dir = std::env::temp_dir();
+        let supervisor = Supervisor {
+            shared: Arc::clone(&shared),
+            resource_dir: data_dir.clone(),
+            log_dir: data_dir.join(LOGS_DIR),
+            data_dir,
+        };
+        let (done, woke) = std::sync::mpsc::channel();
+        let waiter = Arc::clone(&shared);
+        thread::spawn(move || {
+            let _ = done.send(rest(&waiter, Duration::from_secs(600)));
+        });
+        supervisor.retry();
+        let cut_short = woke
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the wait ended");
+        assert!(cut_short);
+        let guard = lock(&shared);
+        assert!(guard.exit.is_none());
+        assert_eq!(guard.failed_starts, 0);
+        assert!(!guard.wake);
     }
 
     #[test]

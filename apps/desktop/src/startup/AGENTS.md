@@ -19,7 +19,10 @@ button that opens the boot list in place (the choice is kept in `localStorage`, 
 - The shell's side (`src-tauri/src/startup_status.rs`, `supervisor.rs`): `startup_status`, `open_sidecar_log`
   and `retry_daemon_start`, each in `build.rs` and the main window's capability. An exit shows as "can't start" when
   the supervisor can't restart the daemon (schema mismatch, a refused setting, another daemon holds the folder) or a
-  second daemon in a row ends before it comes up; one crash that the restart mends never shows. An update's launch is
+  second daemon in a row ends before it comes up; one crash that the restart mends never shows. The report stays
+  through the restarts that follow, until a daemon serves or Try Again is pressed, so the screen never falls back to
+  Starting between failed attempts. Try Again clears it and starts a daemon at once: it cuts the supervisor's backoff
+  or its wait on another daemon short, or starts the supervisor again when it gave up. An update's launch is
   told by `<data dir>/self-update/status.json` (a successful apply written in the last 10 minutes).
 - Reduced motion (`prefers-reduced-motion`) stops the trace, leaves the outline drawn whole and fills at once; the status
   line, the colors and the steps still say every state.
