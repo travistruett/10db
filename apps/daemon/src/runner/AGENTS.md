@@ -46,9 +46,3 @@
   stop that outlasts its deadline (`STALL_STOP_DEADLINE_MS`, on the injected clock) answers `stop_hung` and writes
   nothing. A step that makes progress (`progressed`) clears the run's restart record with the attempts. Every place that
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
-
-- A session that ends `beforeFirstTurn` (the adapter sent no prompt, the cause may pass) takes `waitToStartAgain`, not the
-  crash path: recovery attempts and next action stay, `autoRerun` is not set, and the session's exit reason is
-  `crashed:unsent` or `refused:unsent`. `start-wait.ts` derives the wait (1, 5, then 15 minutes) from the run's trailing
-  unsent sessions and the scheduler holds the run until then (`TickReads.startsAfter`); Run Next skips it. Pass pages drop
-  the mark. `decisions/2026-11-30-a-start-that-sent-no-prompt-waits-and-is-not-charged.md`.
