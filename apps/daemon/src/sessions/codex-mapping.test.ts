@@ -48,6 +48,7 @@ const callsIn = (events: readonly SessionEvent[]) =>
 interface Counts {
   input: number;
   cached: number;
+  cacheWrite?: number;
   output: number;
 }
 
@@ -61,6 +62,9 @@ const tokenUsage = (usage: { last: number; window: number | null; total?: Counts
         totalTokens: usage.last * 10,
         inputTokens: usage.total?.input ?? 0,
         cachedInputTokens: usage.total?.cached ?? 0,
+        ...(usage.total?.cacheWrite === undefined
+          ? {}
+          : { cacheWriteInputTokens: usage.total.cacheWrite }),
         outputTokens: usage.total?.output ?? 0,
       },
       last: { totalTokens: usage.last },
@@ -69,7 +73,25 @@ const tokenUsage = (usage: { last: number; window: number | null; total?: Counts
   },
 });
 
-const U1 = 'c0ffee00-0000-4000-8000-000000000001';
+/** A session's usage before it has spent anything. */
+const NO_USAGE = {
+  calls: 0,
+  uncachedInputTokens: 0,
+  cacheWriteTokens: 0,
+  cachedTokens: 0,
+  outputTokens: 0,
+};
+
+/** A turn's figures when the session has spent nothing. */
+const NO_TURN_TOKENS = {
+  inputTokens: 0,
+  cachedTokens: 0,
+  cacheWriteTokens: 0,
+  outputTokens: 0,
+  costUsd: 0,
+};
+
+const U1 ='c0ffee00-0000-4000-8000-000000000001';
 const U2 = 'c0ffee00-0000-4000-8000-000000000002';
 const userMessage = (clientId: string) => ({
   type: 'userMessage',
@@ -113,9 +135,16 @@ describe('mapCodexNotification', () => {
     [
       'token use',
       tokenUsage({ last: 136_000, window: 272_000 }),
-      [{ type: 'context', percentage: 50, totalTokens: 136_000, maxTokens: 272_000 }],
+      [
+        { type: 'usage', ...NO_USAGE },
+        { type: 'context', percentage: 50, totalTokens: 136_000, maxTokens: 272_000 },
+      ],
     ],
-    ['token use with no window', tokenUsage({ last: 10, window: null }), []],
+    [
+      'token use with no window',
+      tokenUsage({ last: 10, window: null }),
+      [{ type: 'usage', ...NO_USAGE }],
+    ],
     [
       'compaction',
       itemCompleted({ type: 'contextCompaction', id: 'c1' }),
@@ -411,21 +440,41 @@ describe('mapCodexNotification', () => {
   it('ends a turn with the totals above the baseline and the last message', () => {
     const state = createTurnState();
     mapCodexNotification(
-      tokenUsage({ last: 1, window: 1, total: { input: 100, cached: 10, output: 20 } }),
+      tokenUsage({
+        last: 1,
+        window: 1,
+        total: { input: 100, cached: 10, cacheWrite: 5, output: 20 },
+      }),
       state,
     );
     mapCodexNotification(turnStarted, state);
     mapCodexNotification(itemCompleted({ type: 'agentMessage', text: 'working' }), state);
     mapCodexNotification(itemCompleted({ type: 'agentMessage', text: 'done' }), state);
-    mapCodexNotification(
-      tokenUsage({ last: 1, window: 1, total: { input: 700, cached: 70, output: 140 } }),
-      state,
-    );
+    // Cache writes are part of the input, as cached reads are: they come out of uncached input.
+    expect(
+      mapCodexNotification(
+        tokenUsage({
+          last: 1,
+          window: 1,
+          total: { input: 700, cached: 70, cacheWrite: 25, output: 140 },
+        }),
+        state,
+      )[0],
+    ).toEqual({
+      type: 'usage',
+      calls: 1,
+      uncachedInputTokens: 520,
+      cacheWriteTokens: 20,
+      cachedTokens: 60,
+      outputTokens: 120,
+    });
     expect(mapCodexNotification(turnCompleted({ status: 'completed' }), state)).toEqual([
       {
         type: 'turn_complete',
         inputTokens: 540,
         cachedTokens: 60,
+        cacheWriteTokens: 20,
+        calls: 1,
         outputTokens: 120,
         costUsd: 0,
         text: 'done',
@@ -458,7 +507,7 @@ describe('mapCodexNotification', () => {
     mapCodexNotification(tokenUsage({ last: 1, window: 1, total }), state);
     mapCodexNotification(turnStarted, state);
     expect(mapCodexNotification(turnCompleted({ status: 'completed' }), state)).toEqual([
-      { type: 'turn_complete', inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 },
+      { type: 'turn_complete', ...NO_TURN_TOKENS, calls: 1 },
     ]);
   });
 
@@ -483,12 +532,13 @@ describe('mapCodexNotification', () => {
 
   it('shows the context but counts nothing before any total is known', () => {
     const state = createTurnState();
-    expect(mapCodexNotification(tokenUsage({ last: 1_000, window: 272_000 }), state)).toHaveLength(
-      1,
-    );
+    expect(mapCodexNotification(tokenUsage({ last: 1_000, window: 272_000 }), state)).toEqual([
+      { type: 'usage', ...NO_USAGE },
+      { type: 'context', percentage: 0.4, totalTokens: 1_000, maxTokens: 272_000 },
+    ]);
     mapCodexNotification(turnStarted, state);
     expect(mapCodexNotification(turnCompleted({ status: 'completed' }), state)).toEqual([
-      { type: 'turn_complete', inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 },
+      { type: 'turn_complete', ...NO_TURN_TOKENS, calls: 1 },
     ]);
   });
 
