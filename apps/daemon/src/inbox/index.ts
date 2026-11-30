@@ -61,6 +61,8 @@ export {
   fileProposalByItself,
   planReviewRoute,
   proposalCardBody,
+  proposalOwns,
+  ProposalChoice,
   proposalFiling,
   raisedAsCardLine,
 } from './proposal-task';
@@ -82,6 +84,7 @@ export {
 export {
   isTrusted,
   readSmallFile,
+  isSensitiveStray,
   sensitiveDetail,
   shaOf,
   shortSha,
@@ -113,3 +116,9 @@ export {
 } from './card-tier';
 export { fitNoticeKey, postNotice, type NoticeInput } from './notice';
 export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
+export {
+  applyRepeatFindingsAnswer,
+  REPEAT_FINDINGS_DETAIL,
+  RepeatFindingsChoice,
+  RepeatFindingsDetail,
+} from './repeat-findings-detail';

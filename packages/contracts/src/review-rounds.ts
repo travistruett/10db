@@ -79,6 +79,9 @@ export function filedFollowUpLines(summary: string): string[] {
     .filter((line) => line.startsWith('- '));
 }
 
+/** The criterion a retry-limit follow-up carries for a finding, and a task that fixes it repeats. */
+export const fixedCriterion = (text: string): string => `Fixed: ${text}`;
+
 /**
  * The findings in a review's notes. The reviewer persona writes each finding as a numbered note
  * (`1. BLOCKING path:line ...`); a finding's severity and location are what it wrote. Notes with no

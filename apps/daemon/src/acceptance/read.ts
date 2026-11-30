@@ -1,4 +1,10 @@
-import { AcceptanceVerdict, type AcceptanceCriterionResult } from '@10db/contracts';
+import {
+  AcceptanceVerdict,
+  NOT_MET_NOTE,
+  UNCLEAR_NOTE,
+  UNREAD_NOTE,
+  type AcceptanceCriterionResult,
+} from '@10db/contracts';
 import { proofNeedsHands } from './hands';
 
 /** Under one half a criterion could read both met and not met at once. */
@@ -77,16 +83,16 @@ export function readAcceptance(input: {
       return result(criterion, AcceptanceVerdict.Met, 'read as met');
     }
     const p = input.second?.[criterion];
-    if (p === undefined) return result(criterion, AcceptanceVerdict.Unread, 'no answer');
+    if (p === undefined) return result(criterion, AcceptanceVerdict.Unread, UNREAD_NOTE);
     // 1 − p is compared to the floor, so a probability of exactly 1 − f is read as not met in floating point.
     if (p >= f2) return result(criterion, AcceptanceVerdict.Met, 'read as met');
     if (1 - p >= f2) {
       const j = input.judgeable?.[criterion];
       if (j !== undefined && j < f2)
         return result(criterion, AcceptanceVerdict.Unclear, "can't be judged from the change");
-      return result(criterion, AcceptanceVerdict.NotMet, 'read as not met');
+      return result(criterion, AcceptanceVerdict.NotMet, NOT_MET_NOTE);
     }
-    return result(criterion, AcceptanceVerdict.Unclear, 'unclear');
+    return result(criterion, AcceptanceVerdict.Unclear, UNCLEAR_NOTE);
   });
 }
 

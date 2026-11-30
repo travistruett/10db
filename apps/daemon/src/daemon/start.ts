@@ -260,6 +260,7 @@ import {
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
+  resolveCoveredFindingCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -350,6 +351,7 @@ import {
   createInboxService,
   createCreditsCard,
   createJudgeOutageCard,
+  applyRepeatFindingsAnswer,
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
@@ -1318,6 +1320,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       applyReadAllowedAnswer(ctx, item, answer);
       // Let 10db Decide Again on a rule-asks card sets the rule back to deciding and clears its undos.
       applyRuleAsksAnswer(ctx, item, answer);
+      applyRepeatFindingsAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
       let after: (() => void) | undefined;
       if (
@@ -2871,6 +2874,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
       resolveRerunFailedCards(state.db, inbox);
+      resolveCoveredFindingCards(state.db, inbox);
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
@@ -2928,6 +2932,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
     resolveRerunFailedCards(state.db, inbox) +
+    resolveCoveredFindingCards(state.db, inbox) +
     accounts.closeIdleStartCards(waitsToStart) +
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)

@@ -41,6 +41,10 @@ export interface FailedRun {
 /** What the card says of the run that failed last, and what its answers act on. */
 export interface FailedCardContent {
   readonly body: string;
+  /** Replaces the card's "Task failed: <task>" title, for a failure that has its own words. */
+  readonly title?: string;
+  /** The label of the answer the card recommends. */
+  readonly recommendation?: string;
   readonly options?: readonly InboxOption[];
   readonly detail?: Record<string, Json>;
 }
@@ -82,8 +86,11 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       when: 'the run is retried, cancelled or shipped (cancelForWorkstream), or a later run of the task finishes',
     },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}${runs > 1 ? ` (${String(runs)} runs)` : ''}`,
+    title:
+      content.title ??
+      `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}${runs > 1 ? ` (${String(runs)} runs)` : ''}`,
     body: content.body,
+    ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
     ...(content.options === undefined ? {} : { options: content.options }),
     ...(Object.keys(detail).length === 0 ? {} : { detail }),
     foldKey,
