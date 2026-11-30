@@ -32,6 +32,15 @@ rules. The list in the root's Git section asks first, with these exceptions and 
   `-N`),
   still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This
   is separate from the discard exception above, which follows only `cd <dir> &&` and never `-C`.
+- A commit with no pathspec takes the whole index, so the Claude guard denies it unless this same
+  command's `git add` named everything staged. A merge that stopped on conflicts is the exception:
+  git refuses a pathspec commit then, and `git merge` starts only from an index matching HEAD, so
+  `git add <every conflicted path> && git commit -m '...'` passes when no file it stopped on still
+  holds a `<<<<<<<` or `>>>>>>>` line. The conflicted paths are those still unmerged plus those an
+  earlier `git add` resolved (the index's resolve-undo entries), so a retry passes too. Leaving one
+  out, naming none, or leaving markers in denies. Codex's rules never stop a bare commit.
+- The Claude guard compares an absolute path by its real path, so `/tmp/x` and `/private/tmp/x`,
+  or a path through any other symlink, name the same file.
 - Inside a subagent (the hook input carries `agent_id`), where nobody can answer, every ask in the
   Claude guard is a deny instead. Its reason keeps the rule, names a way that needs no approval
   where there is one, and otherwise says to stop and report the command as blocked; the main
