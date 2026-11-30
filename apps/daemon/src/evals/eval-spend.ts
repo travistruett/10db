@@ -1,4 +1,14 @@
-import { AccountKind, EVAL_LIVE_MAX_CAP_USD, EvalLiveSpend } from '@10db/contracts';
+import { AccountKind, EVAL_LIVE_MAX_CAP_USD, EvalKeyProvider, EvalLiveSpend } from '@10db/contracts';
+
+/**
+ * The account kinds whose key a suite's command can spend, per provider. Only a key the provider itself takes
+ * pays: Bedrock signs with AWS credentials and a plan has no key, so neither pays for any suite's key.
+ */
+export const PAYS_FOR: Readonly<Record<EvalKeyProvider, readonly AccountKind[]>> = {
+  [EvalKeyProvider.OpenRouter]: [AccountKind.OpenRouter],
+  [EvalKeyProvider.Anthropic]: [AccountKind.AnthropicApiKey],
+  [EvalKeyProvider.OpenAi]: [AccountKind.OpenaiApiKey],
+};
 
 /**
  * How a live run's spend is counted on each kind of account. An OpenRouter key reports its own usage, so 10db reads
