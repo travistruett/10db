@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { SecretHandling, type BranchMerge, type ResolvedConflict } from '../git';
+import { batchBaseRef } from './base-ref';
 import {
   baseCards,
   baseConflictKey,
@@ -1619,9 +1620,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     const project = getProject(db, batch.projectId);
     // A separate copy of a local project has no origin: its base is the local branch, and nothing is fetched.
     const local = isLocalCopy(db, batchId);
-    const from = local
-      ? `refs/heads/${batch.baseBranch}`
-      : `refs/remotes/origin/${batch.baseBranch}`;
+    const from = batchBaseRef(db, batchId);
     let merging: Merging | null = null;
     // Once per gate, in the project's checkout, whose pin holds the origin the builder trusted; a
     // worktree shares its refs.
