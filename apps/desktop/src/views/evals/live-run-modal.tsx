@@ -522,6 +522,7 @@ function Billing({
             size="sm"
             prefix="$"
             decimalScale={2}
+            fixedDecimalScale
             min={0.01}
             max={EVAL_LIVE_MAX_CAP_USD}
             step={0.5}
