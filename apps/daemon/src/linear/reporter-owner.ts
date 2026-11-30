@@ -7,6 +7,7 @@ import {
   ReporterToolName,
   TaskId,
   TrustSurface,
+  type AccountId,
   type Effort,
   type LinearSignInsDto,
   type Provider,
@@ -83,8 +84,11 @@ export interface ReporterHooksDeps {
     readonly url: string;
     readonly headers: Readonly<Record<string, string>>;
   }) => LinearCommentWriter;
-  /** The project account's Efficient-tier launch. */
-  launch(projectId: ProjectId): ReporterLaunch;
+  /**
+   * The Efficient-tier launch of the account the run goes out on: the project's own, or the one standing in
+   * for it while the project's own is not signed in to Linear.
+   */
+  launch(projectId: ProjectId, accountId: AccountId): ReporterLaunch;
   prepare(input: {
     readonly projectId: ProjectId;
     readonly sessionId: SessionId;
@@ -95,8 +99,11 @@ export interface ReporterHooksDeps {
 
 export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
   const { state } = deps;
-  const describe = (projectId: ProjectId) => {
-    const launch = deps.launch(projectId);
+  const describe = (conv: ConversationRow) => {
+    const launch = deps.launch(
+      conv.projectId,
+      deps.runs.accountOf(conv.id) ?? getProject(state.db, conv.projectId).accountId,
+    );
     return {
       launch,
       view: {
@@ -113,7 +120,7 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
     start: ExploreStart,
   ): Promise<Awaited<ReturnType<ExploreOwnerHooks['spec']>>> => {
     const project = getProject(state.db, conv.projectId);
-    const { launch } = describe(conv.projectId);
+    const { launch } = describe(conv);
     const harness = launch.account.harness;
     const prepared = await deps.prepare({
       projectId: conv.projectId,
@@ -123,7 +130,9 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
     });
     try {
       // The claude.ai connector is loaded only on a plan whose Linear is one, or whose connector list is unread.
-      const row = (await deps.signIns.list()).rows.find((r) => r.accountId === project.accountId);
+      const row = (await deps.signIns.list()).rows.find(
+        (r) => r.accountId === launch.account.accountId,
+      );
       const connector =
         launch.account.kind === AccountKind.ClaudeSubscription &&
         row !== undefined &&
@@ -243,7 +252,7 @@ export function reporterHooks(deps: ReporterHooksDeps): ExploreOwnerHooks {
 
     describeModel(conv) {
       try {
-        return describe(conv.projectId).view;
+        return describe(conv).view;
       } catch (error) {
         deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
         throw error;

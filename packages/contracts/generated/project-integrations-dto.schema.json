@@ -108,6 +108,12 @@
             "string",
             "null"
           ]
+        },
+        "through": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

@@ -13,7 +13,9 @@ import {
   LinearVia,
   Provider,
   ScreenKind,
+  type AccountId,
   type LinearPostId,
+  type LinearSignInRowDto,
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
@@ -25,6 +27,7 @@ import {
   insertTaskScreen,
   insertWorkstream,
   listLinearPosts,
+  seedAccount,
   seedProject,
   setAppSetting,
   type Store,
@@ -97,6 +100,10 @@ let sent: { url: string; method: string | undefined }[] = [];
 /** What the pictures service says of the task's after picture; a test may change it as the capture goes on. */
 let outlook: () => PicturesOutlook = () => ({ kind: 'none' });
 let outlookCalls = 0;
+/** How each account reaches Linear, as the sign-in check reads it; the project's own account alone by default. */
+let signInRows: () => LinearSignInRowDto[];
+/** The account each run's session was launched on. */
+let launchedOn: AccountId[] = [];
 let bus: EventBus;
 /** The world's Inbox, wired as `daemon/start.ts` wires it: a Retry on the reporter's card wakes the reporter. */
 let inbox: InboxService;
@@ -148,22 +155,7 @@ function makeReporter(): LinearReporter {
     log: silentLogger,
     engine,
     conversations: reporterConversations(state),
-    signIns: {
-      list: () =>
-        Promise.resolve({
-          rows: [
-            {
-              accountId: project.accountId,
-              accountLabel: 'Claude plan',
-              via: LinearVia.Server,
-              signedIn: null,
-              note: null,
-              unchecked: false,
-              serverKey: null,
-            },
-          ],
-        }),
-    },
+    signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
     inbox,
     picturesOutlook: () => {
       outlookCalls += 1;
@@ -184,22 +176,7 @@ function makeReporter(): LinearReporter {
       log: silentLogger,
       mcp: { url: mcpUrl },
       runs: made,
-      signIns: {
-        list: () =>
-          Promise.resolve({
-            rows: [
-              {
-                accountId: project.accountId,
-                accountLabel: 'Claude plan',
-                via: LinearVia.Server,
-                signedIn: null,
-                note: null,
-                unchecked: false,
-                serverKey: null,
-              },
-            ],
-          }),
-      },
+      signIns: { list: () => Promise.resolve({ rows: signInRows() }) },
       commentWriter: () => ({
         preparePicture: ({ filename, size }) => {
           prepared.push({ filename, size });
@@ -219,8 +196,9 @@ function makeReporter(): LinearReporter {
               );
         },
       }),
-      launch: () => {
+      launch: (_projectId, accountId) => {
         if (launchError !== null) throw launchError;
+        launchedOn.push(accountId);
         return {
           cwd: repo.path,
           model: 'claude-sonnet-5-5',
@@ -228,7 +206,7 @@ function makeReporter(): LinearReporter {
           effort: 'low',
           env: {},
           account: {
-            accountId: project.accountId,
+            accountId,
             label: 'Claude plan',
             kind: AccountKind.ClaudeSubscription,
             harness: Provider.Claude,
@@ -263,6 +241,18 @@ function makeReporter(): LinearReporter {
 
 beforeEach(async () => {
   launchError = null;
+  launchedOn = [];
+  signInRows = () => [
+    {
+      accountId: project.accountId,
+      accountLabel: 'Claude plan',
+      via: LinearVia.Server,
+      signedIn: null,
+      note: null,
+      unchecked: false,
+      serverKey: null,
+    },
+  ];
   linearHeaders = null;
   written = [];
   writeError = null;
@@ -562,6 +552,33 @@ describe('the Linear reporter', () => {
       )
       .toBe(LinearPostState.Recorded);
     expect(card()).toBeUndefined();
+  });
+
+  it('reports through another account signed in to Linear when the project’s own has none, and says which', async () => {
+    const other = seedAccount(store, { kind: 'claude_subscription', label: 'Second plan' });
+    const own = signInRows();
+    signInRows = () => [
+      ...own.map((row) => ({ ...row, via: LinearVia.None })),
+      {
+        accountId: other.id,
+        accountLabel: 'Second plan',
+        via: LinearVia.Connector,
+        signedIn: true,
+        note: null,
+        unchecked: false,
+        serverKey: null,
+      },
+    ];
+    const id = oweOne();
+    book[KEY] = [recordingScript(id)];
+    clock.advance(30_000);
+    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
+    // The launch is read for the model's name and again for the session: every read is the stand-in's.
+    expect(new Set(launchedOn)).toEqual(new Set([other.id]));
+    expect(rows()[0]?.tries).toBe(0);
+    expect(reporter.settings(project.id).through).toBe(
+      "Updates go out through Second plan: Claude plan isn't signed in to Linear.",
+    );
   });
 
   it('withholds an update with nothing to report without a session, a hold or a card', async () => {

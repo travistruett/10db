@@ -3579,6 +3579,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         void picturePost?.retryTasks();
       },
       reporter: {
+        settings: (projectId) => linearReporter.settings(projectId),
         // Turning updates off also drops a Connect still waiting on a sign-in, which would turn them back on.
         setSettings: (projectId, input) => {
           if (!input.on) connector.forget('linear', projectId);
