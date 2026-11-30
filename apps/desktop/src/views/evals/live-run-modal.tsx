@@ -1,6 +1,8 @@
 import {
+  AccountKind,
   EVAL_LIVE_MAX_CAP_USD,
   EvalAssessmentState,
+  EvalKeyProvider,
   EvalLiveRefusal,
   EvalLiveRunState,
   EvalLiveSpend,
@@ -43,6 +45,8 @@ export const REFUSAL_WORDS: Readonly<Record<EvalLiveRefusal, string>> = {
   [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
   [EvalLiveRefusal.SpendUnreadable]:
     "10db couldn't read this account's spend, so it can't hold the cap. Try again, or bill another account.",
+  [EvalLiveRefusal.NoAccount]:
+    'None of your accounts can pay for the key this suite spends. Add one in Settings › Accounts.',
 };
 
 const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
@@ -55,14 +59,34 @@ const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
   [EvalLiveRunState.Capped]: 'Stopped at its spend cap',
 };
 
-/** How the confirm window says a kind of account's spend is counted against the cap. */
-const SPEND_WORDS: Readonly<Record<EvalLiveSpend, string>> = {
-  [EvalLiveSpend.Live]:
-    "10db reads spend from this account's key as the eval runs and stops it at the cap. If the eval uses another key, 10db sees none of it.",
+/** The one line a Run shows when the account's spend can't be stopped at a cap; none when it can. */
+const NO_CAP_WORDS: Readonly<Record<EvalLiveSpend, string | null>> = {
+  [EvalLiveSpend.Live]: null,
   [EvalLiveSpend.Reported]:
-    "The cap is counted from the eval's reported cost when it ends; nothing stops it during the run.",
-  [EvalLiveSpend.Unmeasured]: "10db can't measure spend on this account; the eval still runs.",
+    "10db learns what this account spent only when the eval ends, so it can't stop it at a cap.",
+  [EvalLiveSpend.Unmeasured]:
+    "10db can't read this key's spend, so it can't stop the run at a cap.",
 };
+
+const PROVIDER_WORDS: Readonly<Record<EvalKeyProvider, string>> = {
+  [EvalKeyProvider.OpenRouter]: 'OpenRouter',
+  [EvalKeyProvider.Anthropic]: 'Anthropic',
+  [EvalKeyProvider.OpenAi]: 'OpenAI',
+};
+
+/** Each kind of account as a Run names the ones that can pay for a suite. */
+const PAYER_WORDS: Readonly<Record<AccountKind, string>> = {
+  [AccountKind.OpenRouter]: 'OpenRouter accounts',
+  [AccountKind.AnthropicApiKey]: 'Anthropic API key accounts',
+  [AccountKind.OpenaiApiKey]: 'OpenAI API key accounts',
+  [AccountKind.Bedrock]: 'Amazon Bedrock accounts',
+  [AccountKind.ClaudeSubscription]: 'Claude plan accounts',
+  [AccountKind.CodexSignin]: 'ChatGPT plan accounts',
+};
+
+/** How much of a confirm window shows at once: a sweep shows it all, a Run keeps its command under Details. */
+export const ConfirmLayout = { Full: 'full', Brief: 'brief' } as const;
+export type ConfirmLayout = (typeof ConfirmLayout)[keyof typeof ConfirmLayout];
 
 /** The run in words: its state and, once it ended, the exit code. */
 function runWords(run: EvalLiveRunDto): string {
@@ -101,18 +125,23 @@ function Elapsed({ startedAt }: { readonly startedAt: string }) {
   return <>{elapsedText(startedAt, now)}</>;
 }
 
-/** What the run may reach and how it ends; `cost` adds the last run's cost, which a Run's billing says instead. */
+/**
+ * What the run may reach and how it ends. `billed` is a window whose billing says whose key pays and what the
+ * last run cost, so the notes leave both out; elsewhere they say the containers' own keys pay and add the cost.
+ */
 export function Notes({
   preview,
-  cost,
+  billed,
 }: {
   readonly preview: EvalLivePreviewDto;
-  readonly cost: boolean;
+  readonly billed: boolean;
 }) {
   const lines: string[] = [];
   if (preview.docker) {
     lines.push(
-      'Runs in your containers, with their keys and network. Needs your stack running.',
+      billed
+        ? 'Runs in your containers, on their network. Needs your stack running.'
+        : 'Runs in your containers, with their keys and network. Needs your stack running.',
       preview.envFiles.length > 0 ? `Compose may read: ${preview.envFiles.join(', ')}` : '',
     );
   } else {
@@ -129,7 +158,7 @@ export function Notes({
         : 'Stop ends the command',
     `Stops after ${String(preview.timeoutMinutes)} ${preview.timeoutMinutes === 1 ? 'minute' : 'minutes'}`,
   );
-  if (cost)
+  if (!billed)
     lines.push(
       preview.lastRunCostUsd === null
         ? 'Last run cost unknown'
@@ -231,16 +260,52 @@ export function changedRefusal(error: unknown): boolean {
   return body.success && body.data.refusal === EvalLiveRefusal.ManifestChanged;
 }
 
+/** The command as stored and what it may reach, behind a toggle that starts closed. */
+function Details({
+  preview,
+  notes,
+}: {
+  readonly preview: EvalLivePreviewDto;
+  readonly notes: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Stack gap={6}>
+      <Button
+        variant="subtle"
+        size="compact-sm"
+        w="fit-content"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        Details
+      </Button>
+      {open ? (
+        <Stack gap="xs" data-testid="live-details">
+          <Code block>{preview.command}</Code>
+          {notes ? <Notes preview={preview} billed /> : null}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
 /**
  * The confirm window's body, shared by Run and a model sweep: the command as stored, what it may reach, how Stop
  * ends it, its time limit, and a refusal in words with its way out. `before` is what a sweep adds above the notes;
  * `billing` is who a Run bills and its cap, shown even when the run is refused, and `ready` false holds the action.
+ * The Brief layout puts the billing first and the command and notes under Details; `action` labels the button
+ * where it says more than `verb`.
  */
 export function ConfirmBody({
   preview,
   seen,
   onAccept,
   verb,
+  action = verb,
+  layout = ConfirmLayout.Full,
   before = null,
   billing = null,
   ready = true,
@@ -255,6 +320,8 @@ export function ConfirmBody({
   /** The builder looked at the changed window: the action now sends the new hash. */
   readonly onAccept: () => void;
   readonly verb: string;
+  readonly action?: string;
+  readonly layout?: ConfirmLayout;
   readonly before?: ReactNode;
   readonly billing?: ReactNode;
   readonly ready?: boolean;
@@ -266,9 +333,10 @@ export function ConfirmBody({
   const navigate = useNavigate();
   const changed = preview.previewHash !== seen;
   const refusal = preview.refusal;
+  const brief = layout === ConfirmLayout.Brief;
   return (
     <Stack gap="md">
-      <Code block>{preview.command}</Code>
+      {brief ? null : <Code block>{preview.command}</Code>}
       {before}
       {billing}
       {changed ? (
@@ -301,7 +369,7 @@ export function ConfirmBody({
         </Stack>
       ) : (
         <>
-          <Notes preview={preview} cost={billing === null} />
+          {brief ? null : <Notes preview={preview} billed={billing !== null} />}
           {error === null ? null : (
             <Text size="sm" c="red">
               {error}
@@ -309,6 +377,7 @@ export function ConfirmBody({
           )}
         </>
       )}
+      {brief ? <Details preview={preview} notes={refusal === null} /> : null}
       <Group justify={onBack === undefined ? 'flex-end' : 'space-between'}>
         {onBack === undefined ? null : (
           <Button variant="subtle" onClick={onBack}>
@@ -321,7 +390,7 @@ export function ConfirmBody({
           </Button>
         ) : (
           <Button loading={pending} disabled={!ready} onClick={onGo}>
-            {verb}
+            {action}
           </Button>
         )}
       </Group>
@@ -344,9 +413,70 @@ function keyLimitText(billing: EvalLiveBillingDto): string | null {
   return `This key's own OpenRouter limit: ${costText(billing.keyLimitUsd)}${left}`;
 }
 
+/** A list of words as a sentence says it: `a`, `a and b`, `a, b and c`. */
+function listWords(words: readonly string[]): string {
+  if (words.length <= 1) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
+}
+
+/** The suite spends a provider's key that 10db hands it, and none of the builder's accounts can pay for it. */
+function noPayer(billing: EvalLiveBillingDto): boolean {
+  return billing.provider !== null && billing.keyFile === null && billing.accounts.length === 0;
+}
+
+/** The account a Run bills: the one the figures are for, and only when it can pay for the suite. */
+function billedAccount(billing: EvalLiveBillingDto) {
+  return billing.accounts.find((a) => a.id === billing.accountId) ?? null;
+}
+
+/** A cap in dollars for the Run button: whole dollars drop their cents. */
+function capDollars(usd: number): string {
+  return Number.isInteger(usd) ? `$${String(usd)}` : `$${usd.toFixed(2)}`;
+}
+
+/** Who pays when no account of the builder's is picked: the project's env file, or the suite's own setup. */
+function ChargeTo({ billing }: { readonly billing: EvalLiveBillingDto }) {
+  const navigate = useNavigate();
+  let body: ReactNode;
+  if (billing.keyFile !== null && billing.keyEnv !== null) {
+    body = <Text size="sm">{`The ${billing.keyEnv} in this project's ${billing.keyFile}`}</Text>;
+  } else if (billing.provider === null) {
+    body = <Text size="sm">The keys in this suite&apos;s own setup</Text>;
+  } else {
+    const kinds = listWords(billing.payKinds.map((k) => PAYER_WORDS[k]));
+    body = (
+      <Stack gap={6} align="flex-start">
+        <Text size="sm" c="yellow">
+          {`No account of yours can pay for ${PROVIDER_WORDS[billing.provider]}.${kinds === '' ? '' : ` ${kinds} can.`}`}
+        </Text>
+        <Button
+          size="xs"
+          variant="default"
+          onClick={() => {
+            void navigate({
+              to: '/settings/$section',
+              params: { section: SettingsSectionKey.Accounts },
+            });
+          }}
+        >
+          Open Settings › Accounts
+        </Button>
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap={2}>
+      <Text size="sm" fw={500}>
+        Charge to
+      </Text>
+      {body}
+    </Stack>
+  );
+}
+
 /**
- * Who a Run bills and what it may spend: the account picker, the estimate from the suite's last run, the cap where
- * the account's spend can be counted, and how it is counted.
+ * Who a Run bills and what it may spend, top to bottom: who it charges, the estimate from the suite's last run,
+ * the cap where the account's spend is read as the run goes, one line when a cap can't be held, and the cost line.
  */
 function Billing({
   billing,
@@ -359,18 +489,22 @@ function Billing({
   readonly onAccount: (id: AccountId) => void;
   readonly onCap: (cap: number | string) => void;
 }) {
-  const account = billing.accounts.find((a) => a.id === billing.accountId) ?? null;
-  const limit = account?.spend === EvalLiveSpend.Live ? keyLimitText(billing) : null;
+  const account = billedAccount(billing);
+  const live = account?.spend === EvalLiveSpend.Live;
+  const limit = live ? keyLimitText(billing) : null;
+  // With no account billed, 10db reads no key's spend either; a suite no account can pay for doesn't run.
+  const noCap = noPayer(billing)
+    ? null
+    : account === null
+      ? NO_CAP_WORDS[EvalLiveSpend.Unmeasured]
+      : NO_CAP_WORDS[account.spend];
   return (
-    <Stack gap={6} data-testid="live-billing">
-      <Text size="sm" fw={600}>
-        {COST_LINE}
-      </Text>
+    <Stack gap="sm" data-testid="live-billing">
       {billing.accounts.length === 0 ? (
-        <Text size="sm">No account to bill, so 10db can't count what this run spends.</Text>
+        <ChargeTo billing={billing} />
       ) : (
         <Select
-          label="Bills"
+          label="Charge to"
           size="sm"
           allowDeselect={false}
           data={billing.accounts.map((a) => ({ value: a.id, label: a.label }))}
@@ -384,30 +518,40 @@ function Billing({
       <Text size="sm">
         {billing.estimateUsd === null
           ? 'No estimate yet'
-          : `Should cost about ${costText(billing.estimateUsd)}, from the last run`}
+          : `About ${costText(billing.estimateUsd)}, from the last run`}
       </Text>
-      {account === null || account.spend === EvalLiveSpend.Unmeasured ? null : (
-        <NumberInput
-          label="Spend cap"
-          size="sm"
-          prefix="$"
-          decimalScale={2}
-          min={0.01}
-          max={EVAL_LIVE_MAX_CAP_USD}
-          step={0.5}
-          value={cap}
-          onChange={onCap}
-          error={
-            capOf(cap) === null ? `A cap from $0.01 to $${String(EVAL_LIVE_MAX_CAP_USD)}` : null
-          }
-        />
-      )}
-      {limit === null ? null : <Text size="sm">{limit}</Text>}
-      {account === null ? null : (
+      {live ? (
+        <Stack gap={4}>
+          <NumberInput
+            label="Stop at"
+            size="sm"
+            prefix="$"
+            decimalScale={2}
+            fixedDecimalScale
+            min={0.01}
+            max={EVAL_LIVE_MAX_CAP_USD}
+            step={0.5}
+            value={cap}
+            onChange={onCap}
+            error={
+              capOf(cap) === null ? `A cap from $0.01 to $${String(EVAL_LIVE_MAX_CAP_USD)}` : null
+            }
+          />
+          {limit === null ? null : (
+            <Text size="xs" c="dimmed">
+              {limit}
+            </Text>
+          )}
+        </Stack>
+      ) : null}
+      {noCap === null ? null : (
         <Text size="sm" c="dimmed">
-          {SPEND_WORDS[account.spend]}
+          {noCap}
         </Text>
       )}
+      <Text size="sm" fw={600}>
+        {COST_LINE}
+      </Text>
     </Stack>
   );
 }
@@ -437,10 +581,10 @@ function Confirm({
   // The cap the builder typed; null until they do, when the window's default stands.
   const [typedCap, setTypedCap] = useState<number | string | null>(null);
   const cap = typedCap ?? billing?.defaultCapUsd ?? '';
-  const accountId = billing?.accountId ?? null;
+  const account = billing === undefined ? null : billedAccount(billing);
   const capUsd = capOf(cap);
-  const capped =
-    billing?.accounts.find((a) => a.id === accountId)?.spend !== EvalLiveSpend.Unmeasured;
+  // Only an account whose spend 10db reads as the run goes holds a cap.
+  const capped = account?.spend === EvalLiveSpend.Live;
   return (
     <ConfirmBody
       preview={preview}
@@ -449,30 +593,32 @@ function Confirm({
         setSeen(preview.previewHash);
       }}
       verb="Run"
+      action={capped && capUsd !== null ? `Run · up to ${capDollars(capUsd)}` : 'Run'}
+      layout={ConfirmLayout.Brief}
       billing={
         billing !== undefined ? (
           <Billing billing={billing} cap={cap} onAccount={onAccount} onCap={setTypedCap} />
         ) : (
-          <Stack gap={6} data-testid="live-billing">
+          <Stack gap="sm" data-testid="live-billing">
+            <Text size="sm" c={billingError === null ? 'dimmed' : 'red'}>
+              {billingError ?? 'Reading which account this charges'}
+            </Text>
             <Text size="sm" fw={600}>
               {COST_LINE}
-            </Text>
-            <Text size="sm" c={billingError === null ? 'dimmed' : 'red'}>
-              {billingError ?? 'Reading which account this bills'}
             </Text>
           </Stack>
         )
       }
-      // Run waits for the account and cap it will post: the builder sees what it bills first.
-      ready={billing !== undefined && (accountId === null || !capped || capUsd !== null)}
+      // Run waits for the account and cap it will post: the builder sees what it charges first.
+      ready={billing !== undefined && !noPayer(billing) && (!capped || capUsd !== null)}
       error={start.isError && !changedRefusal(start.error) ? start.error.message : null}
       pending={start.isPending}
       onGo={() => {
         start.mutate(
           {
             previewHash: seen,
-            ...(accountId === null ? {} : { accountId }),
-            ...(accountId === null || !capped || capUsd === null ? {} : { capUsd }),
+            ...(account === null ? {} : { accountId: account.id }),
+            ...(!capped || capUsd === null ? {} : { capUsd }),
           },
           { onSuccess: onStarted },
         );
@@ -511,7 +657,7 @@ function RunModal({
         setAccount(null);
         onClose();
       }}
-      title="Run live eval"
+      title={`Run ${preview.data?.suiteLabel ?? suiteKey} live`}
       size="lg"
     >
       {run !== null ? (

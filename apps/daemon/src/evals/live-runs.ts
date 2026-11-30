@@ -14,6 +14,7 @@ import {
   type AccountId,
   type EvalLiveBillingAccountDto,
   type EvalLiveBillingDto,
+  type EvalLiveKey,
   type EvalLivePreviewDto,
   type EvalLiveRunDto,
   type EvalLiveRunId,
@@ -49,7 +50,7 @@ import { readOpenRouterKey } from '../judge';
 import type { Logger } from '../log';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from '../preview';
 import type { GateRequest, GateResult, GateRunner } from '../verify';
-import { defaultCapUsd, KEY_LIMIT_READ_MS, SPEND_OF, SPEND_POLL_MS } from './eval-spend';
+import { defaultCapUsd, KEY_LIMIT_READ_MS, PAYS_FOR, SPEND_OF, SPEND_POLL_MS } from './eval-spend';
 import { readEvalManifest } from './manifest-store';
 import { modelEnvValue } from './model-env';
 import type { EvalsService } from './service';
@@ -68,7 +69,11 @@ const REFUSAL_TEXT: Readonly<Record<EvalLiveRefusal | 'shuttingDown' | 'archived
   [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
   [EvalLiveRefusal.SpendUnreadable]:
     "10db could not read this account's spend from OpenRouter, so it could not hold the cap. Try again, or pick another account.",
+  [EvalLiveRefusal.NoAccount]:
+    'None of your accounts can pay for this suite. Add one for its provider in Settings › Accounts.',
 };
+const KEY_UNREADABLE_TEXT =
+  "10db could not read this account's key, so the eval would have none. Check the account in Settings › Accounts, or pick another.";
 const SWEEP_ENDED_TEXT = 'The sweep this run belongs to has ended, so the run does not start.';
 
 /** What a refusal tells the builder; the sweep service speaks with the same words. */
@@ -103,9 +108,16 @@ export function previewHash(
         // Appended only when present, so a suite with no model env hashes as it did before.
         ...(live?.models === undefined ? [] : [live.models]),
         ...(models.length === 0 ? [] : [models]),
+        ...(live === undefined || live.keys.length === 0 ? [] : [{ keys: live.keys }]),
       ]),
     )
     .digest('hex');
+}
+
+/** The key 10db hands the suite's command, or null when it takes none or reads its own from a file. */
+function handedKey(suite: EvalManifestSuite): EvalLiveKey | null {
+  const key = suite.live?.keys[0];
+  return key === undefined || key.envFile !== undefined ? null : key;
 }
 
 export interface EvalLiveRunsDeps {
@@ -285,18 +297,22 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     );
   };
 
-  /** The builder's accounts a Run can bill, with how each counts spend. */
-  const billable = (): EvalLiveBillingAccountDto[] =>
-    listAccounts(state.db).map((a) => ({
-      id: a.id,
-      label: a.label,
-      kind: a.kind,
-      spend: SPEND_OF[a.kind],
-    }));
+  /**
+   * The builder's accounts a Run of the suite can bill, with how each counts spend: those that can pay for the key
+   * 10db hands its command. A suite that takes no key, or reads its own from a file, bills none.
+   */
+  const billable = (suite: EvalManifestSuite): EvalLiveBillingAccountDto[] => {
+    const key = handedKey(suite);
+    if (key === null) return [];
+    const pays = PAYS_FOR[key.provider];
+    return listAccounts(state.db)
+      .filter((a) => pays.includes(a.kind))
+      .map((a) => ({ id: a.id, label: a.label, kind: a.kind, spend: SPEND_OF[a.kind] }));
+  };
 
   /**
-   * The account a Run bills: the one asked for, which must be a live account of the builder's, else the project's,
-   * else the default; null when none of them is live.
+   * The account a Run bills: the one asked for, which must be a live account of the builder's that can pay for the
+   * suite, else the project's, else the default, else the first that can pay; null when none can.
    */
   function accountFor(
     accounts: readonly EvalLiveBillingAccountDto[],
@@ -305,14 +321,17 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   ): EvalLiveBillingAccountDto | null {
     if (asked !== undefined) {
       const found = accounts.find((a) => a.id === asked);
-      if (found === undefined)
+      if (found !== undefined) return found;
+      const row = findAccountRow(state.db, asked);
+      if (row === undefined || row.archived)
         throw new InvalidError('That account is archived or not one of yours');
-      return found;
+      throw new InvalidError("That account can't pay for this suite");
     }
     const fallback = defaultAccountId(state.db);
     return (
       accounts.find((a) => a.id === project.accountId) ??
       accounts.find((a) => a.id === fallback) ??
+      accounts[0] ??
       null
     );
   }
@@ -342,10 +361,11 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
 
   async function billingOf(
     project: ProjectDto,
+    suite: EvalManifestSuite,
     asked: AccountId | undefined,
     estimateUsd: number | null,
   ): Promise<EvalLiveBillingDto> {
-    const accounts = billable();
+    const accounts = billable(suite);
     const account = accountFor(accounts, project, asked);
     let keyLimitUsd: number | null = null;
     let keyLimitRemainingUsd: number | null = null;
@@ -363,8 +383,13 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         }
       }
     }
+    const key = suite.live?.keys[0];
     return {
       accounts,
+      provider: key?.provider ?? null,
+      keyEnv: key?.env ?? null,
+      keyFile: key?.envFile ?? null,
+      payKinds: key === undefined ? [] : [...PAYS_FOR[key.provider]],
       accountId: account?.id ?? null,
       estimateUsd,
       defaultCapUsd: defaultCapUsd(estimateUsd),
@@ -449,7 +474,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     command: string,
     logPath: string,
     timeoutMs: number,
-    extra: Pick<GateRequest, 'signal' | 'onSpawn' | 'modelEnv'>,
+    extra: Pick<GateRequest, 'signal' | 'onSpawn' | 'modelEnv' | 'secretEnv'>,
   ): GateRequest {
     const live = suite.live;
     const docker = (live?.docker ?? false) && project.sandboxDocker;
@@ -616,6 +641,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     ledger: PreviewLedger,
     run: ActiveRun,
     modelEnv: GateRequest['modelEnv'],
+    secretEnv: GateRequest['secretEnv'],
     meter: LiveMeter | null,
   ): Promise<void> {
     if (meter !== null) watchSpend(row, run, meter);
@@ -632,6 +658,8 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
           {
             signal: run.abort.signal,
             ...(modelEnv === undefined ? {} : { modelEnv }),
+            // The billed account's key goes to the run alone; the stop command never gets it.
+            ...(secretEnv === undefined ? {} : { secretEnv }),
             onSpawn: tracking(ledger, (message) => {
               // A paid run no ledger holds would outlive the daemon: end it.
               run.failure ??= `The run's processes could not be tracked, so it was ended: ${message}`;
@@ -708,8 +736,8 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
   return {
     async billing(projectId, suiteKey, accountId) {
       const project = getProject(state.db, projectId);
-      suiteOf(projectId, suiteKey);
-      return billingOf(project, accountId, await lastCostUsd(project, suiteKey));
+      const suite = suiteOf(projectId, suiteKey);
+      return billingOf(project, suite, accountId, await lastCostUsd(project, suiteKey));
     },
 
     async preview(projectId, suiteKey, picked = []) {
@@ -721,6 +749,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       const lastRunCostUsd = await lastCostUsd(project, suiteKey);
       return {
         suiteKey,
+        suiteLabel: suite.label ?? null,
         command: suite.liveCommand ?? '',
         stopCommand: live?.stopCommand ?? null,
         docker: live?.docker ?? false,
@@ -744,16 +773,28 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       const cost = await lastCostUsd(first, suiteKey);
       // The account is settled, and a live-spend account's usage read, before anything is written: a cap 10db
       // can't count from a known start is refused below, once the run is otherwise allowed.
+      // A plain Run hands the billed account's key to a suite that takes one; a sweep's step bills nothing.
+      const firstSuite = suiteOf(projectId, suiteKey);
+      const handed = opts.billing === undefined ? null : handedKey(firstSuite);
       const account =
-        opts.billing === undefined ? null : accountFor(billable(), first, opts.billing.accountId);
-      const capUsd = account === null ? null : (opts.billing?.capUsd ?? defaultCapUsd(cost));
+        opts.billing === undefined
+          ? null
+          : accountFor(billable(firstSuite), first, opts.billing.accountId);
+      // Only a key whose spend 10db reads as the run goes can hold a cap.
+      const capUsd =
+        account?.spend === EvalLiveSpend.Live
+          ? (opts.billing?.capUsd ?? defaultCapUsd(cost))
+          : null;
+      // The key is read once: it is both what the command spends and what the meter reads.
+      const accountKey =
+        account !== null && (handed !== null || capUsd !== null) ? await keyOf(account.id) : null;
       let meter: LiveMeter | null = null;
       let unreadable = false;
-      if (account !== null && capUsd !== null && account.spend === EvalLiveSpend.Live) {
-        const key = await keyOf(account.id);
-        const baselineUsd = key === null ? null : await usageOf(key, KEY_LIMIT_READ_MS);
-        if (key === null || baselineUsd === null) unreadable = true;
-        else meter = { key, baselineUsd, capUsd };
+      if (account !== null && capUsd !== null) {
+        const baselineUsd =
+          accountKey === null ? null : await usageOf(accountKey, KEY_LIMIT_READ_MS);
+        if (accountKey === null || baselineUsd === null) unreadable = true;
+        else meter = { key: accountKey, baselineUsd, capUsd };
       }
       // Nothing below awaits before the run is registered, so a stop that comes during the reads above, or
       // after, finds the run or refuses it: nothing starts once the daemon or the project is stopping.
@@ -785,11 +826,28 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       // Refused above when either is missing.
       if (live === undefined || command === undefined)
         throw new EvalLiveRefused(EvalLiveRefusal.NoLive, REFUSAL_TEXT[EvalLiveRefusal.NoLive]);
+      // The account was picked for the key the shown suite takes; a key changed since is a changed suite.
+      if (JSON.stringify(handedKey(suite)) !== JSON.stringify(handedKey(firstSuite)))
+        throw new EvalLiveRefused(
+          EvalLiveRefusal.ManifestChanged,
+          REFUSAL_TEXT[EvalLiveRefusal.ManifestChanged],
+        );
+      if (handed !== null && account === null)
+        throw new EvalLiveRefused(
+          EvalLiveRefusal.NoAccount,
+          REFUSAL_TEXT[EvalLiveRefusal.NoAccount],
+        );
       if (unreadable)
         throw new EvalLiveRefused(
           EvalLiveRefusal.SpendUnreadable,
           REFUSAL_TEXT[EvalLiveRefusal.SpendUnreadable],
         );
+      if (handed !== null && accountKey === null)
+        throw new EvalLiveRefused(EvalLiveRefusal.NoAccount, KEY_UNREADABLE_TEXT);
+      const secretEnv =
+        handed === null || accountKey === null
+          ? undefined
+          : { name: handed.env, value: accountKey };
       const ledger = openLedger();
       if (ledger === null)
         throw new EvalLiveRefused(
@@ -853,7 +911,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         poll: null,
       };
       active.set(id, run);
-      void execute(started, project, suite, ledger, run, modelEnv, meter)
+      void execute(started, project, suite, ledger, run, modelEnv, secretEnv, meter)
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
           deps.logger.error({ runId: id, err: message }, 'a live eval run could not be settled');
