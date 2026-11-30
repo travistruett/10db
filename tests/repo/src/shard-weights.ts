@@ -32,7 +32,6 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   'apps/desktop/src/views/settings/accounts/account-drawer.test.tsx': 30,
   'apps/daemon/test/builder-mcp.test.ts': 28,
   'apps/desktop/src/views/factory/factory-view.test.tsx': 27,
-  'apps/daemon/src/delivery/pass-settle.test.ts': 26,
   'apps/daemon/src/delivery/worktree-recover.test.ts': 25,
   'apps/daemon/src/daemon/self-update.test.ts': 24,
   'apps/daemon/src/delivery/placement-checkout.test.ts': 24,

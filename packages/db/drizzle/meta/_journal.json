@@ -946,6 +946,13 @@
       "when": 1796067694324,
       "tag": "0134_sparkling_outlaw_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "6",
+      "when": 1796076327696,
+      "tag": "0135_absent_kang",
+      "breakpoints": true
     }
   ]
 }

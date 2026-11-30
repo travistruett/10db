@@ -130,11 +130,6 @@ function CloseLists({ view, preview, choices, onChoices, disabled }: ListsProps)
                     {`+${String(file.added)} −${String(file.removed)}`}
                   </Text>
                 </Group>
-                {file.fromBeforePass ? (
-                  <Text size="xs" c="dimmed">
-                    From before the pass
-                  </Text>
-                ) : null}
               </Stack>
               <Select
                 aria-label={`Where ${file.path} goes`}

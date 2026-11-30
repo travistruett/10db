@@ -82,7 +82,6 @@ function openPass(taskIds: readonly TaskId[]): { pass: PassDto; runs: Workstream
       baseBranch: 'main',
       repo: null,
       taskIds,
-      dirt: [],
     });
     const runs = taskIds.map(
       (id) =>

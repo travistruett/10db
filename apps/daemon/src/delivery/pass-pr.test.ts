@@ -58,7 +58,7 @@ import type { PassReviewDeps } from './pass-review';
 import { scratchBranchName } from './scratch-gate';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
-import { openPassInFolder as openPass } from '../../test/open-pass-in-folder';
+import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.5, §8.3, W6, W8: Open Pull Request pushes the pass's branch and opens a draft on
 // any delivery; the gate then reads the pushed commit in a scratch worktree, never the folder.
@@ -124,8 +124,11 @@ function setup(
   h.git$('push', '-q', 'origin', 'main');
 }
 
+/** The folder of the open pass's copy, where its pages are worked and signed off. */
+let copy = '';
+
 function write(path: string, content: string): void {
-  const file = join(h.repo, path);
+  const file = join(copy, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
 }
@@ -138,12 +141,16 @@ async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people
     { projectId: h.project.id, name: 'Polish pages', taskIds: [settings.id, people.id] },
     { leaseMs: 60_000, putBack: nothingKept },
   );
+  copy = copyFolderOf(h.ctx, opened);
   return { passId: opened.pass.id, settings, people };
 }
 
 /** Signs a page off as its sign-off will: one commit on the pass's branch, its run done. */
 function signOff(task: TaskDto, path: string, content: string): string {
-  const sha = h.commit(path, content);
+  write(path, content);
+  h.gitAt(copy, 'add', path);
+  h.gitAt(copy, 'commit', '-q', '-m', `Add ${path}`);
+  const sha = h.gitAt(copy, 'rev-parse', 'HEAD');
   const run = getTask(h.store.db, task.id).workstreamId;
   if (run === null) throw new Error('the task has no run');
   h.settle(run, 'DONE');
@@ -292,11 +299,11 @@ describe('Open Pull Request', () => {
     );
     expect(h.gh.body(pr?.url ?? '')).toContain('- Settings page');
     expect(h.gh.body(pr?.url ?? '')).not.toContain('People page');
-    // The scratch worktree and its branch are gone; the folder is as the builder left it.
+    // The scratch worktree and its branch are gone; the copy is as the builder left it.
     expect(h.git$('worktree', 'list')).not.toContain('gate-');
     expect(h.git$('branch', '--list', scratchBranchName(passId))).toBe('');
-    expect(h.git$('rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch);
-    expect(h.git$('status', '--porcelain')).toBe('M src/people/page.tsx');
+    expect(h.gitAt(copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch);
+    expect(h.gitAt(copy, 'status', '--porcelain')).toBe('M src/people/page.tsx');
 
     // The restarted daemon knows nothing of the gate it ran, and starts none: the close marks it ready.
     const url = pr?.url ?? '';

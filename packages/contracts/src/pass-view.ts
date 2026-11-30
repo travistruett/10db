@@ -16,8 +16,6 @@ const NamedTask = z.object({ taskId: TaskId, title: z.string() });
 export const PassLackKind = {
   /** The gate needs Docker and the project has it off. */
   DockerOff: 'docker_off',
-  /** The folder's branch has commits the base lacks, which the pull request will carry. */
-  AheadOfBase: 'ahead_of_base',
   /** No app address is set, so Open Page has nowhere to go. */
   NoAppUrl: 'no_app_url',
   /** No changed-files check is set, so a page's turns run unchecked (spec §8.1). */
@@ -33,8 +31,6 @@ export const PassStartPageDto = z.object({
   route: z.string().nullable(),
   /** When a file under the area last changed; null when none is in the repository yet. */
   lastChangedAt: Timestamp.nullable(),
-  /** How many of its files are changed in the folder and would be part of the page's work. */
-  uncommitted: z.int().min(0),
   /** The task that holds the page now; a page taken by a pass waits for it. */
   heldBy: NamedTask.nullable(),
 });
@@ -42,20 +38,14 @@ export type PassStartPageDto = z.infer<typeof PassStartPageDto>;
 
 export const PassLackDto = z.object({
   kind: z.enum(PassLackKind),
-  /** The commits ahead, for `ahead_of_base`. */
-  count: z.int().min(0).nullable(),
-  /** The folder's branch, for `ahead_of_base`. */
-  branch: z.string().nullable(),
 });
 export type PassLackDto = z.infer<typeof PassLackDto>;
 
 /** `GET /projects/:projectId/pass-start`: the picker's pages and what Start Pass says. */
 export const PassStartDto = z.object({
   pages: z.array(PassStartPageDto),
-  /** Changed files in shared areas and elsewhere: they stay as they are. */
-  otherUncommitted: z.int().min(0),
   lacks: z.array(PassLackDto),
-  /** Why a pass cannot open now (an unfinished shared batch, a lane in the folder, a detached HEAD). */
+  /** Why a pass cannot open now: the project has no page area, or a pass is already open. */
   refusal: z.object({ code: z.string(), message: z.string() }).nullable(),
 });
 export type PassStartDto = z.infer<typeof PassStartDto>;

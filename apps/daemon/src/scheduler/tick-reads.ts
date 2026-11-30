@@ -55,8 +55,6 @@ export interface TickReads {
   batch(id: BatchId | null): BatchDto | null;
   /** The pass that still holds the task as a pass task, if any. */
   passOf(task: QueuedTask): PassDto | undefined;
-  /** The project's oldest pass that still holds Your folder, if any. */
-  folderPass(projectId: ProjectId): PassDto | undefined;
   /** Each active project's open, closing or abandoning pass. */
   openPasses(): readonly OpenPass[];
   /** Whether the run has had a session. */
@@ -104,13 +102,6 @@ export function createTickReads(db: DbReader): TickReads {
       if (task.passId === null) return undefined;
       const pass = must(read.passes.get(task.passId), 'pass', task.passId);
       return passHoldsTasks(pass.state) ? pass : undefined;
-    },
-    folderPass(projectId) {
-      return livePasses()
-        .filter((pass) => pass.projectId === projectId)
-        .toSorted((a, b) =>
-          a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0,
-        )[0];
     },
     openPasses() {
       return (active ??= listActiveProjects(db)).flatMap((project) => {

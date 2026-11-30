@@ -20,13 +20,13 @@ export { createDependencyChanges, type DependencyChanges } from './dependency-ch
 export { retireWorktree } from './worktree-cleanup';
 export {
   createPassCopyRuns,
+  PassCopyMissingError,
   passCheckout,
   refuseBeforeReady,
   retryPassCopy,
   type PassCopyDeps,
   type PassCopyRuns,
 } from './pass-copy';
-export { stackOn, stackTarget } from './pass-stack';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
@@ -42,10 +42,7 @@ export {
   newPageTasks,
   openPass,
   passBranchName,
-  passDirtRef,
   refusePassTask,
-  returnBranchProblem,
-  checkPassOpen,
   startPassTasks,
   writePageTasks,
   type NewPageTask,
@@ -124,7 +121,6 @@ export {
   checkoutOf,
   claimScopeOf,
   claimScopeOfBatch,
-  lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';
 export { createWorktreeDependencies } from './worktree-dependencies';
