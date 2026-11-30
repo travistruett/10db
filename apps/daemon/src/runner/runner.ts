@@ -316,6 +316,7 @@ import {
   createHookJudge,
   createLimitNotes,
   createPermissionBroker,
+  createReadRequest,
   raiseGateHostCards,
   createProjectMcpReader,
   failureCauseLine,
@@ -4463,6 +4464,17 @@ export function createRunner(opts: RunnerOptions): Runner {
               task.id,
               id,
               listProjects(db),
+            ),
+            readRequest: createReadRequest(
+              { state: opts.state, inbox: opts.inbox },
+              {
+                projectId: project.id,
+                workstreamId: id,
+                sessionId: session.id,
+                fileAccess: laneSession.fileAccess,
+                signal: abort.signal,
+                agent: provider,
+              },
             ),
           }),
     });

@@ -4,6 +4,7 @@ import {
   EvidenceKind,
   findingNotes,
   JudgeKind,
+  REQUEST_READ_TOOL,
   REVIEW_ROLES,
   SkipKind,
   ToolAccess,
@@ -450,11 +451,17 @@ const READ_INSTRUCTIONS_RULE =
 const INSTRUCTIONS_LOADED_RULE =
   "The repository's agent instructions (AGENTS.md, CLAUDE.md, .claude/rules) and the builder's own are in your system prompt.";
 
+const SANDBOX_REFUSED_RULE =
+  "A command that fails with `Operation not permitted` hit the sandbox: say which path in your handoff, and don't retry it another way.";
+
+/** Codex reads with commands, which raise no card when refused, so it asks for a folder outside its copy by name. */
+const CODEX_READS_RULE = `A file outside your copy that a command can't read: ask for its folder with \`mcp__10db__${REQUEST_READ_TOOL}\` (path and why). 10db shows the builder one card; don't wait, carry on, and a later session reads it once they allow it.`;
+
 /** Beside the commands line in a sandboxed session. */
 const SANDBOX_RULES = [
   READ_INSTRUCTIONS_RULE,
   TEMP_FILES_RULE,
-  "A command that fails with `Operation not permitted` hit the sandbox: say which path in your handoff, and don't retry it another way.",
+  SANDBOX_REFUSED_RULE,
   AUTO_MODE_RULE,
   CLAUDE_HOSTS_RULE,
 ];
@@ -660,6 +667,7 @@ function sandboxRulesFor(provider: Provider, setup: SetupLines): readonly string
       return withSetupLines(
         SANDBOX_RULES.flatMap((line) => {
           if (line === AUTO_MODE_RULE) return setup.attended ? [] : [SKIPPED_RULE];
+          if (line === SANDBOX_REFUSED_RULE) return [line, CODEX_READS_RULE];
           if (line === CLAUDE_HOSTS_RULE)
             return [CODEX_HOSTS_RULE, ...(setup.webJudged ? [CODEX_WEB_RULE] : [])];
           return [line];
