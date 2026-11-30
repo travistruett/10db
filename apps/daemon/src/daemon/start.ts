@@ -4605,6 +4605,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await appStart?.stop();
       // The dev server 10db started ends with it; a builder's own is never 10db's to stop.
       await preview?.stop();
+      // The copy runs and the app starts are aborted before each app stops, so a start cut short by
+      // shutdown reads as stopped, not failed, and goes on after the restart (spec §10).
+      passCopies.stopAll();
+      passAppsStopped.abort();
       await Promise.all(listLivePasses(state.db).map((pass) => passApps.stop(pass.id)));
       await worktreePreviews.stop();
       // Each live eval run ends `interrupted` and its stop command runs, before the store closes. The
@@ -4620,8 +4624,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // Aborts a shipping gate and any git or gh child; the batch stays SHIPPING for recovery.
       // Before the delivery jobs: a takeover's open or opener ends, so nothing waits on the terminal.
       await takeover.stop();
-      passCopies.stopAll();
-      passAppsStopped.abort();
       await Promise.all([deliveryJobs.stop(), selfUpdateStopped]);
       benchmarks.stop();
       creditsWatch.stop();
