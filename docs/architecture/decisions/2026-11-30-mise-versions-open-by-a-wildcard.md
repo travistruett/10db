@@ -1,6 +1,9 @@
 # A lane opens mise's versions by a wildcard over the version, never reaching `etc` or `lib`
 
 - **Date:** 2026-11-30
+- **Builder's call:** awaiting the builder's agreement. This replaces the task's proposed route (open
+  mise's `installs` whole and deny `etc` and the npmrcs by glob) and keeps the rule "never open a dir
+  whole and deny secrets inside it". The builder's answer replaces this line.
 
 ## Decision
 
@@ -23,6 +26,15 @@ The lane, gate and MCP sandbox profiles grant toolchain installs by read pattern
   match. `toolchainAccess` refuses one that reaches a toolchain secret.
 - Codex takes no glob to allow, so its lane permissions grant each path a pattern matches when the session
   starts (`expandReadPattern`), the same paths it got before.
+- Each base whose versions open by pattern also yields secret patterns (`ToolchainAccess.secretPatterns`):
+  `R/*/*/etc` and `R/*/*/lib/node_modules/npm/npmrc`, derived from the npmrc list, never written out. They
+  never go into srt's settings, whose `denyRead` takes no glob and where the kernel already keeps them
+  closed. They go to Claude Code's Read rules (`Read(//R/*/*/etc)` and its `/**`), the file-access judge
+  (`FileAccessContext.secretPatterns`, matched with case folded) and Codex, as `deny` globs with each
+  letter of the names a class of both cases (`R/*/*/[Ee][Tt][Cc]`).
+- `buildLaneProfile` drops a `denyWrite` entry that lies under another entry's real path, since srt denies
+  a subpath. It keeps one when either is a link or doesn't resolve, or when a writable path lies at or
+  under the covering entry, where Codex's narrowing of a deny inside a writable root would differ.
 
 ## Why
 
@@ -35,7 +47,20 @@ What that opens beyond the old profile, under Claude Code and srt only: a versio
 its top-level entries readable when their names start with a character of `S` or one of the longer starts,
 and its directory lists. Its `etc`, its `lib` and both npmrcs stay closed by construction: no pattern can
 match them, and a profile with one that would is refused. A later `lib` opens at the next session, which
-grants it by name. Codex already read later versions mid-session (it opens each listed dir whole).
+grants it by name. Codex reads later versions mid-session (it opens each listed dir whole), so the
+secret patterns close their `etc` and npmrcs there, and to the file tools, which judge by path.
+
+Codex 0.167.0 compiles a deny glob into its Seatbelt profile as a regex (`(deny file-read* (regex …))`,
+seen in the binary's strings), so a path made after the session starts matches too; on Linux and Windows
+it expands globs by a scan instead. A lane can't nest Seatbelt to probe it, so whether its `*` crosses `/`
+is unconfirmed: if it does, the deny also closes an `etc` deeper in a version, which no toolchain command
+here needs. `apps/daemon/test/codex.live.test.ts` plants a version after the profile is built and checks
+both npmrcs refused and node running; `apps/daemon/test/lane-sandbox.live.test.ts` does the same under
+Claude Code, for every version on the builder's Mac, with `mise ls` and each tool's shim.
+
+`denyWrite` holds one entry per other worktree and its git state; with each worktree's `.git` file and its
+`<common>/worktrees/<name>` folded under the worktree and the common dir, it stays near one entry per live
+worktree. A Mac with more than about 45 live worktrees would still pass 50.
 
 srt's globs take only `*`, `**` and `[set]`, with no negation or braces, so "every name but `etc` and `lib`"
 is written as a set of first characters plus a few longer starts. Seatbelt is treated as case-insensitive,
@@ -46,6 +71,9 @@ Turned down:
 - Granting a whole version and denying its secrets: the npmrcs of every version would be in reach and
   `denyRead` would grow again by two per version.
 - A pattern per version: still over 50 on the builder's Mac and growing with installs.
+- Opening `installs` whole and denying `installs/*/*/etc` and the npmrcs by glob in `denyRead`: it would
+  end the rule above, and Claude Code silently drops the whole sandbox on a `denyRead` value it can't
+  parse, so it needed proof outside a lane first. The read patterns get the same count with no glob deny.
 
 An alias link that leads outside the granted reads matches `R/*/*` too. On macOS a granted link opens only
 the link, never what lies under its target, so nothing opens through it. srt's Linux path expands globs and
@@ -53,4 +81,5 @@ could bind the target there; 10db's lanes run on macOS only.
 
 `apps/daemon/test/gate-toolchains.seatbelt.test.ts` holds it against the kernel: every toolchain still
 runs, every npmrc (in another case too), age key and cargo credential stays closed, a later version opens
-with its `etc` and `lib` closed, and both lists stay within 50, on a fake home and on the builder's own.
+with its `etc` and `lib` closed, and allowRead, denyRead and denyWrite stay within 50, on a fake home and
+on the builder's own with every worktree of this repo as a checkout.
