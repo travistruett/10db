@@ -159,7 +159,7 @@ export function AreasSection({ project }: { readonly project: ProjectDto }) {
                 setSuggesting(true);
               }}
             >
-              Suggest from the repository…
+              Suggest from the Repository
             </Menu.Item>
           </SplitButton>
         }

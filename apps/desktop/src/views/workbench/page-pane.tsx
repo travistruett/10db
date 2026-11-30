@@ -160,22 +160,29 @@ export function PagePane(props: PagePaneProps) {
               text={page.route === null ? row.state.line : `${row.state.line} · ${page.route}`}
             />
           }
-          actions={pageActions}
         />
       ) : null}
       <ConversationLayout
         label={page.label}
-        // While the panel is drawn the page's actions are the title row's; otherwise they are the pane's bar.
+        // The page's actions are the pane's own bar, under the title row, which holds only the title and
+        // its state, as every view's does; with no panel the bar names the page too.
         header={
-          header ??
-          (panelShown ? undefined : (
-            <Group px="md" py={6} gap="xs" justify="space-between" wrap="wrap">
-              <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
-                {page.label}
-              </Text>
+          header ?? (
+            <Group
+              px="md"
+              py={6}
+              gap="xs"
+              justify={panelShown ? 'flex-end' : 'space-between'}
+              wrap="wrap"
+            >
+              {panelShown ? null : (
+                <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
+                  {page.label}
+                </Text>
+              )}
               {pageActions}
             </Group>
-          ))
+          )
         }
         footer={
           <>

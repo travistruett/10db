@@ -5,6 +5,7 @@ import {
   withSplits,
   type AreaDef,
   type PageRow,
+  type ProjectDto,
   type ProjectPatch,
   type WorkbenchSetupDto,
 } from '@10db/contracts';
@@ -32,6 +33,22 @@ export function suggestionCount(setup: WorkbenchSetupDto): number {
 /** The pages the repository has that the project lacks, less those the builder left out before. */
 export function newPagesOf(setup: WorkbenchSetupDto, leftOut: readonly string[]): PageRow[] {
   return setup.areas.pages.filter((page) => !leftOut.includes(page.name));
+}
+
+/**
+ * The setup as it stands once `saved` is the project: a new page that is now one of its areas, or that
+ * it leaves out, is no longer new.
+ */
+export function settledSetup(
+  setup: WorkbenchSetupDto,
+  saved: Pick<ProjectDto, 'areas' | 'leftOutPages'>,
+): WorkbenchSetupDto {
+  const settled = (name: string) =>
+    saved.leftOutPages.includes(name) || saved.areas.some((area) => area.name === name);
+  return {
+    ...setup,
+    areas: { ...setup.areas, pages: setup.areas.pages.filter((page) => !settled(page.name)) },
+  };
 }
 
 /**

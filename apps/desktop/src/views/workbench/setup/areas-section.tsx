@@ -7,16 +7,18 @@ import {
   type SplitRow,
   type WorkbenchSetupAreas,
 } from '@10db/contracts';
-import { Button, Checkbox, Code, Collapse, Group, Stack, Text } from '@mantine/core';
+import { Button, Code, Collapse, Group, Stack, Text } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useId, useState } from 'react';
 import { CountBadge } from '../../../shell/count-badge';
+import { TickCard, TickRow } from '../tick-list';
 import { areasSummary } from './setup-rules';
 
-export interface PageRowsProps {
+export interface SuggestionRowsProps {
   readonly pages: readonly PageRow[];
+  readonly splits: readonly SplitRow[];
   readonly unticked: readonly string[];
-  readonly onTick: (page: string, ticked: boolean) => void;
+  readonly onTick: (name: string, ticked: boolean) => void;
 }
 
 const SHOWN_FOLDERS = 2;
@@ -28,86 +30,58 @@ function foldersLine(folders: readonly string[]): string {
   return more > 0 ? `${shown} and ${String(more)} more` : shown;
 }
 
-/**
- * A row per new page the builder may untick, named by the label it will save and its area name. A page
- * unticked here is left out: it is not made, and not asked for again.
- */
-export function PageRows({ pages, unticked, onTick }: PageRowsProps) {
-  if (pages.length === 0) return null;
-  return (
-    <Stack gap="xs">
-      {pages.map((page) => (
-        <Checkbox
-          key={page.name}
-          checked={!unticked.includes(page.name)}
-          onChange={(event) => {
-            onTick(page.name, event.currentTarget.checked);
-          }}
-          label={
-            <>
-              {`Make ${pageLabel(page)} (`}
-              <Code>{page.name}</Code>
-              {`)${
-                page.route === undefined
-                  ? ' a page, which no single path shows'
-                  : ` a page at ${page.route}`
-              }`}
-            </>
-          }
-          description={foldersLine(page.folders)}
-        />
-      ))}
-    </Stack>
-  );
-}
-
 const SHOWN_PARTS = 3;
 
+/** What a split makes, and what its open tasks get: "server (core), api, web and 1 more · 2 open tasks get all of them". */
+function splitLine(row: SplitRow): string {
+  const [core, ...parts] = row.into;
+  const shown = parts.slice(0, SHOWN_PARTS).map((p) => p.name);
+  const more = parts.length - shown.length;
+  const tasks =
+    row.tasks === 0
+      ? ''
+      : ` · ${String(row.tasks)} open ${row.tasks === 1 ? 'task gets' : 'tasks get'} all of them`;
+  return `${core?.name ?? row.from} (core), ${shown.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}${tasks}`;
+}
+
 /**
- * A row per area open tasks name that splits along its packages: ticked, it becomes its core and one
- * area per package, and every open task naming it names all of them, so none loses a file.
+ * The setup's suggestions in one bordered card, as the start page lists its pages: a row per new page,
+ * named by the label it will save, with its route and folders, and a row per area that splits along its
+ * packages (every open task naming it then names all the parts, so none loses a file). A page unticked
+ * here is left out: it is not made, and not asked for again.
  */
-export function SplitRows({
-  splits,
-  unticked,
-  onTick,
-}: {
-  readonly splits: readonly SplitRow[];
-  readonly unticked: readonly string[];
-  readonly onTick: (from: string, ticked: boolean) => void;
-}) {
-  if (splits.length === 0) return null;
+export function SuggestionRows({ pages, splits, unticked, onTick }: SuggestionRowsProps) {
+  if (pages.length === 0 && splits.length === 0) return null;
   return (
-    <Stack gap="xs">
-      {splits.map((row) => {
-        const [core, ...parts] = row.into;
-        const shown = parts.slice(0, SHOWN_PARTS).map((p) => p.name);
-        const more = parts.length - shown.length;
-        return (
-          <Checkbox
-            key={row.from}
-            checked={!unticked.includes(row.from)}
-            onChange={(event) => {
-              onTick(row.from, event.currentTarget.checked);
+    <TickCard>
+      {[
+        ...pages.map((page) => (
+          <TickRow
+            key={page.name}
+            label={pageLabel(page)}
+            checked={!unticked.includes(page.name)}
+            disabled={false}
+            onChange={(on) => {
+              onTick(page.name, on);
             }}
-            label={
-              <>
-                {'Split '}
-                <Code>{row.from}</Code>
-                {` into ${String(row.into.length)} areas, one per package`}
-              </>
-            }
-            description={`${core?.name ?? row.from} (core), ${shown.join(', ')}${
-              more > 0 ? ` and ${String(more)} more` : ''
-            }${
-              row.tasks === 0
-                ? ''
-                : ` · ${String(row.tasks)} open ${row.tasks === 1 ? 'task gets' : 'tasks get'} all of them`
-            }`}
+            detail={page.route ?? null}
+            notes={[foldersLine(page.folders)]}
           />
-        );
-      })}
-    </Stack>
+        )),
+        ...splits.map((row) => (
+          <TickRow
+            key={`split:${row.from}`}
+            label={`Split ${row.from} into ${String(row.into.length)} areas, one per package`}
+            checked={!unticked.includes(row.from)}
+            disabled={false}
+            onChange={(on) => {
+              onTick(row.from, on);
+            }}
+            notes={[splitLine(row)]}
+          />
+        )),
+      ]}
+    </TickCard>
   );
 }
 
@@ -156,8 +130,12 @@ export function AreasSection({
   return (
     <Stack gap="sm" component="section" aria-label="Areas">
       {summarized ? null : <Text size="sm">{areasSummary(project.areas, result)}</Text>}
-      <PageRows pages={areas.pages} unticked={unticked} onTick={onTick} />
-      <SplitRows splits={areas.splits} unticked={unticked} onTick={onTick} />
+      <SuggestionRows
+        pages={areas.pages}
+        splits={areas.splits}
+        unticked={unticked}
+        onTick={onTick}
+      />
       {folds.length === 0 ? null : (
         <Group gap="xs">
           {folds.map((fold) => (
