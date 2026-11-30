@@ -423,7 +423,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
   return {
     async forSession(input) {
       const now = (): number => deps.clock?.now().getTime() ?? Date.now();
-      // A container the engine created before this is never the session's.
+      // A container that last started before this is never the session's.
       const sessionStart = now();
       const roots: SessionRoots = { temp: input.tempRoot ?? tmpRoot, files: filesRoot };
       // The session's own root is one lanes write, whether or not the daemon listed it.
@@ -526,9 +526,10 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           },
         });
         // A container the session's commands started runs in the engine, outside every process
-        // tree. One tied to the temp dir, or to the checkout when that is the session's own copy, is
-        // stopped (never removed); one tied only to a folder others share is named in the log, since
-        // the builder runs their own containers there.
+        // tree. One tied to the temp dir, or bind-mounting the checkout when that is the session's own
+        // copy, is stopped (never removed). One tied only to a folder others share is named in the
+        // log, since the builder runs their own containers there; so is a compose stack in the
+        // checkout, which the task's later steps reuse and a read-only step could not start again.
         const engine = docker === null ? null : (deps.containers ?? socketEngine)(docker.sockets);
         const ownCopy =
           input.copyId != null ||
@@ -546,7 +547,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
           if (ending.named.length > 0)
             deps.log?.warn(
               { projectId: input.project.id, containers: ending.named.map(containerLabel) },
-              'a lane session started containers in a folder others share, so they were left running',
+              'a lane session started containers that were left running: a compose stack in its checkout, which later steps reuse, or containers in a folder others share',
             );
           if (ending.failures.length > 0 && !engineTold) {
             engineTold = true;
@@ -558,7 +559,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
                   err: error instanceof Error ? error.message : String(error),
                 })),
               },
-              'the container engine could not list or stop what a lane session started, so those containers may still run',
+              'the container engine could not list, inspect or stop what a lane session started, so those containers may still run',
             );
           }
         };
@@ -734,7 +735,7 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             markedAt ??= now();
             watch.markOwn();
           },
-          // A turn's containers are those created since the mark, so one the session's own start
+          // A turn's containers are those started since the mark, so one the session's own start
           // brought up (a Docker-based MCP server) runs on until the session ends.
           async endJobs() {
             try {

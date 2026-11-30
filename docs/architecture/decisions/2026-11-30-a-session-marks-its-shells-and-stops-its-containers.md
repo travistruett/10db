@@ -17,18 +17,20 @@
   a turn (`endJobs`) and of the session (`endProcesses`) lists the running containers over each engine
   socket (`node:http`, never the docker CLI). This runs after the process watch, whether or not the watch
   failed. A container counts as the session's when both hold:
-  - it was created since the session started (`endProcesses`) or since `markOwn` (`endJobs`), with 2 s
-    slack for the engine's clock;
   - it is tied to the session's ground by a bind-mount source (`/host_mnt` stripped) or by the compose label
-    `com.docker.compose.project.working_dir`.
+    `com.docker.compose.project.working_dir`;
+  - it last started (`State.StartedAt` from `GET /containers/{id}/json`, asked only for tied containers)
+    since the session started (`endProcesses`) or since `markOwn` (`endJobs`), with 2 s slack for the
+    engine's clock.
 
   Then:
 
-  - **Stopped** (`POST /containers/{id}/stop?t=5`, never removed): one tied to the temp dir, or to the
-    checkout when that is the session's own copy (a batch's `copyId`, or a checkout under `worktreeRoot`).
-  - **Named in one log warning** and left running: one tied only to a checkout in a shared folder (Your
-    folder).
-  - An engine that can't list or stop is logged once per session, and nothing else happens.
+  - **Stopped** (`POST /containers/{id}/stop?t=5`, never removed): one tied to the temp dir, or one that
+    bind-mounts the checkout when that is the session's own copy (a batch's `copyId`, or a checkout under
+    `worktreeRoot`).
+  - **Named in one log warning** and left running: a compose stack whose project folder is in the checkout,
+    own copy or not, and anything tied only to a checkout in a shared folder (Your folder).
+  - An engine that can't list, inspect or stop is logged once per session, and nothing else happens.
 
 - **Every provider runs the container part.** Codex lanes use the same `LaneSession`. Their shells source no
   env file, so a Codex lane's `nohup` job is not marked yet; a follow-up task closes that.
@@ -48,6 +50,17 @@ rather than removing keeps the change undoable (`docker start`).
 The builder runs `docker compose up` in Your folder too, and a chat session works there. A container tied
 only to that folder could be the builder's, so it is named, not stopped.
 
+The start time, not the listing's `Created`, says who started a container. A stopped container keeps its
+creation time, and the next `docker compose up` or `docker start` starts it again; judged by `Created`, the
+stop would work once per container and never again.
+
+A compose stack in the session's own copy is left running because the task's next steps use it. The lane
+prompt tells a step to start a stack that later steps should reuse from the copy
+(`specs/2026-11-23-10db-lane-browser-design.md`), review and QA steps are read-only and get no engine
+socket, and the lane browser reaches only the ports a running container publishes. Stopping it at each
+session's end would leave browser QA of a Docker app with nothing to open. A bare `docker run` that mounts
+the copy has no such reuse and is stopped.
+
 Turns use the mark time, not the session start: a Docker-based MCP server the session started before its
 first command must run on until the session ends.
 
@@ -65,5 +78,7 @@ Turned down:
 - A Codex lane's shells carry no mark.
 - A batch's lanes share one copy under `worktreeRoot`. A container another lane of the batch started in the
   same window, tied to that copy, can be stopped by this session's end. It can be started again.
-- A container named in a shared folder is told only to the daemon log, not to the builder.
+- A compose stack in a task's copy runs on after the task's last session, until the builder stops it or
+  the engine does. A follow-up stops it when the copy is retired.
+- A container named in the log is told only to the daemon log, not to the builder.
 - A script that reuses fd 9 drops the mark for its own subtree.

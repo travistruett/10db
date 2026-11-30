@@ -6,20 +6,22 @@ import { isEqualOrUnder } from './protected-reads';
 /**
  * The containers a session's commands started with the project's Docker switch on. They run in the
  * engine, outside every process tree, so the process watch never sees them. At a turn's or the
- * session's end, a running container created since then that is tied to the session's own ground (a
+ * session's end, a running container started since then that is tied to the session's own ground (a
  * bind mount from, or a compose project in, its temp dir or its own copy) is stopped, never removed,
- * so `docker start` brings it back. One tied only to a folder others share (Your folder) is named in
- * the log instead: the builder runs their own `docker compose up` there. The engine is asked over its
- * socket directly; no docker CLI runs, so nothing reads a config the lane could write.
+ * so `docker start` brings it back. It is judged by when it last started, not when it was created:
+ * a stopped container is started again by the next `docker compose up` or `docker start`. Two kinds
+ * are named in the log instead and left running: one tied only to a folder others share (Your
+ * folder), where the builder runs their own `docker compose up`, and a compose stack in the
+ * checkout, which the task's later steps reuse (the lane browser reaches the ports it publishes).
+ * The engine is asked over its socket directly; no docker CLI runs, so nothing reads a config the
+ * lane could write.
  */
 
-/** One running container, as far as the rule reads it. */
-export interface EngineContainer {
+/** One running container as the engine lists it. */
+export interface ListedContainer {
   readonly id: string;
   readonly names: readonly string[];
   readonly image: string;
-  /** When the engine created it, in unix seconds. */
-  readonly createdAt: number;
   /** Its bind mounts' host paths. */
   readonly binds: readonly string[];
   /** The folder of the compose project it belongs to, if any. */
@@ -28,26 +30,32 @@ export interface EngineContainer {
   readonly socket: string;
 }
 
+/** A listed container and when it last started, in ms. */
+export interface EngineContainer extends ListedContainer {
+  readonly startedAt: number;
+}
+
 const BIND_MOUNT = 'bind';
 /** The label compose sets on each container to the folder its project file is in. */
 const COMPOSE_WORKING_DIR = 'com.docker.compose.project.working_dir';
 /** Docker Desktop's prefix for a host path inside its VM. */
 const HOST_MNT = '/host_mnt';
 /** How far the engine's clock may run behind the daemon's. */
-const CLOCK_SLACK_S = 2;
+const CLOCK_SLACK_MS = 2_000;
 
 const ContainerListSchema = z.array(
   z.object({
     Id: z.string().min(1),
     Names: z.array(z.string()).nullish(),
     Image: z.string().nullish(),
-    Created: z.number(),
     Mounts: z
       .array(z.object({ Type: z.string().nullish(), Source: z.string().nullish() }))
       .nullish(),
     Labels: z.record(z.string(), z.string()).nullish(),
   }),
 );
+
+const ContainerStateSchema = z.object({ State: z.object({ StartedAt: z.string().min(1) }) });
 
 /** A host path as the engine reports it, without Docker Desktop's VM prefix. */
 function hostPath(source: string): string {
@@ -56,18 +64,28 @@ function hostPath(source: string): string {
 }
 
 /** The engine's `GET /containers/json` answer, read from `socket`. Throws when it is not a list. */
-export function parseContainerList(body: unknown, socket: string): EngineContainer[] {
+export function parseContainerList(body: unknown, socket: string): ListedContainer[] {
   return ContainerListSchema.parse(body).map((row) => ({
     id: row.Id,
     names: row.Names ?? [],
     image: row.Image ?? '',
-    createdAt: row.Created,
     binds: (row.Mounts ?? [])
       .filter((mount) => mount.Type === BIND_MOUNT && typeof mount.Source === 'string')
       .map((mount) => hostPath(mount.Source ?? '')),
     composeDir: row.Labels?.[COMPOSE_WORKING_DIR] ?? null,
     socket,
   }));
+}
+
+/**
+ * When a container last started, in ms, from the engine's `GET /containers/{id}/json` answer. The
+ * listing's `Created` is when it was first made, which a restart never changes. Throws when the
+ * answer holds no time.
+ */
+export function parseStartedAt(body: unknown): number {
+  const startedAt = Date.parse(ContainerStateSchema.parse(body).State.StartedAt);
+  if (Number.isNaN(startedAt)) throw new ContainerEngineError('the start time is no date');
+  return startedAt;
 }
 
 /** What a session's containers are judged against. */
@@ -78,7 +96,10 @@ export interface ContainerScope {
   readonly checkout: readonly string[];
   /** The session's own temp dir, as written and by real path. */
   readonly tempDirs: readonly string[];
-  /** Whether the checkout is the session's own copy rather than a folder others share. */
+  /**
+   * Whether the checkout is the session's own copy rather than a folder others share. A container
+   * that only bind-mounts an own copy is stopped; a compose stack in the checkout is named either way.
+   */
   readonly ownCopy: boolean;
 }
 
@@ -87,24 +108,35 @@ export interface ContainerVerdict {
   readonly name: readonly EngineContainer[];
 }
 
+const ContainerTie = { Stop: 'stop', Name: 'name' } as const;
+type ContainerTie = (typeof ContainerTie)[keyof typeof ContainerTie];
+
+/** What ties `container` to the session's ground, whenever it started; null when nothing does. */
+function tieOf(container: ListedContainer, scope: ContainerScope): ContainerTie | null {
+  const under = (paths: readonly string[], roots: readonly string[]): boolean =>
+    paths.some((path) => roots.some((root) => isEqualOrUnder(path, root)));
+  const compose = container.composeDir === null ? [] : [container.composeDir];
+  // A stack started from the checkout is the one the task's later steps reuse, whatever it mounts.
+  if (under(compose, scope.checkout)) return ContainerTie.Name;
+  const ties = [...container.binds, ...compose];
+  if (under(ties, scope.tempDirs)) return ContainerTie.Stop;
+  if (under(ties, scope.checkout)) return scope.ownCopy ? ContainerTie.Stop : ContainerTie.Name;
+  return null;
+}
+
 /** Which of `list` the session started, and of those, which to stop and which only to name. */
 export function sessionContainers(
   list: readonly EngineContainer[],
   scope: ContainerScope,
 ): ContainerVerdict {
-  const since = scope.since / 1000 - CLOCK_SLACK_S;
+  const since = scope.since - CLOCK_SLACK_MS;
   const stop: EngineContainer[] = [];
   const name: EngineContainer[] = [];
   for (const container of list) {
-    if (container.createdAt < since) continue;
-    const ties = [
-      ...container.binds,
-      ...(container.composeDir === null ? [] : [container.composeDir]),
-    ];
-    const tied = (roots: readonly string[]): boolean =>
-      ties.some((path) => roots.some((root) => isEqualOrUnder(path, root)));
-    if (tied(scope.tempDirs)) stop.push(container);
-    else if (tied(scope.checkout)) (scope.ownCopy ? stop : name).push(container);
+    if (container.startedAt < since) continue;
+    const tie = tieOf(container, scope);
+    if (tie === ContainerTie.Stop) stop.push(container);
+    else if (tie === ContainerTie.Name) name.push(container);
   }
   return { stop, name };
 }
@@ -113,11 +145,13 @@ export function sessionContainers(
 export interface ContainerEngine {
   /** The running containers of every engine that answered, and the sockets that failed. */
   list(): Promise<{
-    readonly containers: readonly EngineContainer[];
+    readonly containers: readonly ListedContainer[];
     readonly failed: readonly { readonly socket: string; readonly error: unknown }[];
   }>;
+  /** When one container last started, in ms; null when it is gone. */
+  startedAt(container: ListedContainer): Promise<number | null>;
   /** Stops one container, through the socket it was listed on. */
-  stop(container: EngineContainer): Promise<void>;
+  stop(container: ListedContainer): Promise<void>;
 }
 
 /** What the engine could not do over its socket. */
@@ -126,6 +160,7 @@ export class ContainerEngineError extends Error {
 }
 
 const LIST_PATH = '/containers/json';
+const inspectPath = (id: string): string => `/containers/${encodeURIComponent(id)}/json`;
 const stopPath = (id: string): string => `/containers/${encodeURIComponent(id)}/stop?t=5`;
 const LIST_TIMEOUT_MS = 3_000;
 /** The engine waits up to the `t=5` it is given before it kills a container. */
@@ -195,7 +230,7 @@ function distinctSockets(sockets: readonly string[]): string[] {
 export function socketEngine(sockets: readonly string[]): ContainerEngine {
   return {
     async list() {
-      const containers: EngineContainer[] = [];
+      const containers: ListedContainer[] = [];
       const failed: { socket: string; error: unknown }[] = [];
       for (const socket of distinctSockets(sockets)) {
         try {
@@ -209,6 +244,18 @@ export function socketEngine(sockets: readonly string[]): ContainerEngine {
         }
       }
       return { containers, failed };
+    },
+    async startedAt(container) {
+      const { status, body } = await call(
+        container.socket,
+        'GET',
+        inspectPath(container.id),
+        LIST_TIMEOUT_MS,
+      );
+      if (status === 404) return null;
+      if (status !== 200) throw new ContainerEngineError(`inspect answered ${String(status)}`);
+      // The engine's JSON is parsed by the schema in `parseStartedAt`.
+      return parseStartedAt(JSON.parse(body) as unknown);
     },
     async stop(container) {
       const { status } = await call(
@@ -229,7 +276,7 @@ export function socketEngine(sockets: readonly string[]): ContainerEngine {
 export interface ContainerEnding {
   readonly stopped: readonly EngineContainer[];
   readonly named: readonly EngineContainer[];
-  /** Containers it could not stop, and sockets it could not list. */
+  /** Containers it could not inspect or stop, and sockets it could not list. */
   readonly failures: readonly { readonly what: string; readonly error: unknown }[];
 }
 
@@ -245,7 +292,18 @@ export async function endSessionContainers(
     return { stopped: [], named: [], failures: [{ what: 'the engine', error }] };
   }
   const failures = listing.failed.map((f) => ({ what: f.socket, error: f.error }));
-  const verdict = sessionContainers(listing.containers, scope);
+  // Only a container tied to the session's ground is asked for its start time.
+  const tied: EngineContainer[] = [];
+  for (const container of listing.containers) {
+    if (tieOf(container, scope) === null) continue;
+    try {
+      const startedAt = await engine.startedAt(container);
+      if (startedAt !== null) tied.push({ ...container, startedAt });
+    } catch (error) {
+      failures.push({ what: container.names[0] ?? container.id, error });
+    }
+  }
+  const verdict = sessionContainers(tied, scope);
   const stopped: EngineContainer[] = [];
   for (const container of verdict.stop) {
     try {
