@@ -471,9 +471,14 @@ export const McpToolOutputs = {
   // A result recorded before self-filing or principles has neither id; it still parses.
   propose: z.object({
     proposalId: ProposalId,
-    /** The task 10db filed to the Icebox by itself; null when a card was raised for a person. */
+    /**
+     * The task 10db filed to the Icebox by itself, or the open task the proposal repeats; null when a card
+     * was raised for a person.
+     */
     taskId: TaskId.nullable().default(null),
     principleId: PrincipleId.nullable().default(null),
+    /** What 10db did with a proposal that repeats open work; null when it raised a card or filed it. */
+    note: z.string().nullable().default(null),
   }),
   report_deviation: z.object({
     deviationId: DeviationId,

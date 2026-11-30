@@ -62,6 +62,12 @@ export {
   proposalFiling,
   raisedAsCardLine,
 } from './proposal-task';
+export {
+  ASKED_BY_LANES_DETAIL,
+  JOINED_PROPOSALS_DETAIL,
+  joinProposalCard,
+  joinedProposalIds,
+} from './proposal-join';
 export { createParkAnswers } from './park-answer';
 export { createPermissionBroker, type WaitObserver } from './permission-broker';
 export { withdrawStaleConversationCards } from './conversation-cards';
