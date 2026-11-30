@@ -18,6 +18,20 @@ export interface RanCommand {
   readonly exitCode: number | null;
 }
 
+/**
+ * The script inside a shell invocation (`/bin/zsh -lc '<script>'`), which is how Codex can record a command,
+ * else the command as it is. Only a plain one-quoted or double-quoted script is unwrapped.
+ */
+export function unwrapShell(command: string): string {
+  const wrapped = /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+-[a-z]*c[a-z]*\s+(['"])([\s\S]*)\1\s*$/.exec(
+    command.trim(),
+  );
+  if (wrapped === null) return command;
+  const [, quote, script] = wrapped;
+  if (script === undefined) return command;
+  return quote === "'" ? script.replace(/'\\''/g, "'") : script.replace(/\\(["\\$`])/g, '$1');
+}
+
 /** The session's Bash calls that ran (not denied, not still running), oldest first. */
 export function ranCommands(db: DbReader, taskId: TaskId): RanCommand[] {
   const conversation = conversationOf(db, { kind: ConversationOwnerKind.Task, id: taskId });
@@ -29,6 +43,6 @@ export function ranCommands(db: DbReader, taskId: TaskId): RanCommand[] {
     if (!call.success || call.data.kind !== ToolCallKind.Command) return [];
     if (call.data.status === ToolCallStatus.Denied || call.data.status === ToolCallStatus.Running)
       return [];
-    return [{ command: call.data.command, exitCode: call.data.exitCode }];
+    return [{ command: unwrapShell(call.data.command), exitCode: call.data.exitCode }];
   });
 }

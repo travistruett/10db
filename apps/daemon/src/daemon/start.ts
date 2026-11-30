@@ -3085,10 +3085,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     teardown: delivery.copyTeardown,
     signIn: passAppSignIn,
     daemonPort: () => listenPort ?? opts.port,
-    checkDevLogin: (projectId, command) =>
-      pictures === null
-        ? Promise.reject(new Error('Pictures have not started yet'))
-        : pictures.checkDevLogin(projectId, command),
     onWorkQueued: () => {
       delivery.onWorkQueued();
     },

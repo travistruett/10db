@@ -364,7 +364,7 @@ export async function preparePassCopy(
     );
     if (!live() || done.kind === 'stopped') return;
     if (done.kind === 'cannot') {
-      fail(PassCopyStep.Setup, done.problem, done.tried, '');
+      fail(PassCopyStep.Setup, done.problem, done.tried, done.tail ?? '');
       return;
     }
     // The commands are saved, so the app starts as any pass's does: its address is then the pass's.

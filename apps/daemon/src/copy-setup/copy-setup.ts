@@ -1,13 +1,12 @@
 import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
-  SignInCheckState,
   TaskStatus,
+  StepRole,
   WorkstreamState,
   type CannotSetUpCopyInput,
   type AppUrl,
   type PassId,
-  type ProjectId,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -50,7 +49,13 @@ export interface CopySetupStart {
 
 export type CopySetupOutcome =
   | { readonly kind: 'saved' }
-  | { readonly kind: 'cannot'; readonly problem: string; readonly tried: readonly string[] }
+  | {
+      readonly kind: 'cannot';
+      readonly problem: string;
+      readonly tried: readonly string[];
+      /** The last lines of 10db's own failed run of the handed commands, masked. */
+      readonly tail?: string;
+    }
   | { readonly kind: 'stopped' };
 
 export interface CopySetup {
@@ -65,11 +70,6 @@ export interface CopySetupDeps {
   /** What the app command's run needs: the gate runner's env, rules and checkouts. */
   readonly signIn: SignInDeps;
   readonly daemonPort: () => number;
-  /** Signs in at the project's own address with the command, as Check Sign-in does. */
-  readonly checkDevLogin: (
-    projectId: ProjectId,
-    command: string,
-  ) => Promise<{ readonly state: SignInCheckState }>;
   /** Asks the scheduler to look at its queue. */
   readonly onWorkQueued: () => void;
   readonly clock: Clock;
@@ -117,11 +117,21 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.TakenOver,
 ];
 
-/** A command that undoes what the app command made: it names the copy's id and says it tears down. */
-function looksLikeTeardown(command: string): boolean {
-  return (
+/** The build tools whose targets read the copy's id from the environment. */
+const TARGET_RUNNERS = /^(make|npm|pnpm|yarn|just|task)\b/;
+
+/**
+ * A command that undoes what the app command made: one that names the copy's id and says it takes something
+ * down, or a make, npm, pnpm, yarn, just or task target named like a teardown (which reads the id from env).
+ */
+export function looksLikeTeardown(command: string): boolean {
+  if (
     /\bTENDB_COPY_ID\b/.test(command) &&
     /\b(down|teardown|destroy|clean|rm|stop|drop|remove)\b/i.test(command)
+  )
+    return true;
+  return (
+    TARGET_RUNNERS.test(command.trim()) && /\b(copy-)?(teardown|down|destroy)\b/i.test(command)
   );
 }
 
@@ -190,16 +200,17 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
     })();
-    const aborted = new Promise<Ended>((resolve) => {
-      if (signal.aborted) resolve({ kind: 'stopped' });
-      signal.addEventListener('abort', () => {
-        resolve({ kind: 'stopped' });
-      });
-    });
+    const stopped = Promise.withResolvers<Ended>();
+    const onAbort = (): void => {
+      stopped.resolve({ kind: 'stopped' });
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
     try {
-      return await Promise.race([handed, watch, aborted]);
+      return await Promise.race([handed, watch, stopped.promise]);
     } finally {
       over.abort();
+      signal.removeEventListener('abort', onAbort);
       sessions.delete(taskId);
     }
   }
@@ -250,6 +261,19 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     }
   }
 
+  /** The last run of the session that exited 0 and reads as a teardown. */
+  function lastCleanTeardown(ran: readonly RanCommand[]): string | null {
+    return ran.findLast((r) => r.exitCode === 0 && looksLikeTeardown(r.command))?.command ?? null;
+  }
+
+  /** Pins `command` as the pass's teardown when none is pinned: a Discard then drops what the tries left. */
+  function pinTeardown(passId: PassId, command: string, sha: string): void {
+    if (passCopyFacts(db, passId).teardownCommand !== null) return;
+    deps.state.write((w) => {
+      patchPassCopy(w, passId, { teardownCommand: command, teardownSha: sha });
+    });
+  }
+
   async function run(
     passId: PassId,
     start: CopySetupStart,
@@ -281,7 +305,15 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     // A session an earlier run left (a restart, a stop) is not resumed: the copy goes back to its start.
     const earlier = openCopySetupTasks(db, passId);
     if (earlier.length > 0) {
-      for (const taskId of earlier) await dropTask(taskId);
+      for (const taskId of earlier) {
+        await dropTask(taskId);
+        // What its tries started is taken down before the copy is put back.
+        const left = lastCleanTeardown(ranCommands(db, taskId));
+        if (left !== null) {
+          pinTeardown(passId, left, pass.startSha);
+          await runTeardown(passId, left, signal);
+        }
+      }
       await restore();
     }
     if (signal.aborted) return { kind: 'stopped' };
@@ -294,7 +326,15 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     if (task === null) return cannot(`${project.name} has no area for a setup session to work in`);
     const made = deps.state.write((w) => {
       const row = insertCopySetupTask(w, project.id, passId, task);
-      insertPlannedWorkstream(w, row.id, planForStart(w.tx, row.id), pass.batchId);
+      const plan = planForStart(w.tx, row.id);
+      // One implement step: no reviewer or plan session runs in the copy beside it.
+      const steps = plan.steps.filter((step) => step.role === StepRole.Implement);
+      insertPlannedWorkstream(
+        w,
+        row.id,
+        { ...plan, steps: steps.length > 0 ? steps : plan.steps.slice(0, 1) },
+        pass.batchId,
+      );
       return row.id;
     });
     deps.onWorkQueued();
@@ -304,21 +344,15 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     // Read before the lane is dropped: what it ran is what the outcome is decided from.
     const ran = ranCommands(db, made);
     await dropTask(made);
-    if (ended.kind === 'stopped') return { kind: 'stopped' };
 
     const handed = ended.kind === 'saved' ? ended.input : null;
-    const lastTeardown =
-      handed?.teardownCommand ??
-      ran.findLast((r) => r.exitCode === 0 && looksLikeTeardown(r.command))?.command ??
-      null;
+    const lastTeardown = handed?.teardownCommand ?? lastCleanTeardown(ran);
+    // Pinned before anything else can stop the run, so a Discard takes down what the tries started.
+    if (lastTeardown !== null) pinTeardown(passId, lastTeardown, pass.startSha);
+    if (ended.kind === 'stopped') return { kind: 'stopped' };
     if (lastTeardown !== null) await runTeardown(passId, lastTeardown, signal);
     if (isStopped(signal)) return { kind: 'stopped' };
     await restore();
-    // Without a hand-over the last clean teardown is the pass's, so Discard drops what the tries left outside.
-    if (handed === null && lastTeardown !== null && facts.teardownCommand === null)
-      deps.state.write((w) => {
-        patchPassCopy(w, passId, { teardownCommand: lastTeardown, teardownSha: pass.startSha });
-      });
 
     if (ended.kind === 'saved') return check(passId, ended.input, restore, signal);
     return cannot(...wordsOf(ended, ran, project.name));
@@ -362,14 +396,15 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         problem: `${project.name}'s copy has no folder to check`,
         tried: [],
       };
-    const unhealthy = async (why: string): Promise<CopySetupOutcome> => {
+    const unhealthy = async (why: string, tail: string): Promise<CopySetupOutcome> => {
       await runTeardown(passId, handed.teardownCommand, signal);
-      if (signal.aborted) return { kind: 'stopped' };
+      if (isStopped(signal)) return { kind: 'stopped' };
       await restore();
       return {
         kind: 'cannot',
         problem: `The commands the setup worked out didn't start ${project.name}'s app in a fresh copy: ${why}`,
         tried: ['10db ran what the setup worked out in a freshly restored copy'],
+        tail,
       };
     };
     const ran = await runCopyApp(
@@ -380,31 +415,17 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       signal,
       { port: facts.appPort, envFiles: await envFilesOf(project.repoPath, pass.startSha, folder) },
     );
-    if (signal.aborted) return { kind: 'stopped' };
-    if (!ran.ok) return unhealthy(ran.problem);
+    if (isStopped(signal)) return { kind: 'stopped' };
+    if (!ran.ok) return unhealthy(ran.problem, ran.output);
     if (!(await answers(ran.appUrl, firstRoutedPage(project), signal)))
-      return isStopped(signal) ? { kind: 'stopped' } : unhealthy("the app didn't answer");
+      return isStopped(signal) ? { kind: 'stopped' } : unhealthy("the app didn't answer", '');
 
-    // The dev login is saved only when it also signs in at the project's own address, with no copy id.
-    const login =
-      handed.devLoginCommand !== null && project.devLoginCommand === null
-        ? (await deps.checkDevLogin(project.id, handed.devLoginCommand)).state ===
-          SignInCheckState.SignedIn
-          ? handed.devLoginCommand
-          : null
-        : null;
     const keepsTeardown = project.copyTeardownCommand !== null;
     deps.state.write((w) => {
       patchProject(w, project.id, {
         copyAppCommand: handed.appCommand,
         ...(keepsTeardown ? {} : { copyTeardownCommand: handed.teardownCommand }),
-        ...(login === null ? {} : { devLoginCommand: login }),
       });
-      if (facts.teardownCommand === null)
-        patchPassCopy(w, passId, {
-          teardownCommand: project.copyTeardownCommand ?? handed.teardownCommand,
-          teardownSha: pass.startSha,
-        });
       postNotice(w, {
         tier: CardTier.Notice,
         projectId: project.id,
@@ -412,7 +433,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}${login === null ? '' : ' and a dev login'}.`,
+        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');
