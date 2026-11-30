@@ -104,6 +104,9 @@ const turnStarted = {
   method: 'turn/started',
   params: { threadId: 'thr-1', turn: { id: 'turn-1', status: 'inProgress' } },
 };
+/** The events other than usage, which each turn's start reports. */
+const withoutUsage = (events: readonly SessionEvent[]) => events.filter((e) => e.type !== 'usage');
+
 const turnCompleted = (turn: Record<string, unknown>) => ({
   method: 'turn/completed',
   params: { threadId: 'thr-1', turn: { id: 'turn-1', ...turn } },
@@ -336,7 +339,7 @@ describe('mapCodexNotification', () => {
       delta('item/reasoning/summaryTextDelta', 'r_1', 'Second', 1),
       delta('item/reasoning/summaryTextDelta', 'r_1', ' part', 1),
     ].flatMap((n) => mapCodexNotification(n, state));
-    expect(events).toEqual([
+    expect(withoutUsage(events)).toEqual([
       { type: 'reasoning_delta', itemId: 'r_1', offset: 0, text: 'First' },
       { type: 'reasoning_delta', itemId: 'r_1', offset: 5, text: '\n\nSecond' },
       { type: 'reasoning_delta', itemId: 'r_1', offset: 13, text: ' part' },
@@ -628,7 +631,22 @@ describe('mapCodexNotification', () => {
     ],
   ])('takes a message on evidence: %s', (_name, notifications, expected) => {
     const state = createTurnState();
-    expect(notifications.flatMap((n) => mapCodexNotification(n, state))).toEqual(expected);
+    expect(withoutUsage(notifications.flatMap((n) => mapCodexNotification(n, state)))).toEqual(
+      expected,
+    );
+  });
+
+  it('reports the turn count as each turn starts, before any token report in it', () => {
+    const state = createTurnState();
+    expect(mapCodexNotification(turnStarted, state)).toEqual([
+      { type: 'usage', ...NO_USAGE, calls: 1 },
+    ]);
+    mapCodexNotification(turnCompleted({ status: 'completed' }), state);
+    mapCodexNotification(turnStarted, state);
+    mapCodexNotification(turnCompleted({ status: 'completed' }), state);
+    expect(mapCodexNotification(turnStarted, state)).toEqual([
+      { type: 'usage', ...NO_USAGE, calls: 3 },
+    ]);
   });
 
   it('tracks the active turn from turn/started to turn/completed', () => {
