@@ -74,6 +74,7 @@ import { dayStart, doorLinks, linkServes } from './door-links';
 import { settleFeedbackCard } from './feedback-card';
 import { toReviewNoteDto } from './note-dto';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
+import { createRoadWatch, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
 // A review link's life on the Mac (spec "3.1 Share", "3.6 Link states", "5. Revoke, retention and
@@ -136,11 +137,6 @@ export interface ReviewLinksDeps {
 const LINK_CAP = 3;
 /** How often the tick ends expired links, folds a new day's quota and retries what the router is owed. */
 const TICK_MS = 60_000;
-/** How long the road check calls `POST /links/<label>/check`, a second apart. */
-const ROAD_WAIT_MS = 20_000;
-/** A new tunnel's name answers 522 for up to about a minute: a check that sees only 522 waits this long. */
-const FRESH_TUNNEL_WAIT_MS = 60_000;
-const FRESH_TUNNEL_STATUS = 522;
 const PROBE_GAP_MS = 1_000;
 const DAY_MS = 86_400_000;
 /** How long each `expiresIn` choice lasts. */
@@ -511,11 +507,12 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     signal: AbortSignal,
   ): Promise<string | null> {
     const started = clock.now().getTime();
+    const watch = createRoadWatch(started);
     let first = true;
-    let onlyFresh = true;
     let last: RouterCheckAnswer | null = null;
     let lastError: string | null = null;
     for (;;) {
+      let status: number | null = null;
       try {
         last = await client.checkLink(
           current.address,
@@ -524,15 +521,15 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           first && link.passwordSet,
         );
         if (last.ok) return null;
-        if (last.status !== FRESH_TUNNEL_STATUS) onlyFresh = false;
+        status = last.status ?? null;
       } catch (error) {
         if (error instanceof RouterLinkGoneError) return 'The router no longer holds the link.';
         lastError = words(error);
-        onlyFresh = false;
       }
       first = false;
-      const waited = clock.now().getTime() - started;
-      if (waited >= (onlyFresh ? FRESH_TUNNEL_WAIT_MS : ROAD_WAIT_MS)) {
+      const now = clock.now().getTime();
+      if (watch.after(status, now) !== RoadWait.GoOn) {
+        const waited = now - started;
         const road = tunnel.status();
         const got =
           lastError ?? (last?.status == null ? 'no answer' : `HTTP ${String(last.status)}`);
