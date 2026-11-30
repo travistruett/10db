@@ -6,6 +6,7 @@ import {
   ToolCallStatus,
   WorkstreamState,
   type LinearPostDto,
+  type LinearStatusConvention,
   type LinearStatusStep,
   type LinearTeamStatus,
   type ToolCallView,
@@ -157,27 +158,46 @@ function firstUnstarted(statuses: readonly TeamStatus[]): TeamStatus | null {
   return unstarted.length === 1 ? (unstarted[0] ?? null) : null;
 }
 
-/** What 10db last set on the issue. */
+/** What the recorded updates say of the issue: where 10db left it, and how recent the newest of them is. */
 export interface LastStatusSet {
-  /** The status of the row recorded last among those that set one: where 10db left the issue. */
-  readonly name: string;
-  /** When the newest update that set a status happened (its `createdAt`): an older update is behind the issue. */
+  /** The status of the row recorded last among those that set one: where 10db left the issue. Null when none did. */
+  readonly name: string | null;
+  /**
+   * When the newest recorded update that could move the issue happened (its `createdAt`): an older update is
+   * behind the issue.
+   */
   readonly updateAt: string;
 }
 
-/** What 10db last set on the issue, from the recorded rows that set a status; null when none did. */
+/**
+ * What the recorded rows say of the issue; null when none of them set a status or could move it. A row could
+ * move the issue when it set a status, or when its transition can move by the project's convention
+ * (`canMove`), whatever it set: a start that found the issue in progress already set nothing, and an older
+ * update reported after it is still behind it. A row that can move nothing (a verdict, a run that ended done,
+ * a wait the convention names no step for) puts nothing behind it.
+ */
 export function lastStatusSet(
-  rows: readonly Pick<LinearPostDto, 'state' | 'statusSet' | 'recordedAt' | 'createdAt'>[],
+  rows: readonly Pick<
+    LinearPostDto,
+    'event' | 'detail' | 'state' | 'statusSet' | 'recordedAt' | 'createdAt'
+  >[],
+  convention: LinearStatusConvention | undefined,
 ): LastStatusSet | null {
   let newest: { name: string; at: string } | null = null;
-  let updateAt = '';
+  let updateAt: string | null = null;
   for (const row of rows) {
-    if (row.state !== LinearPostState.Recorded || row.statusSet === null) continue;
-    const at = row.recordedAt ?? '';
-    if (newest === null || at >= newest.at) newest = { name: row.statusSet, at };
-    if (row.createdAt > updateAt) updateAt = row.createdAt;
+    if (row.state !== LinearPostState.Recorded) continue;
+    if (row.statusSet !== null) {
+      const at = row.recordedAt ?? '';
+      if (newest === null || at >= newest.at) newest = { name: row.statusSet, at };
+    }
+    const transition = transitionOf(row);
+    const couldMove =
+      row.statusSet !== null ||
+      (transition !== null && canMove(transition, convention?.[transition]));
+    if (couldMove && (updateAt === null || row.createdAt > updateAt)) updateAt = row.createdAt;
   }
-  return newest === null ? null : { name: newest.name, updateAt };
+  return updateAt === null ? null : { name: newest?.name ?? null, updateAt };
 }
 
 const SaveIssueArguments = z.object({ state: z.string() });
@@ -232,8 +252,8 @@ function defaultMove(
  * its status, found by name in any case (a name the team lacks moves nothing), and its label. With no step, the
  * default: never earlier in position or type than the issue's current status, and never to a completed or
  * canceled type. Either way nothing moves from a completed, canceled or any other type past started, or when the
- * builder moved the issue since 10db's last set (`lastSet` is the name 10db last set before this run, null when it
- * never has). A status the issue is already in is not set again, so a retry moves nothing twice; its label is
+ * builder moved the issue since 10db's last set (`lastSet.name` is the status 10db last set before this run, null
+ * when it never has). A status the issue is already in is not set again, so a retry moves nothing twice; its label is
  * still given, since adding a label the issue has changes nothing. A status with no position sits in an unknown
  * order, so only its type and name place it.
  *
@@ -253,8 +273,8 @@ export function pickStatusMove(input: {
   readonly runPick?: string | null;
 }): StatusMove | null {
   const { transition, step, statuses } = input;
-  // An update that happened before the newest one 10db set a status for is behind the issue: a retry of it
-  // would send the issue back, so it sets neither a status nor a label.
+  // An update that happened before the newest recorded one that could move the issue is behind it: a retry of
+  // it would send the issue back, so it sets neither a status nor a label.
   if (input.lastSet !== null && input.happenedAt < input.lastSet.updateAt) return null;
   const lastSet = input.lastSet?.name ?? null;
   const picked = statuses.find((s) => s.name === (input.runPick ?? null));

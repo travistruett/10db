@@ -27,10 +27,14 @@ Cancelled is failed or cancelled. A verdict, and an `ended` that is done, move n
 - Either way nothing moves from a completed, canceled or unknown type, or over a status the builder set since
   10db's last set.
 - An update that is behind the issue moves nothing, neither status nor label: one older than an update the
-  same run already moved for, and one that happened (`createdAt`) before the newest recorded update of the
-  task's chain that set a status (`lastStatusSet`'s `updateAt`, `pickStatusMove`'s `happenedAt`). So a retry
-  or an out-of-order report never sends the issue back, across runs too: a failed run's end retried after the
-  next run started, or a start retried after the landing.
+  same run already took that could move the issue (`Flight.runPickAt`), and one that happened (`createdAt`)
+  before the newest recorded update of the task's chain that could (`lastStatusSet`'s `updateAt`,
+  `pickStatusMove`'s `happenedAt`). An update could move the issue when it set a status, or when its
+  transition can move by the convention (`canMove`), whatever it set or picked. So a retry or an
+  out-of-order report never sends the issue back, across runs too: a failed run's end retried after the next
+  run started, though that start found the issue in progress already and set nothing, or a start retried
+  after the landing. An update that can move nothing (a verdict, a run that ended done, a wait with no step)
+  puts nothing behind it, so a start reported after a wait still moves.
 - An update that can move nothing (waiting with no step, a step naming neither a status nor a label;
   `canMove`) is taken without the issue's statuses. Every other update with no steering note still needs
   them.
@@ -56,8 +60,12 @@ same pick-in-the-daemon model, on every provider: the move still rides on the se
   specific one wins.
 - The review transition keeps today's tested move for an opened pull request rather than dropping it.
 - Only the status is recorded on the row (`statusSet`); a label has no column, so the builder-moved check
-  reads the status alone, and a move that only added a label does not make an older update stale. The column
-  the exact-earlier-status task adds closes that.
+  reads the status alone.
+- Whether an older update is behind reads the newer update's transition, not what it set. A retry's start
+  usually sets nothing, since the issue is in progress already, so a rule that counted only the rows with a
+  status missed the common order: a start, the failed run's end not yet posted, the retry's start, then the
+  end, which sent the issue to the first unstarted status while the task ran. Counting every recorded update
+  that can move also covers one that added a label only, with no column and no migration.
 - A row held for 30 minutes on an account a run just found signed out went back to that same account when
   the hold ended, since the in-memory note had expired by then: the stand-in only ever took rows that arrived
   inside the window. Due at once, the next pickup still sees the note and picks the other account. An account

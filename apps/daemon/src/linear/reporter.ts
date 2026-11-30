@@ -354,7 +354,10 @@ interface Flight {
   readonly attachments: Map<LinearPostId, string>;
   /** The run's newest pick, the furthest one: the only status its `save_issue` may set, and where its later updates start from. */
   runPick: string | null;
-  /** When the newest update the run picked a move for happened: an older one handed over later moves nothing. */
+  /**
+   * When the newest update the run took that could move the issue happened, whatever was picked for it: an
+   * older one handed over later moves nothing.
+   */
   runPickAt: string | null;
   /** Where the run's own conversation items begin: its closing message names the comment ids. */
   readonly afterSeq: number;
@@ -1004,7 +1007,8 @@ export function createLinearReporter(
     const transition = transitionOf(post);
     if (transition === null) return null;
     // A transition the project's convention names is 10db's to move, whatever the note says.
-    const step = reporterSettings(state.db, flight.projectId).convention?.[transition];
+    const convention = reporterSettings(state.db, flight.projectId).convention;
+    const step = convention?.[transition];
     if (guard.noteSteers && step === undefined) return null;
     // What can move nothing (waiting with no step, a step naming neither status nor label) is told "none" in
     // the brief, so it is never refused for the statuses it has no use for.
@@ -1020,7 +1024,8 @@ export function createLinearReporter(
       };
       return kept.state === null && kept.label === null ? null : kept;
     }
-    // An update older than one the run already moved for is behind the issue: moving for it would go back.
+    // An update older than one the run already took that could move the issue is behind it: moving for it
+    // would go back.
     if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
     const lower = read.current.toLowerCase();
@@ -1042,11 +1047,15 @@ export function createLinearReporter(
       happenedAt: post.createdAt,
       current,
       statuses: read.statuses,
-      // A row records its status when the run settles, so these are the sets of earlier runs: an update older
-      // than the newest of them is a retry behind the issue, and moves nothing.
-      lastSet: lastStatusSet(history),
+      // A row records its status when the run settles, so the status is an earlier run's set. An update older
+      // than the newest recorded one that could move the issue is a retry behind it, and moves nothing.
+      lastSet: lastStatusSet(history, convention),
       runPick: flight.runPick,
     });
+    // The update is the newest the run took that could move the issue, whatever was picked for it: a start
+    // that finds the issue in progress already picks nothing, and the failed run's end handed over after it
+    // must not send the issue back.
+    flight.runPickAt = post.createdAt;
     if (picked === null) return null;
     // One status and one label per run, the newest: an earlier pick the session has not set yet is no longer
     // allowed, so the issue never goes back to it. A move that sets no status leaves the run's status pick.
@@ -1057,7 +1066,6 @@ export function createLinearReporter(
     }
     guard.pickedLabels.clear();
     if (picked.label !== null) guard.pickedLabels.add(picked.label);
-    flight.runPickAt = post.createdAt;
     flight.picked.set(post.id, picked);
     return picked;
   };

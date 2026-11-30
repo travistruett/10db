@@ -1,5 +1,6 @@
 import {
   LinearEventKind,
+  LinearPostState,
   LinearStatusType,
   LinearTransition,
   ToolCallStatus,
@@ -9,7 +10,13 @@ import {
   type ToolCallView,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { appliedStatuses, canMove, pickStatusMove, transitionOf } from './reporter-status';
+import {
+  appliedStatuses,
+  canMove,
+  lastStatusSet,
+  pickStatusMove,
+  transitionOf,
+} from './reporter-status';
 
 /** When the update under test happened, and when the update 10db last set a status for did: an hour before. */
 const AT = '2026-11-26T21:00:00.000Z';
@@ -177,6 +184,43 @@ describe('pickStatusMove', () => {
     expect(by(LinearTransition.Started, 'In Review', starting, 'In Review')?.state).toBe(
       'In Progress',
     );
+    // A newer recorded update that can move the issue puts an older one behind it, whatever it set. The
+    // retry's start found the issue in progress already and set nothing; the failed run's end, reported after
+    // it, must not send the issue back to Todo while the task runs.
+    const recorded = (event: LinearEventKind, createdAt: string, statusSet: string | null) => ({
+      event,
+      detail: {},
+      state: LinearPostState.Recorded,
+      statusSet,
+      recordedAt: createdAt,
+      createdAt,
+    });
+    const firstStart = recorded(LinearEventKind.RunStarted, SET_AT, 'In Progress');
+    const BETWEEN = '2026-11-26T20:30:00.000Z';
+    const later = (
+      transition: LinearTransition,
+      current: string,
+      rows: Parameters<typeof lastStatusSet>[0],
+    ) =>
+      pickStatusMove({
+        transition,
+        happenedAt: BETWEEN,
+        current: at(current),
+        statuses: TEAM,
+        lastSet: lastStatusSet(rows, undefined),
+      });
+    expect(later(LinearTransition.Failed, 'In Progress', [firstStart])?.state).toBe('Todo');
+    expect(
+      later(LinearTransition.Failed, 'In Progress', [
+        firstStart,
+        recorded(LinearEventKind.RunStarted, AT, null),
+      ]),
+    ).toBeNull();
+    // A wait the convention names no step for can move nothing, so nothing is behind it: a start reported
+    // after it still reaches In Progress.
+    expect(
+      later(LinearTransition.Started, 'Todo', [recorded(LinearEventKind.Waiting, AT, null)])?.state,
+    ).toBe('In Progress');
     // What can move nothing needs no read of the issue's statuses: waiting with no step, and a step naming
     // neither a status nor a label.
     expect(canMove(LinearTransition.Waiting, undefined)).toBe(false);
