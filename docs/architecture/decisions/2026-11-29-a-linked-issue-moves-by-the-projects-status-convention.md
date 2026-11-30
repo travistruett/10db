@@ -1,0 +1,51 @@
+# A linked issue moves by the project's status convention on every state change of its task
+
+- **Date:** 2026-11-29
+- **Amends:** `decisions/2026-11-26-the-linear-status-move-rides-on-the-reporters-comment.md`
+
+## Decision
+
+A project's Linear settings may hold a status convention (`LinearReporterSettings.convention`): for each
+transition of a linked task (`LinearTransition`: started, waiting, review, landed, failed, cancelled), a
+`LinearStatusStep` naming a status of the team and a label to add, either of them null. Each owed update maps
+to one transition (`transitionOf` in `apps/daemon/src/linear/reporter-status.ts`): `run_started` is started,
+`waiting` is waiting, `pr_opened` is review, `pr_merged` and `landed` are landed, and an `ended` to Failed or
+Cancelled is failed or cancelled. A verdict, and an `ended` that is done, move nothing.
+
+- Where the convention names the transition, the move is its step: the status found by name in any case (a
+  name the team lacks moves nothing), and its label sent as `save_issue`'s `addLabels`. A status the issue is
+  already in is not sent again; its label still is, since adding a label the issue has changes nothing.
+- Where it doesn't, the defaults hold: started to the first started status, review and landed to the
+  review-like status, as before.
+- **(a)** A failure or cancel the convention doesn't name goes to the team's first unstarted status, and only
+  from a started status 10db itself set. A status the builder chose stays theirs.
+- **(b)** Waiting with no step moves nothing.
+- **(c)** A transition the convention names is 10db's to move even when the project's note steers status;
+  the note still steers every transition the convention leaves out.
+- The reporter's guard allows `addLabels` of exactly the one label 10db picked for the run's newest update, a
+  steering note included, and refuses `labels` (which replaces the issue's whole set) and `removeLabels`.
+- Either way nothing moves from a completed, canceled or unknown type, or over a status the builder set since
+  10db's last set, and an update older than one the run already moved for moves nothing, so a retry or an
+  out-of-order report never sends the issue back.
+- A Settings save that names no convention keeps the stored one.
+
+## Why
+
+On Ampsio, 31 of 194 Linear posts moved a status: failures, cancels, merges and waits never moved one, and
+the project's convention pairs each status with a single-select label the guard refused. Naming the move per
+transition in the project's settings lets 10db follow the team's own workflow with the same guard and the
+same pick-in-the-daemon model, on every provider: the move still rides on the session's own Linear
+`save_issue`.
+
+- (a) The exact status before the run started is not stored; keeping it needs a column on `linear_posts` and
+  a migration, filed as its own task. The first unstarted status, only from a status 10db set, is the safe
+  approximation.
+- (b) A waiting state has no default a team shares; guessing one would move issues the builder never asked
+  to move.
+- (c) A convention is the builder's explicit per-transition choice; a free-text note is broader, so the
+  specific one wins.
+- The review transition keeps today's tested move for an opened pull request rather than dropping it.
+- Only the status is recorded on the row (`statusSet`); a label has no column, so the builder-moved check
+  reads the status alone.
+- Turned down: letting the agent pick the label (the guard would have to trust it), and `labels` (it would
+  drop the issue's other labels).

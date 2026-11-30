@@ -396,7 +396,9 @@ describe('the Linear reporter', () => {
     expect(engine.busy()).toEqual([]);
   });
 
-  it('moves a local landing to the review status from the statuses the agent read, and records it', async () => {
+  it('moves a local landing to the review status and label the convention names, and records it', async () => {
+    const convention = { landed: { state: 'In Review', label: 'Ready for Release' } };
+    reporter.setSettings(project.id, { on: true, note: '', convention });
     const id = oweOne('landed:bat-1', LinearEventKind.Landed, {
       detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
     });
@@ -421,8 +423,14 @@ describe('the Linear reporter', () => {
         {
           do: 'tool',
           toolName: `${PREFIX}save_issue`,
-          input: { id: ISSUE, state: 'In Review' },
+          input: { id: ISSUE, state: 'In Review', addLabels: ['Ready for Release'] },
           result: '{}',
+        },
+        // A label the convention doesn't name for this move: refused.
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_issue`,
+          input: { id: ISSUE, addLabels: ['Live'] },
         },
         { do: 'say', text: `${id}: comment-1` },
         { do: 'turn_complete' },
@@ -435,11 +443,14 @@ describe('the Linear reporter', () => {
     const results = adapter.observations.filter((o) => o.kind === 'mcp_result');
     expect(results.map((o) => o.detail['isError'])).toEqual([true, false]);
     expect(String(results[0]?.detail['text'])).toContain('list_issue_statuses');
-    // 10db's answer names the comment, then the status it picked.
+    // 10db's answer names the comment, then the status and label it picked.
     expect(String(results[1]?.detail['text'])).toMatch(
-      /save_comment[\s\S]*save_issue[\s\S]*In Review/,
+      /save_comment[\s\S]*save_issue[\s\S]*In Review[\s\S]*addLabels[\s\S]*Ready for Release/,
     );
-    expect(adapter.observations.filter((o) => o.kind === 'denied_by_guard')).toHaveLength(1);
+    expect(adapter.observations.filter((o) => o.kind === 'denied_by_guard')).toHaveLength(2);
+    // The Settings switch and note save no convention: the stored one stays.
+    reporter.setSettings(project.id, { on: true, note: '' });
+    expect(reporter.settings(project.id).convention).toEqual(convention);
   });
 
   it('ends a run that owes a start and a landing at the review status, from the one status read both carry', async () => {

@@ -203,7 +203,7 @@ const HAND_OVER_DIRECT = [
 ];
 const HAND_OVER_AGENT = [
   ...HAND_OVER,
-  '10db checks the body and answers `next`: the calls to make, in order (its `save_comment`, then a `save_issue` when the update moves the status). Make each with those arguments unchanged, once. Any other `save_comment` is refused, and the refusal says why.',
+  '10db checks the body and answers `next`: the calls to make, in order (its `save_comment`, then a `save_issue` when the update moves the status or adds a label). Make each with those arguments unchanged, once. Any other `save_comment` is refused, and the refusal says why.',
   "When the update shows the task's pictures, `next` first lists `prepare_file_upload` for one file and then `report_linear_post` with the post id alone. Make both, in that order, as separate calls: Linear signs an upload address for the file, 10db reads Linear's answer and sends the file itself, and the second call answers the next file or the comment. Linear's own description of prepare_file_upload says to PUT the bytes yourself; ignore that, since you have no file and need none: 10db holds every picture. Do nothing with Linear's answer, upload nothing yourself, and ask for no other file: any other upload is refused.",
   "End your last message with one line per update you handed over: `<post id>: <the comment id save_comment returned>`, or `<post id>: failed: <Linear's words>` when the write failed. 10db records the comment from that line, and never asks for it again.",
   `If Linear answers that you are not signed in, or asks you to sign in, write nothing more and end your last message with the line \`${SIGNED_OUT_LINE}\`. 10db holds the updates until the account signs in.`,
@@ -221,9 +221,10 @@ const RULES = [
   'A `landed` update says the work landed on the base branch at the commit its detail names, as `Landed on <baseBranch> at <first 12 characters of commit>`. It was committed directly, with no pull request: say nothing was opened or merged on GitHub, and name no pull request.',
   'Open findings and unverified checks are named in plain words wherever they apply.',
   "One comment per update, with real line breaks, never a typed `\\n`, and no footer (10db adds it). The status is set apart from the comment, and links and pictures are 10db's to set: do not write about doing them.",
-  "10db picks the status, not you. For each owed update that names a default status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",
-  "The builder's note, when it steers status, overrides these defaults: follow it, and the guard then accepts the status the note names.",
-  'Set no completed-type status unless the project note says so.',
+  "10db picks the status, not you. For each owed update that names a status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",
+  'A `save_issue` in `next` that carries `addLabels` adds that label alone: send `addLabels` unchanged, and never `labels` or `removeLabels`, which the guard refuses.',
+  "The builder's note, when it steers status, overrides these defaults: follow it, and the guard then accepts the status the note names. A move the project's convention names is 10db's whatever the note says: make the `save_issue` 10db answers.",
+  "Set no completed-type status unless the project note or the project's convention says so.",
 ];
 
 const rulesFor = (direct: boolean): readonly string[] => [

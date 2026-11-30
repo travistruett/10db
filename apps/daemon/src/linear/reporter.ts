@@ -333,6 +333,8 @@ interface Flight {
   readonly attachments: Map<LinearPostId, string>;
   /** The run's newest pick, the furthest one: the only status its `save_issue` may set, and where its later updates start from. */
   runPick: string | null;
+  /** When the newest update the run picked a move for happened: an older one handed over later moves nothing. */
+  runPickAt: string | null;
   /** Where the run's own conversation items begin: its closing message names the comment ids. */
   readonly afterSeq: number;
   /** A snapshot run's wait: what the lane's start is waiting on, and where the run's own items begin. */
@@ -589,6 +591,7 @@ export function createLinearReporter(
       uploads: new Map(),
       attachments: new Map(),
       runPick: null,
+      runPickAt: null,
       afterSeq: lastItems(state.db, conversationId, 1)[0]?.seq ?? -1,
       error: null,
       guard: null,
@@ -937,6 +940,8 @@ export function createLinearReporter(
       };
       return kept.state === null && kept.label === null ? null : kept;
     }
+    // An update older than one the run already moved for is behind the issue: moving for it would go back.
+    if (flight.runPickAt !== null && post.createdAt < flight.runPickAt) return null;
     if (read === undefined) throw new InvalidError(STATUS_NEEDED);
     const lower = read.current.toLowerCase();
     const current =
@@ -970,6 +975,7 @@ export function createLinearReporter(
     }
     guard.pickedLabels.clear();
     if (picked.label !== null) guard.pickedLabels.add(picked.label);
+    flight.runPickAt = post.createdAt;
     flight.picked.set(post.id, picked);
     return picked;
   };
