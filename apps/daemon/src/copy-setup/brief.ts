@@ -1,0 +1,70 @@
+import {
+  AreaRole,
+  CANNOT_SET_UP_COPY_TOOL,
+  Rigor,
+  SAVE_COPY_SETUP_TOOL,
+  type ProjectDto,
+  type TaskInput,
+} from '@10db/contracts';
+
+// The setup session's task (spec §5.3): its description is the session's brief. The task is 10db's own
+// errand in one pass's copy and is never listed on the Board.
+
+/** How many tries of the app command a session gets before it is out of budget. */
+export const APP_TRY_LIMIT = 8;
+
+/** How long a session may work. */
+export const SETUP_BUDGET_MS = 20 * 60_000;
+
+/** The area the setup task names: the catch-all, else the first that is no page, else the first; null with none. */
+function setupArea(project: Pick<ProjectDto, 'areas'>): string | null {
+  const area =
+    project.areas.find((a) => a.catchAll === true) ??
+    project.areas.find((a) => a.role !== AreaRole.Page) ??
+    project.areas[0];
+  return area?.name ?? null;
+}
+
+/** What the brief is built from. */
+export interface CopySetupBrief {
+  readonly project: Pick<ProjectDto, 'name' | 'areas' | 'copyTeardownCommand'>;
+  /** The port 10db picked for this pass's app; the session's commands read it as `$PORT`. */
+  readonly port: number;
+  /** The app's last failure, when a saved command or a first try failed before the session. */
+  readonly failure: { readonly problem: string; readonly tail: string } | null;
+}
+
+/** The setup task for a pass's copy; null when the project has no area for it to name. */
+export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
+  const area = setupArea(brief.project);
+  if (area === null) return null;
+  const { project, port, failure } = brief;
+  const paragraphs = [
+    `${project.name}'s app needs more than its web server to show its pages. This folder is a copy of the project cut for one pass of work. Work out how to start the app in a copy like this one, on its own port, and hand the commands over.`,
+    `Read what the repository says about running itself: its compose files, the Makefile, the dev, migrate and seed scripts in package.json, AGENTS.md and .env.example.`,
+    `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, and with TENDB_COPY_ID set to this copy's id. A command you save names $PORT and $TENDB_COPY_ID, never a number or a fixed name.`,
+    [
+      'Try, in this order, and stop at the first that works:',
+      "1. The web package in this copy against the builder's own running stack, pointed at it by its own environment variable names, when the frontend reads its backend from env. No data is made.",
+      "2. A database of this copy's own on the builder's running database server, when the repository has targets that read TENDB_COPY_ID (in its Makefile or scripts).",
+      "3. A stack of this copy's own, only under its own compose project name (`-p <name>-$TENDB_COPY_ID`), with no fixed host port, no container_name and no volume shared with the builder's stack.",
+    ].join('\n'),
+    `The app command must start the app if it is not running, serve it on $PORT, return once it is up, and print its address (http://127.0.0.1:$PORT, or the path your app signs in at) as its last line. It must be safe to run again. The teardown command must remove everything the app command made for this copy (containers, databases, volumes) and be safe to run twice.${project.copyTeardownCommand === null ? '' : " The builder already set a teardown command for this project; use it and don't replace it."}`,
+    'The saved commands run from a freshly cut copy of the project, not from this folder as you leave it. So they must make whatever they need themselves: a file you write by hand here is gone before they run. Do not commit anything; 10db puts this copy back to its start when you finish.',
+    `Every try is a Bash call of your own, so it is judged as any of your commands is. Run the app command until the app answers, then its teardown, then the app command once more, and hand over what worked. You have ${String(APP_TRY_LIMIT)} tries of the app command and ${String(SETUP_BUDGET_MS / 60_000)} minutes.`,
+    `Call ${SAVE_COPY_SETUP_TOOL} with the app command, the teardown command and, if the app has a sign-in, a dev login command (a command that prints an address which signs a browser in, for a fictional user on example.test; never a real person's account). Each must be exactly a command you ran that exited 0, the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
+  ];
+  if (failure !== null)
+    paragraphs.push(
+      `The last try to start the app failed: ${failure.problem}${failure.tail === '' ? '' : `\nWhat it printed (masked):\n${failure.tail}`}`,
+    );
+  return {
+    title: `10db starts ${project.name}'s app in a copy`,
+    description: paragraphs.join('\n\n'),
+    acceptanceCriteria: [
+      `${SAVE_COPY_SETUP_TOOL} was called with commands that ran and exited 0, or ${CANNOT_SET_UP_COPY_TOOL} was called with plain words`,
+    ],
+    areas: [area],
+    rigor: Rigor.Light,
+  };
+}

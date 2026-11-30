@@ -290,6 +290,7 @@ import {
   type PassCopyDeps,
   type PassOpenWithCopyDeps,
 } from '../delivery';
+import { createCopySetup } from '../copy-setup';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
@@ -3035,9 +3036,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             );
           }
   };
-  // A pass's copy: cut and installed, then its app, then the saved work put back. The setup that makes a
-  // stack project's app startable comes with later work; until then a stack project's setup says it
-  // can't be done.
+  // A pass's copy: cut and installed, then its app, then the saved work put back; a stack project's app is
+  // first worked out by the copy setup, a session of the project's own account.
   // The pictures browser the app's sign-in check loads pages with is made further on; each call waits for it.
   const cameraReady = Promise.withResolvers<PageCamera>();
   const passAppCamera: Pick<PageCamera, 'signIn' | 'shoot'> = {
@@ -3076,17 +3076,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   restartPassApp = (passId) => {
     void passApps.restart(passId);
   };
-  const passCopyDeps: PassCopyDeps = {
-    apps: passApps,
-    setup: {
-      run: () =>
-        Promise.resolve({
-          kind: 'cannot',
-          problem: "10db can't set up copies of this project yet",
-          tried: [],
-        }),
+  const copySetup = createCopySetup({
+    state,
+    git,
+    runner: {
+      cancel: (id) => runner.cancel(id),
     },
-  };
+    teardown: delivery.copyTeardown,
+    signIn: passAppSignIn,
+    daemonPort: () => listenPort ?? opts.port,
+    checkDevLogin: (projectId, command) =>
+      pictures === null
+        ? Promise.reject(new Error('Pictures have not started yet'))
+        : pictures.checkDevLogin(projectId, command),
+    onWorkQueued: () => {
+      delivery.onWorkQueued();
+    },
+    clock,
+    logger: logger.child({ component: 'copy-setup' }),
+  });
+  const passCopyDeps: PassCopyDeps = { apps: passApps, setup: copySetup };
   const passAppsStopped = new AbortController();
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
@@ -4349,6 +4358,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       pictures: picturesNow,
       serveWorktree: (input) =>
         worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
+      copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
         save: async (projectId, devLoginCommand) => {

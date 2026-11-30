@@ -18,3 +18,12 @@ export const CannotSetUpCopyInput = z.strictObject({
   why: z.string().min(1).max(600),
 });
 export type CannotSetUpCopyInput = z.infer<typeof CannotSetUpCopyInput>;
+
+export const SAVE_COPY_SETUP_TOOL = 'save_copy_setup';
+export const CANNOT_SET_UP_COPY_TOOL = 'cannot_set_up_copy';
+
+export const SAVE_COPY_SETUP_DESCRIPTION =
+  "Hands over the commands that start this project's app in a freshly cut copy of it: the app command, its teardown command, and optionally a dev login command. Each must be exactly a Bash command you ran in this session that was allowed and exited 0, and the app command must have been run after the teardown's latest run. Nothing is saved yet: 10db resets the copy, runs your app command once itself in the fresh copy and saves the commands only if the app answers. Your session ends when this is accepted.";
+
+export const CANNOT_SET_UP_COPY_DESCRIPTION =
+  "Says that you could not make this project's app start in a copy. `tried` is a few plain sentences on what you tried, and `why` one plain sentence on what stopped you. Both are shown to the builder, so write words, never commands. Your session ends when this is called.";
