@@ -16,6 +16,11 @@ export const ConversationOwnerKind = {
   Task: 'task',
   /** A task's Linear reporter: 10db's own errand, not a chat. `ownerId` is the TaskId. */
   Reporter: 'reporter',
+  /**
+   * One of a Plan's reviewers on an account whose sessions run no subagents: 10db's own errand, not a chat.
+   * `ownerId` is `<ShapeId>:<reviewer>`, one conversation per plan and lens.
+   */
+  Reviewer: 'reviewer',
 } as const;
 export type ConversationOwnerKind = ValueOf<typeof ConversationOwnerKind>;
 
@@ -133,7 +138,10 @@ export const ConversationItemBody = {
     text: z.string(),
     /** What the press asks the session to do: a Propose or Rehearse is a turn starter (queued). */
     prompt: z.string().optional(),
-    /** The same ask for a session with no subagents, which does the review itself; absent, `prompt` serves every session. */
+    /**
+     * An ask that rows written before reviewers ran as sessions of their own may carry; 10db no longer writes
+     * or reads it, and keeps it so those rows still parse.
+     */
     promptInSession: z.string().optional(),
     /** The tasks a Rehearse turn rehearses, each with the hash it was proposed at. */
     rehearsing: z.array(z.object({ taskKey: z.string(), hash: z.string() })).optional(),

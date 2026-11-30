@@ -89,7 +89,10 @@ const COUNTED_UNDER_HOLD: ReadonlySet<ExploreEvent['type']> = new Set([
 
 export interface ExploreEngine {
   register(
-    kind: typeof ConversationOwnerKind.Chat | typeof ConversationOwnerKind.Reporter,
+    kind:
+      | typeof ConversationOwnerKind.Chat
+      | typeof ConversationOwnerKind.Reporter
+      | typeof ConversationOwnerKind.Reviewer,
     hooks: ExploreOwnerHooks,
   ): void;
   /** A turn starter was stored; reduces `builder_message`, or parks it behind a hold. */
@@ -179,8 +182,11 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const capabilitiesOf = (conv: ConversationRow) =>
     adapter.capabilities(accountOf(conv), conv.model);
 
-  const isReporter = (rt: Runtime): boolean =>
-    conversation(rt.id).ownerKind === ConversationOwnerKind.Reporter;
+  /** A session 10db runs on its own errand (the Linear reporter, a Plan's reviewer), not a builder's chat. */
+  const isErrand = (rt: Runtime): boolean => {
+    const kind = conversation(rt.id).ownerKind;
+    return kind === ConversationOwnerKind.Reporter || kind === ConversationOwnerKind.Reviewer;
+  };
 
   const runtimeOf = (id: ConversationId): Runtime => {
     let rt = runtimes.get(id);
@@ -255,8 +261,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
    * longest, never one in a turn, with no notice (it resumes on its next message).
    */
   const enforceWarmCap = (): void => {
-    // A reporter's session is 10db's own errand: it never counts against a builder's chats, or closes one.
-    const all = [...runtimes.values()].filter((rt) => !isReporter(rt));
+    // An errand session (a reporter's, a reviewer's): it never counts against a builder's chats, or closes one.
+    const all = [...runtimes.values()].filter((rt) => !isErrand(rt));
     const busy = all.filter((rt) => BUSY.has(rt.state) && rt.session !== null).length;
     const idle = all.flatMap((rt) =>
       rt.state === S.IdleWarm && rt.idleSince !== null
@@ -776,9 +782,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       };
     },
     busy: () =>
-      [...runtimes.values()]
-        .filter((rt) => BUSY.has(rt.state) && !isReporter(rt))
-        .map((rt) => rt.id),
+      [...runtimes.values()].filter((rt) => BUSY.has(rt.state) && !isErrand(rt)).map((rt) => rt.id),
     parked: (id) => runtimeOf(id).parked,
     settled,
     async retire(id) {

@@ -224,11 +224,31 @@ function reporterTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | n
   ];
 }
 
+/**
+ * A Plan reviewer session's one tool: `report_finding`, stamped with its run's lens and held to its run's
+ * efforts by the runs, whatever the call names.
+ */
+function reviewerTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null {
+  const { reviewer } = deps;
+  if (reviewer === undefined) return null;
+  const sessionId = session.id;
+  const schema = ShapeToolInputs[ShapeToolName.ReportFinding];
+  return [
+    {
+      name: ShapeToolName.ReportFinding,
+      description: SHAPE_TOOL_DESCRIPTIONS[ShapeToolName.ReportFinding],
+      schema,
+      run: (input) => Promise.resolve(reviewer.report(sessionId, schema.parse(input))),
+    },
+  ];
+}
+
 /** A chat's session's tools: the chat's, and Plan's beside them whether or not the chat has a plan yet. */
 function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null {
   if (session.conversationId === null) return null;
   const conv = getConversation(deps.state.db, session.conversationId);
   if (conv.ownerKind === ConversationOwnerKind.Reporter) return reporterTools(deps, session);
+  if (conv.ownerKind === ConversationOwnerKind.Reviewer) return reviewerTools(deps, session);
   if (conv.ownerKind !== ConversationOwnerKind.Chat) return null;
   const chat: ChatSession = {
     // The owner id of a chat's conversation is a ChatId; parsed, as text read from the database.

@@ -43,8 +43,9 @@ starts from the conversation that planned them.
    briefs carry its plan block (`task_context`). **Decided.**
 6. A planning session runs as a session does (your setup, its sandbox, the judge), not as today's read-only
    Plan; Plan's reviewers, rehearsal and researcher join it as 10db's own agents.
-7. On Codex the three reviews run inside the session itself, without separate reviewers, and say so; a
-   follow-up task adds separate reviewers when Codex can run them.
+7. On Codex the three reviews run in reviewer sessions 10db starts, one per lens (one per task for Check for
+   Questions), never in the session that wrote the plan
+   (`decisions/2026-11-30-codex-plan-reviewers-run-as-sessions-10db-starts.md`).
 8. The Record view stays, reached from the panel and from Factory's "Planned in …".
 
 **Needed from you:** nothing; calls 1 and 3 are decided, the rest follow from them.
@@ -74,6 +75,8 @@ change still asks Here or On a New Branch (Sessions §1.2), and Changes and the 
 | A round lands | Builder pins or removes a row | Last write wins per row; a pinned row is never rewritten by a later round. |
 | A Review turn runs | Builder sends a message | It queues behind the review turn, as any message does. |
 | A Review turn runs | Stop, Archive, a move to a branch, or a daemon restart | The turn ends; tasks it didn't read show "Not checked"; findings already written stay; Review can run again. |
+| Codex reviewer sessions run (§4) | Builder sends a message | The session answers it; the reviewers are sessions of their own and run beside it. |
+| Codex reviewer sessions run | A daemon restart, or 15 minutes pass | The run ends; tasks it didn't read show "Not checked"; findings already written stay; Review can run again. |
 | A turn runs | Builder opens the panel | The panel opens, empty or not; the planning instructions are already in the session's prompt (§3), so nothing is injected. |
 | Accept and Start | Some tasks can't start (a dependency, no free lane) | The confirm counts them ("4 start now; 3 wait for a lane, 2 for other tasks"); they stay Queued and the panel shows each one's state. |
 | Undo Accept | The scheduler starts one of its tasks | Undo checks, in its own write, that nothing it would remove has started; if one has, it refuses and names it. |
@@ -116,8 +119,9 @@ switches **Plan | Changes**.
   `tendb-engineering`, `tendb-rehearsal`, `tendb-researcher`, `tendb-code-researcher`). `report_finding` and
   rehearsal marks still come only from a subagent of one of those types, and the reviewer is stamped from
   the type: this is 10db's bookkeeping of who reviewed, not a limit, so a builder's own agent of the
-  same name is the builder's choice. On an account without subagents (Codex),
-  the main session may report findings during a Review turn, stamped with the review that turn runs.
+  same name is the builder's choice. On an account without subagents (Codex), 10db starts each reviewer as
+  a session of its own (§4); that session's `report_finding` is stamped with its run's lens. The main
+  session never calls `report_finding`, on any account.
 - **The planning instructions** are part of a session's system prompt from its start: every session with a
   plan in slice 1, every session from slice 2. They are Shape's prompt (`shape/policy.ts`) rewritten: no
   "read-only", no Propose gate; propose as things are decided; never rewrite a pinned item; ask what is
@@ -140,12 +144,22 @@ switches **Plan | Changes**.
 
 | Review | What it reads | Built? | Claude | Codex |
 | --- | --- | --- | --- | --- |
-| Plan review | the goal's spec (`write_spec`), scope and engineering reviewers | Built (`shape/review.ts`) | separate reviewers | in the session; says it ran without separate reviewers |
-| Check for Questions | each task, read as the agent about to build it would, for the questions it would have to ask (missing facts, unmade choices); they land on the task, so they are answered while planning, not mid-run | Built (the engine's "rehearsal") | a rehearsal agent per task | in the session, one task after another; says so |
-| Design review | each UI task's approved mock-up against the project's screenshots and its `DESIGN.md` where it has one | **Built** (slice 5) | a design reviewer | in the session |
+| Plan review | the goal's spec (`write_spec`), scope and engineering reviewers | Built (`shape/review.ts`) | separate reviewers | a scope and an engineering reviewer session; the session writes any missing spec first |
+| Check for Questions | each task, read as the agent about to build it would, for the questions it would have to ask (missing facts, unmade choices); they land on the task, so they are answered while planning, not mid-run | Built (the engine's "rehearsal") | a rehearsal agent per task | a fresh reviewer session per task, one after another |
+| Design review | each UI task's approved mock-up against the project's screenshots and its `DESIGN.md` where it has one | **Built** (slice 5) | a design reviewer | a design reviewer session |
 
-Accept warns on open findings and never blocks (the Convert rule). A follow-up task gives Codex separate
-reviewers once it can run subagents.
+Accept warns on open findings and never blocks (the Convert rule).
+
+**Codex's reviewers** (`shape/reviewer-runs.ts`, `reviewer-owner.ts`;
+`decisions/2026-11-30-codex-plan-reviewers-run-as-sessions-10db-starts.md`). Codex sessions run no subagents,
+so a press on such an account starts reviewer sessions instead: one conversation per plan and lens
+(`ConversationOwnerKind.Reviewer`), on the plan's account, model and effort, in Plan's read-only sandbox, with
+no project or builder MCP server and no web. Each starts with a brief naming what it reads (the efforts, their
+specs and rows; one task for a rehearsal) and may call only `report_finding` of 10db's tools; the daemon stamps
+each finding with the run's lens and refuses an effort or task outside its run. Plan review on a plan with an
+effort lacking a spec first runs one turn in the plan's session that only writes the missing specs, then
+starts the two reviewers. A run ends at its turn's end, after 15 minutes, or with the daemon; it is not
+resumed after a restart.
 
 ## 5. Accept
 
@@ -219,8 +233,8 @@ reviewers once it can run subagents.
 | --- | --- | --- | --- |
 | Talking, the panel, edits, pins, mock-ups | yes | yes | yes |
 | Accept, Accept and Start, Undo Accept | 10db's own writes | same | same |
-| Plan review, Check for Questions | separate reviewers | same | in the session, saying so; follow-up task for separate reviewers |
-| Design review | a reviewer agent | same | in the session |
+| Plan review, Check for Questions | separate reviewers | same | reviewer sessions 10db starts (§4) |
+| Design review | a reviewer agent | same | a reviewer session 10db starts |
 | PDFs | Claude reads them | same | per §6 |
 
 ## 10. Build order
@@ -236,8 +250,8 @@ Each slice ends with something the builder can run.
 2. Every session can grow a plan: **Show Plan**, the prompt and tools in every session; rounds marked in the
    panel; File as Tasks retired.
 3. **Accept and Start**, **Undo Accept**; live states after Accept.
-4. **Review ▾** (plan review and Check for Questions, Codex in the session); approved mock-ups and their
-   hand-off to lanes.
+4. **Review ▾** (plan review and Check for Questions; Codex's reviewers as sessions 10db starts, built after
+   the slice); approved mock-ups and their hand-off to lanes.
 5. Design review. Files by content, `.docx` and `.pptx` to text; Codex and PDFs.
 
 Tests follow `.claude/rules/testing.md`: the migration (data), the reviewer stamp in a session (the trust

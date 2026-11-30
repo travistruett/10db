@@ -16,7 +16,6 @@ import {
 } from '../guard';
 import { readAccess, readPathsOf, type FileAccessContext } from '../sandbox';
 import type { ShapeVerdict } from '../sessions';
-import type { ShapeReviewTurn } from './review-turn';
 
 // Shape spec §5.2. A Shape session's file tools read the project's checkout and its conversation's
 // dropped files, and nothing else; this judge refuses the rest with no card. In its read-only lane
@@ -439,24 +438,17 @@ function judgeWeb(call: ShapeCall, judge: JudgeKind | undefined): GuardVerdict {
 }
 
 /**
- * A Plan tool call from a chat's session: allowed, refused, or report_finding with `reviewer` stamped.
- * `review` reads the review turn the session is in, which only a session that runs no subagents has: its
- * own report_finding is allowed during that turn and the handler stamps it from the review. A subagent's
- * is judged as ever, whatever turn is live.
+ * A Plan tool call from a chat's session: allowed, refused, or report_finding with `reviewer` stamped. Only a
+ * `tendb-*` subagent reports a finding; the main session never does, on any provider (a session with no
+ * subagents has its reviewers run as sessions 10db starts, judged by `judgeReviewerCall`).
  */
-export function judgePlanTool(
-  call: ShapeCall,
-  review?: () => readonly ShapeReviewTurn[],
-): ShapeVerdict {
+export function judgePlanTool(call: ShapeCall): ShapeVerdict {
   const name = call.toolName.slice(MCP_PREFIX.length);
   if (!SHAPE_TOOLS.has(name)) return deny(`${call.toolName} is not a Shape tool.`);
   const isReviewer = call.agentId !== undefined;
   if (name !== REVIEWER_TOOL)
     return isReviewer ? deny(`A reviewer cannot call ${name}; it reports findings only.`) : ALLOW;
-  if (!isReviewer)
-    return (review?.().length ?? 0) === 0
-      ? deny('Only a reviewer reports a finding; the main session cannot, outside a review turn.')
-      : ALLOW;
+  if (!isReviewer) return deny(MAIN_SESSION_REPORT_REFUSAL);
   const reviewer = call.agentType;
   if (reviewer === undefined || !(PLAN_REVIEWERS as readonly string[]).includes(reviewer))
     return deny(`Only a ${PLAN_REVIEWERS.join(', ')} reviewer reports a finding.`);
@@ -470,6 +462,38 @@ export function judgePlanTool(
     decision: 'allow',
     updatedInput: { ...input, reviewer: reviewer.slice(AGENT_PREFIX.length) },
   };
+}
+
+/** What the main session's report_finding is refused with. */
+export const MAIN_SESSION_REPORT_REFUSAL =
+  'Only a reviewer reports a finding; the main session cannot.';
+
+/** The one tool of 10db's a reviewer session 10db starts may call. */
+const REVIEWER_SESSION_TOOL = `${MCP_PREFIX}${ShapeToolName.ReportFinding}`;
+
+/** Codex's picture tool, which only shows a file to the model. */
+const IMAGE_TOOL = 'view_image';
+
+/**
+ * The PreToolUse answer for a call from a Plan reviewer session 10db started (a session that runs no subagents
+ * has its reviewers there). It reads the project as the plan's session does, and calls report_finding and
+ * nothing else of 10db's; no agent, no skill, no web and no project server. Nothing waits on the builder: what
+ * would ask is refused.
+ */
+export function judgeReviewerCall(call: ShapeCall, access: ShapeAccess): ShapeVerdict {
+  if (call.toolName === REVIEWER_SESSION_TOOL) return ALLOW;
+  if (call.toolName === IMAGE_TOOL) return ALLOW;
+  if (READ_TOOLS.has(call.toolName) || COMMAND_TOOLS.has(call.toolName)) {
+    const verdict = judgeShapeCall(call, access);
+    return verdict.decision === 'ask'
+      ? deny(
+          `${call.toolName} would wait on the builder, and a reviewer asks nothing: use a read-only command or the file tools.`,
+        )
+      : verdict;
+  }
+  return deny(
+    `${call.toolName} is not available to a reviewer: it reads the project and reports with report_finding, nothing else.`,
+  );
 }
 
 /**
