@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BatchId } from '@10db/contracts';
 import { getBatch, getProject } from '@10db/db';
+import { batchBaseRef } from './base-ref';
 import type { BaseUpdates } from './base-update';
 import type { DeliveryContext } from './context';
 import { checkInstall, describeBroken } from './install-health';
@@ -69,9 +70,9 @@ export function createDependencyChanges(
   const db = ctx.state.db;
 
   /** The specifiers a lane added or changed in its manifests that are not pinned, as `file: name (spec)`. */
-  async function unpinned(path: string, base: string | null): Promise<string[]> {
+  async function unpinned(path: string, base: string | null, baseRef: string): Promise<string[]> {
     const touched = new Set([
-      ...(base === null ? [] : await ctx.git.changedFilesSince(path, base)),
+      ...(base === null ? [] : await ctx.git.changedFilesSince(path, base, baseRef)),
       ...(await ctx.git.changedPaths(path)),
     ]);
     const found: string[] = [];
@@ -109,7 +110,7 @@ export function createDependencyChanges(
         reason:
           'This task works in the builder’s own checkout, which 10db never installs into. Ask the builder with ask_human to add the dependency, or have the task started in a copy of its own.',
       };
-    const pins = await unpinned(path, batch.baseSha);
+    const pins = await unpinned(path, batch.baseSha, batchBaseRef(db, batchId));
     if (pins.length > 0)
       return {
         kind: 'refused',
