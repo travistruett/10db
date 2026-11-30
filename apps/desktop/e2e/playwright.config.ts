@@ -66,6 +66,9 @@ export default defineConfig({
         // The container has little free disk; the test daemon must not hold lanes for it.
         TENDB_DISK: 'off',
         TENDB_DATA_DIR: E2E_DATA,
+        // Its pass copies, and the apps run in them, stay in the run's own folder, never under the builder's
+        // ~/.10db/worktrees.
+        TENDB_WORKTREE_ROOT: resolve(E2E_DATA, 'worktrees'),
         TENDB_PORT: String(ports.daemon),
         TENDB_FAKE_SCRIPTS: book,
         TENDB_DEV_UI_TOKEN: E2E_TOKEN,
