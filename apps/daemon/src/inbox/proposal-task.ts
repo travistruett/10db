@@ -35,7 +35,7 @@ import {
 import { proposePlacement } from '../placement';
 
 /** The kinds a proposal can ask a card for: those that ask for one, by key. */
-type KnownKind = Pick<KindDto, 'key' | 'toInbox'>;
+type KnownKind = Pick<KindDto, 'key' | 'toInbox'> & { readonly label?: string | undefined };
 
 /**
  * The words of a proposal that name a risk when the lane left the kind off, by the key of the kind they
@@ -58,9 +58,13 @@ const RISK_CONSEQUENCE: Readonly<Record<string, string>> = {
 };
 
 /** One sentence for the risk kinds a proposal carries: the seeded ones by consequence, a builder-made one by its name. */
-function riskSentence(keys: readonly string[]): string {
+function riskSentence(keys: readonly string[], known: readonly KnownKind[]): string {
   return [...new Set(keys)]
-    .map((key) => RISK_CONSEQUENCE[key] ?? `It touches work you marked ${key}.`)
+    .map(
+      (key) =>
+        RISK_CONSEQUENCE[key] ??
+        `It touches work you marked ${known.find((k) => k.key === key)?.label ?? key}.`,
+    )
     .join(' ');
 }
 
@@ -223,12 +227,12 @@ export function proposalFiling(proposal: {
   readonly prerequisite?: boolean | undefined;
 }): ProposalFiling {
   const asking = askingForCard(proposal.kinds, proposal.known);
-  const carries = asking.length === 0 ? null : riskSentence(asking);
+  const carries = asking.length === 0 ? null : riskSentence(asking, proposal.known);
   const structural = structuralReason(proposal);
   // A risk the lane declared is stated once, in the clause naming the kinds; this one names only the
   // risks its text mentions that it did not declare.
   const namedKeys = undeclaredRisksNamed(proposal);
-  const named = namedKeys.length === 0 ? null : riskSentence(namedKeys);
+  const named = namedKeys.length === 0 ? null : riskSentence(namedKeys, proposal.known);
   // Over the limit only counts when nothing else already sends the proposal to a person.
   const size =
     proposal.prerequisite !== true &&
@@ -331,7 +335,9 @@ function structuralReason(proposal: {
   readonly joinsRunningBatch?: boolean | undefined;
   readonly limit: number;
 }): string | null {
-  if (proposal.kind !== ProposalKind.NewTask) return 'It changes a task already planned.';
+  if (proposal.kind === ProposalKind.ChangeTask) return 'It changes a task already planned.';
+  if (proposal.kind === ProposalKind.Note) return 'It adds a note to a task already planned.';
+  if (proposal.kind !== ProposalKind.NewTask) return 'It is not a new task, so you decide it.';
   if (proposal.limit <= 0) return 'You turned off 10db filing small proposals on its own.';
   if (proposal.joinsRunningBatch === true)
     return 'It asks to join a batch that is already running.';
