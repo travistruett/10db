@@ -48,9 +48,10 @@ export interface DesignCheckDeps {
    * Runs the project's preview command in the lane's worktree for one check, on a port of its own;
    * absent, a task in a worktree is shot nowhere.
    */
-  readonly serveWorktree?: (input: Omit<WorktreeServeInput, 'avoid'>) => Promise<WorktreeServed>;
+  readonly serveWorktree?:
+    ((input: Omit<WorktreeServeInput, 'avoid'>) => Promise<WorktreeServed>) | undefined;
   /** Aborted when the lane ends, which stops a worktree's preview with it. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** The folder of the worktree the lane works in; null when its batch has none. */
