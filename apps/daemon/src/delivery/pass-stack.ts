@@ -33,7 +33,6 @@ import {
 } from '@10db/db';
 import type { Card } from './cards';
 import { ghCall, networkCall, raise, withdraw, type DeliveryContext } from './context';
-import { passCheckout } from './pass-copy';
 import { pushBranch } from './ship';
 import { CardTier, decidedByBuilder } from '../inbox';
 
@@ -212,7 +211,9 @@ async function takeBase(
   if (branch === null) return;
   const before = await ctx.git.branchTip(project.repoPath, branch);
   const merged = await ctx.git.mergeKeepingTree({
-    repo: passCheckout(ctx.state.db, above),
+    // The project's checkout, not the copy: the pass above may have closed and its copy gone. The tree is
+    // unchanged and the swap names the old tip, so a copy that still stands keeps a matching index.
+    repo: project.repoPath,
     branch,
     theirs: base,
     message: `Merge ${batch.baseBranch}, which holds pass "${below.name}", into ${branch}`,
