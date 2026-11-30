@@ -175,9 +175,10 @@ transition), and the stop nudge moves it to `HANDING_OFF` again. On resume, a se
 
 All of it comes from rows the daemon writes; none of it needs transcripts.
 
-- **Calls**: `sessions.calls`, one for each assistant message with usage. The Claude mapping already counts these
-  (`ctx.calls`). Codex reports usage per turn, not per model call, so on Codex the column holds turns and Settings
-  labels it "turns".
+- **Calls**: `sessions.calls`, one for each assistant message with usage. On Claude the stream state counts them
+  (`ClaudeStreamState.usage` in `claude-stream.ts`), once per own-thread `message.id`; `ctx.calls` in the Claude
+  mapping is the tool-call mapper, not this count. Codex reports usage per turn, not per model call, so on Codex the
+  column holds turns and Settings labels it "turns".
 - **Cost**: weighted tokens per session. `sessions.input_tokens` today merges uncached input with cache writes;
   slice 1 adds `cache_write_tokens`.
 - **Crossing**: each session's peak context in tokens (`sessions.peak_context_tokens`). The workstream records the

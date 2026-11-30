@@ -145,6 +145,11 @@ export function insertSession(ctx: WriteContext, input: NewSession): SessionRow 
     inputTokens: 0,
     outputTokens: 0,
     cachedTokens: 0,
+    cacheWriteTokens: 0,
+    calls: 0,
+    peakContextTokens: null,
+    keepReason: null,
+    reorientCalls: null,
     // A subscription's dollars are not real money, so its cost stays null.
     costUsd: isMetered(owner.kind) ? 0 : null,
     contextPct: null,
@@ -203,7 +208,15 @@ export function updateSessionUsage(
   patch: Partial<
     Pick<
       SessionRow,
-      'inputTokens' | 'outputTokens' | 'cachedTokens' | 'contextPct' | 'briefingBaselinePct'
+      | 'inputTokens'
+      | 'outputTokens'
+      | 'cachedTokens'
+      | 'cacheWriteTokens'
+      | 'calls'
+      | 'contextPct'
+      | 'briefingBaselinePct'
+      | 'peakContextTokens'
+      | 'reorientCalls'
     >
   > & { readonly costUsd?: number },
 ): void {

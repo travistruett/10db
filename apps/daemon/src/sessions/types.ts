@@ -417,10 +417,27 @@ export type SessionEvent =
        * handle's own `interrupt`, whose caller pushes again what its receipt does not name.
        */
       readonly dropped?: readonly string[];
+      /** Input tokens, cache writes among them; cache reads are `cachedTokens`. */
       readonly inputTokens: number;
       readonly outputTokens: number;
       readonly cachedTokens: number;
+      /** The part of `inputTokens` written to the cache. */
+      readonly cacheWriteTokens: number;
+      /** The model calls the session made so far (see `usage`). */
+      readonly calls: number;
       readonly costUsd: number;
+    }
+  /**
+   * The session's usage so far, as its model calls report it: on Claude its own assistant messages,
+   * on Codex its turns. Sent as the figures rise, before the context reading they lead to.
+   */
+  | {
+      readonly type: 'usage';
+      readonly calls: number;
+      readonly uncachedInputTokens: number;
+      readonly cacheWriteTokens: number;
+      readonly cachedTokens: number;
+      readonly outputTokens: number;
     }
   | {
       readonly type: 'rate_limit';

@@ -30,6 +30,18 @@
   Tests inject a scripted `query`; only `claude-adapter.live.test.ts` runs real Claude Code, behind
   `TENDB_LIVE_CLAUDE=1`; `test/codex.live.test.ts` runs the real `codex` binary against a fake Responses server
   behind `TENDB_LIVE_CODEX=1`, in a checkout outside `/tmp`, and never in CI.
+- A session's spend so far is a `usage` event (calls, uncached input, cache writes, cache reads, output, all session
+  totals), emitted before the `context` reading it goes with; `turn_complete` carries `calls` and `cacheWriteTokens`
+  as well. Uncached input is `inputTokens - cacheWriteTokens` on both providers.
+  - Claude: `ClaudeStreamState.usage` (`claude-stream.ts`) counts one call per own-thread assistant `message.id`
+    (subagent frames count none). Frames that share an id are one message: each figure keeps the largest value
+    seen, never a sum. A `message_delta`'s output counts only while the stream's current message is the tally's
+    current one, since a delta carries no id. The turn result's `cache_creation_input_tokens` are the cache writes.
+  - Codex: calls are turns, counted only at `turn/started`. Every figure is the thread's latest total minus the
+    baseline, as for tokens. `cacheWriteInputTokens` (0 when left out) is taken to be inside `inputTokens`, as
+    `cachedInputTokens` is, so `turn_complete`'s `inputTokens` stays `input - cached` and `usage`'s uncached input is
+    `input - cached - cacheWrite`, floored at 0. Neither the generated type nor the schema says so; a live thread
+    confirms it.
 - Both adapters check a session's account with `sessions/account-check.ts` before the prompt and at the first `init`; a refusal ends the session as `account_refused`, which pauses the account, and a model mismatch fails the workstream. Logs never carry an email or organization.
 - A managed session's MCP servers are 10db's own plus the repo's `.mcp.json` servers the builder approved
   for that exact config, resolved per session in `sessions/project-mcp.ts`. Claude Code never reads MCP

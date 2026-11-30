@@ -55,6 +55,7 @@ import type {
   GoalState,
   CriterionCheck,
   CriterionState,
+  HandoffCause,
   HandoffId,
   HandoffInput,
   HazardDef,
@@ -763,6 +764,12 @@ export const workstreams = sqliteTable(
     selfStarted: integer('self_started', { mode: 'boolean' }).notNull().default(false),
     /** 10db is re-running a builder's run (a crash retry, a stall restart, a recovery); the next session counts, and its insert clears this. */
     autoRerun: integer('auto_rerun', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * How the run's sessions are told to hand off: the project's percent pair when the run was made
+     * (`percent:30/40`), or `percent` once a session showed a window too small for anything else.
+     * Null on a row made before arms were recorded.
+     */
+    handoffArm: text('handoff_arm'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -808,6 +815,22 @@ export const sessions = sqliteTable(
     inputTokens: integer('input_tokens').notNull(),
     outputTokens: integer('output_tokens').notNull(),
     cachedTokens: integer('cached_tokens').notNull().default(0),
+    /**
+     * The part of `input_tokens` that was written to the cache, so uncached input is `input_tokens`
+     * less this.
+     */
+    cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+    /** The model calls the session made: its own assistant messages on Claude, its turns on Codex. */
+    calls: integer('calls').notNull().default(0),
+    /** The most context, in tokens, any reading of the session showed; null before the first reading. */
+    peakContextTokens: integer('peak_context_tokens'),
+    /** Why the session chose to keep its context past a firm nudge; null when it never did. */
+    keepReason: text('keep_reason'),
+    /**
+     * On a session that continues a handoff with a fresh conversation, the calls it made before its
+     * first edit, commit or `complete_step`; null until then, and on every other session.
+     */
+    reorientCalls: integer('reorient_calls'),
     /** The SDK's cumulative dollars for a metered account; null for a subscription. */
     costUsd: real('cost_usd'),
     contextPct: real('context_pct'),
@@ -857,8 +880,39 @@ export const handoffs = sqliteTable('handoffs', {
   gitHead: text('git_head').notNull(),
   gitChangedFiles: text('git_changed_files', { mode: 'json' }).$type<string[]>().notNull(),
   gitCommits: text('git_commits', { mode: 'json' }).$type<string[]>().notNull(),
+  /** Whether 10db asked for the handoff for the session's context or its account; null when it didn't ask. */
+  cause: text('cause').$type<HandoffCause>(),
   createdAt: createdAt(),
 });
+
+/**
+ * The moment a workstream's context first crossed each line, and what the workstream had spent up to
+ * it, kept beside the context events, which are pruned.
+ */
+export const handoffCrossings = sqliteTable(
+  'handoff_crossings',
+  {
+    workstreamId: text('workstream_id')
+      .$type<WorkstreamId>()
+      .notNull()
+      .references(() => workstreams.id),
+    /** The line crossed, in tokens of context. */
+    line: integer('line').notNull(),
+    sessionId: text('session_id')
+      .$type<SessionId>()
+      .notNull()
+      .references(() => sessions.id),
+    crossedAt: text('crossed_at').notNull(),
+    /** The workstream's totals up to the crossing, over every session it ran. */
+    calls: integer('calls').notNull(),
+    uncachedInputTokens: integer('uncached_input_tokens').notNull(),
+    cacheWriteTokens: integer('cache_write_tokens').notNull(),
+    cacheReadTokens: integer('cache_read_tokens').notNull(),
+    outputTokens: integer('output_tokens').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.workstreamId, t.line] })],
+);
 
 export const claims = sqliteTable(
   'claims',

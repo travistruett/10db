@@ -1,4 +1,4 @@
-import type { SessionId } from '@10db/contracts';
+import type { HandoffCause, SessionId } from '@10db/contracts';
 import type { WaitObserver } from '../inbox';
 import type { LaneBrowserSession } from '../lane-browser';
 import type { ToolImages } from '../mcp';
@@ -9,6 +9,8 @@ export interface LiveSession {
   readonly observer: WaitObserver;
   /** A tool's answer told the session to hand off, so a handoff it writes is one 10db asked for. */
   askedToHandOff(): void;
+  /** Why 10db asked the session to hand off, or null while it has not asked. */
+  handoffCause(): HandoffCause | null;
   /**
    * Hands the session the pictures a tool answered, as a message. Present only for an agent that drops
    * the image blocks of a tool result.
