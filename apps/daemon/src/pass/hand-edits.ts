@@ -122,12 +122,16 @@ export async function foldHandEdits(
   const tip = await git.commitAt(place.repo, place.branch);
   // What differs from the tip now, and what the last kept commit changed, which the builder may
   // have put back as the tip has it.
-  const candidates = [
+  const listed = [
     ...new Set([
       ...(await git.changedPaths(place.repo)),
       ...(last === null ? [] : await git.filesChangedBetween(place.repo, tip, last)),
     ]),
   ].filter(mine);
+  // A secret file is never kept, so it is never hashed or named as a hand edit either: counted, it
+  // would differ from the keep at every fold.
+  const secret = new Set(await git.secretPaths(place.repo, listed));
+  const candidates = listed.filter((path) => !secret.has(path));
   const changed = await git.pageChanges(place.repo, last ?? tip, candidates);
   if (changed.length === 0) return nothing();
 

@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
-import { basename, isAbsolute, join, normalize, sep } from 'node:path';
+import { isAbsolute, join, normalize, sep } from 'node:path';
 import { ConflictError, InvalidError } from '@10db/contracts';
-import { foldPathCase, isSecretFileName } from '../guard';
 import type { NetworkCall, NetworkRun } from './network';
 import { GitError } from './run';
+import { secretRefusal, secretsAmong } from './secret-paths';
 import { isGitComponent } from './worktree-files';
 
 /**
@@ -120,32 +120,8 @@ export interface ChatGit {
   pullFastForward(repo: string, net: NetworkCall, beforeWrite?: BeforeWrite): Promise<PullResult>;
 }
 
-/**
- * The paths among `paths` (relative to the checkout, which `roots` name as given and as resolved) that a sandboxed session may not read: a `.env*` file that is no template, or
- * one of `secretFiles`. A commit would put them in git's objects, which the session can read.
- */
-function secretsAmong(
-  roots: readonly string[],
-  paths: readonly string[],
-  secretFiles: readonly string[],
-): string[] {
-  const listed = secretFiles.map(foldPathCase);
-  return paths.filter(
-    (path) =>
-      isSecretFileName(basename(path)) ||
-      roots.some((root) => {
-        const folded = foldPathCase(join(root, path));
-        // A listed folder holds everything under it, as the sandbox's read rule for it does.
-        return listed.some((secret) => folded === secret || folded.startsWith(`${secret}/`));
-      }),
-  );
-}
-
 function refuseSecrets(secrets: readonly string[]): void {
-  if (secrets.length === 0) return;
-  throw new InvalidError(
-    `${secrets.join(', ')} ${secrets.length === 1 ? 'is a secret file' : 'are secret files'} the session may not read, so ${secrets.length === 1 ? 'it is' : 'they are'} never committed. Add ${secrets.length === 1 ? 'it' : 'them'} to .gitignore, or name the paths to commit.`,
-  );
+  if (secrets.length > 0) throw secretRefusal(secrets);
 }
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: '1' } as const;

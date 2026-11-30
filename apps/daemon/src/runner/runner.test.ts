@@ -3435,6 +3435,8 @@ describe('a step that ends with changes in its claims', () => {
         [
           write('src/api/a.txt'),
           commit('op-retry-0001', ['src/api/a.txt']),
+          // An untracked secret in the run's area, which no take-out may commit or remove.
+          write('src/api/.env.local', 'API_KEY=kept-out'),
           // Skipped, sent out to the network, so the step can say it was blocked.
           { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
           { do: 'mcp', tool: 'report_blocked', args: { reason: 'The checks could not start.' } },
@@ -3479,10 +3481,18 @@ describe('a step that ends with changes in its claims', () => {
     const own = repoGit('rev-parse', lane);
     expect(repoGit('show', `${own}:src/api/a.txt`)).not.toBe('');
     expect(getTaskKeptWork(engine.store.db, task.id)).toEqual({ keptSha: own, keptBaseSha: start });
-    // The failed card names where the work is.
+    // The secret stays in Your folder as it was, and no object holds its content.
+    const secret = join(engine.repoPath, 'src/api/.env.local');
+    expect(readFileSync(secret, 'utf8')).toBe('API_KEY=kept-out');
+    expect(repoGit('ls-tree', '-r', '--name-only', own)).not.toContain('.env.local');
+    expect(() => repoGit('cat-file', '-e', repoGit('hash-object', secret))).toThrow();
+    // The failed card names where the work is, and the secret left in the folder.
     expect(
-      listInbox(engine.store.db, { states: ['OPEN'] }).some((card) =>
-        card.body.includes(`Its work is on branch ${lane}`),
+      listInbox(engine.store.db, { states: ['OPEN'] }).some(
+        (card) =>
+          card.body.includes(`Its work is on branch ${lane}`) &&
+          card.body.includes('secret files 10db never commits') &&
+          card.body.includes('src/api/.env.local'),
       ),
     ).toBe(true);
     // The builder commits their own work on the shared branch before pressing Retry.
@@ -3506,7 +3516,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('rev-parse', 'HEAD^')).toBe(builders);
     expect(repoGit('show', 'HEAD:src/api/a.txt')).toBe(repoGit('show', `${own}:src/api/a.txt`));
     expect(repoGit('show', 'HEAD:src/api/b.txt')).toBe(repoGit('show', `${second}:src/api/b.txt`));
-    expect(repoGit('status', '--porcelain')).toBe('');
+    expect(repoGit('status', '--porcelain')).toBe('?? src/api/.env.local');
     expect(gateEvidence(workstream.id).map((e) => e.commitShas)).toEqual([[own, second]]);
   });
 
