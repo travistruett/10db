@@ -38,7 +38,9 @@ import { networkCall, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { jobKey, JobQueue } from './jobs';
 import { retireWorktree } from './worktree-cleanup';
+import { removeIfEmptyDirectory } from './worktree-leftover';
 import { makeWorktree, type WorktreeMade } from './worktree-cut';
+import { madeWorktreeRoot } from './worktree-path';
 
 // A pass runs in its own copy (spec §3, §4.1, §10): the pass's batch's worktree, cut and installed from
 // the project's template, then the app, then the joining tasks' saved work, then `ready`.
@@ -56,16 +58,30 @@ export class PassCopyMissingError extends Error {
 }
 
 /**
- * Where a pass's files, index and HEAD live: its batch's worktree, the pass's copy. A pass with no copy
- * (`gone`, which a pass opened before copies is) runs in the project's own checkout; a pass whose copy
- * should stand but has no folder is refused, never run in Your folder.
+ * Where a pass's files, index and HEAD live: its batch's worktree, the pass's copy. A pass that never had
+ * a copy (no `copy_id`: one opened before copies) runs in the project's own checkout; one that had a copy
+ * and has no folder is refused, never run in Your folder.
  */
 export function passCheckout(db: DbReader, pass: Pick<PassDto, 'batchId'>): string {
   const batch = getBatch(db, pass.batchId);
   const owner = passOfBatch(db, batch.id);
-  if (batch.worktreePath === null && owner !== undefined && owner.copy.state !== PassCopyState.Gone)
+  if (
+    batch.worktreePath === null &&
+    owner !== undefined &&
+    passCopyFacts(db, owner.id).copyId !== null
+  )
     throw new PassCopyMissingError(owner.id);
   return checkoutOf(db, { projectId: batch.projectId, batchId: batch.id });
+}
+
+/**
+ * Throws (409) for a pass whose copy has not yet been `ready`: nothing of it exists to add a page to, take
+ * a page out of or sign off, and only Discard is offered. A pass that never had a copy is exempt.
+ */
+export function refuseBeforeReady(db: DbReader, pass: Pick<PassDto, 'id' | 'name'>): void {
+  const facts = passCopyFacts(db, pass.id);
+  if (facts.copyId !== null && !facts.everReady)
+    throw new ConflictError(`Pass "${pass.name}" has no copy ready yet; discard it instead`);
 }
 
 export type PassCopyCut =
@@ -130,24 +146,24 @@ export async function cutPassCopy(
   try {
     const stacked = getPassProgress(db, passId).stackedOn !== null;
     let startPoint = pass.startSha;
-    if (project.delivery === Delivery.PullRequest) {
-      if ((await ctx.git.remoteUrl(main, 'origin')) === null)
-        return failed(PassCopyStep.Cut, 'the project has no origin remote');
-      if (githubRepoOf(await ctx.git.pinnedPushUrl(main)) === null)
-        return failed(PassCopyStep.Cut, "10db can't tell which GitHub repository origin is");
-      if (!stacked) {
-        try {
-          await ctx.git.fetch(main, batch.baseBranch, networkCall(ctx, signal));
-        } catch (error) {
-          if (stopped()) return { kind: 'stopped' };
-          return failed(
-            PassCopyStep.Cut,
-            `${batch.baseBranch} couldn't be fetched from origin`,
-            loginOutputTail(errorText(error)),
-          );
-        }
-        startPoint = `refs/remotes/origin/${batch.baseBranch}`;
+    // A pull request project with a GitHub origin starts at origin's base after a fetch; any other starts
+    // at the local base, as local delivery does.
+    const githubOrigin =
+      project.delivery === Delivery.PullRequest &&
+      (await ctx.git.remoteUrl(main, 'origin')) !== null &&
+      githubRepoOf(await ctx.git.pinnedPushUrl(main)) !== null;
+    if (!stacked && githubOrigin) {
+      try {
+        await ctx.git.fetch(main, batch.baseBranch, networkCall(ctx, signal));
+      } catch (error) {
+        if (stopped()) return { kind: 'stopped' };
+        return failed(
+          PassCopyStep.Cut,
+          `${batch.baseBranch} couldn't be fetched from origin`,
+          loginOutputTail(errorText(error)),
+        );
       }
+      startPoint = `refs/remotes/origin/${batch.baseBranch}`;
     } else if (!stacked) {
       startPoint = `refs/heads/${batch.baseBranch}`;
     }
@@ -159,11 +175,13 @@ export async function cutPassCopy(
       return failed(PassCopyStep.Cut, 'the repository uses git filters, which copies leave out');
     // What an earlier try left: the worktree, and the branch while nothing is on it past the start.
     await ctx.git.removeWorktree(main, path).catch(log);
-    if (existsAsEntry(path))
+    // An empty folder git doesn't list is what a stopped cut left; anything else is not 10db's to remove.
+    if (existsAsEntry(path) && !removeIfEmptyDirectory(madeWorktreeRoot(ctx.worktreeRoot), path))
       return failed(PassCopyStep.Cut, 'its folder is taken by something 10db did not make');
+    // A copy that never reached `ready` has nothing on its branch, so a try's branch goes whatever the
+    // base did since, a force-push included.
     const left = await ctx.git.branchTip(main, branch);
-    if (left !== null && (await ctx.git.isAncestor(main, left, base)))
-      await ctx.git.deleteBranchIfAt(main, branch, left);
+    if (left !== null) await ctx.git.deleteBranchIfAt(main, branch, left);
     if (stopped()) return { kind: 'stopped' };
     const steps = await makeWorktree(ctx, {
       batchId: batch.id,
@@ -205,10 +223,7 @@ export async function cutPassCopy(
           loginOutputTail(steps.installed.tail),
         );
       case 'made': {
-        const repo =
-          project.delivery === Delivery.PullRequest
-            ? githubRepoOf(await ctx.git.pinnedPushUrl(main))
-            : null;
+        const repo = githubOrigin ? githubRepoOf(await ctx.git.pinnedPushUrl(main)) : null;
         ctx.state.write((w) => {
           if (steps.baseSha !== pass.startSha) setPassStart(w, passId, steps.baseSha);
           if (repo !== null) patchBatch(w, batch.id, { repo });
@@ -388,6 +403,34 @@ export interface PassCopyRuns {
 
 export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): PassCopyRuns {
   const running = new Map<PassId, { controller: AbortController; done: Promise<void> }>();
+  /** A run that threw leaves its copy `failed` at the step it was on, so Try Again is offered. */
+  const failRun = (passId: PassId, error: unknown): void => {
+    try {
+      const pass = getPass(ctx.state.db, passId);
+      if (pass.state !== PassState.Open) return;
+      const at = pass.copy.state;
+      const step =
+        at === PassCopyState.Making
+          ? PassCopyStep.Cut
+          : at === PassCopyState.SettingUp
+            ? PassCopyStep.Setup
+            : at === PassCopyState.Starting || at === PassCopyState.PuttingBack
+              ? PassCopyStep.App
+              : null;
+      if (step === null) return;
+      ctx.state.write((w) => {
+        writeCopy(w, passId, {
+          state: PassCopyState.Failed,
+          failedStep: step,
+          problem: `10db couldn't make a copy of ${getProject(ctx.state.db, pass.projectId).name}: something went wrong while making it`,
+          tried: [],
+          tail: loginOutputTail(errorText(error)),
+        });
+      });
+    } catch (writeError) {
+      ctx.logger.error({ passId, err: errorText(writeError) }, 'pass copy failure not recorded');
+    }
+  };
   const stop = async (passId: PassId): Promise<void> => {
     const run = running.get(passId);
     if (run === undefined) return;
@@ -401,6 +444,7 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
       const done = preparePassCopy(ctx, deps, passId, controller.signal)
         .catch((error: unknown) => {
           ctx.logger.error({ passId, err: errorText(error) }, 'pass copy run failed');
+          failRun(passId, error);
         })
         .finally(() => {
           running.delete(passId);

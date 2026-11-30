@@ -169,7 +169,9 @@ async function strayBranchesOf(ctx: DeliveryContext, project: ProjectDto): Promi
   // title and id, so the branch such a cut may already have made is named too.
   const named = new Set(
     listBatches(ctx.state.db, { projectId: project.id }).map((batch) =>
-      batch.state === BatchState.Cutting ? batchBranchName(batch.title, batch.id) : batch.branch,
+      batch.state === BatchState.Cutting && batch.passId == null
+        ? batchBranchName(batch.title, batch.id)
+        : batch.branch,
     ),
   );
   // A lane branch holds a Your-folder run's commits, which may be all that is left of its work.

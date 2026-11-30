@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passCheckout, passDirtRef } from '../delivery';
+import { jobKey, JobQueue, passCheckout, passDirtRef, refuseBeforeReady } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -120,14 +120,25 @@ function endPageRun(ctx: WriteContext, taskId: TaskId, passName: string): void {
 
 /**
  * A page leaves a pass whose copy never reached `ready`, in the caller's write: nothing was done in the
- * copy, so there is nothing to take out; its run is cancelled and it leaves as an abandoned page does.
+ * copy, so there is nothing to take out and nothing to delete. Its run is cancelled and the saved work it
+ * joined with stays recorded on the task and at its refs, for a later pass. A task the pass made for its
+ * page is retired; any other goes back to the Board open.
  */
 export function leaveUnstartedPass(
   ctx: WriteContext,
   input: { readonly taskId: TaskId; readonly passId: PassId },
 ): void {
-  endPageRun(ctx, input.taskId, getPass(ctx.tx, input.passId).name);
-  leaveAbandonedPass(ctx, input);
+  const task = getTask(ctx.tx, input.taskId);
+  const pass = getPass(ctx.tx, input.passId);
+  endPageRun(ctx, input.taskId, pass.name);
+  leavePass(ctx, input.taskId);
+  if (madeByPass(ctx.tx, input.passId, input.taskId)) retireTaskUnconditionally(ctx, input.taskId);
+  else if (task.status !== TaskStatus.Open) setTaskStatus(ctx, input.taskId, TaskStatus.Open);
+  insertSystemNotice(
+    ctx,
+    input.taskId,
+    `Left ${pass.name}, which was discarded before its copy was ready; nothing of the page was lost.`,
+  );
 }
 
 /**
@@ -285,6 +296,7 @@ export async function takeOutSteps(
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page is taken out only while it is open`,
         );
+      if (input.within === TakeOutWithin.Alone) refuseBeforeReady(ctx.tx, pass);
       // A committed page stays: its commit is on the pass's branch and ships in its pull request.
       if (
         input.discard === true &&

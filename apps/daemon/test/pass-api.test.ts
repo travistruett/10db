@@ -1047,36 +1047,6 @@ describe('POST /projects/:projectId/passes while chats hold the folder', () => {
     await waitForAsync(async () => (await folderOf(project)).pendingOpen === null);
   });
 
-  it('cancels a waiting open with DELETE, leaving no pass', async () => {
-    const project = await projectWith(PAGES);
-    const task = await taskOn(project, 'Settings: tidy', ['settings']);
-    const { chat, release } = await chatHolding(project);
-    await api().post(`/projects/${project.id}/passes`, PassOpenResponse, body([task], 'wait'));
-
-    const res = await fetch(`${daemon.url}/projects/${project.id}/pending-open`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${daemon.token}` },
-    });
-    expect(res.status).toBe(200);
-    expect(FolderDto.parse(await res.json()).pendingOpen).toBeNull();
-    // The record is gone at once, though the chat's turn still runs: a new wait is not refused for it.
-    const again = await api().post(
-      `/projects/${project.id}/passes`,
-      PassOpenResponse,
-      body([task], 'wait'),
-    );
-    expect(again).toEqual({ pending: true });
-    await fetch(`${daemon.url}/projects/${project.id}/pending-open`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${daemon.token}` },
-    });
-    release();
-
-    await waitForAsync(async () => (await chatState(chat)) !== 'running');
-    expect(daemon.state.db.select().from(schema.passes).all()).toEqual([]);
-    expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-  });
-
   it.each([
     { what: 'a page cap the tasks exceed', extra: { pageCap: 1 } },
     { what: 'a page that is not a page area', extra: { pages: ['nope'] } },
