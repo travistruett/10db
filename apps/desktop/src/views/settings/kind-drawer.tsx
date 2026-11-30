@@ -13,7 +13,6 @@ import {
   Accordion,
   Button,
   Checkbox,
-  Drawer,
   Group,
   MultiSelect,
   Select,
@@ -24,6 +23,7 @@ import {
   TagsInput,
   TextInput,
 } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { useCreateKind, useDeleteKind, usePatchKind } from '../../daemon/kind-queries';
@@ -181,11 +181,10 @@ export function KindDrawer({
     } else patch.mutate({ id: kind.id, patch: fields() }, { onSuccess: onClose });
   };
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      position="right"
-      size="lg"
+      label={kind === null ? 'Add Kind' : `Kind ${kind.label}`}
       title={kind === null ? 'Add Kind' : kind.label}
     >
       <Stack gap="md">
@@ -390,6 +389,6 @@ export function KindDrawer({
       >
         {`Delete ${kind?.label ?? 'this kind'}? Tasks that have it keep the key, but it adds no minimum, switches or overrides once it is gone.`}
       </ConfirmModal>
-    </Drawer>
+    </SurfaceDrawer>
   );
 }
