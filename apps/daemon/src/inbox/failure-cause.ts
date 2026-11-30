@@ -1,12 +1,12 @@
 import { WorkstreamFailure } from '@10db/contracts';
 
 /** Who a failed run's cause lies with, as the failed-run card says it. */
-export const FailureSide = {
+const FailureSide = {
   Environment: 'environment',
   TenDb: 'tenDb',
   Task: 'task',
 } as const;
-export type FailureSide = (typeof FailureSide)[keyof typeof FailureSide];
+type FailureSide = (typeof FailureSide)[keyof typeof FailureSide];
 
 const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly line: string }> = {
   [WorkstreamFailure.SessionFailed]: {

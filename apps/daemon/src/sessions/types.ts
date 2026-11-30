@@ -497,6 +497,8 @@ export type SessionEvent =
        * Set only by an adapter that knows both; absent means the session is charged as a crash.
        */
       readonly beforeFirstTurn?: true;
+      /** No prompt was handed to the agent before the session ended, whatever the cause. */
+      readonly noPrompt?: true;
     };
 
 /**

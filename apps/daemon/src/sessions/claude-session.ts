@@ -866,6 +866,7 @@ function startSession(
         message,
         // Claude Code died before the prompt went in: nothing ran, so the runner waits and tries again.
         ...(transientStart && !promptSent ? { beforeFirstTurn: true as const } : {}),
+        ...(!promptSent ? { noPrompt: true as const } : {}),
         ...(failureRefusal && reason === SessionEndReason.AccountRefused
           ? { refusal: failureRefusal }
           : {}),

@@ -240,6 +240,12 @@ class SessionOver extends Error {
 /** A read of who the account is that got no answer: the message names the read and how it failed. */
 class AccountUnread extends Error {
   override readonly name = 'AccountUnread';
+  /** The failed read may answer if asked again: an unanswered call or a server error, not a refusal. */
+  readonly transient: boolean;
+  constructor(message: string, transient: boolean) {
+    super(message);
+    this.transient = transient;
+  }
 }
 
 /** How a failed read failed, in words that hold nothing Codex sent. */
@@ -278,6 +284,8 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   let started = false;
   /** Set just before the first prompt is handed to Codex. */
   let firstTurnSent = false;
+  /** Set while the project-layer and guard-hook checks run. */
+  let inGuardChecks = false;
   /** Refused calls shown so far, so two refused calls of one script keep distinct ids. */
   let refusals = 0;
   /** `stop` was called: the process is expected to end, and what it says no longer matters. */
@@ -373,6 +381,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       ...(refusal ? { refusal } : {}),
       // Only a transient failure before any prompt went out: the runner waits and tries again.
       ...(transientStart && !firstTurnSent ? { beforeFirstTurn: true as const } : {}),
+      ...(!firstTurnSent ? { noPrompt: true as const } : {}),
     });
     events.end();
     rpc?.close();
@@ -437,6 +446,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
             method === USAGE_READ
               ? `Codex could not read the usage of ${who}, which names its workspace (the usage read, ${USAGE_READ}): ${howItFailed(error)}, on ${attempt === 1 ? 'the one try' : `each of ${String(attempt)} tries`}`
               : `Codex could not read ${who} (${method}): ${howItFailed(error)}`,
+            mayAnswerAgain(error),
           );
         }
         log.warn({ method, attempt }, 'codex did not answer the usage read; asking again');
@@ -465,7 +475,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       SessionEndReason.Error,
       `${unread.message}. ${printed}. ${NO_PROMPT}`,
       undefined,
-      true,
+      unread.transient,
     );
   };
 
@@ -1223,8 +1233,11 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       );
 
     await verifyAccount();
+    // The guard checks fail for a reason that a retry does not change, so an end there is never transient.
+    inGuardChecks = true;
     await checkProjectLayer();
     await checkGuardHook(home);
+    inGuardChecks = false;
     await setSkillRoots();
     const thread = await startThread();
 
@@ -1260,7 +1273,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     // A start that cannot finish its checks is refused, not a crash the runner would retry.
     const failed = started ? SessionEndReason.Error : SessionEndReason.SandboxRefused;
     if (error instanceof CallTimeout) {
-      finish(failed, `${error.message}.${unlessStarted(started)}`, undefined, true);
+      finish(failed, `${error.message}.${unlessStarted(started)}`, undefined, !inGuardChecks);
       return;
     }
     if (error instanceof CodexRpcError) {
@@ -1268,7 +1281,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         failed,
         `Codex could not start the session. ${noAccountWhy(START_CALL_MS, [stderrTail], spec.account.harness).printed}.${unlessStarted(started)}`,
         undefined,
-        true,
+        !inGuardChecks && mayAnswerAgain(error),
       );
       return;
     }

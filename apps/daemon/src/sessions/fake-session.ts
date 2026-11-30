@@ -92,7 +92,7 @@ export function createFakeSessionCore(): FakeSessionCore {
         message,
         ...(refusal ? { refusal } : {}),
         ...(basis ? { refusalBasis: basis } : {}),
-        ...(unsent === true ? { beforeFirstTurn: true as const } : {}),
+        ...(unsent === true ? { beforeFirstTurn: true as const, noPrompt: true as const } : {}),
       });
       channel.end();
       for (const cleanup of cleanups) cleanup();

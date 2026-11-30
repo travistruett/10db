@@ -495,7 +495,7 @@ import {
   resumedSessionOf,
   withUndelivered,
 } from './next-action';
-import { neverStarted, START_WAITS_BEFORE_ASK, startWait, unsentExit } from './start-wait';
+import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
 import { takesPictures, taskInLocalCopy } from '../pictures';
 import { checkTaskAnchors } from '../plan-record';
@@ -845,6 +845,8 @@ type Outcome =
       readonly providerSessionId: string | null;
       /** The adapter sent no prompt and the cause may pass: the run waits and tries again (`startWait`). */
       readonly beforeFirstTurn?: true;
+      /** The adapter sent no prompt before the session ended, whatever the cause. */
+      readonly noPrompt?: true;
     }
   | {
       /** A billing check refused the session; a retry would be refused the same way. */
@@ -853,6 +855,7 @@ type Outcome =
       readonly providerSessionId: string | null;
       /** As `crashed`: a start that failed transiently, which `refused` carries when the adapter ended it so. */
       readonly beforeFirstTurn?: true;
+      readonly noPrompt?: true;
       /** What the run fails as; a refusal that names none is a session that failed. */
       readonly failure?: WorkstreamFailure;
     }
@@ -4895,7 +4898,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           (event.type === 'message' ||
             event.type === 'text_delta' ||
             event.type === 'tool_call' ||
-            event.type === 'turn_complete')
+            (event.type === 'turn_complete' && event.result !== 'error'))
         ) {
           tookPrompt = true;
           opts.accounts.startedClean(getAccountRow(db, ctl.accountId));
@@ -5379,6 +5382,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     kind: 'refused',
                     message: event.message ?? 'a billing check refused the session',
                     providerSessionId: st.providerSessionId,
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.SandboxRefused:
@@ -5387,6 +5391,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     message: event.message ?? 'The lane sandbox could not start',
                     providerSessionId: st.providerSessionId,
                     ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Error:
@@ -5396,6 +5401,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                     message: event.message ?? 'the session stopped unexpectedly',
                     providerSessionId: st.providerSessionId,
                     ...(event.beforeFirstTurn ? { beforeFirstTurn: true as const } : {}),
+                    ...(event.noPrompt ? { noPrompt: true as const } : {}),
                   };
                   break;
                 case SessionEndReason.Completed:
@@ -5518,8 +5524,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         sessionId,
         outcome.kind === 'stopped' && outcome.reason === 'shutdown'
           ? 'shutdown'
-          : (outcome.kind === 'crashed' || outcome.kind === 'refused') && outcome.beforeFirstTurn
-            ? unsentExit(outcome.kind)
+          : outcome.kind === 'crashed' || outcome.kind === 'refused'
+            ? endedExit(outcome)
             : outcome.kind,
       );
       patchWorkstream(ctx, id, ctl.fence, {

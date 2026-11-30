@@ -10,9 +10,12 @@
   a billing refusal, an account refusal, a model refusal, a resume that fails) is never marked and keeps its path.
 - Codex sets its `firstTurnSent` before `startTurn` is called, so a prompt that may have gone out is charged as a
   crash.
-- A marked end requeues the run with its recovery attempts and next action as they were, and does not mark it
-  self-started, so the daily ceiling is not charged. The session's exit reason is `crashed:unsent` or
-  `refused:unsent`.
+- A marked end requeues the run with its recovery attempts and next action as they were. A session that ended
+  before any prompt is recorded with exit reason `crashed:unsent` or `refused:unsent` (transient: the run waits) or
+  `crashed:noprompt` or `refused:noprompt` (any other pre-prompt end), and `selfStartedToday` leaves both out, so
+  the daily ceiling is not charged for sessions that ran nothing.
+- Codex flags only a read or call that `mayAnswerAgain` (or times out), never a call of the project-layer or
+  guard-hook checks.
 - The run's wait is derived from its own trailing `:unsent` sessions (`runner/start-wait.ts`): 1, 5, then every 15
   minutes after the last one ended. Nothing is stored beside the sessions, so a restart keeps it. The scheduler
   holds the run until then; the builder's Run Next skips the wait. A run never fails for this cause.
@@ -20,8 +23,8 @@
   waited three times and an ask after (the status is withdrawn and the ask raised, and an ask is never made a
   status again). It names the provider's own fix and closes when a session on the account shows model output, or
   when no queued run on the account waits any more.
-- A failed-run card ends with its cause (from `failure_kind`), offers only Retry for a run that never sent a
-  prompt, and closes when its task has a newer run.
+- A failed-run card ends with its cause (from `failure_kind`), offers only Retry and Later for a run none of whose
+  sessions sent a prompt (or that had none), and closes when its task has a newer run.
 
 ## Why
 

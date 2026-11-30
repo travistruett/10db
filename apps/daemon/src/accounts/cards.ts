@@ -541,6 +541,11 @@ export const startFailedFoldKey = (id: AccountId): string => accountFoldKey(id, 
  */
 export function startFailedCard(account: AccountRow, cause: string, asks: boolean): AccountCard {
   const why = cause.replace(/\s*No (prompt|message) was sent\.?\s*$/, '').replace(/[.\s]+$/, '');
+  // The title names the failure in a few words; what the agent printed goes in the body.
+  const short = (why.split(/\.\s/)[0] ?? why).slice(0, 100).replace(/[.\s]+$/, '');
+  const authFailure = /sign(ed)?[ -]?(in|out)|credential|expired|unauthori[sz]ed|login|token/i.test(
+    why,
+  );
   return {
     tier: asks ? CardTier.Ask : CardTier.Status,
     urgency: asks ? Urgency.High : Urgency.Normal,
@@ -549,13 +554,17 @@ export function startFailedCard(account: AccountRow, cause: string, asks: boolea
       when: 'a session on the account sends its first prompt, or no run on it waits to start (accounts/stale-cards)',
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${account.label} can't start sessions: ${why}`,
+    title: `${account.label} can't start sessions: ${short}`,
     body: [
       `${agentOf(account)} did not get as far as its first prompt, so nothing ran and nothing was lost.`,
+      `What it reported: ${why}.`,
       asks
         ? `${account.label}'s work keeps waiting and 10db tries again every 15 minutes.`
         : `${account.label}'s work waits and 10db tries again after 1 minute, then 5, then 15.`,
-      `${signInAgain(account)} This card closes itself when a session starts.`,
+      authFailure
+        ? signInAgain(account)
+        : `This looks like a provider or network failure, which 10db is retrying: nothing needs doing unless it lasts, and then check the provider's status and this Mac's network.`,
+      'This card closes itself when a session starts.',
     ].join(' '),
     foldKey: startFailedFoldKey(account.id),
     detail: {

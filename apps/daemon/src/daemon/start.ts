@@ -2844,9 +2844,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   /** Whether a queued run of the project waits to start again on the account (its card is still true). */
   const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
     getProject(state.db, projectId).accountId === accountId &&
-    listWorkstreamPlaces(state.db, { states: [WorkstreamState.Queued], projectId }).some(
-      (ws) => startWait(state.db, ws.id).waits > 0,
-    );
+    listWorkstreamPlaces(state.db, {
+      states: [
+        WorkstreamState.Queued,
+        WorkstreamState.Starting,
+        WorkstreamState.Running,
+        WorkstreamState.Recovering,
+      ],
+      projectId,
+    }).some((ws) => startWait(state.db, ws.id).waits > 0);
   const askToTryItOfShippedBatches = (): void => {
     askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
   };

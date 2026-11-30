@@ -102,7 +102,7 @@ export function batchCardFields(
    * rejected it too (`shipAnywayOffered`), so the card says only what the builder can do meanwhile.
    */
   shipAnyway = true,
-  /** The run never sent a prompt: only Retry makes sense, so the ship answers are left out. */
+  /** The run never sent a prompt: there is no work to ship, so the ship answers are left out. */
   neverStarted = false,
 ): { options: InboxOption[]; detail: Record<string, Json> } | null {
   if (row.batchId === null) return null;
@@ -111,7 +111,7 @@ export function batchCardFields(
   return {
     options: offered.filter((o) =>
       neverStarted
-        ? o.label === BatchCardChoice.Retry
+        ? o.label === BatchCardChoice.Retry || o.label === BatchCardChoice.Later
         : shipAnyway || o.label !== BatchCardChoice.ShipAnyway,
     ),
     detail: {
