@@ -393,9 +393,19 @@ describe('the Linear reporter', () => {
     const id = oweOne('landed:bat-1', LinearEventKind.Landed, {
       detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
     });
+    // The convention names no waiting step, so this update moves nothing.
+    const waiting = oweOne('waiting:1:0', LinearEventKind.Waiting);
     book[KEY] = [
       [
         { do: 'tool', toolName: `${PREFIX}get_issue`, input: { id: ISSUE }, result: '{}' },
+        // An update that can move nothing is taken with its body alone: it has no use for the statuses.
+        { do: 'mcp', tool: 'report_linear_post', args: { postId: waiting, body: BODY } },
+        {
+          do: 'tool',
+          toolName: `${PREFIX}save_comment`,
+          input: { issueId: ISSUE, body: '$comment.body' },
+          result: JSON.stringify({ id: 'comment-0' }),
+        },
         // The body alone, as an agent that skips the status reads hands it over: refused, so the move can't be skipped.
         { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY } },
         { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
@@ -423,19 +433,24 @@ describe('the Linear reporter', () => {
           toolName: `${PREFIX}save_issue`,
           input: { id: ISSUE, addLabels: ['Live'] },
         },
-        { do: 'say', text: `${id}: comment-1` },
+        { do: 'say', text: `${waiting}: comment-0\n${id}: comment-1` },
         { do: 'turn_complete' },
       ],
     ];
     clock.advance(30_000);
-    await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
-    expect(rows()[0]?.statusSet).toBe('In Review');
-    expect(rows()[0]?.commentIds).toEqual(['comment-1']);
+    const row = (postId: LinearPostId) => rows().find((r) => r.id === postId);
+    await expect
+      .poll(() => rows().map((r) => r.state), { timeout: 10_000 })
+      .toEqual([LinearPostState.Recorded, LinearPostState.Recorded]);
+    expect(row(id)?.statusSet).toBe('In Review');
+    expect(row(id)?.commentIds).toEqual(['comment-1']);
+    expect(row(waiting)?.statusSet).toBeNull();
+    expect(row(waiting)?.commentIds).toEqual(['comment-0']);
     const results = adapter.observations.filter((o) => o.kind === 'mcp_result');
-    expect(results.map((o) => o.detail['isError'])).toEqual([true, false]);
-    expect(String(results[0]?.detail['text'])).toContain('list_issue_statuses');
+    expect(results.map((o) => o.detail['isError'])).toEqual([false, true, false]);
+    expect(String(results[1]?.detail['text'])).toContain('list_issue_statuses');
     // 10db's answer names the comment, then the status and label it picked.
-    expect(String(results[1]?.detail['text'])).toMatch(
+    expect(String(results[2]?.detail['text'])).toMatch(
       /save_comment[\s\S]*save_issue[\s\S]*In Review[\s\S]*addLabels[\s\S]*Ready for Release/,
     );
     expect(adapter.observations.filter((o) => o.kind === 'denied_by_guard')).toHaveLength(2);

@@ -25,9 +25,19 @@ Cancelled is failed or cancelled. A verdict, and an `ended` that is done, move n
 - The reporter's guard allows `addLabels` of exactly the one label 10db picked for the run's newest update, a
   steering note included, and refuses `labels` (which replaces the issue's whole set) and `removeLabels`.
 - Either way nothing moves from a completed, canceled or unknown type, or over a status the builder set since
-  10db's last set, and an update older than one the run already moved for moves nothing, so a retry or an
-  out-of-order report never sends the issue back.
+  10db's last set.
+- An update that is behind the issue moves nothing, neither status nor label: one older than an update the
+  same run already moved for, and one that happened (`createdAt`) before the newest recorded update of the
+  task's chain that set a status (`lastStatusSet`'s `updateAt`, `pickStatusMove`'s `happenedAt`). So a retry
+  or an out-of-order report never sends the issue back, across runs too: a failed run's end retried after the
+  next run started, or a start retried after the landing.
+- An update that can move nothing (waiting with no step, a step naming neither a status nor a label;
+  `canMove`) is taken without the issue's statuses. Every other update with no steering note still needs
+  them.
 - A Settings save that names no convention keeps the stored one.
+- A run that finds its account signed out of Linear makes its updates due at once when another of the
+  builder's accounts would take them (`heldAfter` in `reporter.ts`), and the stand-in's session is recorded on
+  the stand-in's account (`ExploreOwnerHooks.account`). With no other account they wait the 30-minute hold.
 
 ## Why
 
@@ -46,6 +56,14 @@ same pick-in-the-daemon model, on every provider: the move still rides on the se
   specific one wins.
 - The review transition keeps today's tested move for an opened pull request rather than dropping it.
 - Only the status is recorded on the row (`statusSet`); a label has no column, so the builder-moved check
-  reads the status alone.
+  reads the status alone, and a move that only added a label does not make an older update stale. The column
+  the exact-earlier-status task adds closes that.
+- A row held for 30 minutes on an account a run just found signed out went back to that same account when
+  the hold ended, since the in-memory note had expired by then: the stand-in only ever took rows that arrived
+  inside the window. Due at once, the next pickup still sees the note and picks the other account. An account
+  whose check says signed in is picked again whatever its run found, so its rows wait the hold out rather
+  than run again and again with no try spent.
+- After the note expires the own account is tried once more before the stand-in: one short session per window
+  per task, which is how a new sign-in is noticed.
 - Turned down: letting the agent pick the label (the guard would have to trust it), and `labels` (it would
   drop the issue's other labels).
