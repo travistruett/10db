@@ -65,7 +65,9 @@ const noWait = (): { cancel(): void } => ({ cancel: () => undefined });
  * empty folder. The lock has two layers: the guard hook, on a socket of its own that refuses every call,
  * and the turn's item stream, which ends the turn and the process on the first item that is not a message
  * or reasoning, because some Codex tools run where the hook can't see them. A tool the turn started,
- * even a refused one, fails the question. Always ends the process; rejects with a `CompletionError`.
+ * even a refused one, fails the question. Always ends the process and removes the folder's untrusted pin
+ * from the account's Codex home, so the thread and the folder leave nothing behind; rejects with a
+ * `CompletionError`. This is `CodexAdapter.complete`, so every one-shot question on a Codex account runs here.
  */
 export async function completeWithCodex(
   spec: CompletionSpec,
@@ -110,9 +112,11 @@ export async function completeWithCodex(
   const onAbort = (): void => {
     fail('The question was stopped.');
   };
+  let prepared = false;
   try {
     try {
       await home.prepare(spec.cwd);
+      prepared = true;
     } catch {
       throw new CompletionError('The Codex folder of the account could not be prepared.');
     }
@@ -290,6 +294,14 @@ export async function completeWithCodex(
         clock,
       );
     }
+    // The caller removes the folder after this returns, so its path still resolves to the pinned key.
+    if (prepared)
+      await home.release(spec.cwd).catch((error: unknown) => {
+        log.warn(
+          { errName: error instanceof Error ? error.name : 'unknown' },
+          'the pin of a codex question was not released',
+        );
+      });
     await guard?.close().catch(() => undefined);
   }
 }

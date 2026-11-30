@@ -119,7 +119,7 @@ export function createConventionReader(deps: ConventionReaderDeps): ConventionRe
         project.accountId,
       );
     } catch (error) {
-      // Why no question can be asked (a Codex-only setup, no account) is a lasting answer, said as it is.
+      // Why no question can be asked (no account, or one that refused) is a lasting answer, said as it is.
       if (error instanceof CompletionError) return none(error.message, commit);
       throw new ConflictError("10db couldn't read the docs just now. Try again.");
     }
