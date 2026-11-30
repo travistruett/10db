@@ -1,5 +1,10 @@
 # apps/daemon/src/mcp
 
+- The lane `commit` tool refuses a secret file (a `.env*` other than a template, or one on or under the
+  sandbox's secret list), named or inside a named folder, and writes no object for it: `Git.commit` and
+  `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left
+  uncommitted (`runner/claim-yield.ts` `claimedChanges`), and a failed Commit Directly run's take-out leaves
+  it in Your folder and names it (`runner/lane-take-out.ts`).
 - Which lane tools load up front (`docs/architecture/research/2026-11-29-lane-starting-context.md`): the Claude
   server config keeps `alwaysLoad: true` (`sessions/claude-session.ts`), which loads every tool and makes the
   first turn wait for the server. Every lane tool outside `ALWAYS_LOADED_LANE_TOOLS` (`server.ts`) is listed

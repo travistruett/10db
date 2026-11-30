@@ -34,7 +34,13 @@ import {
 import type { Clock } from '../clock';
 import type { DeliveryJobs } from '../delivery';
 import type { StateStore } from '../events';
-import { KeptRefMovedError, PassFolderOffBranchError, type Git, type KeptCommit } from '../git';
+import {
+  KeptRefMovedError,
+  PassFolderOffBranchError,
+  secretRefusal,
+  type Git,
+  type KeptCommit,
+} from '../git';
 import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { classifyPath } from '../guard';
@@ -374,6 +380,8 @@ export async function keepNamedPaths(
     throw new InvalidError(
       `${shared.join(', ')} ${shared.length === 1 ? 'is' : 'are'} not in your page: shared code needs request_claim for its shared area first. Otherwise keep the change inside your page.`,
     );
+  const secrets = await deps.git.secretPaths(place.repo, input.paths);
+  if (secrets.length > 0) throw secretRefusal(secrets);
   for (const path of input.paths) {
     const refused = input.judge(path);
     if (refused !== null) throw new InvalidError(refused);

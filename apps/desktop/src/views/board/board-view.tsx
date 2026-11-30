@@ -607,7 +607,10 @@ export function BoardView() {
 
   return (
     <Stack flex="1 1 0px">
-      <TitleRow title="Board" {...(project ? { meta: <ScopeBadge name={project.name} /> } : {})} />
+      <TitleRow
+        title="Board"
+        {...(project ? { meta: <ScopeBadge name={project.name} projectId={project.id} /> } : {})}
+      />
       {project ? (
         <PageIntro
           toolbar={

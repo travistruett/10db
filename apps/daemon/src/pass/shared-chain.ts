@@ -39,6 +39,7 @@ import {
   GitTrustError,
   GitTrustFailure,
   PassFolderOffBranchError,
+  secretRefusal,
   type ChainCommit,
   type Git,
   type LandedPaths,
@@ -325,6 +326,10 @@ export async function keepCommitToolPaths(
   },
 ): Promise<{ readonly sha: string; readonly alreadyCommitted: boolean }> {
   const db = deps.state.db;
+  // A named secret file refuses the whole call before any hold keeps its change.
+  const place = passTaskPlace(db, getWorkstreamRow(db, input.workstreamId).taskId);
+  const secrets = await deps.git.secretPaths(place.repo, input.paths);
+  if (secrets.length > 0) throw secretRefusal(secrets);
   const holds = openHoldsOf(db, input.workstreamId);
   const sharedOf = holds.map((hold) => ({
     hold,

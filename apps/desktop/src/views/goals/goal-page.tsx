@@ -98,7 +98,10 @@ export function GoalPage({
   };
   return (
     <Container size={ContentWidth.Page} w="100%">
-      <TitleRow title={goal.title} meta={<ScopeBadge name={project.name} />} />
+      <TitleRow
+        title={goal.title}
+        meta={<ScopeBadge name={project.name} projectId={project.id} />}
+      />
       <Stack gap={6} pb="md">
         <Anchor
           renderRoot={(props) => <Link {...props} to="/goals" />}

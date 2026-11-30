@@ -94,6 +94,7 @@ import type {
   EvalSweepDto,
   EvalSweepId,
   StartEvalSweepBody,
+  EvalLiveBillingDto,
   EvalLivePreviewDto,
   EvalLiveRunDto,
   EvalCandidateDto,
@@ -423,6 +424,15 @@ export interface ApiServices extends PlanRecordServices {
   /** Hides the project and stops its activity; ConflictError while work runs in it. Nothing is deleted. */
   archiveProject(projectId: ProjectId): void;
   restoreProject(projectId: ProjectId): void;
+  /** Keeps the bytes as the project's icon; InvalidError saying what is allowed when they are no PNG, JPEG or WebP within the cap. */
+  setProjectIcon(projectId: ProjectId, bytes: Uint8Array): ProjectDto;
+  /** Puts the project's initials back in place of its icon. */
+  removeProjectIcon(projectId: ProjectId): ProjectDto;
+  /** The project's icon; NotFoundError when it has none. */
+  projectIcon(projectId: ProjectId): {
+    readonly bytes: Uint8Array<ArrayBuffer>;
+    readonly mediaType: TaskPictureKind;
+  };
   /** Registers the project and allows the registries its package files name. */
   createProject(input: ProjectInput): Promise<ProjectDto>;
   /** Every task of the project, whole; the project's list route sends each as the row `toTaskRow` makes. */
@@ -1066,11 +1076,24 @@ export interface ApiServices extends PlanRecordServices {
     suiteKey: EvalSuiteKey,
     models: readonly string[],
   ): Promise<EvalLivePreviewDto>;
-  /** The click: starts the run the window showed; throws `EvalLiveRefused` (409) when it may not. */
+  /**
+   * Who a suite's Run would bill and what it should cost, on `accountId` (absent: the project's). Reads an
+   * OpenRouter account's key and asks OpenRouter for the key's own limit.
+   */
+  evalLiveBilling(
+    projectId: ProjectId,
+    suiteKey: EvalSuiteKey,
+    accountId: AccountId | undefined,
+  ): Promise<EvalLiveBillingDto>;
+  /**
+   * The click: starts the run the window showed, billing the account picked (absent: the project's) under the cap
+   * set (absent: the window's default); throws `EvalLiveRefused` (409) when it may not.
+   */
   startEvalLive(
     projectId: ProjectId,
     suiteKey: EvalSuiteKey,
     previewHash: string,
+    billing: { readonly accountId?: AccountId; readonly capUsd?: number },
   ): Promise<EvalLiveRunDto>;
   /** Starts a model sweep of the suite; throws `EvalLiveRefused` (409) when it may not. */
   startEvalSweep(

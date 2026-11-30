@@ -102,6 +102,7 @@ function Need({
   sub,
   subTip,
   project,
+  projectId,
   when,
   onOpen,
   children,
@@ -115,6 +116,7 @@ function Need({
   /** The dim line's tooltip, such as what a failure means and what Retry does. */
   readonly subTip?: string | undefined;
   readonly project: string;
+  readonly projectId: ProjectId;
   readonly when: string;
   /** Opens what the row is about: a click anywhere on the row but its own buttons, or its title. */
   readonly onOpen: () => void;
@@ -162,7 +164,7 @@ function Need({
       </Table.Td>
       <Table.Td w={160}>
         <Group gap={6} wrap="nowrap">
-          <ProjectTile name={project} size={14} />
+          <ProjectTile name={project} projectId={projectId} size={14} />
           <Text size="xs" truncate>
             {project}
           </Text>
@@ -241,6 +243,7 @@ function FailedRun({
       sub={run.failureReason === null ? line : firstSentence(run.failureReason)}
       subTip={run.failureReason === null ? undefined : line}
       project={props.nameOf(run.projectId)}
+      projectId={run.projectId}
       when={shortAgo(lastMoment(run), props.now)}
       onOpen={() => {
         props.onOpen(run);
@@ -310,6 +313,7 @@ function Cause({
         title={failureLine(first, false)}
         sub={titlesOf(cause.runs)}
         project={project}
+        projectId={cause.projectId}
         when={when}
         onOpen={() => {
           setShown(!shown);
@@ -488,6 +492,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                   title={card?.title ?? run.taskTitle}
                   sub={card === undefined ? 'Open the task to see what it asks' : run.taskTitle}
                   project={nameOf(run.projectId)}
+                  projectId={run.projectId}
                   when={shortAgo(lastMoment(run), now)}
                   onOpen={() => {
                     props.onOpen(run);
@@ -512,6 +517,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                   title={pass.title}
                   sub={`${String(pass.pages)} ${pass.pages === 1 ? 'page' : 'pages'} waiting on you`}
                   project={nameOf(pass.projectId)}
+                  projectId={pass.projectId}
                   when=""
                   onOpen={() => {
                     props.onOpenPass(pass.projectId);
@@ -594,6 +600,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                       title={card?.title ?? 'A question about this task'}
                       sub={run.taskTitle}
                       project={nameOf(run.projectId)}
+                      projectId={run.projectId}
                       when={shortAgo(lastMoment(run), now)}
                       onOpen={() => {
                         props.onOpen(run);

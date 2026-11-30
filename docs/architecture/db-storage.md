@@ -162,6 +162,11 @@ these stores. Add a line here when a migration adds or changes a store.
   live run). Gone with its project. `insertEvalSweep` inserts only when the project has no `running` sweep;
   `updateRunningEvalSweep` moves or ends a row only while it is `running`, so an ended sweep never changes again.
   `eval_live_runs` gains `models_json` (the models a step picked) and `sweep_id` (no foreign key).
+- Live run billing, migration 0130 (generated, `ALTER TABLE … ADD` only): `eval_live_runs` gains `account_id` (the
+  account the run bills, no foreign key), `spend_mode` (`live`, `reported`, `unmeasured`), `cap_usd`, `spent_usd`
+  (spend so far while running, then the cost) and `capped_at`. A capped run is stored `stopped` with `capped_at`
+  set, and `evalLiveRunStateOf` reads it as `capped`, so the state check needed no table rebuild.
+  `setEvalLiveRunSpent` writes spend only while the row is `running`.
 - Goal discussions, no migration: the app setting `goal-discussion.<planId>` holds the goal a Plan session was
   started to discuss (`store/goal-discussion.ts`: `recordGoalDiscussion`, `discussedGoalOfPlan`, read through zod),
   so its additions may name that goal (`decisions/2026-11-28-a-session-started-to-discuss-a-goal-may-add-tasks-under-it.md`).
@@ -194,3 +199,12 @@ these stores. Add a line here when a migration adds or changes a store.
   `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
   project declares one; `toProjectDto` reads null, a field left out or a value no longer allowed as the
   contract's defaults and drops a key it no longer has).
+
+## Project icons
+
+- Project icons, migration 0130 (generated, additive): `projects.icon`, nullable JSON text `{ sha256, mediaType }`
+  (`ProjectIcon`), null for a project with no icon, so existing rows need no backfill. The bytes are not in the
+  database: they are a file named by their sha256 under `<dataDir>/project-icons/` (`apps/daemon/src/projects`).
+  `setProjectIcon` (`store/projects.ts`) sets or clears the column with `updated_at` and emits `project.changed` in
+  the same write; `countProjectsWithIcon` says how many projects still use a sha, so the daemon removes a file only
+  once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.

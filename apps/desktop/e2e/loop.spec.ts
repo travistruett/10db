@@ -615,7 +615,12 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await page
     .getByRole('textbox', { name: 'Gate Command' })
     .fill('test -f src/greeting/farewell.txt');
-  await page.getByRole('switch', { name: 'Separate Copies' }).check({ force: true });
+  // Toggled from the keyboard: the Unsaved bar is sticky at the page's foot and can sit over the switch,
+  // so a click at the switch's point lands on the bar instead.
+  const separateCopies = page.getByRole('switch', { name: 'Separate Copies' });
+  await separateCopies.focus();
+  await separateCopies.press('Space');
+  await expect(separateCopies).toBeChecked();
   await page
     .getByRole('textbox', { name: 'Teardown Command' })
     .fill('echo torn-down-$TENDB_COPY_ID');

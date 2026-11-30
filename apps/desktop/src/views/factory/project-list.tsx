@@ -234,7 +234,7 @@ function ProjectItem({
     <Accordion.Item value={project.id} ref={card}>
       <Accordion.Control aria-label={`${project.name} ${line}`}>
         <Group ref={header} gap={12} wrap="nowrap">
-          <ProjectTile name={project.name} size={18} />
+          <ProjectTile name={project.name} projectId={project.id} size={18} />
           <Text
             fw={600}
             c="bright"

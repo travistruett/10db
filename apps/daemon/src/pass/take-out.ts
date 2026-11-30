@@ -208,12 +208,15 @@ async function changedSinceKept(
 ): Promise<string[]> {
   const { git } = deps;
   const mine = pageMatcher(deps.state.db, place.project, place.task, place.pass.id);
-  const paths = [
+  const listed = [
     ...new Set([
       ...kept.pageFiles.map((f) => f.path),
       ...(await git.changedPaths(place.repo)).filter(mine),
     ]),
   ].sort();
+  // A secret file is never kept, so it is never hashed against the keep either.
+  const secret = new Set(await git.secretPaths(place.repo, listed));
+  const paths = listed.filter((path) => !secret.has(path));
   const commit = kept.keptSha ?? kept.keptBaseSha;
   const changed: string[] = [];
   for (const { path, blob } of await git.hashOnDisk(place.repo, paths))

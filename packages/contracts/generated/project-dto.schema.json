@@ -12,6 +12,34 @@
     "repoPath": {
       "type": "string"
     },
+    "icon": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "mediaType": {
+              "type": "string",
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/webp"
+              ]
+            }
+          },
+          "required": [
+            "sha256",
+            "mediaType"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "archivedAt": {
       "anyOf": [
         {
@@ -473,6 +501,7 @@
     "id",
     "name",
     "repoPath",
+    "icon",
     "archivedAt",
     "gateCommand",
     "changedCheckCommand",

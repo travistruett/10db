@@ -111,7 +111,7 @@ function Found({
         onClick={onOpen}
         aria-label={`${chat.title}, ${projectName}, ${how}`}
       >
-        <ProjectTile name={projectName} size={14} />
+        <ProjectTile name={projectName} projectId={chat.projectId} size={14} />
         <span className={classes['title']}>{chat.title}</span>
         {how === 'open' ? null : (
           <Text size="xs" c="dimmed">
