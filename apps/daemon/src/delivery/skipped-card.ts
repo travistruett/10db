@@ -57,6 +57,7 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
+import { runBaseRef } from './base-ref';
 import { checkoutOf } from './checkout';
 import { followUpStart } from './follow-up-start';
 import { sourceStateOf } from './skip-follow-up';
@@ -236,7 +237,10 @@ async function changedPaths(
     const checkout = checkoutOf(db, row);
     // Read first: a commit after it is read again by the next check, never skipped.
     const head = await deps.git.head(checkout);
-    return { paths: await deps.git.changedFilesSince(checkout, from), head };
+    return {
+      paths: await deps.git.changedFilesSince(checkout, from, runBaseRef(db, row, checkout)),
+      head,
+    };
   } catch (error) {
     deps.log.warn(
       { workstreamId, err: error instanceof Error ? error.message : String(error) },

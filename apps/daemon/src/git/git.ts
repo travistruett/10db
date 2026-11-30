@@ -721,11 +721,12 @@ export interface Git extends ChatGit {
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
   /**
-   * The files HEAD's own line changed since `base`, committed or not, sorted and unique: each
-   * first-parent commit's files, and of a merge only those it changed against every parent, so what
-   * a merge of another branch (the base, say) brought in is left out.
+   * The files changed since `base`, committed or not, sorted and unique. With `without`, the base
+   * branch's ref, a commit it holds is left out, and of a merge only the files it changed against
+   * every parent count: what a merge or fast-forward of the base brought in is not listed, while a
+   * merged branch that is not the base still is.
    */
-  changedFilesSince(repo: string, base: string): Promise<string[]>;
+  changedFilesSince(repo: string, base: string, without?: string | null): Promise<string[]>;
   /** Files whose committed content differs between `base` and `tip`, sorted; nothing uncommitted. */
   filesChangedBetween(repo: string, base: string, tip: string): Promise<string[]>;
   /**
@@ -5314,29 +5315,33 @@ export function createGit(opts: GitOptions = {}): Git {
         return differing;
       });
     },
-    async changedFilesSince(repo, base) {
+    async changedFilesSince(repo, base, without) {
       const c = await pinned(repo);
       const working = await changes(c);
-      const line = (await git(c, ['rev-list', '--first-parent', `${base}..HEAD`]))
-        .split('\n')
-        .filter(Boolean);
-      const committed: string[] = [];
-      for (const sha of line) {
-        // `-c`: a merge lists only the files it changed against every parent, its own resolutions;
-        // what it took whole from the branch it merged is that branch's change, not this one's.
-        const files = await git(c, [
-          'diff-tree',
-          '-r',
+      const start = await revParse(c, `${base}^{commit}`);
+      if (start === null) throw new GitError(['rev-parse', base], `${base} names no commit`, null);
+      // A base ref not there (never fetched, say) leaves nothing out.
+      const held = without == null ? null : await revParse(c, `${without}^{commit}`);
+      // Every commit HEAD has that the start and the base lack, down every parent; `-c` lists of a
+      // merge only the files it changed against every parent, its own resolutions.
+      const committed = (
+        await git(c, [
+          'log',
           '-c',
           '--root',
-          '--no-commit-id',
           '--name-only',
           '--no-renames',
+          '--format=',
           '-z',
-          sha,
-        ]);
-        committed.push(...files.split('\0').filter(Boolean));
-      }
+          'HEAD',
+          `^${start}`,
+          ...(held === null ? [] : [`^${held}`]),
+          '--',
+        ])
+      )
+        .split('\0')
+        .map((path) => path.replace(/^\n+/, ''))
+        .filter(Boolean);
       return [...new Set([...committed, ...working])].sort();
     },
     async filesChangedBetween(repo, base, tip) {
