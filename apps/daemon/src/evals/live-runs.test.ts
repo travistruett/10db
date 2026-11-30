@@ -511,6 +511,19 @@ describe('a model sweep, through the daemon', () => {
       ['acme/dear', 'skipped'],
     ]);
     expect(sweep?.spentUsd).toBeCloseTo(0.6);
+    expect(sweep?.switchTask).toBeNull();
+    // Switch to the winner files one task: a second click, or a reopened window, finds it.
+    const switchTo = async () => {
+      const filed = await send('POST', `${at(project.id)}/sweep/switch`, {
+        model: 'acme/mid',
+        slot: null,
+      });
+      expect(filed.status).toBe(201);
+      return z.object({ id: z.string(), title: z.string() }).parse(await filed.json());
+    };
+    const first = await switchTo();
+    expect((await switchTo()).id).toBe(first.id);
+    expect((await latest(project.id))?.switchTask).toEqual(first);
   });
 
   /** Starts a `try` sweep of `models` as the window showed them, and answers once it has ended. */
