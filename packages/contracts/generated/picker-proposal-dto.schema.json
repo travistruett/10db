@@ -45,6 +45,10 @@
               "criteriaCount": {
                 "type": "number"
               },
+              "linearUnlinked": {
+                "type": "boolean",
+                "const": true
+              },
               "areas": {
                 "type": "array",
                 "items": {
