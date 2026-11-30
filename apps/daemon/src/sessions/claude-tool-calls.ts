@@ -480,6 +480,17 @@ function resultText(content: unknown): string {
 
 const tail = (text: string): string => text.slice(-OUTPUT_TAIL_CHARS);
 
+/**
+ * A Bash call's exit code from its tool result. Claude Code (pinned 2.1.302) answers a command that exits
+ * non-zero as an error result whose text starts with an "Exit code <n>" line; a result that is no error
+ * ran to a zero exit. An error result without that line (an interrupt, a timeout) says no code.
+ */
+function bashExitCode(isError: boolean, text: string): number | null {
+  if (!isError) return 0;
+  const named = /^Exit code (-?\d+)/.exec(text);
+  return named?.[1] === undefined ? null : Number(named[1]);
+}
+
 /** The call once its result came back: its status, duration and output. */
 export function claudeToolResult(
   call: ToolCallView,
@@ -509,6 +520,8 @@ export function claudeToolResult(
         ...ended,
         outputTail: tail(text),
         outputBytes: Buffer.byteLength(text, 'utf8'),
+        // A denied call never ran.
+        exitCode: denial === null ? bashExitCode(result.isError, text) : null,
       };
     case 'mcp':
       return result.isError
