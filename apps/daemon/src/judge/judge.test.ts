@@ -20,6 +20,7 @@ import {
   createJudge,
   DECISIONS_ACCOUNT_WOULD_SETTLE,
   SESSION_JUDGE_TIMEOUT_MS,
+  type JudgeCallHealth,
   type JudgeCredential,
   type JudgeRequest,
   type SessionAsker,
@@ -77,10 +78,15 @@ let keyHangs: boolean;
 let decisionModels: ReadonlySet<string> | null;
 
 function build(
-  options: { off?: boolean; sessionJudge?: (scope: SessionScope) => SessionAsker | null } = {},
+  options: {
+    off?: boolean;
+    sessionJudge?: (scope: SessionScope) => SessionAsker | null;
+    onCallHealth?: (health: JudgeCallHealth) => void;
+  } = {},
 ) {
   return createJudge({
     ...(options.sessionJudge === undefined ? {} : { sessionJudge: options.sessionJudge }),
+    ...(options.onCallHealth === undefined ? {} : { onCallHealth: options.onCallHealth }),
     state,
     clock,
     fetch: async (input, init) => {
@@ -837,5 +843,40 @@ describe('a session on the project account, with no Decisions account', () => {
     expect(await build({ sessionJudge }).ready('crosses_limit')).toBe(false);
     expect(prompts).toEqual([]);
     expect(seen).toHaveLength(1);
+  });
+
+  it('asks on a plan login picked as the Decisions account, and leaves the limits to their rules', async () => {
+    const plan = seedAccount(store, { kind: 'claude_subscription', label: 'Claude plan' });
+    store.write((ctx) => patchJudgeConfig(ctx, { accountId: plan.id }));
+    key = null;
+    const health: unknown[] = [];
+    const judge = build({ sessionJudge, onCallHealth: (h) => health.push(h) });
+
+    expect(await judge.ready('task_rigor')).toBe(true);
+    expect(await judge.choose({ ...request, decision: 'task_rigor' })).toMatchObject({
+      kind: 'answered',
+      choice: 'skip',
+      model: SESSION_MODEL,
+    });
+    expect(scopes.at(-1)).toMatchObject({
+      account: { id: plan.id, model: 'typesafe/jev-1.13' },
+    });
+    expect((await judge.test(plan.id, 'claude-haiku-5-5')).ok).toBe(true);
+
+    const promptsBefore = prompts.length;
+    expect(await judge.ready('crosses_limit')).toBe(false);
+    const limits = await judge.assess({
+      decision: 'crosses_limit',
+      state: { command: 'rm -rf build' },
+      questions: {
+        crosses: { instructions: 'Does it cross a limit?', criteria: { true: 'yes', false: 'no' } },
+      },
+      read: () => ({ answer: 'no', confidence: 1, outcome: 'acted' }),
+    });
+    expect(limits).toMatchObject({ kind: 'fallback', reason: 'no_key' });
+    expect(prompts).toHaveLength(promptsBefore);
+    expect(health).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(keyReads).toBe(0);
   });
 });

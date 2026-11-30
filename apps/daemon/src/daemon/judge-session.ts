@@ -1,16 +1,18 @@
-import { AccountKind, type ProjectId } from '@10db/contracts';
-import { getAccountRow, getProject, getTask, getWorkstream } from '@10db/db';
+import { decidesInSession, type ProjectId } from '@10db/contracts';
+import { findAccountRow, getAccountRow, getProject, getTask, getWorkstream } from '@10db/db';
 import type { SessionAsker, SessionScope } from '../judge';
-import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
+import {
+  prepareAccountQuestion,
+  prepareProjectQuestion,
+  type ProjectQuestion,
+  type ProjectQuestionDeps,
+} from './project-question';
 
-/** How many session judge questions run at once: each starts a CLI on the builder's plan. */
+/**
+ * How many session judge questions run at once, across every plan login: each starts a CLI on the builder's plan,
+ * beside the lanes' own sessions on it.
+ */
 const SESSION_JUDGE_CONCURRENCY = 2;
-
-/** The plan logins a judge question is asked on when no Decisions account is set. */
-const PLAN_KINDS: ReadonlySet<AccountKind> = new Set([
-  AccountKind.ClaudeSubscription,
-  AccountKind.CodexSignin,
-]);
 
 /** Waits for one of `limit` places; the wait ends at once, rejecting, when `signal` aborts. */
 function createGate(limit: number): (signal: AbortSignal) => Promise<() => void> {
@@ -46,10 +48,11 @@ function createGate(limit: number): (signal: AbortSignal) => Promise<() => void>
 }
 
 /**
- * The judge's session asker: a call's project (its own, its task's, or its workstream's task's) asked on its own
- * account when that is a Claude or ChatGPT/Codex plan login. Null for any other account, a project that can't be
- * found, or an account that can't take a question now. A queued question waits under the call's own signal, so
- * overload ends as the call's timeout, never a hang.
+ * The judge's session asker: the scope's `account` when it is a Claude or ChatGPT/Codex plan login (the Decisions
+ * account), else a call's project (its own, its task's, or its workstream's task's) asked on its own account when
+ * that is a plan login. Null for any other account, a project that can't be found, or an account that can't take a
+ * question now (paused at a usage limit, over its cap, signed out). A queued question waits under the call's own
+ * signal, so overload ends as the call's timeout, never a hang.
  */
 export function createSessionJudge(
   deps: ProjectQuestionDeps,
@@ -62,14 +65,22 @@ export function createSessionJudge(
       return getTask(deps.db, getWorkstream(deps.db, scope.workstreamId).taskId).projectId;
     return null;
   };
+  const prepare = (scope: SessionScope): ProjectQuestion | null => {
+    if (scope.account !== undefined) {
+      const row = findAccountRow(deps.db, scope.account.id);
+      if (row === undefined || !decidesInSession(row.kind)) return null;
+      return prepareAccountQuestion(deps, scope.account.id, scope.account.model);
+    }
+    const projectId = projectOf(scope);
+    if (projectId === null) return null;
+    const account = getAccountRow(deps.db, getProject(deps.db, projectId).accountId);
+    if (!decidesInSession(account.kind)) return null;
+    return prepareProjectQuestion(deps, projectId);
+  };
   return (scope) => {
     try {
-      const projectId = projectOf(scope);
-      if (projectId === null) return null;
-      const account = getAccountRow(deps.db, getProject(deps.db, projectId).accountId);
-      if (!PLAN_KINDS.has(account.kind)) return null;
-      const prepared = prepareProjectQuestion(deps, projectId);
-      if (prepared.kind === 'declined') return null;
+      const prepared = prepare(scope);
+      if (prepared === null || prepared.kind === 'declined') return null;
       return {
         model: prepared.model,
         ask: async (prompt, opts) => {

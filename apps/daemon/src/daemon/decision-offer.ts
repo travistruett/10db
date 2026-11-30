@@ -159,7 +159,12 @@ export function accountDecisionModelList(
   db: DbReader,
   account: Pick<AccountRow, 'id' | 'kind'>,
 ): DecisionModelDto[] {
-  const maker = account.kind === AccountKind.Bedrock ? 'Bedrock' : 'Anthropic';
+  const maker =
+    account.kind === AccountKind.Bedrock
+      ? 'Bedrock'
+      : account.kind === AccountKind.CodexSignin
+        ? 'OpenAI'
+        : 'Anthropic';
   return listed(db, account).map((m) => ({
     id: m.launchId,
     name: m.model,

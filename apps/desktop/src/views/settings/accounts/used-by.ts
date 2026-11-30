@@ -1,8 +1,9 @@
 import {
-  AccountKind,
+  decidesInSession,
   harnessOf,
-  PLAN_LOGIN_CANT_DECIDE,
+  PLAN_LOGIN_DECIDES_IN_SESSION,
   powersDecisions,
+  runsDecisions,
   type AccountDto,
   type AccountId,
   type ProjectDto,
@@ -58,12 +59,21 @@ export function cantRunAgents(
   return harnessOf(account) === null ? harnessLine(account) : null;
 }
 
-/** Decisions' rule for its select: an account with an API answers them; a plan login says why it can't. */
+/** Decisions' rule for its select: an account with an API answers them, and so does a plan login, in a session. */
 export function cantRunDecisions(account: Pick<AccountDto, 'kind'>): string | null {
-  if (powersDecisions(account.kind)) return null;
-  return account.kind === AccountKind.ClaudeSubscription || account.kind === AccountKind.CodexSignin
-    ? sentence(PLAN_LOGIN_CANT_DECIDE)
-    : "Can't power decisions";
+  return runsDecisions(account.kind) ? null : "Can't power decisions";
+}
+
+/** How an account answers decisions, as the Accounts table's Decisions cell and its tooltip say it. */
+export function decisionsLine(account: Pick<AccountDto, 'kind'>): {
+  readonly cell: string;
+  readonly tooltip: string;
+} {
+  if (powersDecisions(account.kind))
+    return { cell: 'Yes', tooltip: 'Can answer decisions through its API' };
+  if (decidesInSession(account.kind))
+    return { cell: 'In a session', tooltip: sentence(PLAN_LOGIN_DECIDES_IN_SESSION) };
+  return { cell: 'No', tooltip: "Can't answer decisions" };
 }
 
 const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
