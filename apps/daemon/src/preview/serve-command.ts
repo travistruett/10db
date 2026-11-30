@@ -1,4 +1,4 @@
-import { splitCommand } from '../guard';
+import { parseShell } from '../guard';
 import { shellWord } from '../git';
 
 // The command that serves a web package on the port 10db gives it, worked out from the package's scripts
@@ -32,20 +32,11 @@ export interface ServeCommand {
   readonly namesPort: boolean;
 }
 
-/** The flag that points each package manager at a package folder. */
-const IN_PACKAGE: Readonly<Record<PackageManager, string>> = {
+/** The flag that points a manager's `run` and `exec` at a package folder; bun's goes after its `run`. */
+const IN_PACKAGE: Readonly<Record<'pnpm' | 'npm' | 'yarn', string>> = {
   pnpm: '--dir',
   npm: '--prefix',
   yarn: '--cwd',
-  bun: '--cwd',
-};
-
-/** How each manager runs a package's binary; npm needs `--` so the binary's own flags reach it. */
-const EXEC: Readonly<Record<PackageManager, readonly string[]>> = {
-  pnpm: ['exec'],
-  npm: ['exec', '--'],
-  yarn: ['exec'],
-  bun: ['x'],
 };
 
 /** Flags before a script name that point at a package, each taking the next word. */
@@ -78,6 +69,8 @@ interface FrameworkRule {
   readonly added: readonly string[];
   /** Whether the added args carry `$PORT`. */
   readonly namesPort: boolean;
+  /** Assignments set ahead of the command. */
+  readonly env?: readonly string[];
 }
 
 const LONG_FORM = new Map([
@@ -113,6 +106,7 @@ const REACT_SCRIPTS: FrameworkRule = {
   dropped: new Map(),
   added: [],
   namesPort: false,
+  env: [`HOST=${HOST}`],
 };
 
 /** The rule for a script's single command, from its program and first argument; null for any other. */
@@ -148,9 +142,10 @@ function ruleOf(words: readonly string[]): FrameworkRule | null {
 
 /** The words of a script that is one plain command, or null when it is chained or can't be read. */
 function singleCommand(script: string): string[] | null {
-  const segments = splitCommand(script).filter((s) => s.words.length > 0);
+  const { segments: all, certain } = parseShell(script.replace(/\n$/, ''));
+  const segments = all.filter((s) => s.words.length > 0);
   const [only] = segments;
-  if (segments.length !== 1 || only === undefined) return null;
+  if (!certain || segments.length !== 1 || only === undefined) return null;
   if (!only.wordsCertain || only.nested.length > 0 || only.separator !== '') return null;
   if (only.dynamicWords.some(Boolean)) return null;
   const [program] = only.words;
@@ -187,7 +182,12 @@ function previewScript(previewCommand: string | null): string | null {
   if (words === null || program === undefined) return null;
   if (!Object.values(PackageManager).some((pm) => pm === program)) return null;
   let i = 1;
-  while (PACKAGE_FLAGS.has(words[i] ?? '')) i += 2;
+  for (;;) {
+    const word = words[i] ?? '';
+    if (PACKAGE_FLAGS.has(word)) i += 2;
+    else if (PACKAGE_FLAGS.has(word.split('=', 1)[0] ?? '') && word.includes('=')) i += 1;
+    else break;
+  }
   if (words[i] === 'run' || words[i] === 'run-script') i += 1;
   const script = words[i];
   return script === undefined || script.startsWith('-') ? null : script;
@@ -205,9 +205,30 @@ function serveScript(
   return null;
 }
 
-/** The package's own folder as a manager's package flag, or nothing for the root. */
-function inPackage(pkg: WebPackage): string[] {
-  return pkg.dir === '' ? [] : [IN_PACKAGE[pkg.manager], shellWord(pkg.dir)];
+/**
+ * `args` run by `verb` (`exec` a package's binary, `run` its script) in the package's folder, `env` set
+ * first. Each form was run on a Mac to start in the folder: npm's `exec` has no folder flag, so it runs after
+ * a `cd`, and bun's flag follows its `run`.
+ */
+function inFolder(
+  pkg: WebPackage,
+  verb: 'exec' | 'run',
+  args: readonly string[],
+  env: readonly string[],
+): string {
+  const dir = shellWord(pkg.dir);
+  const at = pkg.dir !== '';
+  const set = (words: readonly string[]): string => [...env, ...words].join(' ');
+  switch (pkg.manager) {
+    case PackageManager.Bun:
+      return set(['bun', 'run', ...(at ? ['--cwd', dir] : []), ...args]);
+    case PackageManager.Npm:
+      if (verb === 'run') return set(['npm', ...(at ? ['--prefix', dir] : []), 'run', ...args]);
+      return `${at ? `cd ${dir} && ` : ''}${set(['npm', 'exec', '--', ...args])}`;
+    case PackageManager.Pnpm:
+    case PackageManager.Yarn:
+      return set([pkg.manager, ...(at ? [IN_PACKAGE[pkg.manager], dir] : []), verb, ...args]);
+  }
 }
 
 /**
@@ -261,26 +282,18 @@ export function inferServeCommand(
   if (name === null || script === undefined) return null;
   const words = singleCommand(script);
   if (words === null) {
-    const run = [
-      pkg.manager,
-      ...inPackage(pkg),
-      'run',
-      /^[\w:.-]+$/.test(name) ? name : shellWord(name),
-    ];
-    return { command: run.join(' '), framework: Framework.Other, namesPort: false };
+    const script = /^[\w:.-]+$/.test(name) ? name : shellWord(name);
+    return {
+      command: inFolder(pkg, 'run', [script], []),
+      framework: Framework.Other,
+      namesPort: false,
+    };
   }
   const rule = ruleOf(words);
   const kept = rule === null ? words : withoutDropped(words, rule);
-  const exec = EXEC[pkg.manager];
-  const command = [
-    pkg.manager,
-    ...inPackage(pkg),
-    ...exec,
-    ...kept.map(shellWord),
-    ...(rule?.added ?? []),
-  ].join(' ');
+  const args = [...kept.map(shellWord), ...(rule?.added ?? [])];
   return {
-    command,
+    command: inFolder(pkg, 'exec', args, rule?.env ?? []),
     framework: rule?.framework ?? Framework.Other,
     namesPort: rule?.namesPort ?? false,
   };
