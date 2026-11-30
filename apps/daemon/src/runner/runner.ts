@@ -4614,6 +4614,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               setup: {
                 plugins: laneSession.setup.pluginDirs,
                 skillRoots: laneSession.setup.skillRoots,
+                skillOverrides: laneSession.setup.skillOverrides,
               },
             }
           : {}),

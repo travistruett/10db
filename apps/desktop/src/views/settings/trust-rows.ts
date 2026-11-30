@@ -49,9 +49,10 @@ const ROWS: Readonly<Record<TrustSwitchKey, Omit<TrustRow, 'key'>>> = {
   },
   yourPlugins: {
     label: 'Your Plugins',
-    description: 'Plugins Claude Code has installed, each switchable below.',
+    description:
+      'Plugins Claude Code has installed or synced from claude.ai, each switchable below.',
     providers:
-      "Claude: skills, agents, commands and hooks, as Claude Code runs them. Their MCP servers are listed under Your MCP Servers. Codex: skills, and the plugins' MCP servers.",
+      "Claude: skills, agents, commands and hooks, as Claude Code runs them, each skill listed by name only. Their MCP servers are listed under Your MCP Servers. Codex: skills, listed with their descriptions, since Codex has no name-only listing; and the plugins' MCP servers.",
     whileOn: null,
   },
   yourMcpServers: {
