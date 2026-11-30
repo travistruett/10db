@@ -628,6 +628,8 @@ export const ReviewRoadFailure = {
   RouterUnreachable: 'router_unreachable',
   Unauthorized: 'unauthorized',
   TunnelDown: 'tunnel_down',
+  /** Right after Connect: Cloudflare still answered the new tunnel's name with 522 for a minute. */
+  TunnelNotReached: 'tunnel_not_reached',
   DoorRefused: 'door_refused',
   CpuLimit: 'cpu_limit',
 } as const;

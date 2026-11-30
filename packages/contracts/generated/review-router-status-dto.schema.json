@@ -70,6 +70,7 @@
                     "router_unreachable",
                     "unauthorized",
                     "tunnel_down",
+                    "tunnel_not_reached",
                     "door_refused",
                     "cpu_limit"
                   ]
