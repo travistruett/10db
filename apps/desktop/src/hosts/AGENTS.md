@@ -46,8 +46,9 @@ the shell's list and Keychain, and the window's store of them.
 - Add Host (`add-host-modal.tsx`, in Settings › Host and the switcher) and Pair Again (`pair-again.tsx`) pair through
   `pair-host.ts`: `POST /devices/pair` with no credential, then `saveHost`. Add Host for a url already listed and
   not rejected asks for no code and offers Show <host> (`selectHost`), disabled when it is the host shown: pairing
-  again would leave a second device for this Mac on the host. A rejected one pairs. `main.tsx` reads `host_state` before
-  it mounts and shows Pair Again in place of the app for an unpaired selection; with `keychainError` it offers
+  again would leave a second device for this Mac on the host. A rejected one pairs. `main.tsx` mounts at once and reads
+  `host_state` before it builds the app, showing `host-state-loading.tsx` ("Finding the Mac this window shows…",
+  after the page-loading delay) while it waits, which can be on a Keychain dialog; it shows Pair Again in place of the app for an unpaired selection; with `keychainError` it offers
   Retry (`retry: true`) and Use This Mac, no code. A host connection's fetch is `watchedHostFetch`, and
   `/events/head` checks its token once at load.
 - `host-switcher.tsx` is the menu of Macs (This Mac, each host, an unpaired one marked Pair Again, Add Host), in the
