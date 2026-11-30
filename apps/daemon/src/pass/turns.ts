@@ -15,6 +15,7 @@ import {
   getBatch,
   getPassTurn,
   getProject,
+  getPass,
   getTask,
   listHolds,
   listSharedChanges,
@@ -24,6 +25,7 @@ import {
   markPassTurnOpened,
   type DbReader,
 } from '@10db/db';
+import { passCheckout } from '../delivery';
 import type { StateStore } from '../events';
 import { GitError, type Git } from '../git';
 import { pageMatcher } from './kept-work';
@@ -107,6 +109,7 @@ export async function taskTurns(
     changes.set(passId, known);
     return known;
   };
+  const copyOf = (passId: PassId): string => passCheckout(deps.db, getPass(deps.db, passId));
   const listed: PassTurnWithFilesDto[] = [];
   for (const turn of turns) {
     const from = comparedWith(turns, turn);
@@ -114,13 +117,13 @@ export async function taskTurns(
     const files =
       turn.keptSha === null || from === null || from === turn.keptSha || passId === null
         ? []
-        : (await deps.files(project.repoPath, from, turn.keptSha)).filter((f) =>
+        : (await deps.files(copyOf(passId), from, turn.keptSha)).filter((f) =>
             pageFileOf(passId)(f.path),
           );
     const shared: PassFileChange[] = [];
     if (passId !== null)
       for (const { hold, change } of sharedKeptIn(turn, holdsOf(passId), changesOf(passId)))
-        for (const f of await deps.files(project.repoPath, `${hold.recordSha}^`, change.sha))
+        for (const f of await deps.files(copyOf(passId), `${hold.recordSha}^`, change.sha))
           if (
             change.paths.includes(f.path) &&
             ![...files, ...shared].some((g) => g.path === f.path)

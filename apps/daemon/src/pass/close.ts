@@ -43,7 +43,7 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE } from '../delivery';
+import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError, shellWord } from '../git';
 import { CardTier, postNotice } from '../inbox';
 import {
@@ -319,8 +319,7 @@ export async function closeSteps(
   let pass = closing();
   const plan = getPassProgress(db, passId).closePlan;
   if (plan === null) throw new ConflictError(`Pass "${pass.name}" is closing with no plan`);
-  const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const tip = (): Promise<string> => deps.git.commitAt(repo, branch);
   const where = deps.gateWhere(pass);

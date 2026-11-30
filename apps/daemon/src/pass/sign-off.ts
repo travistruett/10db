@@ -43,7 +43,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue } from '../delivery';
+import { jobKey, JobQueue, passCheckout } from '../delivery';
 import { withdrawFailedCard } from '../inbox';
 import type { EventBus } from '../events';
 import { foldHandEdits } from './hand-edits';
@@ -491,7 +491,7 @@ export async function signOffSteps(
     passId: pass.id,
     upTo: sharedNeeded(db, pass.id, task.id).upTo,
   });
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const kept = await readKeptRef(deps.git, repo, passKeptRef(pass.id, task.id));
   let landedSha: string | null = null;
