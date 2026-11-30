@@ -176,6 +176,7 @@ import { createProjectTrustServices } from './project-trust-services';
 import {
   backupBeforeMigrating,
   backupDatabase,
+  createOffsiteBackup,
   hasPendingMigrations,
   pruneBackups,
   scheduleNightlyBackup,
@@ -820,6 +821,8 @@ const DEFAULTS = {
   defaultPauseMs: 30 * 60_000,
   nightlyBackupHour: 3,
   nightlyBackupsKept: 7,
+  /** Database copies kept in the folder the builder picked for the off-Mac copy. */
+  offsiteBackupsKept: 3,
   preMigrateBackupsKept: 5,
   /** How often main is looked at: one cheap gh call a minute, so a new commit is seen within one. */
   selfUpdateIntervalMs: 60_000,
@@ -2021,6 +2024,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     daemonPid: process.pid,
     logger,
     reachable: () => sharingSettings.enabled() && sharingSettings.stayReachable(),
+  });
+  const offsite = createOffsiteBackup({
+    state,
+    builderHome,
+    dataDir: opts.dataDir,
+    backupsDir,
+    clock,
+    logger,
+    keep: DEFAULTS.offsiteBackupsKept,
+    ...(opts.sqliteBinding ? { sqliteBinding: opts.sqliteBinding } : {}),
   });
   const accountPauses = createAccountPauses({
     state,
@@ -4283,8 +4296,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const nightly = scheduleNightlyBackup(
     clock,
     async () => {
-      await backupDatabase(db, backupsDir, 'nightly', clock.now());
+      const local = await backupDatabase(db, backupsDir, 'nightly', clock.now());
       pruneBackups(backupsDir, 'nightly', DEFAULTS.nightlyBackupsKept);
+      // After the local copy, so a Drive that is offline or full costs nothing but its own copy; it never throws.
+      await offsite.run(local);
       await pruneSessionEvents();
     },
     DEFAULTS.nightlyBackupHour,

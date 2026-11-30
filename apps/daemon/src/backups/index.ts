@@ -1,8 +1,18 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TendbDatabase } from '@10db/db';
 import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
+import { backupFileName, partialFileName, pruneBackups } from './backup-files';
+
+export { newestBackup, pruneBackups } from './backup-files';
+export { findGoogleDriveFolders } from './cloud-folders';
+export {
+  createOffsiteBackup,
+  OffsiteFolderRefused,
+  OffsiteSetting,
+  type OffsiteBackup,
+} from './offsite';
 
 const Journal = z.object({ entries: z.array(z.unknown()) });
 const CountRow = z.object({ n: z.number() });
@@ -24,8 +34,6 @@ export function hasPendingMigrations(db: TendbDatabase, migrationsDir: string): 
   return journal.entries.length > count(db, 'SELECT count(*) AS n FROM __drizzle_migrations');
 }
 
-const stamp = (d: Date): string => d.toISOString().replace(/[-:]/g, '').slice(0, 15);
-
 /** A consistent online copy via SQLite's backup API (safe while the daemon writes). */
 export async function backupDatabase(
   db: TendbDatabase,
@@ -34,10 +42,10 @@ export async function backupDatabase(
   now: Date,
 ): Promise<string> {
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `10db-${label}-${stamp(now)}.sqlite`);
+  const file = join(dir, backupFileName(label, now));
   // One fixed name per label: the instance lock makes the daemon its only writer. SQLite's backup opens an
   // existing destination as a database, so a half-written leftover from a killed copy is removed first.
-  const partial = join(dir, `10db-${label}.partial`);
+  const partial = join(dir, partialFileName(label));
   for (const leftover of [partial, `${partial}-journal`, `${partial}-wal`]) {
     rmSync(leftover, { force: true });
   }
@@ -80,37 +88,6 @@ export async function backupBeforeMigrating(
   const file = await backupDatabase(db, dir, PRE_MIGRATE, now);
   prune(file);
   return { file, removed, failed: [...failed] };
-}
-
-/**
- * Deletes all but the newest `keep` backups of a label, never `spare`. A file that can't be deleted is skipped, so
- * the rest still go. Returns the deleted paths and the ones that couldn't be, oldest first.
- */
-export function pruneBackups(
-  dir: string,
-  label: string,
-  keep: number,
-  spare?: string,
-): { readonly removed: string[]; readonly failed: string[] } {
-  const files = readdirSync(dir)
-    .filter((f) => f.startsWith(`10db-${label}-`) && f.endsWith('.sqlite'))
-    .sort()
-    .reverse();
-  const doomed = files
-    .slice(keep)
-    .map((f) => join(dir, f))
-    .filter((path) => path !== spare);
-  const removed: string[] = [];
-  const failed: string[] = [];
-  for (const file of doomed.reverse()) {
-    try {
-      rmSync(file, { force: true });
-      removed.push(file);
-    } catch {
-      failed.push(file);
-    }
-  }
-  return { removed, failed };
 }
 
 /** Milliseconds from `now` to the next local `hour`:00. */
