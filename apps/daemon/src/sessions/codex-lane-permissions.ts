@@ -39,8 +39,8 @@ function entriesOf(dir: string): Dirent[] {
  * dir stays listable with its unread entries denied, a deeper dir that holds no read is denied whole,
  * and a link is skipped, since Codex would apply its entry to the target, which its own entries judge.
  * What appears under the dir after the session starts is readable to Codex, where the Claude profile
- * opens only what its read patterns match; a later version's `etc` and npmrcs stay closed by the deny
- * globs (`LaneSandboxSpec.secretPatterns`).
+ * opens only what its read patterns match; the deny globs (`LaneSandboxSpec.secretPatterns`) are meant
+ * to keep a later version's `etc` and npmrcs closed, which no live run has confirmed yet.
  */
 function listedDirEntries(
   dir: string,
@@ -61,9 +61,10 @@ function listedDirEntries(
 }
 
 /**
- * A secret pattern as Codex's deny glob, which its macOS sandbox compiles to a regex, so a path made
- * after the session starts matches too. Each letter of the names after the last `*` becomes a class of
- * both cases (`[Ee][Tt][Cc]`), since the file system folds case; the base stays as written.
+ * A secret pattern as Codex's deny glob. Codex's binary holds a Seatbelt regex form for a deny glob,
+ * which would match a path made after the session starts too; no live run has confirmed it, nor that
+ * Codex takes a class. Each letter of the names after the last `*` becomes a class of both cases
+ * (`[Ee][Tt][Cc]`), since the file system folds case; the base stays as written.
  */
 function caseFoldedGlob(entry: string): string {
   const segments = entry.split('/');
@@ -166,7 +167,7 @@ function filesystemOf(sandbox: LaneSandboxSpec): Record<string, Access> {
     grant(agentsDir, 'write');
   for (const path of denyRead) if (path !== '/') grant(path, 'deny');
   // A toolchain version installed after the session starts lies under a listed dir's `read`; these
-  // keep its `etc` and npmrcs closed.
+  // are meant to keep its `etc` and npmrcs closed.
   for (const entry of sandbox.secretPatterns) put(caseFoldedGlob(entry), 'deny');
   const listed = new Set(
     allowRead.flatMap((pattern) => {
