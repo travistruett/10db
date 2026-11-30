@@ -14,12 +14,18 @@ export interface SealedFileKind {
 /**
  * Writes `content` to a new read-only file (mode 0400) in `root`, the files root, outside every
  * sandbox temp dir, so no sandboxed command can write, replace or chmod it. Returns its path.
+ * `content` may be a function of that path, for a file that names itself.
  */
-export function createSealedFile(root: string, kind: SealedFileKind, content: string): string {
+export function createSealedFile(
+  root: string,
+  kind: SealedFileKind,
+  content: string | ((file: string) => string),
+): string {
   const file = join(root, `${kind.prefix}${randomBytes(6).toString('hex')}${kind.suffix}`);
+  const text = typeof content === 'string' ? content : content(file);
   try {
     // `wx` never follows a link or reuses a file someone else left at the name.
-    writeFileSync(file, content, { flag: 'wx', mode: 0o400 });
+    writeFileSync(file, text, { flag: 'wx', mode: 0o400 });
   } catch {
     throw new SandboxTempDirError(`Could not create ${kind.what}`);
   }

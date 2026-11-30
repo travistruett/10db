@@ -466,13 +466,32 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
         ledgers.hold(ledger);
         if (input.attended === true) readsDir = createSecretReadsDir(filesRoot);
         const told = new Set<LaneProcessFailure>();
+        // With the project's Docker switch on, the lane's commands may reach the engine (Claude's
+        // sandbox and Codex's both read the profile's sockets); off, they get no socket. A read-only
+        // session never does: a container could write the checkout or mount any host folder.
+        const docker =
+          input.project.sandboxDocker && input.readOnly !== true
+            ? dockerAccess(deps.home, input.env)
+            : null;
+        const dockerNames: ReadonlySet<string> | undefined =
+          docker === null ? undefined : new Set(dockerEnvNames(input.env));
+        const commandEnv = withCopyId(
+          prepareCommandEnv(tmpDir, deps.home, input.env),
+          input.copyId ?? null,
+        );
+        // Claude Code strips some of these from a sandboxed command's env; the shell sets every one
+        // of them again from this file before each command, and holds the file open from then on.
+        envFile = createLaneEnvFile(commandEnv, filesRoot);
         // A job a command hands to launchd at once is named by a path it holds in the lane's own
-        // temp dir (its working dir, or the output file Claude Code gives each command there).
-        // Never by working in the checkout: other lanes and the builder run their jobs there too.
+        // temp dir (its working dir, or the output file Claude Code gives each command there), or by
+        // the env file its shell opened and the job inherited, which only this session can open,
+        // even when it was started with `nohup` or `setsid` and writes into the checkout. Never by
+        // working in the checkout: other lanes and the builder run their jobs there too.
+        const ownEnvFile = envFile;
         const watch: LaneProcessWatch = createLaneProcessWatch({
           ...processDeps,
           ledger,
-          places: [...new Set([tmpDir, realPathOr(tmpDir)])],
+          places: [...new Set([tmpDir, realPathOr(tmpDir), ownEnvFile, realPathOr(ownEnvFile)])],
           // Each kind once per session: the watch samples every second.
           onError: (failure, error) => {
             if (told.has(failure)) return;
@@ -488,22 +507,6 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             );
           },
         });
-        // With the project's Docker switch on, the lane's commands may reach the engine (Claude's
-        // sandbox and Codex's both read the profile's sockets); off, they get no socket. A read-only
-        // session never does: a container could write the checkout or mount any host folder.
-        const docker =
-          input.project.sandboxDocker && input.readOnly !== true
-            ? dockerAccess(deps.home, input.env)
-            : null;
-        const dockerNames: ReadonlySet<string> | undefined =
-          docker === null ? undefined : new Set(dockerEnvNames(input.env));
-        const commandEnv = withCopyId(
-          prepareCommandEnv(tmpDir, deps.home, input.env),
-          input.copyId ?? null,
-        );
-        // Claude Code strips some of these from a sandboxed command's env; the shell sets every one
-        // of them again from this file before each command.
-        envFile = createLaneEnvFile(commandEnv, filesRoot);
         // The file carries every variable; the session env, which Claude Code and its own git run
         // with outside the sandbox, leaves out those that name a path the lane can write.
         const env: Record<string, string> = {
@@ -641,7 +644,6 @@ export function createLaneSandbox(deps: LaneSandboxDeps): LaneSandbox {
             return providerSessionId;
           },
         };
-        const ownEnvFile = envFile;
         const ownLedger = ledger;
         const ownMcp = mcp;
         const ownYours = yours;
