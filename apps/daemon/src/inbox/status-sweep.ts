@@ -1,0 +1,47 @@
+import type { Clock, Timer } from '../clock';
+import type { StateStore } from '../events';
+import type { Logger } from '../log';
+import { escalateDueStatusCards } from './status-escalation';
+
+/** How often open status cards are looked at for a deadline that has passed. */
+const STATUS_SWEEP_MS = 60_000;
+
+export interface StatusSweep {
+  start(): void;
+  stop(): void;
+}
+
+/** Turns each status card whose deadline passed into the builder's ask, once a minute on the injected clock. */
+export function createStatusSweep(deps: {
+  readonly state: StateStore;
+  readonly clock: Clock;
+  readonly logger: Logger;
+}): StatusSweep {
+  let timer: Timer | null = null;
+  let started = false;
+
+  function loop(): void {
+    try {
+      const turned = deps.state.write((ctx) => escalateDueStatusCards(ctx));
+      if (turned > 0) deps.logger.info({ turned }, 'status cards became asks');
+    } catch (error) {
+      deps.logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'status sweep failed',
+      );
+    }
+    if (started) timer = deps.clock.setTimeout(loop, STATUS_SWEEP_MS);
+  }
+
+  return {
+    start() {
+      started = true;
+      timer ??= deps.clock.setTimeout(loop, STATUS_SWEEP_MS);
+    },
+    stop() {
+      started = false;
+      timer?.cancel();
+      timer = null;
+    },
+  };
+}

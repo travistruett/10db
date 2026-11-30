@@ -71,6 +71,7 @@ import {
   getAppSetting,
   getJudgeConfig,
   getProject,
+  listWorkstreamPlaces,
   getSession,
   getTask,
   listPermissionRules,
@@ -260,6 +261,7 @@ import {
   keptRoot,
   closeFinishedSkippedCards,
   resolveFinishedFailedCards,
+  resolveRerunFailedCards,
   resolveOverBatchCards,
   resolveShippedReviewCards,
   runSecondReviews,
@@ -351,6 +353,7 @@ import {
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
+  createStatusSweep,
   leftWithBuilder,
   raiseNoSignInOffer,
   raisePictureSignInCard,
@@ -492,6 +495,7 @@ import {
   type RunnerLimits,
   type StopPassLane,
   startTurnChecks,
+  startWait,
   subscribeLaneTakeOut,
   TURN_CHECK_TIMEOUT_MS,
   withTurnChecks,
@@ -1355,11 +1359,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
     },
-    onWatchpointAnswer: (ctx, item, answer) => {
+    onWatchpointAnswer: (ctx, item, answer, answerer) => {
       // Merge or Send Back on a Look card that holds a pull request: the shipper arms it or closes it once committed.
       if (watchpointHoldAnswers === null)
-        return answerWatchpointCardBeforeShipper(ctx, item, answer);
-      return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer);
+        return answerWatchpointCardBeforeShipper(ctx, item, answer, answerer);
+      return watchpointHoldAnswers.onAnswerInWrite(ctx, item, answer, answerer);
     },
     onPlanAnswer: (ctx, item, answer) => {
       if (!runner) throw new RunnerNotStartedError('plan');
@@ -2740,6 +2744,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     maxRecoveryAttempts: limits.maxRecoveryAttempts,
   });
   stallWatch = stallSweep;
+  // A status card still standing after its deadline becomes the builder's ask.
+  const statusSweep = createStatusSweep({
+    state,
+    clock,
+    logger: logger.child({ component: 'status-sweep' }),
+  });
 
   // The changed-files check after a page's turn (Workbench spec §8.1): advice, through the shared
   // slots at advice priority. Started before recovery, which settles turns a stopped daemon
@@ -2841,6 +2851,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
     tryItRaises.add(raised);
   };
+  /** Whether a queued run of the project waits to start again on the account (its card is still true). */
+  const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
+    getProject(state.db, projectId).accountId === accountId &&
+    listWorkstreamPlaces(state.db, {
+      states: [
+        WorkstreamState.Queued,
+        WorkstreamState.Starting,
+        WorkstreamState.Running,
+        WorkstreamState.Recovering,
+      ],
+      projectId,
+    }).some((ws) => startWait(state.db, ws.id).waits > 0);
   const askToTryItOfShippedBatches = (): void => {
     askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
   };
@@ -2848,6 +2870,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
+      resolveRerunFailedCards(state.db, inbox);
     } else if (event.type === EventType.BatchUpdated) {
       // A failed run's card has nothing left to decide once its pull request merged or its batch is gone.
       resolveOverBatchCards(state.db, inbox);
@@ -2866,6 +2889,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       watcher?.resolveSettledStrays().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');
       });
+      // A stopped or cancelled run no longer waits to start: its account's card has nothing left to say.
+      accounts.closeIdleStartCards(waitsToStart);
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
@@ -2902,6 +2927,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     closeGoneMergedWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
+    resolveRerunFailedCards(state.db, inbox) +
+    accounts.closeIdleStartCards(waitsToStart) +
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
@@ -4402,6 +4429,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   judgeLog.start();
   createdScheduler.start();
   stallSweep.start();
+  statusSweep.start();
   createdScheduler.requestTick();
   loadGuard.start();
   prWatch.start();
@@ -4452,6 +4480,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
       stallSweep.stop();
+      statusSweep.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();
