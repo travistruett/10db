@@ -52,7 +52,13 @@ afterEach(() => {
 });
 
 /** The recorded call of a Bash command, as each provider's adapter records it. */
-function bash(harnessTool: string, command: string, exitCode: number, n: number): ToolCallView {
+function bash(
+  harnessTool: string,
+  command: string,
+  exitCode: number,
+  n: number,
+  raw = false,
+): ToolCallView {
   return {
     id: `call-${String(n)}`,
     harnessTool,
@@ -67,7 +73,7 @@ function bash(harnessTool: string, command: string, exitCode: number, n: number)
     soft: null,
     kind: ToolCallKind.Command,
     // Codex records the shell it ran the script under; Claude records the script.
-    command: harnessTool === 'Bash' ? command : `/bin/zsh -lc '${command}'`,
+    command: harnessTool === 'Bash' || raw ? command : `/bin/zsh -lc '${command}'`,
     cwd: null,
     outputTail: '',
     outputBytes: 0,
@@ -198,7 +204,7 @@ const HANDED = { appCommand: APP, teardownCommand: DOWN };
 
 describe.each([
   ['Claude', 'Bash'],
-  ['Codex', 'commandExecution'],
+  ['Codex', 'command'],
 ])("a %s session's hand-over", (_provider, tool) => {
   it('is saved only for commands it ran, and only after the copy is reset and 10db started the app', async () => {
     const world = await startSetup({ copyTeardownCommand: 'make mine' }, 200);
@@ -207,6 +213,12 @@ describe.each([
     // Nothing ran yet: refused, nothing saved, the session goes on.
     expect(save.run(HANDED)).toContain('Not saved');
     expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
+
+    // A shell line with more after its quoted script is not that script: its tail is not what ran.
+    world.record([bash(tool, "sh -c 'make up' && echo 'x'", 0, 9, true)]);
+    expect(
+      save.run({ appCommand: "make up' && echo 'x", teardownCommand: "make up' && echo 'x" }),
+    ).toContain('Not saved');
 
     // The app command ran, but the teardown never did.
     world.record([bash(tool, APP, 0, 1)]);
