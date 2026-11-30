@@ -38,7 +38,7 @@ export function raiseAppStartCard(
   deps.inbox.flag({
     projectId: input.projectId,
     workstreamId: null,
-    tier: CardTier.Status,
+    tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',

@@ -299,7 +299,7 @@ export function createStallSweep(deps: {
             stall.workstreamId !== null &&
             isRuleAsking(ctx.tx, stall.projectId, DecisionRule.StuckRun);
           flagCard(ctx, {
-            ...stallCard(stall),
+            ...stallCard(stall, asked),
             ...(asked ? { sentUp: DecisionRule.StuckRun } : {}),
           });
         }

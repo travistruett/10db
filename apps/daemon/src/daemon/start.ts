@@ -350,6 +350,7 @@ import {
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
+  createStatusSweep,
   leftWithBuilder,
   raiseNoSignInOffer,
   raisePictureSignInCard,
@@ -2737,6 +2738,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     maxRecoveryAttempts: limits.maxRecoveryAttempts,
   });
   stallWatch = stallSweep;
+  // A status card still standing after its deadline becomes the builder's ask.
+  const statusSweep = createStatusSweep({
+    state,
+    clock,
+    logger: logger.child({ component: 'status-sweep' }),
+  });
 
   // The changed-files check after a page's turn (Workbench spec §8.1): advice, through the shared
   // slots at advice priority. Started before recovery, which settles turns a stopped daemon
@@ -4396,6 +4403,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   judgeLog.start();
   createdScheduler.start();
   stallSweep.start();
+  statusSweep.start();
   createdScheduler.requestTick();
   loadGuard.start();
   prWatch.start();
@@ -4446,6 +4454,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // A step that settles during the rest of the stop must not start a new paid run: sweeps end first.
       await evalSweeps.stopAll();
       stallSweep.stop();
+      statusSweep.stop();
       precedents.stop();
       // A move under way leaves its worktree and its row for the next start to finish.
       chatMovesAbort.abort();
