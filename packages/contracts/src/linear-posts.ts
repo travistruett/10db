@@ -65,10 +65,43 @@ export const TaskLinearDto = z.strictObject({
 });
 export type TaskLinearDto = z.infer<typeof TaskLinearDto>;
 
+/** The state changes of a task that move its linked issue's status. */
+export const LinearTransition = {
+  /** A run of the task started. */
+  Started: 'started',
+  /** The run waits on someone: the builder, a reviewer, a sign-in. */
+  Waiting: 'waiting',
+  /** A pull request opened: the work waits on its review. */
+  Review: 'review',
+  /** The work landed on its base branch: a pull request merged, or a direct commit. */
+  Landed: 'landed',
+  Failed: 'failed',
+  Cancelled: 'cancelled',
+} as const;
+export type LinearTransition = (typeof LinearTransition)[keyof typeof LinearTransition];
+
+/**
+ * Where the project's convention moves the issue on one transition: a status of the issue's team, by name, and
+ * a label added beside it. A null part is left as it is.
+ */
+export const LinearStatusStep = z.strictObject({
+  state: z.string().min(1).max(200).nullable(),
+  label: z.string().min(1).max(200).nullable(),
+});
+export type LinearStatusStep = z.infer<typeof LinearStatusStep>;
+
+/**
+ * The project's own status convention, one step per transition. A transition it leaves out takes 10db's
+ * default move; a step whose parts are both null moves nothing.
+ */
+export const LinearStatusConvention = z.partialRecord(z.enum(LinearTransition), LinearStatusStep);
+export type LinearStatusConvention = z.infer<typeof LinearStatusConvention>;
+
 /** `linear-reporter.<projectId>` in app_settings; absent reads as { on: true, note: '' }; a malformed value reads as off. */
 export const LinearReporterSettings = z.strictObject({
   on: z.boolean(),
   note: z.string().max(4000),
+  convention: LinearStatusConvention.optional(),
 });
 export type LinearReporterSettings = z.infer<typeof LinearReporterSettings>;
 
