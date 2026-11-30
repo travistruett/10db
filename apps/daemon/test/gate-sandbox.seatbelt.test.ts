@@ -326,6 +326,54 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     }
   }, 120_000);
 
+  it("gives a copy app the project's loopback switch, its port and its tracked env file only", async () => {
+    writeFileSync(join(checkout, '.env'), `SECRET=${token}\n`);
+    writeFileSync(join(checkout, '.env.local'), `SECRET=${token}\n`);
+    // A port nothing listens on, for the app to bind.
+    const holder = createServer();
+    await listen(holder, 0);
+    const held = holder.address();
+    const port = typeof held === 'object' && held !== null ? held.port : 0;
+    await new Promise<void>((resolve) => {
+      holder.close(() => {
+        resolve();
+      });
+    });
+    const serveAndAsk =
+      "node -e \"const h=require('http');const s=h.createServer((q,r)=>r.end('ok'));" +
+      "s.on('error',()=>process.exit(2));" +
+      "s.listen(+process.env.PORT,'127.0.0.1',()=>h.get('http://127.0.0.1:'+process.env.PORT,(r)=>{r.resume();r.on('end',()=>process.exit(0))}).on('error',()=>process.exit(3)))\"";
+    const app = (loopback: boolean): Partial<GateRequest> => ({
+      appPort: port,
+      dotEnvReadable: ['.env'],
+      // The daemon's own PORT must not reach the app.
+      env: { ...env(), PORT: '1' },
+      project: { repoPath: checkout, sandboxLoopback: loopback },
+    });
+    try {
+      const on = await probe(
+        {
+          serves: serveAndAsk,
+          port: `test "$PORT" = ${String(port)} && test "$TENDB_APP_URL" = http://127.0.0.1:${String(port)}`,
+          'read-tracked': 'cat .env',
+          'read-untracked': 'cat .env.local',
+        },
+        app(true),
+      );
+      expect(on).toEqual({
+        serves: 'ok',
+        port: 'ok',
+        'read-tracked': 'ok',
+        'read-untracked': 'denied',
+      });
+      const off = await probe({ serves: serveAndAsk }, app(false));
+      expect(off).toEqual({ serves: 'denied' });
+    } finally {
+      rmSync(join(checkout, '.env'), { force: true });
+      rmSync(join(checkout, '.env.local'), { force: true });
+    }
+  }, 120_000);
+
   it('passes a normal test command that reads the checkout and writes its own output', async () => {
     const result = await run('node --test check.test.mjs && test -f out.txt && git status --short');
     expect(result.exitCode, result.tail).toBe(0);
