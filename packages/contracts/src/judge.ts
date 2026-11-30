@@ -65,6 +65,8 @@ export const JudgeDecision = {
    * the product does or looks like, a promise in the builder's name) a shipped change raises, in shadow.
    */
   OwnershipTest: 'ownership_test',
+  /** Proposals: does a lane's new-task proposal repeat an open task or another lane's pending proposal? */
+  ProposalMatch: 'proposal_match',
 } as const;
 export type JudgeDecision = (typeof JudgeDecision)[keyof typeof JudgeDecision];
 
@@ -168,6 +170,7 @@ export const JudgeConfig = z.object({
       ...WATCHPOINT_READ_DECISION,
     }),
     [JudgeDecision.OwnershipTest]: shapeDecision(),
+    [JudgeDecision.ProposalMatch]: shapeDecision(),
   }),
 });
 export type JudgeConfig = z.infer<typeof JudgeConfig>;
@@ -196,6 +199,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.WatchpointQuestion]: { ...WATCHPOINT_QUESTION_DECISION },
     [JudgeDecision.WatchpointRead]: { ...WATCHPOINT_READ_DECISION },
     [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
+    [JudgeDecision.ProposalMatch]: { ...DEFAULT_DECISION },
   },
 };
 
@@ -280,6 +284,7 @@ export const JudgeConfigPatch = z
         [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfigPatch,
         [JudgeDecision.WatchpointRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,
+        [JudgeDecision.ProposalMatch]: JudgeDecisionConfigPatch,
       })
       .partial()
       .strict(),
