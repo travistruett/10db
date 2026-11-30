@@ -2,11 +2,13 @@ import { QueryClient } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
-import { resolveConnection, type HostRef } from './daemon/connection';
+import { resolveConnection } from './daemon/connection';
 import type { ConnectingState } from './daemon/provider';
-import { hostsAvailable, readHostState, type HostState } from './hosts/host-store';
+import { HostStateUnreadable } from './hosts/host-state-unreadable';
+import { hostsAvailable, readHostState } from './hosts/host-store';
 import { HostUnreachable } from './hosts/host-unreachable';
 import { PairAgain } from './hosts/pair-again';
+import { shownAtLoad, type Shown } from './hosts/shown-mac';
 import { createAppRouter } from './router';
 import { Root } from './root';
 import { guardFileDrops } from './shell/file-drop-guard';
@@ -17,62 +19,56 @@ const root = document.getElementById('root');
 if (!root) throw new Error('index.html is missing #root');
 const mountPoint = root;
 
-/** The selected host when this Mac holds no usable token for it, with the Keychain's refusal if it refused. */
-interface Unpaired {
-  readonly host: HostRef;
-  readonly keychainError: string | null;
+/** The window's content for what it shows: the app, Pair Again, or why it can't read the list of Macs. */
+function content(shown: Shown) {
+  switch (shown.kind) {
+    case 'unpaired':
+      return (
+        <PairAgain
+          host={shown.host}
+          keychainError={shown.keychainError}
+          rejected={shown.rejected}
+        />
+      );
+    case 'unreadable':
+      return <HostStateUnreadable message={shown.message} />;
+    case 'host': {
+      const host = shown.host;
+      const Unreachable = (state: ConnectingState) => <HostUnreachable host={host} {...state} />;
+      return (
+        <App
+          router={createAppRouter()}
+          queryClient={new QueryClient()}
+          resolve={resolveConnection}
+          connectingScreen={Unreachable}
+        />
+      );
+    }
+    case 'this-mac':
+      return (
+        <App
+          router={createAppRouter()}
+          queryClient={new QueryClient()}
+          resolve={resolveConnection}
+        />
+      );
+  }
 }
 
-/** What the window shows: This Mac, a paired host, or a host it must pair again with. */
-type Shown =
-  | { readonly kind: 'this-mac' }
-  | { readonly kind: 'host'; readonly host: HostRef }
-  | ({ readonly kind: 'unpaired' } & Unpaired);
-
-function shownMac(state: HostState): Shown {
-  const url = state.selected;
-  if (url === null) return { kind: 'this-mac' };
-  const entry = state.hosts.find((host) => host.url === url);
-  const host = { name: entry?.name ?? url, url };
-  if (entry?.paired === true) return { kind: 'host', host };
-  return { kind: 'unpaired', host, keychainError: state.keychainError };
-}
-
-/** The app, with the host's unreachable screen before it connects, or Pair Again in its place. */
+/** The app, with the host's unreachable screen before it connects, or a screen in its place. */
 function mount(shown: Shown): void {
-  const Unreachable = (state: ConnectingState) =>
-    shown.kind === 'host' ? <HostUnreachable host={shown.host} {...state} /> : null;
+  // Built on the first render that wants the app (a render frame never does), then kept, so the unreachable
+  // screen and the query client keep their identity across renders.
+  let built: ReturnType<typeof content> | undefined;
   createRoot(mountPoint).render(
     <StrictMode>
-      <Root
-        search={window.location.search}
-        app={() =>
-          shown.kind === 'unpaired' ? (
-            <PairAgain host={shown.host} keychainError={shown.keychainError} />
-          ) : (
-            <App
-              router={createAppRouter()}
-              queryClient={new QueryClient()}
-              resolve={resolveConnection}
-              {...(shown.kind === 'host' ? { connectingScreen: Unreachable } : {})}
-            />
-          )
-        }
-      />
+      <Root search={window.location.search} app={() => (built ??= content(shown))} />
     </StrictMode>,
   );
 }
 
 if (hostsAvailable()) {
-  // A shell that can't answer leaves the app to say so through its connecting screen.
-  readHostState().then(
-    (state) => {
-      mount(shownMac(state));
-    },
-    () => {
-      mount({ kind: 'this-mac' });
-    },
-  );
+  void shownAtLoad(readHostState).then(mount);
 } else {
   mount({ kind: 'this-mac' });
 }
