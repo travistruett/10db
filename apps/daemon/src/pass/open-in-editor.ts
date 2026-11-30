@@ -11,6 +11,7 @@ import {
 } from '@10db/contracts';
 import { getPass, type DbReader } from '@10db/db';
 import { z } from 'zod';
+import { passCheckout } from '../delivery';
 import type { RunOpen } from '../takeover';
 
 // Spec §8: Open in Editor opens a pass's copy in the builder's editor, with `open -a` as Open in
@@ -172,10 +173,10 @@ export async function openPassInEditor(
   passId: PassId,
   signal: AbortSignal,
 ): Promise<void> {
-  const { copy } = getPass(deps.db, passId);
-  if (NOT_STANDING.has(copy.state) || copy.folder === null) {
+  const pass = getPass(deps.db, passId);
+  if (NOT_STANDING.has(pass.copy.state) || pass.copy.folder === null) {
     throw new ConflictError("The pass's copy isn't there to open.");
   }
   const app = await chooseEditor(deps.setting(), deps.lookup);
-  await deps.opener(app, copy.folder, signal);
+  await deps.opener(app, passCheckout(deps.db, pass), signal);
 }
