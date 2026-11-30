@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { AccountKind } from './accounts';
 import { PathPattern } from './entities';
 import { AccountId, EvalLiveRunId, EvalSweepId, ProjectId } from './ids';
-import { isSandboxManagedEnvName } from './sandbox-env-names';
+import {
+  isSandboxManagedEnvName,
+  isSandboxRuntimeEnvName,
+  SANDBOX_INHERITED_ENV_NAMES,
+  SANDBOX_INHERITED_ENV_PREFIXES,
+  SECRET_LOOKING_ENV_NAME,
+} from './sandbox-env-names';
 
 /** A result file format 10db reads. 10db defines no eval format of its own; each is a project's. */
 export const EvalResultFormat = {
@@ -367,6 +373,47 @@ export const EvalLiveModels = z.strictObject({
 });
 export type EvalLiveModels = z.infer<typeof EvalLiveModels>;
 
+/** The provider a suite's key pays: the account kinds that can bill it are the daemon's to say. */
+export const EvalKeyProvider = {
+  OpenRouter: 'openrouter',
+  Anthropic: 'anthropic',
+  OpenAi: 'openai',
+} as const;
+export type EvalKeyProvider = (typeof EvalKeyProvider)[keyof typeof EvalKeyProvider];
+
+/**
+ * Whether a name can carry a suite's provider key: shaped like an env name, reads like a secret, and is none the
+ * shell, a tool or the sandbox sets or reads itself.
+ */
+export function isEvalKeyEnvName(name: string): boolean {
+  return (
+    /^[A-Z][A-Z0-9_]{0,63}$/.test(name) &&
+    SECRET_LOOKING_ENV_NAME.test(name) &&
+    !RESERVED_ENV_NAMES.has(name) &&
+    !RESERVED_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)) &&
+    !SANDBOX_INHERITED_ENV_NAMES.has(name) &&
+    !SANDBOX_INHERITED_ENV_PREFIXES.some((prefix) => name.startsWith(prefix)) &&
+    !name.startsWith('TENDB_') &&
+    !isSandboxRuntimeEnvName(name)
+  );
+}
+
+/** The env var a suite's command reads its provider key from, such as `OPENROUTER_API_KEY`. */
+export const EvalKeyEnvName = z
+  .string()
+  .refine(isEvalKeyEnvName, 'a secret-looking name the shell, a tool and the sandbox leave alone');
+
+/**
+ * The key a suite's command spends. 10db hands the billed account's key to the command under `env`; with
+ * `envFile`, the command reads the key from that file itself, so 10db bills that file's key and offers no account.
+ */
+export const EvalLiveKey = z.strictObject({
+  env: EvalKeyEnvName,
+  provider: z.enum(EvalKeyProvider),
+  envFile: EvalEnvFile.optional(),
+});
+export type EvalLiveKey = z.infer<typeof EvalLiveKey>;
+
 /**
  * What the live arm of a suite needs from the sandbox. A Docker suite reaches containers through the
  * socket and opens no host; its env files are readable, never writable. A suite without `live` has no Run.
@@ -382,9 +429,15 @@ export const EvalLiveRun = z
     timeoutMinutes: z.number().int().min(1).max(240).default(60),
     /** Where the suite's command reads the models to try; none means it takes no model. */
     models: EvalLiveModels.optional(),
+    /** The provider key the command spends; one account pays for a run, so at most one. */
+    keys: z.array(EvalLiveKey).max(1).default([]),
   })
   .refine((l) => !l.docker || l.hosts.length === 0, 'a Docker suite opens no hosts')
-  .refine((l) => l.docker || l.envFiles.length === 0, 'only a Docker suite reads env files');
+  .refine((l) => l.docker || l.envFiles.length === 0, 'only a Docker suite reads env files')
+  .refine(
+    (l) => l.keys.every((k) => k.envFile === undefined || l.envFiles.includes(k.envFile)),
+    "a key's env file is one of the suite's env files",
+  );
 export type EvalLiveRun = z.infer<typeof EvalLiveRun>;
 
 /** One suite as an assessment records it. */
@@ -736,6 +789,8 @@ export const EvalLiveRefusal = {
   BadModel: 'bad_model',
   /** The account's spend could not be read before the run, so its cap could not be held. */
   SpendUnreadable: 'spend_unreadable',
+  /** The suite takes a key and none of the builder's accounts can pay for its provider. */
+  NoAccount: 'no_account',
 } as const;
 export type EvalLiveRefusal = (typeof EvalLiveRefusal)[keyof typeof EvalLiveRefusal];
 
@@ -790,8 +845,14 @@ export type EvalLiveBillingAccountDto = z.infer<typeof EvalLiveBillingAccountDto
  * by the opened Run window alone: the key limit is read from the provider with the account's key.
  */
 export const EvalLiveBillingDto = z.object({
-  /** The builder's accounts that are not archived. */
+  /** The builder's accounts, not archived, that can pay for the suite's key; none when the suite takes no key. */
   accounts: z.array(EvalLiveBillingAccountDto),
+  /** The provider the suite's key pays, the env var 10db hands it under, and the file it is read from instead. */
+  provider: z.enum(EvalKeyProvider).nullable(),
+  keyEnv: z.string().nullable(),
+  keyFile: z.string().nullable(),
+  /** The account kinds that can pay for that provider; empty when the suite takes no key. */
+  payKinds: z.array(z.enum(AccountKind)),
   /** The account these figures are for: the one asked for, else the project's. */
   accountId: AccountId.nullable(),
   /** What the suite's last run cost; null when no run has said. */
@@ -806,6 +867,8 @@ export type EvalLiveBillingDto = z.infer<typeof EvalLiveBillingDto>;
 /** What the confirm window shows before a Run: the command and everything it may touch. */
 export const EvalLivePreviewDto = z.object({
   suiteKey: EvalSuiteKey,
+  /** The suite's name as the manifest gives it; null when it gives none. */
+  suiteLabel: z.string().nullable(),
   command: z.string(),
   stopCommand: z.string().nullable(),
   docker: z.boolean(),

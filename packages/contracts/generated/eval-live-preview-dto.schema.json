@@ -8,6 +8,12 @@
       "maxLength": 120,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
     },
+    "suiteLabel": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "command": {
       "type": "string"
     },
@@ -125,7 +131,8 @@
             "busy",
             "no_models",
             "bad_model",
-            "spend_unreadable"
+            "spend_unreadable",
+            "no_account"
           ]
         },
         {
@@ -266,6 +273,7 @@
   },
   "required": [
     "suiteKey",
+    "suiteLabel",
     "command",
     "stopCommand",
     "docker",

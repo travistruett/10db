@@ -5,6 +5,7 @@ import type { CopyId, PermissionRuleDto, ProjectDto } from '@10db/contracts';
 import type { Logger } from '../log';
 import { atPriority } from '../priority';
 import { BlockedRun, blockedHostsNote, createBlockedHostFilter } from './blocked-hosts';
+import { createSecretScrubber } from './secret-scrub';
 import {
   DOCKER_REFUSAL,
   SandboxProfileError,
@@ -74,6 +75,11 @@ export interface GateRequest {
    * unsandboxed gate ignores it.
    */
   readonly modelEnv?: { readonly name: string; readonly value: string };
+  /**
+   * A provider key a live eval run spends: given to the sandbox's host env, never its command line, and replaced
+   * by `[NAME]` in the log and the tail. Only the live-run path passes it; an unsandboxed gate ignores it.
+   */
+  readonly secretEnv?: { readonly name: string; readonly value: string };
   /**
    * Runs once the gate may start, after its slot and before its sandbox or command: work that must
    * not change the checkout under another running gate, such as bringing a batch's base in. A false
@@ -173,14 +179,30 @@ function runGroup(
   // Only a sandboxed gate has srt's proxy to refuse a host; its debug log shares the command's stderr.
   const filter =
     sandboxed === null ? null : createBlockedHostFilter({ commandLines: sandboxed.commandLines });
-  child.stdout.on('data', onData);
+  // A key a sandboxed run was handed never reaches the log or the tail: each stream is scrubbed apart.
+  const secret = sandboxed === null ? undefined : request.secretEnv;
+  const outScrub = secret === undefined ? null : createSecretScrubber(secret);
+  const errScrub = secret === undefined ? null : createSecretScrubber(secret);
+  const onErr = (chunk: Buffer | string): void => {
+    const text = errScrub === null ? chunk : errScrub.push(chunk.toString());
+    if (text !== '') onData(text);
+  };
+  if (outScrub === null) {
+    child.stdout.on('data', onData);
+  } else {
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      const text = outScrub.push(chunk);
+      if (text !== '') onData(text);
+    });
+  }
   if (filter === null) {
-    child.stderr.on('data', onData);
+    child.stderr.on('data', onErr);
   } else {
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
       const kept = filter.push(chunk);
-      if (kept !== '') onData(kept);
+      if (kept !== '') onErr(kept);
     });
   }
   const killGroup = (): void => {
@@ -219,7 +241,11 @@ function runGroup(
       // Whatever the gate left running in its group must not outlive its verdict.
       killGroup();
       const rest = filter?.end() ?? '';
-      if (rest !== '') onData(rest);
+      if (rest !== '') onErr(rest);
+      for (const scrub of [outScrub, errScrub]) {
+        const held = scrub?.end() ?? '';
+        if (held !== '') onData(held);
+      }
       // A gate that died by a signal has no code, and fails.
       const exitCode = timedOut ? TIMEOUT_EXIT : aborted ? ABORT_EXIT : (code ?? 1);
       // A gate that passed, timed out or was stopped has nothing to ask about.
@@ -295,6 +321,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             : { dotEnvReadable: request.dotEnvReadable }),
           copyId: request.copyId ?? null,
           ...(request.modelEnv === undefined ? {} : { modelEnv: request.modelEnv }),
+          ...(request.secretEnv === undefined ? {} : { secretEnv: request.secretEnv }),
         });
       } catch (error) {
         if (error instanceof SandboxProfileError || error instanceof SandboxTempDirError)
