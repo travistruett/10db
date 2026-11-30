@@ -2485,11 +2485,11 @@ export const passes = sqliteTable(
     /** How the pass's last judged page load went (spec §8.2); null before any. */
     preview: text('preview').$type<PassPreview>(),
     /**
-     * The pass's own copy of the repository (spec §3). Null for a pass opened before copies, which has
-     * none; its folder is the batch's `worktree_path`.
+     * The pass's own copy of the repository (spec §3). Null while the pass has no copy; the copy's
+     * folder is the batch's `worktree_path`.
      */
     copyId: text('copy_id').$type<CopyId>(),
-    /** Where the copy stands; `gone` for a pass opened before copies. */
+    /** Where the copy stands; `gone` while the pass has none. */
     copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
     /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
     copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
