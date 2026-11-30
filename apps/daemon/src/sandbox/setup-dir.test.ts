@@ -568,6 +568,40 @@ describe('keepSetup and createSetupDir', () => {
     made.remove();
   });
 
+  it("lists every kept plugin's skills by name only, a synced plugin's too, and keeps the builder's overrides", () => {
+    const plugin = (path: string, name: string, skills: readonly string[]): string => {
+      mkdirSync(join(path, '.claude-plugin'), { recursive: true });
+      writeFileSync(join(path, '.claude-plugin/plugin.json'), JSON.stringify({ name }));
+      for (const skill of skills) skillAt(join(path, 'skills', skill));
+      return path;
+    };
+    const figma = plugin(join(home, '.claude/plugins/cache/m/figma/1'), 'figma', [
+      'figma-use',
+      'figma-spec',
+    ]);
+    const ostack = plugin(join(home, '.claude/plugins/synced/ostack'), 'ostack', ['unpack']);
+    const made = createSetupDir(
+      filesRoot,
+      input({
+        plugins: [
+          { id: 'figma@m', path: figma },
+          { id: 'ostack@claude.ai', path: ostack },
+        ],
+        skillOverrides: { 'figma:figma-spec': 'off', docx: 'name-only' },
+      }),
+      judge,
+      home,
+    );
+    expect(made.setup.loaded.plugins).toEqual(['figma@m', 'ostack@claude.ai']);
+    expect(made.setup.skillOverrides).toEqual({
+      'figma:figma-spec': 'off',
+      'figma:figma-use': 'name-only',
+      'ostack:unpack': 'name-only',
+      docx: 'name-only',
+    });
+    made.remove();
+  });
+
   it.skipIf(process.platform !== 'darwin')(
     'leaves out a second skill or plugin whose name differs only by case, in the preview and the dir',
     () => {

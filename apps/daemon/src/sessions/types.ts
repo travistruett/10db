@@ -15,7 +15,12 @@ import type {
 import type { AccountExpectation } from '../environment';
 import type { WebSearchMode } from './codex-generated/ts/WebSearchMode';
 import type { GuardVerdict } from '../guard';
-import type { LaneSandboxSpec, SandboxedMcpServer, YourMcpServer } from '../sandbox';
+import type {
+  LaneSandboxSpec,
+  SandboxedMcpServer,
+  SkillOverrides,
+  YourMcpServer,
+} from '../sandbox';
 import type { SeenAccount } from './account-check';
 import type { ClaudeOAuth } from './claude-oauth';
 import type { AgentCapabilities } from './capabilities';
@@ -108,6 +113,8 @@ export type LanePermissionMode = 'default' | 'auto';
 export interface SessionSetupDirs {
   readonly plugins: readonly string[];
   readonly skillRoots: readonly string[];
+  /** How Claude lists the setup's skills (`SessionSetup.skillOverrides`); Codex has no such setting. */
+  readonly skillOverrides: SkillOverrides;
 }
 
 /** Which kind of session an `AgentSessionSpec` opens: a task's lane, or the engine's attended conversation. */

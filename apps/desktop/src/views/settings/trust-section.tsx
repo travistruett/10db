@@ -48,6 +48,10 @@ export function TrustRowText({
   );
 }
 
+/** How 10db's sessions list the plugins' skills and the synced ones, and what Codex lacks. */
+const SKILLS_BY_NAME_LINE =
+  "10db's Claude sessions list plugin skills and skills synced from claude.ai by name only, so they cost a fraction of the tokens and stay usable; your own Claude Code lists them in full. Codex lists them in full: it has no name-only setting.";
+
 /** A plugin's version, and that Claude Code has it off until the builder switches it here. */
 function PluginText({
   plugin,
@@ -219,9 +223,12 @@ export function TrustSection() {
           title="Your Plugins"
           description="Each follows Claude Code until you switch it here."
         >
+          <Text size="sm" c="dimmed" px="md" py="sm">
+            {SKILLS_BY_NAME_LINE}
+          </Text>
           {switches !== undefined && plugins.length === 0 ? (
             <Text size="sm" c="dimmed" px="md" py="sm">
-              Claude Code lists no plugins installed for you.
+              Claude Code lists no plugins installed or synced for you.
             </Text>
           ) : null}
           {switches === undefined

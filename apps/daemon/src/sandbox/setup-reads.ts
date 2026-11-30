@@ -28,15 +28,18 @@ const underAny = (path: string, roots: readonly string[]): boolean =>
 
 /**
  * Whether `real` lies in a setup root: a skills root, or under `~/.claude/plugins` an installed
- * version's folder, `cache/<marketplace>/<plugin>/<version>`, or deeper. The rest of the plugins folder
- * (its list, its marketplaces' clones) is Claude Code's own.
+ * version's folder, `cache/<marketplace>/<plugin>/<version>`, a plugin synced from claude.ai,
+ * `synced/<plugin>`, or deeper. The rest of the plugins folder (its list, its marketplaces' clones) is
+ * Claude Code's own.
  */
 function inSetupRoots(real: string, home: string): boolean {
   const [skills, plugins, agentSkills] = setupReadRoots(home);
   if (underAny(real, [skills ?? '', agentSkills ?? ''])) return true;
   if (plugins === undefined || !isEqualOrUnder(real, plugins)) return false;
   const parts = relative(foldPathCase(plugins), foldPathCase(real)).split(sep);
-  return parts[0] === 'cache' && parts.length >= 4;
+  return (
+    (parts[0] === 'cache' && parts.length >= 4) || (parts[0] === 'synced' && parts.length >= 2)
+  );
 }
 
 /**

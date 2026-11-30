@@ -9,6 +9,7 @@ import {
 import { readInstructions, type Instructions } from './instructions';
 import { leftOutFrom, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import { readProjectDefinitions } from './project-definitions';
+import { setupSkillOverrides } from './skill-listing';
 
 /** What one session starts with, before the lane sandbox judges the real paths. */
 export interface SessionSetupPlan {
@@ -87,7 +88,12 @@ export function planSessionSetup(args: PlanArgs): SessionSetupPlan {
   leftOut.push(...leftOutFrom('projectSkills', project.leftOut));
   return {
     instructions,
-    input: { skills: builder.folders, plugins, projectFiles: project.files },
+    input: {
+      skills: builder.folders,
+      plugins,
+      projectFiles: project.files,
+      skillOverrides: setupSkillOverrides(home),
+    },
     leftOut,
   };
 }

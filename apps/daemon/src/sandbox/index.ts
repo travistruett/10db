@@ -9,6 +9,7 @@ export {
   type LaneProfileInput,
 } from './profile';
 export { isEqualOrUnder, protectedReads } from './protected-reads';
+export { expandReadPattern, parseReadPattern } from './read-patterns';
 export { realOrSelf } from './real-or-self';
 export { toolchainAccess } from './toolchain-reads';
 export { dockerAccess } from './docker-access';
@@ -84,9 +85,9 @@ export {
   type LaneSessionInput,
 } from './lane-sandbox';
 export { singleQuoted } from './posix-quote';
-export type { SetupInput } from './setup-input';
+export { SkillListing, type SetupInput, type SkillOverrides } from './setup-input';
 export { readFrontmatter, writeFrontmatter } from './frontmatter';
-export { EMPTY_SETUP, type SessionSetup } from './setup-dir';
+export { EMPTY_SETUP, pluginSkillsByName, type SessionSetup } from './setup-dir';
 export { writeSecretRead } from './secret-reads';
 export { laneWritableRoots, type LaneWritableRoot } from './lane-writable';
 export {
