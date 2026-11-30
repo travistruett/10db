@@ -1167,7 +1167,7 @@ export function getTasks(db: DbReader, ids: readonly TaskId[]): TaskDto[] {
 }
 
 /**
- * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed.
+ * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task.
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
  * dependency edges, every task's latest run with its batch, and the project's passes.
  */
@@ -1177,7 +1177,11 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
     .select()
     .from(schema.tasks)
     .where(
-      and(eq(schema.tasks.projectId, projectId), ne(schema.tasks.status, TaskStatus.Cancelled)),
+      and(
+        eq(schema.tasks.projectId, projectId),
+        ne(schema.tasks.status, TaskStatus.Cancelled),
+        isNull(schema.tasks.copySetupPassId),
+      ),
     )
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
