@@ -519,23 +519,41 @@ describe('the jobs a session leaves at the end of a turn', () => {
   });
 
   it('stops a job whose shell is gone, found by the group it was started in, and never signals the agent’s group even where a job shares it', async () => {
-    const watch = session();
+    world.add(200, DAEMON, 200, T1, '/usr/local/bin/claude');
+    world.add(250, 200, 250, T1, '/bin/sh');
+    world.add(251, 250, 250, T1, '/usr/local/bin/node');
+    const ticks: (() => void)[] = [];
+    const watch = createLaneProcessWatch({
+      ...deps(),
+      ledger: null,
+      timers: {
+        setTimeout(fn) {
+          ticks.push(fn);
+          return { cancel: () => undefined };
+        },
+      },
+    });
     await watch.track(ROOT);
     watch.markOwn();
     command();
-    // The shell is known from a sample, then exits; the job goes to launchd and keeps the shell's group.
-    await watch.endJobs();
-    world.add(300, 200, 300, T1, '/bin/zsh');
-    world.add(402, 300, 300, T1, '/usr/bin/node');
+    // A sample sees the shell and its job; then the shell exits, so the job goes to launchd and keeps
+    // the shell's group, and the job forks once more into that group after the last sample.
+    ticks.shift()?.();
+    await new Promise((r) => setImmediate(r));
+    world.die(300);
     world.add(403, 1, 300, T1, '/usr/bin/node');
+    expect(world.has(300)).toBe(false);
     // No job control: this shell stays in claude's group.
     world.add(310, 200, 200, T1, '/bin/zsh');
     world.add(410, 310, 200, T1, '/usr/bin/node');
     await watch.endJobs();
-    for (const pid of [402, 403, 410]) {
+    for (const pid of [400, 401, 403, 410]) {
       expect.soft(world.has(pid), `pid ${String(pid)} stopped`).toBe(false);
     }
-    expect(world.has(200)).toBe(true);
+    for (const pid of [200, 250, 251]) {
+      expect.soft(world.has(pid), `pid ${String(pid)} left running`).toBe(true);
+    }
+    expect(world.signals.some((s) => s.target === 300)).toBe(false);
     expect(world.signals.some((s) => s.target === -200)).toBe(false);
   });
 
