@@ -718,7 +718,7 @@ export const GuestBrowserHost = z
   );
 
 /** A command the builder types for the project, such as its dev login; a blank one is no command. */
-const ProjectCommand = z
+export const ProjectCommand = z
   .string()
   .max(2000)
   .transform((c) => (c.trim() === '' ? null : c));

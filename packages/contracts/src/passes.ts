@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BatchDto, FailingCheckDto } from './batches';
-import { NextActionKind, Title } from './entities';
+import { AppUrl, NextActionKind, Title } from './entities';
 import {
   BatchId,
   ConversationId,
@@ -78,6 +78,62 @@ export const PASS_FOLDER_WAIT_LINE = 'Waits for the UI Workbench pass to close';
 /** The same line once the pass has closed and waits for its pull request to merge (D22). */
 export const PASS_PR_WAIT_LINE = "Waits for the UI Workbench pass's pull request to merge";
 
+/**
+ * Where a pass's own copy of the repository stands (spec §3). A pass opened before copies reads `gone`.
+ */
+export const PassCopyState = {
+  Making: 'making',
+  /** Waits for the builder to turn on Allow localhost (spec §7.1). */
+  NeedsLocalhost: 'needs_localhost',
+  SettingUp: 'setting_up',
+  Starting: 'starting',
+  /** Saved work is being put back; a restart here only reruns the put-back. */
+  PuttingBack: 'putting_back',
+  Ready: 'ready',
+  Failed: 'failed',
+  Retiring: 'retiring',
+  Gone: 'gone',
+} as const;
+export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
+
+/** The step of making a copy ready that failed. */
+export const PassCopyStep = { Cut: 'cut', Install: 'install', Setup: 'setup', App: 'app' } as const;
+export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
+
+export const PassCopyDto = z.object({
+  state: z.enum(PassCopyState),
+  /** The step that failed; null unless `state` is `failed`. */
+  failedStep: z.enum(PassCopyStep).nullable(),
+  /** One plain sentence; never a command. */
+  problem: z.string().nullable(),
+  /** What 10db tried, one plain line each. */
+  tried: z.array(z.string()),
+  /** The last lines of the failed step's output, masked; shown behind Show More. */
+  tail: z.string().nullable(),
+  /** The copy's folder while it stands. */
+  folder: z.string().nullable(),
+  /** Where the copy's app answers; null before `ready` or with no app. */
+  appUrl: AppUrl.nullable(),
+});
+export type PassCopyDto = z.infer<typeof PassCopyDto>;
+
+/** The step of a local close's landing into Your folder (spec §6.4). */
+export const PassLandStep = {
+  Merging: 'merging',
+  Gating: 'gating',
+  Promoting: 'promoting',
+} as const;
+export type PassLandStep = (typeof PassLandStep)[keyof typeof PassLandStep];
+
+/** Why a landing is paused until the builder's folder or the base changes. */
+export const PassLandWait = {
+  FolderOffBase: 'folder_off_base',
+  EditsInTheWay: 'edits_in_the_way',
+  IndexLocked: 'index_locked',
+  BaseMoving: 'base_moving',
+} as const;
+export type PassLandWait = (typeof PassLandWait)[keyof typeof PassLandWait];
+
 export const PassDto = z.object({
   id: PassId,
   projectId: ProjectId,
@@ -90,6 +146,8 @@ export const PassDto = z.object({
   returnBranch: z.string(),
   /** The commit HEAD was at when the pass opened; its branch starts here. */
   startSha: z.string(),
+  /** The pass's own copy of the repository, where every page works. */
+  copy: PassCopyDto,
   openedAt: Timestamp,
   createdAt: Timestamp,
   updatedAt: Timestamp,

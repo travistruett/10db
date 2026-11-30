@@ -82,6 +82,10 @@ import type {
   PassCloseRequest,
   PassId,
   PassNotice,
+  PassCopyState,
+  PassCopyStep,
+  PassLandStep,
+  PassLandWait,
   PassPreview,
   PassPreviewMarkId,
   PassState,
@@ -2480,6 +2484,40 @@ export const passes = sqliteTable(
     checkPidStart: text('check_pid_start'),
     /** How the pass's last judged page load went (spec §8.2); null before any. */
     preview: text('preview').$type<PassPreview>(),
+    /**
+     * The pass's own copy of the repository (spec §3). Null for a pass opened before copies, which has
+     * none; its folder is the batch's `worktree_path`.
+     */
+    copyId: text('copy_id').$type<CopyId>(),
+    /** Where the copy stands; `gone` for a pass opened before copies. */
+    copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
+    /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
+    copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
+    /** The step that failed; null unless the copy is `failed`. */
+    copyFailedStep: text('copy_failed_step').$type<PassCopyStep>(),
+    /** One plain sentence about why the copy failed. */
+    copyProblem: text('copy_problem'),
+    /** What 10db tried, one plain line each; a JSON array of strings. */
+    copyTried: text('copy_tried', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** The last lines of the failed step's output, masked. */
+    copyTail: text('copy_tail'),
+    /** The port the copy's app answers on, once picked. */
+    appPort: integer('app_port'),
+    appUrl: text('app_url').$type<AppUrl>(),
+    /** The teardown command pinned at the start commit, and the commit it was read at. */
+    teardownCommand: text('teardown_command'),
+    teardownSha: text('teardown_sha'),
+    /** A local close's landing (spec §6.4); all null while the pass is not landing. */
+    landStep: text('land_step').$type<PassLandStep>(),
+    landBase: text('land_base'),
+    landCandidate: text('land_candidate'),
+    landAttempt: integer('land_attempt'),
+    landWait: text('land_wait').$type<PassLandWait>(),
+    landWaitDetail: text('land_wait_detail', { mode: 'json' }).$type<string[]>(),
+    landRetryAt: text('land_retry_at'),
     openedAt: text('opened_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

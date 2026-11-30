@@ -90,7 +90,11 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     projectFolder: none,
     chatModels: none,
     fullAccessPreview: none,
-    sessionsSettings: () => ({ notifyReplies: true, terminalApp: 'terminal' }),
+    sessionsSettings: () => ({
+      notifyReplies: true,
+      terminalApp: 'terminal',
+      editorApp: 'default',
+    }),
     setSessionsSettings: none,
     patchSessionsSettings: none,
     openTakeover: none,
