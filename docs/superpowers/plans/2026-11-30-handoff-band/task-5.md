@@ -12,7 +12,7 @@ Read the index's Brief and Global Constraints first. Size: Feature. After task 4
 - `apps/desktop/src/views/settings/project-general-form.tsx`: Fresh Session's description gains a second sentence:
   "At 30% with Firm Reminder at 40%, lanes with a 1M-token memory instead hand off at their next clean commit after 300k,
   and by 400k." No new control.
-- `docs/architecture/decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md` (new, by the decisions
+- A new decision file in `docs/architecture/decisions/`, named `2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint` (by the decisions
   README's format): it amends `2026-11-25-lanes-hand-off-at-300k-and-stop-at-400k.md` for learning projects on a 1M
   window. It records the control arm 300k/380k/400k, the checkpoints, `keep_context` once, and that slice 3's loop
   may move new tasks to other arms. Amend the older file's header to point at it.

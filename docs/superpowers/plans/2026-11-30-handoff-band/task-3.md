@@ -48,7 +48,7 @@ already imports `../mcp` (`runner.ts:340`, `live-sessions.ts:4`), so a runner-si
   `deps.checkpoint?.(sessionId, CheckpointKind.Commit)`. The handler does not judge cleanliness. The runner does
   (task 4), with the `claimedChanges` it already has bound, so no git read moves into `mcp/`.
 - **`complete_step`.** It calls `deps.checkpoint?.(sessionId, CheckpointKind.Plan)` only when the call records a
-  plan-first build step's plan (`decisions/2026-11-18-a-rigor-can-plan-in-its-build-session-…`). A `complete_step`
+  plan-first build step's plan (`decisions/2026-11-18-a-rigor-can-plan-in-its-build-session-off-until-the-eval-holds.md`). A `complete_step`
   that records a step's final result is not a checkpoint. A review, plan review or QA step has finished its work
   by then, and a handoff would make a fresh session redo it. A refused or deduped call (`prior(opId)`) calls
   nothing.

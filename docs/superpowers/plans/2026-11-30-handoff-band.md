@@ -55,7 +55,7 @@ workstream runs the control arm (300k/380k/400k) until slice 3 adds the others.
 6. **A decision record ships with this slice.** The spec has a person amend the 300k/400k decision only when the
    loop declares an arm. But this slice changes behaviour on its own (the firm line at 380k, the checkpoint wait,
    `keep_context`), and the repo rule is a decision file per design decision. So task 5 adds
-   `decisions/2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint.md`, amending the older one for learning
+   a new decision file named `2026-11-30-lanes-on-a-1m-window-hand-off-at-a-checkpoint`, amending the older one for learning
    projects on a 1M window. Cost: one more file the loop's declaration later amends.
 
 **What is needed from the builder.** Nothing. The 10db project is back on 30/40 (16:50Z, 2026-11-30), so it learns.
