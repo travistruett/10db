@@ -65,6 +65,7 @@ import { renderClaudeAutoMode } from './claude-auto-mode';
 import { claudeQueryOptions, fullAccessOptions } from './claude-query-options';
 import { fullAccessEnv } from './full-access';
 import { laneToolSearchEnv } from './lane-tool-search';
+import { unknownClaudeSettingsKeys } from './claude-settings-keys';
 import {
   canUseToolBridge,
   createHookCalls,
@@ -292,6 +293,12 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       autoMode: renderClaudeAutoMode(spec.policy),
       setup: { instructions: spec.instructions ?? null, plugins: spec.setup?.plugins ?? [] },
       ...(deps.transcriptDays === undefined ? {} : { transcriptDays: deps.transcriptDays }),
+      builderSettings: spec.harnessSettings ?? null,
+      tendbEnvNames: Object.keys({
+        ...spec.env,
+        ...laneToolSearchEnv(spec.env, spec.model),
+        ...AUTOUPDATE_OFF,
+      }),
     },
     spec.sandbox ?? null,
   );
@@ -765,14 +772,24 @@ function startSession(
   const graceMs = opts.stopGraceMs ?? STOP_GRACE_MS;
   const clock = opts.clock ?? systemClock;
   const log = opts.logger.child(logFields(session));
+  if (session.profile === 'lane') {
+    const unknownKeys = unknownClaudeSettingsKeys(session.spec.harnessSettings ?? null);
+    if (unknownKeys.length > 0)
+      log.warn({ keys: unknownKeys }, 'harness settings name keys Claude Code does not list');
+  }
   const sandboxed = (spec.sandbox ?? null) !== null;
   const fullAccess = session.profile === 'explore' && session.spec.fullAccess !== undefined;
   // A Full access session on an API key reads it through Claude Code's `apiKeyHelper`, never the environment.
   const viaKeyHelper =
     session.profile === 'explore' && session.spec.fullAccess?.apiKeyHelper != null;
-  // A sandboxed session loads no settings file, so only the account can be at fault.
+  // A sandboxed session loads no settings file, so only the account, or the env of the project's harness
+  // settings, can be at fault.
+  const harnessEnv =
+    session.profile === 'lane' && session.spec.harnessSettings?.['env'] !== undefined;
   const fixHint = sandboxed
-    ? "Check the project's account."
+    ? harnessEnv
+      ? "Check the project's account and the env block of its harness settings (Settings › Agents › Harness Settings)."
+      : "Check the project's account."
     : fullAccess
       ? "Check the project's account and any env block in the settings files Claude Code loads."
       : "Check the project's account and any env block in the repo's .claude/settings.json.";

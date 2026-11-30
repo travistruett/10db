@@ -1,4 +1,9 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import {
+  TENDB_CLAUDE_ENV_NAMES,
+  TENDB_CLAUDE_HOOK_EVENTS,
+  TENDB_CLAUDE_KEYS,
+} from '@10db/contracts';
 import type { LaneSandboxSpec } from '../sandbox';
 import type { ClaudeAutoModeSettings } from './claude-auto-mode';
 import { setupPromptText } from './setup-prompt';
@@ -25,6 +30,10 @@ export type ClaudeProfile =
       readonly setup: ClaudeProfileSetup;
       /** Days Claude Code keeps the session's transcript, over the builder's own setting; absent leaves theirs. */
       readonly transcriptDays?: number;
+      /** The project's harness settings, merged into `--settings` with 10db's own keys kept; null for none. */
+      readonly builderSettings: Readonly<Record<string, unknown>> | null;
+      /** Env names the session sets itself (its account's, tool search, the updater switch), kept from the builder's env. */
+      readonly tendbEnvNames: readonly string[];
     }
   | {
       readonly kind: 'explore';
@@ -78,6 +87,34 @@ function sandboxEnv(
 const localPlugins = (paths: readonly string[]) =>
   paths.map((path) => ({ type: 'local' as const, path }));
 
+const OWNED_KEYS: ReadonlySet<string> = new Set(TENDB_CLAUDE_KEYS);
+const OWNED_HOOKS: ReadonlySet<string> = new Set(TENDB_CLAUDE_HOOK_EVENTS);
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const without = (
+  record: Readonly<Record<string, unknown>>,
+  drop: (key: string) => boolean,
+): Record<string, unknown> => Object.fromEntries(Object.entries(record).filter(([k]) => !drop(k)));
+
+/**
+ * The builder's harness settings less what 10db keeps: its sandbox, permission and auto mode keys, the hook
+ * events it injects (a builder hook there could rewrite a call after the guard judged it), and every env name
+ * the session sets itself. Claude Code applies `--settings` env over the process env, so a name left in
+ * would replace 10db's value. Every other key is the builder's, unknown ones included.
+ */
+function builderPart(
+  settings: Readonly<Record<string, unknown>>,
+  ownedEnv: ReadonlySet<string>,
+): Record<string, unknown> {
+  const kept = without(settings, (key) => OWNED_KEYS.has(key));
+  const { env, hooks } = settings;
+  if (isRecord(env)) kept['env'] = without(env, (name) => ownedEnv.has(name));
+  if (isRecord(hooks)) kept['hooks'] = without(hooks, (event) => OWNED_HOOKS.has(event));
+  return kept;
+}
+
 function laneOptions(
   profile: Extract<ClaudeProfile, { kind: 'lane' }>,
   sandbox: LaneSandboxSpec | null,
@@ -90,6 +127,16 @@ function laneOptions(
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
   // description is never followed; and no lane has called a bundled skill, which cost every call.
   const trimmed = { includeGitInstructions: false, disableBundledSkills: true };
+  const env = sandbox
+    ? { ...sandboxEnv(sandbox, profile.permissionMode), ...LANE_ENV }
+    : { ...LANE_ENV };
+  const builder =
+    profile.builderSettings === null
+      ? {}
+      : builderPart(
+          profile.builderSettings,
+          new Set([...profile.tendbEnvNames, ...Object.keys(env), ...TENDB_CLAUDE_ENV_NAMES]),
+        );
   return {
     // Never 'user' or 'local': user hooks and plugins stay out (spec §3), and settings.local.json can switch billing.
     // A sandboxed session loads no settings file at all, so the repo can't loosen its sandbox or its permissions.
@@ -105,16 +152,18 @@ function laneOptions(
     // SDK's `settings` type has no `autoMode`; the object comes from `renderClaudeAutoMode`, which validates it.
     // Auto memory loads whatever settingSources says, so a lane turns it off: it adds the builder's memory
     // index to every call, and a lane's own notes belong in its task, not in a memory shared across tasks.
+    // The builder's harness settings come over these defaults and under the keys 10db keeps (`builderPart`).
     settings: sandbox
       ? {
           autoCompactEnabled: true,
           autoMemoryEnabled: false,
-          permissions: { ask: [...sandbox.askRules] },
-          autoMode: profile.autoMode,
           ...trimmed,
           ...kept,
+          ...builder,
+          permissions: { ask: [...sandbox.askRules] },
+          autoMode: profile.autoMode,
         }
-      : { autoCompactEnabled: true, autoMemoryEnabled: false, ...trimmed, ...kept },
+      : { autoCompactEnabled: true, autoMemoryEnabled: false, ...trimmed, ...kept, ...builder },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
     ...(setupPrompt === null ? {} : { systemPrompt: { type: 'custom', prompt: setupPrompt } }),
@@ -126,9 +175,7 @@ function laneOptions(
     permissionMode: sandbox ? profile.permissionMode : 'default',
     // The partial frames carry the text and reasoning deltas the session reports as they arrive.
     includePartialMessages: true,
-    sandboxEnv: sandbox
-      ? { ...sandboxEnv(sandbox, profile.permissionMode), ...LANE_ENV }
-      : { ...LANE_ENV },
+    sandboxEnv: env,
   };
 }
 

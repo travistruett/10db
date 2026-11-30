@@ -7,6 +7,7 @@ import { AllowedCommands } from './allowed-commands';
 import { AUTO_CEILING_DEFAULTS } from './auto-ceiling';
 import { ModelSetting } from './catalogue';
 import { BranchName, PrTitlePrefix } from './git-names';
+import { ClaudeHarnessSettingsText } from './harness-settings';
 import { ExternalLink } from './external';
 import { GuestAdapter } from './review';
 import { ProjectIcon } from './project-icon';
@@ -777,6 +778,11 @@ export const ProjectDto = z.object({
    */
   sandboxDockerOptOut: z.boolean(),
   /**
+   * The builder's Claude settings JSON, passed to every Claude lane of the project through `--settings`
+   * with 10db's own keys kept (`TENDB_CLAUDE_KEYS`); null for none.
+   */
+  claudeHarnessSettings: z.string().nullable(),
+  /**
    * The placement a new task gets unless it names one or its areas propose a copy; changing it
    * moves no existing task. Each task's own placement is `TaskDto.workspaceMode`.
    */
@@ -882,6 +888,8 @@ export const ProjectPatch = z
     sandboxLoopback: z.boolean(),
     /** Setting it off records the builder's choice, which 10db's own turning on never overrides. */
     sandboxDocker: z.boolean(),
+    /** Replaces the Claude harness settings, kept as typed; null forgets them. Lanes take them at their next session. */
+    claudeHarnessSettings: ClaudeHarnessSettingsText.nullable(),
     /** The default for new tasks; it can change while work runs, and moves no existing task. */
     workspaceMode: z.enum(WorkspaceMode),
     worktreeSeed: WorktreeSeed,

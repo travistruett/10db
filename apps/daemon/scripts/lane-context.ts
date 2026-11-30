@@ -509,6 +509,8 @@ async function main(): Promise<void> {
             hard_deny: ['$defaults'],
           }),
           setup: { instructions: null, plugins: [] },
+          builderSettings: null,
+          tendbEnvNames: [],
         },
         spec,
       );

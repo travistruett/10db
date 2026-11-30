@@ -77,6 +77,7 @@ import {
   PassTurnId,
   JudgeKind,
   Provider,
+  parseClaudeHarnessSettings,
   WatchpointLoudness,
   WatchpointReadVerdict,
   TakeOutStep,
@@ -3499,6 +3500,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const account = getAccountRow(db, ctl.accountId);
     const agent = accountAgentOf(account);
     const provider = agent.harness;
+    // The project's Claude harness settings this session runs with, recorded on its row; Codex takes none yet.
+    const harnessText = provider === Provider.Claude ? project.claudeHarnessSettings : null;
+    const harnessSettings = harnessText === null ? null : parseClaudeHarnessSettings(harnessText);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
     const skills = stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst });
@@ -4118,6 +4122,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
           selfStarted: checked.selfStarted || checked.autoRerun,
+          harnessSettings: harnessSettings === null ? null : JSON.stringify(harnessSettings),
         });
         patchWorkstream(ctx, id, ctl.fence, {
           currentSessionId: s.id,
@@ -4553,6 +4558,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Codex searches the web live, as Claude Code does, while the Web switch is on.
         webSearch: switches.web ? 'live' : 'disabled',
         sandbox: laneSession?.spec ?? null,
+        harnessSettings,
         instructions: setupPlan.instructions.text,
         ...(laneSession
           ? {

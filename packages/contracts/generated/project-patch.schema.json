@@ -259,6 +259,17 @@
     "sandboxDocker": {
       "type": "boolean"
     },
+    "claudeHarnessSettings": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 16384
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "workspaceMode": {
       "type": "string",
       "enum": [

@@ -299,6 +299,12 @@
     "sandboxDockerOptOut": {
       "type": "boolean"
     },
+    "claudeHarnessSettings": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "workspaceMode": {
       "type": "string",
       "enum": [
@@ -1474,6 +1480,7 @@
     "sandboxLoopback",
     "sandboxDocker",
     "sandboxDockerOptOut",
+    "claudeHarnessSettings",
     "workspaceMode",
     "worktreeSeed",
     "isolate",
