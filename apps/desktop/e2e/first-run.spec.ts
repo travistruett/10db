@@ -17,6 +17,14 @@ const REPO = join(E2E_DIR, 'first-run-repo');
 // A second project on its own repository, archived and restored at the end of the flow.
 const ARCHIVED = 'e2e-first-run-archive';
 
+/** One pixel, as an image editor writes it: a whole PNG well under the icon cap. */
+const ONE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** The sentence the builder reads when a file is refused as an icon, by the window or the daemon. */
+const ICON_REFUSAL = 'Pick a PNG, JPEG or WebP under 256 KB';
+
 test('a fresh install walks Welcome, the setup check and Add a project, and lands on the Board with the project', async ({
   page,
   request,
@@ -59,6 +67,46 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     'page',
   );
   await expect(page.getByRole('heading', { name: 'Welcome to 10db' })).toBeHidden();
+
+  // An icon uploaded in Settings > General shows in the switcher's tile, a reload keeps it, and Remove
+  // brings the initials back. An SVG is refused by the window, and a file named as a PNG that is not
+  // one is refused by the daemon, each with the same sentence.
+  const switcherTile = page
+    .getByRole('button', { name: /^Project: .*\. Switch project$/ })
+    .locator('img');
+  const refusal = page.getByRole('alert').filter({ hasText: ICON_REFUSAL });
+  const iconInput = page.locator('input[type=file]');
+  await page.goto('/settings/general');
+  await iconInput.setInputFiles({ name: 'icon.png', mimeType: 'image/png', buffer: ONE_PIXEL_PNG });
+  await expect(page.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
+  await expect(switcherTile).toBeVisible();
+  await page.reload();
+  await expect(switcherTile).toBeVisible();
+  await iconInput.setInputFiles({
+    name: 'icon.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+  });
+  await expect(refusal).toBeVisible();
+  const refused = page.waitForResponse(
+    (res) => res.request().method() === 'PUT' && /\/projects\/[^/]+\/icon$/.test(res.url()),
+  );
+  await iconInput.setInputFiles({
+    name: 'not-a-picture.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('not a picture'),
+  });
+  expect((await refused).status()).toBe(400);
+  await expect(refusal).toBeVisible();
+  await expect(switcherTile).toBeVisible();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+  await expect(switcherTile).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('button', { name: /^Project: .*\. Switch project$/ })
+      .getByText('E2', { exact: true }),
+  ).toBeVisible();
 
   // Archiving a project takes it out of the switcher; Restore in Settings > Overview brings it back.
   await createProject(request, ARCHIVED);

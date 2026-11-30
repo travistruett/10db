@@ -111,6 +111,7 @@ import type {
   PrincipleKind,
   PrincipleStatus,
   ProfileSource,
+  ProjectIcon,
   ProjectId,
   ProjectLanding,
   ProposalId,
@@ -266,6 +267,8 @@ export const projects = sqliteTable('projects', {
   id: text('id').$type<ProjectId>().primaryKey(),
   name: text('name').notNull(),
   repoPath: text('repo_path').notNull().unique(),
+  /** The builder's uploaded icon; its bytes are a file in the data dir named by the sha. Null shows initials. */
+  icon: text('icon', { mode: 'json' }).$type<ProjectIcon>(),
   /** When the builder archived the project; null while it is live. An archived project keeps every row. */
   archivedAt: text('archived_at'),
   gateCommand: text('gate_command'),

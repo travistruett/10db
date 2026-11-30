@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 import { asNumber, MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ProjectArchiveCard } from './project-archive-card';
+import { ProjectIconRow } from './project-icon-row';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 
@@ -74,6 +75,7 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
             }}
           />
         </SettingRow>
+        <ProjectIconRow project={project} />
       </SettingsCard>
 
       <SettingsCard title="Checks">
