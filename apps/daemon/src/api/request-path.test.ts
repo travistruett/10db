@@ -544,7 +544,10 @@ describe('the request path through both listeners', () => {
     const claimed = await asking;
     expect(claimed.status).toBe(200);
     // The render token stays in the daemon: the frame reads over the window's own connection.
-    expect(ScreenRenderRequest.parse(await claimed.json()).token).toBe(WINDOW_READS);
+    const handed = ScreenRenderRequest.parse(await claimed.json());
+    expect(handed.token).toBe(WINDOW_READS);
+    // Answered, as a window does before it asks again: an ask that holds an unanswered request is handed it back.
+    broker.refuse(handed.id, 'drawn');
 
     const routes = [
       ['GET', '/projects'],
