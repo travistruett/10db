@@ -314,6 +314,16 @@ export async function preparePassCopy(
     state = PassCopyState.Starting;
   }
 
+  if (state === PassCopyState.Starting || state === PassCopyState.SettingUp) {
+    // Serving needs loopback, and 10db turns nothing on: the copy waits for the builder's yes (spec §7.1).
+    const project = getProject(db, read().projectId);
+    if (!project.sandboxLoopback && project.appUrl !== null) {
+      set({ state: PassCopyState.NeedsLocalhost, problem: null, tail: null });
+      ctx.logger.info({ passId }, 'pass copy waits for Allow localhost');
+      return;
+    }
+  }
+
   if (state === PassCopyState.Starting) {
     set({ state: PassCopyState.Starting, problem: null, tail: null });
     const up = await deps.apps.ensure(passId, signal);
@@ -430,14 +440,17 @@ export function createPassCopyRuns(ctx: DeliveryContext, deps: PassCopyDeps): Pa
 
 /**
  * Try Again: the copy is made again from the step that failed. Refused (409) unless the pass is open and
- * its copy failed.
+ * its copy failed, or waits at Allow localhost, which must be on by then; it goes on at the app step.
  */
 export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: PassId): void {
   const pass = getPass(ctx.state.db, passId);
-  if (pass.state !== PassState.Open || pass.copy.state !== PassCopyState.Failed)
+  const waiting = pass.copy.state === PassCopyState.NeedsLocalhost;
+  if (pass.state !== PassState.Open || (pass.copy.state !== PassCopyState.Failed && !waiting))
     throw new ConflictError(`The copy of pass "${pass.name}" is not waiting for Try Again`);
+  if (waiting && !getProject(ctx.state.db, pass.projectId).sandboxLoopback)
+    throw new ConflictError(`Allow localhost is still off for the project of pass "${pass.name}"`);
   const again =
-    pass.copy.failedStep === PassCopyStep.App
+    waiting || pass.copy.failedStep === PassCopyStep.App
       ? PassCopyState.Starting
       : pass.copy.failedStep === PassCopyStep.Setup
         ? PassCopyState.SettingUp

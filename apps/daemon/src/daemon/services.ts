@@ -76,6 +76,7 @@ import {
   getGoal,
   updateGoal,
   getMcpApproval,
+  findOpenPass,
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
@@ -274,7 +275,7 @@ import {
   startTaskWithPlan,
 } from '../team';
 import type { Pictures } from '../pictures';
-import type { Preview } from '../preview';
+import type { PassApps, Preview } from '../preview';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -430,6 +431,8 @@ export function createServices(deps: {
   readonly pictures: Pictures;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
+  /** Each pass's app in its copy, which Restart Preview starts again. */
+  readonly passApps: PassApps;
   /** The port the API listens on; null until it does. */
   readonly daemonPort: () => number | null;
   readonly starter: BatchStarter;
@@ -1395,6 +1398,8 @@ export function createServices(deps: {
     },
     restartPreview: async (projectId) => {
       getProject(db, projectId);
+      const open = findOpenPass(db, projectId);
+      if (open !== undefined) await deps.passApps.restart(open.id);
       await deps.preview.restart(projectId);
     },
     ...deps.benchmarkApi,

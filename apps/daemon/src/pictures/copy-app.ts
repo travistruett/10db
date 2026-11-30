@@ -37,13 +37,23 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
   return parsed.data;
 }
 
-/** Runs the project's copy app command in the copy and reads the address it printed. */
+/** A pass's copy app: the port 10db picked, and the copy's env files tracked at its start, opened for reading. */
+export interface CopyAppServing {
+  readonly port: number;
+  readonly envFiles: readonly string[];
+}
+
+/**
+ * Runs the project's copy app command in the copy and reads the address it printed. With `app`, the
+ * command gets `PORT` and the app address set to its port, and its env files open for reading.
+ */
 export async function runCopyApp(
   deps: SignInDeps,
   project: CopyAppProject,
   copy: TaskCopy,
   daemonPort: number,
   signal: AbortSignal,
+  app?: CopyAppServing,
 ): Promise<CopyAppResult> {
   const command = project.copyAppCommand;
   if (command === null)
@@ -68,6 +78,8 @@ export async function runCopyApp(
       rules: deps.rules(project),
       checkouts: deps.checkouts(),
       copyId: copy.copyId,
+      // A pass's copy app is asked to serve on the port 10db picked, with its tracked env files readable.
+      ...(app === undefined ? {} : { appPort: app.port, dotEnvReadable: app.envFiles }),
       signal,
     });
     if (result.timedOut)

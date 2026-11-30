@@ -1,10 +1,10 @@
 import { createServer, type Server } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PassNoticeKind, type ProjectId } from '@10db/contracts';
-import { getPassProgress, patchProject } from '@10db/db';
+import type { ProjectId } from '@10db/contracts';
+import { patchProject } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { tempDir, waitFor, waitForAsync, type TempDir } from '../../test/fixtures';
+import { tempDir, type TempDir } from '../../test/fixtures';
 import { captureLogs, type LogCapture } from '../../test/log-capture';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { silentLogger } from '../log';
@@ -13,10 +13,8 @@ import { answers } from './probe';
 import { startPreview, type Preview, type PreviewTiming } from './preview';
 import type { PreviewLedgers } from './preview-ledger';
 
-// Decision 2026-11-11-10db-runs-the-preview-while-a-pass-is-open: while a project has a pass and a
-// preview command, 10db runs the command (under the gate's sandbox; none here, as for the gate
-// tests that need none) unless something answers at the app address already, restarts it a few
-// times, and says in the pass header only what needs a look. Real pass, database and child process.
+// A hold keeps the project's preview command running in Your folder (under the gate's sandbox; none
+// here, as for the gate tests that need none) at the app address. Real database and child process.
 
 let w: PassWorld;
 let dir: TempDir;
@@ -110,18 +108,15 @@ function start(
 
 const starts = (marks: string): number =>
   existsSync(marks) ? readFileSync(marks, 'utf8').split('\n').filter(Boolean).length : 0;
-const previewNotices = () =>
-  getPassProgress(w.h.store.db, w.opened.pass.id).notices.filter(
-    (n) => n.kind === PassNoticeKind.PreviewStarting || n.kind === PassNoticeKind.PreviewStopped,
-  );
-const logged = (msg: string) => logs.lines().some((l) => l['msg'] === msg);
-
-describe('the preview of a project with a pass open', () => {
-  it('starts with the daemon, answers, and leaves nothing in the header once it does', async () => {
-    const { app, marks } = await world();
-    start();
-    await waitForAsync(() => answers(app));
-    await waitFor(() => previewNotices().length === 0 && logged('the preview answers'));
+describe('the preview of a project outside a pass', () => {
+  it('starts only for a hold, and answers at the project app address', async () => {
+    const { app, marks, projectId } = await world();
+    const held = start();
+    // An open pass alone starts nothing: its app runs in its copy.
+    expect(await answers(app)).toBe(false);
+    expect(starts(marks)).toBe(0);
+    expect(await held.hold(projectId)).toEqual({ up: true });
+    expect(await answers(app)).toBe(true);
     expect(starts(marks)).toBe(1);
   });
 });

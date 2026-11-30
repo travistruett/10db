@@ -119,7 +119,7 @@
   runs in the copy's folder with `TENDB_COPY_ID` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
-  since a localhost cookie is shared by every port, and a changed copy app command forgets them too. With the
+  since a localhost cookie is shared by every port, and a changed copy app command forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and the after comes at SHIPPED, in the shared app. A copy task keeps one
   after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
