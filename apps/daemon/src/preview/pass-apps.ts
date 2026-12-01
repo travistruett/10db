@@ -53,6 +53,8 @@ import { readServePackages } from './serve-inputs';
 
 /** The header's one notice about the app; a later one replaces it. */
 const NOTICE_ID = 'preview-server';
+/** The pass's notice while 10db restarts for an update; the app's start clears it once it answers. */
+const UPDATING = "10db is updating, which restarts the pass's app; it is back in about a minute.";
 /** The longest a timer can wait: the app runs until it is stopped, with no timeout of its own. */
 const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped app's notice keeps. */
@@ -108,6 +110,13 @@ export interface RunningPassApps extends PassApps {
    * (abandoned, closed) can still have an app that was never stopped, and none may outlive the daemon.
    */
   stopAll(): Promise<void>;
+  /**
+   * Tells each pass whose app answers that 10db is about to restart for an update, which stops the app;
+   * the notice goes once the app answers again. `withdraw` takes it back when the install did not go
+   * ahead.
+   */
+  announceUpdate(): void;
+  withdrawUpdate(): void;
 }
 
 export interface PassAppsDeps {
@@ -816,6 +825,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     address(passId) {
       const entry = entries.get(passId);
       return entry?.healthy === true ? entry.appUrl : null;
+    },
+    announceUpdate() {
+      for (const [passId, entry] of entries)
+        if (entry.healthy) notice(passId, PassNoticeKind.PreviewStarting, UPDATING);
+    },
+    withdrawUpdate() {
+      for (const passId of entries.keys()) {
+        const current = getPassProgress(db, passId).notices.find((n) => n.id === NOTICE_ID);
+        if (current?.text === UPDATING) clearNotice(passId);
+      }
     },
   };
 }

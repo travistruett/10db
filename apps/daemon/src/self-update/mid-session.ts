@@ -1,4 +1,5 @@
-import { countMidSession, type DbReader } from '@10db/db';
+import { PassState } from '@10db/contracts';
+import { countMidSession, listLivePasses, listPassTurns, type DbReader } from '@10db/db';
 
 /**
  * What a restart would cut off, as a count: the lanes, gates and batches in the database
@@ -18,4 +19,29 @@ export function midSessionWork(
   opts: { readonly waitingOnCard?: boolean } = {},
 ): number {
   return countMidSession(db, opts) + jobs.pending() + shapes.turnsInProgress();
+}
+
+/** How long after the builder last used an open pass an update still waits for it. */
+export const PASS_IN_USE_MS = 15 * 60_000;
+
+/**
+ * The open passes the builder used in the last `PASS_IN_USE_MS`: opened, or a page's turn sent, ready,
+ * opened or answered. A restart stops a pass's app under the builder, so such a pass holds an update
+ * like running work, within the same drain limit, so a pass left open for hours never holds it for good.
+ */
+export function passesInUse(db: DbReader, now: Date): number {
+  const since = now.getTime() - PASS_IN_USE_MS;
+  return listLivePasses(db).filter((pass) => {
+    if (pass.state !== PassState.Open) return false;
+    const times = [
+      pass.openedAt,
+      ...listPassTurns(db, pass.id).flatMap((turn) => [
+        turn.startedAt,
+        turn.readyAt,
+        turn.openedAt,
+        turn.answeredAt,
+      ]),
+    ];
+    return times.some((at) => at !== null && Date.parse(at) >= since);
+  }).length;
 }

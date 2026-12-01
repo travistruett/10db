@@ -585,6 +585,7 @@ import {
   githubPullIsIn,
   holdBoth,
   midSessionWork,
+  passesInUse,
   cannotUpdate,
   selfUpdateSetting,
   selfUpdateWaitMinutes,
@@ -4060,7 +4061,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const waitingOnCard = countWaitingOnCard(state.db);
     const working = Math.max(
       0,
-      midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) -
+      midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) +
+        passesInUse(state.db, clock.now()) -
         updateDrain.parked() -
         installHold.parked(),
     );
@@ -4118,7 +4120,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         stopStage: () => installer.stop(),
         cancelStage: () => installer.cancel(),
-        apply: (staged) => installer.apply(staged),
+        apply: async (staged) => {
+          // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
+          passApps.announceUpdate();
+          const result = await installer.apply(staged);
+          if (result.ok)
+            void result.ended.then(() => {
+              passApps.withdrawUpdate();
+            });
+          else passApps.withdrawUpdate();
+          return result;
+        },
         outcome: installer.outcome,
         rollback: installer.rollback,
         midSession: midSessionCount,
