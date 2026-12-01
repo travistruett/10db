@@ -21,7 +21,13 @@ it reads read-only at `.10db/attachments/<name>` in its copy.
   brief. Each is cloned (`COPYFILE_FICLONE`) beside its place, made 0444 and renamed in, beside a `.gitignore` of
   `*` that ignores itself and every file, so git status, `git add -A` and commits pass them by. A file already
   there with the same size and hash is left; a different one holding the name (another task's, in a copy a batch
-  shares) is never touched or deleted, and this one takes the next free name. A failure is logged and said in the
+  shares) is never touched or deleted, and this one takes the next free name. A lane writes its copy and the
+  daemon runs outside the sandbox, so placing never writes through a link the copy holds: `.10db` and
+  `.10db/attachments` must each be a folder of its own (`lstat`), or placing is refused
+  (`AttachmentsPathTakenError`); the `.gitignore` is written beside its place and renamed in, which replaces a
+  link without touching its target; a link holding a file's name counts as another file; and a file is read
+  for its hash with `O_NOFOLLOW`. The folder is checked and then written, not held open, so a lane that swaps
+  it for a link between the two is not caught. A failure is logged and said in the
   brief (`briefing/attachments-text.ts`, which takes each file's path and imports nothing from here), and the
   session still starts. One prompt and one path serve Claude and Codex: the copy is readable in both sandboxes
   with no grant. A task in Your folder places them in the builder's own checkout, ignored the same way. Files reach

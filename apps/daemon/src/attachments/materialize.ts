@@ -1,7 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
-import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { constants, type Stats } from 'node:fs';
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 // A task's attached files in a lane's copy: `.10db/attachments/<name>`, read-only, beside a `.gitignore`
@@ -31,21 +41,46 @@ export interface PlacedAttachment {
   readonly description: string;
 }
 
+/**
+ * The copy holds something other than a folder of its own where the attached files go. A lane writes its copy,
+ * so that entry may be a symlink out of it; the daemon, which runs outside the sandbox, never writes through it.
+ */
+export class AttachmentsPathTakenError extends Error {
+  override readonly name = 'AttachmentsPathTakenError';
+  constructor(path: string) {
+    super(
+      `${path} in the copy is not a folder of its own, so the attached files were not put there`,
+    );
+  }
+}
+
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
-async function sizeAt(path: string): Promise<number | null> {
+// A lane writes its copy and the daemon runs outside the sandbox, so every entry here is read as the entry it
+// is, never as what a link points at: a link is told by `lstat`, and a file is opened with `O_NOFOLLOW`.
+const READ_NO_FOLLOW = constants.O_RDONLY | constants.O_NOFOLLOW;
+
+async function entryAt(path: string): Promise<Stats | null> {
   try {
-    return (await stat(path)).size;
+    return await lstat(path);
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
   }
 }
 
+/** Makes the folder when nothing is at `path`, and refuses an entry there that is not a folder of its own. */
+async function ownFolder(path: string): Promise<void> {
+  const held = await entryAt(path);
+  if (held === null) await mkdir(path);
+  else if (!held.isDirectory()) throw new AttachmentsPathTakenError(path);
+}
+
 async function sha256Of(path: string): Promise<string> {
   const hash = createHash('sha256');
-  await pipeline(createReadStream(path), hash);
+  const file = await open(path, READ_NO_FOLLOW);
+  await pipeline(file.createReadStream(), hash);
   return hash.digest('hex');
 }
 
@@ -57,13 +92,25 @@ function* candidates(name: string): Generator<string> {
   for (let n = 2; ; n += 1) yield `${stem}-${String(n)}${ext}`;
 }
 
+/**
+ * Leaves a `.gitignore` of `*` in `dir`. Any other entry holding the name is replaced by a rename, which takes
+ * the place of a link and never writes to what it points at.
+ */
 async function ignoreEverything(dir: string): Promise<void> {
   const path = join(dir, '.gitignore');
-  const held = await readFile(path, 'utf8').catch((error: unknown) => {
-    if (isMissing(error)) return null;
-    throw error;
-  });
-  if (held !== IGNORE_ALL) await writeFile(path, IGNORE_ALL);
+  const held = await entryAt(path);
+  if (
+    held?.isFile() === true &&
+    (await readFile(path, { encoding: 'utf8', flag: READ_NO_FOLLOW })) === IGNORE_ALL
+  )
+    return;
+  const temporary = join(dir, `.${randomUUID()}.part`);
+  try {
+    await writeFile(temporary, IGNORE_ALL, { flag: 'wx' });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 /** Clones the kept file beside its place, makes it read-only, then renames it in, so no half file shows. */
@@ -89,15 +136,17 @@ export async function placeAttachments(
 ): Promise<PlacedAttachment[]> {
   if (rows.length === 0) return [];
   const dir = join(checkout, ATTACHMENTS_DIR);
-  await mkdir(dir, { recursive: true });
+  await ownFolder(dirname(dir));
+  await ownFolder(dir);
   await ignoreEverything(dir);
   const placed: PlacedAttachment[] = [];
   for (const row of rows) {
     for (const name of candidates(row.name)) {
       const path = join(dir, name);
-      const size = await sizeAt(path);
-      if (size === null) await placeCopy(row.storedPath, path, dir);
-      else if (size !== row.size || (await sha256Of(path)) !== row.sha256) continue;
+      const held = await entryAt(path);
+      if (held === null) await placeCopy(row.storedPath, path, dir);
+      else if (!held.isFile() || held.size !== row.size || (await sha256Of(path)) !== row.sha256)
+        continue;
       placed.push({
         name,
         path: `${ATTACHMENTS_DIR}/${name}`,

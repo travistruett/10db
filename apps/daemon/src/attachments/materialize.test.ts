@@ -1,10 +1,19 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
-import { placeAttachments } from './materialize';
+import { AttachmentsPathTakenError, placeAttachments } from './materialize';
 
 let repo: TempDir;
 let store: TempDir;
@@ -59,4 +68,35 @@ it('places a different file under a free name beside one of the same name, delet
   expect(placed.map((p) => p.name)).toEqual(['spec-2.md']);
   expect(readFileSync(join(dir, 'spec.md'), 'utf8')).toBe('one\n');
   expect(readFileSync(join(dir, 'spec-2.md'), 'utf8')).toBe('two\n');
+});
+
+it('writes nothing through a link a lane left in the copy', async () => {
+  const outside = tempDir('outside');
+  try {
+    const rows = [kept('spec.md', '# The spec\n')];
+    const dir = join(repo.path, '.10db', 'attachments');
+    writeFileSync(join(outside.path, 'profile'), 'keep\n');
+
+    // The folder itself is a link out of the copy: placing is refused and the folder outside is untouched.
+    mkdirSync(join(repo.path, '.10db'));
+    symlinkSync(outside.path, dir);
+    await expect(placeAttachments(repo.path, rows)).rejects.toThrow(AttachmentsPathTakenError);
+    expect(readdirSync(outside.path)).toEqual(['profile']);
+
+    // Its `.gitignore` and a file's name are links out of the copy: the links are replaced or passed by, and
+    // what they point at stays as it was.
+    unlinkSync(dir);
+    mkdirSync(dir);
+    symlinkSync(join(outside.path, 'profile'), join(dir, '.gitignore'));
+    symlinkSync(join(outside.path, 'gone.md'), join(dir, 'spec.md'));
+    const placed = await placeAttachments(repo.path, rows);
+
+    expect(placed.map((p) => p.name)).toEqual(['spec-2.md']);
+    expect(readFileSync(join(outside.path, 'profile'), 'utf8')).toBe('keep\n');
+    expect(readdirSync(outside.path)).toEqual(['profile']);
+    expect(lstatSync(join(dir, '.gitignore')).isFile()).toBe(true);
+    expect(git('status', '--porcelain', '--untracked-files=all')).toBe('');
+  } finally {
+    outside.cleanup();
+  }
 });
