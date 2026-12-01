@@ -104,6 +104,15 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
   await expect(
     drawer.getByRole('radiogroup', { name: 'Review Rounds' }).getByRole('radio', { name: '1' }),
   ).toBeChecked();
+
+  // Settings search finds a setting in the other scope and opens its section.
+  await drawer.getByRole('button', { name: 'Done' }).click();
+  await expect(drawer).toBeHidden();
+  const search = page.getByRole('textbox', { name: 'Search settings' });
+  await search.fill('base branch');
+  await page.getByRole('button', { name: /^Base Branch/ }).click();
+  await expect(page).toHaveURL(/\/settings\/general/);
+  await expect(search).toHaveValue('');
 });
 
 test('a Critical task waits for the plan to be approved, then builds and finishes', async ({
