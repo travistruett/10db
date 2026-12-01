@@ -5,58 +5,95 @@ every project). Depends on task 2.
 
 **Files:**
 
-- `apps/daemon/src/acceptance/card.ts`: remove `raiseAcceptanceCard` and `criteriaOnlyBuilderCanCheck`; add
-  `raiseProductCallCard`; extend `noteDeferredCriteria`.
-- `apps/daemon/src/acceptance/index.ts`: the exports to match.
+- `apps/daemon/src/acceptance/card.ts`: remove `raiseAcceptanceCard`, add `raiseProductCallCard`, and extend
+  `noteDeferredCriteria`. `criteriaOnlyBuilderCanCheck` stays until task 4, since `try-it.ts` still calls it.
+- `apps/daemon/src/acceptance/index.ts`: update the exports to match.
 - `apps/daemon/src/runner/runner.ts`: `sendBackForAcceptance` only.
-- `apps/daemon/src/acceptance/card.test.ts`: change one test (below).
+- `apps/daemon/src/acceptance/card.test.ts`: change one test, as described below.
 - `apps/daemon/src/acceptance/AGENTS.md`: "What the card says" becomes the product-call card. "Unproven criteria"
-  says no card is raised at the gate and points to task 4's sweep.
-- A new decision, `2026-12-01-acceptance-and-try-it-cards-stop.md`, in `docs/architecture/decisions/` (index calls 1, 3, 4). Its
-  README gives the format.
+  says no card is raised at the gate.
+- A new decision, `2026-12-01-acceptance-and-try-it-cards-stop.md`, in `docs/architecture/decisions/`, for index
+  calls 1, 3, 4 and 7. The folder's README gives the format.
 
-**Implements**, exactly (index, Interfaces): `raiseProductCallCard`, `noteDeferredCriteria`. **Calls:**
-`acceptanceMove`, `AcceptanceMove.GoOnUnproven`, `productCalls`, `unprovenResults`.
+**Implements, exactly:**
 
-**`sendBackForAcceptance`** keeps the write and the evidence row exactly as BUILT, including `detail.sentBack`. Then:
+```ts
+export function raiseProductCallCard(
+  ctx: WriteContext,
+  input: {
+    readonly workstreamId: WorkstreamId;
+    readonly projectId: ProjectId;
+    readonly taskTitle: string;
+    readonly calls: readonly AcceptanceCriterionResult[];
+  },
+): InboxItemDto | null;
+export function noteDeferredCriteria(
+  ctx: WriteContext,
+  input: { projectId: ProjectId; taskId: TaskId; taskTitle: string; results: readonly AcceptanceCriterionResult[] },
+): void;
+```
 
-- `noteDeferredCriteria(ctx, …)` as now. It covers C6 and C7 too (below).
-- When the move is not SendBack and `productCalls(criteria)` is non-empty: `raiseProductCallCard`.
-- GoOnUnproven raises nothing. The acceptance row already records what stayed open, and task 4 reads it once the
-  change lands.
+**Calls, exactly:**
 
-**`noteDeferredCriteria`** posts one notice per criterion with `DeferredProof.Unprovable` or `standing: unprovable`
-and a verdict other than met. It uses the BUILT key, `deferred-criterion:<taskId>:<criterion>`, so a later pass
-replaces it. The line is `Recorded as unproven: <criterion>`. The body is `"<task>" has a check that no lane can
-prove and that you couldn't judge better at your desk: it is about flakes, load or many runs. 10db records it as
-unproven and asks nothing.`
+```ts
+export function acceptanceMove(input: {
+  results: readonly AcceptanceCriterionResult[];
+  reviewFollows: boolean;
+  atLimit: boolean;
+}): AcceptanceMove;
+export function productCalls(
+  results: readonly AcceptanceCriterionResult[],
+): AcceptanceCriterionResult[];
+```
 
-**`raiseProductCallCard`.** It is built like the old acceptance card, so the BUILT answers apply.
+**`sendBackForAcceptance`.** Keep the write and the evidence row exactly as BUILT, including `detail.sentBack`.
+Then:
 
-- Kind `InboxKind.Acceptance`, category `product`, recommendation null, and options `AcceptanceChoice` Accept, Drop
-  and SendBack. A Send Back needs a note (BUILT refusal).
-- `detail` is `AcceptanceDetail` with only the calls as `criteria` (verdict unclear), `sentBack: false`,
-  `reviewFollows` false and `tryIt` false. Spread `decisionDetail({ decider: CardDecider.Builder, owns:
-  BuilderOwns.ProductAndTaste })` in beside it, so `builderOwnsOf` names it.
-- Title: `Your call: <task title>`. Body: `10db can't tell whether this is done without a call of yours:`, one line
-  per criterion with what was found (`foundNote`), then `Say it is right as it is, that it is not needed, or what to
-  change.`
-- A workstream has one live card. A second pass updates it, as the old card did (`openItemsForWorkstream`). It
-  returns null when there are no calls. It targets the workstream.
-- Accept counts through `acceptedCriteria` (BUILT). Drop takes the criteria off the task (BUILT). Send Back files
-  its follow-up (BUILT, L8).
+- Call `noteDeferredCriteria` as today. It now covers C6 and C7 as well.
+- When the move is not SendBack and `productCalls(criteria)` is non-empty, call `raiseProductCallCard`.
+- GoOnUnproven raises nothing. The acceptance row already records what stayed open.
 
-**Untouched:** `applyAcceptanceAnswer`, `acceptedCriteria`, `noteFindingsFollowUp` (it edits whichever acceptance
-card is live, now the product-call card), `InboxService.answer`'s refusals, and `inbox/delegation.ts`.
+**`noteDeferredCriteria`.** It posts one notice for each criterion that is not met and has
+`DeferredProof.Unprovable` or `standing: unprovable`.
 
-**State-table rows:** C5, C6, C7, C8, C9 (nothing at the gate), C11.
+- Key: the BUILT `deferred-criterion:<taskId>:<criterion>`.
+- Line: `Recorded as unproven: <criterion>`.
+- Body: `"<task>" has a check no lane can prove and you couldn't judge better at your desk: it is about flakes,
+  load or many runs. 10db records it as unproven and asks nothing.`
 
-**Tests.** Change `card.test.ts`'s `it('is raised for nothing a lane cannot prove before the merge, and not at all
-for a run with no commits')` into `it('raises a card only for a product call, and notes an unprovable check')`.
-Keep its real-SQLite setup and assert on the inbox rows and notices. It replaces a test, so nothing is added; the
-change still carries a value card: `protects=the builder is asked only for product calls; fails_when=an unproven or
-unprovable criterion raises a card; why_new=core: what reaches the builder; no_claim=the sweep at landing`. The
-other four tests in the file stay as they are; they test answers to stored cards.
+**`raiseProductCallCard`.** It is shaped like the old acceptance card, so the BUILT answers and refusals apply.
+
+- Kind `InboxKind.Acceptance`, category `product`, and recommendation null. Options: `AcceptanceChoice` Accept,
+  Drop and SendBack.
+- `detail` is an `AcceptanceDetail` with:
+  - `criteria`: only the calls;
+  - `sentBack: false`, `reviewFollows: false`, `tryIt: false`;
+  - spread beside it, `decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.ProductAndTaste })`.
+- Title: `Your call: <task title>`.
+- Body: `10db can't tell whether this is done without a call of yours:`, then one line per criterion with
+  `foundNote`, then `Say it is right as it is, that it is not needed, or what to change.`
+- A workstream has one live card. A second pass updates it (`openItemsForWorkstream`).
+- It returns null when there are no calls, and targets the workstream.
+
+What the answers do:
+
+- Accept counts through `acceptedCriteria`, Drop takes the criteria off the task, and Send Back files a follow-up
+  (L8). All three are BUILT.
+- In the loop, the issue waits at review until Accept or Drop (P1; task 6 wires the issue check).
+
+**Untouched:** `applyAcceptanceAnswer`, `acceptedCriteria`, `noteFindingsFollowUp`, `InboxService.answer`'s
+refusals, `inbox/delegation.ts`.
+
+**State-table rows:** C5, C6, C7, C8, C9 (nothing happens at the gate), and C11.
+
+**Tests.** Change `it('is raised for nothing a lane cannot prove before the merge, and not at all for a run with no
+commits')` in `card.test.ts` into `it('raises a card only for a product call, and notes an unprovable check')`.
+
+- Keep its real-SQLite setup, and assert on the inbox rows and the notices.
+- The other four tests stay; they cover answers to stored cards.
+
+Value card: `protects=the builder is asked only for product calls; fails_when=an unproven or unprovable criterion
+raises a card; why_new=core: what reaches the builder; no_claim=the sweep at landing`.
 
 **Spec sections:** "3.1 Every project: acceptance and Try it", the bullets "Unclear" and "Unprovable by anyone at
 the desk"; "3.2 The loop's cards", the Acceptance row.
