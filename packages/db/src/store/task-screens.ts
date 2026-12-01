@@ -14,20 +14,7 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
 } from '@10db/contracts';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  getTableColumns,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 import { compositeNamed } from './picture-verdicts';
@@ -211,14 +198,6 @@ export function listTaskScreens(db: DbReader, taskId: TaskId): TaskScreenDto[] {
 /** A before or after row without its aria text, which only the verdict and the composite read. */
 export type PairedScreenRow = Omit<TaskScreenRow, 'ariaText'>;
 
-function omitAriaText<T extends { ariaText: unknown }>(all: T): Omit<T, 'ariaText'> {
-  // A column map minus one key keeps its type: the entries are the table's own.
-  return Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'ariaText')) as Omit<
-    T,
-    'ariaText'
-  >;
-}
-
 function pairedWhere(taskId: TaskId) {
   return and(
     eq(schema.taskScreens.taskId, taskId),
@@ -227,11 +206,37 @@ function pairedWhere(taskId: TaskId) {
   );
 }
 
+const pairedColumns = {
+  id: schema.taskScreens.id,
+  taskId: schema.taskScreens.taskId,
+  turnId: schema.taskScreens.turnId,
+  kind: schema.taskScreens.kind,
+  route: schema.taskScreens.route,
+  viewport: schema.taskScreens.viewport,
+  theme: schema.taskScreens.theme,
+  sha256: schema.taskScreens.sha256,
+  size: schema.taskScreens.size,
+  width: schema.taskScreens.width,
+  height: schema.taskScreens.height,
+  storedPath: schema.taskScreens.storedPath,
+  keptSha: schema.taskScreens.keptSha,
+  settled: schema.taskScreens.settled,
+  settleReason: schema.taskScreens.settleReason,
+  pageTime: schema.taskScreens.pageTime,
+  motionCells: schema.taskScreens.motionCells,
+  fullSha256: schema.taskScreens.fullSha256,
+  url: schema.taskScreens.url,
+  title: schema.taskScreens.title,
+  note: schema.taskScreens.note,
+  sentSessionId: schema.taskScreens.sentSessionId,
+  createdAt: schema.taskScreens.createdAt,
+  prunedAt: schema.taskScreens.prunedAt,
+};
+
 /** A task's unpruned before and after rows, settled or not, oldest first, without their aria text. */
 export function listPairedScreenRows(db: DbReader, taskId: TaskId): PairedScreenRow[] {
-  const columnsOf = omitAriaText(getTableColumns(schema.taskScreens));
   return db
-    .select(columnsOf)
+    .select(pairedColumns)
     .from(schema.taskScreens)
     .where(pairedWhere(taskId))
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))

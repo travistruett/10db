@@ -215,19 +215,19 @@ export const MAX_POSTED_IMAGES = 4;
  */
 export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
   return plan.flatMap((pair): PostedImage[] => {
-    const title = markdownText(`${pair.title}: ${pair.route}`);
+    // Slack shows the title and alt text as plain text, so they are not Markdown-escaped; the label goes to Linear.
+    const title = `${pair.title}: ${pair.route}`;
     const { composite } = pair;
     if (composite !== null) {
-      const said = [composite.caption, composite.alsoIn]
-        .filter((w) => w !== null)
-        .map(markdownText);
+      const plain = [composite.caption, composite.alsoIn].filter((w) => w !== null);
+      const said = plain.map(markdownText);
       const route = markdownText(pair.route);
       return [
         {
           name: composite.name,
           label: said.length === 0 ? route : `${route}: ${said.join(', ')}`,
           title,
-          alt: `Before and after of ${route}${said.length === 0 ? '' : `: ${said.join(', ')}`}`,
+          alt: `Before and after of ${pair.route}${plain.length === 0 ? '' : `: ${plain.join(', ')}`}`,
           file: { path: composite.storedPath },
         },
       ];
@@ -239,7 +239,7 @@ export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
       name: picture.name,
       label: `${kind}, ${markdownText(pair.route)}`,
       title,
-      alt: `${kind} of ${markdownText(pair.route)}`,
+      alt: `${kind} of ${pair.route}`,
       file: { screen: picture.screen.id },
     }));
   });

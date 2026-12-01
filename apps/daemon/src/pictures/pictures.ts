@@ -1190,9 +1190,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     verdicts: TaskVerdicts,
     composed: readonly ComposedRoute[],
   ): void {
-    const files = composed.map((c) => ({ composite: c, ...writePicture(deps.dataDir, c.png) }));
+    const files: { composite: ComposedRoute; sha256: string; storedPath: string }[] = [];
     let replaced: string[];
     try {
+      for (const c of composed) files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
       replaced = deps.state.write((ctx) => {
         savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
         return replacePictureComposites(
@@ -1308,7 +1309,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (composing.has(taskId)) return;
     try {
       judgeAfter(taskId, true);
-      if (composing.has(taskId) || !verdictPending(taskId)) return;
+      if (composing.has(taskId)) {
+        // Started here, from start-up: nothing else announces it once its composites are kept.
+        void composing.get(taskId)?.then(() => {
+          try {
+            if (!stopping && getTask(db, taskId).passId == null) deps.onAfterCapture?.(taskId);
+          } catch (error) {
+            log.warn({ taskId, err: errorText(error) }, 'after capture not announced');
+          }
+        });
+        return;
+      }
+      if (!verdictPending(taskId)) return;
     } catch (error) {
       log.warn({ taskId, err: errorText(error) }, 'no verdict was made');
     }

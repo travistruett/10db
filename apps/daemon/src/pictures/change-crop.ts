@@ -31,6 +31,8 @@ export interface Outline extends Box {
 const COVERED_SHARE = 0.8;
 /** Outlines this close (px) are one. */
 const MERGE_GAP = 32;
+/** The most clusters tidied into outlines. */
+const MAX_CLUSTERS = 50;
 /** More outlines than this are drawn as their union. */
 const MAX_OUTLINES = 6;
 /** An outline covering more than this share of the shown part is a bracket in its margin. */
@@ -94,7 +96,7 @@ export function tidyOutlines(outlines: readonly Box[], shown: Box): Outline[] {
       for (let j = i + 1; j < boxes.length && !merged; j += 1) {
         const a = boxes[i];
         const b = boxes[j];
-        if (a === undefined || b === undefined || !near(a, b, MERGE_GAP / 2)) continue;
+        if (a === undefined || b === undefined || !near(a, b, MERGE_GAP)) continue;
         boxes = [...boxes.filter((_, k) => k !== i && k !== j), union(a, b)];
         merged = true;
       }
@@ -131,13 +133,16 @@ export function planCrop(
     width: Math.min(canvas.width, viewport.width),
     height: Math.min(canvas.height, viewport.height),
   });
-  const outlinesIn = (box: Box): Outline[] =>
+  // At most the biggest `MAX_CLUSTERS` by pixels are tidied. A cropped change is measured against the whole page:
+  // its box is already the change, so a bracket would only hide it.
+  const biggest = [...clusters].sort((a, b) => b.pixels - a.pixels).slice(0, MAX_CLUSTERS);
+  const outlinesIn = (box: Box, measured: Box = box): Outline[] =>
     tidyOutlines(
-      clusters.flatMap((c) => {
+      biggest.flatMap((c) => {
         const inside = intersect(c, box);
         return inside === null ? [] : [inside];
       }),
-      box,
+      measured,
     );
   if (clusters.length === 0) {
     const box = window(0);
@@ -165,5 +170,5 @@ export function planCrop(
   );
   if (area(padded) / area(canvas) > WHOLE_SHARE)
     return { kind: 'page', box: canvas, outlines: outlinesIn(canvas) };
-  return { kind: 'crop', box: padded, outlines: outlinesIn(padded) };
+  return { kind: 'crop', box: padded, outlines: outlinesIn(padded, canvas) };
 }
