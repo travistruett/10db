@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { appDirIn, connectionFrom, httpApi } from './connection';
@@ -33,6 +33,12 @@ try {
     },
     readFile: (path) => readFileSync(path, 'utf8'),
     realpath: (path) => realpathSync(path),
+    fileSize: (path) => {
+      const found = statSync(path, { throwIfNoEntry: false });
+      if (found === undefined) throw new TendbError('no such file');
+      if (!found.isFile()) throw new TendbError('not a file');
+      return found.size;
+    },
   });
 } catch (e) {
   console.error(

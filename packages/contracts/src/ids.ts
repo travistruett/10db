@@ -80,6 +80,8 @@ const ID_SCHEMAS = {
   EvalSweep: idSchema(['esw'], 'EvalSweepId'),
   ReviewLink: idSchema(['rl'], 'ReviewLinkId'),
   ReviewGeneration: idSchema(['rg'], 'ReviewGenerationId'),
+  TaskAttachment: idSchema(['att'], 'TaskAttachmentId'),
+  TaskLink: idSchema(['tln'], 'TaskLinkId'),
   ResearchRun: idSchema(['rrn'], 'ResearchRunId'),
   ResearchFinding: idSchema(['rfn'], 'ResearchFindingId'),
   ResearchTopic: idSchema(['rtp'], 'ResearchTopicId'),
@@ -148,6 +150,8 @@ const ID_PREFIX = {
   EvalSweep: 'esw',
   ReviewLink: 'rl',
   ReviewGeneration: 'rg',
+  TaskAttachment: 'att',
+  TaskLink: 'tln',
   ResearchRun: 'rrn',
   ResearchFinding: 'rfn',
   ResearchTopic: 'rtp',
@@ -299,6 +303,10 @@ export const ReviewLinkId = ID_SCHEMAS.ReviewLink;
 export type ReviewLinkId = IdOf<'ReviewLink'>;
 export const ReviewGenerationId = ID_SCHEMAS.ReviewGeneration;
 export type ReviewGenerationId = IdOf<'ReviewGeneration'>;
+export const TaskAttachmentId = ID_SCHEMAS.TaskAttachment;
+export type TaskAttachmentId = IdOf<'TaskAttachment'>;
+export const TaskLinkId = ID_SCHEMAS.TaskLink;
+export type TaskLinkId = IdOf<'TaskLink'>;
 export const ResearchRunId = ID_SCHEMAS.ResearchRun;
 export type ResearchRunId = IdOf<'ResearchRun'>;
 export const ResearchFindingId = ID_SCHEMAS.ResearchFinding;

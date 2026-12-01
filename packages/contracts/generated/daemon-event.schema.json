@@ -21,6 +21,7 @@
         "task.changed",
         "task.message_added",
         "task.screen_added",
+        "task.attachments_changed",
         "pass.opened",
         "pass.changed",
         "pass.turn_started",

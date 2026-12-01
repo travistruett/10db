@@ -280,6 +280,10 @@ import type {
   StakeholderSendDto,
   StakeholderTimersDto,
   TaskMessageDto,
+  TaskAttachmentDto,
+  TaskAttachmentId,
+  TaskLinkDto,
+  TaskLinkId,
   TaskPictureKind,
   TaskScreenId,
   TaskScreensDto,
@@ -691,6 +695,43 @@ export interface ApiServices extends PlanRecordServices {
     },
     opts?: { readonly redo?: boolean },
   ): Promise<TaskMessageDto>;
+  /**
+   * Attaches a file to a task, streamed from `body`, and answers its row: the one the task already holds
+   * for the same bytes, or a new one. Throws NotFoundError for an unknown task and InvalidError, naming the
+   * file and why, for one refused (a kind 10db can't check, a secret, over 100 MB); a refusal keeps nothing.
+   */
+  addTaskAttachment(
+    taskId: TaskId,
+    name: string,
+    body: ReadableStream<Uint8Array>,
+  ): Promise<TaskAttachmentDto>;
+  /** A task's attached files, oldest first. */
+  listTaskAttachments(taskId: TaskId): TaskAttachmentDto[];
+  /**
+   * Takes a file off a task, so later sessions no longer get it; a copy already placed in a lane stays.
+   * NotFoundError when the task holds no such file.
+   */
+  removeTaskAttachment(taskId: TaskId, attachmentId: TaskAttachmentId): void;
+  /**
+   * A small PNG of an attached picture or of a PDF's first page. NotFoundError for a file of another kind
+   * or one no thumbnail could be made of.
+   */
+  taskAttachmentThumbnail(
+    taskId: TaskId,
+    attachmentId: TaskAttachmentId,
+  ): Promise<Uint8Array<ArrayBuffer>>;
+  /** Opens an attached file on the Mac, in the app macOS picks for it. */
+  openTaskAttachment(taskId: TaskId, attachmentId: TaskAttachmentId): Promise<void>;
+  /** A task's linked files and folders, oldest first, each with what is at its path now. */
+  listTaskLinks(taskId: TaskId): TaskLinkDto[];
+  /**
+   * Links a file or folder in the builder's home to a task, read in place and never copied. InvalidError,
+   * saying why, for a path that can't be linked (outside the home, under Downloads, Desktop or Documents,
+   * gone, or one no session may read).
+   */
+  addTaskLink(taskId: TaskId, path: string): TaskLinkDto;
+  /** Takes a link off a task. NotFoundError when the task holds no such link. */
+  removeTaskLink(taskId: TaskId, linkId: TaskLinkId): void;
   /**
    * Stops the running turn of a page of an open Workbench pass, keeping its work and raising nothing;
    * a page with no running turn is left as it is. Refused (409) for a task no open pass holds.
