@@ -111,6 +111,7 @@ function acceptanceCard(ws: ReturnType<typeof seedWorkstream>, tryIt: boolean): 
       detail,
       reviewFollows: false,
       evalLines: [],
+      commits: 1,
     }),
   );
   if (card === null) throw new Error('no card was raised');

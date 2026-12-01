@@ -741,7 +741,7 @@ export function createPermissionBroker(
       !onceOnly &&
       storable &&
       ctx.workstreamId !== null &&
-      READ_FAMILY.has(req.toolName) &&
+      isReadTool(req.toolName) &&
       ask?.realPaths !== undefined
         ? readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths)
         : null;

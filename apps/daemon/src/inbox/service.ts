@@ -100,7 +100,6 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { applyPrincipleCard, proposeStandingRules, recordAnswerDecision } from '../knowledge';
 import type { Logger } from '../log';
-<<<<<<< e4d7dd195aa5c19ce9a1d55475c4c288df29f83c
 import {
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
@@ -108,12 +107,7 @@ import {
   mcpGrantRules,
   storableRule,
 } from '../permissions';
-||||||| b1940f6e1
-import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
-=======
-import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
 import { readCardsBeneath } from './read-card-fold';
->>>>>>> 1e5a0a0d6d241924ebc57477ddaea331f1f02ac9
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
 import {
@@ -124,12 +118,8 @@ import {
   type StoredTier,
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
-<<<<<<< e4d7dd195aa5c19ce9a1d55475c4c288df29f83c
 import { delegableKindOf, delegationCovers, readDelegation } from './delegation';
-||||||| b1940f6e1
-=======
 import { applyPassLocalhostChoice } from './pass-localhost-card';
->>>>>>> 1e5a0a0d6d241924ebc57477ddaea331f1f02ac9
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
 import {

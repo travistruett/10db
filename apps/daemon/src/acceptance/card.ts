@@ -6,14 +6,8 @@ import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
-<<<<<<< e4d7dd195aa5c19ce9a1d55475c4c288df29f83c
-||||||| b1940f6e1
-  Answerer,
-=======
-  Answerer,
   DeferredProof,
   deferredProof,
->>>>>>> 1e5a0a0d6d241924ebc57477ddaea331f1f02ac9
   foundNote,
   isBuildersAnswer,
   InboxKind,
