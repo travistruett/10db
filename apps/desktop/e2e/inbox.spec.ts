@@ -280,7 +280,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await page.getByRole('option', { name: PROJECT_NAME }).click();
   const delegation = page.getByRole('switch', { name: 'Let an Agent Answer for You' });
   // Mantine draws the switch's track over its input, so a plain click is intercepted in WebKit.
-  await delegation.check({ force: true });
+  // The switch follows the daemon's answer, so it flips after the click, not with it: `check()` would throw.
+  await delegation.click({ force: true });
+  await expect(delegation).toBeChecked();
   await expect(page.getByText(/^On until /)).toBeVisible();
   try {
     expect((await agentDrops()).ok()).toBe(true);
@@ -297,7 +299,7 @@ test('an agent answers an acceptance card for the builder only once they let it 
   } finally {
     // Later specs run with delegation off.
     await page.goto('/settings/lane-permissions');
-    await delegation.uncheck({ force: true });
+    await delegation.click({ force: true });
     await expect(delegation).not.toBeChecked();
   }
 });
