@@ -1,12 +1,16 @@
 import { PlanChoice, type InboxItemDto } from '@10db/contracts';
-import { Stack, Text } from '@mantine/core';
+import { Spoiler, Stack } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { Markdown } from '../../conversation';
 import { CardActions } from './card-actions';
 import { CardSurface } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
+
+/** A plan is the card's point, so it shows about thirty lines before the rest folds behind Show All. */
+const PLAN_FOLD_PX = 600;
 
 export interface PlanCardProps {
   readonly item: InboxItemDto;
@@ -25,7 +29,8 @@ export interface PlanCardProps {
 }
 
 /**
- * A plan waiting for the builder before the build starts: they read it and either approve it or send
+ * A plan waiting for the builder before the build starts, drawn as markdown (the conversation's renderer:
+ * raw HTML stays text, links are https only): they read it and either approve it or send
  * it back with a note saying what to change. Answered by its buttons, never by an Inbox key.
  */
 export function PlanCard({
@@ -49,9 +54,17 @@ export function PlanCard({
       <Stack gap={framed ? 'sm' : 'md'} className={framed ? undefined : classes['content']}>
         {header}
         {item.body === '' ? null : (
-          <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {item.body}
-          </Text>
+          <Spoiler
+            maxHeight={PLAN_FOLD_PX}
+            showLabel="Show All"
+            hideLabel="Show Less"
+            fz="sm"
+            styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
+          >
+            <div style={{ overflowWrap: 'anywhere' }}>
+              <Markdown text={item.body} />
+            </div>
+          </Spoiler>
         )}
       </Stack>
       <CardActions
