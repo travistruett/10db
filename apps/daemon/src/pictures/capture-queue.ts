@@ -55,6 +55,8 @@ export type CaptureEvent =
   | { readonly kind: 'taken_out'; readonly taskId: TaskId }
   /** The pass entered ABANDONING. */
   | { readonly kind: 'pass_holding'; readonly passId: PassId }
+  /** The pass's copy is being taken away: nothing of it waits or loads any more. */
+  | { readonly kind: 'pass_dropped'; readonly passId: PassId }
   /** The pass left ABANDONING. */
   | { readonly kind: 'pass_released'; readonly passId: PassId }
   /** The project's app address was cleared or changed. */
@@ -156,6 +158,17 @@ export function captureStep(queue: CaptureQueue, event: CaptureEvent): CaptureSt
           deferred: [...queue.deferred, ...queue.waiting.filter((r) => mine(r) && isAfter(r))],
         },
         loading !== null && mine(loading) && !isAfter(loading),
+      );
+    }
+    case 'pass_dropped': {
+      const mine = ofPass(event.passId);
+      return step(
+        {
+          ...queue,
+          waiting: queue.waiting.filter((r) => !mine(r)),
+          deferred: queue.deferred.filter((r) => !mine(r)),
+        },
+        loading !== null && mine(loading),
       );
     }
     case 'pass_released': {

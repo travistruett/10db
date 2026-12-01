@@ -63,7 +63,13 @@ export {
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { picturePlan } from './pr-pictures';
 export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
-export { answerPassMoveCard, resumePassSettles, subscribePassSettles } from './pass-settle';
+export {
+  answerPassRetargetCard,
+  queuePassSettle,
+  resumePassSettles,
+  settleClosedPass,
+  subscribePassSettles,
+} from './pass-settle';
 export { createFailedRestarts } from './restart';
 export { CopyJournalMissingError, copyIdForBatch } from './copy-id';
 export { finalCheck, stepCheck } from './local-check';
@@ -76,7 +82,11 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
-export { hasOpenWaitCard, raiseWaitCard } from './copy-landing-cards';
+export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landing-cards';
+export { attributeFolderEdits } from './folder-edits';
+export { afterPassLanding } from './pass-landed';
+export { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from './pass-follow-on';
+export { generatedIn } from './worktree-generated';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';

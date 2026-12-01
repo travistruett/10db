@@ -61,7 +61,7 @@ describe('closePreview', () => {
     expect(shown.unowned).toEqual([{ path: 'docs/new.md', added: 2, removed: 0 }]);
     expect(shown.foreignCommits).toEqual([{ sha: hand, subject: 'Add docs/hand.md' }]);
     expect(shown.summary).toBe(
-      'Lands 0 pages and 1 shared change on `main`; opens a pull request for review.',
+      "Lands 0 pages and 1 shared change on the pass's branch; opens a pull request for review.",
     );
 
     // People's turn ends without touching the lists: the token is the same.

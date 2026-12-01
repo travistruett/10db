@@ -3,6 +3,7 @@ import {
   BuilderOwns,
   CopyStep,
   type BatchId,
+  type CopyId,
   Urgency,
   type BatchDto,
   type LocalCopyDto,
@@ -117,11 +118,30 @@ async function dropBranchAndRef(ctx: DeliveryContext, batchId: BatchId): Promise
   }
 }
 
-/** Runs the pinned teardown; true when it exited 0 or there is nothing to run. Throws what stopped it. */
+/** The teardown a copy pinned when it was cut, and the id its databases carry. */
+export interface PinnedTeardown {
+  readonly teardownSha: string | null;
+  readonly teardownCommand: string;
+  readonly copyId: CopyId;
+}
+
 async function tearDown(
   ctx: DeliveryContext,
   batch: BatchDto,
   copy: LocalCopyDto,
+  signal: AbortSignal,
+): Promise<boolean> {
+  return runPinnedTeardown(ctx, batch, copy, signal);
+}
+
+/**
+ * Runs the pinned teardown in a scratch worktree of its commit; true when it exited 0 or there is nothing
+ * to run. A failure raises the teardown card with its Retry. Throws what stopped it.
+ */
+export async function runPinnedTeardown(
+  ctx: DeliveryContext,
+  batch: BatchDto,
+  copy: PinnedTeardown,
   signal: AbortSignal,
 ): Promise<boolean> {
   if (copy.teardownSha === null || copy.teardownCommand.trim() === '') return true;
@@ -155,6 +175,12 @@ async function tearDown(
       batch.projectId,
       teardownFailed(batch, `Log: ${result.logPath}\n\n${result.tail}`),
     );
+    return false;
+  } catch (error) {
+    // A teardown that could not run keeps the copy and offers the same Retry as one that failed.
+    if (signal.aborted) return false;
+    const why = error instanceof Error ? error.message : String(error);
+    raise(ctx.inbox, batch.projectId, teardownFailed(batch, `The teardown could not run: ${why}`));
     return false;
   } finally {
     await removeScratch(ctx, main, branch, path).catch((error: unknown) => {

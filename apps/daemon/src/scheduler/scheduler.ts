@@ -52,6 +52,7 @@ import {
   setWorkstreamNotice,
   transitionWorkstream,
   passAreasOf,
+  passCopyFacts,
   type claimConflict,
   type QueuedTask,
   type WorkstreamRow,
@@ -939,7 +940,9 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
      * gone, which reads as no branch at all and would raise a detached HEAD no Switch Back can fix.
      */
     const standingCopy = (pass: PassDto): string | null => {
-      if (pass.copy.state === PassCopyState.Gone) return passCheckout(db, pass);
+      // A pass opened before copies lives in Your folder; one whose copy was retired lives nowhere.
+      if (pass.copy.state === PassCopyState.Gone)
+        return passCopyFacts(db, pass.id).copyId === null ? passCheckout(db, pass) : null;
       if (pass.copy.state !== PassCopyState.Ready) return null;
       const copy = passCheckout(db, pass);
       if (existsAsEntry(copy)) return copy;

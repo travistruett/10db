@@ -39,8 +39,8 @@ export function closeGateOf(kind: PassPullRequestGate): CloseGateWhere {
   switch (kind) {
     case PassPullRequestGate.Scratch:
       return 'scratch';
-    case PassPullRequestGate.FolderAtClose:
-      return 'folder';
+    case PassPullRequestGate.CopyAtClose:
+      return 'copy';
     case PassPullRequestGate.None:
       return 'none';
   }
@@ -65,20 +65,20 @@ async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const shared = listSharedChanges(db, pass.id).filter(
     (c) => c.dropOf === null && c.droppedBy === null && c.landedSha === null && c.paths.length > 0,
   ).length;
-  const lands = `Lands ${plural(signed, 'page')} and ${plural(shared, 'shared change')} on \`${pass.returnBranch}\``;
-  if ((await deps.git.remoteUrl(project.repoPath, 'origin')) === null)
-    return `${lands}; with no origin, moving \`${pass.returnBranch}\` is the landing.`;
-  return project.delivery === Delivery.Local
-    ? `${lands}; opens a pull request as a record of the pass.`
-    : `${lands}; opens a pull request for review.`;
+  const what = `Lands ${plural(signed, 'page')} and ${plural(shared, 'shared change')}`;
+  const hasOrigin = (await deps.git.remoteUrl(project.repoPath, 'origin')) !== null;
+  // Where nothing can merge, the close itself lands the pass, by fast-forward only.
+  if (project.delivery === Delivery.Local || !hasOrigin)
+    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${hasOrigin ? '; opens a pull request as a record of the pass' : ''}.`;
+  return `${what} on the pass's branch; opens a pull request for review.`;
 }
 
 function gateOf(where: CloseGateWhere): PassCloseGate {
   return {
     where,
     consequence:
-      where === 'folder'
-        ? 'The gate runs in Your folder after the pages set to Remove are removed: if it fails, the pass reopens with those pages already out, their work kept with their tasks.'
+      where === 'copy'
+        ? "The gate runs in the pass's copy after the pages set to Remove are removed: if it fails, the pass reopens with those pages already out, their work kept with their tasks."
         : null,
   };
 }
