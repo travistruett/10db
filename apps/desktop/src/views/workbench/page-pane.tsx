@@ -82,6 +82,9 @@ export function PagePane(props: PagePaneProps) {
       ? { id: page.turn.id, startedAt: page.turn.startedAt, line: liveLine(page.turn) }
       : null;
   const tool = streaming.call === null ? (working?.line.tool ?? null) : toolDoing(streaming.call);
+  // A message on its way into a session that has not begun its turn: the line shows from the send, so
+  // the builder sees it was taken while the session starts.
+  const starting = status === PageStatus.Working && working === null;
   // A Ready page shown is a page the builder has looked at: its turn is marked opened, once.
   const markOpened = useMarkOpened(page.taskId);
   const readyTurn =
@@ -193,6 +196,12 @@ export function PagePane(props: PagePaneProps) {
         }
         footer={
           <>
+            {starting ? (
+              <WorkingLine
+                conversation={{ state: ConversationState.Starting, pausedUntil: null }}
+                streaming={null}
+              />
+            ) : null}
             {working === null ? null : (
               <WorkingLine
                 conversation={{ state: ConversationState.Running, pausedUntil: null }}

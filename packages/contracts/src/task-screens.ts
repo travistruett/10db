@@ -167,6 +167,8 @@ export const TaskScreensDto = z.object({
   taskId: TaskId,
   screens: z.array(TaskScreenDto),
   fromGoal: z.array(TaskScreenDto),
+  /** A before of the task is asked or being taken now, so the page can hold its place. */
+  beforePending: z.boolean().optional(),
 });
 export type TaskScreensDto = z.infer<typeof TaskScreensDto>;
 

@@ -331,6 +331,9 @@
           "createdAt"
         ]
       }
+    },
+    "beforePending": {
+      "type": "boolean"
     }
   },
   "required": [
