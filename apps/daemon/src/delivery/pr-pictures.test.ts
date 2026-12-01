@@ -6,7 +6,12 @@ const route = '/a`**bold**` [link](https://example.com)`';
 
 describe('picture text', () => {
   it('keeps a route with a backtick inside one code span', () => {
-    const lines = noteLines({ same: [{ title: 'Page', route }], afterOnly: [], loading: [] });
+    const lines = noteLines({
+      same: [{ title: 'Page', route }],
+      afterOnly: [],
+      loading: [],
+      stepsFailed: [],
+    });
     const section = picturesSection('o/r', 'sha', [
       {
         title: 'Page',

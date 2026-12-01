@@ -410,6 +410,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * a waiting before takes the browser first): the verdict is not stored until they are, and every destination waits.
    */
   const composing = new Map<TaskId, Promise<void>>();
+  /** On-demand draws and shots under way, aborted by `stop`. */
+  const nowRuns = new Set<AbortController>();
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
@@ -2193,8 +2195,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** Mock-ups drawn since start, by what was drawn (HTML, viewport, theme): the PNG's hash. */
   const drawnMockups = new Map<string, string>();
-  /** On-demand draws and shots under way, aborted by `stop`. */
-  const nowRuns = new Set<AbortController>();
   let stopping = false;
   /** An on-demand run begins only while the service runs, and its answer is dropped once it stops. */
   const whileRunning = (): void => {

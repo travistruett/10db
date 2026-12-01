@@ -8,7 +8,7 @@ import type {
   Shot,
   ShotOutcome,
 } from '../src/pictures';
-import { pngOfSize } from './png';
+import { pngImage, pngOfSize } from './png';
 
 // The browser for pictures is a child process 10db does not own: daemon tests take pictures with this.
 
@@ -16,7 +16,7 @@ import { pngOfSize } from './png';
 export class FakeCamera implements PageCamera {
   readonly shots: ShootInput[] = [];
   readonly stories: StoryInput[] = [];
-  /** What a story answers; absent, every step is ok and a replay gets two 800x500 frames. */
+  /** What a story answers; absent, every step is ok and a replay gets two 800x500 frames, real PNGs the GIF encoder can read. */
   story: ((input: StoryInput) => StoryPlay) | null = null;
   /** The browser's state as each shot was asked. */
   readonly shotWhile: string[] = [];
@@ -72,8 +72,8 @@ export class FakeCamera implements PageCamera {
     }));
     const frames = input.frames
       ? [
-          { png: pngOfSize(800, 500, this.version), caption: 'Result' },
-          { png: pngOfSize(800, 500, this.version + 1), caption: input.steps[0]?.caption ?? '' },
+          { png: pngImage(800, 500, this.version), caption: 'Result' },
+          { png: pngImage(800, 500, this.version + 1), caption: input.steps[0]?.caption ?? '' },
         ]
       : [];
     return Promise.resolve({
