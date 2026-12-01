@@ -935,6 +935,8 @@ function mergeSection(base: string, paths: readonly string[]): string {
     '',
     'Never run git merge, checkout, reset or restore: the merge is already made and committed, and only the markers are left. Never edit a generated file (packages/contracts/generated, packages/db/drizzle) by hand: 10db makes them again from the sources once you are done, so resolve the sources and leave those alone.',
     '',
+    'If this merge was made because mcp__10db__request_claim refused you the migrations hazard (the earlier session was sent here with its migration unwritten), ask for the hazard again with the same opId once the markers are resolved and committed, and write the migration before you end your turn. Do not propose a task to reconcile this branch with its base: this session is where that is done.',
+    '',
     `If a resolution would change what either side does, not only put the two together (the sides disagree on a behaviour, a name or a value, or one deletes what the other uses), do not guess: call mcp__10db__ask_human naming the files and why, and wait for the answer. Otherwise end your turn once the markers are gone and committed; 10db runs the gate on the merged branch.`,
   ].join('\n');
 }

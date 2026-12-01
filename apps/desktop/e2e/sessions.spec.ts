@@ -833,7 +833,10 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   // The goal is under Goals in the sidebar, saying how to begin; its page offers the start, and a task
   // opened from it names its goal.
   await taskPage.getByRole('link', { name: 'Goals', exact: true }).click();
-  await expect(taskPage.getByText('2 of 2 ready to start')).toBeVisible();
+  const goalsTable = taskPage.getByRole('table', { name: 'Open goals' });
+  await expect(
+    goalsTable.getByRole('row', { name: /Board polish/ }).getByText('2 of 2 ready to start'),
+  ).toBeVisible();
   await taskPage.getByRole('link', { name: 'Board polish' }).click();
   const nextStep = taskPage.getByRole('region', { name: 'Next step' });
   await expect(nextStep).toContainText('Nothing has run yet. All 2 tasks are ready.');

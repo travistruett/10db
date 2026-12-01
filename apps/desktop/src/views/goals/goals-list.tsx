@@ -1,4 +1,10 @@
-import { GoalStatus, type GoalId, type GoalSummaryDto, type ProjectViewDto } from '@10db/contracts';
+import {
+  GoalStatus,
+  KNOWLEDGE_PAGE_SIZE,
+  type GoalId,
+  type GoalSummaryDto,
+  type ProjectViewDto,
+} from '@10db/contracts';
 import {
   Anchor,
   Badge,
@@ -6,55 +12,58 @@ import {
   Button,
   Container,
   HoverCard,
-  Paper,
+  Select,
   Stack,
   Text,
-  UnstyledButton,
 } from '@mantine/core';
-import { IconChevronDown, IconChevronRight, IconPlus, IconTarget } from '@tabler/icons-react';
+import { IconPlus, IconTarget } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
+import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useShapeOf } from '../../daemon/shape-queries';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
-import { PageIntro } from '../../shell/page-intro';
+import { PageIntro, PageTabs } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
+import { usePaging } from '../../shell/table-pager';
 import { TitleRow } from '../../shell/title-row';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { goalBar } from '../factory/factory-summary';
-import { goalStatusWord, groupGoals } from '../factory/goal-status';
+import { goalStatusRank, goalStatusWord } from '../factory/goal-status';
 import { shortAgo } from '../factory/short-ago';
 import { StackedBar } from '../factory/stacked-bar';
 import { StatusDot } from '../factory/status-dot';
+import { sortRows, type Comparators } from '../knowledge/knowledge-sort';
+import { KnowledgeTable, ACTIONS_COLUMN, ActionsCell } from '../knowledge/knowledge-table';
 import { useNewPlan } from '../sessions/start-fresh-tab';
 import { NextAction, nextStep } from './goal-next-step';
-import classes from './goals-list.module.css';
-
-/** The list's groups: what needs the builder, what moves, what hasn't begun. Done folds away. */
-const GROUPS: readonly { readonly title: string; readonly statuses: readonly GoalStatus[] }[] = [
-  {
-    title: 'Needs you',
-    statuses: [GoalStatus.Failed, GoalStatus.WaitingOnYou],
-  },
-  {
-    title: 'In progress',
-    statuses: [
-      GoalStatus.WaitingOnSomeone,
-      GoalStatus.Paused,
-      GoalStatus.Running,
-      GoalStatus.Queued,
-      GoalStatus.Shipping,
-      GoalStatus.Idle,
-    ],
-  },
-  { title: 'Not started', statuses: [GoalStatus.NotStarted] },
-];
 
 const ACTION_LABEL: Readonly<Record<NextAction, string>> = {
   start: 'Start Ready Tasks',
   answer: 'Answer',
   retry: 'Retry',
   merge: 'Open Board',
+};
+
+/** The list's two shelves: goals still in motion or waiting, and goals that finished. */
+const GoalShelf = { Open: 'open', Done: 'done' } as const;
+type GoalShelf = (typeof GoalShelf)[keyof typeof GoalShelf];
+
+const ANY_STATUS = 'any';
+
+/** The default order: what needs the builder first, then what moves, then what waits; newest within a status. */
+const BY_STATUS: DataTableSortStatus<GoalSummaryDto> = {
+  columnAccessor: 'status',
+  direction: 'asc',
+};
+
+const byRecent = (a: GoalSummaryDto, b: GoalSummaryDto): number =>
+  b.goal.updatedAt.localeCompare(a.goal.updatedAt);
+
+const COMPARATORS: Comparators<GoalSummaryDto> = {
+  // Equal statuses stay newest first whichever way the column is sorted.
+  status: (a, b) => goalStatusRank(a.digest.status) - goalStatusRank(b.digest.status),
+  updatedAt: (a, b) => a.goal.updatedAt.localeCompare(b.goal.updatedAt),
 };
 
 export interface GoalsListProps {
@@ -66,31 +75,182 @@ export interface GoalsListProps {
 }
 
 /**
- * The project's goals as one table, a line each on shared columns (status, title, progress, state, next
- * step, action, last change) under group headings, so the eye runs down any column. The objective and
- * the session it was planned in are in the title's hover card.
+ * The project's goals as a table on the shared data-table setup: Open and Done tabs, columns that sort,
+ * filter and hide, and a pager. The goals arrive whole, so sorting, filtering and paging happen here. The
+ * objective and the session a goal was planned in are in the title's hover card.
  */
 export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
   const newPlan = useNewPlan();
-  const [doneShown, setDoneShown] = useState(false);
-  const { open, done } = groupGoals(goals);
-  const DoneChevron = doneShown ? IconChevronDown : IconChevronRight;
-  const row = (g: GoalSummaryDto) => (
-    <GoalLine
-      key={g.goal.id}
-      summary={g}
-      ready={ready.get(g.goal.id) ?? 0}
-      onStart={() => {
-        onStart(g);
-      }}
-    />
-  );
+  const navigate = useNavigate();
+  const [shelf, setShelf] = useState<GoalShelf>(GoalShelf.Open);
+  const [sort, setSort] = useState<DataTableSortStatus<GoalSummaryDto>>(BY_STATUS);
+  const [status, setStatus] = useState<GoalStatus | null>(null);
+  const isDone = (g: GoalSummaryDto): boolean => g.digest.status === GoalStatus.Done;
+  const openCount = goals.filter((g) => !isDone(g)).length;
+  const onShelf = goals.filter((g) => isDone(g) === (shelf === GoalShelf.Done));
+  const narrowed = onShelf.filter((g) => status === null || g.digest.status === status);
+  // Equal under the sort's column, the newest goal leads.
+  const sorted = sortRows(narrowed.toSorted(byRecent), sort, COMPARATORS);
+  const paging = usePaging(JSON.stringify([shelf, status, sort]), KNOWLEDGE_PAGE_SIZE);
+  // The list can shrink under the page the builder is on, such as a goal finishing.
+  const shownPage = Math.min(paging.page, Math.max(1, Math.ceil(sorted.length / paging.pageSize)));
+  const start = (shownPage - 1) * paging.pageSize;
+  const page = sorted.slice(start, start + paging.pageSize);
+  // The active status stays a choice after its last goal leaves the tab, so the filter never reads blank.
+  const statusChoices = [
+    ...new Set([...onShelf.map((g) => g.digest.status), ...(status === null ? [] : [status])]),
+  ].sort((a, b) => goalStatusRank(a) - goalStatusRank(b));
+
+  const columns: DataTableColumn<GoalSummaryDto>[] = [
+    {
+      accessor: 'goal',
+      title: 'Goal',
+      width: 340,
+      resizable: true,
+      render: (summary) => <GoalCell summary={summary} />,
+    },
+    {
+      accessor: 'progress',
+      title: 'Progress',
+      width: 150,
+      resizable: true,
+      toggleable: true,
+      render: ({ digest }) => (
+        <Box style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Box style={{ flex: 1, minWidth: 60 }}>
+            <StackedBar counts={goalBar(digest.progress)} size="sm" tips={false} />
+          </Box>
+          <Text size="xs" c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {`${String(digest.progress.merged)}/${String(digest.progress.total)}`}
+          </Text>
+        </Box>
+      ),
+    },
+    {
+      accessor: 'status',
+      title: 'Status',
+      width: 130,
+      sortable: true,
+      resizable: true,
+      toggleable: true,
+      // The Done tab holds one status, so only the Open tab has anything to filter.
+      ...(shelf === GoalShelf.Done
+        ? {}
+        : {
+            filtering: status !== null,
+            filter: (
+              <Select
+                aria-label="Status"
+                size="xs"
+                w={200}
+                allowDeselect={false}
+                checkIconPosition="right"
+                // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
+                comboboxProps={{ withinPortal: false }}
+                data={[
+                  { value: ANY_STATUS, label: 'Any Status' },
+                  ...statusChoices.map((s) => ({ value: s, label: GOAL_STATUS_LOOK[s].label })),
+                ]}
+                value={status ?? ANY_STATUS}
+                onChange={(next) => {
+                  setStatus(statusChoices.find((s) => s === next) ?? null);
+                }}
+              />
+            ),
+          }),
+      render: ({ digest }) => {
+        const { color } = GOAL_STATUS_LOOK[digest.status];
+        return (
+          <Text
+            size="sm"
+            fw={500}
+            truncate
+            {...(color === 'gray' ? { c: 'dimmed' } : { c: color })}
+          >
+            {goalStatusWord(digest)}
+          </Text>
+        );
+      },
+    },
+    {
+      accessor: 'nextStep',
+      title: 'Next step',
+      resizable: true,
+      toggleable: true,
+      render: ({ goal, digest }) => (
+        <Text size="sm" c="dimmed" truncate>
+          {nextStep(digest, ready.get(goal.id) ?? 0).short}
+        </Text>
+      ),
+    },
+    {
+      accessor: 'updatedAt',
+      title: 'Updated',
+      width: 90,
+      noWrap: true,
+      sortable: true,
+      resizable: true,
+      toggleable: true,
+      render: ({ goal }) => (
+        <Text size="xs" c="dimmed">
+          {shortAgo(goal.updatedAt).replace(' ago', '')}
+        </Text>
+      ),
+    },
+    {
+      accessor: ACTIONS_COLUMN,
+      title: '',
+      width: 160,
+      textAlign: 'right',
+      render: (summary) => {
+        const action = nextStep(summary.digest, ready.get(summary.goal.id) ?? 0).action;
+        return (
+          <ActionsCell>
+            <NextButton
+              goalId={summary.goal.id}
+              action={action}
+              onStart={() => {
+                onStart(summary);
+              }}
+            />
+          </ActionsCell>
+        );
+      },
+    },
+  ];
+
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title="Goals" meta={<ScopeBadge name={project.name} projectId={project.id} />} />
       <Stack gap="lg" pb="xl">
         <PageIntro
           description="Outcomes 10db works toward across many tasks. Plan one in a session; follow it here."
+          {...(goals.length === 0
+            ? {}
+            : {
+                tabs: (
+                  <PageTabs
+                    label="Goals"
+                    value={shelf}
+                    onChange={(next) => {
+                      setShelf(next);
+                      setStatus(null);
+                    }}
+                    tabs={[
+                      {
+                        value: GoalShelf.Open,
+                        label: 'Open',
+                        rightSection: <TabCount count={openCount} />,
+                      },
+                      {
+                        value: GoalShelf.Done,
+                        label: 'Done',
+                        rightSection: <TabCount count={goals.length - openCount} />,
+                      },
+                    ]}
+                  />
+                ),
+              })}
           actions={
             <Button size="sm" leftSection={<IconPlus size={16} />} onClick={newPlan}>
               New Goal
@@ -107,159 +267,78 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
             makes it a goal.
           </EmptyState>
         ) : (
-          <Paper variant="raised" radius="md" style={{ overflow: 'hidden' }}>
-            <Box className={classes['head']}>
-              <span />
-              <span>Goal</span>
-              <span>Progress</span>
-              <span />
-              <span>Status</span>
-              <span>Next step</span>
-              <span />
-              <Text size="xs" c="dimmed" ta="right">
-                Updated
-              </Text>
-            </Box>
-            {GROUPS.map((group) => {
-              const inGroup = open.filter((g) => group.statuses.includes(g.digest.status));
-              if (inGroup.length === 0) return null;
-              return (
-                <Box key={group.title}>
-                  <GroupHead title={group.title} count={inGroup.length} />
-                  {inGroup.map(row)}
-                </Box>
-              );
-            })}
-            {done.length > 0 ? (
-              <Box>
-                <UnstyledButton
-                  w="100%"
-                  aria-expanded={doneShown}
-                  onClick={() => {
-                    setDoneShown(!doneShown);
-                  }}
-                >
-                  <GroupHead
-                    title="Done"
-                    count={done.length}
-                    icon={<DoneChevron size={14} stroke={1.5} aria-hidden />}
-                  />
-                </UnstyledButton>
-                {doneShown ? done.map(row) : null}
-              </Box>
-            ) : null}
-          </Paper>
+          <KnowledgeTable
+            label={shelf === GoalShelf.Open ? 'Open goals' : 'Done goals'}
+            storeKey="goals"
+            records={page}
+            columns={columns}
+            idOf={(summary) => summary.goal.id}
+            onOpen={(summary) => {
+              void navigate({ to: '/goals', search: { goal: summary.goal.id } });
+            }}
+            sort={sort}
+            onSort={setSort}
+            paging={{ ...paging, page: shownPage, total: sorted.length }}
+            empty={
+              onShelf.length === 0
+                ? shelf === GoalShelf.Open
+                  ? 'No goal is open.'
+                  : 'No goal is done yet.'
+                : 'No goal matches.'
+            }
+          />
         )}
       </Stack>
     </Container>
   );
 }
 
-function GroupHead({
-  title,
-  count,
-  icon,
-}: {
-  readonly title: string;
-  readonly count: number;
-  readonly icon?: ReactNode;
-}) {
+function TabCount({ count }: { readonly count: number }) {
   return (
-    <Box className={classes['group']}>
-      {icon}
-      <Text size="xs" fw={600} c="bright">
-        {title}
-      </Text>
-      <Text size="xs" c="dimmed">
-        {count}
-      </Text>
-    </Box>
+    <Text component="span" size="xs" c="dimmed">
+      {count}
+    </Text>
   );
 }
 
-function GoalLine({
-  summary,
-  ready,
-  onStart,
-}: {
-  readonly summary: GoalSummaryDto;
-  readonly ready: number;
-  readonly onStart: () => void;
-}) {
+/** The goal's dot and title (the link), with its objective and the session it was planned in on hover. */
+function GoalCell({ summary }: { readonly summary: GoalSummaryDto }) {
   const plannedIn = useShapeOf({ goalId: summary.goal.id }).data?.title ?? null;
-  const navigate = useNavigate();
   const { goal, digest } = summary;
-  const look = GOAL_STATUS_LOOK[digest.status];
-  const step = nextStep(digest, ready);
-  const { merged, total } = digest.progress;
   return (
-    <Box
-      className={classes['row']}
-      style={{ cursor: 'pointer' }}
-      onClick={() => {
-        void navigate({ to: '/goals', search: { goal: goal.id } });
-      }}
-    >
-      <StatusDot color={look.color} />
-      <HoverCard position="bottom-start" openDelay={400} shadow="md" width={420}>
-        <HoverCard.Target>
-          <Box style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <Anchor
-              renderRoot={(props) => <Link {...props} to="/goals" search={{ goal: goal.id }} />}
-              size="sm"
-              fw={600}
-              c="bright"
-              underline="never"
-              truncate
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-            >
-              {goal.title}
-            </Anchor>
-            {summary.newItems > 0 ? (
-              <Badge size="xs" variant="light" color="gray" style={{ flex: 'none' }}>
-                {`${String(summary.newItems)} new`}
-              </Badge>
-            ) : null}
-          </Box>
-        </HoverCard.Target>
-        <HoverCard.Dropdown>
-          <Stack gap={6}>
-            <Text size="sm">{goal.objective}</Text>
-            {plannedIn === null ? null : (
-              <Text size="xs" c="dimmed">{`Planned in ${plannedIn}`}</Text>
-            )}
-          </Stack>
-        </HoverCard.Dropdown>
-      </HoverCard>
-      <StackedBar counts={goalBar(digest.progress)} size="sm" tips={false} />
-      <Text size="xs" c="dimmed" ta="right" style={{ fontVariantNumeric: 'tabular-nums' }}>
-        {`${String(merged)}/${String(total)}`}
-      </Text>
-      <Text
-        size="sm"
-        fw={500}
-        truncate
-        {...(look.color === 'gray' ? { c: 'dimmed' } : { c: look.color })}
-      >
-        {goalStatusWord(digest)}
-      </Text>
-      <Text size="sm" c="dimmed" truncate>
-        {step.short}
-      </Text>
-      <Box
-        style={{ justifySelf: 'end' }}
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        <NextButton goalId={goal.id} action={step.action} onStart={onStart} />
-      </Box>
-      <Text size="xs" c="dimmed" ta="right">
-        {shortAgo(goal.updatedAt).replace(' ago', '')}
-      </Text>
-    </Box>
+    <HoverCard position="bottom-start" openDelay={400} shadow="md" width={420}>
+      <HoverCard.Target>
+        <Box style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <StatusDot color={GOAL_STATUS_LOOK[digest.status].color} />
+          <Anchor
+            renderRoot={(props) => <Link {...props} to="/goals" search={{ goal: goal.id }} />}
+            size="sm"
+            fw={600}
+            c="bright"
+            underline="never"
+            truncate
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            {goal.title}
+          </Anchor>
+          {summary.newItems > 0 ? (
+            <Badge size="xs" variant="light" color="gray" style={{ flex: 'none' }}>
+              {`${String(summary.newItems)} new`}
+            </Badge>
+          ) : null}
+        </Box>
+      </HoverCard.Target>
+      <HoverCard.Dropdown>
+        <Stack gap={6}>
+          <Text size="sm">{goal.objective}</Text>
+          {plannedIn === null ? null : (
+            <Text size="xs" c="dimmed">{`Planned in ${plannedIn}`}</Text>
+          )}
+        </Stack>
+      </HoverCard.Dropdown>
+    </HoverCard>
   );
 }
 
