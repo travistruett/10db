@@ -15,25 +15,28 @@ export function ProjectArchiveCard({ project }: { readonly project: ProjectDto }
     setAsking(false);
     archive.reset();
   };
+  // The confirmation sits outside the card: the card draws a hairline between its children.
   return (
-    <SettingsCard title="Archive">
-      <SettingRow
-        label="Archive This Project"
-        description="Hides this project everywhere and stops its activity. Nothing is deleted; restore it from Settings › Overview."
-      >
-        {/* A button is narrower than the column's inputs; it sits at their right edge. */}
-        <Group justify="flex-end">
-          <Button
-            variant="outline"
-            color="red"
-            onClick={() => {
-              setAsking(true);
-            }}
-          >
-            Archive
-          </Button>
-        </Group>
-      </SettingRow>
+    <>
+      <SettingsCard title="Archive">
+        <SettingRow
+          label="Archive This Project"
+          description="Hides this project everywhere and stops its activity. Nothing is deleted; restore it from Settings › Overview."
+        >
+          {/* A button is narrower than the column's inputs; it sits at their right edge. */}
+          <Group justify="flex-end">
+            <Button
+              variant="outline"
+              color="red"
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              Archive
+            </Button>
+          </Group>
+        </SettingRow>
+      </SettingsCard>
       <ConfirmModal
         opened={asking}
         title="Archive Project"
@@ -53,6 +56,6 @@ export function ProjectArchiveCard({ project }: { readonly project: ProjectDto }
       >
         {`Archive ${project.name}? It leaves the switcher, the Inbox and every list, and 10db stops its activity. The repository, its branches and pull requests are not touched. You can restore it from Settings › Overview.`}
       </ConfirmModal>
-    </SettingsCard>
+    </>
   );
 }

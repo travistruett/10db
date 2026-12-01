@@ -157,6 +157,7 @@ import {
   ShapeJevSettingDto,
   StartTaskInput,
   SystemCheckDto,
+  CodexFeaturesDto,
   TakeOutRequest,
   PassCloseRequest,
   PassPullRequestRequest,
@@ -3026,6 +3027,9 @@ export function createApp(deps: ApiDeps) {
             await deps.services.systemCheck({ recheck: c.req.valid('query').recheck === '1' }),
           ),
         ),
+    )
+    .get('/settings/codex-features', async (c) =>
+      c.json(CodexFeaturesDto.parse(await deps.services.codexFeatures())),
     )
     .get('/settings/self-update', (c) => {
       if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);

@@ -128,7 +128,12 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
   }
   // A long body folds to its first lines, so the answer sits near the top of the card.
   const body = (
-    <Spoiler maxHeight={BODY_FOLD_PX} showLabel="Show All" hideLabel="Show Less">
+    <Spoiler
+      maxHeight={BODY_FOLD_PX}
+      showLabel="Show All"
+      hideLabel="Show Less"
+      styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
+    >
       <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
         <CodeSpans text={item.body} />
       </Text>

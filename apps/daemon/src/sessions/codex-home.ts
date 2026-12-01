@@ -84,6 +84,21 @@ export function codexHomeProviderOf(kind: SupportedAccountKind): CodexHomeProvid
   return kind === AccountKind.OpenRouter ? 'openrouter' : 'chatgpt';
 }
 
+/** The Codex features the home sets for every lane; a builder's switch for one of them is not used. */
+export const LANE_FEATURES = {
+  network_proxy: true,
+  goals: false,
+  memories: false,
+  apps: false,
+  plugins: false,
+  image_generation: false,
+  browser_use: false,
+  browser_use_external: false,
+  browser_use_full_cdp_access: false,
+  computer_use: false,
+  skill_mcp_dependency_install: false,
+} as const;
+
 /**
  * The home's config, with the hook trust Codex recorded (`state`). Web search starts `disabled` here and a
  * thread turns it on (`codex-lane-config.ts`). Every tool a lane has no use for
@@ -111,19 +126,7 @@ function template(
     default_permissions: 'lane',
     allow_login_shell: false,
     web_search: 'disabled',
-    features: {
-      network_proxy: true,
-      goals: false,
-      memories: false,
-      apps: false,
-      plugins: false,
-      image_generation: false,
-      browser_use: false,
-      browser_use_external: false,
-      browser_use_full_cdp_access: false,
-      computer_use: false,
-      skill_mcp_dependency_install: false,
-    },
+    features: { ...LANE_FEATURES },
     agents: { enabled: false },
     skills: { include_instructions: false },
     shell_environment_policy: { inherit: 'none' },

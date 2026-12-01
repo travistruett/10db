@@ -252,6 +252,7 @@ import type {
   StepPlanDto,
   StartTaskInput,
   SystemCheckDto,
+  CodexFeaturesDto,
   TaskDto,
   ConversationFileId,
   TaskId,
@@ -919,6 +920,8 @@ export interface ApiServices extends PlanRecordServices {
   conversationFull(id: ConversationId, itemId: ConversationItemId): ConversationFullDto;
   /** The system check; `recheck` probes the tools and gh's login again instead of answering from the last probe. */
   systemCheck(options: { readonly recheck: boolean }): Promise<SystemCheckDto>;
+  /** Settings › Harness Settings: the features the pinned Codex lists, with 10db's own value where it sets one. */
+  codexFeatures(): Promise<CodexFeaturesDto>;
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
   /** Settings › Backups: the folder the nightly backup is copied to, the folders offered, and the last copy. */

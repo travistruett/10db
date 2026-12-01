@@ -1,7 +1,7 @@
 import { AccountKind, type AccountDto } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   accountLoginKey,
   useAccountLoginEnd,
@@ -27,9 +27,12 @@ const WRAP = { overflowWrap: 'anywhere' } as const;
 export function ConnectAccount({
   account,
   onConnected,
+  beside = null,
 }: {
   readonly account: AccountDto;
   readonly onConnected: () => void;
+  /** Icon buttons on Connect's line, such as the Terminal steps' toggle; hidden while a sign-in waits. */
+  readonly beside?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   const slot = useConnectingAccount();
@@ -163,16 +166,19 @@ export function ConnectAccount({
           ) : null}
         </Stack>
       )}
-      <Button
-        loading={connect.isPending}
-        disabled={elsewhere !== null || stopping}
-        onClick={() => {
-          if (account.isDefault) setConfirming(true);
-          else start();
-        }}
-      >
-        Connect
-      </Button>
+      <Group gap="xs" wrap="nowrap">
+        <Button
+          loading={connect.isPending}
+          disabled={elsewhere !== null || stopping}
+          onClick={() => {
+            if (account.isDefault) setConfirming(true);
+            else start();
+          }}
+        >
+          Connect
+        </Button>
+        {beside}
+      </Group>
       {failure === null ? null : (
         <Alert color="red" role="alert" style={WRAP}>
           {failure}
