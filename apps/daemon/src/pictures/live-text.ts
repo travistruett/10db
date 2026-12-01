@@ -72,13 +72,20 @@ const Mark = {
   Number: '',
   Meridiem: '',
   Relative: '',
-  Unit: '',
 } as const;
 const MARKED = /[-]/;
 
+/** A count's noun in its singular, so "1 task" and "2 tasks", "1 entry" and "3 entries" are one form. */
+function singular(noun: string): string {
+  if (noun.endsWith('ies') && noun.length > 4) return `${noun.slice(0, -3)}y`;
+  if (/(?:ch|sh|ss|x|z)es$/.test(noun)) return noun.slice(0, -2);
+  if (noun.endsWith('s') && !/(?:ss|us|is)$/.test(noun)) return noun.slice(0, -1);
+  return noun;
+}
+
 /**
  * A line of text with its live words replaced by stand-ins and its case folded: two lines with the same form
- * differ only in a number, a date word, a greeting, a meridiem, a relative word or a time unit. English only.
+ * differ only in a number, a date word, a greeting, a meridiem, a relative word or a count's noun in singular or plural. English only.
  */
 export function liveForm(text: string): string {
   return text
@@ -90,8 +97,8 @@ export function liveForm(text: string): string {
     .replace(/\b(?:am|pm)\b/g, Mark.Meridiem)
     .replace(/\b(?:today|yesterday|tomorrow|just now)\b/g, Mark.Relative)
     .replace(
-      new RegExp(`${Mark.Number}\\s*(?:second|minute|hour|day|week|month|year)s?\\b`, 'g'),
-      `${Mark.Number} ${Mark.Unit}`,
+      new RegExp(`(${Mark.Number}\\s*)([a-z]+)\\b`, 'g'),
+      (_, head: string, noun: string) => `${head}${singular(noun)}`,
     )
     .replace(/\s+/g, ' ')
     .trim();
