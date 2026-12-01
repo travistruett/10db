@@ -161,7 +161,8 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Fix the fields marked in red.')).toBeVisible();
-  await expect(unsaved).toBeVisible();
+  // The error takes the place of "Unsaved changes"; Discard shows the edit is still unsaved.
+  await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
   const harness = { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, sandbox: {}, notAKey: 1 };
   await claude.fill(JSON.stringify(harness));
   await expect(
