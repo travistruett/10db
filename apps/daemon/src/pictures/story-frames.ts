@@ -1,6 +1,8 @@
 import type { ScreenViewport } from '@10db/contracts';
-import { applyPalette, GIFEncoder, quantize } from 'gifenc';
+import gifenc from 'gifenc';
 import type { DecodedPicture } from './picture-diff.js';
+
+const { applyPalette, GIFEncoder, quantize } = gifenc;
 
 // A story step's picture: the window the step is drawn in, the outline and caption the browser
 // overlays, and the GIF the shots become. The caption is agent text drawn into a signed-in page, so

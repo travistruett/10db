@@ -1,4 +1,5 @@
-// gifenc ships no types; this declares only what story-frames.ts uses.
+// gifenc ships no types; this declares only what story-frames.ts uses. Its CommonJS build has no
+// detectable named exports, so Node's own loader gives them only on the default export.
 declare module 'gifenc' {
   export type Palette = number[][];
   export interface GifWriter {
@@ -14,4 +15,10 @@ declare module 'gifenc' {
   export function GIFEncoder(): GifWriter;
   export function quantize(rgba: Uint8Array | Uint8ClampedArray, maxColors: number): Palette;
   export function applyPalette(rgba: Uint8Array | Uint8ClampedArray, palette: Palette): Uint8Array;
+  const gifenc: {
+    GIFEncoder: typeof GIFEncoder;
+    quantize: typeof quantize;
+    applyPalette: typeof applyPalette;
+  };
+  export default gifenc;
 }
