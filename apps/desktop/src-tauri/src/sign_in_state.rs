@@ -32,9 +32,16 @@ fn names_host(domain: &str, host: &str) -> bool {
     domain.trim_start_matches('.').eq_ignore_ascii_case(host)
 }
 
-/// The kept cookies for `host`; none when nothing is kept or the file is not a storage state.
-pub fn cookies_for(data_dir: &Path, project_id: &str, host: &str) -> Vec<Cookie<'static>> {
-    let path = data_dir.join("browser").join(project_id).join("state.json");
+/// The kept cookies for `host`, from the project's state file or, for a pass copy, the copy's own
+/// (`copy-<copy id>.json`); none when nothing is kept or the file is not a storage state.
+pub fn cookies_for(
+    data_dir: &Path,
+    project_id: &str,
+    copy_id: Option<&str>,
+    host: &str,
+) -> Vec<Cookie<'static>> {
+    let file = copy_id.map_or_else(|| "state.json".to_string(), |id| format!("copy-{id}.json"));
+    let path = data_dir.join("browser").join(project_id).join(file);
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
     };

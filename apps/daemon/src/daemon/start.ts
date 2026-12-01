@@ -40,6 +40,8 @@ import {
   type Effort,
   type ConnectableService,
   BatchId,
+  PassCopyState,
+  type PassId,
   type ProjectId,
   type ShapeId,
   type SystemCheckDto,
@@ -76,7 +78,9 @@ import {
   getTask,
   listPermissionRules,
   listActiveProjects,
+  listLivePasses,
   listWorkstreamIdsInBatches,
+  passOfBatch,
   listProjects,
   migrateDatabase,
   openDatabase,
@@ -222,6 +226,7 @@ import {
   allCheckouts,
   createBaseUpdates,
   createDependencyChanges,
+  type DependencyChanges,
   createMigrationsBase,
   createBatchCardAnswers,
   createBranchCardAnswers,
@@ -236,7 +241,8 @@ import {
   createBatchStarter,
   createDeliveryJobs,
   createPrWatch,
-  answerPassMoveCard,
+  afterPassLanding,
+  answerPassRetargetCard,
   createKeptWorkGate,
   createPassPullRequests,
   createSlackPicturePost,
@@ -254,9 +260,11 @@ import {
   flagWrongBranch,
   resolveBranchReadyCards,
   moveRetiredLandings,
-  checkPassOpen,
+  createPassCopyRuns,
   openPass,
+  retryPassCopy,
   readPnpmVersion,
+  readPnpmPin,
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
@@ -270,7 +278,9 @@ import {
   createHandMadeFolderLook,
   removeMergedBranches,
   resolvePnpm,
+  queuePassSettle,
   resumePassSettles,
+  settleClosedPass,
   copyIdForBatch,
   subscribeCopyQueue,
   subscribeKeptWorkLanding,
@@ -281,11 +291,14 @@ import {
   raiseSkippedCard,
   skipFollowUpStarter,
   sweepUnlistedRuns,
+  taskChangedFiles,
   templatesRoot,
   type DeliveryContext,
   type DeliveryLimits,
-  type PassOpenDeps,
+  type PassCopyDeps,
+  type PassOpenWithCopyDeps,
 } from '../delivery';
+import { createCopySetup } from '../copy-setup';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
@@ -343,7 +356,6 @@ import {
   applyRuleAsksAnswer,
   applySignInSetupChoice,
   cannotSignInCard,
-  CardTier,
   clearPictureSignInCard,
   createAutoCeilingAnswers,
   createAutoCeilingCards,
@@ -356,8 +368,11 @@ import {
   createParkAnswers,
   createPrecedentService,
   createStatusSweep,
+  isPassLocalhostCard,
   leftWithBuilder,
+  PassLocalhostChoice,
   raiseNoSignInOffer,
+  raisePassLocalhostCard,
   raisePictureSignInCard,
   withdrawStaleConversationCards,
 } from '../inbox';
@@ -420,9 +435,10 @@ import {
   closeGateOf,
   createPassCloses,
   discardKeptWork,
-  createPendingOpens,
-  type OpenWhenBusyDeps,
+  createEditorLookup,
+  createFolderOpener,
   joinPass,
+  openPassInEditor,
   putBackKeptWork,
   resumePassWork,
   startAbandon,
@@ -433,6 +449,8 @@ import {
   takeOut,
   type AbandonDeps,
   type MoveToCopyDeps,
+  type FolderOpener,
+  type OpenInEditorDeps,
   type PassWorkDeps,
   type TakeOutDeps,
 } from '../pass';
@@ -441,6 +459,7 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
+  createSignedInLoad,
   createSignInReporter,
   launchChromium,
   refusedCamera,
@@ -449,6 +468,7 @@ import {
   startPruning,
   type PageCamera,
   type Pictures,
+  type SignInDeps,
 } from '../pictures';
 import {
   createLaneBrowsers,
@@ -458,11 +478,17 @@ import {
   type PortReaders,
   launchPlaywrightDriver,
 } from '../lane-browser';
-import { createWorktreePreviews, startPreview, type Preview } from '../preview';
+import { createPassApps, createWorktreePreviews, startPreview, type Preview } from '../preview';
 import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
-import { createScreenBroker, createScreens, devUiMayRead, renderMayRead } from '../screens';
+import {
+  createScreenBroker,
+  createScreens,
+  devUiMayRead,
+  devUiOrigins,
+  renderMayRead,
+} from '../screens';
 import {
   createShapeJev,
   createShapeService,
@@ -738,6 +764,8 @@ export interface DaemonOptions {
   readonly fetch?: typeof fetch;
   /** The `fetch` a Plan session's Figma tools post a mock-up with and read assets with; the real one by default. */
   readonly figmaFetch?: typeof fetch;
+  /** Opens a pass's copy in the builder's editor; `open -a` by default. */
+  readonly folderOpener?: FolderOpener;
   /**
    * Fetch the model catalogue from models.dev and keep it fresh. Off unless given, so a test never reaches
    * the network; the entry point turns it on unless `TENDB_CATALOGUE=off`.
@@ -988,9 +1016,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
+  // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
-  // Opens of a pass that wait for chats' turns: memory only, so a restart drops them.
-  const pendingOpens = createPendingOpens({ state });
+  // A live frame goes to the event socket's clients and is never stored.
   const liveFrames =
     opts.liveFrames ??
     createLiveFrames((error) => {
@@ -1203,6 +1232,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     bytesOf: (sha256) => pictures?.bytesOf(sha256) ?? 0,
   };
   let preview: Preview | null = null;
+  // Set where the pass apps are made, which is after the install's own wiring.
+  let restartPassApp: ((passId: PassId) => void) | null = null;
   let appStart: AppStart | null = null;
   // The API's port, once it listens: an app address may not name it, and no picture is taken before.
   let listenPort: number | null = null;
@@ -1830,6 +1861,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     timeoutMs: limits.gateTimeoutMs,
     copyIdOf: (batchId: BatchId) => copyIdForBatch(state.db, batchId),
     resolvePnpm,
+    pnpmPin: (project: ProjectDto, packageDir: string) => readPnpmPin(git, project, packageDir),
     pnpmVersion: readPnpmVersion,
     templates: createNodeModulesTemplates({
       root: templatesRoot(opts.dataDir),
@@ -1909,7 +1941,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // Before a task gets the migrations hazard, from request_claim or at its start.
   const migrationsBase = createMigrationsBase(delivery, baseUpdates);
   // A lane's dependency change, installed in the batch's turn by the daemon (install_dependencies).
-  const dependencyChanges = createDependencyChanges(delivery, baseUpdates);
+  const installedChanges = createDependencyChanges(delivery, baseUpdates);
+  // A served app of the pass's copy reads what the install changed: it starts again once an install lands.
+  const dependencyChanges: DependencyChanges = {
+    install: async (batchId, signal) => {
+      const outcome = await installedChanges.install(batchId, signal);
+      const pass = outcome.kind === 'installed' ? passOfBatch(state.db, batchId) : undefined;
+      if (pass?.copy.state === PassCopyState.Ready) restartPassApp?.(pass.id);
+      return outcome;
+    },
+  };
   const shipper = createShipper({
     ...delivery,
     gate: shipGate,
@@ -2411,7 +2452,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             'Your ~/.claude settings and hooks don’t load on this account.',
           ];
     },
-    pendingOpens,
     clock,
     dataDir: opts.dataDir,
     shapesDir,
@@ -3030,13 +3070,91 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   answerPassCards = (item, answer) => {
     answerPassCard({ ...passWork, folderHold }, item, answer);
-    answerPassMoveCard(delivery, item, answer);
+    answerPassRetargetCard(delivery, item, answer);
     void answerMoveToCopy(passMoves, item, answer);
+    // Turn On has set Allow localhost: every pass of the project waiting there goes on at its app step.
+    if (isPassLocalhostCard(item) && answer.choice === PassLocalhostChoice.TurnOn)
+      for (const pass of listLivePasses(state.db))
+        if (pass.projectId === item.projectId && pass.copy.state === PassCopyState.NeedsLocalhost)
+          try {
+            retryPassCopy(delivery, passCopies, pass.id);
+          } catch (error) {
+            logger.warn(
+              { passId: pass.id, err: error },
+              'a pass waiting at Allow localhost stayed',
+            );
+          }
   };
-  // A task has saved work only once a take-out has kept it; a later pass puts it back.
-  const passOpenDeps: PassOpenDeps = {
+  // A pass's copy: cut and installed, then its app, then the saved work put back; a stack project's app is
+  // first worked out by the copy setup, a session of the project's own account.
+  // The pictures browser the app's sign-in check loads pages with is made further on; each call waits for it.
+  const cameraReady = Promise.withResolvers<PageCamera>();
+  const passAppCamera: Pick<PageCamera, 'signIn' | 'shoot'> = {
+    signIn: async (input) => (await cameraReady.promise).signIn(input),
+    shoot: async (input) => (await cameraReady.promise).shoot(input),
+  };
+  const passAppSignIn: SignInDeps = {
+    gate: gateRunner,
+    camera: passAppCamera,
+    dataDir: opts.dataDir,
+    now: () => clock.now().getTime(),
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+  };
+  // Each pass's own app, in its copy, on a port 10db picks: under the gate's sandbox, its processes in a ledger.
+  const passApps = createPassApps({
+    gate: gateRunner,
+    state,
+    logger: logger.child({ component: 'pass-apps' }),
+    clock,
+    dataDir: opts.dataDir,
+    daemonPort: () => listenPort ?? opts.port,
+    signedInLoad: createSignedInLoad({
+      signIn: passAppSignIn,
+      camera: passAppCamera,
+      project: (projectId) => getProject(state.db, projectId),
+    }),
+    signIn: passAppSignIn,
+    git,
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
+  });
+  restartPassApp = (passId) => {
+    void passApps.restart(passId);
+  };
+  const copySetup = createCopySetup({
+    state,
+    git,
+    runner: {
+      cancel: (id) => runner.cancel(id),
+    },
+    teardown: delivery.copyTeardown,
+    signIn: passAppSignIn,
+    daemonPort: () => listenPort ?? opts.port,
+    onWorkQueued: () => {
+      delivery.onWorkQueued();
+    },
+    clock,
+    logger: logger.child({ component: 'copy-setup' }),
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
+  });
+  const passCopyDeps: PassCopyDeps = {
+    apps: passApps,
+    setup: copySetup,
+    stopCaptures: (passId) => pictures?.dropPass(passId) ?? Promise.resolve(),
+  };
+  const passAppsStopped = new AbortController();
+  const passCopies = createPassCopyRuns(delivery, passCopyDeps);
+  const passOpenDeps: PassOpenWithCopyDeps = {
     leaseMs: opts.leaseMs ?? DEFAULTS.leaseMs,
     putBack: (input) => putBackKeptWork(passWork, input),
+    copies: passCopies,
   };
   // Close Pass, its steps under the delivery key with its gate and pull request through 7b's seam;
   // a pass whose pull request merged while it was open closes by itself, its unfinished pages
@@ -3045,19 +3163,41 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...passTakeOuts,
     ship: passShip,
     gateWhere: (pass) => closeGateOf(passGateKind(getProject(state.db, pass.projectId))),
-    openFollowOn: (input) => openPass(delivery, input, passOpenDeps),
+    afterLanding: (passId, range, signal) =>
+      afterPassLanding(delivery, passId, range.from, range.to, signal),
+    retireCopy: (passId) => passCopies.retire(passId),
+    holdShips: () => updateDrain.draining,
+    carriedOver: (passId) => {
+      queuePassSettle(delivery, passId, settleClosedPass);
+    },
+    openFollowOn: async (input) => {
+      const opened = await openPass(delivery, input, passOpenDeps);
+      // Nobody is at the start page to be asked, so a project with Allow localhost off gets its one card.
+      const project = getProject(state.db, input.projectId);
+      if (!project.sandboxLoopback && project.appUrl !== null)
+        raisePassLocalhostCard({ inbox }, project);
+      return opened;
+    },
   });
   const unsubscribeMergedPasses = subscribeMergedPasses(bus, state.db, passCloses);
   // Abandon Pass stops what ships for the pass first: its pull request's checks and its close.
+  const passEditorOpens: OpenInEditorDeps = {
+    db: state.db,
+    setting: () => sessionsSettings(state.db).editorApp,
+    lookup: createEditorLookup(),
+    opener: opts.folderOpener ?? createFolderOpener(),
+  };
   const passAbandons: AbandonDeps = {
     ...passTakeOuts,
     stopShip: async (passId) => {
       await passShip.stopPassChecks(passId);
       await passCloses.abort(passId);
     },
+    stopCopy: (passId) => passCopies.stop(passId),
+    retireCopy: (passId) => passCopies.retire(passId),
   };
   // Each open pass goes on from its rows: its folder card, a put-back, take-outs and sign-offs cut short.
-  await resumePassWork(passTakeOuts);
+  await resumePassWork(passTakeOuts, passCopies);
   // The previous daemon's claim waits ended with it; their cards would name holders nobody waits for.
   withdrawStaleClaimWaits(state, inbox);
   // Nor does a chat's or Plan's session wait on a card from before: its call ended with the daemon.
@@ -3104,14 +3244,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       : browserHost
         ? createPlaywrightCamera(browserHost, logger.child({ component: 'pictures' }))
         : refusedCamera('This daemon takes no pictures');
+  cameraReady.resolve(pictureCamera);
   const prepareBrowser =
     opts.pictures?.kind === 'given'
       ? opts.pictures.prepare
       : () => {
           void browserHost?.prepare();
         };
-  // The project's dev server, while a pass is open and its preview command is set: run under the
-  // gate's sandbox, as the dev login is, its processes in a ledger as the browser's are.
+  // The project's dev server in Your folder, kept up while a hold wants it (pictures of a task outside a
+  // pass): run under the gate's sandbox, as the dev login is, its processes in a ledger as the browser's are.
   preview = startPreview({
     state,
     bus,
@@ -3159,6 +3300,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
   for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
   pictures = startPictures({
+    changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     onNoAnswer: (projectId) => {
       void previewNow.lost(projectId);
@@ -3215,6 +3357,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   let copyRecheck = clock.setTimeout(function recheckCopies() {
     try {
       shipper.recheckCopies();
+      passCloses.recheck();
     } catch (error) {
       logger.warn({ err: error }, 'separate copy landings not rechecked');
     } finally {
@@ -3563,25 +3706,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     log: logger.child({ component: 'linear-issue-match' }),
   });
   const linearImport = createLinearImport({ state, chat, signIns: linearSignIns });
-  const openWhenBusyDeps: OpenWhenBusyDeps = {
-    folderHold,
-    pendingOpens,
-    stopChatForOpen: (chatId) => chat.stopForOpen(chatId),
-    logger: logger.child({ component: 'pass-open' }),
-    draining: () => updateDrain.draining,
-    notify: (projectId, name, title, body) => {
-      inbox.notice({
-        tier: CardTier.Notice,
-        projectId,
-        taskId: null,
-        // A pass that waited has no id yet, so its name tells one open from another.
-        key: `pass-open-failed:${name.slice(0, 120)}`,
-        tone: 'warning',
-        line: title,
-        body,
-      });
-    },
-  };
   const services = createServices({
     state,
     watchpointCoverage,
@@ -3716,7 +3840,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       work: chatWork,
       takeover,
       folderHold,
-      pendingOpens,
       changes: createChatChanges({ state, git }),
       titleRow: createTitleRowGit({
         state,
@@ -3743,6 +3866,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     pictures,
     preview: previewNow,
+    passApps,
     daemonPort: () => listenPort,
     thread,
     attachments: {
@@ -3757,13 +3881,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     starter,
     sizing,
     sizingWaitMs: opts.sizingWaitMs ?? JUDGE_TIMEOUT_MS,
-    openWhenBusy: openWhenBusyDeps,
     openPass: (input) => openPass(delivery, input, passOpenDeps),
-    checkPassOpen: (input) => {
-      checkPassOpen(state.db, input);
-    },
     takeOut: (input) => takeOut(passTakeOuts, input),
     abandonPass: (passId) => startAbandon(passAbandons, passId),
+    openPassInEditor: (passId, signal) => openPassInEditor(passEditorOpens, passId, signal),
+    retryPassCopy: (passId) => {
+      retryPassCopy(delivery, passCopies, passId);
+    },
     joinPass: (passId, input) => joinPass(delivery, passId, input, passOpenDeps),
     discardKeptWork: (taskId) => discardKeptWork(passWork, taskId),
     passPullRequests,
@@ -3933,17 +4057,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         drain: {
           begin: (since) => {
             updateDrain.begin(since);
-            // An open that waits for chats' turns would hold the update's wait on 10db's jobs for good.
-            for (const { projectId, name } of pendingOpens.cancelAll())
-              inbox.notice({
-                tier: CardTier.Notice,
-                projectId,
-                taskId: null,
-                key: `pass-open-cancelled:${name.slice(0, 120)}`,
-                tone: 'info',
-                line: `Pass ‘${name}’ was cancelled for 10db’s update`,
-                body: 'It was waiting for chats’ turns to end. Open it again once the update is done.',
-              });
           },
           end: () => {
             updateDrain.end();
@@ -4219,6 +4332,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sockets: deviceSockets,
     skillVersion: agentSkill.shippedVersion(),
     devUiOrigin: opts.devUiOrigin ?? null,
+    devUiOrigins: () => devUiOrigins(db, opts.devUiOrigin ?? null),
     // Only when a dev UI is opted in; it reads and nothing else, and outlives a restart.
     devUi: opts.devUiOrigin ? { token: devUiToken(opts.dataDir), mayRead: devUiMayRead } : null,
     selfUpdate: selfUpdateServices,
@@ -4289,6 +4403,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       pictures: picturesNow,
       serveWorktree: (input) =>
         worktreePreviews.serve({ ...input, avoid: listenPort === null ? [] : [listenPort] }),
+      copySetup,
       signInSetup: {
         check: (projectId, command) => pictures.checkDevLogin(projectId, command),
         save: async (projectId, devLoginCommand) => {
@@ -4372,6 +4487,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const port = (server.address() as AddressInfo).port;
   listenPort = port;
   listening.resolve(port);
+  // A pass whose copy was ready has no app running after a restart: each starts again, keeping its port when free.
+  for (const pass of listLivePasses(state.db))
+    if (pass.copy.state === PassCopyState.Ready)
+      void passApps.ensure(pass.id, passAppsStopped.signal).catch((error: unknown) => {
+        logger.warn({ passId: pass.id, err: error }, 'a pass app could not be started again');
+      });
   // A move the restart interrupted finishes now that the server answers; its starts were held meanwhile.
   void chatWork.finishMoves();
   const url = `http://127.0.0.1:${String(port)}`;
@@ -4541,6 +4662,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await appStart?.stop();
       // The dev server 10db started ends with it; a builder's own is never 10db's to stop.
       await preview?.stop();
+      // The copy runs and the app starts are aborted before each app stops, so a start cut short by
+      // shutdown reads as stopped, not failed, and goes on after the restart (spec §10).
+      passCopies.stopAll();
+      passAppsStopped.abort();
+      // Every app it holds, not only a live pass's: an abandoned or closed pass's app is still running.
+      await passApps.stopAll();
       await worktreePreviews.stop();
       // Each live eval run ends `interrupted` and its stop command runs, before the store closes. The
       // sweeps ended at the top of the stop, so none starts a step once its run is interrupted.

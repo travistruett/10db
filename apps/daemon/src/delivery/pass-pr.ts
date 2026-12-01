@@ -25,7 +25,6 @@ import {
   getTaskScreenRow,
   getWorkstream,
   listPassTasks,
-  listTaskScreens,
   setPassNotice,
   setPassPullRequest,
   type DbReader,
@@ -35,12 +34,14 @@ import { ghCall, networkCall, pushCall, type DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 import { shipCheck } from './local-check';
 import { createPassChecks } from './pass-checks';
+import { projectAtCheckout } from './checkout';
+import { passCheckout } from './pass-copy';
 import type { PassSlackPost } from './slack-picture-post';
 import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-review';
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
 import { reviewHasUnread } from './review-left';
 import { readPrTemplate } from './pr-template';
-import { picturePlan, picturesSection } from './pr-pictures';
+import { pageScreensOf, picturePlan, pictureNotes, picturesSection } from './pr-pictures';
 import { signedOffTasks } from './pass-signed-off';
 import { passPrBody, prTitle, titlePrefix, type PassPrCheck } from './pr-text';
 import { gateInScratch, type ScratchGateDeps } from './scratch-gate';
@@ -57,7 +58,7 @@ export interface PassShipDeps {
   gatePassTip(i: {
     passId: PassId;
     sha: string;
-    where: 'scratch' | 'folder';
+    where: 'scratch' | 'copy';
     signal: AbortSignal;
   }): Promise<{
     passed: boolean;
@@ -118,7 +119,7 @@ export function passGateKind(project: ProjectDto): PassPullRequestGate {
   if (shipCheck(project) === null) return PassPullRequestGate.None;
   return project.delivery === Delivery.PullRequest
     ? PassPullRequestGate.Scratch
-    : PassPullRequestGate.FolderAtClose;
+    : PassPullRequestGate.CopyAtClose;
 }
 
 /**
@@ -181,7 +182,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     switch (passGateKind(project)) {
       case PassPullRequestGate.None:
         return { kind: 'none' };
-      case PassPullRequestGate.FolderAtClose:
+      case PassPullRequestGate.CopyAtClose:
         return { kind: 'folder_at_close', command: command ?? '' };
       case PassPullRequestGate.Scratch:
         return { kind: 'scratch', command: command ?? '', sha, state: 'unknown' };
@@ -199,7 +200,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
   async function gatePassTip(i: {
     passId: PassId;
     sha: string;
-    where: 'scratch' | 'folder';
+    where: 'scratch' | 'copy';
     signal: AbortSignal;
   }): Promise<{
     passed: boolean;
@@ -212,23 +213,37 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     const { pass, batch, project } = placeOf(i.passId);
     const command = shipCheck(project)?.command ?? '';
     const beforeStart = () => Promise.resolve(deps.holdShips?.() !== true);
-    if (i.where === 'folder') {
-      const result = await runGate(deps, batch, project, i.signal, beforeStart);
-      if (result === null)
-        return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
-      const dirty = await deps.git.changedPaths(project.repoPath);
-      const passed = result.exitCode === 0;
-      checked.set(pass.id, { kind: 'folder', command, passed, dirty });
-      // Only a close gates in the folder: its failure's notice is the close's to write, once the
-      // pass has reopened.
-      if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
-      return {
-        passed,
-        aborted: false,
-        logPath: result.logPath,
-        tail: result.tail,
-        dirtyNamed: dirty,
-      };
+    if (i.where === 'copy') {
+      // The copy counts only while it is clean at the tip before the gate and after it: a gate that
+      // writes tracked files, or a copy that moved, checked something other than the commit that lands.
+      const copy = passCheckout(db, pass);
+      const cleanAtTip = async (): Promise<boolean> =>
+        (await deps.git.head(copy)) === i.sha && (await deps.git.changedPaths(copy)).length === 0;
+      if (await cleanAtTip()) {
+        const result = await runGate(
+          deps,
+          batch,
+          projectAtCheckout(project, copy),
+          i.signal,
+          beforeStart,
+        );
+        if (result === null)
+          return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+        if (await cleanAtTip()) {
+          const passed = result.exitCode === 0;
+          checked.set(pass.id, { kind: 'folder', command, passed, dirty: [] });
+          // Only a close gates in the copy: its failure's notice is the close's to write, once the
+          // pass has reopened.
+          if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
+          return {
+            passed,
+            aborted: false,
+            logPath: result.logPath,
+            tail: result.tail,
+            dirtyNamed: [],
+          };
+        }
+      }
     }
     const ran = await gateInScratch(deps, {
       batch,
@@ -292,13 +307,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
   async function picturesFor(passId: PassId, repo: string, signal: AbortSignal): Promise<string> {
     const { pass, project } = placeOf(passId);
     if (!project.prPictures) return '';
-    const plan = picturePlan(
-      signedOffTasks(db, passId).map((task) => ({
-        title: task.title,
-        screens: listTaskScreens(db, task.id),
-      })),
-    );
-    if (plan.length === 0) return '';
+    const pages = signedOffTasks(db, passId).map((task) => pageScreensOf(db, task));
+    const plan = picturePlan(pages);
+    const notes = pictureNotes(pages);
+    if (plan.length === 0) return picturesSection(repo, '', plan, notes);
     try {
       const email = await deps.gh.noreplyEmail(ghCall(deps, signal));
       const files = plan
@@ -319,7 +331,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         `10db-pictures/${pass.id}`,
         pushCall(deps, signal),
       );
-      return picturesSection(repo, sha, plan);
+      return picturesSection(repo, sha, plan, notes);
     } catch (error) {
       deps.logger.warn(
         { passId, error: message(error) },
@@ -462,7 +474,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       (await deps.git.filesChangedBetween(repo, base, pushed)).length === 0
     )
       await deps.git.mergeKeepingTree({
-        repo,
+        repo: passCheckout(db, pass),
         branch,
         theirs: base,
         message: `Merge ${batch.baseBranch}, which holds the merged pull request of pass "${pass.name}", into ${branch}`,

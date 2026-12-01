@@ -84,6 +84,10 @@ import type {
   PassCloseRequest,
   PassId,
   PassNotice,
+  PassCopyState,
+  PassCopyStep,
+  PassLandStep,
+  PassLandWait,
   PassPreview,
   PassPreviewMarkId,
   PassState,
@@ -143,6 +147,7 @@ import type {
   TaskId,
   TaskScreenId,
   ScreenKind,
+  RoutePictureVerdict,
   ScreenTheme,
   ScreenViewport,
   ScreensMatrix,
@@ -363,6 +368,8 @@ export const projects = sqliteTable('projects', {
   appUrl: text('app_url').$type<AppUrl>(),
   /** Prints the address that signs the browser for pictures in; null when the app needs no sign-in. */
   devLoginCommand: text('dev_login_command'),
+  /** A CSS selector that shows once a page has loaded; a picture waits for it. Null when the project has not said. */
+  readySelector: text('ready_selector'),
   /** Serves the app at its address while a pass is open; null when the builder runs it. */
   previewCommand: text('preview_command'),
   /** Brings the dev stack up when a picture or the dev login finds the app address down; null when the builder keeps it up. */
@@ -613,6 +620,13 @@ export const tasks = sqliteTable(
     keptBaseSha: text('kept_base_sha'),
     /** The pass that made this task for a page; null for a task the builder or a goal made. */
     madeByPassId: text('made_by_pass_id')
+      .$type<PassId>()
+      .references((): AnySQLiteColumn => passes.id),
+    /**
+     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
+     * that pass's copy, never listed on the Board. Null for every other task.
+     */
+    copySetupPassId: text('copy_setup_pass_id')
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
     /** The tracker the task's issue is in (`ExternalKind`); null for a task made by hand. */
@@ -2531,6 +2545,40 @@ export const passes = sqliteTable(
     checkPidStart: text('check_pid_start'),
     /** How the pass's last judged page load went (spec §8.2); null before any. */
     preview: text('preview').$type<PassPreview>(),
+    /**
+     * The pass's own copy of the repository (spec §3). Null while the pass has no copy; the copy's
+     * folder is the batch's `worktree_path`.
+     */
+    copyId: text('copy_id').$type<CopyId>(),
+    /** Where the copy stands; `gone` while the pass has none. */
+    copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
+    /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
+    copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
+    /** The step that failed; null unless the copy is `failed`. */
+    copyFailedStep: text('copy_failed_step').$type<PassCopyStep>(),
+    /** One plain sentence about why the copy failed. */
+    copyProblem: text('copy_problem'),
+    /** What 10db tried, one plain line each; a JSON array of strings. */
+    copyTried: text('copy_tried', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** The last lines of the failed step's output, masked. */
+    copyTail: text('copy_tail'),
+    /** The port the copy's app answers on, once picked. */
+    appPort: integer('app_port'),
+    appUrl: text('app_url').$type<AppUrl>(),
+    /** The teardown command pinned at the start commit, and the commit it was read at. */
+    teardownCommand: text('teardown_command'),
+    teardownSha: text('teardown_sha'),
+    /** A local close's landing (spec §6.4); all null while the pass is not landing. */
+    landStep: text('land_step').$type<PassLandStep>(),
+    landBase: text('land_base'),
+    landCandidate: text('land_candidate'),
+    landAttempt: integer('land_attempt'),
+    landWait: text('land_wait').$type<PassLandWait>(),
+    landWaitDetail: text('land_wait_detail', { mode: 'json' }).$type<string[]>(),
+    landRetryAt: text('land_retry_at'),
     openedAt: text('opened_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -2541,25 +2589,6 @@ export const passes = sqliteTable(
       .on(t.projectId)
       .where(sql`state IN ('OPEN', 'CLOSING', 'ABANDONING')`),
   ],
-);
-
-/**
- * The folder's dirt when a pass opened: each path that differed from its start, with the hash of its
- * content on disk, or null for a file deleted from the folder. The content itself is held by an
- * unsigned commit at `refs/10db/passes/<pass id>/dirt`. A record, written once.
- */
-export const passDirt = sqliteTable(
-  'pass_dirt',
-  {
-    passId: text('pass_id')
-      .$type<PassId>()
-      .notNull()
-      .references(() => passes.id),
-    path: text('path').notNull(),
-    blob: text('blob'),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.passId, t.path] })],
 );
 
 /**
@@ -2783,6 +2812,17 @@ export const taskScreens = sqliteTable(
     storedPath: text('stored_path').notNull(),
     /** The pass turn's kept commit, or the folder's HEAD, the picture was taken at. */
     keptSha: text('kept_sha'),
+    /** The page was ready when the picture was taken (`pictures/page-ready.ts`); an unsettled before or after is never paired or sent. */
+    settled: integer('settled', { mode: 'boolean' }).notNull().default(true),
+    /** Why it did not settle; null when it did. */
+    settleReason: text('settle_reason'),
+    /** The date the page read all through the shot; its after reads the same one, so relative times match. */
+    pageTime: text('page_time'),
+    /** The grid cells that moved by themselves while it settled, ignored when it is compared. */
+    motionCells: text('motion_cells', { mode: 'json' })
+      .$type<number[]>()
+      .notNull()
+      .default(sql`'[]'`),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),
@@ -2797,6 +2837,20 @@ export const taskScreens = sqliteTable(
     index('task_screens_sha_idx').on(t.sha256),
   ],
 );
+
+/**
+ * What a task's after pictures came to (`TaskPictureVerdict`), made once when its after capture ends and
+ * keyed to the newest after; a reopened task's new after replaces it.
+ */
+export const taskPictureVerdicts = sqliteTable('task_picture_verdicts', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id),
+  afterId: text('after_id').$type<TaskScreenId>().notNull(),
+  routes: text('routes', { mode: 'json' }).$type<RoutePictureVerdict[]>().notNull(),
+  computedAt: text('computed_at').notNull(),
+});
 
 /**
  * A mock-up drawn and its page shot as it is now, kept with the verdict (plan-in-sessions spec §4): one row

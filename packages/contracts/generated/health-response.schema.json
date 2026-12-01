@@ -34,6 +34,13 @@
         "string",
         "null"
       ]
+    },
+    "devUiOrigins": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

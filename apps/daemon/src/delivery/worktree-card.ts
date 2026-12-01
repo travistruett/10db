@@ -5,7 +5,7 @@ import {
   type InboxItemDto,
   type ProjectId,
 } from '@10db/contracts';
-import { getBatch, getBatchRow, getLocalCopy, getProject, patchBatch } from '@10db/db';
+import { getBatch, getBatchRow, getLocalCopy, getProject, passOfBatch, patchBatch } from '@10db/db';
 import { z } from 'zod';
 import { returnCheckout } from './checkout-return';
 import { switchToBatchBranch } from './checkout-switch';
@@ -24,6 +24,7 @@ import { handMadeCards } from './hand-made-cards';
 import { removeMergedHandMade } from './hand-made-worktrees';
 import { jobKey, JobQueue } from './jobs';
 import type { BatchStarter } from './start';
+import { finishPassRetirement, retirePassCopy } from './pass-retire';
 import { retireWorktree } from './worktree-cleanup';
 import { deleteStrayDirectory } from './worktree-leftover';
 import { removeOrphanedWorktree } from './worktree-sweep';
@@ -118,8 +119,13 @@ export function createWorktreeCardAnswers(
       case 'teardown': {
         if (answer.choice !== WorktreeChoice.Retry) return;
         const batch = getBatch(ctx.state.db, offer.batchId);
+        const pass = passOfBatch(ctx.state.db, batch.id);
         ctx.jobs.run(jobKey(batch, JobQueue.Ship), (signal) =>
-          retireCopy(ctx, offer.batchId, signal).then(() => undefined),
+          // A pass's copy is torn down by the pass's own retire; its app stopped with the first try.
+          (pass === undefined
+            ? retireCopy(ctx, offer.batchId, signal)
+            : retirePassCopy(ctx, {}, pass.id, signal)
+          ).then(() => undefined),
         );
         return;
       }
@@ -134,6 +140,8 @@ export function createWorktreeCardAnswers(
             // A copy's retirement ends with its ref and journal, which only `retireCopy` writes.
             if (getLocalCopy(ctx.state.db, offer.batchId) !== null)
               await finishCopyRetirement(ctx, offer.batchId);
+            const pass = passOfBatch(ctx.state.db, offer.batchId);
+            if (pass !== undefined) await finishPassRetirement(ctx, pass.id);
           } catch (error) {
             ctx.logger.warn(
               { batchId: offer.batchId, err: message(error) },

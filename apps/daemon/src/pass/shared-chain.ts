@@ -33,7 +33,7 @@ import {
   type AcquireResult,
   type DbReader,
 } from '@10db/db';
-import { claimScopeOf } from '../delivery';
+import { claimScopeOf, passCheckout } from '../delivery';
 import type { Logger } from '../log';
 import {
   GitTrustError,
@@ -96,7 +96,7 @@ export async function keepHold(
     return { seq: hold.seq, sha: kept?.sha ?? null, made: false, paths: kept?.paths ?? [] };
   const pass = getPass(db, hold.passId);
   const task = getTask(db, hold.taskId);
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   await onPassBranch(deps, pass, repo);
   const record = holdRecord(db, hold.claimId);
   const changed = await sharedPathsDiffering(deps, {
@@ -269,7 +269,7 @@ export async function landSharedChanges(
 ): Promise<LandedShared[]> {
   const db = deps.state.db;
   const pass = getPass(db, i.passId);
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const changes = new Map(listSharedChanges(db, pass.id).map((c) => [c.seq, c]));
   const open = new Set(openHolds(db, pass.id).map((h) => h.seq));

@@ -1,12 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { PassStartDto, type ProjectInput } from '@10db/contracts';
 import { acquireClaims, insertWorkstream } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { passStartPreview, type PassStartDeps } from './start-preview';
 
-// Workbench spec §4.2: what Start Pass shows before a pass opens, read from the folder and the rows.
+// Workbench spec §4.2: what Start Pass shows before a pass opens, read from the project and the rows.
 
 const PROJECT: Partial<ProjectInput> = {
   areas: [
@@ -37,24 +35,14 @@ function preview(): Promise<PassStartDto> {
   return passStartPreview(deps, h.project.id).then((dto) => PassStartDto.parse(dto));
 }
 
-function write(path: string, content: string): void {
-  const file = join(h.repo, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
-
 describe('the Start Pass preview', () => {
-  it("lists each page with its route, last change, the folder's changed files and its holder, and the rest counted", async () => {
+  it('lists each page with its route, last change and its holder', async () => {
     harness();
     h.commit('src/settings/page.tsx', 'settings\n');
     h.commit('src/shared.ts', 'shared\n');
     const settingsAt = new Date(
       h.git$('log', '-1', '--format=%cI', '--', 'src/settings'),
     ).toISOString();
-    write('src/settings/page.tsx', 'changed\n');
-    write('src/settings/new.tsx', 'new\n');
-    write('src/shared.ts', 'changed\n');
-    write('README.md', 'notes\n');
     const holder = h.addTask('People: tidy', { areas: ['people'] });
     h.state.write((ctx) => {
       const ws = insertWorkstream(ctx, holder.id, {
@@ -76,7 +64,6 @@ describe('the Start Pass preview', () => {
         label: 'Settings',
         route: '/settings',
         lastChangedAt: settingsAt,
-        uncommitted: 2,
         heldBy: null,
       },
       {
@@ -84,7 +71,6 @@ describe('the Start Pass preview', () => {
         label: 'People',
         route: '/people',
         lastChangedAt: null,
-        uncommitted: 0,
         heldBy: { taskId: holder.id, title: 'People: tidy' },
       },
       {
@@ -92,11 +78,9 @@ describe('the Start Pass preview', () => {
         label: 'Billing',
         route: null,
         lastChangedAt: null,
-        uncommitted: 0,
         heldBy: null,
       },
     ]);
-    expect(dto.otherUncommitted).toBe(2);
     expect(dto.refusal).toBeNull();
   });
 });

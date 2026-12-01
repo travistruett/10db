@@ -356,6 +356,8 @@ export interface ApiDeps {
   readonly skillVersion?: string | null;
   /** The browser origin opted in as 10db's own dev UI, for `/health`; absent when none is. */
   readonly devUiOrigin?: string | null;
+  /** Every origin that is 10db's own dev UI now (`devUiOrigins`), read at each request. */
+  readonly devUiOrigins?: () => ReadonlySet<string>;
   /**
    * 10db's own dev UI: its read-only token and what that token may reach (`devUiMayRead`); absent
    * when no dev UI origin is opted in.
@@ -590,7 +592,7 @@ export function createApp(deps: ApiDeps) {
           port === null
             ? []
             : [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`, `[::1]:${String(port)}`],
-        origins: deps.allowedOrigins,
+        origins: [...new Set([...deps.allowedOrigins, ...(deps.devUiOrigins?.() ?? [])])],
       };
     },
     hostLogin: () => deps.share.hostLogin(),
@@ -691,6 +693,7 @@ export function createApp(deps: ApiDeps) {
               startedAt: deps.startedAt.toISOString(),
               commit: deps.commit ?? null,
               devUiOrigin: deps.devUiOrigin ?? null,
+              devUiOrigins: [...(deps.devUiOrigins?.() ?? [])],
             }),
       ),
     )
@@ -1859,11 +1862,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .delete('/projects/:projectId/pending-open', async (c) => {
-      const projectId = ProjectId.parse(c.req.param('projectId'));
-      deps.services.cancelPendingOpen(projectId);
-      return c.json(await deps.services.projectFolder(projectId));
-    })
     .get('/passes/:passId', (c) =>
       c.json(deps.services.passView(PassId.parse(c.req.param('passId')))),
     )
@@ -1890,6 +1888,14 @@ export function createApp(deps: ApiDeps) {
     .post('/passes/:passId/abandon', async (c) =>
       c.json(await deps.services.abandonPass(PassId.parse(c.req.param('passId')))),
     )
+    .post('/passes/:passId/copy/retry', (c) => {
+      deps.services.retryPassCopy(PassId.parse(c.req.param('passId')));
+      return c.body(null, 202);
+    })
+    .post('/passes/:passId/open-in-editor', async (c) => {
+      await deps.services.openPassInEditor(PassId.parse(c.req.param('passId')), c.req.raw.signal);
+      return c.body(null, 204);
+    })
     // The Workbench's own routes (Workbench spec §4). Only the live list of passes is served.
     .get(
       '/passes',

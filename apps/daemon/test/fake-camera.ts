@@ -92,6 +92,9 @@ export class FakeCamera implements PageCamera {
             ? 'the app did not answer'
             : null,
       cameraFailed,
+      settled: !cameraFailed && outcome !== 'failed' && outcome !== 'no_answer',
+      settleReason: null,
+      motionCells: [],
     };
   }
   /** An element cropped: a small PNG. */
@@ -110,6 +113,9 @@ export class FakeCamera implements PageCamera {
       overlayText: null,
       reason: null,
       cameraFailed: false,
+      settled: true,
+      settleReason: null,
+      motionCells: [],
     });
   }
   signIn(input: { url: string }): Promise<never> {

@@ -1,4 +1,3 @@
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import {
   APP_URL_VARIABLE,
@@ -10,6 +9,7 @@ import {
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { freePort as anyFreePort } from './free-port';
 import { answers as defaultAnswers } from './probe';
 import { addressOnPort, commandOnPort } from './worktree-port';
 
@@ -90,21 +90,6 @@ interface Run {
   readonly ledger: PreviewLedger | null;
 }
 
-/** A loopback port the system had free a moment ago. */
-function systemFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      server.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
-
 const portOf = (appUrl: string): number => {
   const url = new URL(appUrl);
   return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
@@ -121,7 +106,7 @@ const pause = (ms: number): Promise<void> =>
 export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePreviews {
   const timing = { ...DEFAULT_TIMING, ...deps.timing };
   const answers = deps.answers ?? defaultAnswers;
-  const freePort = deps.freePort ?? systemFreePort;
+  const freePort = deps.freePort ?? (() => anyFreePort(null));
   const log = deps.logger;
   const runs = new Set<Run>();
   const life = { stopping: false };

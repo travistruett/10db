@@ -34,21 +34,6 @@
         ]
       }
     },
-    "folder": {
-      "type": "object",
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "returned": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "branch",
-        "returned"
-      ]
-    },
     "droppedShared": {
       "type": "array",
       "items": {
@@ -83,7 +68,6 @@
     "reverted",
     "stays",
     "left",
-    "folder",
     "droppedShared",
     "pullRequestLeftOpen"
   ]

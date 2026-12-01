@@ -42,6 +42,7 @@ its own one-second retries can't fire, and the host's `/health` refused until th
 flight can't reach the stand-in first and take the Retry button away) Retry's own `/health` reaches the restarted stand-in; a faked newer `/health` shows which side is older. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
 `prepare.ts` builds `dist-app/` first. It stops sharing and revokes the devices when it ends.
+`run-playwright.ts` runs Playwright with the caller's arguments, then fails the run when a process still has its working directory in the run's folder (`leftover-apps.ts`): a pass's app must end with the daemon.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:
 `window-csp.spec.ts` (the window's content policy stops an outside image and any connection but loopback and a

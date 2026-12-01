@@ -28,7 +28,7 @@ describe('checkCloseRequest', () => {
         ],
       },
     ],
-    unowned: [{ path: 'docs/new.md', added: 1, removed: 0, fromBeforePass: false }],
+    unowned: [{ path: 'docs/new.md', added: 1, removed: 0 }],
     foreignCommits: [],
     summary: '',
     gate: { where: 'none', consequence: null },

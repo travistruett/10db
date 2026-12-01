@@ -15,6 +15,7 @@ import {
 import {
   applyTaskSizing,
   clearSizingOwed,
+  copySetupPassOf,
   getAccountRow,
   getGoal,
   getJudgeConfig,
@@ -380,6 +381,8 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const id = TaskId.safeParse(event.entityId);
     if (!id.success) return;
     try {
+      // A pass copy's setup task is planned as it is made; no judge sizes it.
+      if (copySetupPassOf(deps.state.db, id.data) !== null) return;
       const judge = judgeAvailable(id.data);
       const fingerprint = sizeByRulesNow(id.data, judge);
       if (fingerprint !== null && judge) enqueue(id.data, fingerprint);

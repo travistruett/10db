@@ -12,6 +12,20 @@
         "iterm",
         "copy"
       ]
+    },
+    "editorApp": {
+      "type": "string",
+      "enum": [
+        "default",
+        "cursor",
+        "vscode",
+        "zed",
+        "windsurf",
+        "sublime",
+        "nova",
+        "bbedit",
+        "finder"
+      ]
     }
   },
   "additionalProperties": false

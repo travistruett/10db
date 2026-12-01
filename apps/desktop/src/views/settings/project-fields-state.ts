@@ -80,6 +80,8 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.devLoginCommand === seed.devLoginCommand
         ? next.devLoginCommand
         : current.devLoginCommand,
+    readySelector:
+      current.readySelector === seed.readySelector ? next.readySelector : current.readySelector,
     previewCommand:
       current.previewCommand === seed.previewCommand ? next.previewCommand : current.previewCommand,
     appStartCommand:

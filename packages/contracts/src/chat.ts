@@ -113,11 +113,28 @@ export const ConversationFilesQuery = z.strictObject({
 });
 export type ConversationFilesQuery = z.infer<typeof ConversationFilesQuery>;
 
+/** The app Open in Editor opens a pass's copy in; `default` is Launch Services' choice for source files. */
+export const EditorApp = {
+  Default: 'default',
+  Cursor: 'cursor',
+  VsCode: 'vscode',
+  Zed: 'zed',
+  Windsurf: 'windsurf',
+  Sublime: 'sublime',
+  Nova: 'nova',
+  BBEdit: 'bbedit',
+  Finder: 'finder',
+} as const;
+export type EditorApp = (typeof EditorApp)[keyof typeof EditorApp];
+export const EditorAppSchema = z.enum(EditorApp);
+
 /** Settings › Sessions. */
 export const SessionsSettingsDto = z.object({
   notifyReplies: z.boolean(),
   /** A value that is not one of the three choices reads as Terminal. */
   terminalApp: TerminalAppSchema.catch(TerminalApp.Terminal),
+  /** A value that is not one of the choices reads as the default. */
+  editorApp: EditorAppSchema.catch(EditorApp.Default),
 });
 export type SessionsSettingsDto = z.infer<typeof SessionsSettingsDto>;
 
@@ -125,5 +142,6 @@ export type SessionsSettingsDto = z.infer<typeof SessionsSettingsDto>;
 export const SessionsSettingsPatch = z.strictObject({
   notifyReplies: z.boolean().optional(),
   terminalApp: TerminalAppSchema.optional(),
+  editorApp: EditorAppSchema.optional(),
 });
 export type SessionsSettingsPatch = z.infer<typeof SessionsSettingsPatch>;

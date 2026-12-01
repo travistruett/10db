@@ -18,8 +18,8 @@
   shell behind `TENDB_LIVE_BROWSER=1`, never in CI; a bump of `BROWSER_PIN` or `playwright-core` passes it first.
 - `pictures/`'s service (Workbench spec §10-§13): `startPictures` (`pictures.ts`) starts after recovery and drives
   one capture queue (`capture-queue.ts`, a pure step over §3.2 of the plan: one load at a time; a newer turn
-  picture replaces the waiting one; the page's next turn, a take-out, a pass entering CLOSING or ABANDONING and a
-  changed app address abort a load, and nothing of an aborted load is written; a closing or abandoning pass's
+  picture replaces the waiting one; the page's next turn, a take-out, a pass entering ABANDONING and a
+  changed app address abort a load, and nothing of an aborted load is written; an abandoning pass's
   afters wait until it leaves that state; while the browser is fetched or checked, as start-up does when a live
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
   starts ahead of every other request, since its task's launch waits on it only so long; an after dropped by a
@@ -110,6 +110,16 @@
   file only pruned rows name is deleted, a failed removal included; befores and afters are kept. `TaskScreensDto.fromGoal` holds, for a task in
   a goal, the newest after (else before) each other task of the goal kept on its page route.
 - On-demand pictures for a design check (`decisions/2026-11-20-design-review-shows-the-app-to-the-sessions-model.md`): `PageCamera.drawHtml` draws a mock-up's HTML (`mockupDocument` and `MOCKUP_CSP` from `@10db/contracts`, the one copy the window's iframe also reads) in a context with JavaScript off, no proxy reach (`reach` null: only `about:blank` and `data:` pass, the proxy refuses everything) and every other request refused; the live case in `browser.live.test.ts` holds all four layers at once, so no single layer's loss turns it red. `Pictures.shootNow` shoots the routes in the first viewport and theme of the project's matrix, signed in as a capture is, through the host's one-at-a-time `use`, after `holdApp` (the preview's `hold`) says the app answers; it answers `{ shots, missing }` with each missing route's reason, and keeps files only (`writePicture`), no task row. `drawMockup` caches the drawn PNG in memory by the hash of HTML, viewport and theme. `design_checks` rows (`checkShotsOf`, `design-shots.ts`) name their files, so `removeUnnamed` also asks `designCheckNames`; `prune.ts` deletes a check 14 days after its task is done or cancelled, or, with no task (a Design review), 14 days after it was made. `GET /tasks/:taskId/design-checks`, `/design-checks/:checkId/mockup` and `/shots/:index` are refused to screens.
+- A pass page's pictures, a before included, are taken at its pass's copy: `resolveSite`, capture's skip and
+  `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
+  the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
+  holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
+  stands until the close ends; the retire drops (`dropPass`, the queue's `pass_dropped`) any such capture still
+  queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
+  in at the live pass's copy, under its own storage state. A shot at an origin `devUiOrigins`
+  (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
+  and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's
+  or another project's copy is never in it.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app sets `copyAppCommand`. `resolveSite` (`pictures.ts`) gives every picture but a before of a
   task whose copy stands (`copyOfTask`, `copy-task.ts`: not Landed, Retiring or Retired, with a worktree) the
@@ -119,7 +129,7 @@
   runs in the copy's folder with `TENDB_COPY_ID` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; every dev login
   gets `TENDB_APP_URL`, which `sandbox/env-allowlist.ts` lets through), and its state is
   `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
-  since a localhost cookie is shared by every port, and a changed copy app command forgets them too. With the
+  since a localhost cookie is shared by every port, and a changed copy app command forgets them too. A pass's copy runs the same command with the port 10db picked (`runCopyApp`'s `app`: `PORT`, and its tracked env files open); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a command that fails logs a warning and the after comes at SHIPPED, in the shared app. A copy task keeps one
   after: a capture of one that has an after does nothing. `shootNow` takes the task's id (`check_design` passes
@@ -130,9 +140,39 @@
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the
   project's one Inbox card. Absent, nothing is checked.
-- `PicturesDeps.onAfterCapture` is told, for every After capture of a task outside a pass that was not stopped,
-  which task it was (what the capture kept is already stored); the pictures module imports nothing of Slack or
-  delivery, and `daemon/start.ts` hands the call to `delivery/slack-picture-post.ts`.
+- `PicturesDeps.onAfterCapture` is told, for every After capture of a task outside a pass that was not stopped
+  and has its verdict (below), which task it was (what the capture kept is already stored); the pictures module
+  imports nothing of Slack or delivery, and `daemon/start.ts` hands the call to `delivery/slack-picture-post.ts`.
+- Readiness (`page-ready.ts`, `picture-diff.ts`, `playwright-camera.ts` `settle`;
+  `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`): a shot sets the page's date
+  with `page.clock.setFixedTime` before its scripts run (timers still run; an after reads the date its before
+  read, stored as `task_screens.page_time`), loads, then within `settleMs` (15 s for an after or a turn picture,
+  what is left of the launch's 20 s for a before, at least 2 s) waits for 10db's one fixed script (`EVIDENCE_SCRIPT`,
+  never page- or project-supplied code) to find no busy marker (`BUSY_SELECTORS`) and no infinite animation in
+  view, or, when the project sets `readySelector` (Settings › App Preview, plain CSS, no `>>`), for that selector
+  to show instead; the pure rule over the answer is `pageNotReady`. Then two shots in a row must be equal; the
+  grid cells (16 px) that differed between earlier unequal shots are the shot's `motionCells`. A `Shot` says
+  `settled` and, when not, its `settleReason` (`busy marker`, `animation`, `ready selector missing`, `still
+changing`); `shootNow`, the sign-in check and design checks take the default 5 s and no fixed date. An
+  unsettled before or after is stored (`task_screens.settled` false) but left out of `listTaskScreens`, so no
+  list, pair or post sees it; a turn picture is kept and shown whatever it was.
+- Follow the change (`picture-routes.ts` `pictureRoutes(…, changed)`): an After of a task outside a pass is taken of
+  a page area only when a file the task's run changed (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts`
+  over `run-commits.ts`, handed in because pictures imports nothing of delivery) matches the area's globs
+  (`areaMatches`), plus the routes its agent reported; with no list (git could not say) only the reported routes.
+  Befores, turn pictures and a pass page's after still take every page area the task names. `report_pages` is
+  accepted for any task that takes pictures, a task in a local copy included.
+- The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
+  pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
+  in, the first settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
+  pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
+  settled before, with why) or `unsettled` (the after's reason). A capture with an unsettled after is asked once
+  more at the back of the queue (`afterRetries`, `afterTried`) and fires nothing; the retry's verdict is final.
+  A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
+  verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
+  after its `computedAt`. `outlook` answers `wait` while an After capture of the task is queued or running, which
+  includes making the verdict, and start-up's catch-up asks the after again for a task whose newest after is
+  unsettled with no verdict (`afterOwed`).
 - `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
   shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
   `Set-Cookie` attribute is parsed), and finds the element with `locator('css=' + selector)`: a reviewer's

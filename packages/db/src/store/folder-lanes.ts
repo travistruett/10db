@@ -48,7 +48,7 @@ const FINISHED_BATCH: readonly BatchState[] = [
  * - a run in Your folder (no worktree, not a pass's page), from its `STARTING` write until it lands or ends,
  *   so between steps, waiting on a person or paused it still holds the folder;
  * - a shared batch, from `CUTTING` until its switch back has run (`returnSha` is cleared then).
- * A pass holds the folder through its own row (`passHoldingFolder`).
+ * A pass's runs are not among them: they work in the pass's own copy.
  */
 export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
   const lanes: FolderLane[] = [];

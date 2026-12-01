@@ -53,6 +53,11 @@ export function templatesRoot(dataDir: string): string {
   return join(dataDir, 'node-modules');
 }
 
+/** The name prefix of the templates one pnpm major makes, so a sweep for one major leaves another's alone. */
+export function templateScope(pnpmVersion: string): string {
+  return `p${pnpmVersion.split('.', 1)[0] ?? ''}`;
+}
+
 /**
  * The name of the template a copy at `path` can use: a hash of the pnpm that installs, the install
  * command, and the bytes of every file that decides what it installs (the lockfile, the workspace
@@ -77,7 +82,7 @@ export function templateKey(path: string, pnpmVersion: string | null): string | 
     }
     hash.update(`${file}\0${digest}\n`);
   }
-  return hash.digest('hex').slice(0, KEY_LENGTH);
+  return `${templateScope(pnpmVersion)}-${hash.digest('hex').slice(0, KEY_LENGTH)}`;
 }
 
 /** The names of the templates every pnpm package of the checkout at `path` (the root's or one below it) can use. */
@@ -178,8 +183,12 @@ export interface NodeModulesTemplates {
   }): Promise<CloneOutcome>;
   /** Makes the template `key` from the copy's `node_modules`, unless one exists. Logs and never throws. */
   capture(input: { readonly key: string; readonly path: string }): Promise<void>;
-  /** Removes every template and leftover staging directory not in `keep` and not in use. */
-  sweep(keep: ReadonlySet<string>): Promise<void>;
+  /**
+   * Removes every template and leftover staging directory not in `keep` and not in use. With a `scope`
+   * (`templateScope`), only that pnpm major's templates and names of no scope go: another major's
+   * templates belong to projects that pin it.
+   */
+  sweep(keep: ReadonlySet<string>, scope?: string): Promise<void>;
 }
 
 /**
@@ -307,7 +316,7 @@ export function createNodeModulesTemplates(deps: {
       }
     },
 
-    async sweep(keep) {
+    async sweep(keep, scope) {
       let names: string[];
       try {
         names = await readdir(deps.root);
@@ -316,6 +325,7 @@ export function createNodeModulesTemplates(deps: {
       }
       for (const name of names) {
         if (keep.has(name) || busy.has(name)) continue;
+        if (scope !== undefined && /^p\d+-/.test(name) && !name.startsWith(`${scope}-`)) continue;
         try {
           await removeTree(join(deps.root, name));
           deps.logger.info({ template: name }, 'removed a node_modules template no copy uses');

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -32,11 +32,15 @@ import {
   insertSession,
   insertTaskScreen,
   insertWorkstream,
+  listPairedScreenRows,
   patchWorkstream,
+  savePictureVerdict,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { noisePng, pngImage } from '../../test/png';
+import { taskVerdicts } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -46,7 +50,7 @@ import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
-import { openPass, recoverBatches, type PutBackKeptWork } from './index';
+import { recoverBatches, type PutBackKeptWork } from './index';
 import { createPassChecks } from './pass-checks';
 import { createPassPullRequests, type PassPullRequests } from './pass-pr';
 import {
@@ -58,6 +62,7 @@ import type { PassReviewDeps } from './pass-review';
 import { scratchBranchName } from './scratch-gate';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
+import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
 
 // Workbench spec §5.5, §8.3, W6, W8: Open Pull Request pushes the pass's branch and opens a draft on
 // any delivery; the gate then reads the pushed commit in a scratch worktree, never the folder.
@@ -123,8 +128,11 @@ function setup(
   h.git$('push', '-q', 'origin', 'main');
 }
 
+/** The folder of the open pass's copy, where its pages are worked and signed off. */
+let copy = '';
+
 function write(path: string, content: string): void {
-  const file = join(h.repo, path);
+  const file = join(copy, path);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content);
 }
@@ -137,12 +145,16 @@ async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people
     { projectId: h.project.id, name: 'Polish pages', taskIds: [settings.id, people.id] },
     { leaseMs: 60_000, putBack: nothingKept },
   );
+  copy = copyFolderOf(h.ctx, opened);
   return { passId: opened.pass.id, settings, people };
 }
 
 /** Signs a page off as its sign-off will: one commit on the pass's branch, its run done. */
 function signOff(task: TaskDto, path: string, content: string): string {
-  const sha = h.commit(path, content);
+  write(path, content);
+  h.gitAt(copy, 'add', path);
+  h.gitAt(copy, 'commit', '-q', '-m', `Add ${path}`);
+  const sha = h.gitAt(copy, 'rev-parse', 'HEAD');
   const run = getTask(h.store.db, task.id).workstreamId;
   if (run === null) throw new Error('the task has no run');
   h.settle(run, 'DONE');
@@ -150,8 +162,8 @@ function signOff(task: TaskDto, path: string, content: string): string {
 }
 
 /** A picture of the page's route, its file written as the pictures service writes one. */
-function picture(task: TaskDto, kind: ScreenKind, route: string, content: string): void {
-  const storedPath = join(h.dataDir, `${task.id}-${kind}.png`);
+function picture(task: TaskDto, kind: ScreenKind, route: string, content: string | Buffer): void {
+  const storedPath = join(h.dataDir, `${task.id}-${kind}-${route.replace(/\W/g, '')}.png`);
   writeFileSync(storedPath, content);
   h.state.write((w) =>
     insertTaskScreen(w, {
@@ -291,11 +303,11 @@ describe('Open Pull Request', () => {
     );
     expect(h.gh.body(pr?.url ?? '')).toContain('- Settings page');
     expect(h.gh.body(pr?.url ?? '')).not.toContain('People page');
-    // The scratch worktree and its branch are gone; the folder is as the builder left it.
+    // The scratch worktree and its branch are gone; the copy is as the builder left it.
     expect(h.git$('worktree', 'list')).not.toContain('gate-');
     expect(h.git$('branch', '--list', scratchBranchName(passId))).toBe('');
-    expect(h.git$('rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch);
-    expect(h.git$('status', '--porcelain')).toBe('M src/people/page.tsx');
+    expect(h.gitAt(copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch);
+    expect(h.gitAt(copy, 'status', '--porcelain')).toBe('M src/people/page.tsx');
 
     // The restarted daemon knows nothing of the gate it ran, and starts none: the close marks it ready.
     const url = pr?.url ?? '';
@@ -529,7 +541,7 @@ describe('Open Pull Request', () => {
     const { passId, settings } = await openedPass();
     signOff(settings, 'src/settings/page.tsx', 'signed off\n');
 
-    expect(await prs.open(passId, { ready: false })).toMatchObject({ gate: 'folder_at_close' });
+    expect(await prs.open(passId, { ready: false })).toMatchObject({ gate: 'copy_at_close' });
     await h.jobs.idle();
 
     const url = getPassPullRequest(h.store.db, passId)?.url ?? '';
@@ -842,6 +854,44 @@ describe('Pictures to Slack', () => {
   });
 });
 
+describe('a task whose page looks the same', () => {
+  // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
+  it('is named in a line, and only the page that changed is pictured in Slack', async () => {
+    const slack = fakeSlack();
+    const client = createSlackClient({
+      fetch: slack.fetch,
+      token: () => Promise.resolve('xoxb-test'),
+      clock: new ManualClock(),
+      timeoutMs: 5_000,
+    });
+    const channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
+    setup({ delivery: 'local' }, { slack: { channelOf: () => channel, clientFor: () => client } });
+    const post = poster;
+    if (post === null) throw new Error('no poster');
+    const task = h.addTask('Billing page', { areas: ['settings', 'people'] });
+    // /settings: the same pixels in two files (different bytes). /people: another picture.
+    picture(task, 'before', '/settings', pngImage(64, 64));
+    picture(task, 'after', '/settings', pngImage(64, 64, 9));
+    picture(task, 'before', '/people', pngImage(64, 64));
+    picture(task, 'after', '/people', noisePng(64, 64));
+    const verdicts = taskVerdicts(listPairedScreenRows(h.store.db, task.id), (path) =>
+      readFileSync(path),
+    );
+    if (verdicts === null) throw new Error('no verdicts');
+    h.state.write((w) => {
+      savePictureVerdict(w, { taskId: task.id, ...verdicts });
+      setTaskStatus(w, task.id, 'done');
+    });
+
+    post.announceTask(task.id);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+
+    expect(slack.uploads).toHaveLength(1);
+    expect(slack.uploads[0]?.files).toBe(2);
+    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/settings`');
+  });
+});
+
 /** A daemon killed mid-gate on the pass's batch, `abandoned` or not, and start-up's recovery after it. */
 async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
   setup();
@@ -906,6 +956,7 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
 function fakeSlack() {
   const state = {
     uploads: [] as { channel_id: string; comment: string; files: number }[],
+    posts: [] as { channel: string; text: string }[],
     joins: [] as string[],
     joinError: null as string | null,
     fetch: ((input: URL | string, init?: RequestInit) => {
@@ -920,6 +971,14 @@ function fakeSlack() {
               { id: 'C1', name: 'ui', is_private: false, is_member: state.joins.length > 0 },
             ],
           });
+        case 'chat.postMessage': {
+          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+            channel: string;
+            text: string;
+          };
+          state.posts.push({ channel: body.channel, text: body.text });
+          return json({ ok: true });
+        }
         case 'conversations.join': {
           if (state.joinError !== null) return json({ ok: false, error: state.joinError });
           state.joins.push('C1');

@@ -52,7 +52,7 @@
       "type": "string",
       "enum": [
         "scratch",
-        "folder_at_close",
+        "copy_at_close",
         "none"
       ]
     },

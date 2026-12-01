@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 /** What decides which of a close's steps do anything (spec §5.4). */
 export interface CloseFacts {
-  /** A pull request project gates in a separate copy and pushes; a local one gates in the folder. */
+  /** A pull request project gates in a separate copy and pushes; a local one gates in the pass's copy and lands in Your folder. */
   readonly delivery: Delivery;
   /** The project has a gate command. */
   readonly gated: boolean;
@@ -29,7 +29,7 @@ const STEPS: readonly {
   { after: CloseStep.ScratchGated, line: 'Removing pages…', runs: (facts) => facts.takingOut },
   {
     after: CloseStep.TakenOut,
-    line: 'Running the gate in your folder…',
+    line: "Running the gate in the pass's copy…",
     runs: (facts) => facts.gated && facts.delivery === Delivery.Local,
   },
   {
@@ -38,7 +38,11 @@ const STEPS: readonly {
     line: 'Pushing…',
     runs: (facts) => facts.delivery === Delivery.PullRequest,
   },
-  { after: CloseStep.Pushed, line: "Moving your folder's branch…", runs: () => true },
+  {
+    after: CloseStep.Pushed,
+    line: 'Landing in your folder…',
+    runs: (facts) => facts.delivery === Delivery.Local,
+  },
   { after: CloseStep.FastForwarded, line: 'Finishing…', runs: () => true },
 ];
 

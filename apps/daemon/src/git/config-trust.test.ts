@@ -8,6 +8,9 @@ describe('isTrustedKey', () => {
       'core.repositoryformatversion',
       'core.hookspath',
       'user.email',
+      // GitButler's marks on a checkout it manages.
+      'submodule.active',
+      'log.excludedecoration',
       'remote.origin.url',
       'remote.my.fork.url',
       'remote.origin.gh-resolved',

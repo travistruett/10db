@@ -4,15 +4,13 @@ import {
   FolderHolderKind,
   FolderOutcome,
   CHAT_DEFAULT_TITLE,
-  OPEN_PASS_STATES,
   type ChatId,
   type FolderHolderDto,
-  type FolderLimit,
   type ProjectId,
 } from '@10db/contracts';
-import { folderLanes, getChat, passHoldingFolder, takenOverChats } from '@10db/db';
+import { folderLanes, getChat, takenOverChats } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
-import { exclusion, limitsOf } from './exclusion';
+import { exclusion } from './exclusion';
 
 /** What `reserveGitWhenFree` rejects with when its wait is cancelled. */
 export class FolderWaitCancelledError extends Error {
@@ -39,9 +37,6 @@ export interface TurnTaken {
   readonly taken: true;
   /** The attended holders the turn shares the folder with, each to be named in the warning. */
   readonly sharedWith: readonly FolderHolderDto[];
-  readonly limits: readonly FolderLimit[];
-  /** The closed pass the limits wait on. */
-  readonly limitPass: string | null;
 }
 /** A takeover that was entered: what `enter` answered, and what the chat now shares the folder with. */
 export type TakeoverTaken<T> = { readonly value: T } & TurnTaken;
@@ -54,11 +49,6 @@ export interface TurnBlocked {
 export interface GitWait {
   /** Rejects the wait when it aborts. */
   readonly signal?: AbortSignal;
-  /**
-   * The wait is a pass about to hold the folder, so a lane's first start waits for it as a chat's turn does:
-   * the open can't be starved by lanes that start while it waits.
-   */
-  readonly lanesWait?: { readonly passName: string };
 }
 
 export type GitReservation =
@@ -87,10 +77,6 @@ export type ServeResult = 'began' | 'kept' | 'dropped';
 const SERVE_AFTER: ReadonlySet<string> = new Set([
   EventType.WorkstreamChanged,
   EventType.BatchUpdated,
-  EventType.PassOpened,
-  EventType.PassChanged,
-  EventType.PassClosed,
-  EventType.PassSettled,
   EventType.ConversationState,
   EventType.AccountSaved,
   EventType.AccountResumed,
@@ -99,12 +85,10 @@ const SERVE_AFTER: ReadonlySet<string> = new Set([
 interface GitEntry {
   readonly projectId: ProjectId;
   readonly what: string;
-  /** The pass whose open holds the folder with `lanesWait`, for the scheduler's notice. */
-  readonly opening: string | null;
 }
 
 /**
- * Who holds each project's checkout (sessions spec §7.3). A pass, a lane and a takeover are read from rows, so a
+ * Who holds each project's checkout (sessions spec §7.3). A lane and a takeover are read from rows, so a
  * restart keeps them; a chat's turn and 10db's git work in progress live in memory and end with the daemon.
  */
 export interface FolderHold {
@@ -138,8 +122,6 @@ export interface FolderHold {
    * releases the token in a `finally` that covers everything it does after the await.
    */
   reserveGitWhenFree(projectId: ProjectId, what: string, wait?: GitWait): Promise<symbol>;
-  /** The name of the pass whose open waits with `lanesWait`, or null: a lane's first start waits for it. */
-  opening(projectId: ProjectId): string | null;
   /**
    * Parks the chat's message until the folder frees. Each time it can run, `serve` is called with the folder
    * reserved for the chat; a chat already waiting keeps its place. Served at once when nothing is in the way.
@@ -156,7 +138,7 @@ export interface FolderHold {
 
 export interface FolderHoldDeps {
   readonly state: StateStore;
-  /** Serves waiters when a lane, a pass, a batch or an account changes. */
+  /** Serves waiters when a lane, a batch or an account changes. */
   readonly bus: EventBus;
 }
 
@@ -182,17 +164,6 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
   const holders = (projectId: ProjectId, except?: ChatId): FolderHolderDto[] => {
     const db = deps.state.db;
     const out: FolderHolderDto[] = [];
-    const pass = passHoldingFolder(db, projectId);
-    if (pass)
-      out.push({
-        kind: OPEN_PASS_STATES.includes(pass.state)
-          ? FolderHolderKind.PassOpen
-          : FolderHolderKind.PassClosed,
-        name: pass.name,
-        more: 0,
-        chatId: null,
-        what: null,
-      });
     const lanes = folderLanes(db, projectId);
     const [first] = lanes;
     if (first)
@@ -246,7 +217,6 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
   const freeing: {
     projectId: ProjectId;
     what: string;
-    lanesWait: string | null;
     wake: (token: symbol) => void;
   }[] = [];
 
@@ -254,10 +224,8 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
     const held = holders(projectId, 'chatId' in asker ? asker.chatId : undefined);
     // 10db's git work that waits for the folder keeps a new chat turn out, so chats that share the folder
     // can't hold it from that work for ever. Other git work counts only once it holds.
-    const waitsFor = (entry: { readonly lanesWait: string | null }): boolean =>
-      'chatId' in asker || (asker.kind === FolderAsker.LaneStart && entry.lanesWait !== null);
     for (const entry of freeing)
-      if (entry.projectId === projectId && waitsFor(entry))
+      if (entry.projectId === projectId && 'chatId' in asker)
         held.push({
           kind: FolderHolderKind.GitWork,
           name: '',
@@ -271,24 +239,18 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
     });
   };
 
-  /** What a take shares the folder with, and the limits that sharing puts on it. */
+  /** What a take shares the folder with. */
   const sharing = (others: readonly FolderHolderDto[]): Omit<TurnTaken, 'taken'> => ({
     sharedWith: others.filter(
       (h) => h.kind === FolderHolderKind.ChatTurn || h.kind === FolderHolderKind.Takeover,
     ),
-    limits: [...new Set(others.flatMap((h) => limitsOf(h.kind)))],
-    limitPass: others.find((h) => h.kind === FolderHolderKind.PassClosed)?.name ?? null,
   });
 
-  const reserveGit = (
-    projectId: ProjectId,
-    what: string,
-    opening: string | null = null,
-  ): GitReservation => {
+  const reserveGit = (projectId: ProjectId, what: string): GitReservation => {
     const blocked = blockers(projectId, { kind: FolderAsker.GitWork });
     if (blocked.length > 0) return { reserved: false, blockers: blocked };
     const token = Symbol(what);
-    gits.set(token, { projectId, what, opening });
+    gits.set(token, { projectId, what });
     changed(projectId);
     return { reserved: true, token };
   };
@@ -299,7 +261,7 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
    */
   const flushFree = (): void => {
     for (const entry of [...freeing]) {
-      const reserved = reserveGit(entry.projectId, entry.what, entry.lanesWait);
+      const reserved = reserveGit(entry.projectId, entry.what);
       if (!reserved.reserved) continue;
       freeing.splice(freeing.indexOf(entry), 1);
       entry.wake(reserved.token);
@@ -392,19 +354,12 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
       serveWaiters();
     },
     waiting: (chatId) => waiters.some((w) => w.chatId === chatId),
-    opening(projectId) {
-      const waiting = freeing.find((e) => e.projectId === projectId && e.lanesWait !== null);
-      if (waiting) return waiting.lanesWait;
-      for (const entry of gits.values())
-        if (entry.projectId === projectId && entry.opening !== null) return entry.opening;
-      return null;
-    },
     async reserveGitWhenFree(projectId, what, wait = {}) {
       const { signal } = wait;
       // Read through a function: the signal may abort while the wait is suspended.
       const aborted = (): boolean => signal?.aborted === true;
       if (aborted()) throw new FolderWaitCancelledError();
-      const reserved = reserveGit(projectId, what, wait.lanesWait?.passName ?? null);
+      const reserved = reserveGit(projectId, what);
       if (reserved.reserved) return reserved.token;
       const token = await new Promise<symbol>((resolve, reject) => {
         const onAbort = (): void => {
@@ -415,7 +370,6 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
         const entry = {
           projectId,
           what,
-          lanesWait: wait.lanesWait?.passName ?? null,
           wake: (handed: symbol) => {
             signal?.removeEventListener('abort', onAbort);
             resolve(handed);

@@ -28,6 +28,7 @@ export {
   KeptRefMovedError,
   PassFolderOffBranchError,
   UNLISTED_WORKTREE,
+  COPY_RUN_FOLDER_PREFIX,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,
@@ -45,7 +46,6 @@ export {
   type KeepReviewInput,
   type KeptCommit,
   type LandedPaths,
-  type PassDirtRecord,
   type ResolvedConflict,
   type SwitchBack,
 } from './git';

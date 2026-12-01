@@ -24,7 +24,13 @@ import {
   removeBrokenInstall,
   ROOT_PACKAGE,
 } from './install-health';
-import { templateKey, templateKeysIn, type NodeModulesTemplates } from './node-modules-template';
+import { lockfileBackupPath, repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
+import {
+  templateKey,
+  templateKeysIn,
+  templateScope,
+  type NodeModulesTemplates,
+} from './node-modules-template';
 
 export { INSTALL_SUMMARY, PNPM_LOCKFILE };
 
@@ -50,8 +56,15 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
  * Brings a seeded `node_modules` in line with the worktree's own lockfile, with a pnpm the daemon
  * resolved (`pnpm`, an absolute path outside every checkout). The scripts and the pnpmfile are off: a
  * worktree install runs no code from the repository, so no install script can write into the main
- * checkout's git directory, which every worktree shares. The repository does not choose the program (`packageManager` and corepack are
- * switched off) or where pnpm writes (`.npmrc` and workspace settings can name a store, a modules
+ * checkout's git directory, which every worktree shares. A frozen install lays down the tree the
+ * committed lockfile records, which already holds what the project's pnpmfile did; `refresh` leaves the
+ * lockfile's `pnpmfileChecksum` line out for the run (`withoutPnpmfileChecksum`) because pnpm fails on
+ * the difference from the pnpmfile it was told to ignore
+ * (`decisions/2026-11-30-a-frozen-install-lays-down-the-lockfiles-tree-without-its-pnpmfile.md`). The
+ * program is a pnpm the daemon found itself: the one on the login PATH, or, for a project pinning another
+ * major, an installed one of the pinned major (`decisions/2026-11-30-a-pinned-pnpm-picks-among-installed-ones.md`);
+ * corepack and `packageManager` never fetch one. The repository does not choose where pnpm writes
+ * (`.npmrc` and workspace settings can name a store, a modules
  * directory and a virtual store, so all three are given on the command line).
  */
 export function installCommand(
@@ -104,6 +117,8 @@ export type DependencyRefresh =
       readonly blockedHosts: readonly string[];
       /** Set by the retry after a failed install left the copy broken: what that install left unresolved. */
       readonly leftBroken?: string;
+      /** The pnpm (`10.25.0`) the project pins when none of its major is installed here, so the install ran another. */
+      readonly unmetPnpmPin?: string;
     }
   /** Shutdown stopped the install. */
   | { readonly kind: 'aborted' };
@@ -187,7 +202,13 @@ export interface WorktreeDependenciesDeps {
   resolvePnpm(
     env: Readonly<Record<string, string>>,
     checkouts: readonly string[],
+    pin?: string | null,
   ): Promise<string | null>;
+  /**
+   * The exact pnpm the package's `packageManager` field pins, read from the base's commit (never a copy's
+   * working tree); `resolvePnpm` prefers an installed pnpm of its major. Without it no pin applies.
+   */
+  readonly pnpmPin?: (project: ProjectDto, packageDir: string) => Promise<string | null>;
   /**
    * The version of that pnpm, or null when it can't be read. Without it, a copy made by another pnpm
    * is told from the daemon's only by the install that fails on it.
@@ -230,6 +251,8 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       // Not pnpm's, or (seeded) the main checkout had no install to bring in line.
       if (!existsSync(join(path, PNPM_LOCKFILE))) return { kind: 'skipped' };
       if (seeded && !existsSync(join(path, 'node_modules'))) return { kind: 'skipped' };
+      const backup = lockfileBackupPath(deps.dataDir, path);
+      repairLockfile(path, backup);
       const env = deps.sessionEnv(project);
       const logPath = join(
         deps.dataDir,
@@ -240,10 +263,12 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         }.log`,
       );
       const checkouts = [...new Set([...deps.checkouts(), worktree])];
-      const pnpm = await deps.resolvePnpm(env, checkouts);
+      const pin = (await deps.pnpmPin?.(project, packageDir)) ?? null;
+      const pnpm = await deps.resolvePnpm(env, checkouts, pin);
       if (pnpm === null) {
-        const tail =
-          "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.";
+        const tail = `No trustworthy pnpm was found${
+          pin === null ? '' : ` for the pnpm@${pin} this project pins`
+        } on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.`;
         mkdirSync(dirname(logPath), { recursive: true });
         writeFileSync(logPath, `${tail}\n`);
         return {
@@ -278,6 +303,12 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       // checkout the builder installed with their own pnpm), or from another store, starts over, as
       // the first install of a copy does, which works. Sources are not touched.
       const version = (await deps.pnpmVersion?.(pnpm, env)) ?? null;
+      // The pin's major isn't installed anywhere trustworthy, so the install runs another major's pnpm and
+      // may fail on the lockfile it wrote; a failure says so.
+      const unmetPin =
+        pin !== null && version !== null && version.split('.', 1)[0] !== pin.split('.', 1)[0]
+          ? pin
+          : null;
       const templates = deps.templates;
       const key = templates === undefined ? null : templateKey(path, version);
       // A cut makes the template of its new copy's install and removes those no checkout uses.
@@ -294,7 +325,10 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         const inUse = [...deps.checkouts(), worktree].flatMap((checkout) =>
           templateKeysIn(checkout, version),
         );
-        await templates.sweep(new Set([key, ...inUse]));
+        await templates.sweep(
+          new Set([key, ...inUse]),
+          version === null ? undefined : templateScope(version),
+        );
         return result;
       };
       // A frozen install whose lockfile has a template is a clone of it: nothing is downloaded and no
@@ -353,18 +387,22 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         // output holds the real cause.
         const attemptLog =
           attempt === 1 ? logPath : logPath.replace(/\.log$/, `-retry${String(attempt - 1)}.log`);
-        const result = await deps.gate.run({
-          project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
-          command: installCommand(pnpm, mode, packageDir),
-          copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
-          logPath: attemptLog,
-          timeoutMs: deps.timeoutMs,
-          env,
-          rules: deps.rules(project),
-          checkouts,
-          signal,
-          packageInstall: true,
-        });
+        const run = (): ReturnType<typeof deps.gate.run> =>
+          deps.gate.run({
+            project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
+            command: installCommand(pnpm, mode, packageDir),
+            copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
+            logPath: attemptLog,
+            timeoutMs: deps.timeoutMs,
+            env,
+            rules: deps.rules(project),
+            checkouts,
+            signal,
+            packageInstall: true,
+          });
+        const result = await (mode === 'frozen'
+          ? withoutPnpmfileChecksum(path, backup, run)
+          : run());
         // Appended once the run has ended, so what the log opened with is not lost to the stream.
         // Every attempt after the first names the first one's log, whether or not a node_modules
         // was there to remove: the first log holds the real cause.
@@ -391,6 +429,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
             tail: result.tail,
             logPath: result.logPath,
             blockedHosts: result.blockedHosts,
+            ...(unmetPin === null ? {} : { unmetPnpmPin: unmetPin }),
           };
         return {
           kind: 'installed',
