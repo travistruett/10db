@@ -103,33 +103,43 @@ describe('findStalls', () => {
     expect(findStalls(input({ active: [run(21)] }))).toHaveLength(1);
   });
 
-  it('does not call a verifying run stuck while its gate is still writing, and says how long a quiet gate ran', () => {
-    const verifying = (gate: { startedMin: number; outputMin: number; timeoutMin: number }) => ({
+  it('does not call a verifying run stuck while its gate is alive within its limit, or while it waits for a gate', () => {
+    const verifying = (over: {
+      gate?: { startedMin: number; timeoutMin: number };
+      wait?: QueueWait;
+    }) => ({
       id: mintId('Workstream'),
       projectId,
       taskTitle: 'Build it',
       state: WorkstreamState.Verifying,
       lastActivityAt: ago(60),
       updatedAt: ago(60),
-      gate: {
-        startedAt: ago(gate.startedMin),
-        lastOutputAt: ago(gate.outputMin),
-        timeoutMs: gate.timeoutMin * 60_000,
-      },
+      ...(over.gate && {
+        gate: { startedAt: ago(over.gate.startedMin), timeoutMs: over.gate.timeoutMin * 60_000 },
+      }),
+      ...(over.wait && { wait: over.wait }),
     });
-    // The agent has been silent for an hour, but the gate wrote a minute ago.
-    expect(
-      findStalls(input({ active: [verifying({ startedMin: 40, outputMin: 1, timeoutMin: 60 })] })),
-    ).toHaveLength(0);
-    // The gate ran for 25 minutes, then went quiet for 25 more.
-    const [quiet] = findStalls(
-      input({ active: [verifying({ startedMin: 50, outputMin: 25, timeoutMin: 60 })] }),
-    );
-    expect(quiet?.reason).toContain('Its gate ran for 25 minutes and then printed nothing.');
-    expect(quiet?.since).toBe(ago(25));
-    // A gate still writing past its own timeout does not hold the stall off.
+    const gateWait = (endless: boolean): QueueWait => ({
+      kind: QueueWaitKind.Gate,
+      line: 'for another gate to finish',
+      endless,
+      since: ago(40),
+      on: null,
+    });
+    const cases: [string, Parameters<typeof verifying>[0], boolean][] = [
+      [
+        'a gate printing nothing for 50 minutes of its 60',
+        { gate: { startedMin: 50, timeoutMin: 60 } },
+        false,
+      ],
+      ['a gate past its own limit', { gate: { startedMin: 50, timeoutMin: 30 } }, true],
+      ['a wait of 40 minutes for a gate slot', { wait: gateWait(false) }, false],
+      ['a gate wait that can never end', { wait: gateWait(true) }, true],
+    ];
+    for (const [name, over, stuck] of cases)
+      expect(findStalls(input({ active: [verifying(over)] })).length, name).toBe(stuck ? 1 : 0);
     const [late] = findStalls(
-      input({ active: [verifying({ startedMin: 50, outputMin: 1, timeoutMin: 30 })] }),
+      input({ active: [verifying({ gate: { startedMin: 50, timeoutMin: 30 } })] }),
     );
     expect(late?.reason).toContain('Its gate has run past its limit of 30 minutes.');
   });

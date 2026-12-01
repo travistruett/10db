@@ -31,6 +31,8 @@ export const QueueWaitKind = {
   Turn: 'turn',
   /** Its project's own work reached today's ceiling; it starts tomorrow or on Carry On Today. */
   Ceiling: 'ceiling',
+  /** Verifying, it waits for a gate slot or its batch's gate turn while another gate runs. */
+  Gate: 'gate',
 } as const;
 export type QueueWaitKind = (typeof QueueWaitKind)[keyof typeof QueueWaitKind];
 

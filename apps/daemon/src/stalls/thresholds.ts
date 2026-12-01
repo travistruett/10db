@@ -21,9 +21,11 @@ export const STALL = {
  * live work, which the Board's Waiting line already shows; a holder that stops moving is caught by the
  * active-idle rule on the holder itself. A wait that can never end counts at once, whatever its kind.
  * A turn behind a task deadlocked with twice is left out on purpose: one that never ends reaches the Stuck
- * card by time.
+ * card by time. A verifying run waiting for a gate slot or its batch's gate turn waits behind a gate that
+ * runs under its own limit.
  */
 export const UNCOUNTED_WAITS: ReadonlySet<QueueWaitKind> = new Set([
+  QueueWaitKind.Gate,
   QueueWaitKind.Lane,
   QueueWaitKind.Account,
   QueueWaitKind.Machine,
