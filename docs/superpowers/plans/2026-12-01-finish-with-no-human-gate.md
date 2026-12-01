@@ -80,8 +80,8 @@ moment the work is really in.
 - **Loop-only code asks `isLoopTask`** (task 6) and nothing else. Until M2 writes `linear-loop.<projectId>`, it is
   false everywhere.
 - **Docs are part of done.** Each task updates the `AGENTS.md` beside the code it changes. Task 3 writes
-  `docs/architecture/decisions/2026-12-01-acceptance-and-try-it-cards-stop.md` (calls 1, 3 and 4). Task 6 writes
-  `docs/architecture/decisions/2026-12-01-a-loop-issue-moves-to-done-on-a-verified-merge.md` (call 2 and the Done
+  a new decision in `docs/architecture/decisions/`, `2026-12-01-acceptance-and-try-it-cards-stop.md` (calls 1, 3 and 4). Task 6 writes
+  another, `2026-12-01-a-loop-issue-moves-to-done-on-a-verified-merge.md` (call 2 and the Done
   rule). Task 8 records call 5 in the first.
 - **Words.** Card labels are Title Case. Bodies are sentence case and plain, and never say "criterion" when "check"
   reads better to the builder.

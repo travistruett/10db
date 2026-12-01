@@ -12,7 +12,7 @@ on tasks 1 and 2, and on task 4's `runVerified`. If task 4 has not merged yet, m
 - `apps/daemon/src/linear/reporter.ts`: `statusMoveOf` only.
 - `apps/daemon/src/linear/reporter-status.test.ts`: extend only.
 - `apps/daemon/src/linear/AGENTS.md`: the reporter-status and reporter notes, and a line for `loop.ts`.
-- New `docs/architecture/decisions/2026-12-01-a-loop-issue-moves-to-done-on-a-verified-merge.md`.
+- A new decision, `2026-12-01-a-loop-issue-moves-to-done-on-a-verified-merge.md`, in `docs/architecture/decisions/`.
 
 **Implements**, exactly (index, Interfaces): `loopOf`, `isLoopTask`, `landedVerified`, `doneStatus`,
 `loopLandedStep`, `pickStatusMove` (`ownsStarted`). **Calls:** `LinearLoop`, `linearLoopKey`, `getAppSetting`,

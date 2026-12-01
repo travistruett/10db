@@ -11,7 +11,7 @@ Depends on task 6. Run it after task 7, since both edit `runner.ts`.
 - `apps/daemon/src/runner/plan-gate.test.ts` and `apps/daemon/src/runner/runner.test.ts`: extend (below).
 - `apps/daemon/src/runner/AGENTS.md` and `apps/daemon/src/acceptance/AGENTS.md`. The second loses its "never a
   no-gate project" clause for loop tasks.
-- `docs/architecture/decisions/2026-12-01-acceptance-and-try-it-cards-stop.md` (task 3's file): add call 5.
+- Task 3's decision, `2026-12-01-acceptance-and-try-it-cards-stop.md`: add call 5.
 
 **Implements**, exactly (index, Interfaces): `PlanGate` (`replan`) and `planGate`'s `loop` parameter. **Calls:**
 `isLoopTask`, `acceptanceAfter` and `sendBackForAcceptance` (runner internals), `landThenDone`, `markDone`,

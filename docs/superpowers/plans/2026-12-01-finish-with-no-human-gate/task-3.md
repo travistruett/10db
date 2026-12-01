@@ -12,7 +12,7 @@ every project). Depends on task 2.
 - `apps/daemon/src/acceptance/card.test.ts`: change one test (below).
 - `apps/daemon/src/acceptance/AGENTS.md`: "What the card says" becomes the product-call card. "Unproven criteria"
   says no card is raised at the gate and points to task 4's sweep.
-- New `docs/architecture/decisions/2026-12-01-acceptance-and-try-it-cards-stop.md` (index calls 1, 3, 4). Its
+- A new decision, `2026-12-01-acceptance-and-try-it-cards-stop.md`, in `docs/architecture/decisions/` (index calls 1, 3, 4). Its
   README gives the format.
 
 **Implements**, exactly (index, Interfaces): `raiseProductCallCard`, `noteDeferredCriteria`. **Calls:**
