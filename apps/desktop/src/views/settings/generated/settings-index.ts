@@ -10,7 +10,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"areas","kind":"card","label":"Hazards","description":"Lockfiles, migrations and other files any task might change, kept to one task at a time."},
   {"section":"backups","kind":"row","label":"Copy Backups To"},
   {"section":"backups","kind":"row","label":"What's Copied","description":"The nightly database backup, with sign-ins and review links removed, and your notes folder."},
-  {"section":"billing","kind":"card","label":"Daily Ceiling for 10db's Own Work","description":"Fix tasks, CI fixes and re-runs 10db starts itself wait for the day once they reach it. Work you start is never held."},
+  {"section":"billing","kind":"card","label":"Daily Ceiling for 10db's Own Work","description":"Fix tasks and CI fixes 10db starts itself wait for the day once they reach it. Work you or your agent start is never held."},
   {"section":"billing","kind":"row","label":"Account","description":"Whose plan pays for this project's sessions."},
   {"section":"billing","kind":"row","label":"Backup Account","description":"Used when the account reaches its usage limit."},
   {"section":"billing","kind":"row","label":"Dollars a Day","description":"Counted on a pay-as-you-go account (Bedrock, an API key or OpenRouter)."},

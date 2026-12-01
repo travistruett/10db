@@ -56,7 +56,7 @@ function decisionSpendUsd(db: DbReader, id: AccountId, window: UsageWindow): num
 }
 
 /**
- * What the project's own work (sessions 10db started by itself, or re-ran) used in a day, which starts
+ * What the project's own work (sessions of the runs 10db started by itself) used in a day, which starts
  * at `day.start` and ends before `day.end`. A session on a metered account counts its dollars, and
  * counts as `unmeasured` when it used tokens but has no cost (a model its list gives no price, or a
  * Codex report of $0); one on a plan counts the share of the plan's limit it used, and counts as

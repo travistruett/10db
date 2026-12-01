@@ -69,6 +69,13 @@ const pushed = (branch: string | null): string[] =>
     `refs/remotes/origin/${branch ?? '?'}`,
   ].sort();
 
+/** Local branch `name` made to hold one commit, with `subject`, that no other ref has. */
+function holdingOwn(name: string, subject: string): string {
+  const sha = h.git$('commit-tree', 'main^{tree}', '-p', 'main', '-m', subject);
+  h.git$('update-ref', `refs/heads/${name}`, sha);
+  return sha;
+}
+
 /** The open cards that name the branch. */
 const cardsAbout = (branch: string | null): InboxItemDto[] =>
   h.cards().filter((c) => c.title.includes(branch ?? '?'));
@@ -407,9 +414,10 @@ describe('a pull request that merged', () => {
 });
 
 describe('the sweep at startup', () => {
-  it('removes the branch of a pull request already recorded as merged, keeps that of one still open, and lists in one card every 10db branch no batch names, deleting none', async () => {
-    h.git$('branch', '10db/stray-one');
-    h.git$('branch', '10db/stray-two');
+  it('removes the branch of a pull request already recorded as merged, keeps that of one still open, deletes a 10db branch no batch names whose tip is on main or on origin/main (which local main lags) saying where, and lists in one card the ones holding commits found nowhere else, deleting none of those', async () => {
+    holdingOwn('10db/stray-one', 'only on stray one');
+    holdingOwn('10db/stray-two', 'only on stray two');
+    h.git$('branch', '10db/stray-on-main');
     h.git$('branch', 'feature/mine');
     const merged = await shipped(h, { title: 'Alpha' });
     const open = await shipped(h, { title: 'Beta' });
@@ -427,13 +435,34 @@ describe('the sweep at startup', () => {
     expect(leftOf(merged.batch.branch)).toEqual([]);
     expect(exists(open.batch.branch)).toBe(true);
 
+    // Local main is behind origin/main, which holds both commits; the branch is at the first.
+    const first = h.git$('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'merged first');
+    const second = h.git$('commit-tree', 'main^{tree}', '-p', first, '-m', 'merged second');
+    h.git$('update-ref', 'refs/remotes/origin/main', second);
+    h.git$('update-ref', 'refs/heads/10db/goals-behind', first);
     await listStrayBranches(h.ctx);
     await listStrayBranches(h.ctx);
     const card = h.only(h.cards());
     expect(card.title).toBe('2 local branches under 10db/ without a task');
-    expect(card.body).toContain('10db/stray-one');
+    expect(card.body).toContain('10db/stray-one (1 commit)');
+    expect(card.body).toContain('only on stray one');
     expect(card.body).toContain('10db/stray-two');
+    expect(card.body).not.toContain('stray-on-main');
+    expect(card.body).not.toContain('goals-behind');
     expect(card.body).not.toContain('feature/mine');
+    // The two whose tips are elsewhere are gone, each with one Activity line naming its tip and where.
+    expect(exists('10db/stray-on-main')).toBe(false);
+    expect(exists('10db/goals-behind')).toBe(false);
+    const swept = h.notices().filter((n) => n.key.startsWith('branch-stray-deleted:'));
+    const [behind, onMain] = swept.map((n) => n.line).sort();
+    expect(behind).toBe(
+      `10db/goals-behind deleted: its tip ${first.slice(0, 7)} is on origin/main`,
+    );
+    expect(onMain).toContain(
+      `10db/stray-on-main deleted: its tip ${h.git$('rev-parse', 'main').slice(0, 7)} is on `,
+    );
+    expect(onMain).toContain('heads/main');
+    expect(swept).toHaveLength(2);
     expect(card.body).not.toContain(batch.branch ?? '?');
     expect(card.body).not.toContain(open.batch.branch ?? '?');
     expect(exists('10db/stray-one')).toBe(true);
@@ -441,15 +470,15 @@ describe('the sweep at startup', () => {
   });
 
   it('Delete Them deletes exactly the listed branches, and reports one git has checked out', async () => {
-    h.git$('branch', '10db/stray-one');
-    h.git$('branch', '10db/stray-two');
-    h.git$('branch', '10db/stray-held');
+    holdingOwn('10db/stray-one', 'only on one');
+    holdingOwn('10db/stray-two', 'only on two');
+    holdingOwn('10db/stray-held', 'only on held');
     h.git$('worktree', 'add', '-q', join(h.dataDir, 'held-worktree'), '10db/stray-held');
     await listStrayBranches(h.ctx);
     const card = h.only(h.cards());
     expect(card.options.map((o) => o.label)).toEqual(['Delete Them', 'Keep']);
     // Made after the card listed its branches: not the builder's answer to delete.
-    h.git$('branch', '10db/stray-late');
+    holdingOwn('10db/stray-late', 'only on late');
     inbox.answer(card.id, { choice: 'Delete Them' });
     await h.jobs.idle();
     expect(exists('10db/stray-one')).toBe(false);
@@ -463,7 +492,7 @@ describe('the sweep at startup', () => {
   });
 
   it('Keep leaves every listed branch', async () => {
-    h.git$('branch', '10db/stray-one');
+    holdingOwn('10db/stray-one', 'only on one');
     await listStrayBranches(h.ctx);
     inbox.answer(h.only(h.cards()).id, { choice: 'Keep' });
     await h.jobs.idle();
@@ -488,20 +517,43 @@ describe('the sweep at startup', () => {
     return getBatch(h.store.db, batch.id);
   }
 
-  it('offers once to delete an abandoned branch that holds commits and not again after Keep, deletes one that never moved off its base saying so once, and leaves one whose branch is gone alone', async () => {
-    const holding = await unsettled('Alpha', 2);
+  it('offers once to delete an abandoned branch that holds commits found nowhere else, listing them and not those on origin/main, and not again after Keep, deletes one that never moved off its base or whose commits are all elsewhere saying so once, and leaves one whose branch is gone alone', async () => {
+    const holding = await unsettled('Alpha', 3);
     const bare = await unsettled('Beta', 0);
     const gone = await unsettled('Gamma', 1);
+    const merged = await unsettled('Delta', 1);
     h.git$('branch', '-D', gone.branch ?? '');
+    // Origin's main, which the local main lags, holds Alpha's first two commits; origin's other
+    // branch holds Delta's.
+    h.git$(
+      'update-ref',
+      'refs/remotes/origin/main',
+      h.git$('rev-parse', `${holding.branch ?? ''}~1`),
+    );
+    h.git$('update-ref', 'refs/remotes/origin/other', h.git$('rev-parse', merged.branch ?? ''));
     await recover();
     await recover();
     const card = h.only(cardsAbout(holding.branch));
-    expect(card.title).toBe(`Delete ${holding.branch ?? ''}? It holds 2 commits`);
+    expect(card.title).toBe(`Delete ${holding.branch ?? ''}? It holds 1 commit`);
+    expect(card.body).toContain('Add src/api/alpha-2.txt');
+    expect(card.body).not.toContain('alpha-1');
     expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
-    // The holding branch's card is the only one: none for the bare branch or the gone one.
+    // The holding branch's card is the only one: none for the bare branch, the merged one or the gone one.
     expect(h.cards()).toEqual([card]);
     expect(exists(bare.branch)).toBe(false);
-    expect(h.only(h.notices()).line).toContain('deleted');
+    expect(exists(merged.branch)).toBe(false);
+    expect(
+      h
+        .notices()
+        .map((n) => n.line)
+        .sort(),
+    ).toEqual([
+      `"Beta" given up: ${bare.branch ?? ''} deleted`,
+      `"Delta" given up: ${merged.branch ?? ''} deleted`,
+    ]);
+    expect(
+      h.only(h.notices().filter((n) => n.key === `branch-deleted:${merged.id}`)).body,
+    ).toContain('is also on origin/other');
     inbox.answer(card.id, { choice: 'Keep' });
     await h.jobs.idle();
     await recover();

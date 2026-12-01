@@ -1,5 +1,6 @@
 import type { PassDto, PassId } from '@10db/contracts';
 import { findOpenByFoldKey, getPass, getProject, type DbReader } from '@10db/db';
+import type { SwitchBack } from '../git';
 import { passCheckout } from '../delivery';
 import { flagCard, withdrawCard, CardTier, decidedByBuilder } from '../inbox';
 import { passBranch, type PassWorkDeps } from './kept-work';
@@ -18,6 +19,22 @@ export type PassCardKind = (typeof PassCardKind)[keyof typeof PassCardKind];
 
 /** The fold key of a pass's one card about where the folder is. */
 export const passFolderCardKey = (passId: PassId): string => `pass-folder:${passId}`;
+
+/** Why a switch back left the folder as it was, in words. */
+export function switchRefusal(outcome: Exclude<SwitchBack, { kind: 'switched' }>): string {
+  switch (outcome.kind) {
+    case 'moved':
+      return `the folder moved to ${outcome.found ?? 'a detached HEAD'} meanwhile`;
+    case 'dirty':
+      return `uncommitted changes lie where the switch writes: ${outcome.paths.join(', ')}`;
+    case 'gone':
+      return "the pass's branch is gone";
+    case 'checked_out':
+      return `the branch is checked out in ${outcome.path}`;
+    case 'ignored':
+      return `ignored files lie where the switch writes: ${outcome.paths.join(', ')}`;
+  }
+}
 
 /** The option that switches the folder back to the pass's branch. */
 export const switchBackLabel = (branch: string): string => `Switch to ${branch}`;

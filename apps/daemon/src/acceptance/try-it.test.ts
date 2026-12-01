@@ -198,6 +198,7 @@ describe('the card that asks the builder to try a change', () => {
         detail,
         reviewFollows: false,
         evalLines: [],
+        commits: 1,
       }),
     );
     if (gateCard === null) throw new Error('no card was raised for the other criterion');

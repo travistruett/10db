@@ -48,9 +48,18 @@ const AutoCeilingCardDetail = z.object({
 /** A run the ceiling holds, as the card names it. */
 export interface WaitingRun {
   readonly title: string;
-  /** 10db's own re-run of a run the builder started: its Retry starts it now. */
-  readonly rerun: boolean;
 }
+
+/** The project fields the card reads. */
+type CardProject = Pick<
+  ProjectDto,
+  | 'id'
+  | 'name'
+  | 'autoCeilingUsd'
+  | 'autoCeilingShare'
+  | 'autoCeilingSessions'
+  | 'movedFromAccountId'
+>;
 
 function dollars(n: number): string {
   return Number.isInteger(n) ? `$${String(n)}` : `$${n.toFixed(2)}`;
@@ -60,24 +69,41 @@ function percent(share: number): string {
   return `${String(Math.round(share * 100))}%`;
 }
 
-/** What was counted against the measure that was passed, in words. */
-function passed(today: AutoCeilingTodayDto, project: ProjectDto): string {
+function runCount(n: number): string {
+  return `${String(n)} ${n === 1 ? 'run' : 'runs'}`;
+}
+
+/** What 10db has done by itself today and the limit it reached, in the unit of the measure that was passed. */
+function passed(today: AutoCeilingTodayDto, project: CardProject): string {
   const allowance = 1 + today.carryOns;
   switch (today.reached) {
     case CeilingMeasure.Usd:
-      return `${dollars(today.usd)} of ${dollars(project.autoCeilingUsd * allowance)}`;
+      return `10db has spent ${dollars(today.usd)} by itself in ${project.name} today, its limit of ${dollars(project.autoCeilingUsd * allowance)}.`;
     case CeilingMeasure.Share:
-      return `${percent(today.share)} of the plan's limit (the ceiling is ${percent(project.autoCeilingShare * allowance)})`;
+      return `10db has used ${percent(today.share)} of the plan's limit by itself in ${project.name} today, its limit of ${percent(project.autoCeilingShare * allowance)}.`;
     case CeilingMeasure.Sessions:
-      return `${String(today.unmeasured)} sessions that could not be measured (the ceiling is ${String(project.autoCeilingSessions * allowance)})`;
+      return `10db has started ${runCount(today.unmeasured)} by itself in ${project.name} today, its limit.`;
     case null:
-      return 'under its ceiling';
+      return `10db is under its limit in ${project.name} today.`;
+  }
+}
+
+/** One more ceiling's worth of the measure that was passed, in its unit. */
+function anotherCeiling(today: AutoCeilingTodayDto, project: CardProject): string {
+  switch (today.reached) {
+    case CeilingMeasure.Usd:
+      return dollars(project.autoCeilingUsd);
+    case CeilingMeasure.Share:
+      return `${percent(project.autoCeilingShare)} of the plan's limit`;
+    case CeilingMeasure.Sessions:
+    case null:
+      return runCount(project.autoCeilingSessions);
   }
 }
 
 /** The card's fields: its title, body, options and the detail its answers read. */
 export function autoCeilingCard(input: {
-  readonly project: ProjectDto;
+  readonly project: CardProject;
   readonly accountLabel: string;
   readonly today: AutoCeilingTodayDto;
   readonly waiting: readonly WaitingRun[];
@@ -92,30 +118,25 @@ export function autoCeilingCard(input: {
   const onFallback = project.movedFromAccountId !== null && today.measure === CeilingMeasure.Usd;
   const title = onFallback
     ? `${input.accountLabel} has spent ${dollars(Math.round(today.usd * 100) / 100)} today: carry on or wait for the plan`
-    : `${project.name}'s own work reached today's ceiling`;
-  const runs = input.waiting
-    .map((run) =>
-      run.rerun ? `${run.title} (10db's re-run of your run: Retry starts it now)` : run.title,
-    )
-    .join('; ');
+    : `10db reached its daily limit in ${project.name}`;
+  const another = anotherCeiling(today, project);
+  const carryEffect = `starts the waiting runs now and lets 10db do another ${another} by itself today`;
+  const waitEffect = 'leaves the waiting runs waiting until local midnight, then they start';
   const body = [
-    `10db's own work for ${project.name} (fix tasks it filed, CI fixes and its re-runs) has used ${passed(today, project)} today.`,
-    `Running sessions finish; these runs wait: ${runs}. Work you start yourself is never held.`,
-    "Carry On Today allows another ceiling of 10db's own work today and starts the waiting runs now. Wait Until Tomorrow leaves them waiting until local midnight.",
+    passed(today, project),
+    `Waiting: ${input.waiting.map((run) => run.title).join('; ')}.`,
+    `${AutoCeilingChoice.Carry} ${carryEffect}.`,
+    `${AutoCeilingChoice.Wait} ${waitEffect}.`,
+    'Runs you or your agent start are never held.',
   ].join(' ');
+  const sentence = (effect: string): string =>
+    `${effect.charAt(0).toUpperCase()}${effect.slice(1)}`;
   return {
     title,
     body,
     options: [
-      {
-        label: AutoCeilingChoice.Carry,
-        description:
-          "Allows another ceiling's worth of 10db's own work today and starts the waiting runs",
-      },
-      {
-        label: AutoCeilingChoice.Wait,
-        description: 'Keeps the runs waiting until local midnight',
-      },
+      { label: AutoCeilingChoice.Carry, description: sentence(carryEffect) },
+      { label: AutoCeilingChoice.Wait, description: sentence(waitEffect) },
     ],
     detail: {
       [AUTO_CEILING_DETAIL]: { projectId: project.id, day: today.day, carryOns: today.carryOns },
@@ -182,7 +203,7 @@ export function createAutoCeilingCards(deps: {
           taskId: null,
           key: foldKey,
           tone: 'warning',
-          line: `${project.name}'s own work reached today's ceiling`,
+          line: card.title,
           body: card.body,
         });
       });

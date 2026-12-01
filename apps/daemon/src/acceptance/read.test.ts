@@ -102,6 +102,32 @@ describe('acceptanceMove', () => {
     expect(move(rs('unread', 'unclear'), false, true)).toBe(AcceptanceMove.GoOnWithCard);
   });
 
+  it('neither sends back nor asks about a criterion only the pull request or later can show', () => {
+    const deferred: AcceptanceCriterionResult[] = [
+      { criterion: 'the change is green on its pull request', verdict: 'not_met', note: '' },
+      { criterion: 'it holds over the next ~300 CI runs', verdict: 'unclear', note: '' },
+      { criterion: 'before/after measurements show it faster', verdict: 'not_met', note: '' },
+    ];
+    expect(move(deferred, false, false)).toBe(AcceptanceMove.GoOn);
+    expect(move([...deferred, ...rs('not_met')], false, true)).toBe(AcceptanceMove.GoOnWithCard);
+  });
+
+  it('still sends back a criterion that only sounds like one the pull request or later settles', () => {
+    for (const criterion of [
+      'the pass passes the pull request URL to the card',
+      'the pass opens a pull request with the task title',
+      'create passes the PR number to the API',
+      'the loop iterates over the next page of results until the cursor is empty',
+      'it retries over the next candidate model',
+      'before and after the migration, the timings table is rebuilt',
+      'a token expires 7 days after signup',
+    ]) {
+      expect(move([{ criterion, verdict: 'not_met', note: '' }], false, false)).toBe(
+        AcceptanceMove.SendBack,
+      );
+    }
+  });
+
   it('raises the your-hands card at once for a criterion only the builder can prove', () => {
     const hands: AcceptanceCriterionResult[] = [
       { criterion: 'the picker works on a real device', verdict: 'not_met', note: '' },
@@ -127,6 +153,11 @@ describe('proofNeedsHands', () => {
     expect(proofNeedsHands('the sign-in page shows an error for a bad password')).toBeNull();
     expect(proofNeedsHands('the import finishes in a live run')).toContain('live app');
     expect(proofNeedsHands('errors in production builds are not logged')).toBeNull();
+    // A timing under a live run is read off the clock in a lane, and what waits for later is never the builder's.
+    expect(proofNeedsHands('the import finishes in under 5 seconds in a live run')).toBeNull();
+    expect(proofNeedsHands('it is green on its pull request on the host')).toBeNull();
+    // A time the builder is to see on screen is theirs to try, not a measurement a lane takes.
+    expect(proofNeedsHands('in a live run the toast stays for 2 seconds')).toContain('live app');
     expect(proofNeedsHands('adds the flag')).toBeNull();
   });
 });

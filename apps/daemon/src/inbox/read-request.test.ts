@@ -119,6 +119,31 @@ describe('a session asks to read a folder outside its copy', () => {
     expect(openCards()).toEqual([]);
   });
 
+  it('asks about a folder once: a file under it joins its card, and allowing it closes a file card raised first', () => {
+    const folder = join(home, 'notes', 'amp-140');
+    writeFileSync(join(folder, 'spec.md'), '');
+    writeFileSync(join(folder, 'plan.md'), '');
+    const { ws, request } = requestFor();
+
+    request({ path: join(folder, 'spec.md'), why: 'the spec' });
+    request({ path: folder, why: 'the folder' });
+    expect(openCards()).toHaveLength(2);
+    request({ path: join(folder, 'plan.md'), why: 'the plan' });
+    expect(openCards()).toHaveLength(2);
+
+    const folderCard = openCards().find((card) => card.detail?.['summary'] === folder);
+    if (folderCard === undefined) throw new Error('no folder card');
+    inbox.answer(folderCard.id, { choice: PermissionChoice.AllowProject });
+
+    expect(openCards()).toEqual([]);
+    expect(
+      listInbox(state.db, { states: ['RESOLVED'] }).map((card) => card.answer?.answerer),
+    ).toEqual(expect.arrayContaining(['rule']));
+    expect(listPermissionRules(state.db, ws.project.id, null).map((r) => r.pattern)).toEqual([
+      folder,
+    ]);
+  });
+
   it.each<[string, (f: FileAccessContext) => string, RegExp]>([
     ["a checkout's .env", (f) => join(f.checkout, '.env'), /protected/],
     ["an account's config dir", (f) => join(f.home, '.codex'), /protected/],

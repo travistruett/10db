@@ -436,7 +436,7 @@ export const WorkstreamFailure = {
   SessionFailed: 'session_failed',
   /**
    * The session ran, said through report_blocked that the step can't do its job, and stopped; the
-   * failure reason is its own, with the calls 10db skipped in the run listed after it.
+   * failure reason is its own; the calls 10db skipped in the run are on the failed card's detail.
    */
   Blocked: 'blocked',
   /** The step ran out of fix attempts: uncommitted changes, merge conflicts or the builder's send-backs. */
