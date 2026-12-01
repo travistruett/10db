@@ -37,7 +37,9 @@ import {
   type ProjectDto,
   type ScreenViewport,
   type SignInCheckDto,
+  type RouteSteps,
   type StoryAnswer,
+  type StoryStep,
   type StoryRehearsal,
   type TaskDto,
   type TaskScreenDto,
@@ -106,6 +108,7 @@ import {
   picturePath,
   pngSize,
   removeUnnamed,
+  storedPictureFile,
   sweepPictureTemps,
   writePicture,
   type ScreenToKeep,
@@ -137,6 +140,8 @@ import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
 import { forgetStorageState, readStorageState, type StorageState } from './storage-state';
 import { composeRoutes, type ComposedRoute } from './composite';
+import { decodePicture } from './picture-diff';
+import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
 import { taskVerdicts, type TaskVerdicts } from './verdict';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
@@ -425,6 +430,37 @@ export function startPictures(deps: PicturesDeps): Pictures {
     timer: NodeJS.Timeout | undefined;
   }
   const storyWaiters = new Map<CaptureRequest, StoryWaiter>();
+  /** One story of a verdict route, to replay in the route's look. */
+  interface ReplayRoute {
+    readonly route: string;
+    readonly viewport: ScreenViewport;
+    readonly theme: ScreenTheme;
+    readonly steps: readonly StoryStep[];
+  }
+  /** What a replay of one route came to: its steps' result and, when it played whole, its GIF. */
+  interface ReplayedRoute {
+    readonly route: string;
+    readonly viewport: ScreenViewport;
+    readonly theme: ScreenTheme;
+    readonly steps: RouteSteps;
+    readonly gif: {
+      readonly bytes: Uint8Array;
+      readonly width: number;
+      readonly height: number;
+    } | null;
+    readonly caption: string | null;
+  }
+  type ReplayEnd =
+    | { readonly kind: 'played'; readonly routes: readonly ReplayedRoute[] }
+    /** The whole replay did not run: every route falls back to its composite and this failure. */
+    | { readonly kind: 'failed'; readonly why: StoryFailure }
+    /** A newer after's replay took its place: this compose keeps nothing. */
+    | { readonly kind: 'superseded' };
+  /** A replay's waiter by its request, ended exactly once. */
+  const replayWaiters = new Map<
+    CaptureRequest,
+    { readonly routes: readonly ReplayRoute[]; readonly end: (end: ReplayEnd) => void }
+  >();
   const storyNotes = new Map<WorkstreamId, string[]>();
   /** Starts once the service is built; the checks of the dev login that run by themselves. */
   let schedule: SignInSchedule | null = null;
@@ -439,7 +475,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             'an after picture was dropped: the browser is not available or the daemon is stopping',
           );
     queue = s.queue;
-    for (const r of s.dropped) settleDropped(r, droppedWhy(event, r));
+    for (const r of s.dropped) settleDropped(r, droppedWhy(event, r), droppedKey(event, r));
     if (s.abort) current?.abort.abort();
     releaseBeforeWaiters();
   }
@@ -450,6 +486,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     steps: [],
     why,
   });
+
+  /** The failure key an event gives a story request it removed. */
+  function droppedKey(event: CaptureEvent, request: CaptureRequest): StoryFailure {
+    if (event.kind === 'ask' && !queue.closed && queue.browser !== 'refused')
+      return event.request === request ? StoryFailure.Stopped : StoryFailure.Superseded;
+    return (event.kind === 'ask' && queue.browser === 'refused') ||
+      (event.kind === 'browser' && event.state === 'refused')
+      ? StoryFailure.BrowserOff
+      : StoryFailure.Stopped;
+  }
 
   /** Why an event removed a story request, as a fixed sentence. */
   function droppedWhy(event: CaptureEvent, request: CaptureRequest): string {
@@ -505,7 +551,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /** A story request the queue removed: its waiter is told it was not rehearsed (a replay has none yet). */
-  function settleDropped(request: CaptureRequest, why: string): void {
+  function settleDropped(request: CaptureRequest, why: string, key: StoryFailure): void {
+    const replay = replayWaiters.get(request);
+    if (replay !== undefined) {
+      replayWaiters.delete(request);
+      replay.end(
+        key === StoryFailure.Superseded ? { kind: 'superseded' } : { kind: 'failed', why: key },
+      );
+      return;
+    }
     const waiter = storyWaiters.get(request);
     if (waiter === undefined) return;
     settleStory(request, notRehearsed(waiter.route, why), (route) => notRehearsedNote(route));
@@ -616,6 +670,186 @@ export function startPictures(deps: PicturesDeps): Pictures {
       { route: row.route, status: outcome, steps: rehearsal.steps, why: rehearsal.why },
       (route) => noteOf(route, rehearsal),
     );
+  }
+
+  /** Plays every story of a replay's waiter on the finished page, one GIF each. */
+  async function playReplay(request: CaptureRequest, signal: AbortSignal): Promise<void> {
+    // Read as a call: an await may abort it between two reads.
+    const aborted = (): boolean => signal.aborted;
+    const waiter = replayWaiters.get(request);
+    if (waiter === undefined) return;
+    const end = (result: ReplayEnd): void => {
+      // Only a waiter still waiting: a drop or a stop may have ended it.
+      if (replayWaiters.delete(request)) waiter.end(result);
+    };
+    const project = getProject(db, request.projectId);
+    const task = getTask(db, request.taskId);
+    const port = await awaitPort(signal);
+    if (port === null || aborted()) return;
+    const opened = await openSite(ScreenKind.After, task, request.passId, project, port, signal);
+    if (!opened.ok) {
+      if (opened.why !== null) end({ kind: 'failed', why: StoryFailure.NotLoaded });
+      return;
+    }
+    const { site } = opened;
+    let { storageState } = opened;
+    let signedInAgain = false;
+    const fixedTime = pageTimeFor(ScreenKind.After, task.id);
+    const played: ReplayedRoute[] = [];
+    for (const story of waiter.routes) {
+      const startedAt = deps.clock.now().getTime();
+      const play = (state: StorageState | null): Promise<StoryPlay> =>
+        siteStands(site, project.id, port, task.id, request.passId)
+          ? deps.camera.playStory({
+              appUrl: site.appUrl,
+              route: story.route,
+              steps: story.steps,
+              areaRoutes: pageAreaRoutes(project.areas),
+              viewport: story.viewport,
+              theme: story.theme,
+              storageState: state,
+              devUi: devUiFor(site.appUrl, port),
+              fixedTime,
+              frames: true,
+              flagged: (text) => scanOutbound(text).length > 0,
+              signal,
+            })
+          : Promise.reject(new Error("The app address changed or names 10db's own port"));
+      let result = await play(storageState);
+      if (result.elsewhere && project.devLoginCommand !== null && !signedInAgain) {
+        signedInAgain = true;
+        storageState = await runSignIn(project, signal, site);
+        if (aborted()) return;
+        if (storageState === null) {
+          end({ kind: 'failed', why: StoryFailure.NotLoaded });
+          return;
+        }
+        result = await play(storageState);
+      }
+      if (aborted()) return;
+      const route = replayedRoute(story, result);
+      log.info(
+        {
+          taskId: task.id,
+          route: story.route,
+          steps: result.steps.length,
+          ok: route.steps.shown,
+          bytes: route.gif?.bytes.length ?? 0,
+          ms: deps.clock.now().getTime() - startedAt,
+          ...(route.steps.why === null ? {} : { why: route.steps.why }),
+        },
+        'replayed a story',
+      );
+      played.push(route);
+    }
+    end({ kind: 'played', routes: played });
+  }
+
+  /** What one route's play came to: its GIF when it played whole and fits, else the step or failure that stopped it. */
+  function replayedRoute(story: ReplayRoute, result: StoryPlay): ReplayedRoute {
+    const base = { route: story.route, viewport: story.viewport, theme: story.theme };
+    const stopped = (failedStep: number | null, why: StoryFailure): ReplayedRoute => ({
+      ...base,
+      steps: { shown: false, failedStep, why },
+      gif: null,
+      caption: null,
+    });
+    if (result.cameraFailed) return stopped(null, StoryFailure.BrowserOff);
+    if (!result.ok) {
+      const failed = result.steps.find((r) => !r.ok);
+      return stopped(failed?.step ?? null, failed?.why ?? result.why ?? StoryFailure.NotLoaded);
+    }
+    try {
+      const frames = result.frames.map((f) => decodePicture(f.png));
+      const bytes = stepGif(frames);
+      if (bytes.length > GIF_MAX_BYTES) return stopped(null, StoryFailure.TooBig);
+      const first = frames[0];
+      const width = Math.min(GIF_WIDTH, first?.width ?? GIF_WIDTH);
+      const height =
+        first === undefined
+          ? GIF_HEIGHT
+          : Math.max(1, Math.round((first.height * width) / first.width));
+      return {
+        ...base,
+        steps: { shown: true, failedStep: null, why: null },
+        gif: { bytes, width, height },
+        caption: story.steps[0]?.caption ?? null,
+      };
+    } catch (error) {
+      log.warn({ route: story.route, err: errorText(error) }, 'a story replay could not be drawn');
+      return stopped(null, StoryFailure.NotLoaded);
+    }
+  }
+
+  /**
+   * The task's stories to replay: the newest story of each route its verdict names, in that route's
+   * first look. A story route with no verdict route has no after to key a GIF on; it is only named.
+   */
+  function storiesOf(
+    taskId: TaskId,
+    verdicts: TaskVerdicts,
+  ): { readonly replay: ReplayRoute[]; readonly noAfter: string[] } {
+    const task = getTask(db, taskId);
+    const inPass = task.passId != null;
+    const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
+    const rows =
+      lastTurn !== undefined
+        ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
+        : !inPass && task.workstreamId !== null
+          ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
+          : [];
+    const newest = new Map<string, readonly StoryStep[]>();
+    for (const row of rows)
+      if (row.story !== null && row.story.length > 0) newest.set(row.route, row.story);
+    const replay: ReplayRoute[] = [];
+    const noAfter: string[] = [];
+    for (const [route, steps] of newest) {
+      const look = verdicts.routes.find((r) => r.route === route);
+      if (look === undefined) {
+        noAfter.push(route);
+        log.info(
+          { taskId, route, why: StoryFailure.NoAfter },
+          'a story was not replayed: no after',
+        );
+      } else replay.push({ route, viewport: look.viewport, theme: look.theme, steps });
+    }
+    return { replay, noAfter };
+  }
+
+  /**
+   * Asks one replay of the task's stories and waits for it. A stop ends the wait at once; a replay the
+   * queue gave way or dropped ends with the failure key of why. `null` when nothing is to be kept: a stop,
+   * or a newer after's replay took this one's place.
+   */
+  async function replayStories(
+    task: TaskDto,
+    routes: readonly ReplayRoute[],
+    signal: AbortSignal,
+  ): Promise<ReplayEnd | null> {
+    const request: CaptureRequest = {
+      kind: StoryRun.Replay,
+      projectId: task.projectId,
+      passId: passOfTask(db, task.id),
+      taskId: task.id,
+      turnId: null,
+    };
+    const end = await new Promise<ReplayEnd | null>((resolve) => {
+      const onAbort = (): void => {
+        replayWaiters.delete(request);
+        resolve(null);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      replayWaiters.set(request, {
+        routes,
+        end: (result) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(result);
+        },
+      });
+      if (signal.aborted) onAbort();
+      else ask(request);
+    });
+    return end === null || end.kind === 'superseded' ? null : end;
   }
 
   async function rehearse(reportId: TaskPageReportId, waitMs: number): Promise<StoryAnswer> {
@@ -741,12 +975,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     queue = s.queue;
     if (s.started === null) return;
     const request = s.started;
-    // A replay ends at once until the replay driver runs it.
-    if (request.kind === StoryRun.Replay) {
-      apply({ kind: 'done' });
-      pump();
-      return;
-    }
     const abort = new AbortController();
     const run = { request, abort, done: Promise.resolve() };
     current = run;
@@ -754,7 +982,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     run.done = (
       isScreenRequest(request)
         ? capture(request, abort.signal)
-        : playRehearsal(request, abort.signal).then(() => 0)
+        : (request.kind === StoryRun.Replay
+            ? playReplay(request, abort.signal)
+            : playRehearsal(request, abort.signal)
+          ).then(() => 0)
     )
       .then((n) => {
         kept = n;
@@ -1466,14 +1697,20 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
         'judged a picture',
       );
-    if (!verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)) {
+    const stories = storiesOf(taskId, verdicts);
+    if (
+      stories.replay.length === 0 &&
+      !verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)
+    ) {
       keepVerdict(taskId, verdicts, []);
       return;
     }
-    const done: Promise<void> = composeAndKeep(taskId, verdicts, since).finally(() => {
-      // Only this compose's own entry: a newer one for the task stays.
-      if (composing.get(taskId) === done) composing.delete(taskId);
-    });
+    const done: Promise<void> = composeAndKeep(taskId, verdicts, since, stories.replay).finally(
+      () => {
+        // Only this compose's own entry: a newer one for the task stays.
+        if (composing.get(taskId) === done) composing.delete(taskId);
+      },
+    );
     composing.set(taskId, done);
   }
 
@@ -1500,17 +1737,46 @@ export function startPictures(deps: PicturesDeps): Pictures {
     taskId: TaskId,
     verdicts: TaskVerdicts,
     composed: readonly ComposedRoute[],
+    replayed: readonly ReplayedRoute[] = [],
   ): void {
     const files: { composite: ComposedRoute; sha256: string; storedPath: string }[] = [];
+    const gifs: { route: ReplayedRoute; sha256: string; storedPath: string }[] = [];
+    // What leaves the Mac is scanned once more: a sentence or caption it flags is kept as nothing.
+    const clean = (text: string | null): string | null =>
+      text === null || scanOutbound(text).length > 0 ? null : text;
+    const lookOf = (r: { route: string; viewport: ScreenViewport; theme: ScreenTheme }) =>
+      replayed.find(
+        (p) =>
+          p.route === r.route &&
+          p.viewport.width === r.viewport.width &&
+          p.viewport.height === r.viewport.height &&
+          p.theme === r.theme,
+      );
+    const routes = verdicts.routes.map((r) => {
+      const played = lookOf(r);
+      if (played === undefined) return { ...r, steps: null };
+      const { why } = played.steps;
+      return {
+        ...r,
+        steps: {
+          ...played.steps,
+          why: why !== null && clean(STORY_FAILURE_TEXT[why]) === null ? null : why,
+        },
+      };
+    });
+    const gifRoutes = new Set(replayed.filter((p) => p.gif !== null).map((p) => p.route));
     let replaced: string[];
     try {
-      for (const c of composed) files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
+      for (const c of composed)
+        if (!gifRoutes.has(c.route))
+          files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
+      for (const route of replayed)
+        if (route.gif !== null)
+          gifs.push({ route, ...writePicture(deps.dataDir, route.gif.bytes, PictureFormat.Gif) });
       replaced = deps.state.write((ctx) => {
-        savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
-        return replacePictureComposites(
-          ctx,
-          taskId,
-          files.map(({ composite: c, sha256, storedPath }) => {
+        savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes });
+        const rows = replacePictureComposites(ctx, taskId, [
+          ...files.map(({ composite: c, sha256, storedPath }) => {
             const size = pngSize(c.png) ?? { width: 0, height: 0 };
             return {
               afterId: c.afterId,
@@ -1528,10 +1794,35 @@ export function startPictures(deps: PicturesDeps): Pictures {
               alsoIn: c.alsoIn,
             };
           }),
-        );
+          ...gifs.flatMap(({ route, sha256, storedPath }) => {
+            const look = verdicts.routes.find(
+              (r) => r.route === route.route && lookOf(r) === route,
+            );
+            if (look === undefined || route.gif === null) return [];
+            return [
+              {
+                afterId: look.afterId,
+                beforeId: look.beforeId,
+                route: route.route,
+                viewport: route.viewport,
+                theme: route.theme,
+                sha256,
+                storedPath,
+                format: PictureFormat.Gif,
+                size: route.gif.bytes.length,
+                width: route.gif.width,
+                height: route.gif.height,
+                caption: clean(route.caption),
+                alsoIn: null,
+              },
+            ];
+          }),
+        ]);
+        return rows;
       });
     } catch (error) {
-      for (const file of files) removeUnnamed(deps.state.db, deps.dataDir, file.sha256);
+      for (const file of [...files, ...gifs])
+        removeUnnamed(deps.state.db, deps.dataDir, file.sha256);
       throw error;
     }
     for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
@@ -1546,10 +1837,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
     taskId: TaskId,
     verdicts: TaskVerdicts,
     since: string,
+    stories: readonly ReplayRoute[],
   ): Promise<void> {
     const abort = new AbortController();
     nowRuns.add(abort);
     let composed: ComposedRoute[] = [];
+    let replayed: ReplayedRoute[] = [];
+    // A newer after's replay took this one's place: its compose keeps the verdict.
+    let superseded = false;
     let composeStart = deps.clock.now().getTime();
     try {
       await untilNoBefore(abort.signal);
@@ -1574,6 +1869,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
         abort.signal,
       );
+      if (stories.length > 0 && !abort.signal.aborted) {
+        const end = await replayStories(getTask(db, taskId), stories, abort.signal);
+        if (end === null) superseded = !abort.signal.aborted;
+        else if (end.kind === 'played') replayed = [...end.routes];
+        else if (end.kind === 'failed') {
+          const { why } = end;
+          // Its story did not show: the route keeps its composite and says why.
+          replayed = stories.map((r) => ({
+            ...r,
+            steps: { shown: false, failedStep: null, why },
+            gif: null,
+            caption: null,
+          }));
+        }
+      }
     } catch (error) {
       if (!abort.signal.aborted)
         log.warn({ taskId, err: errorText(error) }, 'no composite was made');
@@ -1581,9 +1891,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       nowRuns.delete(abort);
     }
     // A stop keeps nothing: start-up's catch-up draws it again.
-    if (abort.signal.aborted) return;
+    if (abort.signal.aborted || superseded) return;
     try {
-      keepVerdict(taskId, verdicts, composed);
+      keepVerdict(taskId, verdicts, composed, replayed);
       log.info(
         {
           taskId,
@@ -2232,7 +2542,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     signInForPreview,
     bytesOf(sha256) {
       try {
-        return statSync(picturePath(deps.dataDir, sha256)).size;
+        return statSync(storedPictureFile(deps.dataDir, sha256) ?? '').size;
       } catch {
         return 0;
       }

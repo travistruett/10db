@@ -224,5 +224,18 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`). A caption is agent text drawn into a
   signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go through `px`.
   The caller checks a GIF against `GIF_MAX_BYTES`.
+- The replay (`playReplay`, `replayStories`, `storiesOf` in `pictures.ts`): once a task's verdicts are final, the
+  newest story of each verdict route is replayed as one `StoryRun.Replay` request that `composeAndKeep` asks after
+  its composites are drawn, even when no route changed. It runs as an after does (a separate copy's own app, a pass's
+  copy, else the shared app; a local copy's after comes when it ships, so its replay does too), per route in the
+  verdict route's first look with `frames: true` and the scan, signing in once more on `elsewhere`. A story
+  played whole becomes a GIF (`stepGif`, at most `GIF_MAX_BYTES`, else `TooBig`), kept as the route's one composite
+  row (`format: gif`, keyed by the verdict route's `afterId`, its PNG composites left out) in the same write as the
+  verdict, whose route carries `RouteSteps` (keys only). A story that failed, or a replay that was dropped (a
+  refused browser is `BrowserOff`, any other drop `Stopped`), keeps the route's composite and the failure key. A
+  story route with no verdict route has no after: it is logged as `NoAfter` and posts nothing. A before asked
+  while a replay loads aborts it and the queue runs it again; a newer after's replay supersedes the older, whose
+  compose keeps nothing; a stop keeps nothing and start-up's catch-up asks again. Every sentence and caption kept
+  passes `scanOutbound` first. Files are named `<sha256>.png` or `.gif` (`storedPictureFile` finds either).
 - `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
   origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.

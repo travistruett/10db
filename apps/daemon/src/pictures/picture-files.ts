@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { InvalidError } from '@10db/contracts';
+import { InvalidError, PictureFormat } from '@10db/contracts';
 import {
   designCheckNames,
   hashNamed,
@@ -33,8 +33,20 @@ const screensDir = (dataDir: string): string => join(dataDir, 'screens');
 const pictureDir = (dataDir: string, sha256: string): string =>
   join(screensDir(dataDir), sha256.slice(0, 2));
 
-export const picturePath = (dataDir: string, sha256: string): string =>
-  join(pictureDir(dataDir, sha256), `${sha256}.png`);
+export const picturePath = (
+  dataDir: string,
+  sha256: string,
+  format: PictureFormat = PictureFormat.Png,
+): string => join(pictureDir(dataDir, sha256), `${sha256}.${format}`);
+
+/** Where the file of `sha256` lies, whichever format it was written in; null when there is none. */
+export function storedPictureFile(dataDir: string, sha256: string): string | null {
+  for (const format of Object.values(PictureFormat)) {
+    const path = picturePath(dataDir, sha256, format);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
 
 /** A PNG's size in pixels, read from its IHDR chunk; null for bytes that are not a whole PNG header. */
 export function pngSize(bytes: Uint8Array): { width: number; height: number } | null {
@@ -50,9 +62,10 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 export function writePicture(
   dataDir: string,
   png: Uint8Array,
+  format: PictureFormat = PictureFormat.Png,
 ): { sha256: string; storedPath: string } {
   const sha256 = createHash('sha256').update(png).digest('hex');
-  const storedPath = picturePath(dataDir, sha256);
+  const storedPath = picturePath(dataDir, sha256, format);
   if (existsSync(storedPath)) return { sha256, storedPath };
   mkdirSync(screensDir(dataDir), { recursive: true, mode: 0o700 });
   mkdirSync(pictureDir(dataDir, sha256), { recursive: true, mode: 0o700 });
@@ -129,8 +142,8 @@ export function removeUnnamed(
   notNewerThan?: number,
 ): boolean {
   if (hashNamed(db, sha256) || designCheckNames(db, sha256)) return false;
-  const path = picturePath(dataDir, sha256);
-  if (!existsSync(path)) return false;
+  const path = storedPictureFile(dataDir, sha256);
+  if (path === null) return false;
   if (notNewerThan !== undefined && statSync(path).mtimeMs > notNewerThan) return false;
   // Asked again at the last moment: a check may have named it while the file was read.
   if (hashNamed(db, sha256) || designCheckNames(db, sha256)) return false;
