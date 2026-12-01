@@ -1,5 +1,6 @@
 import type { ProjectDto } from '@10db/contracts';
 import type { Git } from '../git';
+import { refusedRead } from './read-paths';
 
 // What a Radar run is told of each project it reads, taken from HEAD in the object store so a lane writing
 // the checkout cannot change it and no link is followed.
@@ -30,17 +31,34 @@ export interface ProjectBaseline {
     readonly cut: boolean;
   }[];
   readonly folders: readonly string[];
+  /** Reads a topic named that were refused. */
+  readonly skipped: readonly string[];
 }
 
-/** Reads a project's baseline. A project git can't read has an empty one: the run still starts. */
+/**
+ * Reads a project's baseline: the root files, then the paths a topic asks the run to start from (a path that
+ * is not a file in the project is skipped). A project git can't read has an empty one: the run still starts.
+ */
 export async function collectBaseline(
   git: Pick<Git, 'fileAt' | 'folderAt'>,
   project: Pick<ProjectDto, 'id' | 'name' | 'repoPath'>,
+  reads: readonly string[] = [],
 ): Promise<ProjectBaseline> {
   const files: { path: string; text: string; cut: boolean }[] = [];
+  const skipped: string[] = [];
   let used = 0;
   try {
-    for (const path of ROOT_FILES) {
+    // A read that names a secret or git's own files is not read, and the run is told so.
+    const allowed = reads.filter((path) => {
+      const refused = refusedRead(path) !== null;
+      if (refused) skipped.push(path);
+      return !refused;
+    });
+    const wanted = [
+      ...ROOT_FILES,
+      ...allowed.filter((path) => !ROOT_FILES.some((r) => r === path)),
+    ];
+    for (const path of wanted) {
       if (used >= BASELINE_BYTES) break;
       // A file over the cap is read as far as the cap, by asking for a larger read and cutting it here.
       const found = await git.fileAt(project.repoPath, 'HEAD', path, FILE_BYTES * 8);
@@ -56,9 +74,10 @@ export async function collectBaseline(
       name: project.name,
       files,
       folders: root.folders.slice(0, FOLDERS_LISTED),
+      skipped,
     };
   } catch {
-    return { projectId: project.id, name: project.name, files, folders: [] };
+    return { projectId: project.id, name: project.name, files, folders: [], skipped };
   }
 }
 
@@ -68,6 +87,8 @@ export function renderBaseline(baseline: ProjectBaseline): string {
   if (baseline.folders.length > 0) parts.push(`Top-level folders: ${baseline.folders.join(', ')}`);
   for (const file of baseline.files)
     parts.push(`File ${file.path}${file.cut ? ' (cut)' : ''}:\n\`\`\`\n${file.text}\n\`\`\``);
+  if (baseline.skipped.length > 0)
+    parts.push(`Not read (refused: a secret or git file): ${baseline.skipped.join(', ')}`);
   if (baseline.files.length === 0 && baseline.folders.length === 0)
     parts.push('No committed files could be read for this project.');
   return parts.join('\n\n');

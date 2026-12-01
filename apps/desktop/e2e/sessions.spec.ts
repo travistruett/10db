@@ -1096,11 +1096,11 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   await archive();
 });
 
-test('Radar: a question in Research It files a report, its finding becomes a task that says why it exists, and a try is set aside with a reason', async ({
+test('Radar: a question in Research It files a report, its finding becomes a task that says why it exists, a try is set aside with a reason, and a topic runs on a rhythm', async ({
   page,
   request,
 }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   const projectId = await createProject(
     request,
     'sessions-radar',
@@ -1196,6 +1196,70 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // The list is drawn before its absence means anything.
   await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
   await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
+
+  // New Topic is a conversation beside a brief; every field can also be written by hand.
+  await page.goto('/radar');
+  await page.getByRole('button', { name: 'New Topic' }).first().click();
+  await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
+  // At this width the brief is a drawer, opened by Show Brief; wider, it sits beside the conversation.
+  await page.getByRole('button', { name: 'Show Brief' }).click();
+  const brief = page
+    .getByRole('complementary', { name: 'Topic brief' })
+    .or(page.getByRole('dialog', { name: 'Topic brief' }));
+  // The draft's conversation writes the objective with update_topic_draft, and the brief shows it as it lands.
+  await expect(brief.getByText('Lane prompts stay short and cheap')).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(brief.getByText('1 of 5')).toBeVisible();
+  await brief.getByRole('button', { name: 'Edit Name' }).click();
+  await brief.getByRole('textbox', { name: 'Name' }).fill('Short lane prompts');
+  await brief.getByRole('textbox', { name: 'Name' }).press('Enter');
+  await expect(brief.getByText('Short lane prompts')).toBeVisible();
+  await scan(page, [1280, 480], 'New Topic');
+
+  // Save Topic needs a rhythm; once set it saves and the page becomes the topic's.
+  await brief.getByRole('button', { name: 'Edit Schedule' }).click();
+  await brief.getByRole('button', { name: 'Done' }).click();
+  await expect(brief.getByText('Every Monday at 7:00')).toBeVisible();
+  await brief.getByRole('button', { name: 'Save Topic' }).click();
+  await expect(page.getByText('Every Monday at 7:00 · next')).toBeVisible();
+  await scan(page, [1280, 480], 'a topic');
+
+  // Run Now files a report that takes the topic's name, and the topic's page lists it.
+  await page.getByRole('button', { name: 'Run Now' }).click();
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+  await expect(
+    page.getByText('Nothing new this week except one release note worth watching.'),
+  ).toBeVisible({
+    timeout: 60_000,
+  });
+  await page
+    .getByRole('navigation', { name: 'Radar panel' })
+    .locator('a[href^="/radar/topics/rtp_"]', { hasText: 'Short lane prompts' })
+    .click();
+  await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
+  await expect(
+    page.getByText('Nothing new this week except one release note worth watching.'),
+  ).toBeVisible();
+
+  // Pause stops it, and Home says so.
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await page.goto('/radar');
+  const topics = page.getByRole('region', { name: 'Topics' });
+  await expect(topics.getByText('Short lane prompts')).toBeVisible();
+  await expect(topics.getByText('Paused')).toBeVisible();
+  await scan(page, [1280, 480], 'Home with a topic');
+
+  // Settings › Radar lists the web each account has.
+  await page.goto('/settings/radar');
+  await expect(page.getByRole('switch', { name: 'Pause Radar' })).toBeVisible();
+  await expect(page.getByText('Search by Account')).toBeVisible();
+  await expect(
+    page
+      .getByText(/Web search, checked by the judge|Live search on OpenAI|Fetch only|No web tools/)
+      .first(),
+  ).toBeVisible();
 
   // Later specs read Factory across projects: the task the report made is not left running.
   const streams = Workstreams.parse(

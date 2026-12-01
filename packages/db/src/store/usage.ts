@@ -78,11 +78,14 @@ export function selfStartedToday(
       unpriced: sql<number>`coalesce(sum(case when coalesce(${schema.sessions.costUsd}, 0) = 0 and (${schema.sessions.inputTokens} + ${schema.sessions.outputTokens} + ${schema.sessions.cachedTokens}) > 0 then 1 else 0 end), 0)`,
     })
     .from(schema.sessions)
-    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
+    .leftJoin(schema.workstreams, eq(schema.workstreams.id, schema.sessions.workstreamId))
+    .leftJoin(schema.conversations, eq(schema.conversations.id, schema.sessions.conversationId))
     .innerJoin(schema.accounts, eq(schema.accounts.id, schema.sessions.accountId))
     .where(
       and(
-        eq(schema.workstreams.projectId, projectId),
+        // A lane's session belongs to its task's project; a conversation 10db started on its own (a scheduled
+        // Radar run), to the conversation's.
+        sql`coalesce(${schema.workstreams.projectId}, ${schema.conversations.projectId}) = ${projectId}`,
         eq(schema.sessions.selfStarted, true),
         // A session that ended before any prompt ran nothing and spent nothing: it is not the day's work.
         sql`coalesce(${schema.sessions.exitReason}, '') not like '%:unsent' and coalesce(${schema.sessions.exitReason}, '') not like '%:noprompt'`,
