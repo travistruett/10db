@@ -829,7 +829,17 @@ export function BoardView() {
             onStatus={setTaskStatus}
             project={project}
             tasks={taskList}
-            onCreated={taskModal.close}
+            onCreated={(created) => {
+              taskModal.close();
+              // The new card lands at the foot of its column, so the drawer is how the builder finds it.
+              void navigate({
+                to: '/board',
+                search: {
+                  task: created.id,
+                  ...(linkedGoalId === undefined ? {} : { goal: linkedGoalId }),
+                },
+              });
+            }}
           />
         </FormModal>
       ) : null}

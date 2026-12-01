@@ -187,6 +187,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .fill('src/greeting/hello.txt exists');
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
   await expect(taskDialog).toBeHidden();
+  // Creating a task opens its drawer, since the card lands at the foot of its column.
+  const createdDrawer = page.getByRole('dialog', { name: 'Task' });
+  await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(createdDrawer).toBeHidden();
   const linked = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: { Authorization: `Bearer ${E2E_TOKEN}` },
     data: {
