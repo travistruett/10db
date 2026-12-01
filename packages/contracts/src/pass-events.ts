@@ -31,7 +31,7 @@ export const PassClosedData = z.object({ passId: PassId, settled: z.boolean() })
 export type PassClosedData = z.infer<typeof PassClosedData>;
 
 /** How a closed pass settled (D22): its branch realigned with the base, moved by the builder, or local. */
-export const PassSettledHow = { Realigned: 'realigned', Moved: 'moved', Local: 'local' } as const;
+export const PassSettledHow = { Merged: 'merged', Local: 'local' } as const;
 export type PassSettledHow = (typeof PassSettledHow)[keyof typeof PassSettledHow];
 
 /** `pass.settled`. */

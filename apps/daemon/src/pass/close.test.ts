@@ -1,10 +1,16 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CloseStep,
   ConflictError,
+  Delivery,
   PassClosePageChoice,
+  PassCopyState,
+  PassLandStep,
+  PassLandWait,
   SharedChoiceKind,
   type PassCloseRequest,
+  type PassId,
   type ProjectInput,
   type TaskDto,
 } from '@10db/contracts';
@@ -12,9 +18,11 @@ import {
   getBatch,
   getPass,
   getPassChecks,
+  getPassLanding,
   getPassProgress,
   getProject,
   getTask,
+  findOpenByFoldKey,
   getWorkstreamRow,
   insertSystemNotice,
   listTaskThread,
@@ -27,9 +35,16 @@ import {
   setClosePlan,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ManualClock } from '../clock';
 import { waitFor } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
-import { createPassPullRequests, passGateKind, type PassPullRequests } from '../delivery';
+import {
+  createPassPullRequests,
+  jobKey,
+  JobQueue,
+  passGateKind,
+  type PassPullRequests,
+} from '../delivery';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import { createGateRunner } from '../verify';
@@ -42,6 +57,7 @@ import {
   type PassCloses,
 } from './close';
 import { closeGateOf } from './close-lists';
+import { passFolderCardKey } from './folder';
 import {
   grantSharedHold,
   joinPass,
@@ -73,7 +89,7 @@ async function world(project: Partial<ProjectInput>) {
 }
 
 /** The close's deps on `base`, with 7b's real ship over the harness and its fake gh. */
-function closeDeps(base: PassWorkDeps = w.deps): CloseDeps {
+function closeDeps(base: PassWorkDeps = w.deps, retire = false): CloseDeps {
   prs = createPassPullRequests({
     ...w.h.ctx,
     state: base.state,
@@ -89,6 +105,7 @@ function closeDeps(base: PassWorkDeps = w.deps): CloseDeps {
     wrote: stopped,
     ship: prs,
     gateWhere: (pass) => closeGateOf(passGateKind(getProject(base.state.db, pass.projectId))),
+    ...(retire ? { retireCopy: (passId: PassId) => w.copies.retire(passId) } : {}),
   };
 }
 
@@ -192,7 +209,7 @@ describe('Finish', () => {
         project: { gateCommand: "echo 'the gate says no'; false", delivery: 'local' as const },
         takenOut: true,
         notice:
-          /^The gate failed in Your folder, after People: UI work was taken out, so the pass is open again without it:/,
+          /^The gate failed in the pass's copy, after People: UI work was taken out, so the pass is open again without it:/,
       },
     ];
     for (const [at, { name, project, takenOut, notice }] of rows.entries()) {
@@ -351,6 +368,230 @@ describe('Finish', () => {
       expect(w.git$('show', `${w.branch}:src/button.ts`)).toBe('People: UI work shared');
     },
   );
+
+  it('waits with the pass card while its copy is off its branch, and goes on once it is back', async () => {
+    await world({ gateCommand: null });
+    await twoTurns();
+    const closes = createPassCloses({ ...closeDeps(), folderPollMs: 10 });
+    const shown = await closes.preview(w.opened.pass.id);
+    const folderCard = () =>
+      findOpenByFoldKey(w.h.store.db, w.h.project.id, passFolderCardKey(w.opened.pass.id));
+    // The close is confirmed, and the builder moves the copy before its first step runs.
+    w.h.state.write((ctx) => {
+      setClosePlan(ctx, w.opened.pass.id, {
+        token: shown.token,
+        pages: [
+          { taskId: w.settings.id, choice: PassClosePageChoice.SignOff },
+          { taskId: w.people.id, choice: PassClosePageChoice.TakeOut },
+        ],
+        files: [],
+        shared: [],
+      });
+    });
+    w.git$('switch', '-q', '-c', 'elsewhere');
+
+    closes.continueClose(w.opened.pass.id);
+    await waitFor(() => folderCard() !== undefined, 60_000);
+
+    // Nothing is landed or taken out while the copy holds another branch's files.
+    expect(passState()).toBe('CLOSING');
+    expect(landed()).toEqual([]);
+
+    w.git$('switch', '-q', w.branch);
+    await waitFor(() => passState() === 'CLOSED', 60_000);
+    await w.h.jobs.idle();
+
+    expect(landed()).toEqual(['Settings: UI work']);
+    expect(folderCard()).toBeUndefined();
+  });
+
+  describe('where nothing can merge', () => {
+    const base = () => w.h.git$('rev-parse', 'main');
+
+    it("lands a local pass into Your folder by fast-forward only, leaving the builder's edit and no copy", async () => {
+      await world({ delivery: Delivery.Local, gateCommand: null });
+      await twoTurns();
+      const folder = w.h.project.repoPath;
+      writeFileSync(join(folder, 'src/shared.ts'), 'edited by the builder\n');
+      const before = base();
+
+      await confirm(closeDeps(w.deps, true));
+      await waitFor(
+        () => getPass(w.h.store.db, w.opened.pass.id).copy.state === PassCopyState.Gone,
+        60_000,
+      );
+
+      expect(passState()).toBe('SETTLED');
+      const tip = w.h.git$('rev-parse', w.branch);
+      expect(tip).not.toBe(before);
+      expect(base()).toBe(tip);
+      expect(readFileSync(join(folder, 'src/settings/page.tsx'), 'utf8')).toBe(
+        'Settings: UI work work\n',
+      );
+      expect(readFileSync(join(folder, 'src/shared.ts'), 'utf8')).toBe('edited by the builder\n');
+      expect(w.h.git$('status', '--porcelain')).toBe('M src/shared.ts');
+      expect(existsSync(w.copy)).toBe(false);
+    });
+
+    it('saves a file the builder left out of the close before the copy goes, never deleting it', async () => {
+      await world({ delivery: Delivery.Local, gateCommand: null });
+      await twoTurns();
+      writeFileSync(join(w.copy, 'src/stray.ts'), 'left out of the close\n');
+
+      await confirm(closeDeps(w.deps, true), [{ path: 'src/stray.ts', placeIn: null }]);
+      await waitFor(
+        () => getPass(w.h.store.db, w.opened.pass.id).copy.state === PassCopyState.Gone,
+        60_000,
+      );
+
+      expect(existsSync(w.copy)).toBe(false);
+      expect(
+        w.h
+          .notices()
+          .some((n) => n.key.startsWith('worktree-saved:') && n.line.includes('Saved 1')),
+      ).toBe(true);
+    });
+
+    it('waits, writing nothing in Your folder and holding no queue, while the builder has an edit where it lands, then lands', async () => {
+      await world({ delivery: Delivery.Local, gateCommand: null });
+      await twoTurns();
+      const folder = w.h.project.repoPath;
+      const edited = join(folder, 'src/settings/page.tsx');
+      writeFileSync(edited, 'the builder is working here\n');
+      const before = base();
+
+      const closes = await confirm(closeDeps());
+
+      expect(passState()).toBe('CLOSING');
+      expect(base()).toBe(before);
+      expect(readFileSync(edited, 'utf8')).toBe('the builder is working here\n');
+      const waiting = getPassProgress(w.h.store.db, w.opened.pass.id).notices.find(
+        (n) => n.kind === 'close',
+      );
+      expect(waiting?.text).toContain('src/settings/page.tsx');
+      expect(waiting?.text).not.toContain('git ');
+      // The wait ended its job: a Board copy's landing in the ship queue runs meanwhile.
+      let ran = false;
+      w.h.ctx.jobs.run(jobKey(w.opened.batch, JobQueue.Ship), () => {
+        ran = true;
+        return Promise.resolve();
+      });
+      await w.h.jobs.idle();
+      expect(ran).toBe(true);
+
+      // The builder commits the edit on the base, which moves it under the landing: the close merges the
+      // new base in again rather than landing the old tip, and the two edits of one file do not merge.
+      w.h.git$('commit', '-q', '-am', 'the builder finished their edit');
+      const theirs = w.h.git$('rev-parse', 'main');
+      closes.continueClose(w.opened.pass.id);
+      await w.h.jobs.idle();
+
+      expect(passState()).toBe('OPEN');
+      expect(base()).toBe(theirs);
+      expect(
+        getPassProgress(w.h.store.db, w.opened.pass.id).notices.find((n) =>
+          n.text.includes('src/settings/page.tsx'),
+        )?.sendable,
+      ).toBe(true);
+    });
+
+    it('merges a base that moved after the gate, gates again and lands, recording no step backwards', async () => {
+      await world({ delivery: Delivery.Local, gateCommand: 'true' });
+      await twoTurns();
+      const deps = closeDeps();
+      let gates = 0;
+      const ship = {
+        ...deps.ship,
+        gatePassTip: async (i: Parameters<CloseShip['gatePassTip']>[0]) => {
+          const ran = await deps.ship.gatePassTip(i);
+          gates += 1;
+          // The base moves right after the close's own gate: its first look at the copy.
+          if (gates === 1) w.h.commit('docs/base-moved.md', 'the base moved\n');
+          return ran;
+        },
+      };
+
+      await confirm({ ...deps, ship });
+
+      expect(passState()).toBe('SETTLED');
+      expect(gates).toBe(2);
+      const tip = w.h.git$('rev-parse', w.branch);
+      expect(base()).toBe(tip);
+      expect(w.h.git$('show', `${tip}:docs/base-moved.md`)).toBe('the base moved');
+      expect(getPassProgress(w.h.store.db, w.opened.pass.id).closeStep).toBe(CloseStep.Closed);
+      expect(
+        getPassProgress(w.h.store.db, w.opened.pass.id).notices.filter((n) => n.kind === 'close'),
+      ).toEqual([]);
+    });
+
+    it('waits when the base keeps moving, then merges it in, gates again and lands once it is still', async () => {
+      await world({ delivery: Delivery.Local, gateCommand: 'true' });
+      await twoTurns();
+      const deps = closeDeps();
+      const clock = new ManualClock();
+      let gates = 0;
+      const ship = {
+        ...deps.ship,
+        gatePassTip: async (i: Parameters<CloseShip['gatePassTip']>[0]) => {
+          const ran = await deps.ship.gatePassTip(i);
+          gates += 1;
+          // The base moves after the close's own gate and after each of the four gates of the landing
+          // that follow, so the landing races it three times and waits on the fourth.
+          if (gates <= 5) w.h.commit(`docs/moved-${String(gates)}.md`, 'the base moved\n');
+          return ran;
+        },
+      };
+
+      const closes = await confirm({ ...deps, ship, clock });
+
+      expect(passState()).toBe('CLOSING');
+      expect(getPassLanding(w.h.store.db, w.opened.pass.id)).toMatchObject({
+        step: PassLandStep.Merging,
+        wait: PassLandWait.BaseMoving,
+      });
+      // The base is still for the wait: the next look brings it in, gates the merged tip and lands.
+      clock.advance(11 * 60_000);
+      closes.recheck();
+      await w.h.jobs.idle();
+
+      expect(passState()).toBe('SETTLED');
+      expect(gates).toBe(6);
+      const tip = w.h.git$('rev-parse', w.branch);
+      expect(base()).toBe(tip);
+      expect(w.h.git$('show', `${tip}:docs/moved-5.md`)).toBe('the base moved');
+    });
+
+    it('gates a tip again that a stopped gate left merged but ungated, before it lands', async () => {
+      await world({ delivery: Delivery.Local, gateCommand: 'true' });
+      await twoTurns();
+      const deps = closeDeps();
+      let gates = 0;
+      const ship = {
+        ...deps.ship,
+        gatePassTip: async (i: Parameters<CloseShip['gatePassTip']>[0]) => {
+          gates += 1;
+          // The base moves after the close's own gate; the landing's gate is then stopped by an update.
+          if (gates === 2) return { ...(await deps.ship.gatePassTip(i)), aborted: true };
+          const ran = await deps.ship.gatePassTip(i);
+          if (gates === 1) w.h.commit('docs/base-moved.md', 'the base moved\n');
+          return ran;
+        },
+      };
+
+      const closes = await confirm({ ...deps, ship });
+      // The stop left the pass closing with the base merged in its branch and Your folder untouched.
+      expect(passState()).toBe('CLOSING');
+      expect(base()).not.toBe(w.h.git$('rev-parse', w.branch));
+      expect(w.h.git$('show', `${w.branch}:docs/base-moved.md`)).toBe('the base moved');
+
+      closes.continueClose(w.opened.pass.id);
+      await w.h.jobs.idle();
+
+      expect(passState()).toBe('SETTLED');
+      expect(gates).toBe(3);
+      expect(base()).toBe(w.h.git$('rev-parse', w.branch));
+    });
+  });
 
   it("closes by the fast-forward alone with no origin, settling at once, and drops the pass's Allow this offers, leaving a Send to Agent offer", async () => {
     await world({ gateCommand: null });

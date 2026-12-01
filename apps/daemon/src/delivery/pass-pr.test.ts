@@ -537,7 +537,7 @@ describe('Open Pull Request', () => {
     const { passId, settings } = await openedPass();
     signOff(settings, 'src/settings/page.tsx', 'signed off\n');
 
-    expect(await prs.open(passId, { ready: false })).toMatchObject({ gate: 'folder_at_close' });
+    expect(await prs.open(passId, { ready: false })).toMatchObject({ gate: 'copy_at_close' });
     await h.jobs.idle();
 
     const url = getPassPullRequest(h.store.db, passId)?.url ?? '';

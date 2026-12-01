@@ -307,9 +307,17 @@ export interface Pictures {
   designCheckFile(checkId: DesignCheckId, part: 'mockup' | number): Uint8Array<ArrayBuffer>;
   /** A picture's PNG; throws NotFoundError for a pruned or missing one. */
   screenFile(screenId: TaskScreenId): Uint8Array<ArrayBuffer>;
+  /**
+   * Drops the pass's queued captures and aborts its load in flight, waiting for that load to end (at
+   * most `DROP_WAIT_MS`), so a pass copy's retire never removes the copy from under a picture.
+   */
+  dropPass(passId: PassId): Promise<void>;
   /** Drops what waits, aborts the load in flight and waits for it; nothing is asked again. */
   stop(): Promise<void>;
 }
+
+/** How long a pass copy's retire waits for an aborted capture to end. */
+const DROP_WAIT_MS = 15_000;
 
 /**
  * Passes in these states hold back their afters and take no turn or before. A closing pass is not one:
@@ -1554,6 +1562,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
       } catch {
         throw new NotFoundError('task screen', screenId);
       }
+    },
+    async dropPass(passId) {
+      const running = current !== null && current.request.passId === passId ? current.done : null;
+      apply({ kind: 'pass_dropped', passId });
+      if (running === null) return;
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        running,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, DROP_WAIT_MS);
+        }),
+      ]);
+      clearTimeout(timer);
     },
     async stop() {
       stopping = true;

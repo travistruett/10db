@@ -38,10 +38,10 @@ import { CardTier, decidedByBuilder } from '../inbox';
 
 // Workbench spec §5.3, D24, calls 34 and 35: a pass may open on a pass that has closed and not
 // settled, and stacks on it: the same return branch, its start at the closed pass's tip, its pull
-// request based on the closed pass's branch while that one's is open. The closed pass's Move card
-// and realignment wait while the stacked pass is open or closing.
+// request based on the closed pass's branch while that one's is open. The closed pass settles when its
+// pull request merges, after the stacked pass has followed the merge.
 
-/** The fold key of a closed pass's one Move card. */
+/** The fold key of the Move card an earlier build raised for a closed pass, still withdrawn when it is found. */
 export const passMoveKey = (passId: PassId): string => `pass-move:${passId}`;
 
 /** The fold key of a stacked pass's Retarget card. */
@@ -132,7 +132,7 @@ export async function stackTarget(
 
 /**
  * In the write that opens pass `passId`: the pass it stacks on, `target` from `stackTarget` while it
- * is still the one `passBelow` names, recorded as `stacked_on`; that pass's Move card waits while the
+ * is still the one `passBelow` names, recorded as `stacked_on`; that pass settles after the
  * new one is open (`subscribePassSettles`). Answers that pass, or undefined.
  */
 export function stackOn(
@@ -211,7 +211,7 @@ export async function followStackedMerge(
         });
       });
   }
-  ctx.state.write((w) => settlePass(w, below.id, 'realigned'));
+  ctx.state.write((w) => settlePass(w, below.id, 'merged'));
   withdraw(ctx.state, ctx.inbox, below.projectId, [passMoveKey(below.id)]);
 }
 
@@ -227,7 +227,6 @@ async function takeBase(
   const batch = getBatch(ctx.state.db, above.batchId);
   const branch = batch.branch;
   if (branch === null) return;
-  const before = await ctx.git.branchTip(project.repoPath, branch);
   const merged = await ctx.git.mergeKeepingTree({
     // The project's checkout, not the copy: the pass above may have closed and its copy gone. The tree is
     // unchanged and the swap names the old tip, so a copy that still stands keeps a matching index.
@@ -236,24 +235,6 @@ async function takeBase(
     theirs: base,
     message: `Merge ${batch.baseBranch}, which holds pass "${below.name}", into ${branch}`,
   });
-  // A stacked pass that has closed left its return branch at its tip: the branch follows the merge,
-  // whose tree is the same, so its realignment still finds it at the tip. A rerun after a crash
-  // between the two finds the branch merged already: only a merge whose second parent is the base,
-  // as 10db's is, is followed, from its first parent. Not while a pass is stacked on the closed one:
-  // that pass's close moves the return branch from its own start, which is this tip.
-  if (above.state === PassState.Closed && stackedAbove(ctx.state.db, above) === undefined) {
-    const parent = (n: 1 | 2) =>
-      ctx.git.commitAt(project.repoPath, `${merged.sha}^${String(n)}`).catch(() => null);
-    const from =
-      merged.kind === 'merged' ? before : (await parent(2)) === base ? await parent(1) : null;
-    if (from !== null)
-      await ctx.git.moveBranchCas({
-        repo: project.repoPath,
-        branch: above.returnBranch,
-        to: merged.sha,
-        expect: from,
-      });
-  }
   const pushed = await ctx.git.trackingTip(project.repoPath, branch);
   if (pushed !== null && pushed !== merged.sha)
     await pushBranch(ctx, batch, project, branch, signal);

@@ -927,16 +927,16 @@ describe('POST /passes/:passId/abandon', () => {
   it('abandons a pass with a working page: its changes deleted, the folder home, and a new pass opens', async () => {
     const { task, pass, project } = await openedPage(WORKING);
     await waitFor(() => existsSync(inCopy(PAGE_FILE)));
+    const copyFile = inCopy(PAGE_FILE);
 
     const res = await post(`/passes/${pass.id}/abandon`, {});
 
     expect(res.status).toBe(200);
     expect(PassAbandonedDto.parse(res.body)).toMatchObject({
       reverted: [task.id],
-      folder: { branch: 'main', returned: true },
     });
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
+    expect(existsSync(copyFile)).toBe(false);
     expect(rawGit('for-each-ref', '--format=%(refname)', `refs/10db/kept/${task.id}`)).toBe('');
     expect(getTaskRow(task)).toMatchObject({ passId: null, keptWork: false });
     expect((await post(`/passes/${pass.id}/abandon`, {})).status).toBe(409);
