@@ -23,6 +23,32 @@ export function titlePrefix(
 }
 
 /**
+ * What a pass's pull request title says it changed: the first sentence of the first signed-off page's
+ * first reply, which names the change in the agent's words, with the other pages' labels when there are
+ * more; the pass's name when no page left a reply. The title becomes the squash commit on the base.
+ */
+export function passPrSubject(
+  pages: readonly { readonly title: string; readonly summary: string | null }[],
+  passName: string,
+): string {
+  const first = pages.find((page) => page.summary !== null);
+  // The reply is markdown: its first line of prose, past any heading, without list marks or emphasis.
+  const prose = first?.summary
+    ?.split('\n')
+    .map((line) => line.trim())
+    .find((line) => line !== '' && !line.startsWith('#'))
+    ?.replace(/^([-*+>]|\d+\.)\s+/, '')
+    .replace(/[`*]/g, '')
+    .trim();
+  if (prose === undefined || prose === '') return passName;
+  const sentence = /^(.+?[.!?])(\s|$)/.exec(prose)?.[1] ?? prose;
+  const others = pages.length - 1;
+  return others === 0
+    ? sentence
+    : `${sentence.replace(/[.!?]+$/, '')}, and ${String(others)} more page${others === 1 ? '' : 's'}`;
+}
+
+/**
  * `<prefix>: <title>` as commitlint wants a header: the title's first letter lowercased, no trailing
  * full stop, and no longer than `MAX_HEADER`, cut at a word. A prefix too long to leave room is the
  * project's own and goes as written.

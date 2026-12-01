@@ -477,6 +477,7 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
+  createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
   launchChromium,
@@ -585,6 +586,7 @@ import {
   githubPullIsIn,
   holdBoth,
   midSessionWork,
+  passesInUse,
   cannotUpdate,
   selfUpdateSetting,
   selfUpdateWaitMinutes,
@@ -3140,6 +3142,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       camera: passAppCamera,
       project: (projectId) => getProject(state.db, projectId),
     }),
+    firstLoad: createFirstLoad({
+      camera: passAppCamera,
+      project: (projectId) => getProject(state.db, projectId),
+    }),
     signIn: passAppSignIn,
     git,
     ledgers:
@@ -4072,7 +4078,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const midSessionCount = (): number => {
     const { working, waitingOnCard } = midSessionWaits();
-    return updateDrain.draining ? working : working + waitingOnCard;
+    // A pass in use waits as a lane on a card does: until the drain begins, never draining for it.
+    return updateDrain.draining
+      ? working
+      : working + waitingOnCard + passesInUse(state.db, clock.now());
   };
   // Only a bundle in Applications that knows the repository it was built for follows it; a project,
   // its checkout and its origin have no say in where an update comes from.
@@ -4116,7 +4125,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
         stopStage: () => installer.stop(),
         cancelStage: () => installer.cancel(),
-        apply: (staged) => installer.apply(staged),
+        apply: async (staged) => {
+          // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
+          passApps.announceUpdate();
+          const result = await installer.apply(staged);
+          if (result.ok)
+            void result.ended.then(() => {
+              passApps.withdrawUpdate();
+            });
+          else passApps.withdrawUpdate();
+          return result;
+        },
         outcome: installer.outcome,
         rollback: installer.rollback,
         midSession: midSessionCount,

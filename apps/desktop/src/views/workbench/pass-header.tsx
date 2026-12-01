@@ -206,12 +206,17 @@ export function PassHeader(props: PassHeaderProps) {
           <TitleRow
             lines={2}
             title={headerLine(project.name, passTitle(view.pages, view.pass.name), statuses)}
-            actions={
-              <>
-                {signedOff ? pullRequest : null}
-                <PassMenu view={view} {...menuActions} />
-              </>
-            }
+            // A pass with pages has its actions on the bar over its queue; one with none keeps them here.
+            {...(view.pages.length > 0
+              ? {}
+              : {
+                  actions: (
+                    <>
+                      {signedOff ? pullRequest : null}
+                      <PassMenu view={view} {...menuActions} />
+                    </>
+                  ),
+                })}
           />
         </>
       )}

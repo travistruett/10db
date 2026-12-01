@@ -160,7 +160,7 @@ function cutText(sha: string, left: ReviewLeft): string {
  * review step's model and effort. Each finding is a notice offered to the page whose file it names,
  * once per page, else in the pass's header. The tip is recorded as read, and what was not read is
  * kept for the next review, the `review-cut` notice saying so until all of it is read. Answers what
- * it did; a failure to ask the model is thrown, and records nothing, so the next Open Pull Request
+ * it did (`found`: it read the tip and has findings); a failure to ask the model is thrown, and records nothing, so the next Open Pull Request
  * asks again.
  */
 export async function reviewPassTip(
@@ -172,7 +172,7 @@ export async function reviewPassTip(
     readonly baseRef: string | null;
     readonly signal: AbortSignal;
   },
-): Promise<'reviewed' | 'unchanged' | 'none'> {
+): Promise<'reviewed' | 'found' | 'unchanged' | 'none'> {
   const db = deps.state.db;
   const pass = getPass(db, input.passId);
   const project = getProject(db, pass.projectId);
@@ -294,7 +294,7 @@ export async function reviewPassTip(
     },
     'pass pull request reviewed',
   );
-  return 'reviewed';
+  return targets.length === 0 ? 'reviewed' : 'found';
 }
 
 async function ask(

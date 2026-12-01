@@ -57,7 +57,15 @@ function TickSection({
 }
 
 /** An open UI task's menu: open it on the Board, or remove it (it has not run). */
-function TaskMenu({ taskId, title }: { readonly taskId: TaskId; readonly title: string }) {
+function TaskMenu({
+  taskId,
+  title,
+  ran,
+}: {
+  readonly taskId: TaskId;
+  readonly title: string;
+  readonly ran: boolean;
+}) {
   const navigate = useNavigate();
   const remove = useRemoveTask();
   const [asking, setAsking] = useState(false);
@@ -106,7 +114,9 @@ function TaskMenu({ taskId, title }: { readonly taskId: TaskId; readonly title: 
           });
         }}
       >
-        {`Remove "${title}"? It has not run, so nothing else is lost; it leaves the Board.`}
+        {ran
+          ? `Remove "${title}"? It leaves the Board; what its earlier runs did stays in its history.`
+          : `Remove "${title}"? It has not run, so nothing else is lost; it leaves the Board.`}
       </ConfirmModal>
     </>
   );
@@ -167,7 +177,7 @@ export function PageList({ pages, tasks, areas, ticks, onTicks, now }: PageListP
                 disabled={blocked !== null}
                 aside={task.pages.map((name) => pageLabelIn(areas, name)).join(', ')}
                 notes={blocked === null ? [] : [blocked]}
-                menu={<TaskMenu taskId={task.taskId} title={task.title} />}
+                menu={<TaskMenu taskId={task.taskId} title={task.title} ran={task.ran === true} />}
                 onChange={(on) => {
                   onTicks({
                     ...ticks,

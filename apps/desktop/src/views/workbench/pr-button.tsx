@@ -5,21 +5,32 @@ import {
   type PassPullRequestPreviewDto,
   type PassViewDto,
 } from '@10db/contracts';
-import { ActionIcon, Badge, Button, Group, Menu, Stack, Text } from '@mantine/core';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Menu,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useOpenPullRequest, usePullRequestPreview } from '../../daemon/pass-close-queries';
 import { ExternalLink } from '../board/pull-request-link';
 import { FormModal } from '../../shell/form-modal';
+import { elapsedWords } from './copy-state';
 import { MenuAction } from './menu-action';
+import { notePrRequest, PrPhase, prState, usePrRequest } from './pass-pr-state';
 
-// Workbench spec §5.1, §8.3, W6: Open PR pushes the pass's committed pages and opens the pull request,
-// ready for review, with Open as Draft in its menu. Once it exists, each page committed is pushed to it
-// by the daemon, and the control is the pull request's name, its state and a menu holding Mark Ready
-// for Review (a draft) and Push Now (a push that failed). It reads what it would do first: not offered,
-// no button is drawn, and the committed page's foot (`PrFoot`) says the daemon's reason. Pushing is
-// easy to undo, so it asks nothing first, except when the branch carries commits from before the
-// pass, which the pull request would list too.
+// Workbench spec §5.1, §8.3, W6: Open PR pushes the pass's committed pages, has them reviewed and opens
+// the pull request, ready for review, with Open as Draft in its menu. Once it exists, each page committed
+// is pushed to it by the daemon, and the control is the pull request itself, its state and a menu
+// holding Mark Ready for Review (a draft) and Push Now (a push that failed). Pushing is easy to undo, so
+// it asks nothing first, except when the branch carries commits from before the pass, which the pull
+// request would list too.
 
 /** The branch a pass lands on at its close, where it has no pull request to merge; else null. */
 export function useMergeTo(view: PassViewDto): string | null {
@@ -109,7 +120,7 @@ function OpenPullRequestConfirm({ view, preview, ready, onClose, onOpened }: Con
 }
 
 /** Why Open Pull Request is not offered, read from its preview; null while it is or is not read yet. */
-function usePullRequestRefusal(view: PassViewDto) {
+export function usePullRequestRefusal(view: PassViewDto) {
   const preview = usePullRequestPreview(view);
   const shown = preview.data;
   return {
@@ -118,41 +129,16 @@ function usePullRequestRefusal(view: PassViewDto) {
   };
 }
 
-/**
- * The signed-off page's foot line: what happens next, or, while no pull request can be opened, why not.
- * The panel and the header show no pull request control then, so this is where the reason is said.
- */
-export function PrFoot({ view }: { readonly view: PassViewDto }) {
-  const { preview, why } = usePullRequestRefusal(view);
-  // Until the first preview answers, the line would say one thing and then another, so it waits.
-  if (preview.data === undefined && preview.error === null) return null;
-  const exists = (view.pullRequest ?? preview.data?.existing ?? null) !== null;
-  const line =
-    why === null
-      ? exists
-        ? 'Committed. It goes to the pull request, where CI checks it.'
-        : 'Committed. Open PR when you are ready; CI checks it there.'
-      : exists
-        ? `Committed. It can't be pushed to the pull request yet: ${why}`
-        : `Committed. ${why.replace(/\.$/, '')}.`;
-  return (
-    <>
-      <Text size="sm" c="dimmed">
-        {line}
-      </Text>
-      <PrButton view={view} />
-    </>
-  );
-}
-
 /** "PR #633"; the address itself when it names no number. */
-function prName(url: string): string {
+export function prName(url: string): string {
   const number = /\/pull\/(\d+)/.exec(url)?.[1];
   return number === undefined ? 'Pull Request' : `PR #${number}`;
 }
 
 /** The gate on the pushed tip, in a word or two; null before anything was pushed. */
-function gateWord(view: PassViewDto): { readonly text: string; readonly color: string } | null {
+export function gateWord(
+  view: PassViewDto,
+): { readonly text: string; readonly color: string } | null {
   switch (view.checks.gate.state) {
     case 'running':
       return { text: 'Checks Running', color: 'blue' };
@@ -166,155 +152,202 @@ function gateWord(view: PassViewDto): { readonly text: string; readonly color: s
 }
 
 /**
- * The pass's pull request in its header: Open PR (Open as Draft in its menu) until there is one, then
- * its name, whether it is a draft, where its checks are, and a menu with Mark Ready for Review for a
- * draft and Push Now once a push failed. A button the daemon does not offer is not drawn (`PrFoot` says
- * why), so with no pull request and nothing to open the control is gone.
+ * The pass's pull request as every control reads it, and Open PR: a click is recorded for the pass
+ * (`notePrRequest`), so the bar and the page's steps show the same review, opening and outcome.
  */
-export function PrButton({
-  view,
-  inset = false,
-}: {
-  readonly view: PassViewDto;
-  /** Padded to the panel's head, where it sits on a line of its own. */
-  readonly inset?: boolean;
-}) {
-  const { preview } = usePullRequestRefusal(view);
+export function usePassPr(view: PassViewDto, now: number) {
+  const { preview, why } = usePullRequestRefusal(view);
   const opening = useOpenPullRequest();
+  const request = usePrRequest(view.pass.id);
+  const state = prState(view, preview.data, request, now);
   const [confirming, setConfirming] = useState<{ readonly ready: boolean } | null>(null);
-  const [posted, setPosted] = useState<string | null>(null);
-  const shown = preview.data;
-  const url = view.pullRequest?.url ?? posted ?? shown?.existing?.url ?? null;
-  const draft = view.pullRequest?.draft ?? shown?.existing?.draft ?? null;
-  const gate = url === null ? null : gateWord(view);
-  const offered = view.pass.state === PassState.Open && shown?.offered === true;
-  const pushFailed = view.notices.some((notice) => notice.kind === PassNoticeKind.PrNotOpened);
-  if (url === null && !offered && opening.error === null) return null;
   const send = (ready: boolean) => {
     opening
       .mutateAsync({ passId: view.pass.id, ready })
       .then((opened) => {
-        setPosted(opened.url);
+        notePrRequest(view.pass.id, {
+          at: Date.now(),
+          reviews: opened.review === 'started',
+          url: opened.url,
+        });
       })
       .catch(() => {
         // The failure is said from `opening.error`.
       });
   };
   const open = (ready: boolean) => {
+    const shown = preview.data;
     if (shown !== undefined && aheadLine(view.pass.returnBranch, shown) !== null)
       setConfirming({ ready });
     else send(ready);
   };
-  const markReady = offered && url !== null && draft === true;
-  const pushNow = offered && url !== null && pushFailed;
+  const confirm =
+    confirming !== null && preview.data?.offered === true ? (
+      <OpenPullRequestConfirm
+        view={view}
+        preview={preview.data}
+        ready={confirming.ready}
+        onClose={() => {
+          setConfirming(null);
+        }}
+        onOpened={(url) => {
+          notePrRequest(view.pass.id, { at: Date.now(), reviews: false, url });
+        }}
+      />
+    ) : null;
+  // A pass that lands at its close (no GitHub remote, or local delivery) has no pull request at all.
+  const lands = preview.data?.lands ?? null;
+  return { state, why, lands, open, send, opening, confirm };
+}
+
+/**
+ * The pass's pull request in its actions bar, the same size in every state so nothing moves: Open PR
+ * (Open as Draft in its menu) once a page is committed, Reviewing… and Opening… while the daemon
+ * works, Open PR Anyway after a review with findings, then the pull request itself as an outline
+ * button with its draft and checks badges and a menu holding Mark Ready for Review and Push Now.
+ */
+export function PrControl({ view, now }: { readonly view: PassViewDto; readonly now: number }) {
+  const { state, why, lands, open, send, opening, confirm } = usePassPr(view, now);
+  // Merge to its branch, in the pass's menu, is how such a pass lands: no pull request control is drawn.
+  if (lands === 'close' && state.phase === PrPhase.None) return null;
+  const pushFailed = view.notices.some((notice) => notice.kind === PassNoticeKind.PrNotOpened);
+  const offered = view.pass.state === PassState.Open;
+  const gate = state.url === null ? null : gateWord(view);
+  const markReady = offered && state.draft === true;
+  const pushNow = offered && state.url !== null && pushFailed;
+  const split = (label: string, filled: boolean) => (
+    <Group gap={0} wrap="nowrap">
+      <Button
+        size="xs"
+        variant={filled ? 'filled' : 'default'}
+        loading={opening.isPending}
+        style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+        onClick={() => {
+          open(true);
+        }}
+      >
+        {label}
+      </Button>
+      <Menu position="bottom-start" withinPortal>
+        <Menu.Target>
+          <ActionIcon
+            variant={filled ? 'filled' : 'default'}
+            size={30}
+            disabled={opening.isPending}
+            aria-label="More ways to open the pull request"
+            style={{
+              borderTopLeftRadius: 0,
+              borderBottomLeftRadius: 0,
+              borderLeft: filled ? '1px solid var(--mantine-color-body)' : 0,
+            }}
+          >
+            <IconChevronDown size={14} stroke={1.5} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <MenuAction
+            label="Open as Draft"
+            byline="Reviewers aren't asked until you mark it ready."
+            onClick={() => {
+              open(false);
+            }}
+          />
+        </Menu.Dropdown>
+      </Menu>
+    </Group>
+  );
+  const control = (() => {
+    switch (state.phase) {
+      case PrPhase.None:
+        return (
+          <Tooltip label={why ?? 'Commit a page first.'} multiline maw={280} withinPortal>
+            {/* A disabled button takes no pointer: its wrapper carries the tip. */}
+            <span>
+              <Button size="xs" variant="default" disabled>
+                Open PR
+              </Button>
+            </span>
+          </Tooltip>
+        );
+      case PrPhase.Ready:
+        return split('Open PR', true);
+      case PrPhase.Held:
+        return split('Open PR Anyway', false);
+      case PrPhase.Reviewing:
+      case PrPhase.Opening:
+        return (
+          <Button size="xs" variant="default" leftSection={<Loader size={12} />} disabled>
+            {state.phase === PrPhase.Reviewing ? 'Reviewing' : 'Opening PR'}
+            {state.since === null ? '' : ` · ${elapsedWords(now - state.since) ?? '1 s'}`}
+          </Button>
+        );
+      case PrPhase.Open:
+        return (
+          <Group gap={6} wrap="nowrap">
+            <ExternalLink
+              url={state.url ?? ''}
+              label={prName(state.url ?? '')}
+              size="xs"
+              asButton
+            />
+            {state.draft === true ? (
+              <Badge size="sm" variant="light" color="gray">
+                Draft
+              </Badge>
+            ) : null}
+            {gate === null ? null : (
+              <Badge size="sm" variant="light" color={gate.color}>
+                {gate.text}
+              </Badge>
+            )}
+            {markReady || pushNow ? (
+              <Menu position="bottom-start" withinPortal>
+                <Menu.Target>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    loading={opening.isPending}
+                    aria-label="Pull request actions"
+                  >
+                    <IconChevronDown size={14} stroke={1.5} />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  {markReady ? (
+                    <MenuAction
+                      label="Mark Ready for Review"
+                      byline="It is no longer a draft, so reviewers are asked."
+                      onClick={() => {
+                        send(true);
+                      }}
+                    />
+                  ) : null}
+                  {pushNow ? (
+                    <MenuAction
+                      label="Push Now"
+                      byline="The last push did not finish: push the committed pages again."
+                      onClick={() => {
+                        send(false);
+                      }}
+                    />
+                  ) : null}
+                </Menu.Dropdown>
+              </Menu>
+            ) : null}
+          </Group>
+        );
+    }
+  })();
   return (
-    <Group gap="xs" wrap="nowrap" {...(inset ? { px: 'sm', pb: 'xs' } : {})}>
-      {url === null ? null : (
-        <Group gap={6} wrap="nowrap">
-          <ExternalLink url={url} label={prName(url)} />
-          {draft === true ? (
-            <Badge size="sm" variant="light" color="gray">
-              Draft
-            </Badge>
-          ) : null}
-          {gate === null ? null : (
-            <Badge size="sm" variant="light" color={gate.color}>
-              {gate.text}
-            </Badge>
-          )}
-        </Group>
-      )}
+    <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+      {control}
       {opening.error === null ? null : (
-        <Text size="xs" c="red" role="alert">
+        <Text size="xs" c="red" role="alert" lineClamp={2}>
           {opening.error.message}
         </Text>
       )}
-      {url === null && offered ? (
-        <Group gap={0} wrap="nowrap">
-          <Button
-            size="xs"
-            loading={opening.isPending}
-            style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
-            onClick={() => {
-              open(true);
-            }}
-          >
-            Open PR
-          </Button>
-          <Menu position="bottom-end" withinPortal>
-            <Menu.Target>
-              <ActionIcon
-                variant="filled"
-                size={30}
-                disabled={opening.isPending}
-                aria-label="More ways to open the pull request"
-                style={{
-                  borderTopLeftRadius: 0,
-                  borderBottomLeftRadius: 0,
-                  borderLeft: '1px solid var(--mantine-color-body)',
-                }}
-              >
-                <IconChevronDown size={14} stroke={1.5} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <MenuAction
-                label="Open as Draft"
-                byline="Reviewers aren't asked until you mark it ready."
-                onClick={() => {
-                  open(false);
-                }}
-              />
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
-      ) : null}
-      {markReady || pushNow ? (
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <ActionIcon
-              variant="subtle"
-              color="gray"
-              size="sm"
-              loading={opening.isPending}
-              aria-label="Pull request actions"
-            >
-              <IconChevronDown size={14} stroke={1.5} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {markReady ? (
-              <MenuAction
-                label="Mark Ready for Review"
-                byline="It is no longer a draft, so reviewers are asked."
-                onClick={() => {
-                  send(true);
-                }}
-              />
-            ) : null}
-            {pushNow ? (
-              <MenuAction
-                label="Push Now"
-                byline="The last push did not finish: push the committed pages again."
-                onClick={() => {
-                  send(false);
-                }}
-              />
-            ) : null}
-          </Menu.Dropdown>
-        </Menu>
-      ) : null}
-      {confirming !== null && shown?.offered === true ? (
-        <OpenPullRequestConfirm
-          view={view}
-          preview={shown}
-          ready={confirming.ready}
-          onClose={() => {
-            setConfirming(null);
-          }}
-          onOpened={setPosted}
-        />
-      ) : null}
+      {confirm}
     </Group>
   );
 }

@@ -142,8 +142,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // A chat was created, renamed, moved, archived or touched: the open tabs and Recent.
   chat: [chatKeys.all, chatWorkKeys.all, taskSessionKeys.all],
   // A pass opening, a turn starting or ending, a page Ready or signed off, a close step: each changes
-  // the pass and its pages' turns.
-  pass: [passKeys.all, folderKeys.all, taskSessionKeys.all],
+  // the pass and its pages' turns, and can ask its pages' befores (its copy ready, its app back),
+  // which their threads hold a place for.
+  pass: [passKeys.all, folderKeys.all, taskSessionKeys.all, screenKeys.all],
   board_column: [['board-columns'], CANDIDATES],
   network_hosts: [NETWORK_HOSTS_KEY],
   // Sharing this Mac changed state; a device paired, was used or was revoked. Share, Stop and Stay Reachable

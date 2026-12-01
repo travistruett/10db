@@ -1,10 +1,10 @@
 import { PassCopyState, PassCopyStep, type PassDto, type ProjectViewDto } from '@10db/contracts';
 import { Button, Group, Paper, Stack, Text } from '@mantine/core';
-import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { useNow } from '../../shell/relative';
 import { COPY_STEPS, elapsedWords, stepIndexOf } from './copy-state';
+import { StepState, StepsBar, type Step } from './steps-bar';
 
 export interface CopyProgressProps {
   readonly project: ProjectViewDto;
@@ -131,23 +131,30 @@ export function CopyProgress(props: CopyProgressProps) {
   }
   const current = stepIndexOf(copy.state);
   const elapsed = elapsedWords(now - since);
+  // A copy shows the setup and the put-back only when it reaches them; the rest always, then Ready.
+  const shown = COPY_STEPS.filter(
+    (step, n) =>
+      (step.state !== PassCopyState.SettingUp && step.state !== PassCopyState.PuttingBack) ||
+      n <= current ||
+      went.has(step.state),
+  );
+  const at = shown.findIndex((step) => step.state === COPY_STEPS[current]?.state);
+  const steps: Step[] = [
+    ...shown.map((step, n) => ({
+      key: step.state,
+      label: step.label,
+      state: n < at ? StepState.Done : n === at ? StepState.Running : StepState.Todo,
+      detail: n === at ? elapsed : null,
+    })),
+    { key: 'ready', label: 'Ready', state: StepState.Todo },
+  ];
   return (
     <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
       <Stack gap="sm">
-        <Stack gap={4} role="status">
-          {COPY_STEPS.slice(0, current + 1)
-            // A copy with no stack to set up never went through that step.
-            .filter((step) => step.state !== PassCopyState.SettingUp || went.has(step.state))
-            .map((step, n, shown) => (
-              <Group key={step.state} gap="xs" wrap="nowrap">
-                {n < shown.length - 1 ? <IconCheck size={14} stroke={1.5} aria-hidden /> : null}
-                <Text size="sm" {...(n < shown.length - 1 ? { c: 'dimmed' } : {})}>
-                  {step.words(project.name)}
-                  {n === shown.length - 1 && elapsed !== null ? ` ${elapsed}` : ''}
-                </Text>
-              </Group>
-            ))}
-        </Stack>
+        <StepsBar steps={steps} label="Starting the pass" />
+        <Text size="sm" role="status">
+          {COPY_STEPS[current]?.words(project.name)}
+        </Text>
         <Group gap="sm">{discard}</Group>
       </Stack>
     </Paper>

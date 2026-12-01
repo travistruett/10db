@@ -16,9 +16,34 @@ export interface TrayCounts {
   readonly keepAwake: boolean;
 }
 
-/** True inside the Tauri webview; false in a plain browser (Vite dev, Playwright, tests). */
+/** The start of a Mark Up Page window's label (`LABEL_PREFIX` in `src-tauri/src/preview.rs`). */
+const PREVIEW_LABEL_PREFIX = 'preview-';
+
+/** The label Tauri gives the window this page runs in; null when it names none. */
+function windowLabel(internals: unknown): string | null {
+  const metadata: unknown =
+    typeof internals === 'object' && internals !== null
+      ? Reflect.get(internals, 'metadata')
+      : undefined;
+  const current: unknown =
+    typeof metadata === 'object' && metadata !== null
+      ? Reflect.get(metadata, 'currentWindow')
+      : undefined;
+  const label: unknown =
+    typeof current === 'object' && current !== null ? Reflect.get(current, 'label') : undefined;
+  return typeof label === 'string' ? label : null;
+}
+
+/**
+ * True inside 10db's own window; false in a plain browser (Vite dev, Playwright, tests) and in a Mark Up
+ * Page window. That one is a Tauri webview too, but it shows a project's page, which may be 10db's own dev
+ * UI, and it may call none of the shell's commands: that UI connects as a browser tab does, by the
+ * connection handed in its address.
+ */
 export function isTauri(): boolean {
-  return '__TAURI_INTERNALS__' in window;
+  if (!('__TAURI_INTERNALS__' in window)) return false;
+  const label = windowLabel(Reflect.get(window, '__TAURI_INTERNALS__'));
+  return !label?.startsWith(PREVIEW_LABEL_PREFIX);
 }
 
 /**
