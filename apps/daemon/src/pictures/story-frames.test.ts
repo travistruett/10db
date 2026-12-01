@@ -29,7 +29,18 @@ describe('zoomWindow', () => {
       { width: 375, height: 812 },
       { x: 0, y: 0, width: 375, height: 812 },
     ],
-    ['no target is the whole window', null, VIEW, { x: 0, y: 0, width: 1440, height: 900 }],
+    [
+      'no target on 16:10 is the whole window',
+      null,
+      VIEW,
+      { x: 0, y: 0, width: 1440, height: 900 },
+    ],
+    [
+      'no target on 16:9 is the largest 16:10 window, centred',
+      null,
+      { width: 1920, height: 1080 },
+      { x: 96, y: 0, width: 1728, height: 1080 },
+    ],
   ])('%s', (_name, target, viewport, expected) => {
     expect(zoomWindow(target, viewport)).toEqual(expected);
   });

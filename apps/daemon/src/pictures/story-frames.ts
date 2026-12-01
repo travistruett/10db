@@ -34,12 +34,24 @@ const clamp = (value: number, low: number, high: number): number =>
 /**
  * The part of the viewport a step's picture shows. A target's box padded, at least GIF_WIDTH x
  * GIF_HEIGHT at 16:10 around its centre (more when the box is bigger), moved, never shrunk, to lie
- * inside the viewport and cut to it last. No target, or a viewport under the GIF size, is the whole
+ * inside the viewport and cut to it last. No target is the largest 16:10 window the viewport holds,
+ * centred, so every frame of a story is the same shape. A viewport under the GIF size is the whole
  * viewport. Whole CSS pixels.
  */
 export function zoomWindow(target: Box | null, viewport: ScreenViewport): Box {
   const whole: Box = { x: 0, y: 0, width: viewport.width, height: viewport.height };
-  if (target === null || viewport.width < GIF_WIDTH || viewport.height < GIF_HEIGHT) return whole;
+  if (viewport.width < GIF_WIDTH || viewport.height < GIF_HEIGHT) return whole;
+  if (target === null) {
+    const wide = viewport.width / viewport.height > GIF_WIDTH / GIF_HEIGHT;
+    const width = wide ? Math.round((viewport.height * GIF_WIDTH) / GIF_HEIGHT) : viewport.width;
+    const height = wide ? viewport.height : Math.round((viewport.width * GIF_HEIGHT) / GIF_WIDTH);
+    return {
+      x: Math.round((viewport.width - width) / 2),
+      y: Math.round((viewport.height - height) / 2),
+      width,
+      height,
+    };
+  }
   let width = Math.max(GIF_WIDTH, target.width + 2 * ZOOM_PAD);
   let height = Math.max(GIF_HEIGHT, target.height + 2 * ZOOM_PAD);
   if (width / height > GIF_WIDTH / GIF_HEIGHT) height = (width * GIF_HEIGHT) / GIF_WIDTH;

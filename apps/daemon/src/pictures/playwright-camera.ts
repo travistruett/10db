@@ -125,11 +125,21 @@ async function overlayOn(page: Page): Promise<string | null> {
   return null;
 }
 
-/** Loads `url` and waits, within bounds, for the page to go quiet and its fonts to load. */
-async function load(page: Page, url: string): Promise<PageLoad> {
+/**
+ * Loads `url` and waits, within bounds, for the page to go quiet and its fonts to load; all of it
+ * within `budgetMs` when one is given.
+ */
+async function load(
+  page: Page,
+  url: string,
+  budgetMs: number = Number.POSITIVE_INFINITY,
+): Promise<PageLoad> {
+  const startedAt = Date.now();
+  const left = (cap: number): number =>
+    Math.max(1, Math.min(cap, budgetMs - (Date.now() - startedAt)));
   let status: number | null;
   try {
-    const response = await page.goto(url, { waitUntil: 'load', timeout: LOAD_TIMEOUT_MS });
+    const response = await page.goto(url, { waitUntil: 'load', timeout: left(LOAD_TIMEOUT_MS) });
     if (unanswered(response)) {
       return {
         error: APP_DID_NOT_ANSWER,
@@ -149,11 +159,13 @@ async function load(page: Page, url: string): Promise<PageLoad> {
       unanswered: false,
     };
   }
-  await page.waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS }).catch(() => undefined);
+  await page
+    .waitForLoadState('networkidle', { timeout: left(SETTLE_TIMEOUT_MS) })
+    .catch(() => undefined);
   await page
     // An expression, since the daemon is typed without the DOM.
     .waitForFunction("document.fonts.status === 'loaded'", undefined, {
-      timeout: SETTLE_TIMEOUT_MS,
+      timeout: left(SETTLE_TIMEOUT_MS),
     })
     .catch(() => undefined);
   return {
@@ -435,7 +447,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             await settleFor(SETTLE_TIMEOUT_MS);
             const run = await runSteps(page, input, clock, {
               settle: settleFor,
-              load: (to) => load(page, to),
+              load: (to, budgetMs) => load(page, to, budgetMs),
               logger: log,
             });
             return { ...run, elsewhere: false, cameraFailed: false };

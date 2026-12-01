@@ -1,5 +1,6 @@
 import {
   mintId,
+  NotFoundError,
   StoryRehearsal,
   StoryStep,
   type PassTurnId,
@@ -92,7 +93,7 @@ export function getTaskPageReport(db: DbReader, id: TaskPageReportId): TaskPageR
     .from(schema.taskPageReports)
     .where(eq(schema.taskPageReports.id, id))
     .get();
-  if (row === undefined) throw new Error(`No page report ${id}`);
+  if (row === undefined) throw new NotFoundError('page report', id);
   return readReport(row);
 }
 

@@ -76,6 +76,7 @@
                         "LandedOff",
                         "Flagged",
                         "NotLoaded",
+                        "NotDrawn",
                         "Stopped",
                         "TooBig",
                         "NoAfter",

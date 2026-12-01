@@ -957,7 +957,12 @@ describe('a task whose page looks the same', () => {
   // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
   it('is named in a line, and only the page that changed is pictured in Slack, as one image', async () => {
     const slack = slackOver();
-    finished('Billing page', { '/settings': 'same', '/people': 'changed' }, '/settings');
+    // /that looks the same and has no story: it is named in the line and none of its files is posted.
+    finished(
+      'Billing page',
+      { '/settings': 'same', '/people': 'changed', '/that': 'same' },
+      '/settings',
+    );
     const cam = new FakeCamera();
     const pictures = startPicturesOver(cam);
     await waitFor(() => slack.uploads.length > 0 || undefined);
@@ -968,7 +973,8 @@ describe('a task whose page looks the same', () => {
     expect(cam.stories[0]?.frames).toBe(true);
     expect(slack.uploads).toHaveLength(1);
     expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
-    expect(slack.uploads[0]?.comment).not.toContain('Looked the same');
+    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/that`');
+    expect(slack.uploads[0]?.names.some((name) => name.includes('that'))).toBe(false);
   });
 
   it('posts the page as it looked, and the step that failed, when its story did not play whole', async () => {
@@ -993,6 +999,24 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
     expect(slack.uploads[0]?.comment).toContain(
       "Steps on `/people`: step 2 failed: no element matched the step's target",
+    );
+  });
+
+  // Recovery: a replay that threw once left the verdict unkept and nothing posted until a restart.
+  it('keeps the verdict and posts the page as it looked when the replay itself throws', async () => {
+    const slack = slackOver();
+    finished('Billing page', { '/people': 'changed' }, '/people');
+    const cam = new FakeCamera();
+    cam.story = () => {
+      throw new Error('the browser went away');
+    };
+    const pictures = startPicturesOver(cam);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
+    expect(slack.uploads[0]?.comment).toContain(
+      'Steps on `/people` were not shown: the browser is not available',
     );
   });
 });

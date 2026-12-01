@@ -779,7 +779,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       };
     } catch (error) {
       log.warn({ route: story.route, err: errorText(error) }, 'a story replay could not be drawn');
-      return stopped(null, StoryFailure.NotLoaded);
+      return stopped(null, StoryFailure.NotDrawn);
     }
   }
 
@@ -971,6 +971,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
   ): r is CaptureRequest & { readonly kind: ScreenKind } =>
     r.kind !== StoryRun.Rehearsal && r.kind !== StoryRun.Replay;
 
+  /**
+   * A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
+   * so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
+   * rehearsal says it was not rehearsed.
+   */
+  function endStoryWaiter(request: CaptureRequest): void {
+    const replay = replayWaiters.get(request);
+    if (replay !== undefined) {
+      replayWaiters.delete(request);
+      replay.end({ kind: 'failed', why: StoryFailure.BrowserOff });
+      return;
+    }
+    const waiter = storyWaiters.get(request);
+    if (waiter === undefined) return;
+    settleStory(request, notRehearsed(waiter.route, 'the rehearsal could not run'), (route) =>
+      notRehearsedNote(route),
+    );
+  }
+
   function pump(): void {
     if (current !== null) return;
     const s = captureStep(queue, { kind: 'start' });
@@ -1005,6 +1024,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'a capture ended',
         );
         current = null;
+        if (!abort.signal.aborted) endStoryWaiter(request);
         apply({ kind: 'done' });
         if (request.kind === ScreenKind.After) {
           const retrying = !abort.signal.aborted && afterRetries.has(request.taskId);
@@ -1851,26 +1871,32 @@ export function startPictures(deps: PicturesDeps): Pictures {
     try {
       await untilNoBefore(abort.signal);
       composeStart = deps.clock.now().getTime();
-      composed = await composeRoutes(
-        listPairedScreenRowsWithText(db, taskId),
-        verdicts,
-        since,
-        {
-          readSha: (sha256) => readFileSync(picturePath(deps.dataDir, sha256)),
-          draw: async (html, viewport) => {
-            const drawn = await deps.camera.drawHtml({
-              html,
-              viewport,
-              theme: ScreenTheme.Default,
-              signal: abort.signal,
-            });
-            return drawn.outcome === 'clean' && drawn.png !== null && pngSize(drawn.png) !== null
-              ? drawn.png
-              : null;
+      try {
+        composed = await composeRoutes(
+          listPairedScreenRowsWithText(db, taskId),
+          verdicts,
+          since,
+          {
+            readSha: (sha256) => readFileSync(picturePath(deps.dataDir, sha256)),
+            draw: async (html, viewport) => {
+              const drawn = await deps.camera.drawHtml({
+                html,
+                viewport,
+                theme: ScreenTheme.Default,
+                signal: abort.signal,
+              });
+              return drawn.outcome === 'clean' && drawn.png !== null && pngSize(drawn.png) !== null
+                ? drawn.png
+                : null;
+            },
           },
-        },
-        abort.signal,
-      );
+          abort.signal,
+        );
+      } catch (error) {
+        // The composites are lost, not the stories: their routes still show their steps.
+        if (!abort.signal.aborted)
+          log.warn({ taskId, err: errorText(error) }, 'no composite was made');
+      }
       if (stories.length > 0 && !abort.signal.aborted) {
         const end = await replayStories(getTask(db, taskId), stories, abort.signal);
         if (end === null) superseded = !abort.signal.aborted;
