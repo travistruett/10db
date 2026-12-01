@@ -35,9 +35,15 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { jobKey, JobQueue } from '../delivery';
-import { shellWord } from '../git';
+import { shellWord, type Git } from '../git';
 import { CardTier, decidedByBuilder, flagCard, postNotice, withdrawCard } from '../inbox';
-import { PASS_CARD_DETAIL, PASS_CARD_KIND, PassCardKind, withdrawFolderCard } from './folder';
+import {
+  PASS_CARD_DETAIL,
+  PASS_CARD_KIND,
+  PassCardKind,
+  switchRefusal,
+  withdrawFolderCard,
+} from './folder';
 import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
 import { keepOrLetGo } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -173,6 +179,8 @@ export function raiseAbandonCard(
     readonly left: readonly LeftFile[];
     readonly pullRequest: string | null;
     readonly why?: string;
+    /** Where the pass's commits are found besides its branch, when 10db moved the folder back for that reason. */
+    readonly heldBy?: string;
   },
 ): void {
   const branch = passBranch(deps.state.db, pass);
@@ -180,8 +188,12 @@ export function raiseAbandonCard(
   const where = input.on ?? 'a detached HEAD';
   const parts = [
     stays
-      ? `Your folder stays on ${branch}, which holds what the pass landed. Merge it into ${pass.returnBranch} with \`git merge ${shellWord(branch)}\`, or move to ${pass.returnBranch}, which takes the landed pages off the screen and keeps them on ${branch}.`
-      : `Your folder is on ${where}.`,
+      ? input.heldBy === undefined
+        ? `Your folder stays on ${branch}, which holds what the pass landed. Merge it into ${pass.returnBranch} with \`git merge ${shellWord(branch)}\`, or move to ${pass.returnBranch}, which takes the landed pages off the screen and keeps them on ${branch}.`
+        : `Your folder stays on ${branch}. Every commit on it is already on ${input.heldBy}, so there is nothing to merge: move to ${pass.returnBranch}.`
+      : input.heldBy === undefined
+        ? `Your folder is on ${where}.`
+        : `Your folder is back on ${where}: every commit on ${branch} is already on ${input.heldBy}, so there was nothing to merge.`,
   ];
   const pages = pagesLine(deps.state.db, pass);
   if (pages !== '') parts.push(pages);
@@ -242,6 +254,27 @@ export function withdrawAbandonCard(deps: PassWorkDeps, pass: PassDto): void {
 }
 
 /**
+ * Where every commit of the pass's `branch` is found besides it: the return branch, or origin's copy
+ * of it. `sha` is the local return branch's tip, where the folder goes. Null when the branch holds a
+ * commit neither has, or the return branch is gone.
+ */
+async function heldByReturnBranch(
+  git: Git,
+  repo: string,
+  pass: PassDto,
+  branch: string,
+): Promise<{ readonly heldBy: string; readonly sha: string } | null> {
+  const tip = await git.branchTip(repo, branch);
+  const sha = await git.branchTip(repo, pass.returnBranch);
+  if (tip === null || sha === null) return null;
+  if (await git.isAncestor(repo, tip, sha)) return { heldBy: pass.returnBranch, sha };
+  const remote = await git.remoteTrackingCommit(repo, pass.returnBranch);
+  if (remote !== null && (await git.isAncestor(repo, tip, remote)))
+    return { heldBy: `origin/${pass.returnBranch}`, sha };
+  return null;
+}
+
+/**
  * Step 1 of an Abandon, in the caller's write: the pass is ABANDONING, and no sign-off is taken from
  * here on, so one waiting for a hold ends with it.
  */
@@ -260,7 +293,9 @@ function beginAbandon(ctx: WriteContext, passId: PassId): void {
  * deleted and a task the pass made for it is retired; 6 signed-off pages
  * stay as landed; 7 the pass and its batch are ABANDONED in one write; 8 where nothing landed, HEAD is
  * pointed back at the branch the pass came from, and the folder's own index is refreshed for the files
- * the take-outs wrote. A card says where the folder is when it stays, and names each file left.
+ * the take-outs wrote; a pass branch whose every commit is on the return branch or its remote-tracking
+ * ref has nothing to merge, so the folder moves back and a notice says why. A card says where the
+ * folder is when it stays, and names each file left.
  */
 export async function abandonPassSteps(
   deps: AbandonDeps,
@@ -373,9 +408,37 @@ export async function abandonPassSteps(
         for (const path of await git.filesChangedBetween(repo, row.keptBaseSha, row.keptSha))
           if (!row.left.includes(path)) written.add(path);
     await git.refreshIndex(repo, [...written]);
+    // A branch whose every commit is already on the return branch, or on origin's copy of it, has
+    // nothing to merge: the folder goes back, and an Activity line says why instead of a card.
+    let heldBy: string | undefined;
+    let why: string | undefined;
+    if ((await git.currentBranch(repo)) === branch) {
+      const held = await heldByReturnBranch(git, repo, pass, branch);
+      if (held !== null) {
+        heldBy = held.heldBy;
+        const outcome = await git.switchBack(
+          repo,
+          branch,
+          { branch: pass.returnBranch, sha: held.sha },
+          { keepChanges: true },
+        );
+        if (outcome.kind !== 'switched') why = switchRefusal(outcome);
+      }
+    }
     const on = await git.currentBranch(repo);
-    if (on !== pass.returnBranch || done.left.length > 0 || pullRequest !== null)
-      raiseAbandonCard(deps, pass, { on, left: done.left, pullRequest });
+    if (
+      on !== pass.returnBranch ||
+      done.left.length > 0 ||
+      pullRequest !== null ||
+      heldBy !== undefined
+    )
+      raiseAbandonCard(deps, pass, {
+        on,
+        left: done.left,
+        pullRequest,
+        ...(heldBy === undefined ? {} : { heldBy }),
+        ...(why === undefined ? {} : { why }),
+      });
     record(AbandonStep.IndexRefreshed);
   }
   const on = await git.currentBranch(repo);

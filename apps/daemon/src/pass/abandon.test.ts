@@ -746,6 +746,26 @@ describe('abandonPass', () => {
     expect(abandonCards()).toEqual([]);
   });
 
+  it.each(['main', 'origin/main'] as const)(
+    'moves the folder back with one notice and no card when every commit on the pass branch is on %s',
+    async (where) => {
+      w = await openPassWorld();
+      const landed = w.h.commit('src/settings/page.tsx', 'landed\n');
+      if (where === 'main') w.h.git$('branch', '-f', 'main', landed);
+      // Origin's copy has it while the local main is behind, as after a merge nobody has pulled.
+      else w.h.git$('update-ref', 'refs/remotes/origin/main', landed);
+
+      const result = await abandonPass(deps(), w.opened.pass.id);
+
+      expect(result.folder).toEqual({ branch: 'main', returned: true });
+      expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+      expect(abandonCards()).toEqual([]);
+      expect(abandonNotices().map((n) => n.body)).toEqual([
+        expect.stringContaining(`every commit on ${w.branch} is already on ${where}`),
+      ]);
+    },
+  );
+
   it('names on its card only the pages it discarded, not one taken out before it, whose work stays', async () => {
     w = await openPassWorld();
     w.h.commit('src/shared.ts', 'landed\n');

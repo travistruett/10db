@@ -1238,6 +1238,22 @@ export interface Git extends ChatGit {
   /** The commit `refs/remotes/origin/<branch>` is at; null when there is no such ref. */
   trackingTip(repo: string, branch: string): Promise<string | null>;
   /**
+   * The other refs that hold commit `sha` in their history, as `heads/<name>` and `origin/<name>`,
+   * sorted: every local branch and remote-tracking ref except local branch `branch`, its own
+   * `origin/<branch>` (which a deleted remote branch leaves stale) and origin's `HEAD` alias.
+   * Empty when nothing but `branch` has it.
+   */
+  refsHolding(repo: string, sha: string, branch: string): Promise<string[]>;
+  /**
+   * The commits of local branch `branch` that no other ref holds (the refs `refsHolding` counts),
+   * oldest first, each with its subject: what deleting the branch would lose. Empty when the branch
+   * is missing or wholly held elsewhere.
+   */
+  commitsOnlyOn(
+    repo: string,
+    branch: string,
+  ): Promise<{ readonly sha: string; readonly subject: string }[]>;
+  /**
    * Where local branch `branch` is in use: the main checkout or a worktree that has it checked out,
    * or is rebasing or bisecting it (which leaves it detached). Null when none is.
    */
@@ -2516,6 +2532,32 @@ export function createGit(opts: GitOptions = {}): Git {
       if (error instanceof GitError && error.exitCode === 1) return false;
       throw error;
     }
+  }
+
+  /**
+   * The full names of the local branches and remote-tracking refs, less local branch `branch`, its
+   * `origin/<branch>` and origin's `HEAD` alias, that hold `sha` in their history (every one when
+   * `sha` is not given).
+   */
+  async function otherRefs(c: Pinned, branch: string, sha?: string): Promise<string[]> {
+    if (sha !== undefined && !OBJECT_ID.test(sha))
+      throw new GitError(['for-each-ref', sha], `${sha} is not a commit id`, null);
+    const own = new Set([
+      `refs/heads/${branch}`,
+      `refs/remotes/origin/${branch}`,
+      'refs/remotes/origin/HEAD',
+    ]);
+    const out = await git(c, [
+      'for-each-ref',
+      '--format=%(refname)',
+      ...(sha === undefined ? [] : [`--contains=${sha}`]),
+      'refs/heads',
+      'refs/remotes',
+    ]);
+    return out
+      .split('\n')
+      .filter((ref) => ref !== '' && !own.has(ref))
+      .sort();
   }
 
   /**
@@ -5704,6 +5746,40 @@ export function createGit(opts: GitOptions = {}): Git {
     },
     async trackingTip(repo, branch) {
       return revParse(await pinned(repo), `refs/remotes/origin/${branch}`);
+    },
+    async refsHolding(repo, sha, branch) {
+      return (await otherRefs(await pinned(repo), branch, sha)).map((ref) =>
+        ref.startsWith('refs/heads/') ? ref.replace('refs/', '') : ref.replace('refs/remotes/', ''),
+      );
+    },
+    async commitsOnlyOn(repo, branch) {
+      const c = await pinned(repo);
+      const tip = await revParse(c, `refs/heads/${branch}`);
+      if (tip === null) return [];
+      const others = await otherRefs(c, branch);
+      // The tips go in on stdin: a repository can have more refs than a command line holds.
+      const out = await git(
+        c,
+        [
+          'log',
+          '-z',
+          '--no-show-signature',
+          '--no-mailmap',
+          '--reverse',
+          '--format=%H%x00%s',
+          '--stdin',
+          '--',
+        ],
+        { input: `${tip}\n${others.map((ref) => `^${ref}`).join('\n')}\n` },
+      );
+      const fields = out.split('\0');
+      const found: { sha: string; subject: string }[] = [];
+      for (let at = 0; at + 1 < fields.length; at += 2) {
+        const sha = fields[at]?.trim();
+        const subject = fields[at + 1];
+        if (sha && OBJECT_ID.test(sha) && subject !== undefined) found.push({ sha, subject });
+      }
+      return found;
     },
     async branchInUse(repo, branch) {
       return branchInUse(await pinned(repo), branch);
