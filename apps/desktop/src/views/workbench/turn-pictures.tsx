@@ -1,5 +1,6 @@
 import type { TaskScreenDto } from '@10db/contracts';
 import { Group, Skeleton, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { ZoomablePicture } from '../../conversation';
 import { useScreenPicture } from '../../daemon/screen-queries';
 import { screenAlt } from './screen-alt';
@@ -97,6 +98,9 @@ export function OpeningPictures({
   /** A before is being taken: its place is held, so it never appears out of nowhere. */
   readonly beforePending?: boolean;
 }) {
+  // A before this page waited for that ended with no picture says so, rather than leaving a gap.
+  const [waited, setWaited] = useState(beforePending);
+  if (beforePending && !waited) setWaited(true);
   if (befores.length === 0 && beforePending)
     return (
       <Stack gap={4}>
@@ -115,6 +119,12 @@ export function OpeningPictures({
           Taking a before picture…
         </Text>
       </Stack>
+    );
+  if (waited && befores.length === 0 && fromGoal.length === 0)
+    return (
+      <Text size="xs" c="dimmed">
+        No before picture could be taken of this page.
+      </Text>
     );
   if (fromGoal.length === 0) return <TurnPictures screens={befores} name={name} />;
   return (
