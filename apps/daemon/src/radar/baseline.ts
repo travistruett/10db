@@ -72,3 +72,33 @@ export function renderBaseline(baseline: ProjectBaseline): string {
     parts.push('No committed files could be read for this project.');
   return parts.join('\n\n');
 }
+
+/** The most characters all the projects' baselines take together in a first message. */
+export const INLINE_BASELINES_MAX = 160_000;
+
+/**
+ * Every baseline rendered, the first project's always whole, the rest while the total stays within `max`; a
+ * project left out is named in a closing note, so the run knows it was not shown.
+ */
+export function renderBaselines(
+  baselines: readonly ProjectBaseline[],
+  max: number = INLINE_BASELINES_MAX,
+): string[] {
+  const shown: string[] = [];
+  const cut: string[] = [];
+  let used = 0;
+  baselines.forEach((baseline, index) => {
+    const text = renderBaseline(baseline);
+    if (index === 0 || used + text.length <= max) {
+      shown.push(text);
+      used += text.length;
+    } else {
+      cut.push(baseline.name);
+    }
+  });
+  if (cut.length > 0)
+    shown.push(
+      `Baselines left out to keep this message small: ${cut.join(', ')}. These projects are also read by this run; say in the brief that you could not see their files.`,
+    );
+  return shown;
+}

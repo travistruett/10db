@@ -24,7 +24,7 @@ import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { capabilitiesOf } from '../sessions';
 import type { ShapeAccess, ShapeLaunch, ShapePrepared, ShapePrepareInput } from '../shape';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
-import { collectBaseline, renderBaseline } from './baseline';
+import { collectBaseline, renderBaselines } from './baseline';
 import { radarMessage } from './first-message';
 import { judgeRadarCall } from './judge-call';
 import { radarKnowledge } from './knowledge-text';
@@ -157,7 +157,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
         ...(prepared?.note == null ? [] : [prepared.note]),
         radarMessage({
           input: run.input,
-          baselines: baselines.map(renderBaseline),
+          baselines: renderBaselines(baselines),
           knowledge: radarKnowledge(state.db, projects),
           searchMode: mode,
           workingIn: first.name,
