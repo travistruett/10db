@@ -49,6 +49,10 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
     the before-run's and are kept below only for comparison.
   - **Calls by role, one day:** no lane called a refused tool (the "Refused but used" line says none), so
     none had to come back. The count is for one day, not the seven the task names.
+  - **No tool a lane could run is left out.** A lane keeps the tool of any skipped call you approved with
+    Run these now, so that call runs on its next start, and a Workbench pass, where you answer cards, keeps
+    Workflow, SendMessage, ListAgents and the web tools. A test holds it: every name left out is one the
+    session can't run (`decisions/2026-11-30-a-session-keeps-a-tool-a-card-or-an-approved-call-can-run.md`).
   - **Still owed:** the same run with `--days 7` (the command under "Needed from you"), which only the
     builder's login can make. Until it runs, the edit steps keep EnterPlanMode, ExitPlanMode and
     NotebookEdit (see "Built-in tools a lane starts without").
@@ -372,13 +376,16 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
 model's context", together with the sandbox's own list (`LANE_DISALLOWED_TOOLS`). It is a denylist, so a
 tool a later Claude Code adds still reaches lanes; `guard/reviewed-tools.ts` makes each bump review it.
 
-| Left out                                       | When                  | Why                                                                   |
-| ---------------------------------------------- | --------------------- | --------------------------------------------------------------------- |
-| Workflow, SendMessage, ListAgents              | every step            | the guard always asks about them (`guard/reviewed-tools.ts`)          |
-| WebSearch, WebFetch                            | the Web switch is off | the guard sends every web call to the broker then (`pre-tool-use.ts`) |
-| Edit, Write, MultiEdit, NotebookEdit           | read-only steps       | the step changes no file, and the guard refuses each (`judge.ts`)     |
-| EnterPlanMode, ExitPlanMode                    | read-only steps       | the guard refuses both there; a plan goes through `complete_step`     |
-| git guidance (`includeGitInstructions: false`) | every step            | lanes commit only through 10db's `commit` tool                        |
+| Left out                                       | When                                                         | Why                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Workflow, SendMessage, ListAgents              | every lane step, unless the builder approved a skipped call  | the guard always asks about them (`guard/reviewed-tools.ts`)          |
+| WebSearch, WebFetch                            | in a lane while Web is off, unless a skipped call's approved | the guard sends every web call to the broker then (`pre-tool-use.ts`) |
+| Edit, Write, MultiEdit, NotebookEdit           | read-only steps                                              | the step changes no file, and the guard refuses each (`judge.ts`)     |
+| EnterPlanMode, ExitPlanMode                    | read-only steps                                              | the guard refuses both there; a plan goes through `complete_step`     |
+| git guidance (`includeGitInstructions: false`) | every step                                                   | lanes commit only through 10db's `commit` tool                        |
+
+A Workbench pass, where the builder answers cards, keeps the first two rows' tools
+(`decisions/2026-11-30-a-session-keeps-a-tool-a-card-or-an-approved-call-can-run.md`).
 
 Never left out: ToolSearch (without it every MCP tool loads up front, far more than this saves), Skill,
 Agent, Bash, Read, Grep, Glob, Monitor and the Task tools. No harness skill names a left-out tool, and the
@@ -417,13 +424,17 @@ of deferred names, while built-ins nothing disallowed (Monitor, the Task tools, 
 deferred list. That is one lane's own request on the pinned Claude Code, with tool search on, and it
 matches the SDK's doc. It is not yet the script's count on the new names.
 
-### No lane loses a tool it could use unasked
+### No session loses a tool a call to it could run in
 
-A name is on a step's list only where the guard (`judgePreToolUse`) never answers `allow` for it: on a
-read-only step it refuses the write tools, the plan-mode tools, Workflow, SendMessage and ListAgents; on
-an edit step it sends Workflow, SendMessage and ListAgents to a card; with Web off it sends the web tools
-to a card. A test in `guard/pre-tool-use.test.ts` holds this for every step, Web setting and judge, so the
-list can't grow past what the guard already stops.
+A name is on a session's list only where no call to it could run there. The guard (`judgePreToolUse`)
+refuses the write and plan-mode tools on a read-only step. It sends Workflow, SendMessage and ListAgents,
+and the web tools while Web is off, to a card. A card runs a call in two ways only: someone answers it
+(a Workbench pass, where the builder is present), or the builder approves the skipped call with Run these
+now and the lane, started again, runs it by its exact key. So a pass keeps the card tools, and a lane
+keeps the tool of each skipped call approved for its task (`approvedSkipsForTask`). A lane is never
+attended, so it skips any other card call before the broker sees it, and the broker's stored "always
+allow" rules can't let it run either. A test in `guard/pre-tool-use.test.ts` holds this for every step, Web
+setting, judge, and attended or not: for each listed name the session's answer is a refusal.
 
 That test moved EnterPlanMode and ExitPlanMode: the guard leaves them to the classifier on an edit step, so
 an implementer could have called them, and they stay there. They are deferred, so they cost only their
@@ -435,28 +446,25 @@ about 35 tokens a call and is a hard stop for any call an implementer did make. 
 list, in `laneRefusedTools` (the one source) with `rules.test.ts` changed in the same commit, only once a
 `--days 7` run shows no implementer used them.
 
-What the test can't show is a card the builder approved: a Workflow, SendMessage or ListAgents call, or a
-web call with Web off, that ran last week because the builder said yes to that one call. An unattended lane
-has nobody to say yes, so there it never ran.
-
 ### Every tool a lane called is still offered to its role
 
-Each role's starting list is every built-in minus `laneRefusedTools` for that step. Below is what each role
-loses, why no lane of that role could have used it unasked, and what the counts show. The one-day counts are
-from the "Built-in calls by role" table above. An approved card would show there as a call, and none does.
+A call that ran is one of three kinds, and each keeps its tool. A call the guard allows names a tool that is
+never listed for that step. A call that ran on a card the builder answered ran in a pass, which keeps every
+card tool. A call that ran by an approved skip keeps its tool on that task's next start. So no tool a role
+called, last week or any week, is left off that role's start. The one-day counts in the "Built-in calls by
+role" table agree: no role called a refused tool.
 
-| Role (step)        | Left out                                                                         | The guard's answer on that step, so the lane could not use it unasked | Calls in one day | Every tool the role called is still offered                           |
-| ------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------: | --------------------------------------------------------------------- |
-| implement (edit)   | Workflow, SendMessage, ListAgents; WebSearch, WebFetch with Web off              | a card for each                                                       |                0 | yes: it called Agent, Bash, Edit, Glob, Grep, Read, ToolSearch, Write |
-| plan (read-only)   | the above, and Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode, ExitPlanMode | refused (writes and plan mode), a card (the rest)                     |                0 | yes: it called Agent, Bash, Glob, Grep, Read, Skill, ToolSearch       |
-| review (read-only) | the same as plan                                                                 | the same as plan                                                      |                0 | yes: it called Bash, Glob, Grep, Read, Skill                          |
+| Role (step)        | Left out in a lane                                                               | The guard's answer there, so the lane runs no call to it | Calls in one day | Every tool the role called is still offered                           |
+| ------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------: | --------------------------------------------------------------------- |
+| implement (edit)   | Workflow, SendMessage, ListAgents; WebSearch, WebFetch with Web off              | a card, which a lane skips                               |                0 | yes: it called Agent, Bash, Edit, Glob, Grep, Read, ToolSearch, Write |
+| plan (read-only)   | the above, and Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode, ExitPlanMode | refused (writes and plan mode), a skipped card (rest)    |                0 | yes: it called Agent, Bash, Glob, Grep, Read, Skill, ToolSearch       |
+| review (read-only) | the same as plan                                                                 | the same as plan                                         |                0 | yes: it called Bash, Glob, Grep, Read, Skill                          |
 
-Two mechanisms hold this past the one day the counts cover. The guard test (`guard/pre-tool-use.test.ts`,
-"never allows, on its own word, a tool the lane starts without") fails if a listed name is one the guard
-would let a role run unasked. `rules.test.ts` pins the read-only list (every role but implement is read-only, `routing/plan-steps.ts`)
-and keeps ToolSearch and Skill on every step. A name a role uses can only be
-added to its list if both tests are changed. The seven-day count below is the last check: if it names a
-refused tool some role called, that name comes off that role's list in `laneRefusedTools`.
+A card tool comes back for a task when the builder approves a skipped call of it. The guard test
+(`guard/pre-tool-use.test.ts`, "starts a session without a tool only where no call to it could run") fails
+if a listed name is one a session could run. `rules.test.ts` pins the read-only list (every role but
+implement is read-only, `routing/plan-steps.ts`), the pass and approved-call cases, and keeps ToolSearch and
+Skill on every step. The seven-day count below checks the same thing from the transcripts.
 
 ### What is measured, and what a seven-day run still owes
 
