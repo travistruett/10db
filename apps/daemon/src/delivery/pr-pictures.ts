@@ -11,7 +11,7 @@ import { getPictureVerdict, listTaskScreens, type DbReader } from '@10db/db';
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
 // side, from a commit of those files alone on a `10db-pictures/<pass>` branch of origin. Which routes show,
 // and with what, is the task's stored verdict (decision
-// 2026-11-30-destinations-post-a-tasks-stored-picture-verdict): a changed page shows its before and
+// decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md): a changed page shows its before and
 // after, a page with no before its after alone, and a page that looks the same or never finished loading
 // is named in a line, not pictured.
 

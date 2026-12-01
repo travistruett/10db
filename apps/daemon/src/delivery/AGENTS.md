@@ -31,3 +31,11 @@
 - A claim refused for a base conflict sends the run to its merge step, no gate (`sendToMergeForClaim`, `base-conflict-proposals.ts`): `decisions/2026-11-30-a-claim-refused-for-a-base-conflict-sends-the-run-to-its-merge-step.md`.
 - `kept-files.ts` saves a worktree's only copies, verified, removing nothing; `worktree-save.ts` saves before removal.
 - Failed ship gate (`decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`): `gate-failure-action.ts` decides; `sendToFix` reopens the batch with one counted fix task (`gate-fix.ts`) and withdraws the card in one write; pass, copy and out-of-moves batches keep the card; SHIPPED and abandon run `clearGateFix`.
+- Pictures that leave the Mac read a task's stored verdict, not its rows (`decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`):
+  `pr-pictures.ts` `picturePlan` (a changed route's before and after, an after-only route's after), `pictureNotes`
+  and `noteLines` (the routes that looked the same or never settled, in one line each) take a `PageScreens` from
+  `pageScreensOf` (`listTaskScreens`, which leaves out an unsettled before or after, and `getPictureVerdict`); Slack
+  (`slack-picture-post.ts`), Linear (`linear/reporter-pictures.ts`) and the pass pull request all call them. With
+  no verdict, or an after taken since, the plan falls back to a route's first before and last after, leaving out
+  a pair that is one file. `task-changed-files.ts` (`taskChangedFiles`) is what `startPictures` is handed to find
+  the files a task's run changed: `ownChangedPaths` and `filesOfRanges` over `runCommits`, null when git can't say.
