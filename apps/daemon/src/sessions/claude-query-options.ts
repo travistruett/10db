@@ -140,11 +140,14 @@ function laneOptions(
   const kept =
     profile.transcriptDays === undefined ? {} : { cleanupPeriodDays: profile.transcriptDays };
   // A lane commits only through 10db's commit tool, so Claude Code's commit and PR guidance in Bash's
-  // description is never followed; and no lane has called a bundled skill, which cost every call.
-  // A plugin's and a claude.ai-synced skill's description cost every call too; listed by name they stay invocable.
+  // description is never followed. Bundled skills stay on: `disableBundledSkills: true` measured about
+  // 4k more starting context, not less (`measure:lane-context`).
+  // A plugin's and a claude.ai-synced skill's description cost every call; listed by name they stay invocable.
+  // Unset, Claude Code writes 1-hour cache on a Claude plan, billed at 2x base input against 1.25x for
+  // 5 minutes. A lane calls every few seconds, so the 5-minute cache stays warm and refreshes free.
   const trimmed = {
     includeGitInstructions: false,
-    disableBundledSkills: true,
+    promptCacheTtl: '5m' as const,
     ...listingSettings(profile.setup),
   };
   const env = sandbox
