@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { WorkstreamId } from '@10db/contracts';
 import { getProject, getWorkstreamRow, type DbReader } from '@10db/db';
 import { processAlive } from '../sandbox';
-import { gateTimeoutFor } from '../verify';
+import { gateLogDir, gateTimeoutFor } from '../verify';
 import type { LiveGate } from './rules';
 
 /**
@@ -20,7 +20,7 @@ export function liveGateOf(
   const row = getWorkstreamRow(db, id);
   if (row.gatePid === null || !processAlive(row.gatePid)) return null;
   const command = getProject(db, row.projectId).gateCommand;
-  const dir = join(deps.dataDir, 'logs', 'gate');
+  const dir = gateLogDir(deps.dataDir);
   let newest: { startedAt: number; lastWriteAt: number } | null = null;
   try {
     for (const name of readdirSync(dir)) {
