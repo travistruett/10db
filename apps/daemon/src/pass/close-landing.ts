@@ -469,9 +469,10 @@ export async function landLocally(
     if (t === null) throw new InvalidError(`${project.baseBranch} is not in the repository`);
     let c = await deps.git.commitAt(copy, branch);
     // Only a tip a gate passed is promoted. A landing that stopped while merging or gating, or came back
-    // from a race, runs both again from the copy's head; one with no record of its own has the close's
-    // gate to lean on only where that gate ran after the base came in.
-    const resumed = landing !== null && landing.step !== PassLandStep.Promoting;
+    // from a race, or whose copy moved past its candidate, runs both again from the copy's head; one with
+    // no record of its own has the close's gate to lean on only where that gate ran after the base came in.
+    const resumed =
+      landing !== null && (landing.step !== PassLandStep.Promoting || c !== landing.candidate);
     const behind = !(await deps.git.isAncestor(copy, t, c));
     if (behind || resumed || (hooks.gates && !hooks.gatedAtClose)) {
       write(live(PassLandStep.Merging, t, c, attempt));
