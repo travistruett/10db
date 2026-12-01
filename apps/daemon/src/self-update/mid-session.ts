@@ -27,8 +27,9 @@ export const PASS_IN_USE_MS = 15 * 60_000;
 /**
  * The open passes the builder used in the last `PASS_IN_USE_MS`: opened, or a page's turn sent, ready,
  * opened or answered. A restart stops a pass's app under the builder, so such a pass holds an update
- * through its wait, as a lane waiting on a card does, but never begins a drain or holds one: a drain
- * would stop the pass's own next turn, and a pass left open for hours never holds an update for good.
+ * through its wait, as a lane waiting on a card does, and stops counting once the drain begins, so it
+ * never holds a drain: one would stop the pass's own next turn. A pass left open for hours never holds
+ * an update for good.
  */
 export function passesInUse(db: DbReader, now: Date): number {
   const since = now.getTime() - PASS_IN_USE_MS;
