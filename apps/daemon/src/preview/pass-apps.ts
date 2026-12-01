@@ -2,6 +2,7 @@ import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
   AppUrl,
+  AreaRole,
   EventType,
   PassCopyState,
   PassNoticeKind,
@@ -581,7 +582,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const files = await deps.git.filesAt(project.repoPath, pass.startSha).catch(() => []);
     const plan = await planOf(
       project,
-      passAreas(passId, project).filter((area) => area.catchAll !== true),
+      // Only the pass's page areas choose the web package (spec §5.2); a pass of one has none.
+      passAreas(passId, project).filter((area) => area.role === AreaRole.Page),
       pass.startSha,
       files,
     );
