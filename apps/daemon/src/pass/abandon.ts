@@ -65,9 +65,6 @@ export type AbandonDeps = TakeOutDeps & {
 /** Where the shared chain was when an Abandon began dropping: the drops after it are the Abandon's. */
 const abandonMarkRef = (pass: PassId): string => `refs/10db/passes/${pass}/abandon-from`;
 
-/** The fold key of the card an Abandon leaves. */
-export const passAbandonCardKey = (passId: PassId): string => `pass-abandon:${passId}`;
-
 /** A file an Abandon left as it was, with the page it belongs to. */
 interface LeftFile {
   readonly path: string;
