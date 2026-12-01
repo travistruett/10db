@@ -68,7 +68,7 @@ interface TopicGroup {
 }
 
 /**
- * Topics under Everywhere (every project, or several) and then under the one project each reads, in the
+ * Topics under Across projects (every project, or several) and then under the one project each reads, in the
  * order the projects are listed.
  */
 function topicGroups(
@@ -77,7 +77,7 @@ function topicGroups(
 ): readonly TopicGroup[] {
   const everywhere = topics.filter((t) => 'all' in t.projects || t.projects.ids.length !== 1);
   const groups: TopicGroup[] =
-    everywhere.length === 0 ? [] : [{ name: 'Everywhere', topics: everywhere }];
+    everywhere.length === 0 ? [] : [{ name: 'Across projects', topics: everywhere }];
   for (const project of projects) {
     const own = topics.filter(
       (t) =>

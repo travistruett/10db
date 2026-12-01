@@ -142,7 +142,7 @@ Each action writes in one transaction and moves the finding's state.
 
 - **Radar home** (`/radar`). The panel lists:
   - All, and Ready to Read (reports with an open finding, unread)
-  - topics grouped as Everywhere, then each project (M2)
+  - topics grouped as Across projects, then each project (M2)
   - One-off checks (Research It runs)
 
   The title row holds only the title and the scope; page controls go in `PageIntro`. The content has:
@@ -184,7 +184,7 @@ Each action writes in one transaction and moves the finding's state.
 - **Settings › Radar:**
   - Pause Radar
   - the account for Everywhere topics
-  - the cap per run (300k tokens; $2 on a metered account)
+  - the cap per run in tokens (300k); no dollar cap, since usage reports no cost
   - Tell me (only when there's something to act on, or every report)
   - a read-only search status per account
 - **Reports are searchable:** knowledge search covers finding titles and report briefs.
