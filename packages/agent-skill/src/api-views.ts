@@ -82,6 +82,13 @@ export const ActedOn = z.looseObject({
 });
 export type ActedOn = z.infer<typeof ActedOn>;
 
+export const AttachedView = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  size: z.number(),
+  description: z.string(),
+});
+
 export const InboxItemView = z.object({
   id: z.string(),
   kind: z.string(),

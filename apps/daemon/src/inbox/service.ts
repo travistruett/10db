@@ -37,6 +37,9 @@ import {
   McpToolGrant,
   PermissionChoice,
   ProposalId,
+  PROPOSAL_ATTACH_FILES,
+  PROPOSAL_ATTACH_TASK_DETAIL,
+  TaskId,
   ProposalKind,
   QuestionCategory,
   SHARED_ASK_REPLY_CHOICE,
@@ -82,6 +85,9 @@ import {
   listInbox,
   openItemsForWorkstream,
   resolveProposal,
+  insertSystemNotice,
+  listTaskAttachments,
+  listTaskLinks,
   updateInboxItem,
   type DbReader,
   type Json,
@@ -639,6 +645,30 @@ function applyGrantChoice(
 }
 
 /**
+ * Attach Files on a card whose lane asked for files: the proposal is met by what the builder attached or
+ * linked to the asking task, so no task is filed, and the task's thread says the files are there. Refused,
+ * with the card left open, while the task carries nothing: the answer would hand the lane nothing.
+ */
+function applyAttachFiles(ctx: WriteContext, item: InboxItemDto, proposalId: ProposalId): void {
+  const taskId = TaskId.safeParse(item.detail?.[PROPOSAL_ATTACH_TASK_DETAIL]);
+  if (!taskId.success) throw new InvalidError('This card takes no files');
+  const carried =
+    listTaskAttachments(ctx.tx, taskId.data).length + listTaskLinks(ctx.tx, taskId.data).length;
+  if (carried === 0)
+    throw new InvalidError('Attach or link at least one file first, then answer the card');
+  const rationale = 'The builder attached the files the lane asked for';
+  for (const id of [proposalId, ...joinedProposalIds(item.detail)]) {
+    if (getProposal(ctx.tx, id).status !== 'pending') continue;
+    resolveProposal(ctx, id, { status: 'accepted', rationale });
+  }
+  insertSystemNotice(
+    ctx,
+    taskId.data,
+    `The builder attached files in answer to "${item.title}". Every session on this task from now on finds them listed in its brief, read-only at .10db/attachments/ or linked in place.`,
+  );
+}
+
+/**
  * A proposal keeps its status and the builder's accept/reject rationale; a resolved one is final. Accepting
  * a new-task proposal files its task in the same transaction, so a task that cannot be filed leaves the
  * proposal pending.
@@ -655,6 +685,10 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
   const proposal = getProposal(ctx.tx, proposalId.data);
   if (proposal.status !== 'pending') {
     throw new ConflictError(`Proposal ${proposal.id} is already ${proposal.status}`);
+  }
+  if (answer.choice === PROPOSAL_ATTACH_FILES) {
+    applyAttachFiles(ctx, item, proposal.id);
+    return;
   }
   const accepted = isProposalYes(answer.choice);
   // Refused while nothing is written when the plan step that asked has ended.

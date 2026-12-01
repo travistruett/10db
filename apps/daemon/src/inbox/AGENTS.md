@@ -230,3 +230,8 @@
   it stays pending, its id is added to the card's `joinedProposalIds`, and the card opens with "Asked by N lanes."
   (distinct tasks whose lanes raised its proposals, also `askedByLanes`) and the other titles, replacing an earlier
   heading. `applyProposalVerdict` resolves every joined proposal still pending with the card's verdict.
+- A new-task proposal with `needsFiles` (the lane asks for an input) always cards, before `proposalFiling`, with
+  Attach Files, Create Task and Not Now, the asking task in `detail.attachToTaskId` and `NEEDS_FILES_REASON` as its
+  reason (no risk sentence). Attach Files (`applyAttachFiles`) is refused while that task carries no file or link;
+  otherwise it resolves the proposal, and the joined ones, as accepted, files no task and posts a notice on the task.
+  The files reach the lane when its next session starts.

@@ -1,24 +1,8 @@
 import type { AgentCapabilitiesDto } from '@10db/contracts';
-import {
-  ActionIcon,
-  Box,
-  Center,
-  CloseButton,
-  Group,
-  Stack,
-  Text,
-  VisuallyHidden,
-} from '@mantine/core';
+import { ActionIcon, Box, Group, Stack, Text } from '@mantine/core';
 import { IconCornerDownLeft, IconPaperclip, IconPlayerStopFilled } from '@tabler/icons-react';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type DragEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { AttachOverlay, AttachRefusals, AttachTarget, FileChip } from '../attach';
 import { ComposerInput, type ComposerMentions } from './composer-mentions';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
@@ -29,7 +13,8 @@ import { pickerAccept, withPictures } from './pictures';
 
 // Sessions UI spec §7.9, §7.11: one frame holding the input and its bar, with the hint under it. Enter
 // sends and Shift+Enter is a new line, never while an IME composes and never while an `@` or `/` list
-// is open, where Enter picks; pictures paste, drop or attach and wait as thumbnails.
+// is open, where Enter picks; pictures paste, drop or attach through the shared attach kit (`src/attach`)
+// and wait as its chips.
 
 /**
  * Files that go to the conversation as they are added (Plan's documents), instead of waiting in the
@@ -102,47 +87,6 @@ function outgoing(draft: Draft): Draft {
   return { ...draft, text, mentions };
 }
 
-/** A 56 px thumbnail of a picture waiting to be sent. */
-function Thumbnail({ file, onRemove }: { readonly file: File; readonly onRemove: () => void }) {
-  // A data address, since the window's policy lets an image load from `data:` and not from `blob:`.
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (current && typeof reader.result === 'string') setSrc(reader.result);
-    };
-    try {
-      reader.readAsDataURL(file);
-    } catch {
-      // A file this window's reader refuses keeps the empty tile; it is still sent as it is.
-    }
-    return () => {
-      current = false;
-    };
-  }, [file]);
-  const look = { borderRadius: 'var(--mantine-radius-sm)', display: 'block' } as const;
-  return (
-    <Box component="li" pos="relative" style={{ listStyle: 'none' }}>
-      {src === null ? (
-        <Box w={56} h={56} bg="var(--mantine-color-default-hover)" style={look} />
-      ) : (
-        <img src={src} alt="" width={56} height={56} style={{ objectFit: 'cover', ...look }} />
-      )}
-      {/* The name is the item's words; the thumbnail only shows it. */}
-      <VisuallyHidden>{file.name}</VisuallyHidden>
-      <CloseButton
-        size="xs"
-        pos="absolute"
-        top={-4}
-        right={-4}
-        aria-label={`Remove ${file.name}`}
-        onClick={onRemove}
-      />
-    </Box>
-  );
-}
-
 export function Composer({
   draft,
   onDraft,
@@ -175,9 +119,7 @@ export function Composer({
   const [failure, setFailure] = useState<string | null>(null);
   const [ownRefused, setOwnRefused] = useState<readonly string[]>([]);
   const refused = uploads?.refused ?? ownRefused;
-  const [dragging, setDragging] = useState(false);
-  const dragDepth = useRef(0);
-  const picker = useRef<HTMLInputElement>(null);
+  const openPicker = useRef<() => void>(null);
   const ownInput = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const field = inputRef ?? ownInput;
   const canAttach = uploads !== undefined || capabilities.images.length > 0;
@@ -258,65 +200,16 @@ export function Composer({
       setStopping(null);
     });
   };
-  const hasFiles = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files');
-  // A screenshot pastes as a file with no text; a copy that carries text too is pasted as text.
-  const onPaste = (event: ClipboardEvent): void => {
-    const files = [...event.clipboardData.files];
-    if (files.length === 0 || event.clipboardData.getData('text') !== '') return;
-    event.preventDefault();
-    addFiles(files);
-  };
 
-  return (
-    <Stack
-      gap={4}
-      px="md"
-      pb="md"
-      pt="xs"
-      style={{ flex: 'none' }}
-      onDragEnter={(event: DragEvent) => {
-        if (!hasFiles(event)) return;
-        // Every child the drag crosses enters and leaves, so the frame counts them.
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
-      onDragOver={(event: DragEvent) => {
-        // Without this the browser opens the file instead of handing it over.
-        if (hasFiles(event)) event.preventDefault();
-      }}
-      onDragLeave={(event: DragEvent) => {
-        if (!hasFiles(event)) return;
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDragging(false);
-      }}
-      onDrop={(event: DragEvent) => {
-        dragDepth.current = 0;
-        setDragging(false);
-        if (!hasFiles(event)) return;
-        event.preventDefault();
-        addFiles([...event.dataTransfer.files]);
-      }}
-    >
-      {refused.length === 0 ? null : (
-        <Group gap="xs" wrap="nowrap" align="flex-start">
-          {/* Said as it appears: a drop has no other answer. */}
-          <Stack role="alert" gap={0} style={{ flex: 1 }}>
-            {refused.map((reason) => (
-              <Text key={reason} size="xs" c="red">
-                {reason}
-              </Text>
-            ))}
-          </Stack>
-          <CloseButton
-            size="sm"
-            aria-label="Dismiss"
-            onClick={() => {
-              if (uploads === undefined) setOwnRefused([]);
-              else uploads.onDismiss();
-            }}
-          />
-        </Group>
-      )}
+  const frame = (
+    <Stack gap={4} px="md" pb="md" pt="xs">
+      <AttachRefusals
+        reasons={refused}
+        onDismiss={() => {
+          if (uploads === undefined) setOwnRefused([]);
+          else uploads.onDismiss();
+        }}
+      />
       <Box
         data-composer-frame
         bg="var(--tendb-color-panel)"
@@ -324,23 +217,11 @@ export function Composer({
         pos="relative"
         style={{ borderRadius: 'var(--mantine-radius-md)' }}
       >
-        {dragging && canAttach && !locked ? (
-          // The frame turns into the drop target while files are over it, as the chat apps do.
-          <Center
-            pos="absolute"
-            inset={0}
-            style={{
-              zIndex: 1,
-              pointerEvents: 'none',
-              borderRadius: 'var(--mantine-radius-md)',
-              border: '2px dashed var(--mantine-color-dimmed)',
-              background: 'var(--tendb-color-panel)',
-            }}
-          >
-            <Text size="sm" c="dimmed">
-              {uploads === undefined ? 'Drop Pictures to Attach' : 'Drop Files to Add'}
-            </Text>
-          </Center>
+        {/* The frame turns into the drop target while files are over it, as the chat apps do. */}
+        {canAttach ? (
+          <AttachOverlay>
+            {uploads === undefined ? 'Drop Pictures to Attach' : 'Drop Files to Add'}
+          </AttachOverlay>
         ) : null}
         {pending}
         <ComposerInput
@@ -355,7 +236,6 @@ export function Composer({
           placeholder={phase.placeholder}
           disabled={locked}
           inputRef={field}
-          onPaste={onPaste}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
             if (!isSendKey(event)) return;
@@ -368,9 +248,10 @@ export function Composer({
         {draft.pictures.length === 0 ? null : (
           <Group component="ul" aria-label="Pictures to send" gap="xs" m={0} p={0} pt="xs">
             {draft.pictures.map((picture, index) => (
-              <Thumbnail
+              <FileChip
                 key={`${String(index)}-${picture.name}`}
                 file={picture}
+                listItem
                 onRemove={() => {
                   onDraft({ ...draft, pictures: draft.pictures.filter((_, i) => i !== index) });
                 }}
@@ -378,20 +259,6 @@ export function Composer({
             ))}
           </Group>
         )}
-        {canAttach ? (
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            accept={uploads === undefined ? pickerAccept(capabilities.images) : undefined}
-            aria-label={uploads === undefined ? 'Choose pictures' : 'Choose files'}
-            onChange={(event) => {
-              addFiles([...(event.currentTarget.files ?? [])]);
-              event.currentTarget.value = '';
-            }}
-          />
-        ) : null}
         <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
           <Group gap="xs" wrap="nowrap">
             {leading}
@@ -402,7 +269,7 @@ export function Composer({
                 aria-label={attachLabel}
                 disabled={locked}
                 onClick={() => {
-                  picker.current?.click();
+                  openPicker.current?.();
                 }}
               >
                 <IconPaperclip size={18} stroke={1.5} />
@@ -457,5 +324,19 @@ export function Composer({
       )}
       {notes}
     </Stack>
+  );
+  // A composer that takes no files is no target: it has no file input and leaves a drag alone.
+  if (!canAttach) return <Box style={{ flex: 'none' }}>{frame}</Box>;
+  return (
+    <AttachTarget
+      onFiles={addFiles}
+      openRef={openPicker}
+      disabled={locked}
+      inputLabel={uploads === undefined ? 'Choose pictures' : 'Choose files'}
+      style={{ flex: 'none' }}
+      {...(uploads === undefined ? { accept: pickerAccept(capabilities.images) } : {})}
+    >
+      {frame}
+    </AttachTarget>
   );
 }

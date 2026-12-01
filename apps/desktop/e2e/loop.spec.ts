@@ -221,6 +221,28 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   ).toHaveCount(0);
   await ready.getByRole('button', { name: OTHER, exact: true }).click();
   const otherDrawer = page.getByRole('dialog', { name: 'Task' });
+  // A file handed to the task from its drawer is kept: its chip names it, and the card behind counts it.
+  // A file holding a key is refused in the daemon's words and leaves no chip.
+  const attached = otherDrawer.getByRole('list', { name: 'Attached files' });
+  await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
+    name: 'greeting-spec.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('# Greeting spec\nSay hello first.\n'),
+  });
+  await expect(attached.getByRole('button', { name: 'Remove greeting-spec.md' })).toBeVisible();
+  await expect(
+    ready.getByRole('listitem', { name: OTHER, exact: true }).getByTestId('task-card-attachments'),
+  ).toHaveText('1');
+  await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
+    name: 'keys.env',
+    mimeType: 'text/plain',
+    // Put together here so that no scanner reads this file as holding a key.
+    buffer: Buffer.from(`aws_key = ${['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('')}\n`),
+  });
+  await expect(
+    otherDrawer.getByText(/keys\.env looks like it holds a secret .* so 10db kept nothing/),
+  ).toBeVisible();
+  await expect(attached.getByRole('listitem')).toHaveCount(1);
   await otherDrawer.getByRole('tab', { name: 'Linear' }).click();
   await expect(otherDrawer.getByRole('button', { name: 'Find Issue' })).toBeVisible();
   await expect(otherDrawer.getByRole('button', { name: 'Link', exact: true })).toBeDisabled();

@@ -148,7 +148,14 @@ export function proposalCardBody(body: string, reason: string, costs?: string): 
   return [body, ...cost, `Why you are asked: ${reason}`].join('\n\n');
 }
 
-/** The answers on a new-task proposal's card; an older card holds `accept` and `reject`. */
+/** Why a card that asks for files reached the Inbox: only the builder has them. */
+export const NEEDS_FILES_REASON =
+  'The lane asks for files only you have. Attach them and every session on its task reads them.';
+
+/**
+ * The answers on a new-task proposal's card; an older card holds `accept` and `reject`. A card that asks
+ * for files also holds Attach Files (`PROPOSAL_ATTACH_FILES`), which files no task.
+ */
 export const ProposalChoice = { CreateTask: 'Create Task', NotNow: 'Not Now' } as const;
 export type ProposalChoice = (typeof ProposalChoice)[keyof typeof ProposalChoice];
 
