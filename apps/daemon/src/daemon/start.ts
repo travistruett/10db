@@ -3949,6 +3949,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     starter,
     sizing,
+    areaJudge: judge,
+    log: logger.child({ component: 'task-areas' }),
     sizingWaitMs: opts.sizingWaitMs ?? JUDGE_TIMEOUT_MS,
     openPass: (input) => openPass(delivery, input, passOpenDeps),
     takeOut: (input) => takeOut(passTakeOuts, input),

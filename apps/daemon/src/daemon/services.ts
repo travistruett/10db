@@ -62,6 +62,7 @@ import {
   type Watchpoint,
   type WatchpointCoverageDto,
   type ProjectId,
+  type NewTaskInput,
   type TaskInput,
   type EvalCandidateDto,
   type EvalSuiteKey,
@@ -188,7 +189,9 @@ import {
 import { linearLinkOf, linkableTask, worksFromLinear } from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
-import type { SizingService } from '../sizing';
+import { chooseTaskAreas, type SizingService } from '../sizing';
+import type { Judge } from '../judge';
+import type { Logger } from '../log';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
 import {
   createFailedRestarts,
@@ -455,6 +458,9 @@ export function createServices(deps: {
   readonly startFollowUps: () => void;
   /** The sizing in flight, which a start from the Board, the API or the builder's MCP waits for. */
   readonly sizing: Pick<SizingService, 'settled'>;
+  /** Picks the areas of a task made with none. */
+  readonly areaJudge: Pick<Judge, 'off' | 'ready' | 'choose'>;
+  readonly log: Logger;
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
@@ -576,12 +582,33 @@ export function createServices(deps: {
       );
   }
 
+  /** The task as it will be stored: the builder's areas as given, else the judge's pick or the fallback. */
+  async function withAreas(projectId: ProjectId, given: NewTaskInput): Promise<TaskInput> {
+    if (given.areas !== undefined && given.areas.length > 0)
+      return { ...given, areas: given.areas };
+    const areas = await chooseTaskAreas(
+      {
+        judge: deps.areaJudge,
+        floor: () => getJudgeConfig(db).decisions[JudgeDecision.TaskArea].floor,
+        log: deps.log,
+      },
+      getProject(db, projectId),
+      {
+        title: given.title,
+        description: given.description ?? '',
+        acceptanceCriteria: given.acceptanceCriteria,
+      },
+    );
+    return { ...given, areas };
+  }
+
   async function makeTask(
     projectId: ProjectId,
-    input: TaskInput,
+    given: NewTaskInput,
     rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
+    const input = await withAreas(projectId, given);
     await refuseMissingLandingBranch(getProject(db, projectId), input.landing);
     const task = deps.state.write((ctx) => {
       const known = listKinds(ctx.tx);

@@ -110,6 +110,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     JudgeDecision.WatchpointRead,
     JudgeDecision.OwnershipTest,
     JudgeDecision.ProposalMatch,
+    JudgeDecision.TaskArea,
   ] as const) {
     const first = decisions[decision].model;
     if (offered.has(first)) continue;
