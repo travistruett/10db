@@ -32,7 +32,7 @@ import {
   recordChatTask,
   setChatTitle,
 } from '@10db/db';
-import { untrustedFindingBlock } from '../radar';
+import { createTopicDraftTools, untrustedFindingBlock } from '../radar';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import { ParkedError, type InboxService } from '../inbox';
@@ -340,6 +340,10 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
           finding: untrustedFindingBlock(toResearchFindingDto(finding), run.input),
         });
       },
+      [ChatToolName.GetTopicDraft]: (args) =>
+        Promise.resolve(createTopicDraftTools(state, chatId)[ChatToolName.GetTopicDraft](args)),
+      [ChatToolName.UpdateTopicDraft]: (args) =>
+        Promise.resolve(createTopicDraftTools(state, chatId)[ChatToolName.UpdateTopicDraft](args)),
       ...chatGitTools(deps.gitTools, session),
       [ChatToolName.SetTitle]: (args) => {
         const title = cutTitle(ChatToolInputs.set_title.parse(args).title);

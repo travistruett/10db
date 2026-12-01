@@ -15,6 +15,8 @@ import { useAccounts } from '../../daemon/account-queries';
 import { DaemonRequestError } from '../../daemon/client';
 import type { RecordRef, TracedRecord } from '../../daemon/knowledge-queries';
 import { useResearchRun } from '../../daemon/radar-queries';
+import { useTopicNames } from '../../daemon/radar-topic-queries';
+import { runLabel } from './run-label';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
 import { PageIntro } from '../../shell/page-intro';
@@ -26,10 +28,11 @@ import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
 import { ReportBody } from './report-body';
 import { ReportFailed } from './report-failed';
 import { ReportRunning } from './report-running';
+import { RunSessionDrawer } from './run-session-drawer';
 import { onlyProject } from './run-scope';
 import { markReportSeen } from './seen-reports';
 import { useRunAgain } from './use-run-again';
-import { accountWords, runName, runWhen, searchWords, took, tokenWords } from './run-words';
+import { accountWords, runWhen, searchWords, took, tokenWords } from './run-words';
 
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
@@ -138,10 +141,12 @@ function LoadedReport({
   readonly filter: ProjectId | null;
 }) {
   const accounts = useAccounts().data;
+  const topicNames = useTopicNames();
   const navigate = useNavigate();
   const now = useNow();
   const hash = useLocation({ select: (location) => location.hash });
   const [traced, setTraced] = useState<TracedRecord | RecordRef | null>(null);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const filed = run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
   // Opening a report that has filed is what "New" in the lists waits for.
   useEffect(() => {
@@ -149,7 +154,10 @@ function LoadedReport({
   }, [filed, run.id]);
   const search = filter === null ? {} : { project: filter };
   const again = useRunAgain(run, (next) => {
-    void navigate({ to: '/radar/runs/$runId', params: { runId: next.id }, search });
+    // A topic's run goes back to its page, where the new report is listed; a one-off's goes to its report.
+    if (run.topicId !== null)
+      void navigate({ to: '/radar/topics/$topicId', params: { topicId: run.topicId }, search });
+    else void navigate({ to: '/radar/runs/$runId', params: { runId: next.id }, search });
   });
   const account = accountWords(accounts?.find((a) => a.id === run.accountId)?.kind);
   const one = onlyProject(run, projects);
@@ -166,7 +174,7 @@ function LoadedReport({
   return (
     <Container size={ContentWidth.Reading} w="100%">
       <TitleRow
-        title={runName(run.input)}
+        title={runLabel(run, topicNames)}
         meta={
           <Group gap="xs" wrap="nowrap">
             {one === null ? null : <ScopeBadge name={one.name} projectId={one.id} />}
@@ -179,26 +187,47 @@ function LoadedReport({
       <Stack gap="lg">
         <PageIntro
           description={bylineOf(run, findings, account, now)}
-          {...(working
-            ? {}
-            : {
-                actions: (
-                  <Group gap="xs" wrap="nowrap">
-                    {again.error === null ? null : (
-                      <Text size="xs" c="red" role="alert">
-                        {again.error}
-                      </Text>
-                    )}
-                    <Button
-                      variant={failed ? 'filled' : 'default'}
-                      loading={again.pending}
-                      onClick={again.start}
-                    >
-                      Run Again
-                    </Button>
-                  </Group>
-                ),
-              })}
+          actions={
+            <Group gap="xs" wrap="nowrap">
+              {again.error === null ? null : (
+                <Text size="xs" c="red" role="alert">
+                  {again.error}
+                </Text>
+              )}
+              {(working || failed) && run.conversationId !== null ? (
+                <Button
+                  variant="default"
+                  onClick={() => {
+                    setSessionOpen(true);
+                  }}
+                >
+                  Open Session
+                </Button>
+              ) : null}
+              {working ? null : (
+                <Button
+                  variant={failed ? 'filled' : 'default'}
+                  loading={again.pending}
+                  onClick={again.start}
+                >
+                  Run Again
+                </Button>
+              )}
+              {filed && run.topicId === null ? (
+                <Button
+                  variant="default"
+                  onClick={() => {
+                    void navigate({
+                      to: '/radar/topics/new',
+                      search: { ...search, from: run.id },
+                    });
+                  }}
+                >
+                  Track This
+                </Button>
+              ) : null}
+            </Group>
+          }
         />
         {working ? (
           <ReportRunning run={run} queuedReason={null} />
@@ -217,6 +246,13 @@ function LoadedReport({
           />
         )}
       </Stack>
+      <RunSessionDrawer
+        run={run}
+        opened={sessionOpen}
+        onClose={() => {
+          setSessionOpen(false);
+        }}
+      />
       <ProvenanceDrawer
         record={traced}
         onTrace={setTraced}

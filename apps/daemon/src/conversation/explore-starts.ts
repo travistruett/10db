@@ -149,6 +149,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
         effort: running.effort,
         mode: SessionMode.Managed,
         mcpTokenHash: hash,
+        selfStarted: hooks.selfStarted?.(conv) === true,
       });
     });
     made.sessionId = sessionId;

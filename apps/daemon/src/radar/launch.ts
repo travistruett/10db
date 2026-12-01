@@ -4,6 +4,7 @@ import {
   ModelTier,
   StepRole,
   isModelTier,
+  type AccountId,
   type ProjectId,
 } from '@10db/contracts';
 import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
@@ -16,7 +17,7 @@ import { routingInputs } from '../team';
 const TIERS = [ModelTier.Capable, ModelTier.Balanced] as const;
 
 /**
- * What a Radar run launches on: the project's account at a capable tier, by the tier's default and never by
+ * What a Radar run launches on: the account the run names, else the project's, at a capable tier, by the tier's default and never by
  * score, at medium effort, in the project's checkout.
  */
 export function createRadarLaunch(deps: {
@@ -24,10 +25,10 @@ export function createRadarLaunch(deps: {
   readonly launcher: Pick<Launcher, 'session'>;
   /** Where a session may read: the checkout and what no session reads. */
   readonly access: (projectId: ProjectId) => Omit<ShapeAccess, 'filesDir'>;
-}): (projectId: ProjectId) => ShapeLaunch {
-  return (projectId) => {
+}): (projectId: ProjectId, accountId: AccountId | null) => ShapeLaunch {
+  return (projectId, accountId) => {
     const project = getProject(deps.db, projectId);
-    const row = getAccountRow(deps.db, project.accountId);
+    const row = getAccountRow(deps.db, accountId ?? project.accountId);
     for (const tier of TIERS) {
       const choice = chooseModel({
         ...routingInputs(deps.db, project),

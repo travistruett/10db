@@ -219,6 +219,10 @@ import {
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
+  RadarSettingsDto,
+  ResearchTopicId,
+  ResearchTopicPatch,
+  StartTopicDraftBody,
   ResearchFindingId,
   ResearchRunId,
   StartResearchRunBody,
@@ -804,6 +808,76 @@ export function createApp(deps: ApiDeps) {
       deps.radar
         ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
         : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/topics', (c) =>
+      deps.radar ? c.json(deps.radar.topics()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/topics/draft',
+      validator('json', (value): StartTopicDraftBody => StartTopicDraftBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.draftTopic(c.req.valid('json')), 201)
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/topics/:id', (c) =>
+      deps.radar
+        ? c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .patch(
+      '/radar/topics/:id',
+      validator('json', (value): ResearchTopicPatch => ResearchTopicPatch.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(
+              deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
+            )
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/save', (c) =>
+      deps.radar
+        ? c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/pause', (c) =>
+      deps.radar
+        ? c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/resume', (c) =>
+      deps.radar
+        ? c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/run', (c) =>
+      deps.radar
+        ? c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201)
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .delete('/radar/topics/:id', async (c) => {
+      if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
+      await deps.radar.deleteTopic(ResearchTopicId.parse(c.req.param('id')));
+      return c.body(null, 204);
+    })
+    .get('/radar/search-status', (c) =>
+      deps.radar ? c.json(deps.radar.searchStatus()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/search', (c) =>
+      deps.radar
+        ? c.json(deps.radar.search(c.req.query('q') ?? ''))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/settings/radar', (c) =>
+      deps.radar ? c.json(deps.radar.settings()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .put(
+      '/settings/radar',
+      validator('json', (value): RadarSettingsDto => RadarSettingsDto.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.putSettings(c.req.valid('json')))
+          : c.json({ error: 'not_implemented' }, 501),
     )
     .post(
       '/projects/:projectId/tasks',
