@@ -718,6 +718,8 @@ function sessionListings(home: string): Record<string, SkillListing> {
   return { ...listings, ...setupSkillOverrides(home) };
 }
 
+const MCP_TOOL_PREFIX = 'mcp__';
+
 /**
  * What turning each builder MCP server or connector off saves a call: the setup run against one with that
  * server's tools disallowed, so its deferred tool names and instructions drop out as they do in a lane.
@@ -728,7 +730,7 @@ async function serverSavings(
 ): Promise<ReadonlyMap<string, number>> {
   const savings = new Map<string, number>();
   for (const name of new Set(setup.usage.mcpTools.map((t) => t.serverName))) {
-    const without = await measure({ ...options, disallowedTools: [`mcp__${name}`] });
+    const without = await measure({ ...options, disallowedTools: [`${MCP_TOOL_PREFIX}${name}`] });
     savings.set(name, setup.input - without.input);
   }
   return savings;
@@ -737,11 +739,17 @@ async function serverSavings(
 /** A rough token count for text the token-count API doesn't see on its own; labelled "est." wherever shown. */
 const CHARS_PER_TOKEN = 4;
 
-/** What listing a server's deferred tool names costs a call, by character count. */
+/**
+ * What listing a server's deferred tool names costs a call, by character count. The listing spells each name
+ * in full (`mcp__<server>__<tool>`), so a bare name from the usage report is counted with its prefix.
+ */
 function nameListEstimate(m: Measured, serverName: string): number {
   return m.usage.mcpTools
     .filter((t) => t.serverName === serverName && t.isLoaded === false)
-    .reduce((sum, t) => sum + Math.ceil(t.name.length / CHARS_PER_TOKEN), 0);
+    .map((t) =>
+      t.name.startsWith(MCP_TOOL_PREFIX) ? t.name : `${MCP_TOOL_PREFIX}${serverName}__${t.name}`,
+    )
+    .reduce((sum, name) => sum + Math.ceil(name.length / CHARS_PER_TOKEN), 0);
 }
 
 /**
