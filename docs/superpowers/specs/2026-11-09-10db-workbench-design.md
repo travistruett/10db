@@ -21,6 +21,12 @@ edits, and is titled by its pages. Discard deletes the page's changes
 ready for review, each later commit is pushed to it, and the pass ends when it merges; Finish is Merge to
 `<branch>`, offered only where nothing can merge (`decisions/2026-11-19-a-pass-ships-through-its-pull-request.md`). The text below still uses the old words.
 
+**Amended 2026-11-29:** a pass runs in its own copy, not in Your folder, and Start Pass reads and writes nothing there
+(`docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md`). Its copy runs the app, the checks and
+the pages' lanes; a builder's edits and chats in Your folder go on beside it; Close lands a local pass by fast-forward
+and retires the copy. What the text below says about Your folder holding the pass, its dirt, or the folder's branch
+moving at open is replaced by that spec.
+
 **Words:** the **Workbench** is the project view. A **pass** is one sitting in it: a set of pages the builder
 works through with the agents. A **page** is a code area marked as a page (§7). A **pass task** is a task in
 a pass. A **turn** is one run of a pass task's agent, from a message to the moment it stops. **Ready** means a

@@ -69,11 +69,6 @@ far, with no route that opens a pass yet:
   pass is ordinary again. The scheduler never launches a held task's workstream; the pass's own turns do.
   A pass's lanes count for the pass (`LaneCounts.byPass`) and not for the project's `maxLanes`, and still for the
   account and the daemon-wide cap (`scheduler/lane-room.ts`).
-- **Your folder is the pass's (W9).** While a pass of the project is neither `SETTLED` nor `ABANDONED`
-  (`passHoldingFolder`), a start sends a task set to Your folder to a separate copy with the reason "Your folder
-  is in a Workbench pass", refuses one the builder placed there, and never joins or cuts a shared batch; in a
-  `local` project the scheduler leaves a folder task queued with the notice "Waits for the Workbench pass to
-  close", written over no other notice and taken down once the run no longer waits for a pass.
 
 ## Switching the checkout back
 

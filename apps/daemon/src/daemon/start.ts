@@ -1013,8 +1013,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     createStore(db, () => clock.now()),
     bus,
   );
+  // Who holds Your folder (a lane, a chat's turn, a takeover), and the waits for it: memory only, so a
+  // restart drops the waits.
   const folderHold = createFolderHold({ state, bus });
-  // Opens of a pass that wait for chats' turns: memory only, so a restart drops them.
+  // A live frame goes to the event socket's clients and is never stored.
   const liveFrames =
     opts.liveFrames ??
     createLiveFrames((error) => {
