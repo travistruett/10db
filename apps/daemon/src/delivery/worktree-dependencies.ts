@@ -24,7 +24,7 @@ import {
   removeBrokenInstall,
   ROOT_PACKAGE,
 } from './install-health';
-import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
+import { lockfileBackupPath, repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
 import {
   templateKey,
   templateKeysIn,
@@ -251,7 +251,8 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       // Not pnpm's, or (seeded) the main checkout had no install to bring in line.
       if (!existsSync(join(path, PNPM_LOCKFILE))) return { kind: 'skipped' };
       if (seeded && !existsSync(join(path, 'node_modules'))) return { kind: 'skipped' };
-      repairLockfile(path);
+      const backup = lockfileBackupPath(deps.dataDir, path);
+      repairLockfile(path, backup);
       const env = deps.sessionEnv(project);
       const logPath = join(
         deps.dataDir,
@@ -399,7 +400,9 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
             signal,
             packageInstall: true,
           });
-        const result = await (mode === 'frozen' ? withoutPnpmfileChecksum(path, run) : run());
+        const result = await (mode === 'frozen'
+          ? withoutPnpmfileChecksum(path, backup, run)
+          : run());
         // Appended once the run has ended, so what the log opened with is not lost to the stream.
         // Every attempt after the first names the first one's log, whether or not a node_modules
         // was there to remove: the first log holds the real cause.
