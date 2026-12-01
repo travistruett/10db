@@ -1,4 +1,4 @@
-import type { AppUrl, DevUiHandOff, ScreenTheme, ScreenViewport } from '@10db/contracts';
+import type { AppUrl, DevUiHandOff, LiveBox, ScreenTheme, ScreenViewport } from '@10db/contracts';
 import type { SettleReason } from './page-ready';
 import type { StorageState } from './storage-state';
 
@@ -61,6 +61,8 @@ export interface Shot {
   readonly fullPng: Uint8Array | null;
   /** The page's aria snapshot, capped at `ARIA_TEXT_MAX_BYTES`, when the shot asked for it; null otherwise. */
   readonly ariaText: string | null;
+  /** The page's live-text boxes, in document coordinates, when the shot asked for the page; empty otherwise. */
+  readonly liveBoxes: readonly LiveBox[];
 }
 
 /** The tallest page kept whole; a taller one, an endless list among them, keeps its viewport shot only. */
@@ -159,6 +161,7 @@ export function refusedCamera(problem: string): PageCamera {
       motionCells: [],
       fullPng: null,
       ariaText: null,
+      liveBoxes: [],
     });
   return {
     shoot: refused,
