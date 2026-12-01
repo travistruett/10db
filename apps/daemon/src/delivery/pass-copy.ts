@@ -218,9 +218,7 @@ export async function cutPassCopy(
           PassCopyStep.Install,
           steps.installed.timedOut
             ? "the packages didn't finish installing"
-            : steps.installed.unmetPnpmPin === undefined
-              ? "the packages didn't install"
-              : `the packages didn't install: the project pins pnpm@${steps.installed.unmetPnpmPin}, which isn't installed on this Mac`,
+            : `the packages didn't install${installCause(steps.installed)}`,
           loginOutputTail(steps.installed.tail),
         );
       case 'made': {
@@ -533,4 +531,18 @@ export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: 
     });
   });
   runs.start(passId);
+}
+
+/** Why an install failed, when its output or the pnpm it ran says: a clause for the failure sentence, or nothing. */
+function installCause(installed: {
+  readonly tail: string;
+  readonly unmetPnpmPin?: string;
+}): string {
+  if (installed.unmetPnpmPin !== undefined)
+    return `: the project pins pnpm@${installed.unmetPnpmPin}, which isn't installed on this Mac`;
+  if (installed.tail.includes('pnpmfileChecksum'))
+    return ": the lockfile was made with a pnpmfile that doesn't match the one in the project";
+  if (installed.tail.includes("doesn't match the value found in the lockfile"))
+    return ": the lockfile's pnpm settings don't match the project's";
+  return '';
 }

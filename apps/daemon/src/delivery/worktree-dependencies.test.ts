@@ -836,3 +836,12 @@ describe('raiseInstallHostCards', () => {
     }
   });
 });
+
+describe('the flags of an install by sandbox state', () => {
+  it.each([
+    [false, '--ignore-scripts --ignore-pnpmfile'],
+    [true, '--ignore-scripts --store-dir'],
+  ])('with sandboxed=%s runs %s', (sandboxed, flags) => {
+    expect(installCommand('/p/pnpm', 'frozen', '.', sandboxed)).toContain(flags);
+  });
+});

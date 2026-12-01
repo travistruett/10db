@@ -258,7 +258,7 @@ describe('installing a new worktree’s dependencies', () => {
     const batch = await startedOne(h.addTask('Alpha'));
     expect(batch.state).toBe('OPEN');
     expect(h.pnpm.calls()).toEqual([
-      `${realpathSync(pathOf(batch))} | install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir ${h.pnpm.bin} --modules-dir node_modules --virtual-store-dir node_modules/.pnpm`,
+      `${realpathSync(pathOf(batch))} | install --frozen-lockfile --ignore-scripts --store-dir ${h.pnpm.bin} --modules-dir node_modules --virtual-store-dir node_modules/.pnpm`,
     ]);
     const logged = h.logs.lines().find((line) => line['msg'] === 'worktree dependencies installed');
     expect(logged).toMatchObject({ batchId: batch.id });
@@ -267,7 +267,7 @@ describe('installing a new worktree’s dependencies', () => {
   describe('a pnpm package whose lockfile is below the repo root', () => {
     const PACKAGE = 'amps/frontend';
     const installLine = (path: string): string =>
-      `${realpathSync(path)}/${PACKAGE} | install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir ${h.pnpm.bin} --modules-dir node_modules --virtual-store-dir node_modules/.pnpm`;
+      `${realpathSync(path)}/${PACKAGE} | install --frozen-lockfile --ignore-scripts --store-dir ${h.pnpm.bin} --modules-dir node_modules --virtual-store-dir node_modules/.pnpm`;
     const packageLogs = (): Record<string, unknown>[] =>
       h.logs.lines().filter((line) => line['msg'] === 'worktree package dependencies');
 
