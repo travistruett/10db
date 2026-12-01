@@ -38,6 +38,7 @@ import {
 import { useState } from 'react';
 import { useTaskNotices } from '../../daemon/activity-queries';
 import { useRunSteps, withSteps, type RunWithSteps } from '../../daemon/run-steps';
+import { SectionLabel } from '../../shell/section-label';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
@@ -710,14 +711,6 @@ function TaskLinks({
       )}
       <CopyTaskId id={task.id} />
     </>
-  );
-}
-
-function SectionLabel({ children }: { readonly children: string }) {
-  return (
-    <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-      {children}
-    </Text>
   );
 }
 

@@ -1,12 +1,22 @@
-import type { ResearchRunDto } from '@10db/contracts';
-import { Text } from '@mantine/core';
+import { ResearchRunState, type ResearchRunDto } from '@10db/contracts';
+import { Table, Text } from '@mantine/core';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { RaisedPanel } from '../../shell/raised-panel';
-import { useNow } from '../../shell/relative';
-import { firstSentence, shortDate, stateWords, tokenWords } from './run-words';
+import { fromNow, useNow } from '../../shell/relative';
+import { FindingPills } from './finding-pills';
+import { firstSentence, stateWords } from './run-words';
 
-/** A topic's reports, newest first: a row opens its report. */
+/** The report's title and its one-line brief: a filed one reads as its brief's first sentence, then the rest. */
+function reportWords(run: ResearchRunDto, now: number): { title: string; brief: string } {
+  if (run.state === ResearchRunState.Failed) return { title: 'Failed', brief: run.error ?? '' };
+  if (run.state === ResearchRunState.Queued || run.state === ResearchRunState.Running)
+    return { title: stateWords(run, now), brief: '' };
+  if (run.brief === null) return { title: stateWords(run, now), brief: '' };
+  const title = firstSentence(run.brief);
+  return { title, brief: run.brief.trim().slice(title.length).trim() };
+}
+
+/** A topic's reports, newest first, in fixed columns that truncate; the whole row opens its report. */
 export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[] }) {
   const now = useNow();
   const navigate = useNavigate();
@@ -16,79 +26,69 @@ export function TopicReports({ runs }: { readonly runs: readonly ResearchRunDto[
         No reports yet. Run Now makes the first.
       </Text>
     );
-  const columns: DataTableColumn<ResearchRunDto>[] = [
-    {
-      accessor: 'startedAt',
-      title: 'Date',
-      noWrap: true,
-      render: (run) => (
-        <Link
-          to="/radar/runs/$runId"
-          params={{ runId: run.id }}
-          style={{ color: 'var(--mantine-color-bright)', textDecoration: 'none' }}
-        >
-          {shortDate(run.startedAt)}
-        </Link>
-      ),
-    },
-    {
-      accessor: 'brief',
-      title: 'Brief',
-      ellipsis: true,
-      width: '100%',
-      render: (run) => (
-        <Text size="sm" c="dimmed" truncate>
-          {run.brief === null ? '' : firstSentence(run.brief)}
-        </Text>
-      ),
-    },
-    {
-      accessor: 'tally',
-      title: 'Findings',
-      noWrap: true,
-      render: (run) => {
-        const parts = [
-          run.tally.act > 0 ? `${String(run.tally.act)} to act on` : null,
-          run.tally.try > 0 ? `${String(run.tally.try)} to try` : null,
-          run.tally.watch > 0 ? `${String(run.tally.watch)} to watch` : null,
-        ].filter((part): part is string => part !== null);
-        return parts.length === 0 ? '—' : parts.join(' · ');
-      },
-    },
-    {
-      accessor: 'state',
-      title: 'State',
-      noWrap: true,
-      render: (run) => (
-        <Text size="sm" c="dimmed">
-          {stateWords(run, now)}
-        </Text>
-      ),
-    },
-    {
-      accessor: 'tokens',
-      title: 'Cost',
-      noWrap: true,
-      textAlign: 'right',
-      render: (run) => (run.tokens === null ? '—' : tokenWords(run.tokens)),
-    },
-  ];
   return (
     <RaisedPanel>
-      <DataTable<ResearchRunDto>
-        aria-label="Reports"
-        records={[...runs]}
-        columns={columns}
-        idAccessor="id"
-        backgroundColor="transparent"
-        verticalSpacing="xs"
-        horizontalSpacing="sm"
-        highlightOnHover
-        style={{ cursor: 'pointer' }}
-        onRowClick={({ record }) => {
-          void navigate({ to: '/radar/runs/$runId', params: { runId: record.id } });
-        }}
-      />
+      <Table layout="fixed" highlightOnHover aria-label="Reports" verticalSpacing="xs">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Report</Table.Th>
+            <Table.Th w={150}>Findings</Table.Th>
+            <Table.Th w={150}>When</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {runs.map((run) => {
+            const { title, brief } = reportWords(run, now);
+            const filed =
+              run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort;
+            return (
+              <Table.Tr
+                key={run.id}
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
+                }}
+              >
+                <Table.Td>
+                  <Text
+                    size="sm"
+                    c="var(--mantine-color-bright)"
+                    truncate
+                    style={{ display: 'block' }}
+                  >
+                    <Link
+                      to="/radar/runs/$runId"
+                      params={{ runId: run.id }}
+                      style={{ color: 'inherit', textDecoration: 'none' }}
+                    >
+                      {title}
+                    </Link>
+                  </Text>
+                  {brief === '' ? null : (
+                    <Text size="xs" c="dimmed" truncate>
+                      {brief}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {filed ? (
+                    <FindingPills act={run.tally.act} tryCount={run.tally.try} />
+                  ) : (
+                    <Text size="xs" c="dimmed">
+                      —
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm" c="dimmed" truncate>
+                    {fromNow(run.startedAt, now)}
+                  </Text>
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
     </RaisedPanel>
   );
 }

@@ -65,6 +65,9 @@ function boot() {
       send: () => {
         throw new Error('no chat');
       },
+      get: () => {
+        throw new Error('no chat');
+      },
       open: () => [],
       archive: () => Promise.reject(new Error('no chat')),
     },
