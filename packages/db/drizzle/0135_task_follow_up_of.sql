@@ -1,0 +1,1 @@
+ALTER TABLE `tasks` ADD `follow_up_of_task_id` text REFERENCES tasks(id);

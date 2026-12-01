@@ -631,6 +631,14 @@ export const tasks = sqliteTable(
     /** The tracker's own id for the issue, which an API call names it by. */
     externalIssueId: text('external_issue_id'),
     externalUrl: text('external_url'),
+    /**
+     * The task this one was filed to finish: set when a task ships at its retry limit, or an acceptance or Look
+     * card is sent back. A task that reports to a tracker through its parent reads the parent here; null for any
+     * other task, and for one made before this was recorded (its retry-limit parent is then found from the run).
+     */
+    followUpOfTaskId: text('follow_up_of_task_id')
+      .$type<TaskId>()
+      .references((): AnySQLiteColumn => tasks.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

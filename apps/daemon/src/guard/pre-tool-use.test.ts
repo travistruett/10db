@@ -5,7 +5,7 @@ import { ClaimKind, DEFAULT_HAZARDS, JudgeKind } from '@10db/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
 import { laneRefusedTools } from '../permissions';
-import { judgePreToolUse, protectedPaths } from './index';
+import { answerUnattended, judgePreToolUse, protectedPaths } from './index';
 
 const repo = tempDir('pre-tool-use-repo');
 const data = tempDir('pre-tool-use-data');
@@ -207,19 +207,38 @@ describe('judgePreToolUse', () => {
     }
   });
 
-  // A lane starts without a tool only where no call to it ran on the guard's word alone, so leaving
-  // it out takes away nothing a lane could use unasked.
-  it('never allows, on its own word, a tool the lane starts without', () => {
-    for (const readOnly of [true, false])
-      for (const webOn of [true, false])
-        for (const kind of Object.values(JudgeKind))
-          for (const toolName of laneRefusedTools({ readOnly, webOn }))
-            expect
-              .soft(
-                judge(toolName, {}, AREA, { judge: kind, readOnly, webOn }).decision,
-                `${toolName}, read-only ${String(readOnly)}, web ${String(webOn)}, ${kind}`,
-              )
-              .not.toBe('allow');
+  // A session starts without a tool only where no call to it could run: the guard refuses it, or, in
+  // a lane nobody watches, skips it. A card someone answers, or a skipped call the builder approved,
+  // can let a call run, so leaving its tool out would take away a tool the session uses.
+  it('starts a session without a tool only where no call to it could run', () => {
+    for (const attended of [true, false])
+      for (const readOnly of [true, false])
+        for (const webOn of [true, false])
+          for (const kind of Object.values(JudgeKind))
+            for (const toolName of laneRefusedTools({
+              readOnly,
+              webOn,
+              attended,
+              approvedTools: [],
+            })) {
+              const verdict = judge(toolName, {}, AREA, { judge: kind, readOnly, webOn, attended });
+              const answered = attended
+                ? verdict
+                : answerUnattended({
+                    verdict,
+                    judge: kind,
+                    callKey: 'unapproved',
+                    approvedKeys: [],
+                    path: null,
+                    toolName,
+                  }).verdict;
+              expect
+                .soft(
+                  answered.decision,
+                  `${toolName}, attended ${String(attended)}, read-only ${String(readOnly)}, web ${String(webOn)}, ${kind}`,
+                )
+                .toBe('deny');
+            }
   });
 
   it('names what it could not read when it asks about a command', () => {

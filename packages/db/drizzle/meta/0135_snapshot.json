@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5599ddb0-d6a3-4578-b916-9d7f68f1ffb6",
+  "id": "60f85235-efa1-4676-9044-2e1653306945",
   "prevId": "6b2d9bde-dd01-4bdb-be22-9e85d93f2283",
   "tables": {
     "aa_models": {
@@ -4430,6 +4430,66 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "pass_dirt": {
+      "name": "pass_dirt",
+      "columns": {
+        "pass_id": {
+          "name": "pass_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "blob": {
+          "name": "blob",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "pass_dirt_pass_id_passes_id_fk": {
+          "name": "pass_dirt_pass_id_passes_id_fk",
+          "tableFrom": "pass_dirt",
+          "tableTo": "passes",
+          "columnsFrom": [
+            "pass_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "pass_dirt_pass_id_path_pk": {
+          "columns": [
+            "pass_id",
+            "path"
+          ],
+          "name": "pass_dirt_pass_id_path_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "pass_hold_paths": {
       "name": "pass_hold_paths",
       "columns": {
@@ -5521,135 +5581,6 @@
         },
         "preview": {
           "name": "preview",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_id": {
-          "name": "copy_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_state": {
-          "name": "copy_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'gone'"
-        },
-        "copy_ever_ready": {
-          "name": "copy_ever_ready",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "copy_failed_step": {
-          "name": "copy_failed_step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_problem": {
-          "name": "copy_problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_tried": {
-          "name": "copy_tried",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "copy_tail": {
-          "name": "copy_tail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "app_port": {
-          "name": "app_port",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "app_url": {
-          "name": "app_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "teardown_command": {
-          "name": "teardown_command",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "teardown_sha": {
-          "name": "teardown_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_step": {
-          "name": "land_step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_base": {
-          "name": "land_base",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_candidate": {
-          "name": "land_candidate",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_attempt": {
-          "name": "land_attempt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_wait": {
-          "name": "land_wait",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_wait_detail": {
-          "name": "land_wait_detail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_retry_at": {
-          "name": "land_retry_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -11727,13 +11658,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "copy_setup_pass_id": {
-          "name": "copy_setup_pass_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "external_kind": {
           "name": "external_kind",
           "type": "text",
@@ -11757,6 +11681,13 @@
         },
         "external_url": {
           "name": "external_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "follow_up_of_task_id": {
+          "name": "follow_up_of_task_id",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -11902,12 +11833,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "tasks_copy_setup_pass_id_passes_id_fk": {
-          "name": "tasks_copy_setup_pass_id_passes_id_fk",
+        "tasks_follow_up_of_task_id_tasks_id_fk": {
+          "name": "tasks_follow_up_of_task_id_tasks_id_fk",
           "tableFrom": "tasks",
-          "tableTo": "passes",
+          "tableTo": "tasks",
           "columnsFrom": [
-            "copy_setup_pass_id"
+            "follow_up_of_task_id"
           ],
           "columnsTo": [
             "id"
