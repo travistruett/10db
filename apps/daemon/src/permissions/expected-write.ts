@@ -21,6 +21,11 @@ export const ALLOWED_WRITES_KEY = 'allowedWrites';
  * rule answers such a call, so a project rule allowed on another lane's card does not release it either.
  */
 export const ESCALATED_KEY = 'escalated';
+/**
+ * `secretRead: true` marks a Read card that asks for the checkout's secret. Only the builder allows it: no agent's
+ * answer does, delegated or not.
+ */
+export const SECRET_READ_KEY = 'secretRead';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 

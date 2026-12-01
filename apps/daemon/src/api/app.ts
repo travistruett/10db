@@ -64,7 +64,8 @@ import {
   YourWatchpoints,
   SKILL_VERSION_HEADER,
   ANSWERER_HEADER,
-  answererOfHeader,
+  Answerer,
+  InboxDelegationInput,
   KindId,
   KindInput,
   KindOrderInput,
@@ -171,7 +172,7 @@ import {
   DesignCheckId,
   TaskId,
   ChangesScope,
-  TaskInput,
+  NewTaskInput,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -248,7 +249,8 @@ import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '.
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
 import { Listener, listenerOf } from '../listeners';
-import { ticketScopeOf, type Principal } from './principal';
+import { answererOfRequest } from './answerer';
+import { fromBuilder, ticketScopeOf } from './principal';
 import type { ApiEnv } from './request-context';
 import {
   hostGuard,
@@ -412,9 +414,10 @@ const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
 } as const;
-/** The builder's own clients: the 10db window on this Mac, or a paired device. */
-const fromBuilder = (principal: Principal): boolean =>
-  principal.kind === 'this_mac' || principal.kind === 'device';
+const delegationBuilderOnly = {
+  error: 'forbidden',
+  message: 'Only you can let an agent answer cards for you, in Settings › Lane Permissions',
+} as const;
 const builderOnly = {
   error: 'forbidden',
   message: "Only the builder's own 10db app or paired devices can share or revoke a link",
@@ -903,7 +906,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): TaskInput => TaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(
@@ -3259,7 +3262,11 @@ export function createApp(deps: ApiDeps) {
           deps.services.answerInbox(
             InboxItemId.parse(c.req.param('id')),
             c.req.valid('json'),
-            answererOfHeader(c.req.header(ANSWERER_HEADER)),
+            answererOfRequest(
+              c.req.header(ANSWERER_HEADER),
+              c.req.header(SKILL_VERSION_HEADER),
+              c.var.principal,
+            ),
           ),
         ),
     )
@@ -3381,6 +3388,21 @@ export function createApp(deps: ApiDeps) {
       '/settings/lane-permissions',
       validator('json', (value): LanePermissionsDto => LanePermissionsDto.parse(value)),
       (c) => c.json(deps.services.setLanePermissions(c.req.valid('json').autoMode)),
+    )
+    .get('/settings/inbox-delegation', (c) => c.json(deps.services.inboxDelegation()))
+    .put(
+      '/settings/inbox-delegation',
+      validator('json', (value): InboxDelegationInput => InboxDelegationInput.parse(value)),
+      (c) => {
+        // Letting an agent answer for the builder is the builder's own act: an agent can't grant it to itself.
+        const answerer = answererOfRequest(
+          c.req.header(ANSWERER_HEADER),
+          c.req.header(SKILL_VERSION_HEADER),
+          c.var.principal,
+        );
+        if (answerer !== Answerer.Builder) return c.json(delegationBuilderOnly, 403);
+        return c.json(deps.services.setInboxDelegation(c.req.valid('json')));
+      },
     )
     .post('/events/ticket', (c) => {
       const scope = ticketScopeOf(c.var.principal);

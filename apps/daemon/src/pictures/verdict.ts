@@ -6,6 +6,7 @@ import {
 } from '@10db/contracts';
 import type { TaskScreenRow } from '@10db/db';
 import { ariaWords } from './aria-caption';
+import { declaredTexts, liveMasks } from './live-text';
 import { comparePictures, decodePicture } from './picture-diff';
 
 // What a task's pictures came to, route by route, made once when its after capture ends (spec
@@ -49,11 +50,35 @@ export function lookPair(
   return before === undefined || after === undefined ? null : { before, after };
 }
 
-/** Whether the words of a settled before and after differ (a change that words nothing is none); false when either was kept without its text. */
+/** Whether the words of a settled before and after differ (a change that words nothing is none, and live text is set aside); false when either was kept without its text. */
 export const textChanged = (before: TaskScreenRow, after: TaskScreenRow): boolean =>
   before.ariaText !== null &&
   after.ariaText !== null &&
-  ariaWords(before.ariaText, after.ariaText).length > 0;
+  ariaWords(before.ariaText, after.ariaText, {
+    before: declaredTexts(before.liveBoxes),
+    after: declaredTexts(after.liveBoxes),
+  }).length > 0;
+
+/** What the live-text rule set aside for a pair: the words (lines that changed alike) and the masked boxes. */
+export function liveSetAside(
+  before: TaskScreenRow,
+  after: TaskScreenRow,
+): { readonly lines: number; readonly masks: number } {
+  const masks = liveMasks(before.liveBoxes, after.liveBoxes).length;
+  if (before.ariaText === null || after.ariaText === null) return { lines: 0, masks };
+  const all = ariaWords(before.ariaText, after.ariaText).length;
+  return {
+    lines: Math.max(
+      0,
+      all -
+        ariaWords(before.ariaText, after.ariaText, {
+          before: declaredTexts(before.liveBoxes),
+          after: declaredTexts(after.liveBoxes),
+        }).length,
+    ),
+    masks,
+  };
+}
 
 /**
  * The verdicts of a task's before and after rows (oldest first, settled or not), for the routes shot since
@@ -144,6 +169,7 @@ function compared(
       decodePicture(read(before.storedPath)),
       decodedAfter,
       new Set([...before.motionCells, ...after.motionCells]),
+      liveMasks(before.liveBoxes, after.liveBoxes),
     );
     switch (result.kind) {
       case 'same':

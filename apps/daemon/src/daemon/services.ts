@@ -4,6 +4,7 @@ import {
   ACTIVE_STATES,
   AreaRole,
   JudgeDecision,
+  powersDecisions,
   JudgeOutcome,
   RigorSource,
   runsDecisions,
@@ -62,6 +63,7 @@ import {
   type Watchpoint,
   type WatchpointCoverageDto,
   type ProjectId,
+  type NewTaskInput,
   type TaskInput,
   type EvalCandidateDto,
   type EvalSuiteKey,
@@ -79,6 +81,7 @@ import {
   updateGoal,
   getMcpApproval,
   findOpenPass,
+  getAccountRow,
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
@@ -188,7 +191,9 @@ import {
 import { linearLinkOf, linkableTask, worksFromLinear } from '../linear';
 import { dropPair } from '../mcp';
 import { placementAfterEdit, proposePlacement } from '../placement';
-import type { SizingService } from '../sizing';
+import { chooseTaskAreas, type SizingService } from '../sizing';
+import type { Judge } from '../judge';
+import type { Logger } from '../log';
 import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
 import {
   createFailedRestarts,
@@ -226,7 +231,9 @@ import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
   createActivityActions,
   earlierMcpApproval,
+  readDelegation,
   requestMcpApproval,
+  setDelegation,
   withdrawStartHoldCard,
   type InboxService,
 } from '../inbox';
@@ -455,6 +462,9 @@ export function createServices(deps: {
   readonly startFollowUps: () => void;
   /** The sizing in flight, which a start from the Board, the API or the builder's MCP waits for. */
   readonly sizing: Pick<SizingService, 'settled'>;
+  /** Picks the areas of a task made with none. */
+  readonly areaJudge: Pick<Judge, 'off' | 'ready' | 'choose'>;
+  readonly log: Logger;
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
@@ -576,13 +586,41 @@ export function createServices(deps: {
       );
   }
 
+  /**
+   * The task as it will be stored: the builder's areas as given, else the judge's pick or the fallback. The
+   * judge is asked only with a Decisions account that answers directly: a plan login's one-shot session is
+   * too slow for a create.
+   */
+  async function withAreas(projectId: ProjectId, given: NewTaskInput): Promise<TaskInput> {
+    if (given.areas !== undefined && given.areas.length > 0)
+      return { ...given, areas: given.areas };
+    const accountId = getJudgeConfig(db).accountId;
+    const direct = accountId !== null && powersDecisions(getAccountRow(db, accountId).kind);
+    const areas = await chooseTaskAreas(
+      {
+        judge: direct ? deps.areaJudge : null,
+        floor: () => getJudgeConfig(db).decisions[JudgeDecision.TaskArea].floor,
+        log: deps.log,
+      },
+      getProject(db, projectId),
+      {
+        title: given.title,
+        description: given.description ?? '',
+        acceptanceCriteria: given.acceptanceCriteria,
+      },
+    );
+    return { ...given, areas };
+  }
+
   async function makeTask(
     projectId: ProjectId,
-    input: TaskInput,
+    given: NewTaskInput,
     rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
-    await refuseMissingLandingBranch(getProject(db, projectId), input.landing);
+    await refuseMissingLandingBranch(getProject(db, projectId), given.landing);
+    // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
+    const input = await withAreas(projectId, given);
     const task = deps.state.write((ctx) => {
       const known = listKinds(ctx.tx);
       const kinds = input.kinds ?? [];
@@ -1240,6 +1278,10 @@ export function createServices(deps: {
       });
       return { autoMode };
     },
+    inboxDelegation: () => ({ delegation: readDelegation(db, deps.state.now()) }),
+    setInboxDelegation: (input) => ({
+      delegation: deps.state.write((ctx) => setDelegation(ctx, input.delegation)),
+    }),
     eventsHead: () => latestEventSeq(db),
     listNetworkHosts(projectId) {
       getProject(db, projectId);

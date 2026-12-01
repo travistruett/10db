@@ -159,6 +159,8 @@ import type {
   KeepAwakeStatus,
   OffsiteBackupStatus,
   LanePermissionsDto,
+  InboxDelegationDto,
+  InboxDelegationInput,
   LiveSystemsDto,
   TrustGrantDto,
   TrustGrantId,
@@ -292,7 +294,7 @@ import type {
   PicturesStatusDto,
   SignInCheckDto,
   PreviewSignInDto,
-  TaskInput,
+  NewTaskInput,
   RunNextResult,
   TaskMove,
   TaskPatch,
@@ -457,7 +459,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   createTask(
     projectId: ProjectId,
-    input: TaskInput,
+    input: NewTaskInput,
     rigorSource?: RigorSource,
   ): TaskDto | Promise<TaskDto>;
   /**
@@ -1008,6 +1010,10 @@ export interface ApiServices extends PlanRecordServices {
   /** Whether lanes decide routine permissions with Claude Code's auto mode; read when each session starts. */
   lanePermissions(): LanePermissionsDto;
   setLanePermissions(autoMode: boolean): LanePermissionsDto;
+  /** Settings › Lane Permissions: the card kinds the builder lets a coordinating agent answer for them now. */
+  inboxDelegation(): InboxDelegationDto;
+  /** Only the builder's own client reaches this: the route refuses any call that isn't theirs. */
+  setInboxDelegation(input: InboxDelegationInput): InboxDelegationDto;
   /** Settings › Trust: the app-wide switches and the builder's installed plugins; read when each session starts. */
   trustSettings(): Promise<TrustSettingsDto>;
   setTrustSwitches(switches: TrustSwitches): Promise<TrustSettingsDto>;

@@ -118,6 +118,9 @@ with Slack off gets the same gate in Linear and the PR.
 - Anything left: `changed`.
 - An after with no settled before: `after_only` (§2.4). An unsettled after after its retry: `unsettled`, with the reason.
 
+Live text (a count, a date, a greeting, a declared live region) is set aside from both the pixels and the words
+(`decisions/2026-12-01-a-verdict-sets-aside-live-text.md`).
+
 Each verdict is logged with its counts. The text for a task with nothing pictured already exists
 (`slack-picture-text.ts`, the `skipped` path); it gains "Looked the same: …", "After only: …" and "… was still loading
 after 15 s (set a ready selector in Settings › App Preview)".

@@ -62,6 +62,8 @@ task as soon as it is drafted, then report it. No confirmation step: a wrong tas
    - **areas**: find the files involved (search the repo for the view, module or command named),
      run `areas` on them and use the areas they fall in. With one area, use it without searching.
      Only the project's area names are valid; hazards (migrations, deps, harness) are not areas.
+     Areas are optional: leave `areas` out when you can't tell the files and 10db's judge picks one
+     from the task's words (the catch-all, or every area, when it can't). Areas you give are kept.
    - **dependsOn**: ids from `openTasks`, only when this work needs another task finished first.
    - **kinds**: keys from `kinds` (security, auth, migration, dependency, schema, infra, ui, docs, or the
      builder's own), only when the user says the work is of that kind. Leave it out otherwise: 10db's rules
@@ -101,6 +103,10 @@ Several tasks from one conversation: create each, then report them together.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.
   The daemon can still refuse after answering (a dirty checkout, a git trust card); that refusal lands
   in the Inbox, so check it if the task doesn't move to In progress.
+- **Inbox cards** you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
+  criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
+  "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
+  you leave the card to them. Never claim to be the builder.
 
 ## Import a planning effort
 

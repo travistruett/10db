@@ -1081,6 +1081,14 @@ export const TaskInput = z.object({
 export type TaskInput = z.input<typeof TaskInput>;
 export type TaskConfig = z.output<typeof TaskInput>;
 
+/**
+ * What a create request carries: a `TaskInput` whose areas may be left out or empty. The daemon fills
+ * them (the judge's pick, else the project's catch-all) before the task is stored, so a stored task
+ * always has at least one.
+ */
+export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
+export type NewTaskInput = z.input<typeof NewTaskInput>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
@@ -1428,16 +1436,12 @@ export const Answerer = {
 export type Answerer = (typeof Answerer)[keyof typeof Answerer];
 
 /**
- * The header a client of `POST /inbox/:id/answer` sends to say who is answering. The builder's own app
- * sends `builder`; a call with no header, or any other value, is an agent's. A stakeholder or a rule
+ * The header a client sends to say who is acting. The builder's own app sends `builder`; the 10db-task
+ * skill sends `agent`. A call is the builder's only when it sends `builder`, comes from the builder's own
+ * app or paired device, and is not the skill's; any other call is an agent's. A stakeholder or a rule
  * can't be claimed over the API: the daemon records those itself.
  */
 export const ANSWERER_HEADER = 'x-10db-answerer';
-
-/** Who the API records for a call that sent `value` in `ANSWERER_HEADER`. */
-export function answererOfHeader(value: string | null | undefined): Answerer {
-  return value === Answerer.Builder ? Answerer.Builder : Answerer.Agent;
-}
 
 /**
  * An answer as stored. The extra keys are written by the daemon only; `InboxAnswer`, the HTTP body,
@@ -1449,6 +1453,8 @@ export const RecordedAnswer = InboxAnswer.extend({
    * names one.
    */
   answerer: z.enum(Answerer).optional(),
+  /** Set on an agent's answer the builder delegated to it (Settings › Lane Permissions): it counts as theirs. */
+  onBehalfOf: z.literal(Answerer.Builder).optional(),
   answeredBy: z.string().optional(),
   via: z.enum(['inbox', 'slack']).optional(),
   /** The answerer's own words, when they chose none of the options. */
@@ -1462,6 +1468,15 @@ export const RecordedAnswer = InboxAnswer.extend({
     .optional(),
 });
 export type RecordedAnswer = z.infer<typeof RecordedAnswer>;
+
+/**
+ * Whether an answer stands as the builder's: their own, one an agent gave on their behalf, or one stored before
+ * answers named who gave them, when only the builder could answer.
+ */
+export function isBuildersAnswer(answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>): boolean {
+  if (answer.answerer === undefined || answer.answerer === Answerer.Builder) return true;
+  return answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder;
+}
 
 /** `POST /workstreams/:id/retry`: the builder's note, for the session a retry sends the work to. */
 export const RetryInput = z.object({ note: z.string().max(4000).optional() });

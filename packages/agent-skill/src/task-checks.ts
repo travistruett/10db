@@ -2,14 +2,14 @@ import {
   AreaName,
   DeferredProof,
   deferredProof,
-  TaskInput,
+  NewTaskInput,
   TaskPatch,
   type TaskKind,
 } from '@10db/contracts';
 import type { z } from 'zod';
 import type { KindView, ProjectView, TaskView } from './api-views';
 
-const taskDraft = TaskInput.strict();
+const taskDraft = NewTaskInput.strict();
 const taskPatch = TaskPatch.strict();
 
 const WHY_REQUIRED =

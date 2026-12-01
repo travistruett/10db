@@ -14,10 +14,12 @@ import { join } from 'node:path';
 import {
   Answerer,
   DEFAULT_HAZARDS,
+  DelegableCard,
   type HazardDef,
   InvalidError,
   McpToolGrant,
   mintId,
+  PermissionChoice,
   STOCK_HAZARD_REVISIONS,
   type InboxItemDto,
   type InboxTarget,
@@ -51,6 +53,7 @@ import {
   foundHostFile,
   listNetworkHosts,
   removeNetworkHost,
+  SECRET_READ_KEY,
   storableRule,
 } from '../permissions';
 import {
@@ -64,6 +67,7 @@ import {
   createInboxService,
   createLimitNotes,
   createPermissionBroker,
+  setDelegation,
   type LimitNotes,
   type InboxService,
   type WaitObserver,
@@ -1873,6 +1877,8 @@ describe('permission broker in a sandboxed lane', () => {
     const denied = decide(request('Read', { file_path: env }));
     await settle();
     expect(onlyOpenCard().body).toBe(env);
+    // The marker keeps the card the builder's alone, delegation or not.
+    expect(onlyOpenCard().detail?.[SECRET_READ_KEY]).toBe(true);
     inbox.answer(onlyOpenCard().id, { choice: 'deny' });
     expect((await denied).behavior).toBe('deny');
     expect(readdirSync(reads)).toEqual([]);
@@ -1886,6 +1892,63 @@ describe('permission broker in a sandboxed lane', () => {
     expect(more).toEqual([]);
     expect(served).toEqual({ file_path: join(reads, copy ?? ''), limit: 10 });
     expect(readFileSync(join(reads, copy ?? ''), 'utf8')).toBe('TOKEN=abc\n');
+  });
+
+  // Only an answer on the secret's own card opens it: a folder above the checkout is not the secret,
+  // however its card is answered, and the rule its Allow stores does not reach the secret either.
+  it("opens the checkout's .env only from its own card, never through a folder above it", async () => {
+    const ws = seedWorkstream(base);
+    const env = join(fileAccess.checkout, '.env');
+    writeFileSync(env, 'TOKEN=abc\n');
+    const reads = join(root, 'reads');
+    mkdirSync(reads);
+    const decide = createPermissionBroker(
+      { state, inbox, git: NO_GIT, logger: silentLogger },
+      {
+        projectId: ws.project.id,
+        workstreamId: ws.workstream.id,
+        sessionId: mintId('Session'),
+        observer: { onWaitStart: () => undefined, onWaitEnd: () => undefined },
+        signal: controller.signal,
+        sandbox: {
+          fileAccess: { ...fileAccess, secretFiles: [env], secretsOnCard: [env] },
+          hazards: DEFAULT_HAZARDS,
+          secretReadsDir: reads,
+        },
+      },
+    );
+    const folder = join(root, 'work');
+    const listing = decide(request('LS', { path: folder }));
+    await settle();
+    const secretRead = decide(request('Read', { file_path: env }));
+    await settle();
+    const cardFor = (path: string): InboxItemDto => {
+      const card = openCards().find((c) => c.body === path);
+      if (card === undefined) throw new Error(`no open card for ${path}`);
+      return card;
+    };
+    expect(openCards()).toHaveLength(2);
+    expect(cardFor(env).detail?.[SECRET_READ_KEY]).toBe(true);
+    // A delegated agent's Allow for project on the folder lets the folder's read through, not the secret's.
+    state.write((ctx) =>
+      setDelegation(ctx, { kinds: [DelegableCard.ReadPermission], projectId: null, hours: null }),
+    );
+    inbox.answer(cardFor(folder).id, { choice: PermissionChoice.AllowProject }, Answerer.Agent);
+    expect((await listing).behavior).toBe('allow');
+    await settle();
+    expect(openCards().map((c) => c.body)).toEqual([env]);
+    inbox.answer(cardFor(env).id, { choice: PermissionChoice.Deny });
+    expect((await secretRead).behavior).toBe('deny');
+    expect(readdirSync(reads)).toEqual([]);
+    // The folder's stored rule answers later reads beneath it, but the secret is asked about again.
+    void decide(request('Read', { file_path: env })).catch(() => undefined);
+    await settle();
+    expect(cardFor(env).detail?.[SECRET_READ_KEY]).toBe(true);
+    // The builder's Allow for project on the secret's own card does answer the next Read of it.
+    inbox.answer(cardFor(env).id, { choice: PermissionChoice.AllowProject });
+    await settle();
+    expect((await decide(request('Read', { file_path: env }))).behavior).toBe('allow');
+    expect(openCards()).toEqual([]);
   });
 
   // A Read the hook settles waits on its card inside the hook: when Claude Code cancels the hook

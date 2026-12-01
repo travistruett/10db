@@ -151,6 +151,7 @@ import type {
   RoutePictureVerdict,
   ScreenTheme,
   ScreenViewport,
+  LiveBox,
   ScreensMatrix,
   CodexHarnessSettings,
   TaskKind,
@@ -2875,6 +2876,11 @@ export const taskScreens = sqliteTable(
      */
     fullSha256: text('full_sha256'),
     ariaText: text('aria_text'),
+    /** The page's live-text boxes (`LiveBox[]`, document coordinates), masked and set aside when the verdict compares. */
+    liveBoxes: text('live_boxes', { mode: 'json' })
+      .$type<LiveBox[]>()
+      .notNull()
+      .default(sql`'[]'`),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),

@@ -1,5 +1,6 @@
 import pixelmatch from 'pixelmatch';
 import { PNG } from 'pngjs';
+import type { LiveMask } from './live-text';
 
 // How two pictures of a page are compared: pixelmatch over the decoded PNGs, the differing pixels
 // clustered on a grid, and the pixels that moved by themselves while a shot settled ignored.
@@ -130,6 +131,27 @@ function ignoreMaskOf(cells: ReadonlySet<number>, width: number, height: number)
   return mask;
 }
 
+/** Marks every pixel inside the live rectangles (document coordinates) in `mask`, a picture of `width` by `height`. */
+function paintLive(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  live: readonly LiveMask[],
+): Uint8Array {
+  for (const box of live) {
+    const x0 = Math.max(0, Math.floor(box.x));
+    const x1 = Math.min(width, Math.ceil(box.x + box.width));
+    if (x1 <= x0) continue;
+    for (
+      let y = Math.max(0, Math.floor(box.y));
+      y < Math.min(height, Math.ceil(box.y + box.height));
+      y += 1
+    )
+      mask.fill(1, y * width + x0, y * width + x1);
+  }
+  return mask;
+}
+
 /** What comparing two pictures found. `changed` carries what is left once noise and motion are set aside. */
 export type Comparison =
   | { readonly kind: 'same'; readonly pixels: number }
@@ -138,15 +160,21 @@ export type Comparison =
 
 /**
  * Compares a before with an after: pixelmatch with the cells either shot's motion mask names ignored,
- * then the cluster rule. Pictures of two sizes are `resized`: the page itself changed shape.
+ * and the live-text rectangles (`live`) ignored, then the cluster rule. Pictures of two sizes are `resized`: the page
+ * itself changed shape.
  */
 export function comparePictures(
   before: DecodedPicture,
   after: DecodedPicture,
   motion: ReadonlySet<number>,
+  live: readonly LiveMask[] = [],
 ): Comparison {
   if (before.width !== after.width || before.height !== after.height) return { kind: 'resized' };
-  const changed = changedPixels(before, after, ignoreMaskOf(motion, before.width, before.height));
+  const changed = changedPixels(
+    before,
+    after,
+    paintLive(ignoreMaskOf(motion, before.width, before.height), before.width, before.height, live),
+  );
   const clusters = clusterChanges(changed, before.width, before.height);
   const pixels = changed.reduce((sum, c) => sum + c, 0);
   return clusters.length === 0 ? { kind: 'same', pixels } : { kind: 'changed', pixels, clusters };
@@ -179,19 +207,20 @@ export interface PageComparison {
 /**
  * Compares two whole-page pictures of any size: the smaller is padded to the canvas holding both, and the
  * padding counts as changed, so a page that grew or shrank shows where. The cells the shots' motion names
- * are ignored, as in `comparePictures`.
+ * and the live-text rectangles are ignored, as in `comparePictures`.
  */
 export function comparePages(
   before: DecodedPicture,
   after: DecodedPicture,
   motion: ReadonlySet<number>,
+  live: readonly LiveMask[] = [],
 ): PageComparison {
   const width = Math.max(before.width, after.width);
   const height = Math.max(before.height, after.height);
   const changed = changedPixels(
     paddedTo(before, width, height),
     paddedTo(after, width, height),
-    ignoreMaskOf(motion, width, height),
+    paintLive(ignoreMaskOf(motion, width, height), width, height, live),
   );
   return { width, height, clusters: clusterChanges(changed, width, height) };
 }
