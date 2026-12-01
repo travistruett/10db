@@ -97,6 +97,8 @@ function Loaded({
   // Save Topic was pressed past an unsaved field; the reason shows only while that field is still unsaved.
   const [pressed, setPressed] = useState(false);
   const unsavedNow = useUnsavedLabels();
+  // Once every field is saved or reverted the press is spent, so a later edit shows no reason until pressed again.
+  if (pressed && unsavedNow.length === 0) setPressed(false);
   const blockedBy = pressed && unsavedNow.length > 0 ? unsavedNow.join(' and ') : null;
   const patch = usePatchTopic(topic.id);
   const save = useSaveTopic(topic.id);

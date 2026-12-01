@@ -208,13 +208,25 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       checked(latest.version, row.releaseSeen);
     } catch (error) {
       log.warn({ err: error, topicId: id }, 'a release feed could not be checked');
-      // The failure is kept on the topic, so a feed that never works is seen on the topic's page.
+      // The failure is kept on the topic, so a feed that never works is seen on the topic's page. The check runs
+      // detached, so this write must not throw: an unhandled rejection stops the daemon.
       const reason = (
         error instanceof ReleaseFeedError ? error.message : 'The feed could not be checked.'
       ).slice(0, 300);
-      state.write((ctx) => {
-        recordReleaseCheck(ctx, id, { error: reason });
-      });
+      try {
+        const rhythm = getResearchTopic(state.db, id)?.rhythm;
+        // A topic pointed elsewhere while the feed was read keeps no error from its old watch.
+        if (
+          rhythm?.every === TopicEvery.OnRelease &&
+          rhythm.release.source === release.source &&
+          rhythm.release.name === release.name
+        )
+          state.write((ctx) => {
+            recordReleaseCheck(ctx, id, { error: reason });
+          });
+      } catch (again) {
+        log.error({ err: again, topicId: id }, 'a failed release check could not be recorded');
+      }
     } finally {
       checking.delete(id);
     }
