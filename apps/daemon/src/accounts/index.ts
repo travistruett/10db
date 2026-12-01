@@ -16,4 +16,4 @@ export { createMcpSignIns, type McpSignIns } from './mcp-sign-ins';
 export { capStatus } from './cap';
 export { createAutoCeiling, isChecked, type AutoCeiling } from './auto-ceiling';
 export { ceilingLimit, limitShare, type LimitShareState } from './limit-share';
-export { createPlanMeter, weightedTokens, type PlanMeter } from './plan-meter';
+export { createPlanMeter, weightedTokens } from './plan-meter';
