@@ -923,8 +923,12 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
     // Back on the same port, Retry reaches the host again. The window also retries every second by itself,
-    // which would take the Retry button away before the click: the host's /health is refused until the click,
-    // and the window's clock is paused across it, so no retry of its own starts or lands first.
+    // which would take the Retry button away before the click. Its clock is paused while the host is still
+    // down, so a retry the pause's jump fires fails against no host, and none starts after it; the host's
+    // /health is refused until the click besides. Paused only once the host is back, the jump fired the
+    // window's next retry just as the host answered. The jump leaves room for the round trip: a pause at a
+    // time already past throws.
+    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
     let hostAnswers = false;
     await laptop.route(`${hostUrl}/health`, (route) =>
       hostAnswers ? route.continue() : route.abort('connectionrefused'),
@@ -936,7 +940,6 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
-    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 1_000));
     hostAnswers = true;
     await laptop.getByRole('button', { name: 'Retry' }).click();
     await laptop.clock.resume();
