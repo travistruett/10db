@@ -92,11 +92,14 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
   // Equal under the sort's column, the newest goal leads.
   const sorted = sortRows(narrowed.toSorted(byRecent), sort, COMPARATORS);
   const paging = usePaging(JSON.stringify([shelf, status, sort]), KNOWLEDGE_PAGE_SIZE);
-  const start = (paging.page - 1) * paging.pageSize;
+  // The list can shrink under the page the builder is on, such as a goal finishing.
+  const shownPage = Math.min(paging.page, Math.max(1, Math.ceil(sorted.length / paging.pageSize)));
+  const start = (shownPage - 1) * paging.pageSize;
   const page = sorted.slice(start, start + paging.pageSize);
-  const statusChoices = [...new Set(onShelf.map((g) => g.digest.status))].sort(
-    (a, b) => goalStatusRank(a) - goalStatusRank(b),
-  );
+  // The active status stays a choice after its last goal leaves the tab, so the filter never reads blank.
+  const statusChoices = [
+    ...new Set([...onShelf.map((g) => g.digest.status), ...(status === null ? [] : [status])]),
+  ].sort((a, b) => goalStatusRank(a) - goalStatusRank(b));
 
   const columns: DataTableColumn<GoalSummaryDto>[] = [
     {
@@ -130,26 +133,31 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: status !== null,
-      filter: (
-        <Select
-          aria-label="Status"
-          size="xs"
-          w={200}
-          allowDeselect={false}
-          checkIconPosition="right"
-          // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
-          comboboxProps={{ withinPortal: false }}
-          data={[
-            { value: ANY_STATUS, label: 'Any Status' },
-            ...statusChoices.map((s) => ({ value: s, label: GOAL_STATUS_LOOK[s].label })),
-          ]}
-          value={status ?? ANY_STATUS}
-          onChange={(next) => {
-            setStatus(statusChoices.find((s) => s === next) ?? null);
-          }}
-        />
-      ),
+      // The Done tab holds one status, so only the Open tab has anything to filter.
+      ...(shelf === GoalShelf.Done
+        ? {}
+        : {
+            filtering: status !== null,
+            filter: (
+              <Select
+                aria-label="Status"
+                size="xs"
+                w={200}
+                allowDeselect={false}
+                checkIconPosition="right"
+                // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
+                comboboxProps={{ withinPortal: false }}
+                data={[
+                  { value: ANY_STATUS, label: 'Any Status' },
+                  ...statusChoices.map((s) => ({ value: s, label: GOAL_STATUS_LOOK[s].label })),
+                ]}
+                value={status ?? ANY_STATUS}
+                onChange={(next) => {
+                  setStatus(statusChoices.find((s) => s === next) ?? null);
+                }}
+              />
+            ),
+          }),
       render: ({ digest }) => {
         const { color } = GOAL_STATUS_LOOK[digest.status];
         return (
@@ -270,7 +278,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
             }}
             sort={sort}
             onSort={setSort}
-            paging={{ ...paging, total: sorted.length }}
+            paging={{ ...paging, page: shownPage, total: sorted.length }}
             empty={
               onShelf.length === 0
                 ? shelf === GoalShelf.Open
