@@ -156,13 +156,13 @@ export function useDiscussFinding(id: ResearchFindingId) {
     meta: { quiet: true },
     mutationFn: async (projectId: ProjectId | null) =>
       readJson(
-        // The route reads an optional body itself, so the typed client has no `json` for it.
+        // The route reads an optional body itself, so the typed client has no `json` for it. No
+        // `headers` here: the client spreads `init` over its own, which would drop the bearer token.
         await client.radar.findings[':id'].discuss.$post(
           { param: { id } },
           {
             init: {
               body: JSON.stringify(projectId === null ? {} : { projectId }),
-              headers: { 'Content-Type': 'application/json' },
             },
           },
         ),
