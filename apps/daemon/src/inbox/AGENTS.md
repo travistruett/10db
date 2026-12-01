@@ -62,7 +62,8 @@
   of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
   that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
-  for a project whose checked runs it holds at the daily ceiling. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
+  for a project whose self-started runs it holds at the daily ceiling; its words (what 10db did by itself, the limit, the
+  waiting runs, what each answer does) are the pure `autoCeilingCard`, in the unit of the measure passed. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
   card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
   and a Carry On Today moves the project to the next key, so a second ceiling the same day is a second card. Carry On Today
   writes the day's allowance and wakes the scheduler (`createAutoCeilingAnswers`); a tick on a later day withdraws an open

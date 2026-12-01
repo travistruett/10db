@@ -14,6 +14,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs, waitFor } from '../../test/fixtures';
+import { isChecked } from '../accounts';
 import { projectPinKey } from '../git';
 import { createOutOfMovesAnswers, escalateDueStatusCards, OutOfMovesChoice } from '../inbox';
 import { silentLogger } from '../log';
@@ -165,6 +166,8 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(readRestart(engine.store.db, id)).toMatchObject({ state: 'RUNNING', stopHungAt: null });
     expect(listSessions(engine.store.db, id)).toHaveLength(2);
+    // The builder's run stays theirs: the daily ceiling never holds it after 10db's restart.
+    expect(isChecked(row(id))).toBe(false);
   });
 
   it('ends in the Out of Moves card naming a filed defect, with no requeue, when its stop has not finished in time', async () => {

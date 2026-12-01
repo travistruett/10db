@@ -170,7 +170,7 @@ export interface OutOfMovesMoves {
    */
   restartStalled(
     id: WorkstreamId,
-    opts?: { note?: string; byBuilder?: boolean },
+    opts?: { note?: string },
   ): Promise<'restarted' | 'stop_hung' | 'not_active'>;
   /** A stop that did not finish: the run keeps its record and the card comes back. */
   stopHung(id: WorkstreamId): void;
@@ -196,8 +196,7 @@ export function createOutOfMovesAnswers(
    */
   const restart = (id: WorkstreamId, note?: string): void => {
     deps
-      // The builder's answer, so the restart is theirs and its session is not 10db's own work.
-      .restartStalled(id, { byBuilder: true, ...(note === undefined ? {} : { note }) })
+      .restartStalled(id, note === undefined ? {} : { note })
       .then((result) => {
         if (result === 'stop_hung') deps.stopHung(id);
       })

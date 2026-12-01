@@ -733,11 +733,10 @@ export interface Runner {
    * time: a call while one is in flight answers that one's promise and stops nothing. `stop_hung`: the
    * stop outlasted `deadlineMs` (two minutes by default) and nothing was written; `not_active`: the run
    * is no longer starting, running or verifying, so nothing was written. `note` reaches the next brief.
-   * `byBuilder` says the builder asked for the restart, so the run is not marked as one 10db re-ran.
    */
   restartStalled(
     id: WorkstreamId,
-    opts?: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+    opts?: { note?: string; deadlineMs?: number },
   ): Promise<StallRestartResult>;
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
@@ -3151,8 +3150,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           transitionWorkstream(ctx, id, {
             to: S.Queued,
             fence: ctl.fence,
-            // 10db re-runs the run itself: the one session it starts counts against the daily ceiling.
-            patch: { nextAction, recoveryAttempts: attempts, autoRerun: true },
+            patch: { nextAction, recoveryAttempts: attempts },
             reason: 'retrying after a crash',
           });
           clearLease(ctx, id);
@@ -4309,8 +4307,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     let session: ReturnType<typeof insertSession>;
     try {
       session = opts.state.write((ctx) => {
-        // Read in the write, so a re-run mark set a moment ago is seen and this insert ends it.
-        const checked = getWorkstreamRow(ctx.tx, id);
         const s = insertSession(ctx, {
           workstreamId: id,
           provider: agent.harness,
@@ -4321,7 +4317,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           mcpTokenHash: hash,
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
-          selfStarted: checked.selfStarted || checked.autoRerun,
+          selfStarted: row.selfStarted,
           harnessSettings: harnessSettings === null ? null : JSON.stringify(harnessSettings),
         });
         patchWorkstream(ctx, id, ctl.fence, {
@@ -6860,15 +6856,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           return;
         }
         const lane = getProject(db, getWorkstreamRow(db, id).projectId);
-        // 10db's own work stops at the project's daily ceiling, passed here mid-run: the run goes back to
-        // the queue, which the scheduler holds. The scheduler never launches a checked run at the
-        // ceiling, so this is reached once; the builder's own runs are never checked.
+        // A run 10db filed and started itself stops at the project's daily ceiling, passed here mid-run: the
+        // run goes back to the queue, which the scheduler holds. The scheduler never launches such a run at
+        // the ceiling, so this is reached once; a run the builder or their agent started is never checked.
         if (
           opts.ceiling !== undefined &&
           isChecked(getWorkstreamRow(db, id)) &&
           opts.ceiling.reached(lane.id) !== null
         ) {
-          requeue(id, ctl, "the project's own work reached today's ceiling", 'waits for tomorrow');
+          requeue(id, ctl, '10db reached its daily limit in this project', 'waits for tomorrow');
           return;
         }
         // A running session finished on the account it started on; the next one runs where the project is now.
@@ -7073,7 +7069,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     fence: number | null,
     stalled: WorkstreamRow,
     note: string | undefined,
-    restartedByBuilder: boolean,
   ): 'restarted' | 'not_active' {
     try {
       return opts.state.write((ctx) => {
@@ -7111,12 +7106,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence,
-          // A restart the builder asked for is the builder's; one 10db made on a stall is its own.
-          patch: {
-            nextAction,
-            recoveryAttempts: row.recoveryAttempts + 1,
-            autoRerun: !restartedByBuilder,
-          },
+          patch: { nextAction, recoveryAttempts: row.recoveryAttempts + 1 },
           reason: 'restarted after it showed no activity',
         });
         clearLease(ctx, id);
@@ -7141,7 +7131,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   async function restartNow(
     id: WorkstreamId,
-    opt: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+    opt: { note?: string; deadlineMs?: number },
   ): Promise<StallRestartResult> {
     const stalled = getWorkstreamRow(db, id);
     if (
@@ -7153,7 +7143,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const ctl = active.get(id);
     if (ctl && (await stopForStall(ctl, opt.deadlineMs ?? STALL_STOP_DEADLINE_MS)) === 'hung')
       return 'stop_hung';
-    return requeueStalled(id, ctl?.fence ?? null, stalled, opt.note, opt.byBuilder === true);
+    return requeueStalled(id, ctl?.fence ?? null, stalled, opt.note);
   }
 
   const runner: Runner = {
