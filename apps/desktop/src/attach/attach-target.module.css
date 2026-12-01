@@ -1,0 +1,22 @@
+/* The part of a target the files are over (a card on the Board), marked while they are. */
+.target [data-attach-over] {
+  outline: 2px dashed var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+  border-radius: var(--mantine-radius-md);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: var(--mantine-radius-md);
+  border: 2px dashed var(--mantine-color-dimmed);
+  background: var(--tendb-color-panel);
+}
+
+.window {
+  height: 100%;
+  border-radius: var(--mantine-radius-md);
+  border: 2px dashed var(--mantine-color-dimmed);
+}
