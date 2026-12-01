@@ -17,6 +17,7 @@ import {
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
+import { compositeNamed } from './picture-verdicts';
 import { getTask } from './tasks';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
@@ -45,6 +46,9 @@ export interface NewTaskScreen {
   readonly pageTime?: string | null;
   /** The grid cells that moved by themselves while it settled. */
   readonly motionCells?: readonly number[];
+  /** The hash of the full-page PNG kept beside this viewport shot, and the page's aria snapshot text. */
+  readonly fullSha256?: string | null;
+  readonly ariaText?: string | null;
   /** Set only for a `lane` picture, taken by a lane's own browser. */
   readonly lane?: {
     readonly url: string;
@@ -110,7 +114,8 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
       );
     if (last?.sha256 === input.sha256) return null;
   }
-  const { lane, settled, settleReason, pageTime, motionCells, ...stored } = input;
+  const { lane, settled, settleReason, pageTime, motionCells, fullSha256, ariaText, ...stored } =
+    input;
   const row: TaskScreenRow = {
     id: mintId('TaskScreen'),
     ...stored,
@@ -118,6 +123,8 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
     settleReason: settleReason ?? null,
     pageTime: pageTime ?? null,
     motionCells: [...(motionCells ?? [])],
+    fullSha256: fullSha256 ?? null,
+    ariaText: ariaText ?? null,
     url: lane?.url ?? null,
     title: lane?.title ?? null,
     note: lane?.note ?? null,
@@ -211,14 +218,22 @@ export function getTaskScreenRow(db: DbReader, id: TaskScreenId): TaskScreenRow 
   return row;
 }
 
-/** Whether an unpruned picture names the file of `sha256`; a file no such row names may be deleted. */
+/**
+ * Whether an unpruned picture (its viewport shot or its full page) or a composite names the file of
+ * `sha256`; a file no such row names may be deleted.
+ */
 export function hashNamed(db: DbReader, sha256: string): boolean {
   return (
     db
       .select({ id: schema.taskScreens.id })
       .from(schema.taskScreens)
-      .where(and(eq(schema.taskScreens.sha256, sha256), isNull(schema.taskScreens.prunedAt)))
-      .get() !== undefined
+      .where(
+        and(
+          or(eq(schema.taskScreens.sha256, sha256), eq(schema.taskScreens.fullSha256, sha256)),
+          isNull(schema.taskScreens.prunedAt),
+        ),
+      )
+      .get() !== undefined || compositeNamed(db, sha256)
   );
 }
 
@@ -392,10 +407,10 @@ export function listGoalRouteScreens(db: DbReader, goalId: GoalId, route: string
 
 /** Every hash a pruned picture names, once each: the files a sweep may still have to remove. */
 export function listPrunedHashes(db: DbReader): string[] {
-  return db
-    .selectDistinct({ sha256: schema.taskScreens.sha256 })
+  const rows = db
+    .select({ sha256: schema.taskScreens.sha256, full: schema.taskScreens.fullSha256 })
     .from(schema.taskScreens)
     .where(isNotNull(schema.taskScreens.prunedAt))
-    .all()
-    .map((r) => r.sha256);
+    .all();
+  return [...new Set(rows.flatMap((r) => (r.full === null ? [r.sha256] : [r.sha256, r.full])))];
 }

@@ -73,6 +73,7 @@ import {
   listTaskTurns,
   openPassTurn,
   openPreviewMark,
+  replacePictureComposites,
   savePictureVerdict,
   taskStartFacts,
 } from '@10db/db';
@@ -87,6 +88,7 @@ import {
   keepScreen,
   picturePath,
   pngSize,
+  removeUnnamed,
   sweepPictureTemps,
   writePicture,
   type ScreenToKeep,
@@ -116,7 +118,8 @@ import { firstRoutedPage, runSignInCheck, uncheckedReport } from './sign-in-chec
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
 import { forgetStorageState, readStorageState, type StorageState } from './storage-state';
-import { taskVerdicts } from './verdict';
+import { composeRoutes, type ComposedRoute } from './composite';
+import { taskVerdicts, type TaskVerdicts } from './verdict';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
@@ -131,6 +134,10 @@ const BEFORE_WAIT_MS = 20_000;
 const SETTLE_MS = 15_000;
 /** The least a page of a before gets, whatever the launch's wait has left. */
 const MIN_BEFORE_SETTLE_MS = 2_000;
+
+/** The longest a composite's draw gives way to a waiting before, and how often it looks. */
+const COMPOSITE_HOLD_MS = 15_000;
+const COMPOSITE_HOLD_POLL_MS = 250;
 
 /** How long a refused browser fetch rests before the next ask tries it again. */
 const FETCH_RETRY_MS = 10 * 60_000;
@@ -367,6 +374,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const afterTried = new Set<TaskId>();
   /** Tasks whose after capture just ended unsettled and is to be asked once more. */
   const afterRetries = new Set<TaskId>();
+  /**
+   * Tasks whose verdict is being kept with its composites, drawn by the browser after the capture ended (so
+   * a waiting before takes the browser first): the verdict is not stored until they are, and every destination waits.
+   */
+  const composing = new Map<TaskId, Promise<void>>();
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
@@ -498,7 +510,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           // However a capture ended (kept, kept nothing, threw, was stopped), a task left owing its
           // verdict with no capture of its after still to come is judged now: its wait always ends.
           if (!retrying) {
-            if (verdictPending(request.taskId) && !afterQueued(request.taskId))
+            if (
+              verdictPending(request.taskId) &&
+              !afterQueued(request.taskId) &&
+              !composing.has(request.taskId)
+            )
               finalVerdict(request.taskId);
             afterWindow.delete(request.taskId);
           }
@@ -521,14 +537,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
           request.passId === null &&
           !abort.signal.aborted
         ) {
-          try {
-            deps.onAfterCapture?.(request.taskId);
-          } catch (error) {
-            log.warn(
-              { taskId: request.taskId, err: errorText(error) },
-              'after capture not announced',
-            );
-          }
+          // Announced once its composites are kept with the verdict: the next capture starts first.
+          void (composing.get(request.taskId) ?? Promise.resolve()).then(() => {
+            try {
+              deps.onAfterCapture?.(request.taskId);
+            } catch (error) {
+              log.warn(
+                { taskId: request.taskId, err: errorText(error) },
+                'after capture not announced',
+              );
+            }
+          });
         }
         pump();
       });
@@ -993,6 +1012,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
                     )
                   : SETTLE_MS,
               fixedTime,
+              // A before and an after keep the whole page and its text, which a post's one image is made from.
+              keepPage: request.kind === ScreenKind.Before || request.kind === ScreenKind.After,
               signal,
             })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
@@ -1059,6 +1080,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         settleReason: shot.settleReason,
         pageTime: fixedTime.toISOString(),
         motionCells: shot.motionCells,
+        fullPng: shot.fullPng,
+        ariaText: shot.ariaText,
       });
     }
     if (stopped()) return 0;
@@ -1115,11 +1138,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return;
       }
     }
+    const since = afterWindow.get(taskId) ?? '';
     afterTried.delete(taskId);
     afterWindow.delete(taskId);
-    deps.state.write((ctx) => {
-      savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
-    });
     for (const r of verdicts.routes)
       log.info(
         {
@@ -1132,6 +1153,125 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
         'judged a picture',
       );
+    if (!verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)) {
+      keepVerdict(taskId, verdicts, []);
+      return;
+    }
+    const done = composeAndKeep(taskId, verdicts, since).finally(() => {
+      composing.delete(taskId);
+    });
+    composing.set(taskId, done);
+  }
+
+  /**
+   * Holds a composite's draw back while a before waits or loads (its task's launch waits on it, a composite's
+   * readers wait on nothing but this), at most `COMPOSITE_HOLD_MS`: the draw then shares the browser's one slot.
+   */
+  async function untilNoBefore(signal: AbortSignal): Promise<void> {
+    const isBefore = (r: CaptureRequest | null): boolean =>
+      r !== null && r.kind === ScreenKind.Before;
+    const until = deps.clock.now().getTime() + COMPOSITE_HOLD_MS;
+    while (
+      !signal.aborted &&
+      deps.clock.now().getTime() < until &&
+      (queue.waiting.some(isBefore) || isBefore(queue.loading))
+    )
+      await new Promise<void>((resolve) => {
+        deps.clock.setTimeout(resolve, COMPOSITE_HOLD_POLL_MS);
+      });
+  }
+
+  /** Keeps the verdict and the composites made with it in one write, and removes the files of those they replace. */
+  function keepVerdict(
+    taskId: TaskId,
+    verdicts: TaskVerdicts,
+    composed: readonly ComposedRoute[],
+  ): void {
+    const files = composed.map((c) => ({ composite: c, ...writePicture(deps.dataDir, c.png) }));
+    const replaced = deps.state.write((ctx) => {
+      savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
+      return replacePictureComposites(
+        ctx,
+        taskId,
+        files.map(({ composite: c, sha256, storedPath }) => {
+          const size = pngSize(c.png) ?? { width: 0, height: 0 };
+          return {
+            afterId: c.afterId,
+            beforeId: c.beforeId,
+            route: c.route,
+            viewport: c.viewport,
+            theme: c.theme,
+            sha256,
+            storedPath,
+            size: c.png.length,
+            width: size.width,
+            height: size.height,
+            caption: c.caption,
+            alsoIn: c.alsoIn,
+          };
+        }),
+      );
+    });
+    for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
+  }
+
+  /**
+   * Draws the composites of the verdict's changed routes in the pictures browser and keeps them with the verdict.
+   * A composite that cannot be made leaves its route to the raw pair, and the verdict is kept either way, so
+   * no destination waits on a draw that failed.
+   */
+  async function composeAndKeep(
+    taskId: TaskId,
+    verdicts: TaskVerdicts,
+    since: string,
+  ): Promise<void> {
+    const abort = new AbortController();
+    nowRuns.add(abort);
+    let composed: ComposedRoute[] = [];
+    let composeStart = deps.clock.now().getTime();
+    try {
+      await untilNoBefore(abort.signal);
+      composeStart = deps.clock.now().getTime();
+      composed = await composeRoutes(
+        listPairedScreenRows(db, taskId),
+        verdicts,
+        since,
+        {
+          readSha: (sha256) => readFileSync(picturePath(deps.dataDir, sha256)),
+          draw: async (html, viewport) => {
+            const drawn = await deps.camera.drawHtml({
+              html,
+              viewport,
+              theme: ScreenTheme.Default,
+              signal: abort.signal,
+            });
+            return drawn.outcome === 'clean' && drawn.png !== null && pngSize(drawn.png) !== null
+              ? drawn.png
+              : null;
+          },
+        },
+        abort.signal,
+      );
+    } catch (error) {
+      if (!abort.signal.aborted)
+        log.warn({ taskId, err: errorText(error) }, 'no composite was made');
+    } finally {
+      nowRuns.delete(abort);
+    }
+    try {
+      keepVerdict(taskId, verdicts, composed);
+      log.info(
+        {
+          taskId,
+          composites: composed.length,
+          bytes: composed.reduce((sum, c) => sum + c.png.length, 0),
+          ms: deps.clock.now().getTime() - composeStart,
+        },
+        'composed the changed pictures',
+      );
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'the verdict was not kept');
+    }
   }
 
   /** Whether a capture of the task's after waits or loads. */
@@ -1156,6 +1296,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
       if (newest === undefined) return;
       deps.state.write((ctx) => {
+        replacePictureComposites(ctx, taskId, []);
         savePictureVerdict(ctx, {
           taskId,
           afterId: newest.id,
@@ -1853,6 +1994,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       for (const abort of nowRuns) abort.abort();
       await Promise.allSettled([...checks.values()].map((c) => c.done));
       await current?.done;
+      await Promise.allSettled([...composing.values()]);
     },
   };
 }
