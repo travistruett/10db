@@ -15,8 +15,14 @@ const foldKeyOf = (run: Pick<ResearchRunDto, 'id'>): string => `radar-report:${r
  * Tells the builder a run ended. A report with an open Act or Try finding is an Inbox card that opens the
  * report; one with neither is an Activity notice that asks nothing; a failed run is a card with its reason.
  */
+/** What a run's notice needs of the Inbox: it reads no answer back. */
+export interface RunNoticeInbox {
+  flag(input: Parameters<InboxService['flag']>[0]): unknown;
+  notice: InboxService['notice'];
+}
+
 export function postRunNotice(
-  inbox: Pick<InboxService, 'flag' | 'notice'>,
+  inbox: RunNoticeInbox,
   projectId: ProjectId,
   run: ResearchRunDto,
 ): void {

@@ -95,7 +95,6 @@
                 "properties": {
                   "url": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 2000
                   },
                   "title": {
@@ -390,7 +389,6 @@
                   },
                   "url": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 2000
                   },
                   "seenAt": {

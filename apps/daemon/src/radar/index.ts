@@ -7,5 +7,5 @@ export {
 } from './service';
 export { radarHooks, type RadarHooksDeps } from './owner';
 export { createRadarLaunch } from './launch';
-export { findingTaskDefaults } from './finding-text';
+export { findingTaskDefaults, untrustedFindingBlock } from './finding-text';
 export { createRadarRuns, type RadarRuns, type RadarRunsDeps } from './runs';

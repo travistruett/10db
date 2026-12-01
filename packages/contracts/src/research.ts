@@ -89,8 +89,21 @@ export const RESEARCH_INPUT_MAX = 100_000;
 /** The longest a report's brief may be. */
 export const REPORT_BRIEF_MAX = 1200;
 
+/** A source or claim address: https only, so a finding never carries a link another scheme could run. */
+const HttpsUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'A source url must be an https address');
+
 export const FindingSource = z.strictObject({
-  url: z.string().trim().min(1).max(2000),
+  url: HttpsUrl,
   title: z.string().trim().min(1).max(300),
   kind: z.enum(SourceRole),
   date: z.string().trim().min(1).max(40).optional(),
@@ -119,7 +132,7 @@ export type FileReportFinding = z.infer<typeof FileReportFinding>;
 
 export const ReportClaim = z.strictObject({
   claim: Text(500),
-  url: z.string().trim().min(1).max(2000),
+  url: HttpsUrl,
   /** When the run saw it; 10db fills it when the agent leaves it out. */
   seenAt: z.iso.datetime().optional(),
 });

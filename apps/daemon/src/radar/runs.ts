@@ -34,10 +34,9 @@ import {
 import type { Clock, Timer } from '../clock';
 import { BUSY, type ExploreEngine, type TurnEnd } from '../conversation';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { radarStarterLine } from './first-message';
-import { postRunNotice } from './report-notice';
+import { postRunNotice, type RunNoticeInbox } from './report-notice';
 
 // A Radar run's lifecycle: made by Research It, opened as a conversation of its own on the explore engine,
 // settled once, by the report it files, by a turn that ends without one, or by its deadline.
@@ -77,7 +76,7 @@ export interface RadarRunsDeps {
   readonly clock: Clock;
   readonly log: Logger;
   readonly engine: Pick<ExploreEngine, 'queued' | 'retire' | 'unretire' | 'stop'>;
-  readonly inbox: Pick<InboxService, 'flag' | 'notice'>;
+  readonly inbox: RunNoticeInbox;
 }
 
 /** The target a run's Knowledge goes to: the one project's scope, else the builder's own. */
