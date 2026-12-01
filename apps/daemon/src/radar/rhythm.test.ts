@@ -1,4 +1,4 @@
-import { TopicEvery, type TopicRhythm } from '@10db/contracts';
+import { ReleaseCheck, ReleaseSource, TopicEvery, type TopicRhythm } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { nextDue, nextDueAfterRun } from './rhythm';
 
@@ -49,6 +49,29 @@ describe('nextDue', () => {
         { every: TopicEvery.Monthly, dayOfMonth: 31, time: '09:00' },
         '2027-02-01T00:00:00Z',
         '2027-02-28T14:00:00.000Z',
+      ],
+      [
+        'on release checks its feed daily at its time',
+        {
+          every: TopicEvery.OnRelease,
+          release: { source: ReleaseSource.Npm, name: 'lodash', level: 'any' },
+          check: ReleaseCheck.Daily,
+          time: '09:00',
+        },
+        '2026-12-01T15:00:00Z',
+        '2026-12-02T14:00:00.000Z',
+      ],
+      [
+        'on release checked weekly waits for its weekday',
+        {
+          every: TopicEvery.OnRelease,
+          release: { source: ReleaseSource.Npm, name: 'lodash', level: 'any' },
+          check: ReleaseCheck.Weekly,
+          weekday: 1,
+          time: '09:00',
+        },
+        '2026-12-01T15:00:00Z',
+        '2026-12-07T14:00:00.000Z',
       ],
       // Clocks go forward 2027-03-14 at 02:00 New York: 07:00 that morning is 11:00 UTC.
       [

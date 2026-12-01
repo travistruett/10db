@@ -165,6 +165,7 @@ import {
   createRadarRuns,
   createRadarSchedule,
   createRadarTopics,
+  createReleaseFeed,
   radarHooks,
 } from '../radar';
 import { createServiceConnector } from './connect-service';
@@ -4396,6 +4397,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     chat,
     ceiling: autoCeiling,
     inbox,
+    releaseFeed: createReleaseFeed(),
   });
   const radarSchedule = createRadarSchedule({
     state,

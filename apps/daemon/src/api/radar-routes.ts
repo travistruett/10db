@@ -4,6 +4,8 @@ import type {
   FindingPrincipleBody,
   FindingTaskBody,
   RadarSearchDto,
+  ReportDiscussBody,
+  ReportDiscussDto,
   RadarSearchStatusDto,
   RadarSettingsDto,
   ResearchTopicDetailDto,
@@ -34,6 +36,7 @@ export interface RadarRoutes {
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
+  discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
   topics(): ResearchTopicListDto;

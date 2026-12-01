@@ -23,7 +23,7 @@
 - The same change in several viewports or themes of a route is drawn once ("same in dark and at 768"). Slack
   (a title and alt text per file), the Linear `ended` comment and the pass pull request post the composite for a
   changed route; `same`, `after_only` and `unsettled` routes keep their lines and images. At most four images a
-  post; the rest are counted.
+  post, three in Slack, which shows a fourth only as a "+N" over the third; the rest are counted.
 
 ## Why
 

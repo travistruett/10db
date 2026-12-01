@@ -188,6 +188,11 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
     .fill('src/greeting/hello.txt exists');
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
   await expect(taskDialog).toBeHidden();
+  // Creating a task opens its drawer, since the card lands at the foot of its column.
+  const createdDrawer = page.getByRole('dialog', { name: 'Task' });
+  await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(createdDrawer).toBeHidden();
   const linked = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: { Authorization: `Bearer ${E2E_TOKEN}` },
     data: {
@@ -211,6 +216,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   await expect(ready.getByRole('button', { name: OTHER, exact: true })).toHaveAccessibleDescription(
     /Areas: greeting\./,
   );
+  // The Board's search narrows every column to the cards whose title matches; Escape shows the full board.
+  const boardSearch = page.getByRole('textbox', { name: 'Search Tasks' });
+  await boardSearch.fill(OTHER.toUpperCase());
+  await expect(ready.getByRole('listitem')).toHaveCount(1);
+  await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
+  await boardSearch.press('Escape');
+  await expect(boardSearch).toHaveValue('');
+  await expect(ready.getByRole('listitem')).toHaveCount(2);
   // A task is linked, so the project works from Linear: the task without an issue says so, and its drawer
   // offers to find or name one.
   await expect(

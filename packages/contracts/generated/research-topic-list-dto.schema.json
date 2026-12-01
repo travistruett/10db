@@ -105,37 +105,104 @@
           "rhythm": {
             "anyOf": [
               {
-                "type": "object",
-                "properties": {
-                  "every": {
-                    "type": "string",
-                    "enum": [
-                      "daily",
-                      "weekly",
-                      "two_weeks",
-                      "monthly"
-                    ]
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "every": {
+                        "type": "string",
+                        "enum": [
+                          "daily",
+                          "weekly",
+                          "two_weeks",
+                          "monthly"
+                        ]
+                      },
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                      },
+                      "dayOfMonth": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 31
+                      },
+                      "time": {
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      }
+                    },
+                    "required": [
+                      "every",
+                      "time"
+                    ],
+                    "additionalProperties": false
                   },
-                  "weekday": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 6
-                  },
-                  "dayOfMonth": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 31
-                  },
-                  "time": {
-                    "type": "string",
-                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "every": {
+                        "type": "string",
+                        "const": "on_release"
+                      },
+                      "release": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "github",
+                              "npm"
+                            ]
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 214
+                          },
+                          "level": {
+                            "default": "any",
+                            "type": "string",
+                            "enum": [
+                              "any",
+                              "minor",
+                              "major"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "check": {
+                        "type": "string",
+                        "enum": [
+                          "daily",
+                          "weekly"
+                        ]
+                      },
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 6
+                      },
+                      "time": {
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      }
+                    },
+                    "required": [
+                      "every",
+                      "release",
+                      "check",
+                      "time"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "every",
-                  "time"
-                ],
-                "additionalProperties": false
+                ]
               },
               {
                 "type": "null"
@@ -203,6 +270,30 @@
               }
             ]
           },
+          "releaseSeen": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseCheckedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "actedOn": {
             "type": "object",
             "properties": {
@@ -256,6 +347,9 @@
           "tellMe",
           "lastRunAt",
           "nextDueAt",
+          "releaseSeen",
+          "releaseError",
+          "releaseCheckedAt",
           "actedOn",
           "chatId",
           "createdAt"

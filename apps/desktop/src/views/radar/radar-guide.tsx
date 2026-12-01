@@ -101,3 +101,50 @@ export function RadarGuide({
     />
   );
 }
+
+/** A run's reach: the project's code and instructions, its goals and open tasks, and the web. */
+function ReadsPicture() {
+  const reads = ['Code and instructions', 'Goals and open tasks', 'The web'];
+  return (
+    <Stack gap={4} p={10} style={STILL_SURFACE}>
+      {reads.map((read) => (
+        <Group key={read} gap={8} wrap="nowrap">
+          <Badge size="xs" variant="light" color="gray">
+            Reads
+          </Badge>
+          <Text fz={11} truncate>
+            {read}
+          </Text>
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
+/** How Radar works, opened from Settings › Radar: where a run starts, what it reads and what comes of it. */
+export function RadarWorksGuide({ guide }: { readonly guide: PageGuideHandle }) {
+  return (
+    <PageGuide
+      guide={guide}
+      lead="Radar checks what changes in the world against your projects, goals and open work."
+      steps={[
+        {
+          title: 'A topic or a question starts a run.',
+          caption: 'A topic runs on its rhythm; a Research It question runs once.',
+          picture: <AskPicture />,
+        },
+        {
+          title: 'The run reads your projects and the web.',
+          caption: 'Your code, instructions, goals and open tasks, then the pages that matter.',
+          picture: <ReadsPicture />,
+        },
+        {
+          title: 'The report’s findings become work.',
+          caption: 'A task, a decision or a principle, or a discussion first.',
+          picture: <ActionsPicture />,
+        },
+      ]}
+      scope="Each run is capped in tokens and counts toward the project's daily ceiling."
+    />
+  );
+}
