@@ -75,8 +75,10 @@ export function RadarHome({
       <TitleRow title="Radar" />
       <Stack gap="lg">
         <PageIntro
-          description="Research checked against your projects' files and decisions."
-          guide={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
+          description="Research, checked against your projects."
+          {...(firstTime
+            ? {}
+            : { guide: <GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink> })}
           actions={<ProjectFilter projects={projects} value={filter} onChange={onFilter} />}
         />
         <ResearchBox

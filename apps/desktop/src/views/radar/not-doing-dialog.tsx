@@ -8,9 +8,10 @@ import { FormModal } from '../../shell/form-modal';
  * anyway. Mounted when the builder opens it, so it always starts empty.
  */
 /** ⌘↵ in a field saves, as it does in every composer. */
-function saveOnCommandEnter(event: KeyboardEvent<HTMLElement>): void {
+function saveOnCommandEnter(event: KeyboardEvent<HTMLElement>, pending: boolean): void {
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
+    if (pending) return;
     if (
       event.currentTarget instanceof HTMLTextAreaElement ||
       event.currentTarget instanceof HTMLInputElement
@@ -84,7 +85,9 @@ export function NotDoingDialog({
             onChange={(event) => {
               setReason(event.currentTarget.value);
             }}
-            onKeyDown={saveOnCommandEnter}
+            onKeyDown={(event) => {
+              saveOnCommandEnter(event, pending);
+            }}
           />
           <TextInput
             label="Raise it again when"
@@ -93,7 +96,9 @@ export function NotDoingDialog({
             onChange={(event) => {
               setReopenWhen(event.currentTarget.value);
             }}
-            onKeyDown={saveOnCommandEnter}
+            onKeyDown={(event) => {
+              saveOnCommandEnter(event, pending);
+            }}
           />
           <Text size="xs" c="dimmed">
             {scopeLine}

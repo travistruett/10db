@@ -86,10 +86,17 @@ export function useTaskRadarFinding(taskId: TaskId | null) {
 /** What every triage action leaves stale: the run's findings, the lists' counts, and what it made. */
 function useAfterTriage() {
   const queryClient = useQueryClient();
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: radarKeys.all });
-    void queryClient.invalidateQueries({ queryKey: ['tasks'] });
-    void queryClient.invalidateQueries({ queryKey: ['knowledge'] });
+  return {
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['knowledge'] });
+    },
+    // A second action on a finding already triaged is a 409: read it again so the page shows its state.
+    onError: (error: Error) => {
+      if (error instanceof DaemonRequestError && error.status === 409)
+        void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
   };
 }
 
@@ -107,7 +114,7 @@ export function useMakeFindingTask() {
         }),
         FindingTriageDto,
       ),
-    onSuccess: after,
+    ...after,
   });
 }
 
@@ -122,7 +129,7 @@ export function useFindingNotDoing(id: ResearchFindingId) {
         await client.radar.findings[':id']['not-doing'].$post({ param: { id }, json: body }),
         FindingTriageDto,
       ),
-    onSuccess: after,
+    ...after,
   });
 }
 
@@ -137,25 +144,47 @@ export function useFindingPrinciple(id: ResearchFindingId) {
         await client.radar.findings[':id'].principle.$post({ param: { id }, json: body }),
         FindingTriageDto,
       ),
-    onSuccess: after,
+    ...after,
   });
 }
 
-/** Discuss: a Plan session in the finding's project that starts from the finding; its id is on the finding. */
+/** Discuss: a Plan session in the finding's project (the one named, else the finding's own). */
 export function useDiscussFinding(id: ResearchFindingId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
     meta: { quiet: true },
-    mutationFn: async () =>
+    mutationFn: async (projectId: ProjectId | null) =>
       readJson(
-        await client.radar.findings[':id'].discuss.$post({ param: { id } }),
+        // The route reads an optional body itself, so the typed client has no `json` for it.
+        await client.radar.findings[':id'].discuss.$post(
+          { param: { id } },
+          {
+            init: {
+              body: JSON.stringify(projectId === null ? {} : { projectId }),
+              headers: { 'Content-Type': 'application/json' },
+            },
+          },
+        ),
         FindingTriageDto,
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
     },
+  });
+}
+
+/** A finding by id, for a link that knows only the finding (a Knowledge record's source). */
+export function useRadarFinding(id: ResearchFindingId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: ['radar', 'finding', id] as const,
+    queryFn: async () =>
+      id === null
+        ? null
+        : readJson(await client.radar.findings[':id'].$get({ param: { id } }), FindingTriageDto),
+    enabled: id !== null,
   });
 }
 
@@ -170,6 +199,6 @@ export function useReopenFinding(id: ResearchFindingId) {
         await client.radar.findings[':id'].reopen.$post({ param: { id } }),
         FindingTriageDto,
       ),
-    onSuccess: after,
+    ...after,
   });
 }

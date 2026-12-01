@@ -94,8 +94,13 @@ export function ResearchBox({
           <Group gap="sm" wrap="wrap" style={{ flex: '1 1 320px', minWidth: 0 }}>
             <MultiSelect
               size="sm"
-              w={260}
-              style={{ flex: 'none' }}
+              miw={220}
+              maw="50%"
+              style={{ flex: '0 1 auto' }}
+              styles={{
+                pillsList: { flexWrap: 'wrap' },
+                inputField: { flex: '1 1 24px', minWidth: 24, width: 'auto' },
+              }}
               aria-label="Check against"
               placeholder={checked.length === 0 ? 'Check against' : undefined}
               searchable
@@ -120,7 +125,15 @@ export function ResearchBox({
               </Text>
             ) : null}
             <Tooltip label="⌘↵" openDelay={500}>
-              <Button disabled={!canStart} loading={start.isPending} onClick={submit}>
+              <Button
+                disabled={!canStart}
+                loading={start.isPending}
+                onClick={submit}
+                // The disabled tone is the panel's own, so the button is set apart from the box it sits on.
+                {...(canStart
+                  ? {}
+                  : { style: { background: 'var(--mantine-color-default-hover)' } })}
+              >
                 Research It
               </Button>
             </Tooltip>

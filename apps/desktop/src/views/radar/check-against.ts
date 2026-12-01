@@ -34,6 +34,7 @@ export function whereFindingsGo(
   checked: CheckedAgainst,
   projects: readonly ProjectViewDto[],
 ): string {
+  if (checked.length === 0) return 'Pick a project to check it against.';
   const named = checked.includes(ALL_PROJECTS)
     ? []
     : projects.filter((p) => checked.includes(p.id));

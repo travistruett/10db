@@ -1,6 +1,7 @@
 import {
   KnowledgeItemKind,
   RADAR_VIA,
+  ResearchFindingId,
   KnowledgeState,
   type ChatId,
   type DecisionItem,
@@ -13,6 +14,7 @@ import type { ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useOpenSessionNotice } from '../sessions/open-session';
+import { useRadarFinding } from '../../daemon/radar-queries';
 import { useProvenance, type RecordRef, type TracedRecord } from '../../daemon/knowledge-queries';
 import {
   dateText,
@@ -111,6 +113,31 @@ function RecordLink({
   );
 }
 
+/** The report of the finding a record was made from; the finding's id is the source's session id. */
+function RadarOrigin({ findingId }: { readonly findingId: string | null }) {
+  const parsed = ResearchFindingId.safeParse(findingId);
+  const found = useRadarFinding(parsed.success ? parsed.data : null).data;
+  return (
+    <Anchor
+      size="sm"
+      renderRoot={(props) =>
+        found === null || found === undefined ? (
+          <Link {...props} to="/radar" />
+        ) : (
+          <Link
+            {...props}
+            to="/radar/runs/$runId"
+            params={{ runId: found.finding.runId }}
+            hash={`finding-${found.finding.id}`}
+          />
+        )
+      }
+    >
+      Open Report
+    </Anchor>
+  );
+}
+
 /** Where the record came from: the tool, who and when, the session or Inbox card, and what befell it. */
 function Origin({ p }: { readonly p: ProvenanceDto }) {
   const recorded = `${whoText(p.by)} on ${dateTimeText(p.recordedAt)}`;
@@ -121,11 +148,7 @@ function Origin({ p }: { readonly p: ProvenanceDto }) {
   return (
     <Stack gap={6}>
       <Text size="sm">{sourceLabel(p)}</Text>
-      {p.origin?.via === RADAR_VIA ? (
-        <Anchor size="sm" renderRoot={(props) => <Link {...props} to="/radar" />}>
-          Open Radar
-        </Anchor>
-      ) : null}
+      {p.origin?.via === RADAR_VIA ? <RadarOrigin findingId={p.origin.sessionId} /> : null}
       <Text size="sm" c="dimmed">{`Recorded by ${recorded}`}</Text>
       {/* A record the builder wrote is confirmed as it is written: a second line would only repeat the first. */}
       {confirmed !== null && confirmed !== recorded ? (

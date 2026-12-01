@@ -57,16 +57,11 @@ export function isReadyToRead(run: ResearchRunDto): boolean {
   );
 }
 
-/**
- * The open findings in words: "1 to act on · 2 to try". The list carries only the open count, so once
- * some are decided the words fall back to "2 to read".
- */
-export function openWords(run: Pick<ResearchRunDto, 'openActTry' | 'tally'>): string {
-  if (run.openActTry === 0) return '';
-  if (run.openActTry !== run.tally.act + run.tally.try) return `${String(run.openActTry)} to read`;
+/** The open findings in words: "1 to act on · 2 to try". Empty when nothing is open. */
+export function openWords(run: Pick<ResearchRunDto, 'openAct' | 'openTry'>): string {
   return [
-    run.tally.act > 0 ? `${String(run.tally.act)} to act on` : null,
-    run.tally.try > 0 ? `${String(run.tally.try)} to try` : null,
+    run.openAct > 0 ? `${String(run.openAct)} to act on` : null,
+    run.openTry > 0 ? `${String(run.openTry)} to try` : null,
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');

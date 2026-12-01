@@ -225,6 +225,11 @@ export function OutcomeLine({
           {outcome.link.label}
         </Anchor>
       )}
+      {reopen.isError ? (
+        <Text fz={12} c="red" role="alert" style={{ flex: 'none' }}>
+          {`Couldn't reopen: ${reopen.error.message}`}
+        </Text>
+      ) : null}
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
           <ActionIcon variant="subtle" color="gray" size="sm" aria-label="More for this finding">

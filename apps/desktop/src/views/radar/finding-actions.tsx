@@ -78,8 +78,8 @@ export function FindingActions({
   const makeIn = (project: ProjectViewDto): void => {
     make.mutate({ id: finding.id, projectId: project.id });
   };
-  const discussIt = (): void => {
-    discuss.mutate(undefined, {
+  const discussIn = (project: ProjectViewDto | null): void => {
+    discuss.mutate(project?.id ?? null, {
       onSuccess: ({ finding: discussed }) => {
         if (discussed.chatId !== null) open(discussed.chatId);
       },
@@ -111,15 +111,39 @@ export function FindingActions({
         style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
       >
         <Group gap="xs">
-          <Button
-            variant="default"
-            size="sm"
-            loading={discuss.isPending}
-            leftSection={<IconMessages size={16} stroke={1.5} aria-hidden />}
-            onClick={discussIt}
-          >
-            Discuss
-          </Button>
+          {read.length > 1 ? (
+            <Menu position="bottom-start" withinPortal>
+              <Menu.Target>
+                <Button
+                  variant="default"
+                  size="sm"
+                  loading={discuss.isPending}
+                  leftSection={<IconMessages size={16} stroke={1.5} aria-hidden />}
+                  rightSection={<IconChevronDown size={14} aria-hidden />}
+                >
+                  Discuss
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <ProjectItems
+                  projects={suggested === null ? read : [suggested, ...others]}
+                  onPick={discussIn}
+                />
+              </Menu.Dropdown>
+            </Menu>
+          ) : (
+            <Button
+              variant="default"
+              size="sm"
+              loading={discuss.isPending}
+              leftSection={<IconMessages size={16} stroke={1.5} aria-hidden />}
+              onClick={() => {
+                discussIn(suggested);
+              }}
+            >
+              Discuss
+            </Button>
+          )}
         </Group>
         <Group gap="xs" justify="flex-end" style={{ flex: '1 1 auto' }}>
           <Button
@@ -209,7 +233,12 @@ export function FindingActions({
           pending={principle.isPending}
           error={principle.error?.message ?? null}
           preview={({ target, ...text }) =>
-            previews.create(principleProject.id, { ...placeOf(target), ...text })
+            // The write derives the key from the statement as edited, so the dry run does too.
+            previews.create(principleProject.id, {
+              ...placeOf(target),
+              ...text,
+              topicKey: topicKeyFrom(text.statement),
+            })
           }
           onSubmit={({ kind, statement }) => {
             if (isStatedKind(kind)) principle.mutate({ kind, statement }, { onSuccess: close });

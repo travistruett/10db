@@ -143,7 +143,7 @@ export function PrincipleDialog({
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+                if (!pending && !checking) event.currentTarget.form?.requestSubmit();
               }
             }}
           />
