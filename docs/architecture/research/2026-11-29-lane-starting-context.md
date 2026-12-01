@@ -41,10 +41,20 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   cited was the skill listing's size, and `measure:lane-context` measured `disableBundledSkills: true` at
   -4,005 and then -4,010, so turning them off adds about 4k a call
   (`decisions/2026-11-30-lanes-keep-claude-codes-bundled-skills.md`; both runs had the Bedrock variables
-  set, and a plan-login run is still owed). Saving: by character count about 1.8k for Workflow and ListAgents, about 0.4k
-  more on a read-only step for Edit and Write, and about 0.1k for the git guidance, not the 1-2k first
-  guessed. Not yet measured: the token count of each tool and last week's calls by role, which need your
-  login (see "Built-in tools a lane starts without").
+  set, and a plan-login run is still owed).
+  - **Measured saving a call, per tool** (plan login, one day of transcripts; each is "schema removed" from
+    the start): Workflow 1,982, WebFetch 601, ListAgents 409, WebSearch 141, SendMessage 73, Edit 354, Write
+    239, NotebookEdit 7, EnterPlanMode 14, ExitPlanMode 14, and 357 for the git guidance. A read-only step
+    with Web off saves 6,537 in all. The earlier character-count estimates (about 1.8k, 0.4k and 0.1k) are
+    the before-run's and are kept below only for comparison.
+  - **Calls by role, one day:** no lane called a refused tool (the "Refused but used" line says none), so
+    none had to come back. The count is for one day, not the seven the task names.
+  - **Still owed:** the same run with `--days 7` (the command under "Needed from you"), which only the
+    builder's login can make. Until it runs, the edit steps keep EnterPlanMode, ExitPlanMode and
+    NotebookEdit (see "Built-in tools a lane starts without").
+  - **Codex lanes are unchanged:** Codex ignores `disallowedTools`, so a Codex lane keeps its full tool set,
+    gets none of this saving and has no per-step tool limit. The guard, the sandbox and the broker refuse
+    what they refused before. The follow-up that gives Codex a smaller tool set already covers it.
 - **Measured after #1088, #1091 and #1096** (plan login, claude-opus-5-5, 2026-11-30; the tables below).
   - **A lane's first response's input is 36,524 tokens**, by Claude Code's own count. The goal's 35k is about 1.5k
     away.
@@ -374,11 +384,15 @@ Never left out: ToolSearch (without it every MCP tool loads up front, far more t
 Agent, Bash, Read, Grep, Glob, Monitor and the Task tools. No harness skill names a left-out tool, and the
 repository tracks no notebooks.
 
+The measured saving per tool is in the "Left out of a lane" table between the `lane-context` markers above
+(token counts from `getContextUsage`, one day of calls by role). The table below is the before-run's
+estimate and stays for comparison.
+
 ### What a lane shows from inside (before)
 
 The lane that made this change ran on the installed daemon, so it is a "before" lane: sandboxed, Claude
 Code 2.1.302, tool search on. Its own tool list is the request it was sent. Tokens here are characters
-divided by four, an estimate, except the bundled skills.
+divided by four, an estimate, except the bundled skills. The measured figures replace these in the brief.
 
 | Built-in or setting                                               | In the lane's request before        | Saving a call when left out |
 | ----------------------------------------------------------------- | ----------------------------------- | --------------------------: |
@@ -415,21 +429,33 @@ That test moved EnterPlanMode and ExitPlanMode: the guard leaves them to the cla
 an implementer could have called them, and they stay there. They are deferred, so they cost only their
 names.
 
+**The call on edit steps.** EnterPlanMode, ExitPlanMode and NotebookEdit stay offered on an edit step
+(about 14, 14 and 7 tokens). The one-day count shows no implementer calling them, but dropping them saves
+about 35 tokens a call and is a hard stop for any call an implementer did make. They come off an edit step's
+list, in `laneRefusedTools` (the one source) with `rules.test.ts` changed in the same commit, only once a
+`--days 7` run shows no implementer used them.
+
 What the test can't show is a card the builder approved: a Workflow, SendMessage or ListAgents call, or a
 web call with Web off, that ran last week because the builder said yes to that one call. An unattended lane
 has nobody to say yes, so there it never ran.
 
-### Still to measure, on the builder's login
+### What is measured, and what a seven-day run still owes
 
 The script measures each name and setting on its own against the sandboxed lane, then the read-only
 refused set with both settings ("refused set (after)"). For each refused name it checks Claude Code's own
 listing (`systemTools` and `deferredBuiltinTools` from `getContextUsage`) and writes "schema removed" or
-"still loaded". With `--usage --days 7` it counts each built-in a lane called, by the role in its brief,
-not counting calls the guard refused, and names any refused tool a role still used. The lane's sandbox
-refused the run (it can't read 10db's pinned Claude Code, the login or `~/.claude/projects`), so the
-exact token counts and the calls-by-role table are not in this note yet. If a name shows "still loaded",
-the fallback is the SDK's `tools` option built from a pinned built-in list beside `CLAUDE_TOOLS_REVIEWED`,
-minus the refused names. If a role used a refused tool, it comes off that role's list.
+"still loaded". With `--usage --days n` it counts each built-in a lane called, by the role in its brief,
+not counting calls the guard refused, and names any refused tool a role still used.
+
+- **Measured (plan login, one day of transcripts):** every refused name shows "schema removed", so the
+  denylist is enough and the SDK `tools` fallback is not needed. Each name's saving is in the table above.
+  No role called a refused tool.
+- **Owed:** the same run over seven days, which the lane's sandbox can't make (it can't read 10db's pinned
+  Claude Code, the login or `~/.claude/projects`):
+  `TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write`. It writes
+  only between the `lane-context` markers. If a name ever shows "still loaded", the fallback is the SDK's
+  `tools` option built from a pinned built-in list beside `CLAUDE_TOOLS_REVIEWED`, minus the refused names.
+  If a role used a refused tool, it comes off that role's list.
 
 ## A real lane's first call
 
