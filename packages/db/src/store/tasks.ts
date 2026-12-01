@@ -1468,11 +1468,12 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
  * Remove from the Board and the builder's `remove_task` tool: as `cancelTask`, and also a task with
  * nothing left in it (`isSpentTask`), whose runs were all cancelled, as one an abandoned pass sent
  * back leaves. Every other refusal of `cancelTask` holds: an open task waiting on it, a batch being
- * cut, a task not open. A task whose runs all ended unshipped, one of them failed and the latest
- * cancelled, is retired as `closeTask` retires a failed one, keeping its runs and its batch's branch.
+ * cut, a task not open. A task whose runs all ended with no pull request open or merged, one of them
+ * failed or finished and the latest cancelled, is retired as `closeTask` retires a failed one, keeping
+ * its runs and its batch's branch.
  */
 export function removeTaskFromBoard(ctx: WriteContext, id: TaskId): TaskDto {
-  if (endedAfterFailure(ctx.tx, id)) {
+  if (endedAndCancelled(ctx.tx, id)) {
     refuseWhileOpenDependents(ctx, getTask(ctx.tx, id), 'remove');
     return retireTask(ctx, id);
   }
@@ -1794,26 +1795,40 @@ export function retireTaskUnconditionally(ctx: WriteContext, id: TaskId): TaskDt
 }
 
 /**
- * Whether the task's runs all ended without shipping, at least one failed and the latest was cancelled:
- * Close refuses it, since its latest run didn't fail, and `isSpentTask` does, since one did. It is in no
- * pass, has no saved work, and no pull request of it is open or merged.
+ * Whether the task's runs have all ended, at least one of them failed or finished, and the latest was
+ * cancelled: Close refuses it, since its latest run didn't fail, and `isSpentTask` does, since not every
+ * run was cancelled. A task a pass made, whose pass turn finished and whose later passes were discarded,
+ * is one. It is in no pass, has no saved work, and no pull request of any of its runs is open or merged.
  */
-function endedAfterFailure(db: DbReader, id: TaskId): boolean {
+function endedAndCancelled(db: DbReader, id: TaskId): boolean {
   const task = getTask(db, id);
   if (task.status !== TaskStatus.Open || task.passId != null || task.keptWork === true)
     return false;
   if (latestRun(db, id)?.state !== WorkstreamState.Cancelled) return false;
-  const states = db
-    .select({ state: schema.workstreams.state })
+  const runs = db
+    .select({
+      state: schema.workstreams.state,
+      batchState: schema.batches.state,
+      prUrl: schema.batches.prUrl,
+      prState: schema.batches.prState,
+    })
     .from(schema.workstreams)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, id))
-    .all()
-    .map((run) => run.state);
-  const ended: readonly string[] = [WorkstreamState.Cancelled, WorkstreamState.Failed];
-  if (!states.every((state) => ended.includes(state))) return false;
-  if (!states.includes(WorkstreamState.Failed)) return false;
-  const pr = latestPullRequest(db, id);
-  return !pr || pr.state === PullRequestState.Closed;
+    .all();
+  const ended: readonly string[] = [
+    WorkstreamState.Cancelled,
+    WorkstreamState.Failed,
+    WorkstreamState.Done,
+  ];
+  if (!runs.every((run) => ended.includes(run.state))) return false;
+  if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return false;
+  return runs.every(
+    (run) =>
+      run.batchState !== BatchState.Shipped ||
+      run.prUrl === null ||
+      run.prState === PullRequestState.Closed,
+  );
 }
 
 /**

@@ -222,4 +222,20 @@ describe('removeTaskFromBoard', () => {
     expect(getWorkstream(store.db, failed.id).state).toBe(S.Failed);
     expect(getWorkstream(store.db, later.id).state).toBe(S.Cancelled);
   });
+
+  it('retires a task whose run finished and whose later runs were cancelled', () => {
+    const { task, ws: finished } = seedQueued('Inbox: UI work');
+    walk(finished.id, [S.Starting, S.Running, S.Verifying, S.Done]);
+    for (let n = 0; n < 2; n += 1) {
+      const later = store.write((ctx) =>
+        insertWorkstream(ctx, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
+      ).value;
+      walk(later.id, [S.Cancelled]);
+    }
+
+    const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
+
+    expect(value.status).toBe(TaskStatus.Cancelled);
+    expect(getWorkstream(store.db, finished.id).state).toBe(S.Done);
+  });
 });
