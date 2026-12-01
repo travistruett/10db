@@ -19,6 +19,7 @@ export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 export {
   claimSandboxRoots,
   claimSandboxTempRoot,
+  processAlive,
   sweepSystemTempDirs,
   sweepSystemTempFiles,
   type SweepReport,

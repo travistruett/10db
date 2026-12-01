@@ -594,6 +594,15 @@ export interface RunnerOptions {
   /** The daemon's delivery jobs, which a pass task's kept work is written beside. */
   readonly jobs: DeliveryJobs;
   readonly gate: GateRunner;
+  /**
+   * Told while a verifying run's gate waits for a gate slot or its batch's gate turn, and when that
+   * wait is over: the run shows the wait, and the stall sweep does not count it as idle.
+   */
+  readonly gateWaits?: {
+    gateSlot(id: WorkstreamId, ahead: number): void;
+    gateTurn(id: WorkstreamId): void;
+    endGate(id: WorkstreamId): void;
+  };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
   readonly baseUpdates: BaseUpdates;
   /**
@@ -6081,6 +6090,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
     const request: GateRequest = {
       beforeStart: async () => {
+        opts.gateWaits?.endGate(id);
         if (!clearToStart()) return false;
         if (batchId === null) return true;
         // A task's gate has a session to send when the base's conflicts need one.
@@ -6112,6 +6122,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       checkouts: allCheckouts(db),
       signal: gateAbort.signal,
       onWaiting: (ahead) => {
+        opts.gateWaits?.gateSlot(id, ahead);
         opts.logger.info(
           { workstreamId: id, ahead },
           'verify gate is waiting for another gate to finish',
@@ -6137,6 +6148,22 @@ export function createRunner(opts: RunnerOptions): Runner {
         });
       },
     };
+    /**
+     * Runs `gateRequest` in the batch's gate turn, if it has a batch, then in a gate slot, the run
+     * showing each wait until its gate holds both or stops waiting.
+     */
+    const inTurn = async (gateRequest: GateRequest): Promise<GateResult | null> => {
+      try {
+        if (batchId === null) return await opts.gate.run(gateRequest);
+        opts.gateWaits?.gateTurn(id);
+        return await opts.baseUpdates.gate(batchId, gateAbort.signal, () => {
+          opts.gateWaits?.endGate(id);
+          return opts.gate.run(gateRequest);
+        });
+      } finally {
+        opts.gateWaits?.endGate(id);
+      }
+    };
     let result: GateResult;
     do {
       heldAgain = false;
@@ -6150,12 +6177,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctl.parked = false;
       }
       // One gate of a batch at a time: its gates share the batch's checkout.
-      result =
-        batchId === null
-          ? await opts.gate.run(request)
-          : ((await opts.baseUpdates.gate(batchId, gateAbort.signal, () =>
-              opts.gate.run(request),
-            )) ?? stoppedWaiting(logPath));
+      result = (await inTurn(request)) ?? stoppedWaiting(logPath);
     } while (wasHeldAgain());
     // A check that failed only in tests is run once more, on just the failing files, before it counts
     // as a failure: a loaded Mac makes tests time out, and a fix session cannot repair that. A rerun
@@ -6181,16 +6203,17 @@ export function createRunner(opts: RunnerOptions): Runner {
             command,
             logPath: join(opts.dataDir, 'logs', 'gate', `${id}-${String(run)}-rerun.log`),
             // The tree is the one the first run tested: no base update, no second gate-started event.
-            beforeStart: () => Promise.resolve(!gateAbort.signal.aborted),
+            beforeStart: () => {
+              opts.gateWaits?.endGate(id);
+              return Promise.resolve(!gateAbort.signal.aborted);
+            },
             onStarted: () => undefined,
           };
           opts.logger.info(
             { workstreamId: id, command },
             'check failed only in tests; rerunning them',
           );
-          return batchId === null
-            ? opts.gate.run(again)
-            : opts.baseUpdates.gate(batchId, gateAbort.signal, () => opts.gate.run(again));
+          return inTurn(again);
         },
       });
       if (outcome.kind === 'stopped') result = { ...result, aborted: true };

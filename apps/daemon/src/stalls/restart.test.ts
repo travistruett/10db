@@ -1,3 +1,5 @@
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DecisionRule, EventType, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
@@ -5,6 +7,7 @@ import {
   listInbox,
   listSessions,
   listTasks,
+  patchWorkstream,
   seedProject,
   setAppSetting,
 } from '@10db/db';
@@ -43,7 +46,9 @@ const silentAfterHandoff: FakeScriptBook = {
  * A run whose second session has started and says nothing more, with a stall sweep over the engine's
  * state. With `stopHangs` the session's stop never returns, as a hung process's doesn't.
  */
-async function silentRun(opts: { readonly stopHangs?: boolean } = {}) {
+async function silentRun(
+  opts: { readonly stopHangs?: boolean; readonly gateTimeoutFloorMs?: number } = {},
+) {
   engine = await createTestEngine(silentAfterHandoff);
   if (opts.stopHangs === true) {
     stopsHeld = true;
@@ -73,7 +78,7 @@ async function silentRun(opts: { readonly stopHangs?: boolean } = {}) {
     waits: { get: () => undefined },
     held: () => false,
     dataDir: engine.dataDir,
-    gateTimeoutFloorMs: 20_000,
+    gateTimeoutFloorMs: opts.gateTimeoutFloorMs ?? 20_000,
     clock: engine.clock,
     logger: silentLogger,
     restart: (id) => engine.runner.restartStalled(id),
@@ -268,6 +273,30 @@ describe('a stalled active run', () => {
     sweep.stopHung(id);
     expect(outOfMoves()).toHaveLength(1);
     expect(outOfMoves()[0]?.title).toMatch(/would not stop$/);
+    expect(row(id).state).toBe('RUNNING');
+  });
+
+  it('is left running while its gate process is alive and within its limit, though its log has not grown', async () => {
+    // A project's gate that logs elsewhere and prints one line at the end leaves 10db's log unwritten
+    // for its whole run; the sweep restarted such a gate mid-run, which then ran again from scratch.
+    const { id, sweep, restartNotices, stuck, outOfMoves, silence } = await silentRun({
+      gateTimeoutFloorMs: 60 * 60_000,
+    });
+    const log = join(engine.dataDir, 'logs', 'gate', `${id}-1.log`);
+    mkdirSync(join(engine.dataDir, 'logs', 'gate'), { recursive: true });
+    writeFileSync(log, '');
+    const startedAt = engine.clock.now();
+    utimesSync(log, startedAt, startedAt);
+    engine.store.write((ctx) => {
+      patchWorkstream(ctx, id, null, { gatePid: process.pid, gatePidStart: 'now' });
+    });
+    silence();
+    sweep.sweep();
+    expect(engine.runner.isRestarting(id)).toBe(false);
+    expect(readRestart(engine.store.db, id)).toBeNull();
+    expect(restartNotices()).toHaveLength(0);
+    expect(stuck()).toEqual([]);
+    expect(outOfMoves()).toEqual([]);
     expect(row(id).state).toBe('RUNNING');
   });
 
