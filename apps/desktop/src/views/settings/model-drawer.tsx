@@ -8,7 +8,8 @@ import {
   type ModelSource,
   type RolePickDto,
 } from '@10db/contracts';
-import { Badge, Drawer, Stack, Table, Text, Title } from '@mantine/core';
+import { Badge, Stack, Table, Text, Title } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { Fragment, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { useModelOffers } from '../../daemon/model-queries';
@@ -339,17 +340,15 @@ export function ModelDrawer({
   readonly account: AccountId | null;
 }) {
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      position="right"
-      size="lg"
+      label={row?.name ?? 'Model'}
       title={row?.name ?? 'Model'}
-      closeButtonProps={{ 'aria-label': 'Close' }}
     >
       {row ? (
         <DrawerBody key={row.model} row={row} now={now} picks={picks} account={account} />
       ) : null}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }
