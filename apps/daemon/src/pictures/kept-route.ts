@@ -1,4 +1,4 @@
-import { AreaRole, type AreaDef } from '@10db/contracts';
+import { AreaRole, type AppUrl, type AreaDef } from '@10db/contracts';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": the
 // browser loads a route an agent reports signed in as the builder's dev login, so it loads one only as
@@ -45,4 +45,25 @@ export function keptRoute(areaRoutes: readonly string[], route: string): string 
 /** The routes of the project's page areas. */
 export function pageAreaRoutes(areas: readonly Pick<AreaDef, 'role' | 'route'>[]): string[] {
   return areas.flatMap((a) => (a.role === AreaRole.Page && a.route !== undefined ? [a.route] : []));
+}
+
+/**
+ * The page area route `url` is, when the browser is on the app's own origin; null for another
+ * origin, a non-page path or an unparseable address. A story step counts as landed only on one.
+ */
+export function landedRoute(
+  appUrl: AppUrl,
+  url: string,
+  areaRoutes: readonly string[],
+): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== appUrl) return null;
+  // An app that redirects to a trailing slash (Next's trailingSlash) is still on the same page.
+  const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/$/, '') : parsed.pathname;
+  return keptRoute(areaRoutes, path + parsed.search);
 }

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AppUrl } from './entities';
 import { GitObjectName } from './git-names';
 import { PassTurnId, TaskId, TaskScreenId } from './ids';
+import { RouteSteps } from './page-story';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11, §13: pictures of the
 // builder's app, taken by the daemon's own browser before, during and after a task, kept by their hash
@@ -168,6 +169,8 @@ export const RoutePictureVerdict = z.object({
   /** The differing pixels left once motion was set aside, and the clusters of them that count. */
   pixels: z.int().min(0),
   clusters: z.int().min(0),
+  /** The route's replayed story; absent on rows made before stories, null when the route had none. */
+  steps: RouteSteps.nullable().optional(),
 });
 export type RoutePictureVerdict = z.infer<typeof RoutePictureVerdict>;
 

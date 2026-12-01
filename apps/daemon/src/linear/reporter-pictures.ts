@@ -132,6 +132,11 @@ export interface PreparedPicture {
   readonly assetUrl: string | null;
 }
 
+/** A picture's content type follows its file name: a replayed story is a GIF, every other picture a PNG. */
+export function pictureContentType(filename: string): string {
+  return filename.endsWith('.gif') ? 'image/gif' : 'image/png';
+}
+
 /** Reads `prepare_file_upload`'s answer; throws a `LinearUploadError` naming what is missing. */
 export function parsePreparedPicture(text: string, name: string): PreparedPicture {
   let json: unknown;

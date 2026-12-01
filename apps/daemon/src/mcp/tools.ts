@@ -23,6 +23,7 @@ import {
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
   REVIEW_ROLES,
+  StoryStatus,
   refuseRigorBelowKinds,
   RigorBelowKindError,
   RigorSource,
@@ -88,6 +89,8 @@ import {
   passHoldingTask,
   passPageAreas,
   replaceToolOp,
+  clearTaskPageStory,
+  setTaskPageStory,
   patchWorkstream,
   listSkipsForWorkstream,
   releaseClaim,
@@ -142,7 +145,7 @@ import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { pageAreaRoutes, taskInLocalCopy } from '../pictures';
+import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -161,7 +164,8 @@ import { matchEarlierFollowUps } from './follow-up-match';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
-import { judgeReportedRoutes } from './report-pages';
+import { judgeReportedRoutes, judgeStories } from './report-pages';
+import { scanOutbound } from '../stakeholders';
 import { restoreCommitted } from './restore-committed';
 import type { LinearReporter } from '../linear';
 import type { RadarSessionTools } from '../radar';
@@ -248,7 +252,10 @@ export interface McpDeps {
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
   readonly reviewer?: Pick<ReviewerRuns, 'report'>;
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
-  readonly pictures?: Pick<Pictures, 'shootNow' | 'drawMockup' | 'bytesOf'>;
+  readonly pictures?: Pick<
+    Pictures,
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+  >;
   /** Serves a worktree lane's own app for one `check_design`; absent, such a lane compares by reading. */
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
@@ -390,7 +397,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
-    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it. 10db only takes pictures for the builder; nothing is sent back to you.",
+    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
     'Write the six-part handoff when 10db asks you to hand off, or when you must stop with work left: name that work under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step: ending your turn finishes the step, and a handoff that names nothing left ends it too.',
   report_blocked:
@@ -401,6 +408,9 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Say your task can't go on until another task lands: the task you filed with propose (prerequisite: true) or an existing task of this project that your work needs (for example one the plan names that is not built yet). That task becomes your task's dependency and leaves the Icebox, 10db starts it, and your run waits for it with no further session: commit what you have, write the handoff naming what is left, and end your turn. When it lands, your task starts again from your handoff. Call it instead of handing off to check whether the prerequisite landed. The builder is told what you wait on; nothing is checked against your acceptance criteria while you wait. A refusal comes back as the result, with what to do (a task of another project, a removed task, or one that already waits on yours).",
   complete_step: `Finish a plan, plan-review, review or QA step: your plan or findings as the summary and, for a review, a verdict. The summary holds at most ${String(MAX_STEP_SUMMARY)} characters; a longer one is refused and must be rewritten. A review role may also send followUps; a step files at most 10 in all through complete_step, however many times you call it, and a call that would pass 10 is refused. They are not counted toward the per-step cap of 10 that propose and file_follow_up share. An implement step calls this only when its brief says to plan first: it records the plan (summary only), then builds; any other implement step ends by ending the turn.`,
 };
+
+/** How long `report_pages` waits for its stories' rehearsals before answering that they carry on. */
+const REHEARSAL_ANSWER_MS = 25_000;
 
 export function createToolHandlers(
   deps: McpDeps,
@@ -1417,45 +1427,107 @@ export function createToolHandlers(
       );
     },
 
-    report_pages: (input) => {
+    report_pages: async (input) => {
       const done = prior(input.opId, McpToolName.ReportPages);
-      if (done !== undefined) return Promise.resolve(McpToolOutputs.report_pages.parse(done));
-      return Promise.resolve(
-        deps.state.write((ctx) => {
-          const { project, task } = context();
-          const inPass = passHoldingTask(ctx.tx, task) !== undefined;
-          const turnId = inPass ? (openPassTurn(ctx.tx, task.id)?.id ?? null) : null;
-          const kept = (
-            turnId !== null
-              ? listTaskPageReports(ctx.tx, { taskId: task.id, turnId })
-              : listTaskPageReports(ctx.tx, { taskId: task.id, workstreamId })
-          ).map((r) => r.route);
-          const readOnly =
-            currentStep(getWorkstreamRow(ctx.tx, workstreamId)).tools === ToolAccess.ReadOnly;
-          const judged = judgeReportedRoutes({
-            appUrl: project.appUrl,
-            areaRoutes: pageAreaRoutes(project.areas),
-            refusal: readOnly
-              ? 'This step is read-only; only an implement step names pages for pictures.'
-              : inPass && turnId === null
-                ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
-                : inPass ||
-                    task.workspaceMode === WorkspaceMode.Shared ||
-                    taskInLocalCopy(db, task.id)
-                  ? null
-                  : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
-            per: inPass ? 'turn' : 'run',
-            kept,
-            routes: input.routes,
-          });
-          insertTaskPageReports(ctx, {
-            taskId: task.id,
-            workstreamId,
-            turnId,
-            routes: judged.accepted.filter((route) => !kept.includes(route)),
-          });
-          return record('report_pages', input.opId, judged, ctx);
+      if (done !== undefined) return McpToolOutputs.report_pages.parse(done);
+      const reported = deps.state.write((ctx) => {
+        const { project, task } = context();
+        const inPass = passHoldingTask(ctx.tx, task) !== undefined;
+        const turnId = inPass ? (openPassTurn(ctx.tx, task.id)?.id ?? null) : null;
+        const reportsOf = () =>
+          turnId !== null
+            ? listTaskPageReports(ctx.tx, { taskId: task.id, turnId })
+            : listTaskPageReports(ctx.tx, { taskId: task.id, workstreamId });
+        const kept = reportsOf().map((r) => r.route);
+        const readOnly =
+          currentStep(getWorkstreamRow(ctx.tx, workstreamId)).tools === ToolAccess.ReadOnly;
+        const areaRoutes = pageAreaRoutes(project.areas);
+        const stories = input.stories ?? [];
+        const judged = judgeReportedRoutes({
+          appUrl: project.appUrl,
+          areaRoutes,
+          refusal: readOnly
+            ? 'This step is read-only; only an implement step names pages for pictures.'
+            : inPass && turnId === null
+              ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
+              : inPass ||
+                  task.workspaceMode === WorkspaceMode.Shared ||
+                  taskInLocalCopy(db, task.id) ||
+                  project.copyAppCommand !== null
+                ? null
+                : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
+          per: inPass ? 'turn' : 'run',
+          kept,
+          routes: [...input.routes, ...stories.map((s) => s.route)],
+        });
+        insertTaskPageReports(ctx, {
+          taskId: task.id,
+          workstreamId,
+          turnId,
+          routes: judged.accepted.filter((route) => !kept.includes(route)),
+        });
+        const judgedStories = judgeStories({
+          stories,
+          accepted: judged.accepted,
+          areaRoutes,
+          flagged: (text) => scanOutbound(text).length > 0,
+        });
+        // A route named by two stories keeps the later one.
+        const byRoute = new Map(judgedStories.kept.map((s) => [s.route, s.steps]));
+        const reports = reportsOf();
+        const targets = [...byRoute].flatMap(([route, steps]) => {
+          const report = reports.find((r) => r.route === route);
+          if (report === undefined) return [];
+          setTaskPageStory(ctx, { reportId: report.id, steps });
+          return [{ route, reportId: report.id }];
+        });
+        // A story the lane was told was refused must not replay from an earlier call, unless the
+        // call itself could never set one (a read-only step, no open turn): it must not clear
+        // the implement step's story.
+        const couldSetStory = !readOnly && !(inPass && turnId === null);
+        for (const refusedStory of couldSetStory ? judgedStories.refused : []) {
+          const route = keptRoute(areaRoutes, refusedStory.route);
+          const report = reports.find((r) => r.route === route);
+          if (report?.story != null && !byRoute.has(report.route))
+            clearTaskPageStory(ctx, { reportId: report.id });
+        }
+        const out = { ...judged, stories: judgedStories.refused };
+        return {
+          judged,
+          // A separate copy's app starts first (up to 120 s): its rehearsal answers at once.
+          separateCopy:
+            !inPass && task.workspaceMode !== WorkspaceMode.Shared && !taskInLocalCopy(db, task.id),
+          targets,
+          refused: judgedStories.refused,
+          // With nothing to rehearse the call's answer is final here.
+          recorded: targets.length === 0 ? record('report_pages', input.opId, out, ctx) : null,
+        };
+      });
+      if (reported.recorded !== null) return reported.recorded;
+      // Each story's run is waited for outside the write, all of them sharing one answer budget.
+      const notRun = (route: string) => ({
+        route,
+        status: StoryStatus.NotRehearsed,
+        steps: [],
+        why: 'The browser is not running, so the story is replayed when the task is done.',
+      });
+      const answers = await Promise.all(
+        reported.targets.map(async (t) => {
+          const answer = await (deps.pictures
+            ?.rehearse(t.reportId, reported.separateCopy ? 0 : REHEARSAL_ANSWER_MS)
+            .catch(() => notRun(t.route)) ?? Promise.resolve(notRun(t.route)));
+          return reported.separateCopy && answer.status === StoryStatus.Queued
+            ? { ...answer, status: StoryStatus.Rehearsing }
+            : answer;
         }),
+      );
+      return deps.state.write((ctx) =>
+        record(
+          'report_pages',
+          input.opId,
+          { ...reported.judged, stories: [...answers, ...reported.refused] },
+          ctx,
+        ),
       );
     },
 

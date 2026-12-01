@@ -85,15 +85,15 @@ function changeOf(before: TaskScreenRow, after: TaskScreenRow, io: CompositeIo):
     beforePicture,
     afterPicture,
     motion,
-    liveMasks(before.liveBoxes, after.liveBoxes),
+    liveMasks(before.liveBoxes, after.liveBoxes, afterPicture),
   );
   const words = textChanged(before, after);
   if (found.clusters.length === 0 && !words) return null;
   const caption =
     words && before.ariaText !== null && after.ariaText !== null
       ? ariaCaption(before.ariaText, after.ariaText, {
-          before: declaredTexts(before.liveBoxes),
-          after: declaredTexts(after.liveBoxes),
+          before: declaredTexts(before.liveBoxes, after.liveBoxes),
+          after: declaredTexts(after.liveBoxes, before.liveBoxes),
         })
       : null;
   // Two looks changed alike when their words and the shape of their clusters agree, the shape as shares of the width.

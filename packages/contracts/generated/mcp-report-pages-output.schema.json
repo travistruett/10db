@@ -25,6 +25,93 @@
           "reason"
         ]
       }
+    },
+    "stories": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed",
+              "not_rehearsed",
+              "queued",
+              "rehearsing",
+              "refused"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "landed": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "why": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "NoMatch",
+                        "ManyMatched",
+                        "TimedOut",
+                        "LandedOff",
+                        "Flagged",
+                        "NotLoaded",
+                        "NotDrawn",
+                        "Stopped",
+                        "TooBig",
+                        "NoAfter",
+                        "BrowserOff",
+                        "Superseded"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "step",
+                "ok",
+                "landed",
+                "why"
+              ]
+            }
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "route",
+          "status",
+          "steps",
+          "why"
+        ]
+      }
     }
   },
   "required": [

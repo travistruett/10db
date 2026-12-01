@@ -5,6 +5,7 @@ import {
   mockupDocument,
   routeUrl,
   ScreenTheme,
+  StoryFailure,
 } from '@10db/contracts';
 import { z } from 'zod';
 import type { BrowserContext, BrowserContextOptions, Page, Response } from 'playwright-core';
@@ -18,6 +19,7 @@ import {
   ShotOutcome,
   type PageCamera,
   type Shot,
+  type StoryPlay,
 } from './camera';
 import { LIVE_TEXT_SCRIPT } from './live-text';
 import { requestAllowed, type CameraReach } from './origin-guard';
@@ -28,6 +30,7 @@ import { EVIDENCE_SCRIPT, pageNotReady, SettleReason, type PageEvidence } from '
 import { decodePicture, GRID, motionCells } from './picture-diff';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { StorageState } from './storage-state';
+import { runSteps, storyUrl } from './story-player';
 
 /** How long a page gets to load. */
 const LOAD_TIMEOUT_MS = 30_000;
@@ -131,11 +134,21 @@ async function overlayOn(page: Page): Promise<string | null> {
   return null;
 }
 
-/** Loads `url` and waits, within bounds, for the page to go quiet and its fonts to load. */
-async function load(page: Page, url: string): Promise<PageLoad> {
+/**
+ * Loads `url` and waits, within bounds, for the page to go quiet and its fonts to load; all of it
+ * within `budgetMs` when one is given.
+ */
+async function load(
+  page: Page,
+  url: string,
+  budgetMs: number = Number.POSITIVE_INFINITY,
+): Promise<PageLoad> {
+  const startedAt = Date.now();
+  const left = (cap: number): number =>
+    Math.max(1, Math.min(cap, budgetMs - (Date.now() - startedAt)));
   let status: number | null;
   try {
-    const response = await page.goto(url, { waitUntil: 'load', timeout: LOAD_TIMEOUT_MS });
+    const response = await page.goto(url, { waitUntil: 'load', timeout: left(LOAD_TIMEOUT_MS) });
     if (unanswered(response)) {
       return {
         error: APP_DID_NOT_ANSWER,
@@ -155,11 +168,13 @@ async function load(page: Page, url: string): Promise<PageLoad> {
       unanswered: false,
     };
   }
-  await page.waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS }).catch(() => undefined);
+  await page
+    .waitForLoadState('networkidle', { timeout: left(SETTLE_TIMEOUT_MS) })
+    .catch(() => undefined);
   await page
     // An expression, since the daemon is typed without the DOM.
     .waitForFunction("document.fonts.status === 'loaded'", undefined, {
-      timeout: SETTLE_TIMEOUT_MS,
+      timeout: left(SETTLE_TIMEOUT_MS),
     })
     .catch(() => undefined);
   return {
@@ -419,6 +434,70 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
     deadlineMs,
   });
   return {
+    async playStory(input) {
+      const { appUrl, route, viewport, theme, storageState, devUi, signal, fixedTime } = input;
+      const ended = (
+        why: StoryFailure,
+        extra: Partial<Pick<StoryPlay, 'elsewhere' | 'cameraFailed'>> = {},
+      ): StoryPlay => ({
+        ok: false,
+        steps: [],
+        frames: [],
+        why,
+        elsewhere: false,
+        cameraFailed: false,
+        ...extra,
+      });
+      const url = storyUrl(input, route);
+      if (url === null) return ended(StoryFailure.NotLoaded);
+      const reach: CameraReach = { app: appUrl, daemon: devUi?.url ?? null };
+      signal.throwIfAborted();
+      const played = host.use((browser, proxy) =>
+        inContext(
+          runOf(browser, proxy, reach, signal),
+          {
+            viewport: { width: viewport.width, height: viewport.height },
+            deviceScaleFactor: 1,
+            colorScheme: theme === ScreenTheme.Default ? null : theme,
+            reducedMotion: 'reduce',
+            ...(storageState === null ? {} : { storageState }),
+          },
+          async (context): Promise<StoryPlay> => {
+            const page = await context.newPage();
+            if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
+            const loaded = await load(page, url);
+            const { outcome } = shotOutcome(appUrl, route, loaded);
+            if (outcome !== ShotOutcome.Clean) {
+              return ended(StoryFailure.NotLoaded, {
+                elsewhere: outcome === ShotOutcome.Elsewhere,
+              });
+            }
+            const settleFor = async (budgetMs: number): Promise<void> => {
+              await settle(page, clock, { readySelector: null, budgetMs, viewport, signal });
+            };
+            await settleFor(SETTLE_TIMEOUT_MS);
+            const run = await runSteps(page, input, clock, {
+              settle: settleFor,
+              load: (to, budgetMs) => load(page, to, budgetMs),
+              logger: log,
+            });
+            return { ...run, elsewhere: false, cameraFailed: false };
+          },
+        ),
+      );
+      try {
+        return await played;
+      } catch (error) {
+        if (error instanceof DeadlineError) {
+          return ended(StoryFailure.TimedOut, { cameraFailed: true });
+        }
+        if (error instanceof BrowserStuckError) {
+          return ended(StoryFailure.BrowserOff, { cameraFailed: true });
+        }
+        throw error;
+      }
+    },
+
     async shoot({
       appUrl,
       route,

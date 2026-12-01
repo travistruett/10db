@@ -1,7 +1,7 @@
 # apps/daemon/src/pictures
 
 - `pictures/`'s browser (`decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md`): only
-  `pictures/playwright.ts`, `pictures/playwright-camera.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
+  `pictures/playwright.ts`, `pictures/playwright-camera.ts`, `pictures/story-player.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
   loads it at runtime (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`
   (`browser-pin.ts`), which must be the build the pinned `playwright-core`'s `browsers.json` names (a test fails
   when they part); it is fetched, checked and locked down by `environment/pinned-install.ts` (`PinnedRelease`,
@@ -22,7 +22,16 @@
   changed app address abort a load, and nothing of an aborted load is written; an abandoning pass's
   afters wait until it leaves that state; while the browser is fetched or checked, as start-up does when a live
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
-  starts ahead of every other request, since its task's launch waits on it only so long; an after dropped by a
+  starts ahead of every other request, since its task's launch waits on it only so long, then the first rehearsal;
+  a story request (a rehearsal on the live page, a replay on the finished one) is never deferred: the queue's
+  `CaptureStep.dropped` names every one it declines, replaces (a newer story of the same report or task) or
+  removes, and a before asked while a story loads aborts it and requeues it right behind the before; a rehearsal (`rehearse`, asked by `report_pages`) plays the reported story on the task's live page
+  through `PageCamera.playStory` with no frames, in the project's first viewport and theme, signed in as an after is
+  (a pass page's own copy, a Your-folder task's shared app, a separate copy's own app when the project serves one
+  per copy); a task in a local copy is not rehearsed (its replay runs when the copy ships). The result is kept with
+  `keepStoryRehearsal` (discarded when a newer story replaced it); a rehearsal that outlives the tool call's wait
+  is carried and told to the lane as a note, and the turn ending, the session ending, a take-out, an address
+  change or a stop drop it; an after dropped by a
   refused browser or a stop is logged, and once a fetch works after a refusal the last hour's missed afters are
   asked again,
   `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus:
@@ -58,6 +67,16 @@
   with `prPictures`), a finished task's pair in its Linear `ended` comment (`linear/reporter-pictures.ts`) and a `lane` screen taken by a lane's own browser, which goes to that
   session's model as an image block when it fits the account's limits
   (`decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`).
+- The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
+  storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
+  again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
+  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
+  (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
+  paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on its
+  first visit), not the 5 s an action gets, within the story's 20 s.
+  A replay then draws a zoomed frame per step with `showOverlay` (outline, caption bar as escaped text) and the result frame
+  first; a step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
+  Four files may touch `playwright-core`: this is the fourth.
 - The sign-in check (`sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user if missing, runs
   only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked and not trusted.
@@ -172,9 +191,11 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page
   declares live (role `timer` or `marquee`, a `<time>`, or `data-10db-live`, the opt-in a project uses to mark a
   live region; `status`, `log` and `aria-live` are not declared) and each element whose own text looks live, in
-  document coordinates. Their pixels are masked in both `comparePictures` and `comparePages` (`liveMasks`: every
-  declared box, and a before and an after box that differ only in live words within 32 px), and the aria diff cuts
-  each shot's declared texts from every line's name, drops the lines under a `timer` or `marquee`, and skips a
+  document coordinates. Their pixels are masked in both `comparePictures` and `comparePages` (`liveMasks`: each
+  declared box that has a declared box of the same place and size (overlap half of what both cover) in the other shot, and a before and an after
+  box that differ only in live words within 32 px; boxes are cut to the picture, one over 25% of it is dropped,
+  and masks covering over 30% of it, each point once, all drop), and the aria diff cuts each shot's declared texts that are also
+  declared in the other shot (never one over 60 characters) from every line's name, drops the lines under a `timer` or `marquee`, and skips a
   removed line and an added line with the same `liveForm` (`liveLinePair`). A row kept without boxes compares as
   before: the text rule only.
   A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
@@ -212,3 +233,23 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   cluster makes the verdict `changed` (`its text changed`). Known limit: an app that scrolls an inner container has
   a full page equal to its viewport. Measured live (headless shell, 2 x 10 MB PNGs as `data:` URLs, 2916 x 2096): a
   draw took about 1.1 s.
+- `pictures/story-frames.ts` is pure: a story step's zoom window, outline and caption-bar HTML for
+  `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`; Node loads it as CommonJS, so its names come from `default`). A target larger than
+  the viewport gets the largest 16:10 window the viewport holds, never a clipped side. A caption is agent text drawn into a
+  signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go through `px`.
+  The caller checks a GIF against `GIF_MAX_BYTES`.
+- The replay (`playReplay`, `replayStories`, `storiesOf` in `pictures.ts`): once a task's verdicts are final, the
+  newest story of each verdict route is replayed as one `StoryRun.Replay` request that `composeAndKeep` asks after
+  its composites are drawn, even when no route changed. It runs as an after does (a separate copy's own app, a pass's
+  copy, else the shared app; a local copy's after comes when it ships, so its replay does too), per route in the
+  verdict route's first look with `frames: true` and the scan, signing in once more on `elsewhere`. A story
+  played whole becomes a GIF (`stepGif`, at most `GIF_MAX_BYTES`, else `TooBig`), kept as the route's one composite
+  row (`format: gif`, keyed by the verdict route's `afterId`, its PNG composites left out) in the same write as the
+  verdict, whose route carries `RouteSteps` (keys only). A story that failed, or a replay that was dropped (a
+  refused browser is `BrowserOff`, any other drop `Stopped`), keeps the route's composite and the failure key. A
+  story route with no verdict route has no after: it is logged as `NoAfter` and posts nothing. A before asked
+  while a replay loads aborts it and the queue runs it again; a newer after's replay supersedes the older, whose
+  compose keeps nothing; a stop keeps nothing and start-up's catch-up asks again. Every sentence and caption kept
+  passes `scanOutbound` first. Files are named `<sha256>.png` or `.gif` (`storedPictureFile` finds either).
+- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
+  origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.

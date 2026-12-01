@@ -1,4 +1,12 @@
-export type { BrowserStatus, DrawInput, PageCamera, ShootInput, Shot } from './camera';
+export type {
+  BrowserStatus,
+  DrawInput,
+  PageCamera,
+  ShootInput,
+  Shot,
+  StoryInput,
+  StoryPlay,
+} from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
 export type { Pictures, PicturesOutlook } from './pictures';
 export { MISSED_AFTER_MS, startPictures } from './pictures';
@@ -25,7 +33,6 @@ export { createPlaywrightCamera } from './playwright-camera';
 export { copyOfTask, taskInLocalCopy } from './copy-task';
 export { pageRouteLoads, takesPictures } from './picture-routes';
 export { startPruning } from './prune';
-export { taskVerdicts } from './verdict';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
 export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';

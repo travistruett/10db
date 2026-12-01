@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { mintId, type AppUrl } from '@10db/contracts';
+import { mintId, StoryFailure, type AppUrl, type StoryStep } from '@10db/contracts';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
@@ -101,6 +101,9 @@ async function countingDaemon(): Promise<{ port: number; hits: string[]; close()
   }
 }
 
+/** Requests the fixture app got for `/caption-probe`: markup in a caption would fetch it. */
+const captionProbes: string[] = [];
+
 function page(body: string, head = ''): string {
   return `<!doctype html><html><head><meta charset="utf-8">${head}<style>body{margin:0;font:16px sans-serif}</style></head><body>${body}</body></html>`;
 }
@@ -180,6 +183,24 @@ function appHandler(daemonPort: number, udpPort: number) {
             `<script>setTimeout(() => { document.body.innerHTML = '<h1>Loaded</h1>'; }, 800);</script>`,
           ),
         );
+        return;
+      case 'story':
+        html(
+          page(
+            `<h1>Story</h1><label>Name <input id="n"></label>
+            <button id="go" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('n').value">Greet</button>
+            <button id="leave" onclick="location.href = '/not-a-page'">Leave</button>
+            <p id="out">Nobody yet</p>`,
+          ),
+        );
+        return;
+      case 'not-a-page':
+        html(page('<h1>Not a page area</h1>'));
+        return;
+      case 'caption-probe':
+        captionProbes.push(req.url ?? '');
+        res.writeHead(404);
+        res.end();
         return;
       case 'loaded':
         html(page('<h1>Loaded</h1>'));
@@ -827,6 +848,54 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     expect(Date.now() - started).toBeLessThan(30_000);
     expect(drawn.outcome).toBe(ShotOutcome.Clean);
     expect(PNG.sync.read(Buffer.from(drawn.png ?? [])).width).toBe(draw.viewport.width);
+  }, 120_000);
+
+  it('plays a story on page areas only and draws captions as text', async () => {
+    const play = (steps: StoryStep[], route = '/story') =>
+      camera.playStory({
+        appUrl,
+        route,
+        steps,
+        areaRoutes: ['/story', '/clean'],
+        viewport: VIEWPORT,
+        theme: 'default',
+        storageState: null,
+        devUi: null,
+        frames: true,
+        flagged: () => false,
+        signal: new AbortController().signal,
+      });
+    const name = { label: 'Name' };
+    const replayed = await play([
+      { action: 'fill', target: name, value: 'Ada', caption: 'Type a name' },
+      { action: 'click', target: { role: 'button', name: 'Greet' }, caption: 'Press Greet' },
+    ]);
+    expect(replayed.ok).toBe(true);
+    expect(replayed.steps.map((s) => s.landed)).toEqual(['/story', '/story']);
+    expect(replayed.frames).toHaveLength(3);
+    for (const frame of replayed.frames) {
+      expect(PNG.sync.read(Buffer.from(frame.png)).width).toBe(800);
+    }
+    // A caption holding markup is drawn as its own characters: nothing is fetched for it.
+    const probed = await play([
+      {
+        action: 'click',
+        target: { role: 'button', name: 'Greet' },
+        caption: '<img src="/caption-probe">',
+      },
+    ]);
+    expect(probed.ok).toBe(true);
+    expect(captionProbes).toEqual([]);
+    // A click that leaves the page areas ends the story, and the path is never kept.
+    const left = await play([
+      { action: 'click', target: { role: 'button', name: 'Leave' }, caption: 'Leave' },
+    ]);
+    expect(left).toMatchObject({ ok: false, why: StoryFailure.LandedOff, frames: [] });
+    expect(left.steps).toEqual([{ step: 1, ok: false, landed: null, why: StoryFailure.LandedOff }]);
+    const none = await play([
+      { action: 'click', target: { role: 'button', name: 'Missing' }, caption: 'Nothing' },
+    ]);
+    expect(none.why).toBe(StoryFailure.NoMatch);
   }, 120_000);
 
   it('lets a lane browser reach only its own server, below the routing', async () => {
