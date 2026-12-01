@@ -65,10 +65,14 @@ function strippers(texts: readonly string[]): RegExp[] {
 
 /** The shortest declared text cut from inside a line: a short or all-digit text would cut a count's digit out of "Save 5". */
 const MIN_CUT_CHARS = 4;
+/** The longest declared text ever cut: a page could declare a whole sentence of its own change live. */
+const MAX_CUT_CHARS = 60;
 
 /** Declared texts, trimmed and distinct, split into those cut wherever they appear and those cut only as a line's whole name. */
 function declaredCuts(texts: readonly string[]): { anywhere: string[]; whole: Set<string> } {
-  const distinct = [...new Set(texts.map((t) => t.trim()).filter((t) => t !== ''))];
+  const distinct = [
+    ...new Set(texts.map((t) => t.trim()).filter((t) => t !== '' && t.length <= MAX_CUT_CHARS)),
+  ];
   const anywhere = distinct.filter((t) => t.length >= MIN_CUT_CHARS && /\D/.test(t));
   return { anywhere, whole: new Set(distinct.filter((t) => !anywhere.includes(t))) };
 }

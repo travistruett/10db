@@ -136,39 +136,119 @@ export function liveLinePair(removed: string, added: string): boolean {
   return liveTexts(removed, added);
 }
 
+/** The most of a page one declared or paired box may cover, as a share of its area; a larger one is dropped. */
+const BOX_AREA_MAX = 0.25;
+/** The most of a page all masks together may cover, as a share of its area; past it no mask applies. */
+const MASKS_AREA_MAX = 0.3;
+/** Two declared boxes are one region when their overlap is this share of the area they cover together. */
+const MATCH_OVERLAP = 0.5;
+/** Two boxes of one live text differ in area by at most this factor. */
+const MAX_SIZE_RATIO = 2;
+
+/** The size of the picture the masks apply to, in pixels. */
+export interface MaskPage {
+  readonly width: number;
+  readonly height: number;
+}
+
 const usable = (box: LiveBox): boolean => box.width > 0 && box.height > 0;
-const maskOf = (box: LiveBox): LiveMask => ({
-  x: box.x,
-  y: box.y,
-  width: box.width,
-  height: box.height,
-});
 const near = (a: LiveBox, b: LiveBox): boolean =>
   a.x < b.x + b.width + PAIR_DISTANCE &&
   b.x < a.x + a.width + PAIR_DISTANCE &&
   a.y < b.y + b.height + PAIR_DISTANCE &&
   b.y < a.y + a.height + PAIR_DISTANCE;
 
+const overlapArea = (a: LiveBox, b: LiveBox): number =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+const areaOf = (box: LiveBox): number => box.width * box.height;
+
+/** Whether two boxes are one region: about the same place and size, so a container or a speck inside one is not. */
+const sameRegion = (a: LiveBox, b: LiveBox): boolean => {
+  const both = overlapArea(a, b);
+  return both >= MATCH_OVERLAP * (areaOf(a) + areaOf(b) - both);
+};
+
+/** Whether a declared box of one shot has a declared box in the other that is the same region. */
+const matched = (box: LiveBox, others: readonly LiveBox[]): boolean =>
+  usable(box) && others.some((o) => o.declared && usable(o) && sameRegion(box, o));
+
+/** Whether two boxes of one live text are about the same size, so a box blown up to a container is not it. */
+const similarSize = (a: LiveBox, b: LiveBox): boolean =>
+  Math.max(areaOf(a), areaOf(b)) <= MAX_SIZE_RATIO * Math.min(areaOf(a), areaOf(b));
+
+/** The area the rectangles cover together, each point counted once. */
+function coveredArea(rects: readonly LiveMask[]): number {
+  const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.width]))].sort((a, b) => a - b);
+  let total = 0;
+  for (let i = 1; i < xs.length; i += 1) {
+    const [left, right] = [xs[i - 1] ?? 0, xs[i] ?? 0];
+    const spans = rects
+      .filter((r) => r.x < right && r.x + r.width > left)
+      .map((r) => [r.y, r.y + r.height] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let height = 0;
+    let end = -Infinity;
+    for (const [top, bottom] of spans) {
+      height += Math.max(0, bottom - Math.max(top, end));
+      end = Math.max(end, bottom);
+    }
+    total += height * (right - left);
+  }
+  return total;
+}
+
+/** A box cut to the page; null when nothing of it lies on the page. */
+function clamped(box: LiveBox, page: MaskPage): LiveMask | null {
+  const left = Math.max(0, box.x);
+  const top = Math.max(0, box.y);
+  const right = Math.min(page.width, box.x + box.width);
+  const bottom = Math.min(page.height, box.y + box.height);
+  return right > left && bottom > top
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : null;
+}
+
 /**
- * The rectangles of two shots the pixel compare skips: every declared-live box of either, and each before box
- * and after box that are one live text changing (equal forms, different texts) lying within 32 px of each other.
+ * The rectangles of two shots the pixel compare skips: each declared-live box that has a declared box of about the
+ * same place and size in the other shot (a declaration only one shot has, as a change would add, masks nothing), and each before box and
+ * after box that are one live text changing (equal forms, different texts) lying within 32 px of each other.
+ * Boxes are cut to the page and one over a quarter of it is dropped; when all together cover (each point once) over 30% of the
+ * page, none applies.
  */
-export function liveMasks(before: readonly LiveBox[], after: readonly LiveBox[]): LiveMask[] {
+export function liveMasks(
+  before: readonly LiveBox[],
+  after: readonly LiveBox[],
+  page: MaskPage,
+): LiveMask[] {
   const masked = new Set<LiveBox>();
-  for (const box of [...before, ...after]) if (box.declared && usable(box)) masked.add(box);
+  for (const box of before) if (matched(box, after)) masked.add(box);
+  for (const box of after) if (matched(box, before)) masked.add(box);
   const candidates = (boxes: readonly LiveBox[]): LiveBox[] =>
     boxes.filter((b) => !b.declared && usable(b) && MARKED.test(liveForm(b.text)));
   const afterBoxes = candidates(after);
   for (const b of candidates(before))
     for (const a of afterBoxes)
-      if (liveTexts(b.text, a.text) && near(b, a)) {
+      if (liveTexts(b.text, a.text) && near(b, a) && similarSize(b, a)) {
         masked.add(b);
         masked.add(a);
       }
-  return [...masked].map(maskOf);
+  const pageArea = page.width * page.height;
+  const masks = [...masked]
+    .map((b) => clamped(b, page))
+    .filter((m): m is LiveMask => m !== null && m.width * m.height <= BOX_AREA_MAX * pageArea);
+  return coveredArea(masks) > MASKS_AREA_MAX * pageArea ? [] : masks;
 }
 
-/** The texts of a shot's declared-live boxes, stripped from its aria snapshot's accessible names before diffing. */
-export function declaredTexts(boxes: readonly LiveBox[]): string[] {
-  return [...new Set(boxes.filter((b) => b.declared && b.text !== '').map((b) => b.text))];
+/**
+ * The texts of a shot's declared-live boxes that also have a declared box in the other shot, stripped from its
+ * aria snapshot's accessible names before diffing: a text only one shot declares is not set aside.
+ */
+export function declaredTexts(boxes: readonly LiveBox[], other: readonly LiveBox[]): string[] {
+  return [
+    ...new Set(
+      boxes.filter((b) => b.declared && b.text !== '' && matched(b, other)).map((b) => b.text),
+    ),
+  ];
 }
