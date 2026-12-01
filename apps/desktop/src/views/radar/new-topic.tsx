@@ -20,6 +20,7 @@ import {
   useSaveTopic,
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
+import { useUnsavedGuard } from '../../shell/unsaved-guard';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { FirstRunLine } from './first-run';
@@ -92,6 +93,8 @@ function Loaded({
   const [confirming, setConfirming] = useState(false);
   const [runId, setRunId] = useState<ResearchRunId | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const guard = useUnsavedGuard();
+  const [blockedBy, setBlockedBy] = useState<string | null>(null);
   const patch = usePatchTopic(topic.id);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
@@ -184,6 +187,11 @@ function Loaded({
         }}
       >
         <Group justify="flex-end" wrap="wrap" gap="xs">
+          {blockedBy === null ? null : (
+            <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
+              {`Save or revert ${blockedBy} first`}
+            </Text>
+          )}
           {save.isError || run.isError ? (
             <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
               {save.error?.message ?? run.error?.message}
@@ -196,6 +204,10 @@ function Loaded({
             loading={save.isPending}
             onClick={() => {
               afterEdits(() => {
+                // A field left with a refused save, or one still being typed in, holds the topic back.
+                const unsaved = guard.unsavedLabels();
+                setBlockedBy(unsaved.length === 0 ? null : unsaved.join(' and '));
+                if (unsaved.length > 0) return;
                 save.mutate(undefined, {
                   onSuccess: (saved) => {
                     void navigate({
