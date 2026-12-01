@@ -837,11 +837,11 @@ describe('raiseInstallHostCards', () => {
   });
 });
 
-describe('the flags of an install by sandbox state', () => {
-  it.each([
-    [false, '--ignore-scripts --ignore-pnpmfile'],
-    [true, '--ignore-scripts --store-dir'],
-  ])('with sandboxed=%s runs %s', (sandboxed, flags) => {
-    expect(installCommand('/p/pnpm', 'frozen', '.', sandboxed)).toContain(flags);
+describe('the lockfile a frozen install is given', () => {
+  it('leaves the pnpmfile checksum out for the run and puts the lockfile back, only when frozen', () => {
+    const frozen = installCommand('/p/pnpm', 'frozen', 'app');
+    expect(frozen).toContain("grep -v '^pnpmfileChecksum:'");
+    expect(frozen).toContain(`trap 'cp "$lock" pnpm-lock.yaml' EXIT`);
+    expect(installCommand('/p/pnpm', 'update')).not.toContain('pnpmfileChecksum');
   });
 });
