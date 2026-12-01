@@ -1291,8 +1291,15 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   ).text();
   expect(chats).not.toContain('New Topic');
   await page.getByRole('button', { name: 'Ask Claude' }).click();
-  await expect(page.getByRole('dialog', { name: 'Ask Claude' })).toBeVisible();
+  // Docked beside the form on a wide page, a drawer over it on a narrow one.
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Ask Claude' })
+      .or(page.getByRole('dialog', { name: 'Ask Claude' })),
+  ).toBeVisible();
   const objective = page.getByRole('textbox', { name: 'What do you want to stay on top of?' });
+  // What the assistant writes is outlined for a moment.
+  await expect(page.locator('[data-changed]')).toHaveCount(1, { timeout: 60_000 });
   await expect(objective).toHaveValue('Lane prompts stay short and cheap', { timeout: 60_000 });
   await page.getByRole('button', { name: 'Close Ask Claude' }).click();
   await page.getByRole('button', { name: 'Discard Draft' }).click();

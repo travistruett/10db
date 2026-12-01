@@ -18,7 +18,7 @@ function DraftStatus({
     );
   const at = form.savedAt ?? dayjs(createdAt).toDate();
   return (
-    <Text size="xs" c="dimmed" truncate>
+    <Text size="xs" c="dimmed" truncate style={{ flex: '0 1 auto', minWidth: 0 }}>
       {form.saving ? 'Saving…' : `Draft saved · ${dayjs(at).format('H:mm')}`}
     </Text>
   );
@@ -53,11 +53,22 @@ export function DraftBar({
 }) {
   const failure = runError ?? saveError;
   return (
-    <Group justify="space-between" wrap="nowrap" gap="sm">
-      <Button variant="transparent" color="red" size="sm" px={0} onClick={onDiscard}>
+    <Group justify="space-between" wrap="wrap" gap="xs">
+      <Button
+        variant="transparent"
+        color="red"
+        size="sm"
+        px={0}
+        style={{ flex: 'none' }}
+        onClick={onDiscard}
+      >
         Discard Draft
       </Button>
-      <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }} justify="flex-end">
+      <Text
+        component="div"
+        size="xs"
+        style={{ flex: '1 1 140px', minWidth: 0, textAlign: 'right' }}
+      >
         {failure === null ? (
           <DraftStatus form={form} createdAt={createdAt} />
         ) : (
@@ -65,6 +76,8 @@ export function DraftBar({
             {failure}
           </Text>
         )}
+      </Text>
+      <Group gap="sm" wrap="nowrap" style={{ flex: 'none', marginLeft: 'auto' }}>
         <Button
           variant="default"
           size="sm"

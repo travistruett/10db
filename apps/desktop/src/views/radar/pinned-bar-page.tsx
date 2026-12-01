@@ -5,8 +5,8 @@ import { ContentWidth } from '../../shell/content-width';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
 
 /** The page is at least this wide for a side panel to sit beside the form; narrower, it overlays as a drawer. */
-const DOCK_FROM_PX = 1000;
-const ASIDE_PX = 400;
+const DOCK_FROM_PX = 700;
+const ASIDE_PX = 360;
 
 /** The page's own gutter, which the frame's scroll area pads its content with. */
 const BLEED = {

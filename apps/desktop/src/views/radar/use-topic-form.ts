@@ -113,7 +113,8 @@ class FormWork {
   private tail: Promise<unknown> = Promise.resolve();
   private readonly sent = new Map<BriefField, string>();
   private readonly newest: Partial<BriefValues> = {};
-  private failures = false;
+  private readonly failed = new Set<BriefField>();
+  private readonly landed = new Set<BriefField>();
 
   /** Runs `job` after every job queued before it. */
   queue(job: () => Promise<void>): Promise<unknown> {
@@ -152,15 +153,33 @@ class FormWork {
     for (const key of Object.keys(this.newest)) Reflect.deleteProperty(this.newest, key);
   }
 
-  fail(): void {
-    this.failures = true;
+  /** A patch for these fields was refused. */
+  refused(fields: readonly BriefField[]): void {
+    for (const field of fields) this.failed.add(field);
   }
 
-  /** Whether any patch failed since the last call. */
-  takeFailure(): boolean {
-    const failed = this.failures;
-    this.failures = false;
-    return failed;
+  /** A patch for these fields landed: they are saved, and may be sent again if the server later moves off them. */
+  saved(fields: readonly BriefField[]): void {
+    for (const field of fields) {
+      this.failed.delete(field);
+      this.landed.add(field);
+      this.sent.delete(field);
+    }
+  }
+
+  /** The builder changed the field: an earlier refusal no longer stands, and a trimmed match is no longer spent. */
+  edited(field: BriefField): void {
+    this.failed.delete(field);
+    this.landed.delete(field);
+  }
+
+  hasLanded(field: BriefField): boolean {
+    return this.landed.has(field);
+  }
+
+  /** Whether a patch for a field is still refused. */
+  anyRefused(): boolean {
+    return this.failed.size > 0;
   }
 }
 
@@ -199,14 +218,24 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   // The server moved: the builder's edits that it now holds are spent, and a field the builder is not editing
   // whose new value is not what is already shown is the assistant's.
   if (!same(seen, server)) {
+    // What was on screen before this update: the old server values under the builder's edits.
+    const before: BriefValues = { ...seen, ...edits };
+    const shown =
+      before.rhythm === null ? { ...before, rhythm: rhythmFor(TopicEvery.Weekly, null) } : before;
     const taken = FIELDS.filter(
-      (k) => !same(seen[k], server[k]) && !(k in edits) && !same(server[k], values[k]),
+      (k) => !same(seen[k], server[k]) && !(k in edits) && !same(server[k], shown[k]),
     );
     setSeen(server);
+    // An edit is spent when the server holds it exactly, or, once its own patch landed, as the daemon trimmed it.
     setEdits(
       without(
         edits,
-        FIELDS.filter((k) => k in edits && same(normalised(k, values[k], server), server[k])),
+        FIELDS.filter(
+          (k) =>
+            k in edits &&
+            (same(edits[k], server[k]) ||
+              (work.hasLanded(k) && same(normalised(k, values[k], server), server[k]))),
+        ),
       ),
     );
     if (taken.length > 0) setChanged(new Set(taken));
@@ -226,16 +255,18 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   /** Queues one patch behind the others; a refusal is shown on the fields it named. */
   const send = (next: ResearchTopicPatch): Promise<unknown> => {
     const fields = Object.keys(next);
+    const sentFields = FIELDS.filter((f) => fields.includes(f));
     return work.queue(async () => {
       try {
         await patch.mutateAsync(next);
+        work.saved(sentFields);
         setSavedAt(new Date());
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
       } catch (error) {
-        work.fail();
-        for (const field of FIELDS) if (fields.includes(field)) work.release(field);
+        work.refused(sentFields);
+        for (const field of sentFields) work.release(field);
         const message = error instanceof Error ? error.message : String(error);
         setProblems((now) => ({
           ...now,
@@ -256,7 +287,7 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     await work.idle();
     const next = patchBetween(server, sendable(values, server));
     if (Object.keys(next).length > 0) await send(next);
-    return !work.takeFailure();
+    return !work.anyRefused();
   };
 
   return {
@@ -270,6 +301,7 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     update: (field, value, commit = false) => {
       setEdits((now) => ({ ...now, [field]: value }));
       work.remember(field, { [field]: value });
+      work.edited(field);
       setProblems((now) => Object.fromEntries(Object.entries(now).filter(([k]) => k !== field)));
       if (draft && commit) commitField(field, value);
     },
