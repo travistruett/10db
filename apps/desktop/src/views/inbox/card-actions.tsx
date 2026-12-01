@@ -37,6 +37,8 @@ export interface BarNote {
   readonly onFocus?: () => void;
   /** What ⌘↵ in the note does: the card's answer. */
   readonly onSubmit: () => void;
+  /** The chosen answer needs the note, so the field says so before anything is sent. */
+  readonly required?: boolean;
 }
 
 /**
@@ -166,7 +168,10 @@ export function CardActions({
             <Textarea
               ref={noteRef}
               aria-label="Note"
-              placeholder="Add a note (optional)"
+              placeholder={
+                note.required === true ? 'Add your note (required)' : 'Add a note (optional)'
+              }
+              {...(note.required === true ? { 'aria-required': true } : {})}
               autosize
               minRows={1}
               maxRows={4}
@@ -189,6 +194,7 @@ export function CardActions({
             ref={sendBackRef}
             variant="default"
             disabled={busy}
+            title="Needs your note"
             onClick={() => {
               focusNext.current = 'composer';
               setComposing(true);

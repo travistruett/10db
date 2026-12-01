@@ -82,6 +82,16 @@ export function undeclaredBuilders(src: string): CardBuilder[] {
 }
 
 /**
+ * The card builders in `src` that name the builder as their decider and set no `brief`: the four lines a builder
+ * card opens with (what happened, why it is theirs, what each button does, what happens if it is left).
+ */
+export function unbriefedBuilders(src: string): CardBuilder[] {
+  return cardBuilders(src).filter(
+    (builder) => /\bdecidedByBuilder\(/.test(builder.own) && !builder.properties.includes('brief'),
+  );
+}
+
+/**
  * The card builders in `src` that name the builder as the decider of a status. A status shows what 10db is
  * handling and asks nothing, so a builder's card is an ask; a status that may need the builder says so with
  * an escalation, and is decided by a rule until then.

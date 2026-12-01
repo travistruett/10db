@@ -2,7 +2,9 @@ import {
   BuilderOwns,
   CARD_RELEASED_WORKSTREAMS,
   CARD_RESOLVES_WHEN,
+  clipText,
   ReleasedWorkstreams,
+  type CardBrief,
   Urgency,
   WORKSTREAM_FAILED_TITLE_PREFIX,
   type BatchId,
@@ -50,6 +52,29 @@ export interface FailedCardContent {
 }
 
 /**
+ * What the failed card opens with. The run used up what 10db may try by itself, so whether it gets another
+ * go, ships what it made or stops is the builder's call; the answers' own lines say what each does.
+ */
+function failedBrief(input: {
+  readonly title: string;
+  readonly runs: number;
+  readonly hasAnswers: boolean;
+}): CardBrief {
+  return {
+    happened: clipText(input.title, 200),
+    yours:
+      'The run used all the tries 10db may take by itself, so only you can say whether it gets another go, ships what it made, or stops.',
+    did:
+      input.runs > 1
+        ? [`Ran the task ${String(input.runs)} times, and each run failed.`]
+        : ['Stopped the run and kept its work as it stood.'],
+    ifLeft: input.hasAnswers
+      ? 'Stays here, and the task goes no further, until you answer.'
+      : 'Stays here until you dismiss it; nothing more runs for the task meanwhile.',
+  };
+}
+
+/**
  * Raises the task's failed card in the caller's write, or folds the failure into the one already open:
  * the card then speaks for this run, its answers act on it, and its title counts the runs. The earlier
  * runs leave its targets but keep the minutes they waited on it, as a lane cancelled off a card does.
@@ -76,6 +101,9 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
   const task = getTask(ctx.tx, run.taskId);
+  const title =
+    content.title ??
+    `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}${runs > 1 ? ` (${String(runs)} runs)` : ''}`;
   const card = flagCard(ctx, {
     projectId: run.projectId,
     workstreamId: run.id,
@@ -86,9 +114,8 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       when: 'the run is retried, cancelled or shipped (cancelForWorkstream), or a later run of the task finishes',
     },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title:
-      content.title ??
-      `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}${runs > 1 ? ` (${String(runs)} runs)` : ''}`,
+    title,
+    brief: failedBrief({ title, runs, hasAnswers: (content.options?.length ?? 0) > 0 }),
     body: content.body,
     ...(content.recommendation === undefined ? {} : { recommendation: content.recommendation }),
     ...(content.options === undefined ? {} : { options: content.options }),

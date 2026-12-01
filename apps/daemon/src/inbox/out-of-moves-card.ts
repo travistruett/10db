@@ -1,10 +1,13 @@
 import {
   BatchId,
   BuilderOwns,
+  clipText,
   InboxAnswerRefused,
   isTerminal,
+  withBrief,
   WorkstreamId,
   WorkstreamState,
+  type CardBrief,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -123,7 +126,44 @@ function options(input: {
   }
 }
 
-/** The card's options and the detail its answers read. */
+/** Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the click. */
+function marked(option: InboxOption): InboxOption {
+  if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
+  if (option.label === OutOfMovesChoice.Drop) return { ...option, undo: 'no' };
+  return option;
+}
+
+const HAPPENED: Readonly<Record<OutOfMovesKind, string>> = {
+  [OutOfMovesKind.Gate]: "10db used up its fix tries on the batch's ship gate",
+  [OutOfMovesKind.Run]: '10db used up its retries on a run that kept failing',
+  [OutOfMovesKind.Recovery]: '10db could not recover a run after restarts',
+  [OutOfMovesKind.Ci]: "10db used up its fixes on a pull request's failing checks",
+  [OutOfMovesKind.Stall]: 'A run stalled again after its one restart',
+  [OutOfMovesKind.NothingBuilt]: 'A run ended with no changes at all',
+};
+
+const DID: Readonly<Record<OutOfMovesKind, string>> = {
+  [OutOfMovesKind.Gate]: 'Filed fix tasks and ran the gate again after each one.',
+  [OutOfMovesKind.Run]: 'Ran the task again as often as its limits allow.',
+  [OutOfMovesKind.Recovery]: 'Tried to bring the run back after each restart.',
+  [OutOfMovesKind.Ci]: 'Started fix sessions and reran the checks as often as its limits allow.',
+  [OutOfMovesKind.Stall]: 'Restarted the run once from its latest handoff.',
+  [OutOfMovesKind.NothingBuilt]: 'Ran the task and found it changed nothing.',
+};
+
+const IF_LEFT: Readonly<Record<OutOfMovesKind, string>> = {
+  [OutOfMovesKind.Gate]: 'Stays here. Nothing in this batch ships until you answer.',
+  [OutOfMovesKind.Run]: 'Stays here. The task goes no further until you answer.',
+  [OutOfMovesKind.Recovery]: 'Stays here. The task goes no further until you answer.',
+  [OutOfMovesKind.Ci]: 'Stays here. The pull request stays open and unmerged until you answer.',
+  [OutOfMovesKind.Stall]: 'Closes itself if the run moves again; until then it waits on you.',
+  [OutOfMovesKind.NothingBuilt]: 'Stays here. The task goes no further until you answer.',
+};
+
+/**
+ * The card's options, the detail its answers read, and the brief it opens with. `subject` names the work it is
+ * about (a batch's or task's title), when the caller has one.
+ */
 export function outOfMovesFields(input: {
   readonly kind: OutOfMovesKind;
   /** N in "up to N more". */
@@ -131,7 +171,8 @@ export function outOfMovesFields(input: {
   readonly batchId: BatchId | null;
   readonly workstreamId: WorkstreamId | null;
   readonly outside?: boolean;
-}): { options: InboxOption[]; detail: Record<string, Json> } {
+  readonly subject?: string;
+}): { options: InboxOption[]; detail: Record<string, Json>; brief: CardBrief } {
   const detail: Record<string, Json> = {
     kind: input.kind,
     more: input.more,
@@ -139,7 +180,18 @@ export function outOfMovesFields(input: {
     workstreamId: input.workstreamId,
     ...(input.outside === undefined ? {} : { outside: input.outside }),
   };
-  return { options: options(input), detail: { [OUT_OF_MOVES_DETAIL]: detail } };
+  const subject = input.subject === undefined ? '' : `: ${input.subject}`;
+  return {
+    options: options(input).map(marked),
+    detail: { [OUT_OF_MOVES_DETAIL]: detail },
+    brief: {
+      happened: clipText(`${HAPPENED[input.kind]}${subject}`, 200),
+      yours:
+        'More tries cost money and time, and giving up drops work, so only you can say which. 10db will not spend more on its own.',
+      did: [DID[input.kind]],
+      ifLeft: IF_LEFT[input.kind],
+    },
+  };
 }
 
 /**
@@ -149,8 +201,13 @@ export function outOfMovesFields(input: {
 export function outOfMovesEscalation(
   input: Parameters<typeof outOfMovesFields>[0] & { readonly afterMs: number },
 ): StatusEscalation {
-  const { options, detail } = outOfMovesFields(input);
-  return { afterMs: input.afterMs, owns: BuilderOwns.OutOfMoves, options, detail };
+  const { options, detail, brief } = outOfMovesFields(input);
+  return {
+    afterMs: input.afterMs,
+    owns: BuilderOwns.OutOfMoves,
+    options,
+    detail: withBrief(detail, brief, options),
+  };
 }
 
 /** What the answers do; the daemon passes the shipper's and the runner's moves. */

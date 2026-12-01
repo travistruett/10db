@@ -1,5 +1,6 @@
 import {
   ACCOUNT_CARD_DETAIL,
+  briefOf,
   CARD_CLOSES_ITSELF,
   GUARDRAIL_DIFF_DETAIL,
   OPEN_INTEGRATIONS_DETAIL,
@@ -14,7 +15,18 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Anchor, Badge, Code, Group, Kbd, Radio, Spoiler, Stack, Text } from '@mantine/core';
+import {
+  Accordion,
+  Anchor,
+  Badge,
+  Code,
+  Group,
+  Kbd,
+  Radio,
+  Spoiler,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, RefObject } from 'react';
@@ -36,6 +48,7 @@ import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
 import { CardActions, KeyHint } from './card-actions';
+import { CardBriefBlock, needsNote } from './card-brief';
 import { CardHeader } from './card-header';
 import { decisionLine } from './decision-line';
 import { CardSurface } from './card-surface';
@@ -342,6 +355,10 @@ export function InboxCard({
   }
 
   const hasOptions = item.options.length > 0;
+  const brief = briefOf(item);
+  // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
+  const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
+  const noteMissing = noteRequired && note.trim() === '';
   const attachTo = attachTaskOf(item);
   const link = cardLink(item);
   const opens = cardOpens(item);
@@ -364,10 +381,21 @@ export function InboxCard({
             {session === null ? null : <SessionBadge chat={session} />}
           </>,
         )}
+        {brief === null ? null : <CardBriefBlock item={item} area={principle?.area ?? null} />}
         {review ? (
           <McpApprovalDetails review={review} body={item.body} />
-        ) : (
+        ) : brief === null || item.body === '' ? (
           <CardBody item={item} />
+        ) : (
+          // With a brief the words above are the card; what 10db found, and what an agent said, fold under Details.
+          <Accordion variant="contained" chevronPosition="left">
+            <Accordion.Item value="details">
+              <Accordion.Control>Details</Accordion.Control>
+              <Accordion.Panel>
+                <CardBody item={item} />
+              </Accordion.Panel>
+            </Accordion.Item>
+          </Accordion>
         )}
         {context}
         {rejection ? <ReviewRejection review={rejection} /> : null}
@@ -435,9 +463,14 @@ export function InboxCard({
                           </Badge>
                         ) : null}
                       </Group>
-                      {option.description ? (
+                      {option.description && brief === null ? (
                         <Text size="xs" c="dimmed">
                           {option.description}
+                        </Text>
+                      ) : null}
+                      {needsNote(option) ? (
+                        <Text size="xs" c="dimmed">
+                          Needs your note
                         </Text>
                       ) : null}
                     </div>
@@ -474,7 +507,10 @@ export function InboxCard({
           link === null ? null : <ExternalLink url={link} label="Open on GitHub" asButton />,
         ]}
         error={error ?? batch.error}
-        decision={decisionLine(item, { batch: batch.offers, closesItself, count })}
+        decision={
+          // The brief's own lines say what each button does.
+          brief === null ? decisionLine(item, { batch: batch.offers, closesItself, count }) : null
+        }
         noteRef={noteRef}
         note={
           hasOptions
@@ -483,6 +519,7 @@ export function InboxCard({
                 onChange: onNote,
                 onFocus: onNoteFocus,
                 onSubmit,
+                required: noteRequired,
               }
             : null
         }
@@ -497,6 +534,7 @@ export function InboxCard({
             ? {
                 label: hasOptions ? 'Send Answer' : count > 1 ? 'Dismiss All' : 'Dismiss',
                 loading: pending,
+                disabled: noteMissing,
                 onClick: onSubmit,
                 ...(shortcuts ? { hint: KeyHint.Enter } : {}),
               }

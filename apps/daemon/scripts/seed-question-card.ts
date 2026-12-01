@@ -1,8 +1,11 @@
 import {
   AcceptanceDetail,
+  CardBrief,
   GUARDRAIL_DIFF_DETAIL,
   GuardrailDiffDetail,
   InboxKind,
+  InboxOption,
+  withBrief,
   PersonInput,
   ProjectId,
   QuestionCategory,
@@ -30,7 +33,9 @@ const Seed = z.object({
   projectId: ProjectId,
   title: z.string().min(1),
   body: z.string(),
-  options: z.array(z.object({ label: z.string().min(1), description: z.string() })).min(1),
+  options: z.array(InboxOption).min(1),
+  /** The brief an acceptance card opens with, as the builders write it. */
+  brief: CardBrief.nullable().default(null),
   workspaces: z.array(z.object({ teamId: z.string().min(1), teamName: z.string() })).default([]),
   people: z.array(PersonInput).default([]),
   acceptance: AcceptanceDetail.nullable().default(null),
@@ -67,7 +72,12 @@ store.write((ctx) =>
     recommendation: null,
     category: QuestionCategory.Product,
     urgency: Urgency.Normal,
-    detail: seed.stray === null ? seed.acceptance : strayDetail(seed.stray),
+    detail:
+      seed.stray !== null
+        ? strayDetail(seed.stray)
+        : seed.brief === null || seed.acceptance === null
+          ? seed.acceptance
+          : withBrief(seed.acceptance, seed.brief, seed.options),
     foldKey: null,
     targets: [],
   }),

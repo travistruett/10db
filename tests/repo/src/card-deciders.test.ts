@@ -1,10 +1,72 @@
 import { globSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { builderStatuses, cardBuilders, undeclaredBuilders } from './card-builders';
+import {
+  builderStatuses,
+  cardBuilders,
+  undeclaredBuilders,
+  unbriefedBuilders,
+} from './card-builders';
 import { repoRoot } from './workspace';
 
 /** Daemon source whose card builders are checked; a test's fixtures are compiled against the same types. */
 const SOURCE = 'apps/daemon/src/**/*.ts';
+
+/**
+ * Builder cards not yet converted to open with a brief, as the number each file raises. Empty once every
+ * builder card has one.
+ */
+const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
+  'apps/daemon/src/accounts/cards.ts': 11,
+  'apps/daemon/src/chat/work-service.ts': 1,
+  'apps/daemon/src/daemon/git-refusal.ts': 1,
+  'apps/daemon/src/delivery/cards.ts': 28,
+  'apps/daemon/src/delivery/copy-landing-cards.ts': 5,
+  'apps/daemon/src/delivery/copy-retire.ts': 1,
+  'apps/daemon/src/delivery/guardrail-hold-card.ts': 2,
+  'apps/daemon/src/delivery/hand-made-cards.ts': 3,
+  'apps/daemon/src/delivery/pass-stack.ts': 1,
+  'apps/daemon/src/delivery/skipped-card.ts': 1,
+  'apps/daemon/src/delivery/slack-picture-post.ts': 2,
+  'apps/daemon/src/delivery/worktree-repair.ts': 1,
+  'apps/daemon/src/inbox/app-start-card.ts': 1,
+  'apps/daemon/src/inbox/credits-card.ts': 1,
+  'apps/daemon/src/inbox/docker-card.ts': 2,
+  'apps/daemon/src/inbox/gate-host-card.ts': 1,
+  'apps/daemon/src/inbox/guardrail-revert.ts': 1,
+  'apps/daemon/src/inbox/hazard-card.ts': 1,
+  'apps/daemon/src/inbox/judge-outage-card.ts': 1,
+  'apps/daemon/src/inbox/mcp-approval.ts': 1,
+  'apps/daemon/src/inbox/pass-localhost-card.ts': 1,
+  'apps/daemon/src/inbox/precedent-card.ts': 2,
+  'apps/daemon/src/inbox/project-mcp-reader.ts': 3,
+  'apps/daemon/src/inbox/rule-asks-card.ts': 1,
+  'apps/daemon/src/inbox/service.ts': 1,
+  'apps/daemon/src/inbox/sign-in-card.ts': 4,
+  'apps/daemon/src/inbox/start-hold-card.ts': 1,
+  'apps/daemon/src/inbox/trusted-writes.ts': 1,
+  'apps/daemon/src/linear/reporter-inbox.ts': 1,
+  'apps/daemon/src/load/disk.ts': 1,
+  'apps/daemon/src/mcp/claim-wait.ts': 1,
+  'apps/daemon/src/pass/folder.ts': 1,
+  'apps/daemon/src/pass/move-copy.ts': 1,
+  'apps/daemon/src/radar/report-notice.ts': 2,
+  'apps/daemon/src/runner/pass-check.ts': 1,
+  'apps/daemon/src/runner/repeat-findings-card.ts': 1,
+  'apps/daemon/src/runner/runner.ts': 1,
+  'apps/daemon/src/stalls/card.ts': 1,
+  'apps/daemon/src/watcher/watcher.ts': 4,
+  'apps/daemon/src/watchpoints/read-disagreement-card.ts': 1,
+};
+
+/** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */
+const BRIEFED_WITHOUT_FLAG: readonly string[] = [
+  'apps/daemon/src/acceptance/card.ts',
+  'apps/daemon/src/acceptance/try-it.ts',
+  'apps/daemon/src/inbox/read-request.ts',
+  'apps/daemon/src/knowledge/proposals.ts',
+  'apps/daemon/src/watchpoints/proposal.ts',
+  'apps/daemon/src/mcp/tools.ts',
+];
 
 describe('every card builder declares its decider', () => {
   it('finds a builder that declares none and passes one that does', () => {
@@ -33,6 +95,43 @@ describe('every card builder declares its decider', () => {
         ),
       );
     expect(undeclared, 'card builders with no `decision` (who decides the card)').toEqual([]);
+  });
+
+  it('finds a builder card that has no brief and passes one that has', () => {
+    const bare = `export const a = { tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.YourHands), title: 'x' };`;
+    const briefed = `export const a = {
+      tier: CardTier.Ask,
+      decision: decidedByBuilder(BuilderOwns.YourHands),
+      brief: { happened: 'x' },
+    };`;
+    const briefInside = `export const a = { tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.Money), nested: { brief: 1 } };`;
+    const rule = `export const a = { tier: CardTier.Ask, decision: decidedByRule() };`;
+    expect(unbriefedBuilders(bare)).toHaveLength(1);
+    expect(unbriefedBuilders(briefed)).toHaveLength(0);
+    expect(unbriefedBuilders(briefInside)).toHaveLength(1);
+    expect(unbriefedBuilders(rule)).toHaveLength(0);
+  });
+
+  it('holds: every builder card opens with a brief, bar the files still being converted', () => {
+    const unbriefed: Record<string, number> = {};
+    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
+      if (file.endsWith('.test.ts')) continue;
+      const count = unbriefedBuilders(readFileSync(`${repoRoot}/${file}`, 'utf8')).length;
+      if (count !== 0) unbriefed[file] = count;
+    }
+    // Converting a file lowers its number here; a number that is too high fails as much as one too low, so the
+    // list only ever shrinks and a new builder card with no brief fails at once.
+    expect(
+      unbriefed,
+      'builder cards with no `brief`, by file (fix the card, not this list)',
+    ).toEqual(NOT_YET_BRIEFED);
+  });
+
+  it('holds: the builders that raise a card with no flag literal write a brief', () => {
+    const missing = BRIEFED_WITHOUT_FLAG.filter(
+      (file) => !/\bwithBrief\(/.test(readFileSync(`${repoRoot}/${file}`, 'utf8')),
+    );
+    expect(missing, 'files that raise a builder card and never call withBrief').toEqual([]);
   });
 
   it('finds a status that names the builder as its decider', () => {
