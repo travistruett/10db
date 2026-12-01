@@ -156,8 +156,8 @@ export function DecisionList({
           decisions.data,
           'decisions',
           past
-            ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
-            : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.',
+            ? 'Nothing here yet. A decision lands here once it has been replaced or withdrawn.'
+            : 'No decisions yet. Answers you give in the Inbox and the choices agents make on their own are recorded here.',
           false,
         )}
       />
