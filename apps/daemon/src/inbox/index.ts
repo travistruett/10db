@@ -100,7 +100,7 @@ export {
   trustOptions,
   TrustChoice,
 } from './trusted-writes';
-export { failureCauseLine } from './failure-cause';
+export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { flagFailedRun, noteOnFailedCard, withdrawFailedCard } from './failed-card';
 export {
   createOutOfMovesAnswers,

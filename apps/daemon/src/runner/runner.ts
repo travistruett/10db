@@ -41,6 +41,7 @@ import {
   parseFindings,
   PermissionChoice,
   REVIEW_CARD_DETAIL,
+  SKIPPED_CALLS_DETAIL,
   SkipKind,
   SkipSource,
   REVIEW_ROLES,
@@ -198,6 +199,7 @@ import {
   approvedCallKeys,
   approvedSkipsForTask,
   listSkipsForWorkstream,
+  listToolOps,
   getTaskStartDirt,
   isRuleAsking,
   recordRuleMark,
@@ -324,6 +326,7 @@ import {
   createReadRequest,
   raiseGateHostCards,
   createProjectMcpReader,
+  blockedBySetup,
   failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
@@ -1600,6 +1603,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     outOfMoves = false,
   ): void {
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
+    const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
     const batch = batchCardFields(
       row,
       undefined,
@@ -1608,8 +1612,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         { state: S.Failed, failureKind: kind ?? null },
         secondReviewRequested(db, row.id),
       ),
-      // A run that never sent a prompt has no work to ship, with or without it.
-      neverStarted(db, row.id),
+      // A run that never sent a prompt has no work to ship, with or without it, and a run 10db's own
+      // setup stopped has nothing to ship or send back either: only Retry and Later fit.
+      neverStarted(db, row.id) || blocked?.setup === true,
     );
     const builtNothingKind = kind === WorkstreamFailure.NothingBuilt;
     const oom =
@@ -1626,7 +1631,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
-      const cause = failureCauseLine(kind ?? null);
+      const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
       flagFailedRun(ctx, row, {
         body: builtNothingKind
           ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
@@ -1636,18 +1641,38 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || lane
+        ...(batch || oom || review || lane || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(lane ? { [LANE_BRANCH_DETAIL]: lane.lane } : {}),
+                ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
               },
             }
           : {}),
       });
     });
+  }
+
+  /**
+   * What a blocked run's card needs: the calls 10db skipped in it, and whether its own setup stopped it
+   * (a refused claim, a base conflict, a command that can't run in the lane) rather than its work.
+   */
+  function blockedEvidence(id: WorkstreamId): { setup: boolean; skipped: string[] } {
+    const skips = listSkipsForWorkstream(db, id).filter((skip) => skip.kind !== SkipKind.Question);
+    // The stored result is JSON read back from the database: a boundary, so parse it.
+    const lastClaim = McpToolOutputs.request_claim.safeParse(
+      listToolOps(db, id, McpToolName.RequestClaim).at(-1)?.result,
+    ).data;
+    return {
+      setup: blockedBySetup({
+        skips: skips.map((skip) => skip.kind),
+        lastClaimRefused: lastClaim?.granted === false,
+      }),
+      skipped: skips.map((skip) => skip.summary),
+    };
   }
 
   /**
@@ -5418,14 +5443,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             // told to carry on, a bounded number of times per step. A handoff, a background
             // hold, a builder message or a stop has the turn end as it would.
             if (ctl.blockedReason !== null) {
-              const skipped = listSkipsForWorkstream(db, id)
-                .filter((skip) => skip.kind !== SkipKind.Question)
-                .map((skip) => skip.summary);
-              // The reason is the session's own: a skip let it report, but need not be its cause.
+              // The reason is the session's own: a skip let it report, but need not be its cause. The
+              // skipped calls go on the failed card's detail (`blockedEvidence`), folded behind a link.
               st.outcome = {
                 kind: 'refused',
                 failure: WorkstreamFailure.Blocked,
-                message: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}. Calls 10db skipped in this run: ${skipped.join('; ')}`,
+                message: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}.`,
                 providerSessionId: st.providerSessionId,
               };
               await handle.stop();
