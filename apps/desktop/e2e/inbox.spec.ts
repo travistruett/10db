@@ -273,12 +273,13 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
   );
   for (const size of [
-    { width: 1280, height: 900 },
-    { width: 390, height: 844 },
+    { width: 1280, height: 900, pick: true },
+    { width: 390, height: 844, pick: false },
   ]) {
-    await page.setViewportSize(size);
+    await page.setViewportSize({ width: size.width, height: size.height });
     await page.goto(inboxUrl('&kind=acceptance'));
-    await rowsOf(page).filter({ hasText: title }).click();
+    // On a phone the list is a sheet that starts closed, and the filter leaves this one card, which is selected.
+    if (size.pick) await rowsOf(page).filter({ hasText: title }).click();
     const brief = page.getByTestId('card-brief');
     await expect(brief.getByTestId('brief-happened')).toContainText('could not confirm one check');
     await expect(brief.getByTestId('brief-yours')).toContainText('Only you can say');
