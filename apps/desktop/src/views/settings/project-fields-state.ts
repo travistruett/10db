@@ -25,6 +25,13 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.precheckCommand === seed.precheckCommand
         ? next.precheckCommand
         : current.precheckCommand,
+    generatedPaths: sameList(current.generatedPaths, seed.generatedPaths)
+      ? next.generatedPaths
+      : current.generatedPaths,
+    regenerateCommand:
+      current.regenerateCommand === seed.regenerateCommand
+        ? next.regenerateCommand
+        : current.regenerateCommand,
     maxLanes: current.maxLanes === seed.maxLanes ? next.maxLanes : current.maxLanes,
     handoffPct: current.handoffPct === seed.handoffPct ? next.handoffPct : current.handoffPct,
     nudgePct: current.nudgePct === seed.nudgePct ? next.nudgePct : current.nudgePct,

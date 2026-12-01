@@ -28,6 +28,8 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     gateCommand: 'true',
     changedCheckCommand: null,
     precheckCommand: null,
+    generatedPaths: [],
+    regenerateCommand: null,
     areas: [{ name: 'src', globs: ['src/**'] }],
     leftOutPages: [],
     hazards: [],

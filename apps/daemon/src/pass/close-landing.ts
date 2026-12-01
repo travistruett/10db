@@ -27,7 +27,7 @@ import {
 } from '@10db/db';
 import {
   attributeFolderEdits,
-  generatedIn,
+  generatedFor,
   passCheckout,
   raiseWaitCard,
   withdrawWaitCards,
@@ -131,7 +131,7 @@ export async function mergeBaseIn(
   if (t === null) throw new InvalidError(`${base} is not in the repository`);
   if (await deps.git.isAncestor(copy, t, `refs/heads/${branch}`)) return 'in';
   if (signal.aborted) return 'in';
-  const generated = await generatedIn(deps.git, copy, [`refs/heads/${branch}`, t]);
+  const generated = await generatedFor(deps.git, project, copy, [`refs/heads/${branch}`, t]);
   const merged = await deps.git.mergeIntoBranch({
     repo: copy,
     branch,

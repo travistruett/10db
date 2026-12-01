@@ -50,6 +50,7 @@ import { GitError, runGit, runGitCapped, type RunOptions } from './run';
 import { listedSecrets, SecretHandling, secretRefusal, secretsAmong } from './secret-paths';
 import { GitTrustError, GitTrustFailure, type GitTrustDetail } from './trust-error';
 import { embeddedRepository, GitMode, isGitComponent } from './worktree-files';
+import { within } from './generated-path';
 import { handMadeWorktreeFolders } from './hand-made-folder';
 import { lockedOwner, parseWorktreeList, type WorktreeEntry } from './worktree-list';
 
@@ -475,8 +476,8 @@ export interface MergeIntoBranchInput {
   readonly message: string;
   /**
    * Settle conflicts instead of stopping at them. Text files where each side only added lines at the
-   * same place keep both; a conflict in a directory of `generated` (paths ending in `/`) takes the
-   * base's version of the directory. Anything else, such as two edits of one line, a deletion, a
+   * same place keep both; a conflict in a path of `generated` takes the base's version of it: the
+   * whole directory for a path ending in `/`, else that one file, however large. Anything else, such as two edits of one line, a deletion, a
    * binary file or a lockfile, still stops the merge. Without it every conflict does.
    * `generatedHeld`, for a caller that can't regenerate now, leaves every conflict in a directory of
    * `generated` a conflict for that reason instead: a generated file is never merged by line.
@@ -2619,7 +2620,7 @@ export function createGit(opts: GitOptions = {}): Git {
     const merged: { path: string; oid: string; mode: string }[] = [];
     const dirs = new Set<string>();
     for (const [path, found] of [...sides].sort(([a], [b]) => byPath(a, b))) {
-      const dir = generated.find((prefix) => path.startsWith(prefix));
+      const dir = generated.find((declared) => within(declared, path));
       if (dir !== undefined && generatedHeld !== undefined) {
         unresolved.push({ path, reason: generatedHeld });
         continue;
@@ -2640,6 +2641,11 @@ export function createGit(opts: GitOptions = {}): Git {
     if (unresolved.length > 0 && !marking) return { kind: 'unresolved', unresolved };
     const regenerate: { dir: string; dropped: string[] }[] = [];
     for (const dir of [...dirs].sort()) {
+      if (!dir.endsWith('/')) {
+        // A file the base deleted stays deleted; the caller regenerates it from the sources.
+        regenerate.push({ dir, dropped: [] });
+        continue;
+      }
       const theirs = new Set(await filesUnder(c, from, dir));
       const dropped = (await filesUnder(c, tip, dir)).filter((file) => !theirs.has(file)).sort();
       regenerate.push({ dir, dropped });
@@ -2656,7 +2662,23 @@ export function createGit(opts: GitOptions = {}): Git {
       for (const { dir } of regenerate) {
         const bare = dir.replace(/\/+$/, '');
         await git(c, ['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', bare], { env });
-        if ((await revParse(c, `${from}:${bare}`)) !== null)
+        if (!dir.endsWith('/')) {
+          const entry = (await git(c, ['ls-tree', '-z', from, '--', bare])).split('\0')[0] ?? '';
+          const found = /^(\d{6}) blob ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t/.exec(entry);
+          if (found)
+            await git(
+              c,
+              [
+                'update-index',
+                '--add',
+                '--cacheinfo',
+                `${found[1] ?? ''},${found[2] ?? ''},${bare}`,
+              ],
+              {
+                env,
+              },
+            );
+        } else if ((await revParse(c, `${from}:${bare}`)) !== null)
           await git(c, ['read-tree', `--prefix=${bare}/`, `${from}:${bare}`], { env });
       }
       return (await git(c, ['write-tree'], { env })).trim();
