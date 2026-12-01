@@ -30,12 +30,13 @@ describe('the docker a gate with Docker on runs', () => {
     marker = join(root, 'marked');
     mkdirSync(bin);
     mkdirSync(real);
+    // The search path holds only the stand-ins: a runner's own docker in /usr/bin would be found.
     // The real CLI stands in as a program that prints each argument it gets on its own line.
     for (const program of ['docker', 'docker-compose']) {
       writeFileSync(join(real, program), '#!/bin/sh\nprintf "%s\\n" "$@"\n');
       chmodSync(join(real, program), 0o755);
     }
-    writeMarkingShims(bin, { runId: RUN_ID, marker, searchPath: `${real}:/usr/bin:/bin` });
+    writeMarkingShims(bin, { runId: RUN_ID, marker, searchPath: real });
   });
 
   afterEach(() => {
