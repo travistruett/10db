@@ -112,8 +112,6 @@ export interface GateRequest {
 
 export interface GateRunner {
   run(request: GateRequest): Promise<GateResult>;
-  /** True when every run is under the kernel sandbox; absent or false for a runner that runs commands bare. */
-  readonly sandboxed?: boolean;
 }
 
 export interface GateRunnerOptions {
@@ -358,7 +356,6 @@ function logContainerWork(logger: Logger, work: GateContainerWork | null): void 
 /** Runs the project's gate command itself, because "done" means the gate passed. */
 export function createGateRunner(options: GateRunnerOptions): GateRunner {
   return {
-    sandboxed: options.sandbox !== null,
     async run(request) {
       if (request.beforeStart && !(await request.beforeStart()))
         return {
