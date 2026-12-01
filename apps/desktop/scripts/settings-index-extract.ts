@@ -45,10 +45,15 @@ const ELEMENTS: Readonly<
 };
 
 /** A file's top-level `const NAME = 'text'` declarations, which a prop may name instead of spelling out. */
-export function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string> {
+export function stringConstants(
+  file: ts.SourceFile,
+  exportedOnly = false,
+): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   for (const statement of file.statements) {
     if (!ts.isVariableStatement(statement)) continue;
+    if (exportedOnly && !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword))
+      continue;
     for (const d of statement.declarationList.declarations)
       if (ts.isIdentifier(d.name) && d.initializer && ts.isStringLiteralLike(d.initializer))
         found.set(d.name.text, d.initializer.text);
@@ -56,29 +61,46 @@ export function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string
   return found;
 }
 
-/** Every object literal in a file with a string-literal `label`, with its `description` when it has one. */
-export function tableRows(file: ts.SourceFile): readonly TableRow[] {
+/**
+ * The object literals with a string-literal `label` that make up a top-level `const` (and the top-level constants of
+ * the file it names, as a table built from another is), each with its `description` when it has one.
+ */
+export function tableRows(file: ts.SourceFile, name: string): readonly TableRow[] {
+  const declarations = new Map<string, ts.Expression>();
+  for (const statement of file.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const d of statement.declarationList.declarations)
+      if (ts.isIdentifier(d.name) && d.initializer) declarations.set(d.name.text, d.initializer);
+  }
   const rows: TableRow[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node)) {
-      const text = (name: string): string | null => {
-        for (const p of node.properties)
-          if (
-            ts.isPropertyAssignment(p) &&
-            ts.isIdentifier(p.name) &&
-            p.name.text === name &&
-            ts.isStringLiteralLike(p.initializer)
-          )
-            return p.initializer.text;
-        return null;
-      };
-      const label = text('label');
-      const description = text('description');
-      if (label !== null) rows.push({ label, ...(description === null ? {} : { description }) });
-    }
-    ts.forEachChild(node, visit);
+  const seen = new Set<string>();
+  const read = (constant: string): void => {
+    const start = declarations.get(constant);
+    if (start === undefined || seen.has(constant)) return;
+    seen.add(constant);
+    const visit = (node: ts.Node): void => {
+      if (ts.isIdentifier(node)) read(node.text);
+      if (ts.isObjectLiteralExpression(node)) {
+        const text = (property: string): string | null => {
+          for (const p of node.properties)
+            if (
+              ts.isPropertyAssignment(p) &&
+              ts.isIdentifier(p.name) &&
+              p.name.text === property &&
+              ts.isStringLiteralLike(p.initializer)
+            )
+              return p.initializer.text;
+          return null;
+        };
+        const label = text('label');
+        const description = text('description');
+        if (label !== null) rows.push({ label, ...(description === null ? {} : { description }) });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(start);
   };
-  visit(file);
+  read(name);
   return rows;
 }
 
@@ -160,7 +182,8 @@ export function extractSettingsEntries(
     ts.ScriptKind.TSX,
   );
   const constants = new Map([...imported.constants, ...stringConstants(file)]);
-  const local = tableRows(file);
+  const rowsOf = (table: string): readonly TableRow[] =>
+    imported.tables.get(table) ?? tableRows(file, table);
   const entries: RawSettingsEntry[] = [];
   let computed = 0;
   const visit = (node: ts.Node): void => {
@@ -169,7 +192,10 @@ export function extractSettingsEntries(
       if (spec) {
         const props = attributes(node);
         const label = literal(props.get(spec.label), constants);
-        const extra = terms(props.get('searchTerms')) ?? [];
+        const listed = terms(props.get('searchTerms'));
+        // `searchTerms={[]}` keeps an element out of search: a message that happens to sit in a row.
+        if (listed?.length === 0) return;
+        const extra = listed ?? [];
         const description =
           spec.description === null ? null : literal(props.get(spec.description), constants);
         const focus = literal(props.get('focusName'), constants);
@@ -183,8 +209,8 @@ export function extractSettingsEntries(
             ...(extra.length === 0 ? {} : { terms: extra.join(' ') }),
             ...common,
           });
-        else if (table !== null && (imported.tables.has(table) || local.length > 0))
-          for (const row of imported.tables.get(table) ?? local)
+        else if (table !== null && rowsOf(table).length > 0)
+          for (const row of rowsOf(table))
             entries.push({
               kind: spec.kind,
               label: row.label,

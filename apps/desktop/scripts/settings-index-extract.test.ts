@@ -3,6 +3,10 @@ import { extractSettingsEntries } from './settings-index-extract';
 
 const SOURCE = `
 const CARD = 'Harnesses';
+const CHOICES = [{ label: 'On' }, { label: 'Off' }];
+const LOCAL = [{ label: 'Mine', description: 'A local table row.' }];
+const BASE = [{ label: 'Derived' }];
+const DERIVED = KEYS.map((key) => ({ key, ...BASE[key] }));
 export function Page({ rows }) {
   return (
     <SettingsCard title={CARD} description="Where agents run.">
@@ -14,6 +18,13 @@ export function Page({ rows }) {
       {TABLE.map((row) => (
         <SettingRow key={row.key} label={row.label}><input /></SettingRow>
       ))}
+      {LOCAL.map((row) => (
+        <SettingRow key={row.label} label={row.label}><input /></SettingRow>
+      ))}
+      {DERIVED.map((row) => (
+        <SettingRow key={row.label} label={row.label}><input /></SettingRow>
+      ))}
+      <SettingRow label="Empty" searchTerms={[]}><p /></SettingRow>
       {rows.map((r) => (
         <SettingRow key={r} label={r.label} searchTerms={['Web, Mail', 'Your Skills']}><input /></SettingRow>
       ))}
@@ -36,6 +47,8 @@ describe('extractSettingsEntries', () => {
       { kind: 'row', label: 'Gate Command' },
       { kind: 'row', label: 'Update by itself' },
       { kind: 'row', label: 'Web', description: 'Searches the web.' },
+      { kind: 'row', label: 'Mine', description: 'A local table row.' },
+      { kind: 'row', label: 'Derived' },
       { kind: 'row', label: 'Web, Mail' },
       { kind: 'row', label: 'Your Skills' },
       { kind: 'card', label: 'Your Skills' },

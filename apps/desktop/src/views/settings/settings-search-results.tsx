@@ -37,10 +37,11 @@ export function SettingsSearchResults({
   readonly active: number;
   readonly onOpen: (hit: SettingsHit) => void;
 }) {
+  const activeId = hits[active]?.id;
   const current = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest' });
-  }, [active, hits]);
+  }, [activeId]);
   if (hits.length === 0)
     return (
       <Text size="xs" c="dimmed" px="sm" py="xs">

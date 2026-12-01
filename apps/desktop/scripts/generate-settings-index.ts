@@ -102,7 +102,6 @@ function importedSources(file: ts.SourceFile): ImportedSources {
     const target = specifier.startsWith('.') ? resolveAnyImport(file.fileName, specifier) : null;
     const source = target === null ? null : parse(target);
     const inTarget = source === null ? null : stringConstants(source);
-    const rows = source === null ? null : tableRows(source);
     for (const e of clause.namedBindings.elements) {
       if (e.isTypeOnly) continue;
       const imported = (e.propertyName ?? e.name).text;
@@ -111,7 +110,8 @@ function importedSources(file: ts.SourceFile): ImportedSources {
           ? contractsConstants().get(imported)
           : inTarget?.get(imported);
       if (value !== undefined) constants.set(e.name.text, value);
-      if (rows !== null && rows.length > 0) tables.set(e.name.text, rows);
+      const rows = source === null ? [] : tableRows(source, imported);
+      if (rows.length > 0) tables.set(e.name.text, rows);
     }
   }
   return { constants, tables };
