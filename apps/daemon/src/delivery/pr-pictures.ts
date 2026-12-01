@@ -330,7 +330,10 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   return {
     same,
     afterOnly: picturePlan(pages).flatMap((pair) =>
-      pair.verdict === PictureVerdict.AfterOnly && pair.why !== null
+      // A route a GIF shows already is not said to have only an after.
+      pair.verdict === PictureVerdict.AfterOnly &&
+      pair.why !== null &&
+      pair.composite?.format !== PictureFormat.Gif
         ? [{ title: pair.title, route: pair.route, why: pair.why }]
         : [],
     ),
@@ -404,16 +407,41 @@ export function noteLines(notes: PictureNotes): string[] {
 }
 
 /**
+ * The first pages of `plan` whose images fit in one post (`MAX_POSTED_IMAGES`), and how many images are
+ * left out; a page is shown whole or not at all.
+ */
+export function capPlan(plan: readonly PagePicturePair[]): {
+  readonly shown: PagePicturePair[];
+  readonly more: number;
+} {
+  const shown: PagePicturePair[] = [];
+  let used = 0;
+  for (const pair of plan) {
+    const count = postedImages([pair]).length;
+    if (used + count > MAX_POSTED_IMAGES) break;
+    shown.push(pair);
+    used += count;
+  }
+  return { shown, more: postedImages(plan).length - used };
+}
+
+/**
  * The pull request's Pictures section, its images at `sha` on `repo`; empty with nothing to show or say.
- * A route with no before shows its after alone; the notes say why.
+ * A route with no before shows its after alone; the notes say why. `more` counts the images left out.
  */
 export function picturesSection(
   repo: string,
   sha: string,
   plan: readonly PagePicturePair[],
   notes: PictureNotes = { same: [], afterOnly: [], loading: [], stepsFailed: [] },
+  more = 0,
 ): string {
-  const lines = noteLines(notes);
+  const lines = [
+    ...noteLines(notes),
+    ...(more > 0
+      ? [`${String(more)} more ${more === 1 ? 'picture is' : 'pictures are'} in 10db.`]
+      : []),
+  ];
   if (plan.length === 0 && lines.length === 0) return '';
   const cell = (picture: PlannedPicture | null, kind: 'Before' | 'After'): string =>
     picture === null

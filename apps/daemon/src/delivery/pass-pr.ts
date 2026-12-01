@@ -43,6 +43,7 @@ import { readPrTemplate } from './pr-template';
 import {
   imagePath,
   pageScreensOf,
+  capPlan,
   picturePlan,
   pictureNotes,
   picturesSection,
@@ -314,9 +315,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     const { pass, project } = placeOf(passId);
     if (!project.prPictures) return '';
     const pages = signedOffTasks(db, passId).map((task) => pageScreensOf(db, task));
-    const plan = picturePlan(pages);
+    const planned = picturePlan(pages);
     const notes = pictureNotes(pages);
-    if (plan.length === 0) return picturesSection(repo, '', plan, notes);
+    const { shown: plan, more } = capPlan(planned);
+    if (plan.length === 0) return picturesSection(repo, '', plan, notes, more);
     try {
       const email = await deps.gh.noreplyEmail(ghCall(deps, signal));
       const files = postedImages(plan).map((image) => ({
@@ -334,7 +336,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         `10db-pictures/${pass.id}`,
         pushCall(deps, signal),
       );
-      return picturesSection(repo, sha, plan, notes);
+      return picturesSection(repo, sha, plan, notes, more);
     } catch (error) {
       deps.logger.warn(
         { passId, error: message(error) },
