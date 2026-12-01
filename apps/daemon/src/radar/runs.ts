@@ -150,7 +150,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       const projects =
         'all' in body.projects
           ? listActiveProjects(state.db)
-          : body.projects.ids.map((id) => getProject(state.db, id));
+          : [...new Set(body.projects.ids)].map((id) => getProject(state.db, id));
       const first = projects[0];
       if (first === undefined)
         throw new InvalidError('Add a project before asking Radar to check one.');
@@ -219,10 +219,12 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
     run: dtoOf,
 
     recover() {
-      for (const id of listUnsettledResearchRuns(state.db))
-        state.write((ctx) =>
+      for (const id of listUnsettledResearchRuns(state.db)) {
+        const failed = state.write((ctx) =>
           failResearchRun(ctx, id, 'The daemon restarted before the run finished'),
         );
+        if (failed) notify(id);
+      }
     },
 
     startFailed(conversationId, message) {
