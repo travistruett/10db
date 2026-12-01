@@ -67,6 +67,14 @@ function locate(page: Page, target: StoryTarget): Locator {
   return page.getByTestId(target.testId);
 }
 
+/**
+ * The text a page shows, from its aria snapshot: the snapshot's `/url:` lines are link targets, which the
+ * frames never draw, and every route in them reads as a file path to the outbound scan.
+ */
+export function shownText(aria: string): string {
+  return aria.replace(/^\s*- \/url:.*$/gm, '');
+}
+
 /** The step's target, when it has one. */
 function targetOf(step: StoryStep): StoryTarget | null {
   return step.action === 'goto' ? null : (step.target ?? null);
@@ -209,7 +217,7 @@ export async function runSteps(
       const aria = await page
         .locator('body')
         .ariaSnapshot({ timeout: Math.min(STEP_TIMEOUT_MS, afterLeft) });
-      if (input.flagged(aria)) return stopped(n, StoryFailure.Flagged);
+      if (input.flagged(shownText(aria))) return stopped(n, StoryFailure.Flagged);
       let box: Box | null = null;
       if (input.frames) {
         const drawLeft = until - clock.now().getTime();
@@ -241,7 +249,7 @@ export async function runSteps(
       const timeout = Math.min(STEP_TIMEOUT_MS, left);
       // The result frame is the page as it is now: it is scanned like a step's page before it is drawn.
       const aria = await page.locator('body').ariaSnapshot({ timeout });
-      if (input.flagged(aria)) return stopped(total, StoryFailure.Flagged);
+      if (input.flagged(shownText(aria))) return stopped(total, StoryFailure.Flagged);
       const result = await drawFrame(
         page,
         { n: null, of: total, caption: last.caption },

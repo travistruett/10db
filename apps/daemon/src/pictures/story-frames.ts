@@ -1,8 +1,10 @@
 import type { ScreenViewport } from '@10db/contracts';
-import gifenc from 'gifenc';
+import * as gifenc from 'gifenc';
 import type { DecodedPicture } from './picture-diff.js';
 
-const { applyPalette, GIFEncoder, quantize } = gifenc;
+// Node loads gifenc's CommonJS build, whose names are on `default`; a bundler or vite gives them directly.
+const { applyPalette, GIFEncoder, quantize } =
+  typeof gifenc.GIFEncoder === 'function' ? gifenc : gifenc.default;
 
 // A story step's picture: the window the step is drawn in, the outline and caption the browser
 // overlays, and the GIF the shots become. The caption is agent text drawn into a signed-in page, so

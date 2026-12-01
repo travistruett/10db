@@ -1,5 +1,5 @@
-// gifenc ships no types; this declares only what story-frames.ts uses. Its CommonJS build has no
-// detectable named exports, so Node's own loader gives them only on the default export.
+// gifenc ships no types; this declares only what story-frames.ts uses. Under Node's own loader
+// its CommonJS build has its names on `default`, so both forms are declared.
 declare module 'gifenc' {
   export type Palette = number[][];
   export interface GifWriter {
