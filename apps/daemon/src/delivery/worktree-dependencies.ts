@@ -104,6 +104,8 @@ export type DependencyRefresh =
       readonly blockedHosts: readonly string[];
       /** Set by the retry after a failed install left the copy broken: what that install left unresolved. */
       readonly leftBroken?: string;
+      /** The pnpm (`10.25.0`) the project pins when none of its major is installed here, so the install ran another. */
+      readonly unmetPnpmPin?: string;
     }
   /** Shutdown stopped the install. */
   | { readonly kind: 'aborted' };
@@ -187,7 +189,13 @@ export interface WorktreeDependenciesDeps {
   resolvePnpm(
     env: Readonly<Record<string, string>>,
     checkouts: readonly string[],
+    pin?: string | null,
   ): Promise<string | null>;
+  /**
+   * The exact pnpm the package's `packageManager` field pins, read from the base's commit (never a copy's
+   * working tree); `resolvePnpm` prefers an installed pnpm of its major. Without it no pin applies.
+   */
+  readonly pnpmPin?: (project: ProjectDto, packageDir: string) => Promise<string | null>;
   /**
    * The version of that pnpm, or null when it can't be read. Without it, a copy made by another pnpm
    * is told from the daemon's only by the install that fails on it.
@@ -240,7 +248,8 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         }.log`,
       );
       const checkouts = [...new Set([...deps.checkouts(), worktree])];
-      const pnpm = await deps.resolvePnpm(env, checkouts);
+      const pin = (await deps.pnpmPin?.(project, packageDir)) ?? null;
+      const pnpm = await deps.resolvePnpm(env, checkouts, pin);
       if (pnpm === null) {
         const tail =
           "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.";
@@ -278,6 +287,12 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       // checkout the builder installed with their own pnpm), or from another store, starts over, as
       // the first install of a copy does, which works. Sources are not touched.
       const version = (await deps.pnpmVersion?.(pnpm, env)) ?? null;
+      // The pin's major isn't installed anywhere trustworthy, so the install runs another major's pnpm and
+      // may fail on the lockfile it wrote; a failure says so.
+      const unmetPin =
+        pin !== null && version !== null && version.split('.', 1)[0] !== pin.split('.', 1)[0]
+          ? pin
+          : null;
       const templates = deps.templates;
       const key = templates === undefined ? null : templateKey(path, version);
       // A cut makes the template of its new copy's install and removes those no checkout uses.
@@ -391,6 +406,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
             tail: result.tail,
             logPath: result.logPath,
             blockedHosts: result.blockedHosts,
+            ...(unmetPin === null ? {} : { unmetPnpmPin: unmetPin }),
           };
         return {
           kind: 'installed',

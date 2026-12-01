@@ -218,7 +218,9 @@ export async function cutPassCopy(
           PassCopyStep.Install,
           steps.installed.timedOut
             ? "the packages didn't finish installing"
-            : "the packages didn't install",
+            : steps.installed.unmetPnpmPin === undefined
+              ? "the packages didn't install"
+              : `the packages didn't install: the project pins pnpm@${steps.installed.unmetPnpmPin}, which isn't installed on this Mac`,
           loginOutputTail(steps.installed.tail),
         );
       case 'made': {
