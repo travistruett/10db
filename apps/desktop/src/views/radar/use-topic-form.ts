@@ -279,6 +279,12 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     const clean = normalised(field, value, server);
     // Enter and then the blur it causes name the same value once.
     if (!work.claim(field, JSON.stringify(clean))) return;
+    // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
+    // later write to the field shows and Save Topic never writes the old text back.
+    if (same(clean, server[field])) {
+      setEdits((now) => without(now, [field]));
+      return;
+    }
     const next = patchBetween(server, { ...server, [field]: clean });
     if (Object.keys(next).length === 0) return;
     void send(next);

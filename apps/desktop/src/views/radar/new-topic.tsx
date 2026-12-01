@@ -23,6 +23,7 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { AskClaude } from './ask-claude-drawer';
 import { PinnedBarPage } from './pinned-bar-page';
+import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
 import { TopicFormFields } from './topic-form';
 import { DraftBar } from './topic-form-bar';
@@ -70,6 +71,8 @@ function Loaded({
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
   const [asking, setAsking] = useState(false);
+  // Ask Claude takes the panel's width while it is open, as Sessions' list folds while a Plan is.
+  useFoldRadarPanel(asking);
   const [confirming, setConfirming] = useState(false);
   const [runId, setRunId] = useState<ResearchRunId | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
