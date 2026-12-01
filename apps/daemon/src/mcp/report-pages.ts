@@ -1,4 +1,14 @@
-import { PageRoute, REPORTED_ROUTES_MAX, routeUrl, type AppUrl } from '@10db/contracts';
+import {
+  PageRoute,
+  REPORTED_ROUTES_MAX,
+  routeUrl,
+  StoryStatus,
+  type AppUrl,
+  type PageStory,
+  type StoryAnswer,
+  type StoryStep,
+  type StoryTarget,
+} from '@10db/contracts';
 import { keptRoute, pageRouteLoads } from '../pictures';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages": what
@@ -60,4 +70,68 @@ export function judgeReportedRoutes(input: {
     }
   }
   return { accepted: [...new Set(accepted)], refused };
+}
+
+/** The strings of a target a page's text could match: what the outbound scan reads. */
+function targetStrings(target: StoryTarget | undefined): string[] {
+  if (target === undefined) return [];
+  if ('role' in target) return [target.name];
+  if ('label' in target) return [target.label];
+  if ('text' in target) return [target.text];
+  return [target.testId];
+}
+
+/** Why a step may not run, in a fixed sentence that never quotes what the step holds; null when it may. */
+function refusalOfStep(
+  step: StoryStep,
+  areaRoutes: readonly string[],
+  flagged: (text: string) => boolean,
+): string | null {
+  if (step.action === 'goto' && keptRoute(areaRoutes, step.route) === null)
+    return "its route is not a page area's route";
+  if (flagged(step.caption)) return 'the outbound scan flagged its caption';
+  if ((step.action === 'fill' || step.action === 'select') && flagged(step.value))
+    return 'the outbound scan flagged its value';
+  const target = 'target' in step ? step.target : undefined;
+  if (targetStrings(target).some(flagged)) return 'the outbound scan flagged its target';
+  return null;
+}
+
+/**
+ * Judges a call's stories: a story is kept when it starts on a kept route and every step stays on the
+ * page areas and carries no text the outbound scan flags. The agent's steps drive the builder's signed-in
+ * browser, so a refusal names only the step's number and kind, never the text it held.
+ */
+export function judgeStories(input: {
+  readonly stories: readonly PageStory[];
+  readonly accepted: readonly string[];
+  readonly areaRoutes: readonly string[];
+  readonly flagged: (text: string) => boolean;
+}): {
+  readonly kept: { readonly route: string; readonly steps: readonly StoryStep[] }[];
+  readonly refused: StoryAnswer[];
+} {
+  const kept: { route: string; steps: readonly StoryStep[] }[] = [];
+  const refused: StoryAnswer[] = [];
+  for (const story of input.stories) {
+    const refuse = (why: string): void => {
+      refused.push({ route: story.route, status: StoryStatus.Refused, steps: [], why });
+    };
+    const route = keptRoute(input.areaRoutes, story.route);
+    if (route === null || !input.accepted.includes(route)) {
+      refuse('The story starts on a route that is not kept for this call: name it in routes too.');
+      continue;
+    }
+    let why: string | null = null;
+    for (const [index, step] of story.steps.entries()) {
+      const reason = refusalOfStep(step, input.areaRoutes, input.flagged);
+      if (reason !== null) {
+        why = `Step ${String(index + 1)} (${step.action}): ${reason}.`;
+        break;
+      }
+    }
+    if (why !== null) refuse(why);
+    else kept.push({ route, steps: story.steps });
+  }
+  return { kept, refused };
 }

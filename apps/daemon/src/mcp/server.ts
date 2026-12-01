@@ -343,6 +343,14 @@ export function createMcpHandler(deps: McpDeps): (req: Request) => Promise<Respo
     if (tools === null) return Response.json({ error: 'unauthorized' }, { status: 401 });
 
     const server = new McpServer({ name: '10db', version: '0.1.0' });
+    // What a carried story rehearsal came to is told to its lane in its next tool answer.
+    const laneId = isLaneSession(session) ? session.workstreamId : null;
+    const storyNotes = (): { type: 'text'; text: string }[] => {
+      const lines = laneId === null ? [] : (deps.pictures?.takeStoryNotes(laneId) ?? []);
+      return lines.length === 0
+        ? []
+        : [{ type: 'text' as const, text: `10db: ${lines.join(' ')}` }];
+    };
     for (const tool of tools) {
       server.registerTool(
         tool.name,
@@ -368,14 +376,20 @@ export function createMcpHandler(deps: McpDeps): (req: Request) => Promise<Respo
                     data: image.data,
                     mimeType: image.mediaType,
                   })),
+                  ...storyNotes(),
                 ],
               };
             }
-            return { content: [{ type: 'text' as const, text: JSON.stringify(output) }] };
+            return {
+              content: [{ type: 'text' as const, text: JSON.stringify(output) }, ...storyNotes()],
+            };
           } catch (error) {
             return {
               isError: true,
-              content: [{ type: 'text' as const, text: errorText(error, deps, tool.name, args) }],
+              content: [
+                { type: 'text' as const, text: errorText(error, deps, tool.name, args) },
+                ...storyNotes(),
+              ],
             };
           }
         },

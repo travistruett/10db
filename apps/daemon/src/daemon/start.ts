@@ -1241,13 +1241,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // Started once recovery is through; a launch before then waits for no before picture.
   let pictures: Pictures | null = null;
   // The on-demand pictures of a Design review and `check_design`, which run well after the pictures start.
-  const picturesNow: Pick<Pictures, 'shootNow' | 'drawMockup' | 'bytesOf'> = {
+  const picturesNow: Pick<
+    Pictures,
+    'shootNow' | 'drawMockup' | 'bytesOf' | 'rehearse' | 'takeStoryNotes'
+  > = {
     shootNow: (input) =>
       pictures?.shootNow(input) ?? Promise.reject(new Error('Pictures have not started yet')),
     drawMockup: (projectId, html) =>
       pictures?.drawMockup(projectId, html) ??
       Promise.reject(new Error('Pictures have not started yet')),
     bytesOf: (sha256) => pictures?.bytesOf(sha256) ?? 0,
+    rehearse: (reportId, waitMs) =>
+      pictures?.rehearse(reportId, waitMs) ??
+      Promise.reject(new Error('Pictures have not started yet')),
+    takeStoryNotes: (workstreamId) => pictures?.takeStoryNotes(workstreamId) ?? [],
   };
   let preview: Preview | null = null;
   // Set where the pass apps are made, which is after the install's own wiring.

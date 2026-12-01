@@ -25,7 +25,13 @@
   starts ahead of every other request, since its task's launch waits on it only so long, then the first rehearsal;
   a story request (a rehearsal on the live page, a replay on the finished one) is never deferred: the queue's
   `CaptureStep.dropped` names every one it declines, replaces (a newer story of the same report or task) or
-  removes, and a before asked while a story loads aborts it and requeues it right behind the before; an after dropped by a
+  removes, and a before asked while a story loads aborts it and requeues it right behind the before; a rehearsal (`rehearse`, asked by `report_pages`) plays the reported story on the task's live page
+  through `PageCamera.playStory` with no frames, in the project's first viewport and theme, signed in as an after is
+  (a pass page's own copy, a Your-folder task's shared app, a separate copy's own app when the project serves one
+  per copy); a task in a local copy is not rehearsed (its replay runs when the copy ships). The result is kept with
+  `keepStoryRehearsal` (discarded when a newer story replaced it); a rehearsal that outlives the tool call's wait
+  is carried and told to the lane as a note, and the turn ending, the session ending, a take-out, an address
+  change or a stop drop it; an after dropped by a
   refused browser or a stop is logged, and once a fetch works after a refusal the last hour's missed afters are
   asked again,
   `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus:

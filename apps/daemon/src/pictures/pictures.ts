@@ -15,10 +15,14 @@ import {
   REPORTED_ROUTES_MAX,
   PassTurnId,
   ProjectId,
+  RehearsalOutcome,
   ScreenKind,
   PictureVerdict,
   ScreenTheme,
   SignInCheckState,
+  STORY_FAILURE_TEXT,
+  StoryFailure,
+  StoryStatus,
   TaskId,
   TaskMessageAuthor,
   TaskStatus,
@@ -33,8 +37,11 @@ import {
   type ProjectDto,
   type ScreenViewport,
   type SignInCheckDto,
+  type StoryAnswer,
+  type StoryRehearsal,
   type TaskDto,
   type TaskScreenDto,
+  type TaskPageReportId,
   type TaskScreenId,
   type TaskScreensDto,
   type PreviewSignInDto,
@@ -49,6 +56,8 @@ import {
   getPassTurn,
   getPictureVerdict,
   getProject,
+  getTaskPageReport,
+  keepStoryRehearsal,
   getTask,
   getTaskScreenRow,
   getWorkstream,
@@ -84,7 +93,7 @@ import type { EventBus, StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { beforeAllowed, wroteBefore, type TaskActivity } from './before-rule';
-import type { PageCamera, Shot } from './camera';
+import type { PageCamera, Shot, StoryPlay } from './camera';
 import {
   CAPTURE_IDLE,
   captureStep,
@@ -103,6 +112,7 @@ import {
 } from './picture-files';
 import { runCopyApp } from './copy-app';
 import { devUiOrigins } from '../screens';
+import { scanOutbound } from '../stakeholders';
 import { copyOfPass, copyOfTask, passOfTask, taskInLocalCopy } from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
@@ -329,6 +339,14 @@ export interface Pictures {
    * dev login when none is. The shell reads the kept cookies itself; this answers no credential.
    */
   signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto>;
+  /**
+   * Rehearses a reported story at once, on the task's live page: answers when the run ends or after
+   * `waitMs`, whichever is first. A run that is not done by then is carried: its result becomes a
+   * note for the task's lane (`takeStoryNotes`). Answers `not_rehearsed` with why when no run can be made.
+   */
+  rehearse(reportId: TaskPageReportId, waitMs: number): Promise<StoryAnswer>;
+  /** Hands out, once each, the notes of the lane's carried rehearsals; empty when there are none. */
+  takeStoryNotes(workstreamId: WorkstreamId): string[];
   /** The size of a kept picture's file by its hash; 0 when there is none. */
   bytesOf(sha256: string): number;
   screens(taskId: TaskId): TaskScreensDto;
@@ -396,6 +414,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const devLogins = new Map<ProjectId, string | null>();
   const copyApps = new Map<ProjectId, string | null>();
   const passStates = new Map<PassId, PassState>();
+  /** A rehearsal's waiter by its request: answered or noted exactly once. */
+  interface StoryWaiter {
+    readonly route: string;
+    readonly workstreamId: WorkstreamId;
+    readonly answer: (answer: StoryAnswer) => void;
+    /** The tool call's wait ran out: the result is a note for the lane instead of an answer. */
+    carried: boolean;
+    settled: boolean;
+    timer: NodeJS.Timeout | undefined;
+  }
+  const storyWaiters = new Map<CaptureRequest, StoryWaiter>();
+  const storyNotes = new Map<WorkstreamId, string[]>();
   /** Starts once the service is built; the checks of the dev login that run by themselves. */
   let schedule: SignInSchedule | null = null;
 
@@ -409,8 +439,227 @@ export function startPictures(deps: PicturesDeps): Pictures {
             'an after picture was dropped: the browser is not available or the daemon is stopping',
           );
     queue = s.queue;
+    for (const r of s.dropped) settleDropped(r, droppedWhy(event, r));
     if (s.abort) current?.abort.abort();
     releaseBeforeWaiters();
+  }
+
+  const notRehearsed = (route: string, why: string): StoryAnswer => ({
+    route,
+    status: StoryStatus.NotRehearsed,
+    steps: [],
+    why,
+  });
+
+  /** Why an event removed a story request, as a fixed sentence. */
+  function droppedWhy(event: CaptureEvent, request: CaptureRequest): string {
+    switch (event.kind) {
+      case 'ask':
+        if (queue.closed) return 'the daemon is stopping';
+        if (queue.browser === 'refused') return 'the browser is not available';
+        return event.request === request
+          ? 'the page is being abandoned'
+          : STORY_FAILURE_TEXT[StoryFailure.Superseded];
+      case 'turn_started':
+        return 'the turn ended';
+      case 'lane_idle':
+        return 'the turn ended';
+      case 'signing_off':
+        return 'the page was signed off';
+      case 'taken_out':
+        return 'the task left the page';
+      case 'app_changed':
+        return "the app's address changed";
+      case 'pass_holding':
+      case 'pass_dropped':
+        return 'the page is being abandoned';
+      case 'browser':
+        return 'the browser is not available';
+      case 'shutdown':
+        return 'the daemon is stopping';
+      case 'pass_released':
+      case 'start':
+      case 'done':
+        return STORY_FAILURE_TEXT[StoryFailure.Stopped];
+    }
+  }
+
+  /** Ends a waiter once: its answer to the waiting call, or, once carried, a note for the lane. */
+  function settleStory(
+    request: CaptureRequest,
+    answer: StoryAnswer,
+    note: (route: string) => string,
+  ): void {
+    const waiter = storyWaiters.get(request);
+    if (waiter === undefined || waiter.settled) return;
+    waiter.settled = true;
+    clearTimeout(waiter.timer);
+    storyWaiters.delete(request);
+    if (!waiter.carried) {
+      waiter.answer(answer);
+      return;
+    }
+    const lines = storyNotes.get(waiter.workstreamId) ?? [];
+    lines.push(note(waiter.route));
+    storyNotes.set(waiter.workstreamId, lines);
+  }
+
+  /** A story request the queue removed: its waiter is told it was not rehearsed (a replay has none yet). */
+  function settleDropped(request: CaptureRequest, why: string): void {
+    const waiter = storyWaiters.get(request);
+    if (waiter === undefined) return;
+    settleStory(request, notRehearsed(waiter.route, why), (route) => notRehearsedNote(route));
+  }
+
+  const notRehearsedNote = (route: string): string =>
+    `The story for ${route} was not rehearsed; it is replayed when the task is done.`;
+
+  function noteOf(route: string, rehearsal: StoryRehearsal): string {
+    if (rehearsal.outcome === RehearsalOutcome.Passed)
+      return `The story for ${route}: passed (${String(rehearsal.steps.length)} steps).`;
+    const failed = rehearsal.steps.find((r) => !r.ok);
+    if (rehearsal.outcome === RehearsalOutcome.Failed && failed !== undefined)
+      return `The story for ${route}: step ${String(failed.step)} failed${
+        failed.why === null ? '' : `: ${STORY_FAILURE_TEXT[failed.why]}`
+      }.`;
+    return notRehearsedNote(route);
+  }
+
+  /** Runs a rehearsal on the task's live page and keeps its result with the story it ran. */
+  async function playRehearsal(request: CaptureRequest, signal: AbortSignal): Promise<void> {
+    // Read as a call: an await may abort it between two reads.
+    const aborted = (): boolean => signal.aborted;
+    const { reportId } = request;
+    if (reportId === undefined || !storyWaiters.has(request)) return;
+    const fail = (why: string): void => {
+      settleStory(request, notRehearsed(storyWaiters.get(request)?.route ?? '', why), (route) =>
+        notRehearsedNote(route),
+      );
+    };
+    const row = getTaskPageReport(db, reportId);
+    const project = getProject(db, request.projectId);
+    const task = getTask(db, request.taskId);
+    if (row.story === null || row.storyAt === null) {
+      fail('the story was taken away');
+      return;
+    }
+    const port = await awaitPort(signal);
+    if (port === null || aborted()) return;
+    if (request.passId === null && shootableAddress(project.id, port) === null) {
+      fail("the project has no app address, or it names 10db's own port");
+      return;
+    }
+    const opened = await openSite(ScreenKind.After, task, request.passId, project, port, signal);
+    if (!opened.ok) {
+      if (opened.why !== null) fail(opened.why);
+      return;
+    }
+    const { site } = opened;
+    let { storageState } = opened;
+    const { viewport, theme } = firstOfMatrix(project);
+    const play = (state: StorageState | null): Promise<StoryPlay> =>
+      siteStands(site, project.id, port, task.id, request.passId)
+        ? deps.camera.playStory({
+            appUrl: site.appUrl,
+            route: row.route,
+            steps: row.story ?? [],
+            areaRoutes: pageAreaRoutes(project.areas),
+            viewport,
+            theme,
+            storageState: state,
+            devUi: devUiFor(site.appUrl, port),
+            fixedTime: deps.clock.now(),
+            frames: false,
+            flagged: (text) => scanOutbound(text).length > 0,
+            signal,
+          })
+        : Promise.reject(new Error("The app address changed or names 10db's own port"));
+    let played = await play(storageState);
+    if (played.elsewhere && project.devLoginCommand !== null) {
+      if (!siteStands(site, project.id, port, task.id, request.passId)) {
+        fail("the app's address changed");
+        return;
+      }
+      storageState = await runSignIn(project, signal, site);
+      if (aborted()) return;
+      if (storageState === null) {
+        fail('the browser could not be signed in again');
+        return;
+      }
+      played = await play(storageState);
+    }
+    if (aborted()) return;
+    const outcome = played.cameraFailed
+      ? RehearsalOutcome.NotRehearsed
+      : played.ok
+        ? RehearsalOutcome.Passed
+        : RehearsalOutcome.Failed;
+    const rehearsal: StoryRehearsal = {
+      storyAt: row.storyAt,
+      outcome,
+      steps: [...played.steps],
+      why:
+        played.why !== null
+          ? STORY_FAILURE_TEXT[played.why]
+          : played.cameraFailed
+            ? STORY_FAILURE_TEXT[StoryFailure.BrowserOff]
+            : null,
+      at: deps.state.now(),
+    };
+    const kept = deps.state.write((ctx) => keepStoryRehearsal(ctx, { reportId, rehearsal }));
+    if (!kept) {
+      fail(STORY_FAILURE_TEXT[StoryFailure.Superseded]);
+      return;
+    }
+    settleStory(
+      request,
+      { route: row.route, status: outcome, steps: rehearsal.steps, why: rehearsal.why },
+      (route) => noteOf(route, rehearsal),
+    );
+  }
+
+  async function rehearse(reportId: TaskPageReportId, waitMs: number): Promise<StoryAnswer> {
+    retryRefusedFetch(false);
+    syncBrowser();
+    const row = getTaskPageReport(db, reportId);
+    const task = getTask(db, row.taskId);
+    const project = getProject(db, task.projectId);
+    const no = (why: string): StoryAnswer => notRehearsed(row.route, why);
+    if (project.appUrl === null) return no('the project has no app address');
+    if (queue.browser === 'refused' || queue.closed) return no('the browser is not available');
+    if (inLocalCopy(task))
+      return no('the task works in a local copy; the story is replayed when the copy ships');
+    if (row.story === null || row.story.length === 0) return no('the report has no story');
+    const request: CaptureRequest = {
+      kind: StoryRun.Rehearsal,
+      projectId: project.id,
+      passId: passOfTask(db, task.id),
+      taskId: task.id,
+      turnId: row.turnId,
+      reportId,
+    };
+    return new Promise<StoryAnswer>((resolve) => {
+      const waiter: StoryWaiter = {
+        route: row.route,
+        workstreamId: row.workstreamId,
+        answer: resolve,
+        carried: false,
+        settled: false,
+        timer: undefined,
+      };
+      waiter.timer = setTimeout(() => {
+        if (waiter.settled) return;
+        waiter.carried = true;
+        resolve({
+          route: row.route,
+          status: queue.loading === request ? StoryStatus.Rehearsing : StoryStatus.Queued,
+          steps: [],
+          why: null,
+        });
+      }, waitMs);
+      storyWaiters.set(request, waiter);
+      ask(request);
+    });
   }
 
   /** A waiting launch goes on once no before of its task waits or loads. */
@@ -492,8 +741,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     queue = s.queue;
     if (s.started === null) return;
     const request = s.started;
-    // Story requests end at once until the driver runs them.
-    if (!isScreenRequest(request)) {
+    // A replay ends at once until the replay driver runs it.
+    if (request.kind === StoryRun.Replay) {
       apply({ kind: 'done' });
       pump();
       return;
@@ -502,7 +751,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const run = { request, abort, done: Promise.resolve() };
     current = run;
     let kept = 0;
-    run.done = capture(request, abort.signal)
+    run.done = (
+      isScreenRequest(request)
+        ? capture(request, abort.signal)
+        : playRehearsal(request, abort.signal).then(() => 0)
+    )
       .then((n) => {
         kept = n;
       })
@@ -924,6 +1177,61 @@ export function startPictures(deps: PicturesDeps): Pictures {
     return getProject(db, projectId).copyAppCommand !== null && !onDaemon(site.appUrl, port);
   }
 
+  /** The daemon's API port once it listens; null when `signal` aborts first (a shutdown before it listens). */
+  function awaitPort(signal: AbortSignal): Promise<number | null> {
+    return Promise.race([
+      deps.daemonPort,
+      new Promise<null>((resolve) => {
+        signal.addEventListener('abort', () => {
+          resolve(null);
+        });
+        if (signal.aborted) resolve(null);
+      }),
+    ]);
+  }
+
+  type OpenedSite =
+    | {
+        readonly ok: true;
+        readonly site: PictureSite;
+        readonly storageState: StorageState | null;
+      }
+    /** `why` is null when the run was stopped; `warn` when the app would not start. */
+    | { readonly ok: false; readonly why: string | null; readonly warn: boolean };
+
+  /**
+   * Where a request's page is shot or played: its site, with the app up and the browser signed in as
+   * the project's dev login when it has one. A stack that is down is brought up first.
+   */
+  async function openSite(
+    kind: ScreenKind,
+    task: TaskDto,
+    passId: PassId | null,
+    project: ProjectDto,
+    port: number,
+    signal: AbortSignal,
+  ): Promise<OpenedSite> {
+    const stopped = { ok: false, why: null, warn: false } as const;
+    // Read as a call: an await may abort it between two reads.
+    const aborted = (): boolean => signal.aborted;
+    const site = await resolveSite(kind, task.id, passId, project, port, signal);
+    if (aborted()) return stopped;
+    if (site === null) return { ok: false, why: 'there is no app to shoot', warn: false };
+    const up = await appUp(project.id, signal, site);
+    if (aborted()) return stopped;
+    if (!up.up) return { ok: false, why: up.why, warn: true };
+    let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
+    if (storageState === null && project.devLoginCommand !== null) {
+      if (!siteStands(site, project.id, port, task.id, passId))
+        return { ok: false, why: 'the app address changed', warn: false };
+      storageState = await runSignIn(project, signal, site);
+      if (aborted()) return stopped;
+      if (storageState === null)
+        return { ok: false, why: 'the browser could not be signed in', warn: false };
+    }
+    return { ok: true, site, storageState };
+  }
+
   /** Takes the request's pictures and keeps them; answers how many rows it kept. */
   async function capture(
     asked: CaptureRequest & { readonly kind: ScreenKind },
@@ -941,16 +1249,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       log.info({ taskId: task.id, kind: request.kind, why }, 'no picture taken');
       return 0;
     };
-    // A shutdown before the API listens ends the wait.
-    const port = await Promise.race([
-      deps.daemonPort,
-      new Promise<null>((resolve) => {
-        signal.addEventListener('abort', () => {
-          resolve(null);
-        });
-        if (signal.aborted) resolve(null);
-      }),
-    ]);
+    const port = await awaitPort(signal);
     if (port === null || stopped()) return 0;
     // A pass page's picture needs only its copy's app, which resolveSite finds.
     if (request.passId === null && shootableAddress(project.id, port) === null)
@@ -987,29 +1286,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
       return skip(why);
     }
     noAfterWhy.delete(task.id);
-    const site = await resolveSite(request.kind, task.id, request.passId, project, port, signal);
-    if (stopped()) return 0;
-    if (site === null) return skip('there is no app to shoot');
-    const { appUrl } = site;
-    const copyId = site.copy?.copyId ?? null;
-    // A stack that is down is brought up first; one that won't start skips the pictures, as a dead one did.
-    const up = await appUp(project.id, signal, site);
-    if (stopped()) return 0;
-    if (!up.up) {
+    const opened = await openSite(request.kind, task, request.passId, project, port, signal);
+    if (!opened.ok) {
+      if (opened.why === null) return 0;
+      if (!opened.warn) return skip(opened.why);
       log.warn(
-        { taskId: task.id, kind: request.kind, why: up.why },
+        { taskId: task.id, kind: request.kind, why: opened.why },
         'no picture taken: the app did not start',
       );
       return 0;
     }
-    let storageState = readStorageState(deps.dataDir, project.id, copyId);
-    if (storageState === null && project.devLoginCommand !== null) {
-      if (!siteStands(site, project.id, port, task.id, request.passId))
-        return skip('the app address changed');
-      storageState = await runSignIn(project, signal, site);
-      if (stopped()) return 0;
-      if (storageState === null) return skip('the browser could not be signed in');
-    }
+    const { site } = opened;
+    const { appUrl } = site;
+    let { storageState } = opened;
     let signedInAgain = false;
     const shots: Omit<ScreenToKeep, 'keptSha'>[] = [];
     const judged = pageRoute(project, task);
@@ -1504,8 +1793,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // A stopped turn may have left the page half done, as a new one may.
     [EventType.PassTurnEnded]: (event) => {
       const taskId = TaskId.safeParse(event.data['taskId']);
-      if (taskId.success && event.data['ending'] !== PassTurnEnding.Ready)
+      if (!taskId.success) return;
+      if (event.data['ending'] !== PassTurnEnding.Ready)
         apply({ kind: 'turn_started', taskId: taskId.data });
+      apply({ kind: 'lane_idle', taskId: taskId.data });
+    },
+    // A lane whose session ended runs nothing more on its page: its rehearsals are dropped.
+    [EventType.SessionEnded]: (event) => {
+      const runId = WorkstreamId.safeParse(event.data['workstreamId']);
+      if (runId.success) apply({ kind: 'lane_idle', taskId: getWorkstream(db, runId.data).taskId });
     },
     [EventType.PassPageReady]: (event) => {
       const passId = PassId.safeParse(event.entityId);
@@ -2033,6 +2329,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       } catch {
         throw new NotFoundError('task screen', screenId);
       }
+    },
+    rehearse,
+    takeStoryNotes(workstreamId) {
+      const lines = storyNotes.get(workstreamId) ?? [];
+      storyNotes.delete(workstreamId);
+      return lines;
     },
     async dropPass(passId) {
       const running = current !== null && current.request.passId === passId ? current.done : null;
