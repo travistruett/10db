@@ -16,6 +16,8 @@ export const EventType = {
   TaskMessageAdded: 'task.message_added',
   /** A picture of the task's page was kept (`TaskScreenAddedData`). */
   TaskScreenAdded: 'task.screen_added',
+  /** A file or a link was attached to a task or removed from it; `entityId` is the task. */
+  TaskAttachmentsChanged: 'task.attachments_changed',
   /** A Workbench pass opened in Your folder; `data.batchId` names its batch. */
   PassOpened: 'pass.opened',
   /**

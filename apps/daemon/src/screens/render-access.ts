@@ -114,6 +114,12 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A kept screenshot is for the conversation's transcript, not for a screen.",
   '/tasks/:taskId/linear-posts':
     "A task's Linear updates are for the task's drawer, not for a screen.",
+  '/tasks/:taskId/attachments':
+    "A task's attached files are for the task's drawer and its lanes, not for a screen.",
+  '/tasks/:taskId/attachments/:attachmentId/thumbnail':
+    "An attached file's thumbnail shows what the builder handed a task, kept to the task's drawer.",
+  '/tasks/:taskId/links':
+    "A task's linked files name paths in the builder's home, kept to the task's drawer.",
   '/tasks/:taskId/screens':
     "A picture of the builder's app is for the UI Workbench and the drawer, not for a screen.",
   '/tasks/:taskId/design-checks':

@@ -126,6 +126,11 @@ import {
   SelfUpdateInput,
   SelfUpdateWaitInput,
   SHAPE_FILE_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
+  AttachmentQuery,
+  TaskAttachmentId,
+  TaskLinkId,
+  TaskLinkInput,
   OneWayPathsDto,
   PassId,
   PassJoinRequest,
@@ -473,12 +478,22 @@ const TASK_THREAD_PATH = /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^
 // A builder's message carries its pictures in the one request, and a little over so the service can
 // name the limit.
 const messageBodyLimit = bodyLimit({ maxSize: TASK_MESSAGE_PICTURES_MAX_BYTES + 1024 * 1024 });
+const ATTACHMENT_PATH = /^\/tasks\/[^/]+\/attachments$/;
+// An attached file streams to disk and is counted as it goes (`receiveToPart`), so this limit reads only
+// the length a request declares; Hono's would hold an undeclared body in memory whole.
+const attachmentBodyLimit: MiddlewareHandler = async (c, next) => {
+  if (Number(c.req.header('content-length') ?? '0') > ATTACHMENT_MAX_BYTES + 1024)
+    throw new HTTPException(413, { message: 'The file is over the limit of 100 MB' });
+  await next();
+};
 const limitBody: MiddlewareHandler = (c, next) =>
   (SHAPE_FILE_PATH.test(c.req.path)
     ? fileBodyLimit
     : TASK_THREAD_PATH.test(c.req.path)
       ? messageBodyLimit
-      : bodyLimiter)(c, next);
+      : ATTACHMENT_PATH.test(c.req.path)
+        ? attachmentBodyLimit
+        : bodyLimiter)(c, next);
 
 /** A builder's message as a multipart form: a `text` part and a `picture` part for each picture. */
 const TaskMessageForm = z.object({
@@ -2908,6 +2923,69 @@ export function createApp(deps: ApiDeps) {
         );
       },
     )
+    // A task's attached files: the body is the file's bytes, streamed to disk, never read whole.
+    .post(
+      '/tasks/:taskId/attachments',
+      validator('query', (value): AttachmentQuery => AttachmentQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.addTaskAttachment(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('query').name,
+            // No body is an empty file, which the service refuses by name.
+            c.req.raw.body ?? new Blob([]).stream(),
+          ),
+          201,
+        ),
+    )
+    .get('/tasks/:taskId/attachments', (c) =>
+      c.json(deps.services.listTaskAttachments(TaskId.parse(c.req.param('taskId')))),
+    )
+    .delete('/tasks/:taskId/attachments/:attachmentId', (c) => {
+      deps.services.removeTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A small PNG of a picture or a PDF's first page, made once and kept by the file's hash.
+    .get('/tasks/:taskId/attachments/:attachmentId/thumbnail', async (c) =>
+      c.body(
+        await deps.services.taskAttachmentThumbnail(
+          TaskId.parse(c.req.param('taskId')),
+          TaskAttachmentId.parse(c.req.param('attachmentId')),
+        ),
+        200,
+        PICTURE_HEADERS,
+      ),
+    )
+    .post('/tasks/:taskId/attachments/:attachmentId/open', async (c) => {
+      await deps.services.openTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A task's linked files and folders: paths in the builder's home that sessions read in place.
+    .get('/tasks/:taskId/links', (c) =>
+      c.json(deps.services.listTaskLinks(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post(
+      '/tasks/:taskId/links',
+      validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          201,
+        ),
+    )
+    .delete('/tasks/:taskId/links/:linkId', (c) => {
+      deps.services.removeTaskLink(
+        TaskId.parse(c.req.param('taskId')),
+        TaskLinkId.parse(c.req.param('linkId')),
+      );
+      return c.body(null, 204);
+    })
     .post('/tasks/:taskId/stop', async (c) => {
       await deps.services.stopPage(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);

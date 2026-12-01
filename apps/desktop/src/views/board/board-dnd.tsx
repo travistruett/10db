@@ -23,6 +23,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Box, VisuallyHidden } from '@mantine/core';
 import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ATTACH_KEY_ATTRIBUTE } from '../../attach';
 import { columnKeyId, type LayoutColumn } from './board-layout';
 import { dragRefusal, dropTarget, type DropTarget } from './drop-rules';
 
@@ -58,6 +59,8 @@ function SortableCard({
     <li
       ref={sortable.setNodeRef}
       aria-label={task.title}
+      // Files dropped on the card attach to its task (the Board's `AttachTarget` reads the key).
+      {...{ [ATTACH_KEY_ATTRIBUTE]: task.id }}
       style={{
         position: 'relative',
         transform: CSS.Transform.toString(sortable.transform),

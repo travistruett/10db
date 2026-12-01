@@ -8,6 +8,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { IconPaperclip } from '@tabler/icons-react';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { ciResult } from './ci-line';
 import { EvalMarkerLines } from './eval-marker';
@@ -98,6 +99,9 @@ export function cardSummary(
     landing ? `${landing}.` : null,
     task.status === TaskStatus.Cancelled ? 'Cancelled.' : null,
     task.linearUnlinked === true ? 'Not linked to a Linear issue.' : null,
+    task.attachmentCount === undefined
+      ? null
+      : `${String(task.attachmentCount)} attached ${task.attachmentCount === 1 ? 'file' : 'files'}.`,
     state ? (state.line.endsWith('.') ? state.line : `${state.line}.`) : null,
     state?.detail ? `Reason: ${state.detail.replace(/\.$/, '')}.` : null,
     sentBack ? `${sentBack}.` : null,
@@ -261,6 +265,13 @@ export function TaskCard({
         ) : null}
         <EvalMarkerLines markers={evalMarkers} />
         <IndicatorRow indicators={indicators} />
+        {task.attachmentCount === undefined ? null : (
+          // The count is the task row's own: the files are read only when the drawer opens.
+          <Group gap={4} c="dimmed" data-testid="task-card-attachments" aria-hidden>
+            <IconPaperclip size={14} stroke={1.5} />
+            <Text size="xs">{task.attachmentCount}</Text>
+          </Group>
+        )}
         {/* The Inbox link and the tracker link are laid over this space by the board, outside the card's button. */}
         {startNote?.inbox || task.external != null ? <div style={{ height: 20 }} /> : null}
       </Stack>

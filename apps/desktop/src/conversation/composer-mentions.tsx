@@ -8,7 +8,7 @@ import {
   type MentionRenderSuggestionInput,
 } from '@mantine/core';
 import { IconFile } from '@tabler/icons-react';
-import type { ClipboardEvent, KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import { z } from 'zod';
 import { COMMAND_MENTION, FILE_MENTION } from './mention-text';
 
@@ -121,7 +121,6 @@ export interface ComposerInputProps {
   readonly disabled: boolean;
   readonly inputRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null> | undefined;
   readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  readonly onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
 
 export function ComposerInput({
@@ -135,7 +134,6 @@ export function ComposerInput({
   disabled,
   inputRef,
   onKeyDown,
-  onPaste,
 }: ComposerInputProps) {
   const files = mentions?.files;
   const commands = mentions?.commands ?? null;
@@ -163,7 +161,6 @@ export function ComposerInput({
         onChange={({ value: next }) => {
           onValue(next);
         }}
-        onPaste={onPaste}
         onKeyDown={onKeyDown}
       >
         {files === undefined ? null : (

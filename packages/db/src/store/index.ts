@@ -11,6 +11,7 @@ export * from './board-columns';
 export * from './card-runs';
 export * from './claims';
 export * from './conversation-files';
+export * from './task-attachments';
 export * from './conversation-items';
 export * from './chats';
 export * from './conversations';
