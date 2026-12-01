@@ -179,7 +179,9 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   a page area only when a file the task's run changed (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts`
   over `run-commits.ts`, handed in because pictures imports nothing of delivery) matches the area's globs
   (`areaMatches`), plus the routes its agent reported; with no list (git could not say) only the reported routes.
-  Befores, turn pictures and a pass page's after still take every page area the task names. `report_pages` is
+  Befores, turn pictures and a pass page's after still take every page area the task names. A local copy's late
+  before (asked at Done, from the shared app that still runs the old code) also takes the run's reported routes,
+  a QA step's flows included, and is asked while any of its routes has no settled before. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.
 - The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
   pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
