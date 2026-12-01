@@ -4,6 +4,7 @@ import { sandboxedMcpServer } from '../../test/sandboxed-mcp';
 import {
   interruptReceipt,
   mapSdkMessage,
+  planUsageOf,
   resetsAtToDate,
   SUMMARY_CHARS,
   toHookOutput,
@@ -471,6 +472,43 @@ describe('interruptReceipt', () => {
     ['no receipt from a Claude Code that does not advertise one', undefined, null],
   ])('reports %s', (_name, answer, receipt) => {
     expect(interruptReceipt(answer)).toEqual(receipt);
+  });
+});
+
+describe('planUsageOf', () => {
+  const answer = (
+    rateLimits: NonNullable<Parameters<typeof planUsageOf>[0]>['rate_limits'],
+    available = true,
+  ) => ({ rate_limits_available: available, rate_limits: rateLimits });
+
+  it('reads each known window as a share from 0 to 1, with its reset', () => {
+    expect(
+      planUsageOf(
+        answer({
+          five_hour: { utilization: 12.5, resets_at: '2026-11-30T15:00:00.000Z' },
+          seven_day: { utilization: 40, resets_at: null },
+          seven_day_opus: { utilization: null, resets_at: null },
+        }),
+      ),
+    ).toEqual({
+      type: 'plan_usage',
+      windows: [
+        { limitType: 'five_hour', utilization: 0.125, resetsAt: new Date('2026-11-30T15:00:00Z') },
+        { limitType: 'seven_day', utilization: 0.4, resetsAt: null },
+      ],
+    });
+  });
+
+  it.each([
+    ['no plan limits apply', answer(null, false)],
+    ['the answer has no windows', answer(null)],
+    [
+      'every window is empty',
+      answer({ five_hour: null, seven_day: { utilization: null, resets_at: null } }),
+    ],
+    ['a utilization is out of range', answer({ seven_day: { utilization: 140, resets_at: null } })],
+  ])('reports nothing when %s', (_name, response) => {
+    expect(planUsageOf(response)).toBeNull();
   });
 });
 

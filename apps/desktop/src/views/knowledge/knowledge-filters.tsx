@@ -1,34 +1,16 @@
-import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH, KnowledgeScope } from '@10db/contracts';
-import { SegmentedControl, Select, Stack, TextInput } from '@mantine/core';
-import { IconSearch } from '@tabler/icons-react';
-import { SCOPE_ALL_PROJECTS, SCOPE_THIS_PROJECT } from './knowledge-labels';
+import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH } from '@10db/contracts';
+import { Group, Pill, SegmentedControl, Stack, TextInput, TreeSelect } from '@mantine/core';
+import { IconFolder, IconLeaf, IconSearch } from '@tabler/icons-react';
+import { isParentNode, scopeTree } from './knowledge-scope-tree';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
-import { areaScopeLabel } from './knowledge-areas';
 
 export interface FilterState {
-  readonly scope: KnowledgeScope | null;
-  readonly area: string | null;
+  /** The ticked nodes of the scope tree (`scopeNarrowing` says what they mean); none is any scope. */
+  readonly picked: readonly string[];
   readonly q: string;
 }
 
-export const NO_FILTERS: FilterState = { scope: null, area: null, q: '' };
-
-const ALL = 'all';
-const AREA_PREFIX = 'area:';
-
-/** The one select holds All projects, This project and each area, so "one area" is a choice like the others. */
-function scopeValue(f: FilterState): string {
-  if (f.scope === KnowledgeScope.Area && f.area !== null) return `${AREA_PREFIX}${f.area}`;
-  return f.scope ?? ALL;
-}
-
-function scopeFrom(value: string | null): Pick<FilterState, 'scope' | 'area'> {
-  if (value === KnowledgeScope.You) return { scope: KnowledgeScope.You, area: null };
-  if (value === KnowledgeScope.Project) return { scope: KnowledgeScope.Project, area: null };
-  if (value?.startsWith(AREA_PREFIX))
-    return { scope: KnowledgeScope.Area, area: value.slice(AREA_PREFIX.length) };
-  return { scope: null, area: null };
-}
+export const NO_FILTERS: FilterState = { picked: [], q: '' };
 
 export interface ShelfChoice {
   readonly shelf: KnowledgeShelf;
@@ -45,6 +27,8 @@ export interface ListControls {
   readonly shelf: KnowledgeShelf;
   readonly onShelf: (next: KnowledgeShelf) => void;
   readonly filters: FilterState;
+  /** The project's name, the scope tree's middle node. */
+  readonly projectName: string;
   readonly areas: readonly string[];
   readonly onFilters: (next: FilterState) => void;
 }
@@ -89,28 +73,36 @@ export function ShelfSearchFilter({ controls }: { readonly controls: ListControl
   );
 }
 
-/** The Scope column's filter: All projects, This project or one area. */
+/** The Scope column's filter: a tree of All Projects, this project and its areas, any of them ticked. */
 export function ScopeFilter({ controls }: { readonly controls: ListControls }) {
-  const { filters, areas, onFilters } = controls;
+  const { filters, projectName, areas, onFilters } = controls;
   return (
-    <Select
+    <TreeSelect
       aria-label="Scope"
+      placeholder="Any Scope"
       size="xs"
-      w={200}
-      allowDeselect={false}
-      checkIconPosition="right"
+      w={240}
+      mode="checkbox"
+      checkedStrategy="parent"
+      defaultExpandAll
+      expandOnClick={false}
+      clearable
+      clearButtonProps={{ 'aria-label': 'Clear scope' }}
+      data={scopeTree(projectName, areas)}
+      value={[...filters.picked]}
+      onChange={(picked) => {
+        onFilters({ ...filters, picked });
+      }}
+      renderPill={({ node, onRemove, disabled, readOnly }) => (
+        <Pill withRemoveButton={!readOnly} onRemove={onRemove} disabled={disabled ?? false}>
+          <Group gap={4} wrap="nowrap">
+            {isParentNode(node.value) ? <IconFolder size={12} /> : <IconLeaf size={12} />}
+            {node.label}
+          </Group>
+        </Pill>
+      )}
       // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
       comboboxProps={{ withinPortal: false }}
-      data={[
-        { value: ALL, label: 'Any Scope' },
-        { value: KnowledgeScope.You, label: SCOPE_ALL_PROJECTS },
-        { value: KnowledgeScope.Project, label: SCOPE_THIS_PROJECT },
-        ...areas.map((name) => ({ value: `${AREA_PREFIX}${name}`, label: areaScopeLabel(name) })),
-      ]}
-      value={scopeValue(filters)}
-      onChange={(next) => {
-        onFilters({ ...filters, ...scopeFrom(next) });
-      }}
     />
   );
 }

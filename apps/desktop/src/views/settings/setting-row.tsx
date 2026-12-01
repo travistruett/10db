@@ -41,6 +41,8 @@ export function SettingsCard({
   readonly help?: ReactNode;
   /** The section's one action, at the title's right. */
   readonly action?: ReactNode;
+  /** Words Settings search matches besides the title. For a title built at run time, which the index can't read, each is its own result; an empty list keeps the element out of search. */
+  readonly searchTerms?: readonly string[];
   readonly children: ReactNode;
 }) {
   // Rows hidden by a condition render as null; Children.toArray drops them, so no divider doubles up.
@@ -79,6 +81,8 @@ export interface SettingRowProps {
   readonly stacked?: boolean;
   /** What belongs to the row, shown under its text and control across the full width. */
   readonly below?: ReactNode;
+  /** Words Settings search matches besides the label. For a label built at run time, which the index can't read, each is its own result; an empty list keeps the element out of search. */
+  readonly searchTerms?: readonly string[];
 }
 
 /** The control a row's description belongs to: its input, or the group of radios. */

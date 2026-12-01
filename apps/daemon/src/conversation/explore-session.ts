@@ -192,6 +192,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       // A turn's text is in its `message` events; a conversation keeps none of these.
       case 'activity':
       case 'compacted':
+      case 'plan_usage':
       case 'judge_denied':
         return;
     }

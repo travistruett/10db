@@ -143,20 +143,27 @@ export function clampKnowledgeSearch(text: string): string {
   return text.slice(0, end);
 }
 
+/** A query parameter that may repeat: one value or several, read as a list without duplicates. */
+function repeatable<V extends string>(item: z.ZodType<V>) {
+  return z
+    .union([item, z.array(item)])
+    .optional()
+    .transform((v): V[] => (v === undefined ? [] : [...new Set(typeof v === 'string' ? [v] : v)]));
+}
+
 /**
- * The query string of `GET /projects/:projectId/knowledge`. `kind` may repeat, and the list holds
- * what any of them names. With no `sort`, a search answers the best match first and a list without
+ * The query string of `GET /projects/:projectId/knowledge`. `kind`, `scope` and `area` may repeat, and
+ * the list holds what any of them names: a `scope` of `you` or `project` names that scope's records, an
+ * `area` the records scoped to that area, and `scope=area` with no `area` every area's. No `scope` and
+ * no `area` is any scope. With no `sort`, a search answers the best match first and a list without
  * one the newest first; a `sort` applies with a search too, ties going to the newest.
  */
 export const KnowledgeListQuery = z.strictObject({
   q: z.string().trim().max(KNOWLEDGE_SEARCH_MAX_LENGTH).optional(),
   match: z.enum(SearchMatch).optional(),
-  kind: z
-    .union([KnowledgeListKind, z.array(KnowledgeListKind)])
-    .optional()
-    .transform((v): KnowledgeListKind[] => (v === undefined ? [] : [...new Set([v].flat())])),
-  scope: z.enum(KnowledgeScope).optional(),
-  area: AreaName.optional(),
+  kind: repeatable(KnowledgeListKind),
+  scope: repeatable(z.enum(KnowledgeScope)),
+  area: repeatable(AreaName),
   shelf: z.enum(KnowledgeListShelf).default(KnowledgeListShelf.Current),
   sort: z.enum(KnowledgeSort).optional(),
   dir: z.enum(SortDirection).default(SortDirection.Asc),
