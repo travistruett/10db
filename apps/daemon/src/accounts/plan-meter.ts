@@ -57,6 +57,56 @@ export interface PlanMeter<S extends string = string> {
 export interface PlanReading {
   readonly limitType: string;
   readonly utilization: number;
+  /** When the window resets, as the reading reports it; null when it does not say. */
+  readonly resetsAt: Date | null;
+}
+
+/**
+ * How far a window's reset time must move for the readings to belong to different windows. A real
+ * reset moves it by a whole window (five hours at least), so a smaller move is the same window.
+ */
+const RESET_MOVE_MS = 60 * 60 * 1000;
+
+/** With no reset time to compare, only a fall to under this part of the last reading is a reset. */
+const RESET_FALL_WITHOUT_TIME = 0.5;
+
+interface WindowReading {
+  readonly utilization: number;
+  readonly resetsAt: Date | null;
+}
+
+/**
+ * How much a reading adds to the window since the last one, and whether it becomes the new last.
+ * Readings come from every session's own process and land in no set order, and the meter may serve a
+ * cached value, so a fall within one window is a stale reading: it adds nothing and leaves the higher
+ * value as the last, so the next real rise is not counted twice. A fall is a reset only when the
+ * reset time moved on (or, without reset times, when it falls to under half).
+ */
+function riseOf(
+  before: WindowReading | undefined,
+  now: WindowReading,
+): { rise: number; next: WindowReading } {
+  if (before === undefined) return { rise: 0, next: now };
+  const moved =
+    before.resetsAt === null || now.resetsAt === null
+      ? null
+      : now.resetsAt.getTime() - before.resetsAt.getTime();
+  // Taken before the window last reset: it says nothing about this one.
+  if (moved !== null && moved <= -RESET_MOVE_MS) return { rise: 0, next: before };
+  const reset =
+    moved === null
+      ? now.utilization < before.utilization * RESET_FALL_WITHOUT_TIME
+      : moved >= RESET_MOVE_MS;
+  if (reset) return { rise: Math.max(0, now.utilization), next: now };
+  if (now.utilization <= before.utilization)
+    return {
+      rise: 0,
+      next: { utilization: before.utilization, resetsAt: before.resetsAt ?? now.resetsAt },
+    };
+  return {
+    rise: now.utilization - before.utilization,
+    next: { utilization: now.utilization, resetsAt: now.resetsAt ?? before.resetsAt },
+  };
 }
 
 interface WindowShare {
@@ -74,8 +124,8 @@ interface MeteredSession {
 
 interface MeteredAccount<S> {
   readonly sessions: Set<S>;
-  /** Each window's last utilization. */
-  readonly last: Map<string, number>;
+  /** Each window's last reading, the highest seen since it last reset. */
+  readonly last: Map<string, WindowReading>;
 }
 
 export function createPlanMeter<S extends string = string>(): PlanMeter<S> {
@@ -108,38 +158,36 @@ export function createPlanMeter<S extends string = string>(): PlanMeter<S> {
       const session = sessions.get(sessionId);
       if (session !== undefined) session.weight = Math.max(session.weight, weighted);
     },
-    read(accountId, { limitType, utilization }) {
+    read(accountId, { limitType, utilization, resetsAt }) {
       const account = accounts.get(accountId);
       if (account === undefined) return [];
-      const before = account.last.get(limitType);
-      account.last.set(limitType, utilization);
+      const { rise, next } = riseOf(account.last.get(limitType), { utilization, resetsAt });
+      account.last.set(limitType, next);
       const running = [...account.sessions].flatMap((id) => {
         const session = sessions.get(id);
         return session === undefined ? [] : [session];
       });
-      // A fall is a reset: what the window holds now was used since.
-      const rise =
-        before === undefined
-          ? 0
-          : Math.max(0, utilization < before ? utilization : utilization - before);
       const present = running.filter((s) => s.windows.has(limitType));
       const used = present.map((s) =>
         Math.max(0, s.weight - (s.windows.get(limitType)?.mark ?? 0)),
       );
       const totalUsed = used.reduce((sum, w) => sum + w, 0);
       let left = rise;
-      present.forEach((session, i) => {
-        const window = session.windows.get(limitType);
-        if (window === undefined) return;
-        // The last one takes the remainder, so the shares add up to the rise exactly.
-        const part =
-          i === present.length - 1
-            ? left
-            : rise * (totalUsed === 0 ? 1 / present.length : (used[i] ?? 0) / totalUsed);
-        left -= part;
-        window.rise += part;
-        window.mark = session.weight;
-      });
+      // A reading that moved nothing (a stale one, or a coarse meter that has not ticked) leaves the
+      // marks where they were, so the tokens used meanwhile still count when the meter next moves.
+      if (rise > 0)
+        present.forEach((session, i) => {
+          const window = session.windows.get(limitType);
+          if (window === undefined) return;
+          // The last one takes the remainder, so the shares add up to the rise exactly.
+          const part =
+            i === present.length - 1
+              ? left
+              : rise * (totalUsed === 0 ? 1 / present.length : (used[i] ?? 0) / totalUsed);
+          left -= part;
+          window.rise += part;
+          window.mark = session.weight;
+        });
       // A session with no entry yet starts from this reading, not charged for what came before it.
       for (const session of running)
         if (!session.windows.has(limitType))

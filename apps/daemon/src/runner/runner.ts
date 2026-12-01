@@ -5179,6 +5179,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               planMeter.read(ctl.accountId, {
                 limitType: window.limitType,
                 utilization: window.utilization,
+                resetsAt: window.resetsAt,
               }),
             );
             if (shares.length === 0) break;

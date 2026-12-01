@@ -12,8 +12,13 @@ A Claude plan session's `sessions.limit_share` is read from the plan's own usage
   from 0 to 1).
 - The runner's per-daemon `PlanMeter` (`accounts/plan-meter.ts`) sees every reading by every session on an account.
   Each rise of a window since its previous reading is split among the sessions running in that interval, by the
-  weighted tokens each used since that reading. A fall is a reset, so the rise is the new value. When no session used
-  tokens the split is equal. Shares of an interval add up to its rise exactly. The ceiling window is `seven_day`, else
+  weighted tokens each used since the window last moved. Readings come from each session's own process, land in no
+  set order and may be cached, so a fall with a new `resets_at` (moved by an hour or more; a real reset moves it by a
+  whole window) is a reset and its rise is the new value, while a fall in the same window is a stale reading: it
+  charges nothing and keeps the higher value, so the next rise is not counted twice. A reading whose `resets_at` is
+  an hour or more earlier is from before the last reset and is ignored. Without `resets_at` on both readings, only a
+  fall to under half is a reset. A reading that moves nothing leaves each session's token mark where it was. When no
+  session used tokens the split is equal. Shares of an interval add up to its rise exactly. The ceiling window is `seven_day`, else
   the longest (`ceilingLimit`).
 - A rise before a window's first reading, after its last, or while no session ran belongs to no session. A session
   that joins mid-interval takes the next reading as its baseline. The last session to leave an account clears its
