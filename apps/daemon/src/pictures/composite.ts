@@ -6,6 +6,7 @@ import {
 } from '@10db/contracts';
 import type { TaskScreenRow } from '@10db/db';
 import { ariaCaption } from './aria-caption';
+import { declaredTexts, liveMasks } from './live-text';
 import { planCrop, type CropPlan } from './change-crop';
 import { compositeHtml, type CompositeSide } from './composite-html';
 import { comparePages, decodePicture, type DecodedPicture } from './picture-diff';
@@ -80,12 +81,20 @@ function changeOf(before: TaskScreenRow, after: TaskScreenRow, io: CompositeIo):
     beforePicture.width === before.viewport.width && afterPicture.width === after.viewport.width
       ? new Set([...before.motionCells, ...after.motionCells])
       : new Set<number>();
-  const found = comparePages(beforePicture, afterPicture, motion);
+  const found = comparePages(
+    beforePicture,
+    afterPicture,
+    motion,
+    liveMasks(before.liveBoxes, after.liveBoxes),
+  );
   const words = textChanged(before, after);
   if (found.clusters.length === 0 && !words) return null;
   const caption =
     words && before.ariaText !== null && after.ariaText !== null
-      ? ariaCaption(before.ariaText, after.ariaText)
+      ? ariaCaption(before.ariaText, after.ariaText, {
+          before: declaredTexts(before.liveBoxes),
+          after: declaredTexts(after.liveBoxes),
+        })
       : null;
   // Two looks changed alike when their words and the shape of their clusters agree, the shape as shares of the width.
   const share = (n: number): number => Math.round((n / found.width) * 20);
