@@ -3133,6 +3133,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     clock,
     logger: logger.child({ component: 'copy-setup' }),
+    ledgers:
+      ledgerSweep && sandboxRoots
+        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+        : null,
   });
   const passCopyDeps: PassCopyDeps = {
     apps: passApps,

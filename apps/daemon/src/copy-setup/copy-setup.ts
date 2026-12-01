@@ -29,6 +29,7 @@ import type { Git } from '../git';
 import { isSecretFileName } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
+import { openPreviewLedger, type PreviewLedgers } from '../preview';
 import { firstRoutedPage, runCopyApp, type SignInDeps } from '../pictures';
 import { appStatusAt, freePort } from '../preview';
 import type { Runner } from '../runner';
@@ -77,6 +78,8 @@ export interface CopySetupDeps {
   /** The status a page answers with, null for none; a real look by default. */
   readonly statusAt?: (appUrl: string, route: string) => Promise<number | null>;
   readonly freePort?: (preferred: number | null) => Promise<number>;
+  /** Where the app a check starts is remembered, so it is ended and a dead daemon's is reaped; null keeps none. */
+  readonly ledgers?: PreviewLedgers | null;
   /** Waits `ms` unless `signal` aborts first; a timer by default. */
   readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly timing?: Partial<CopySetupTiming>;
@@ -242,6 +245,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         batchId: pass.batchId,
         copyId,
         command,
+        appPort: passCopyFacts(db, passId).appPort,
         signal,
       })
       .catch((error: unknown) => {
@@ -382,6 +386,11 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     ];
   }
 
+  const stoppedAfter = async (end: () => Promise<void>): Promise<CopySetupOutcome> => {
+    await end();
+    return { kind: 'stopped' };
+  };
+
   /** 10db's own run of the handed app command in the fresh copy; saves the commands only when it answers. */
   async function check(
     passId: PassId,
@@ -399,7 +408,22 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         problem: `${project.name}'s copy has no folder to check`,
         tried: [],
       };
+    // The app the check starts is the check's: it is ended before the copy is taken down or the pass starts it.
+    const ledger = deps.ledgers
+      ? openPreviewLedger(deps.ledgers, (failure, error) => {
+          deps.logger.warn(
+            { passId, failure, err: errorText(error) },
+            'a setup check ledger failed',
+          );
+        })
+      : null;
+    let release: (() => Promise<void>) | undefined;
+    const endApp = async (): Promise<void> => {
+      await ledger?.end();
+      await release?.().catch(() => undefined);
+    };
     const unhealthy = async (why: string, tail: string): Promise<CopySetupOutcome> => {
+      await endApp();
       await runTeardown(passId, handed.teardownCommand, signal);
       if (isStopped(signal)) return { kind: 'stopped' };
       await restore();
@@ -416,12 +440,24 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       { copyId: facts.copyId, folder, appUrl: null },
       deps.daemonPort(),
       signal,
-      { port: facts.appPort, envFiles: await envFilesOf(project.repoPath, pass.startSha, folder) },
+      {
+        port: facts.appPort,
+        envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
+        onSpawn: (pid) => {
+          void ledger?.track(pid);
+        },
+      },
     );
-    if (isStopped(signal)) return { kind: 'stopped' };
+    if (ran.ok) release = ran.release;
+    if (isStopped(signal)) {
+      await endApp();
+      return { kind: 'stopped' };
+    }
     if (!ran.ok) return unhealthy(ran.problem, ran.output);
-    if (!(await answers(ran.appUrl, firstRoutedPage(project), signal)))
-      return isStopped(signal) ? { kind: 'stopped' } : unhealthy("the app didn't answer", '');
+    const up = await answers(ran.appUrl, firstRoutedPage(project), signal);
+    if (!up)
+      return isStopped(signal) ? stoppedAfter(endApp) : unhealthy("the app didn't answer", '');
+    await endApp();
 
     const keepsTeardown = project.copyTeardownCommand !== null;
     deps.state.write((w) => {
