@@ -841,7 +841,7 @@ describe('the lockfile a frozen install is given', () => {
   it('leaves the pnpmfile checksum out for the run and puts the lockfile back, only when frozen', () => {
     const frozen = installCommand('/p/pnpm', 'frozen', 'app');
     expect(frozen).toContain("grep -v '^pnpmfileChecksum:'");
-    expect(frozen).toContain(`trap 'cp "$lock" pnpm-lock.yaml' EXIT`);
+    expect(frozen).toContain(`trap 'cp "$lock" pnpm-lock.yaml; rm -f "$lock"' EXIT`);
     expect(installCommand('/p/pnpm', 'update')).not.toContain('pnpmfileChecksum');
   });
 });
