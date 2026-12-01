@@ -17,3 +17,4 @@
   `findingTaskDefaults`, the one place a task's title, criteria and area come from when the builder changes none.
 - A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
   open.
+- A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.

@@ -19,6 +19,7 @@ export interface RadarRoutes {
   start(body: StartResearchRunBody): ResearchRunDto;
   list(): ResearchRunDto[];
   detail(id: ResearchRunId): ResearchRunDetailDto;
+  finding(id: ResearchFindingId): ResearchFindingDto;
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;

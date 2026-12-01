@@ -3,6 +3,7 @@ import {
   FindingSize,
   FindingState,
   Rigor,
+  rigorAtLeast,
   ChatTitleSource,
   cutTitle,
   InvalidError,
@@ -51,6 +52,7 @@ export interface RadarTriageDeps {
 export interface RadarTriage {
   runs(): ResearchRunDto[];
   detail(id: ResearchRunId): { run: ResearchRunDto; findings: ResearchFindingDto[] };
+  finding(id: ResearchFindingId): ResearchFindingDto;
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
@@ -59,12 +61,15 @@ export interface RadarTriage {
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
 
-/** The rigor a finding's size asks for, as the builder's own vocabulary: Core is security, git, recovery. */
-const RIGOR_OF_SIZE: Readonly<Record<FindingSize, Rigor>> = {
-  [FindingSize.Small]: Rigor.Light,
-  [FindingSize.Feature]: Rigor.Standard,
-  [FindingSize.Core]: Rigor.Careful,
-};
+/**
+ * A finding's size is research output, so it only raises rigor: a Core finding makes a task Careful when the
+ * project's default is lower, and any other size leaves the project's default alone.
+ */
+function rigorFor(size: FindingSize, projectDefault: Rigor): Rigor | undefined {
+  return size === FindingSize.Core && !rigorAtLeast(projectDefault, Rigor.Careful)
+    ? Rigor.Careful
+    : undefined;
+}
 
 export function createRadarTriage(
   deps: RadarTriageDeps,
@@ -132,6 +137,10 @@ export function createRadarTriage(
       };
     },
 
+    finding(id) {
+      return toResearchFindingDto(requireResearchFinding(state.db, id));
+    },
+
     task(id, body) {
       return once(id, async () => {
         const { finding, run } = actionable(id);
@@ -141,11 +150,13 @@ export function createRadarTriage(
         const area = body.area ?? defaults.area;
         if (area === '' || !project.areas.some((a) => a.name === area))
           throw new InvalidError(`${project.name} has no area "${area}" to put the task in.`);
+        const rigor = rigorFor(finding.size, project.defaultRigor);
+        const rigorOf = rigor === undefined ? {} : { rigor };
         const made = await deps.services.createTask(project.id, {
           title: body.title ?? defaults.title,
           // The finding's own words are research output: they reach the lane only inside the labelled block.
           description: `## From a Radar finding (research output)\n\n${untrustedFindingBlock(dto, run.input)}`,
-          rigor: RIGOR_OF_SIZE[finding.size],
+          ...rigorOf,
           acceptanceCriteria: body.criteria ?? defaults.criteria,
           areas: [area],
         });

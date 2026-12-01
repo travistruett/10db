@@ -743,6 +743,11 @@ export function createApp(deps: ApiDeps) {
         ? c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id'))))
         : c.json({ error: 'not_implemented' }, 501),
     )
+    .get('/radar/findings/:id', (c) =>
+      deps.radar
+        ? c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .post(
       '/radar/findings/:id/task',
       validator('json', (value): FindingTaskBody => FindingTaskBody.parse(value)),

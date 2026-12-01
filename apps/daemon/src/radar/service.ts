@@ -61,6 +61,7 @@ export function createRadar(deps: RadarDeps): Radar {
         requireResearchRun(deps.state.db, id);
         return triage.detail(id);
       },
+      finding: (id) => triage.finding(id),
       task: (id, body) => triage.task(id, body),
       notDoing: (id, body) => triage.notDoing(id, body),
       principle: (id, body) => triage.principle(id, body),
