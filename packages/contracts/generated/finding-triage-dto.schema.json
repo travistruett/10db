@@ -1,0 +1,237 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "finding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^rfn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^rrn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "act",
+            "try",
+            "watch"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "lenses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "ux",
+              "security",
+              "cost",
+              "speed",
+              "reliability",
+              "flow"
+            ]
+          }
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "feature",
+            "core"
+          ]
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "whatChanged": {
+          "type": "string"
+        },
+        "whereItTouches": {
+          "type": "string"
+        },
+        "ifYouDo": {
+          "type": "string"
+        },
+        "ifYouDont": {
+          "type": "string"
+        },
+        "nextStep": {
+          "type": "string"
+        },
+        "evidencePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "projectId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "primary",
+                  "lead",
+                  "yours"
+                ]
+              },
+              "date": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "url",
+              "title",
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "tasked",
+            "decided",
+            "principled",
+            "discussing",
+            "not_doing",
+            "watching"
+          ]
+        },
+        "taskId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decisionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^dec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "principleId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^pri_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chatId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^cht_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reopenWhen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "id",
+        "runId",
+        "verdict",
+        "title",
+        "lenses",
+        "size",
+        "confidence",
+        "whatChanged",
+        "whereItTouches",
+        "ifYouDo",
+        "ifYouDont",
+        "nextStep",
+        "evidencePaths",
+        "projectId",
+        "sources",
+        "state",
+        "taskId",
+        "decisionId",
+        "principleId",
+        "chatId",
+        "reopenWhen",
+        "actedAt",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "finding"
+  ],
+  "additionalProperties": false
+}

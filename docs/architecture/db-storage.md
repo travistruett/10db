@@ -240,3 +240,17 @@ these stores. Add a line here when a migration adds or changes a store.
   once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.
 - A pass's own copy, migration 0135 (spec `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §3, §6.4): `passes.copy_id` (null while the pass has no copy), `copy_state` (default `gone`), `copy_ever_ready`, `copy_failed_step`, `copy_problem`, `copy_tried` (json strings; a damaged list reads as empty), `copy_tail`, `app_port`, `app_url`, `teardown_command` and `teardown_sha` (pinned at the start commit), and a local close's landing as `land_step`, `land_base`, `land_candidate`, `land_attempt`, `land_wait`, `land_wait_detail` (json) and `land_retry_at`; `tasks.copy_setup_pass_id` names the pass whose copy a setup task prepares. `toPassDto` fills `copy` and takes the folder from the pass's batch (`worktree_path`). `store/passes.ts`: `patchPassCopy` writes only the fields given, sets `copy_ever_ready` when it writes `ready` and emits nothing (the caller emits `pass.changed`); `passOfBatch`, `passCopyFacts`, `getPassLanding` and `setPassLanding` read and write the rest; a damaged or half-written landing throws `PassCopyRowError` naming the pass.
 - A pass no longer records the folder's dirt, migration 0135: `pass_dirt` is dropped, since a pass runs in its own copy and never reads Your folder.
+
+## Radar
+
+- Radar runs and findings (`store/research.ts`, spec `docs/superpowers/specs/2026-11-30-10db-radar-design.md`):
+  `research_runs` holds one execution: its trigger, the input text (a link, a pasted report or a question), the
+  project ids it read (resolved at start; `all_projects` says the builder chose All), its Knowledge target
+  (`target_scope`, `target_project_id`), the account, its state (`queued`, `running`, `filed`, `failed`,
+  `cut_short`), start and end, the failure reason, the search mode, the conversation that ran it, and, once filed,
+  the report's `brief`, `claims` and `set_aside` as JSON. `research_findings` has one row per finding, with the
+  verdict, lenses, size, confidence, the four cause-and-effect texts, the next step, evidence paths, sources and
+  the triage state, and the links the triage made (`task_id`, `decision_id`, `principle_id`, `chat_id`,
+  `reopen_when`, `acted_at`). Links stay when a finding is reopened. `fileResearchReport` stores the report, its
+  findings and the `filed` state in one write; `triageResearchFinding` moves an open or discussing finding once
+  and a second action is a `ConflictError`; both emit `research.run_changed` and `research.finding_changed`.

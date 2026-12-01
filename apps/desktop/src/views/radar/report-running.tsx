@@ -1,0 +1,86 @@
+import type { ResearchRunDto } from '@10db/contracts';
+import { ResearchRunState } from '@10db/contracts';
+import { Box, Group, Paper, Skeleton, Stack, Text } from '@mantine/core';
+import { toolDoing, WorkingLine } from '../../conversation';
+import { useConversation, useConversationLive } from '../../daemon/conversation-queries';
+import { SKELETON_ON_PANEL } from '../../shell/page-loading';
+import { WhatYouAsked } from './what-you-asked';
+
+/** Three card shapes mark where the findings will go. */
+function FindingShapes() {
+  return (
+    <Stack gap="md" className={SKELETON_ON_PANEL} aria-hidden>
+      {[0, 1, 2].map((index) => (
+        <Paper key={index} variant="raised" radius="md" p="md">
+          <Stack gap="xs">
+            <Skeleton height={14} width="45%" />
+            <Skeleton height={10} width="30%" />
+            <Skeleton height={64} />
+          </Stack>
+        </Paper>
+      ))}
+    </Stack>
+  );
+}
+
+/** The working line over the run's session: a clock and the tool it is using now. */
+function RunWorking({ run }: { readonly run: ResearchRunDto }) {
+  const conversation = useConversation(run.conversationId);
+  const live = useConversationLive(run.conversationId);
+  const last = [...live.values()].at(-1);
+  const streaming =
+    last === undefined
+      ? null
+      : last.kind === 'agent_message'
+        ? 'text'
+        : last.kind === 'reasoning'
+          ? 'reasoning'
+          : 'tool';
+  const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
+  return conversation.data === undefined ? null : (
+    <Box mx={-16}>
+      <WorkingLine
+        conversation={conversation.data}
+        streaming={streaming}
+        startedAt={run.startedAt}
+        {...(tool === undefined ? {} : { tool })}
+      />
+    </Box>
+  );
+}
+
+/**
+ * A queued or running run: what was asked, the working line (a running run only), how long it usually takes,
+ * and where the findings will go. The report replaces it when it files.
+ */
+export function ReportRunning({
+  run,
+  queuedReason,
+}: {
+  readonly run: ResearchRunDto;
+  /** Why a queued run waits, in the queue's own words. */
+  readonly queuedReason: string | null;
+}) {
+  const queued = run.state === ResearchRunState.Queued;
+  return (
+    <Stack gap="lg">
+      <WhatYouAsked input={run.input} />
+      {queued ? (
+        <Text size="sm" c="dimmed">
+          {queuedReason ??
+            'Waiting: 10db’s own work is at today’s ceiling. It starts by itself when there’s room.'}
+        </Text>
+      ) : (
+        <Stack gap={4}>
+          <RunWorking run={run} />
+          <Group>
+            <Text size="xs" c="dimmed">
+              Usually about 4 minutes. You can leave: the Inbox tells you when the report is filed.
+            </Text>
+          </Group>
+        </Stack>
+      )}
+      <FindingShapes />
+    </Stack>
+  );
+}

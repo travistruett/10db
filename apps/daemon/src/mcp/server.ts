@@ -11,6 +11,9 @@ import {
   McpToolInputs,
   McpToolName,
   REPORTER_TOOL_DESCRIPTIONS,
+  RADAR_TOOL_DESCRIPTIONS,
+  RadarToolInputs,
+  RadarToolName,
   ReporterToolInputs,
   ReporterToolName,
   SaveCopySetupInput,
@@ -255,6 +258,22 @@ function reporterTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | n
   ];
 }
 
+/** A Radar run's one tool, `file_report`, for the run whose conversation the session is. */
+function radarTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null {
+  const { radar } = deps;
+  const { conversationId } = session;
+  if (radar === undefined || conversationId === null) return null;
+  const schema = RadarToolInputs[RadarToolName.FileReport];
+  return [
+    {
+      name: RadarToolName.FileReport,
+      description: RADAR_TOOL_DESCRIPTIONS[RadarToolName.FileReport],
+      schema,
+      run: (input) => Promise.resolve(radar.fileReport(conversationId, schema.parse(input))),
+    },
+  ];
+}
+
 /**
  * A Plan reviewer session's one tool: `report_finding`, stamped with its run's lens and held to its run's
  * efforts by the runs, whatever the call names.
@@ -280,6 +299,7 @@ function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[]
   const conv = getConversation(deps.state.db, session.conversationId);
   if (conv.ownerKind === ConversationOwnerKind.Reporter) return reporterTools(deps, session);
   if (conv.ownerKind === ConversationOwnerKind.Reviewer) return reviewerTools(deps, session);
+  if (conv.ownerKind === ConversationOwnerKind.Radar) return radarTools(deps, session);
   if (conv.ownerKind !== ConversationOwnerKind.Chat) return null;
   const chat: ChatSession = {
     // The owner id of a chat's conversation is a ChatId; parsed, as text read from the database.

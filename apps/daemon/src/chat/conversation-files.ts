@@ -41,6 +41,7 @@ export function createConversationFiles(deps: {
         throw new ConflictError(TASK_FILES_LATER);
       case ConversationOwnerKind.Reporter:
       case ConversationOwnerKind.Reviewer:
+      case ConversationOwnerKind.Radar:
         throw new ConflictError(REPORTER_FILES);
       case ConversationOwnerKind.Chat: {
         // A session on its own branch mentions the files of its worktree.
