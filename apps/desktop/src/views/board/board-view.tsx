@@ -52,6 +52,8 @@ import { BoardScroll, COLUMNS_MIN_HEIGHT } from './board-scroll';
 import { BoardSkeleton } from './board-skeleton';
 import { columnHint } from './column-hints';
 import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
+import { BoardSearchField } from './board-search-field';
+import { taskMatchesSearch } from './board-search';
 import { GoalLine, readyCountOf } from './goal-line';
 import { notifications } from '@mantine/notifications';
 import { AttachTarget } from '../../attach';
@@ -168,6 +170,8 @@ interface BoardColumnsProps {
   readonly onAddTask: () => void;
   /** The task a `?task=` link names: its drawer is open until the builder opens or closes another. */
   readonly linkedId: TaskId | null;
+  /** Every task of the project the drawer can open, whatever the search or Goal filter hides from the columns. */
+  readonly openable: readonly TaskDto[];
   /** Each goal's title, for the label on its tasks' cards. */
   readonly goalTitles: ReadonlyMap<GoalId, string>;
   /** Whether the Done column shows every finished task rather than its newest. */
@@ -188,6 +192,7 @@ function BoardColumns({
   started,
   onAddTask,
   linkedId,
+  openable,
   goalTitles,
   showAllDone,
   onShowAllDone,
@@ -211,7 +216,14 @@ function BoardColumns({
   // The link opens its task's drawer without a state change, so it works once the board has moved to
   // the task's project; `choice` takes over as soon as the builder opens or closes a drawer.
   const [choice, setChoice] = useState<{ readonly id: TaskId | null } | null>(null);
+  // A new link (a created task, a Recent Decisions row) takes over from the builder's earlier choice.
+  const [choiceFor, setChoiceFor] = useState(linkedId);
+  if (choiceFor !== linkedId) {
+    setChoiceFor(linkedId);
+    setChoice(null);
+  }
   const openId = choice ? choice.id : linkedId;
+  const { goal: linkedGoalId } = useSearch({ from: '/board' });
   // How many cards each column draws; a column grows by a page as its foot scrolls into view.
   const [drawn, setDrawn] = useState<Readonly<Record<string, number>>>({});
   const drawnOf = (column: LayoutColumn): number => {
@@ -235,6 +247,19 @@ function BoardColumns({
       if (at >= 0) drawAtLeast(column.key, at + 1);
     }
     setChoice({ id });
+    // The builder has already answered Discard, but the drawer reports its edits until it unmounts: clear them
+    // so the URL change below is not held by the router a second time.
+    guard.setDirty(false);
+    // A drawer the link opened keeps the link in step, so a reload does not reopen a task the builder closed.
+    if (linkedId !== null)
+      void navigate({
+        to: '/board',
+        search: {
+          ...(id === null ? {} : { task: id }),
+          ...(linkedGoalId === undefined ? {} : { goal: linkedGoalId }),
+        },
+        replace: true,
+      });
   };
   const batchOf = (ws: WorkstreamSummaryDto | undefined) =>
     ws?.batchId ? batchById.get(ws.batchId) : undefined;
@@ -242,7 +267,8 @@ function BoardColumns({
     const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;
     return boardRun(task, ws, batchOf(ws));
   };
-  const openTask = layout.flatMap((c) => c.tasks).find((t) => t.id === openId);
+  // Looked up among every task, so a search or Goal filter never unmounts a drawer mid-edit.
+  const openTask = openable.find((t) => t.id === openId);
   // A CI fix batch finds the root that holds the pull request's required checks among all of them.
   // The CI line names a fix by its task's title (CI-decides spec §5), so a fix batch carries that.
   const allBatches = withFixTaskTitles([...batchById.values()], workstreams);
@@ -596,6 +622,12 @@ export function BoardView() {
     error: null,
   });
   const [sheetOpen, sheet] = useDisclosure(false);
+  const [search, setSearch] = useState('');
+  const [searchProject, setSearchProject] = useState(project?.id);
+  if (searchProject !== project?.id) {
+    setSearchProject(project?.id);
+    setSearch('');
+  }
   const goals = useGoals(project?.id ?? null);
   // The goal the filter shows, by ID so it follows the refetched list. A link's `goal` starts the
   // filter (a Factory row opens the task among its goal's tasks); the Select clears or changes it
@@ -617,9 +649,10 @@ export function BoardView() {
   const goalTitles = new Map(goalList.map((g) => [g.goal.id, g.goal.title] as const));
   // Without the columns a parked card has nowhere to go, so it is left out rather than shown in a derived column.
   const shownTasks = columns.data ? taskList : taskList.filter((t) => t.boardColumnId === null);
-  const visibleTasks = filterGoal
+  const goalTasks = filterGoal
     ? shownTasks.filter((t) => t.goalId === filterGoal.goal.id)
     : shownTasks;
+  const visibleTasks = goalTasks.filter((t) => taskMatchesSearch(t, search));
   const layout = boardLayout(columns.data ?? [], visibleTasks);
   // Mounting every card is the slow part of opening the Board, and a navigation commits synchronously, so the
   // cards would hold the first paint. Deferred, the shell (title, header, skeleton) paints first and the cards
@@ -659,6 +692,7 @@ export function BoardView() {
                 <span />
               )}
               <Group gap="xs" wrap="nowrap">
+                <BoardSearchField value={search} onChange={setSearch} />
                 {goalList.length === 0 ? null : (
                   <Select
                     aria-label="Goal"
@@ -761,6 +795,11 @@ export function BoardView() {
       (columnsReady && !columnsShown) ? (
         <BoardSkeleton projectId={project?.id ?? null} layout={layout} />
       ) : null}
+      {search.trim() !== '' && columnsReady && visibleTasks.length === 0 ? (
+        <Text size="sm" c="dimmed" role="status">
+          No tasks match "{search.trim()}".
+        </Text>
+      ) : null}
       {project && columnsReady && columnsShown ? (
         <BoardColumns
           key={project.id}
@@ -774,6 +813,7 @@ export function BoardView() {
           started={started}
           onAddTask={taskModal.open}
           linkedId={task ?? null}
+          openable={shownTasks}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
           showAllDone={showAllDone}
           onShowAllDone={() => {
@@ -829,7 +869,18 @@ export function BoardView() {
             onStatus={setTaskStatus}
             project={project}
             tasks={taskList}
-            onCreated={taskModal.close}
+            onCreated={(created) => {
+              taskModal.close();
+              // The new card lands at the foot of its column, so the drawer is how the builder finds it.
+              void navigate({
+                to: '/board',
+                search: {
+                  task: created.id,
+                  ...(linkedGoalId === undefined ? {} : { goal: linkedGoalId }),
+                },
+                replace: true,
+              });
+            }}
           />
         </FormModal>
       ) : null}
