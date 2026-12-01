@@ -20,7 +20,7 @@ import { Panel } from '../../shell/panel';
 import { PanelSearch } from '../../shell/panel-search';
 import { fromNow, useNow } from '../../shell/relative';
 import classes from './radar-panel.module.css';
-import { runsNamed } from './run-groups';
+import { runsNamed } from './run-names';
 import { runLabel } from './run-label';
 import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';

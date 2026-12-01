@@ -78,11 +78,6 @@ export function releaseSeenWords(
   return `${seen}, ${when}`;
 }
 
-/** When the topic last ran, or "Never". */
-export function lastWords(topic: Pick<ResearchTopicDto, 'lastRunAt'>, now: number): string {
-  return topic.lastRunAt === null ? 'Never' : fromNow(topic.lastRunAt, now);
-}
-
 /** When it runs next: "Paused" or a draft's "Draft" stand in for a date. */
 export function nextWords(topic: Pick<ResearchTopicDto, 'state' | 'nextDueAt'>): string {
   if (topic.state === TopicState.Paused) return 'Paused';
@@ -122,15 +117,4 @@ export function topicProject(
 /** A topic's name, or the placeholder a draft shows until it has one. */
 export function topicName(topic: Pick<ResearchTopicDto, 'name'>): string {
   return topic.name === '' ? 'Untitled topic' : topic.name;
-}
-
-/** Whether a project filter keeps the topic: it reads that project, or every project. */
-export function topicsFor(
-  topics: readonly ResearchTopicDto[],
-  project: string | null,
-): readonly ResearchTopicDto[] {
-  if (project === null) return topics;
-  return topics.filter(
-    (topic) => 'all' in topic.projects || topic.projects.ids.some((id) => id === project),
-  );
 }

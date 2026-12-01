@@ -67,9 +67,7 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
             error: runs.error ?? projects.error,
           }}
           projects={list}
-          filter={null}
           railProject={railProject?.id ?? null}
-          onFilter={() => undefined}
         />
       ) : (
         <ReportPage key={runId} runId={runId} projects={list} />
