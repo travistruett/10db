@@ -23,8 +23,6 @@ export interface UnsavedGuard {
   };
   /** Runs `proceed` at once when nothing is unsaved; otherwise asks the builder first. */
   readonly attempt: (proceed: () => void) => void;
-  /** Forgets every unsaved report, for a caller whose builder has already answered Discard. */
-  readonly clear: () => void;
 }
 
 const NONE: readonly string[] = [];
@@ -36,7 +34,6 @@ const NO_GUARD: UnsavedGuard = {
   attempt: (proceed) => {
     proceed();
   },
-  clear: () => undefined,
 };
 
 const UnsavedGuardContext = createContext<UnsavedGuard>(NO_GUARD);
@@ -100,9 +97,6 @@ export function UnsavedGuardProvider({ children }: { readonly children: ReactNod
     attempt: (proceed) => {
       if (dirty.any()) setPending(() => proceed);
       else proceed();
-    },
-    clear: () => {
-      dirty.clear();
     },
   }));
 
