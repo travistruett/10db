@@ -22,6 +22,15 @@ without you:
 The only cards you get are decisions and ambiguities an agent can't settle, one card each. An issue that ran out of
 attempts also gets one card.
 
+**In every project, not only the loop** (ruling, 2026-12-01): acceptance and Try it cards stop.
+- An unproven criterion becomes a fix follow-up, and after its rounds one out-of-moves card.
+- A criterion no lane can prove and you couldn't judge better either (a flake, CI over time, under load) is recorded
+  as unproven on the task and never asked.
+- An unclear criterion is a card only when it needs a product decision.
+- Try it steps go to a QA checklist.
+
+Linear Done, quieted watchpoints and fix rounds per issue stay loop-only.
+
 **What it buys.** The MVP moves at agent speed. You spend your time on product calls, and you test the whole
 product once per milestone instead of every task one at a time.
 
@@ -53,7 +62,7 @@ no status waits on it. The cut below is the builder's, and call 2 stands.
 | Milestone | Size | What it delivers | Builder's cut |
 |---|---|---|---|
 | Prerequisite: per-task browser QA (`tsk_01a2336f`) | Core | A QA step on every frontend task | running |
-| M1 Finish with no human gate | Core | The loop's finish policy, fix rounds per issue, and Linear Done on landing (§3) | needed |
+| M1 Finish with no human gate | Core | Every project: acceptance and Try it cards stop (§3.1). The loop only: fix rounds per issue, quieted watchpoints, Linear Done on landing (§3) | needed |
 | M2 A Linear project as work | Feature | Pick a project once; sync issues and milestones; run in dependency order; reopen re-works (§2) | needed |
 | M3 Milestone workflow sweep | Feature | Agents run every workflow end to end, and fix or file what breaks (§4) | needed |
 | M4 Human QA hand-off | Feature | One optional checklist per milestone (§5) | needed |
@@ -140,14 +149,35 @@ no status waits on it. The cut below is the builder's, and call 2 stands.
 
 A loop task finishes when it is verified, lands through auto-merge, and its issue moves to Done.
 
+### 3.1 Every project: acceptance and Try it (ruling, 2026-12-01)
+
+This part applies to every project. It came from a real card: "Fix flaky test file src/git-guard.test.ts" asked the
+builder about "passes on its first run, under load too, with no rerun", which they couldn't judge any better than a
+lane.
+
+- **Unproven.** A criterion unproven at the round limit files a fix follow-up on the task
+  (`follow_up_of_task_id`, BUILT). Outside the loop, rounds count along the follow-up chain: the task plus two
+  follow-ups. After that comes one out-of-moves card.
+- **Unprovable by anyone at the desk.** NEW: a criterion about flakes, load, or CI over many runs is recorded as
+  unproven on the task (a notice in Activity) and never sent back or asked. It joins the two kinds `deferredProof`
+  already sets aside (`packages/contracts/src/deferred-proof.ts`, BUILT). The class is a closed pattern table plus
+  one judge question, "could the builder judge this better than a lane?". A no keeps it off every card.
+- **Unclear.** A Question card only when the criterion needs a product decision (`BuilderOwns.ProductAndTaste`).
+  Otherwise it is handled as unproven.
+- **Try it.** No card. The steps (`tryItStep`) join a QA checklist: the milestone's in the loop (§5), otherwise the
+  project's running checklist, or its goal's when the task is in a goal. NEW, the same document as §5. It gates
+  nothing.
+
+### 3.2 The loop's cards
+
 **Cards that reach the builder today**
 
 | Card (BUILT) | When it's raised today | In the loop |
 |---|---|---|
 | **Check** (`InboxKind.Check`, `runner/builder-check.ts`) | A no-gate project parks a finished run for approval | Not raised. NEW: the acceptance pass runs on a no-gate loop project, since today it skips one (`acceptance/AGENTS.md`), so verification still holds. |
 | **Plan** (`plan_approval`, `runner/plan-approval.ts` `planGate`) | The builder asked to see plans; a call of the builder's is named; or no plan, review or call list was recorded | Raised only for a named builder call, worded as that decision. "Asked to see plans" is off. A missing plan or review goes back to the planner within the rigor's rounds. |
-| **Acceptance** (`InboxKind.Acceptance`, `acceptance/card.ts`) | A criterion unproven at the round limit, or unclear with no Review | Not raised. Unproven: a fix follow-up within the issue's fix rounds. Unclear: one Question card. |
-| **Try it** (acceptance card, `detail.tryIt`, `acceptance/try-it.ts`) | After the merge, for hands-only criteria | Not raised. The steps (`tryItStep`) go to the milestone checklist (§5). |
+| **Acceptance** (`InboxKind.Acceptance`, `acceptance/card.ts`) | A criterion unproven at the round limit, or unclear with no Review | Not raised, in any project (§3.1). In the loop, rounds count per issue. |
+| **Try it** (acceptance card, `detail.tryIt`, `acceptance/try-it.ts`) | After the merge, for hands-only criteria | Not raised, in any project (§3.1). In the loop, the steps go to the milestone checklist (§5). |
 | **Watchpoint** (`InboxKind.Watchpoint`) | Ask hits the judge flags; any Hold hit holds the PR | Ask and Hold act as Show. A judge concern is a review finding sent back to the build session. |
 | **Guardrail hold** (`guardrails/paths.ts`, #1002, #1016) | A PR touching CI workflows and rulesets, `.mcp.json`, hooks, `.claude`/`.codex` settings, `.10db/mcp-hosts.json` or lefthook config opens without auto-merge | **Kept** as one Merge card per issue (call 2). The issue waits at the convention's review step, and other issues keep running. |
 | **Skipped-action card** (unattended call crossed a hard limit) | The run skips the call and finishes the rest | **Kept.** It is a decision. |
