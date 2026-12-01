@@ -25,6 +25,10 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
     side: FailureSide.TenDb,
     line: "Cause: 10db couldn't land the finished work.",
   },
+  [WorkstreamFailure.BaseNotMerged]: {
+    side: FailureSide.Environment,
+    line: "Cause: the batch's base conflicts with its branch, not the work itself.",
+  },
   [WorkstreamFailure.NoResult]: {
     side: FailureSide.Task,
     line: "Cause: the task's own work.",
