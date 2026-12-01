@@ -8,7 +8,7 @@
 A frozen install in a copy or worktree still never runs the project's pnpmfile (`--ignore-pnpmfile`) or install
 scripts. The daemon (`withoutPnpmfileChecksum`) leaves the lockfile's `pnpmfileChecksum` line out of the file for
 the run and writes the committed bytes back in a `finally`, whatever the run did (a stop or a timeout included);
-a backup in `node_modules` lets the next refresh repair a lockfile a killed daemon left, only when the lockfile is
+a backup in the daemon's data dir lets the next refresh repair a lockfile a killed daemon left, only when the lockfile is
 exactly the backup minus that line. A lockfile that is a link is left alone. An update install is unchanged. A
 failed copy install names its cause when the output says it, in words and without a command.
 

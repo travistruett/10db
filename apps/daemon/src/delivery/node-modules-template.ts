@@ -53,6 +53,11 @@ export function templatesRoot(dataDir: string): string {
   return join(dataDir, 'node-modules');
 }
 
+/** The name prefix of the templates one pnpm major makes, so a sweep for one major leaves another's alone. */
+export function templateScope(pnpmVersion: string): string {
+  return `p${pnpmVersion.split('.', 1)[0] ?? ''}`;
+}
+
 /**
  * The name of the template a copy at `path` can use: a hash of the pnpm that installs, the install
  * command, and the bytes of every file that decides what it installs (the lockfile, the workspace
@@ -60,11 +65,6 @@ export function templatesRoot(dataDir: string): string {
  * lockfile, the pnpm's version is unknown, or one of those files is not a regular file (a link
  * could name a file that changes outside the copy). Reads files only; nothing runs.
  */
-/** The name prefix of the templates one pnpm major makes, so a sweep for one major leaves another's alone. */
-export function templateScope(pnpmVersion: string): string {
-  return `p${pnpmVersion.split('.', 1)[0] ?? ''}`;
-}
-
 export function templateKey(path: string, pnpmVersion: string | null): string | null {
   if (pnpmVersion === null || !existsSync(join(path, PNPM_LOCKFILE))) return null;
   const files = new Set<string>(KEY_FILES);

@@ -538,9 +538,7 @@ function installCause(installed: {
   readonly tail: string;
   readonly unmetPnpmPin?: string;
 }): string {
-  const lockfileTrouble =
-    installed.tail.includes("doesn't match the value found in the lockfile") ||
-    installed.tail.includes('lockfile');
+  const lockfileTrouble = installed.tail.includes("doesn't match the value found in the lockfile");
   // A pin whose major is not installed is the cause only when the install complained of the lockfile,
   // which is what another major's pnpm does; any other failure is its own.
   if (installed.unmetPnpmPin !== undefined && lockfileTrouble)

@@ -28,6 +28,7 @@ export {
   KeptRefMovedError,
   PassFolderOffBranchError,
   UNLISTED_WORKTREE,
+  COPY_RUN_FOLDER_PREFIX,
   WorktreeNotOursError,
   type BranchMerge,
   type FolderRead,
