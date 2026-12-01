@@ -2,7 +2,12 @@ import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { ANSWERER_HEADER, Answerer, SKILL_VERSION_HEADER } from '@10db/contracts';
+import {
+  AGENT_SKILL_TOKEN_FILE,
+  ANSWERER_HEADER,
+  Answerer,
+  SKILL_VERSION_HEADER,
+} from '@10db/contracts';
 import { TendbError } from './errors';
 
 export interface Connection {
@@ -33,7 +38,7 @@ function requestBody(body: unknown): { headers: Record<string, string>; init: Re
   return { headers: { 'content-type': 'application/json' }, init: { body: JSON.stringify(body) } };
 }
 
-/** The app's data directory on macOS, where its daemon writes `daemon.json` and `ui-token`. */
+/** The app's data directory on macOS, where its daemon writes `daemon.json` and the skill's own token. */
 export const MACOS_APP_DIR_SEGMENTS = ['Library', 'Application Support', '10db'] as const;
 
 export const appDirIn = (home: string): string => join(home, ...MACOS_APP_DIR_SEGMENTS);
@@ -51,15 +56,17 @@ export function connectionFrom(appDir: string, readFile: (path: string) => strin
   let tokenText: string;
   try {
     raw = JSON.parse(readFile(join(appDir, 'daemon.json')));
-    tokenText = readFile(join(appDir, 'ui-token'));
+    tokenText = readFile(join(appDir, AGENT_SKILL_TOKEN_FILE));
   } catch {
     throw new TendbError(
-      `10db isn't running: no daemon.json or ui-token in ${appDir}. Open the 10db app.`,
+      `10db isn't running, or is older than this skill: no daemon.json or ${AGENT_SKILL_TOKEN_FILE} in ${appDir}. Open or restart the 10db app.`,
     );
   }
   const token = Token.safeParse(tokenText);
   if (!token.success) {
-    throw new TendbError(`10db isn't running: no usable ui-token in ${appDir}. Open the 10db app.`);
+    throw new TendbError(
+      `10db isn't running: no usable ${AGENT_SKILL_TOKEN_FILE} in ${appDir}. Open the 10db app.`,
+    );
   }
   const file = DaemonFile.safeParse(raw);
   if (!file.success) throw new TendbError('daemon.json has no port. Restart the 10db app.');
@@ -85,7 +92,7 @@ export function httpApi(
         method,
         headers: {
           authorization: `Bearer ${conn.token}`,
-          // The skill acts for an agent, never the builder, though it holds the window's token.
+          // The skill acts for an agent, never the builder; the daemon holds its token as an agent's too.
           [ANSWERER_HEADER]: Answerer.Agent,
           ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
           ...sent.headers,
