@@ -1,6 +1,7 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import {
   TENDB_CLAUDE_ENV_NAMES,
+  TENDB_CLAUDE_LANE_DEFAULTS,
   TENDB_CLAUDE_HOOK_EVENTS,
   TENDB_CLAUDE_KEYS,
 } from '@10db/contracts';
@@ -145,9 +146,9 @@ function laneOptions(
   // A plugin's and a claude.ai-synced skill's description cost every call; listed by name they stay invocable.
   // Unset, Claude Code writes 1-hour cache on a Claude plan, billed at 2x base input against 1.25x for
   // 5 minutes. A lane calls every few seconds, so the 5-minute cache stays warm and refreshes free.
+  // The defaults come from `TENDB_CLAUDE_LANE_DEFAULTS`, which Settings shows the builder beside their own.
   const trimmed = {
-    includeGitInstructions: false,
-    promptCacheTtl: '5m' as const,
+    ...TENDB_CLAUDE_LANE_DEFAULTS,
     ...listingSettings(profile.setup),
   };
   const env = sandbox
@@ -181,15 +182,13 @@ function laneOptions(
     // The builder's harness settings come over these defaults and under the keys 10db keeps (`builderPart`).
     settings: sandbox
       ? {
-          autoCompactEnabled: true,
-          autoMemoryEnabled: false,
           ...trimmed,
           ...kept,
           ...builder,
           permissions: { ask: [...sandbox.askRules] },
           autoMode: profile.autoMode,
         }
-      : { autoCompactEnabled: true, autoMemoryEnabled: false, ...trimmed, ...kept, ...builder },
+      : { ...trimmed, ...kept, ...builder },
     ...(sandbox ? { sandbox: sandbox.settings } : {}),
     disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
     ...(setupPrompt === null ? {} : { systemPrompt: { type: 'custom', prompt: setupPrompt } }),
