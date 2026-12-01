@@ -82,6 +82,16 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
 /** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
 export const UNLISTED_WORKTREE = 'git lists no worktree there';
 
+/**
+ * The folder a copy's app command keeps its run state in (`.tendb-run-$TENDB_COPY_ID` at the copy's root).
+ * It must sit in the copy, the one place both the app command and its teardown can write, and is 10db's
+ * own, so the status reads leave it untracked and unlisted rather than call the copy changed.
+ */
+export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
+
+const isCopyRunState = (code: string, path: string): boolean =>
+  code === '??' && path.startsWith(COPY_RUN_FOLDER_PREFIX);
+
 /** `removeWorktree` was asked to remove a path that is not a worktree 10db made. */
 export class WorktreeNotOursError extends Error {
   override readonly name = 'WorktreeNotOursError';
@@ -1918,7 +1928,8 @@ export function createGit(opts: GitOptions = {}): Git {
     return out
       .split('\0')
       .filter(Boolean)
-      .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
+      .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }))
+      .filter((entry) => !isCopyRunState(entry.code, entry.path));
   }
 
   async function changes(c: Pinned, only?: readonly string[]): Promise<string[]> {
@@ -4964,7 +4975,7 @@ export function createGit(opts: GitOptions = {}): Git {
       );
       const all = out
         .split('\0')
-        .filter(Boolean)
+        .filter((entry) => entry !== '' && !isCopyRunState(entry.slice(0, 2), entry.slice(3)))
         .map((entry) => ({
           path: entry.slice(3),
           status: entry.startsWith('??')

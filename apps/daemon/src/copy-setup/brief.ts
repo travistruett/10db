@@ -7,6 +7,7 @@ import {
   type ProjectDto,
   type TaskInput,
 } from '@10db/contracts';
+import { COPY_RUN_FOLDER_PREFIX } from '../git';
 
 // The setup session's task (spec §5.3): its description is the session's brief. The task is 10db's own
 // errand in one pass's copy and is never listed on the Board.
@@ -58,7 +59,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
       "3. A stack of this copy's own, only under its own compose project name (`-p <name>-$TENDB_COPY_ID`), with no fixed host port, no container_name and no volume shared with the builder's stack.",
     ].join('\n'),
     `The app command must start the app if it is not running, serve it on $PORT, return once it is up, and print its address (http://127.0.0.1:$PORT, or the path your app signs in at) as its last line. It must be safe to run again. The teardown command must remove everything the app command made for this copy (containers, databases, volumes) and be safe to run twice.${project.copyTeardownCommand === null ? '' : " The builder already set a teardown command for this project; use it and don't replace it."}`,
-    'Your commands run in a sandbox: one call cannot signal a process an earlier call started. So have the app command start its server detached, with a watchdog that exits when a file in a folder of your own is gone, and have the teardown remove that folder.',
+    `Your commands run in a sandbox: one call cannot signal a process an earlier call started. So have the app command start its server in the background (nohup ... &, in the command's own process group, never setsid), with a watchdog that exits when a file in ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID at the copy's root is gone, and have the teardown remove that folder. Keep every file the commands make for their own use in that folder.`,
     'The saved commands run from a freshly cut copy of the project, not from this folder as you leave it. So they must make whatever they need themselves: a file you write by hand here is gone before they run. Do not commit anything; 10db puts this copy back to its start when you finish.',
     `Every try is a Bash call of your own, so it is judged as any of your commands is. A compose or docker command may install a dependency or run a migration, and is skipped until you have claimed each project hazard whose commands run docker or compose, so claim those before your first stack command. Run the app command until the app answers, then its teardown, then the app command once more, and hand over what worked. You have ${String(APP_TRY_LIMIT)} tries of the app command and ${String(SETUP_BUDGET_MS / 60_000)} minutes.`,
     `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
