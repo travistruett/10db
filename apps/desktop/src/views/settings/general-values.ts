@@ -6,6 +6,7 @@ import {
   AppUrl,
   BranchName,
   claudeHarnessNotes,
+  GENERATED_PATHS_NEED_COMMAND,
   GuestBrowserHost,
   Delivery,
   NAME_COPY_TEARDOWN,
@@ -14,6 +15,7 @@ import {
   PrTitlePrefix,
   ProjectLanding,
   ProjectPatch,
+  REGENERATE_NEEDS_PATHS,
   ScreensMatrix,
   WorkspaceMode,
   type ScreenTheme,
@@ -52,6 +54,22 @@ export function checkIsolateNames(names: readonly string[]): {
   };
 }
 
+/**
+ * The generated paths trimmed and without blanks, or the contract's message for the first rule they
+ * break (a path that is not relative or names a pattern, or more paths than a project may list).
+ */
+export function checkGeneratedPaths(names: readonly string[]): {
+  readonly names: string[];
+  readonly error: string | null;
+} {
+  const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
+  const checked = ProjectPatch.safeParse({ generatedPaths: trimmed });
+  return {
+    names: trimmed,
+    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the paths'),
+  };
+}
+
 /** The General form's fields; an emptied number field is ''. */
 export interface GeneralValues {
   readonly name: string;
@@ -60,6 +78,10 @@ export interface GeneralValues {
   readonly changedCheckCommand: string;
   /** '' means none: the gate runs on the Mac. */
   readonly precheckCommand: string;
+  /** Files and folders (ending in /) a base merge takes from the base; blanks are dropped on save. */
+  readonly generatedPaths: readonly string[];
+  /** Rebuilds the generated paths after a merge; '' means none, which paths can't be saved without. */
+  readonly regenerateCommand: string;
   readonly maxLanes: number | '';
   readonly handoffPct: number | '';
   readonly nudgePct: number | '';
@@ -153,6 +175,8 @@ export function generalValues(project: ProjectDto): GeneralValues {
     gateCommand: project.gateCommand ?? '',
     changedCheckCommand: project.changedCheckCommand ?? '',
     precheckCommand: project.precheckCommand ?? '',
+    generatedPaths: project.generatedPaths,
+    regenerateCommand: project.regenerateCommand ?? '',
     maxLanes: project.maxLanes,
     handoffPct: project.handoffPct,
     nudgePct: project.nudgePct,
@@ -255,6 +279,13 @@ export function checkGeneral(
   const precheckCommand = values.precheckCommand.trim();
   // The daemon refuses a pre-check without a gate command, and a gate command cleared under one.
   if (precheckCommand !== '' && gateCommand === '') errors.precheckCommand = PRECHECK_NEEDS_GATE;
+  const regenerateCommand = values.regenerateCommand.trim();
+  const checkedGenerated = checkGeneratedPaths(values.generatedPaths);
+  if (checkedGenerated.error !== null) errors.generatedPaths = checkedGenerated.error;
+  else if (checkedGenerated.names.length > 0 && regenerateCommand === '')
+    errors.regenerateCommand = GENERATED_PATHS_NEED_COMMAND;
+  else if (checkedGenerated.names.length === 0 && regenerateCommand !== '')
+    errors.generatedPaths = REGENERATE_NEEDS_PATHS;
   if (values.maxLanes === '') errors.maxLanes = 'Enter the lane cap';
   if (values.handoffPct === '') errors.handoffPct = 'Enter the handoff percentage';
   if (values.nudgePct === '') errors.nudgePct = 'Enter the nudge percentage';
@@ -326,6 +357,15 @@ export function checkGeneral(
   if (changed !== project.changedCheckCommand) patch.changedCheckCommand = changed;
   const precheck = precheckCommand === '' ? null : precheckCommand;
   if (precheck !== project.precheckCommand) patch.precheckCommand = precheck;
+  const regenerate = regenerateCommand === '' ? null : regenerateCommand;
+  // The daemon holds the two together, so a change to either sends both.
+  if (
+    regenerate !== project.regenerateCommand ||
+    !sameCommands(checkedGenerated.names, project.generatedPaths)
+  ) {
+    patch.generatedPaths = checkedGenerated.names;
+    patch.regenerateCommand = regenerate;
+  }
   if (values.maxLanes !== '' && values.maxLanes !== project.maxLanes)
     patch.maxLanes = values.maxLanes;
   if (values.handoffPct !== '' && values.handoffPct !== project.handoffPct)

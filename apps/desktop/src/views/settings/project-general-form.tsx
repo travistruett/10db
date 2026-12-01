@@ -37,6 +37,8 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
     'gateCommand',
     'changedCheckCommand',
     'precheckCommand',
+    'generatedPaths',
+    'regenerateCommand',
     'maxLanes',
     'handoffPct',
     'nudgePct',
@@ -125,6 +127,36 @@ export function ProjectGeneralForm({ project }: { readonly project: ProjectDto }
             error={errors.precheckCommand}
             onChange={(e) => {
               set({ precheckCommand: e.currentTarget.value });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Generated Paths"
+          description="Files and folders a command makes. A merge takes the base's copy of them."
+          help="Files, or folders ending in /, that a command makes, such as schema.json or src/api/generated/. When a base merge conflicts in one, 10db takes the base's version and sends the other conflicts to the merge step; the Regenerate Command then rebuilds them."
+        >
+          <TagsInput
+            aria-label="Generated Paths"
+            styles={MONO_INPUT}
+            value={[...values.generatedPaths]}
+            error={errors.generatedPaths}
+            onChange={(generatedPaths) => {
+              set({ generatedPaths });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Regenerate Command"
+          description="Rebuilds the generated paths after the merge step."
+          help="Runs after the merge step has resolved the other files, in the gate's sandbox and in the batch's folder. What it changes inside the Generated Paths is committed; anything it writes elsewhere is left out."
+        >
+          <TextInput
+            aria-label="Regenerate Command"
+            styles={MONO_INPUT}
+            value={values.regenerateCommand}
+            error={errors.regenerateCommand}
+            onChange={(e) => {
+              set({ regenerateCommand: e.currentTarget.value });
             }}
           />
         </SettingRow>
