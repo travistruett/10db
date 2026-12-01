@@ -6,6 +6,8 @@ import {
   BoardColumnDto,
   InboxItemDto,
   InboxPageDto,
+  InboxDelegationDto,
+  type InboxDelegationInput,
   KeepAwakeStatus,
   LanePermissionsDto,
   OffsiteBackupStatus,
@@ -91,6 +93,7 @@ export const queryKeys = {
   offsiteBackup: ['offsite-backup'],
   agentSkill: ['agent-skill'],
   lanePermissions: ['lane-permissions'],
+  inboxDelegation: ['inbox-delegation'],
   system: ['system'],
   candidates: (projectId: ProjectId, size: number, goalId: GoalId | null) =>
     ['candidates', projectId, size, goalId] as const,
@@ -816,6 +819,28 @@ export function useSetLanePermissions() {
       ),
     onSuccess: (status) => {
       queryClient.setQueryData(queryKeys.lanePermissions, status);
+    },
+  });
+}
+
+/** The card kinds the builder lets a coordinating agent answer for them now; null when none. */
+export function useInboxDelegation() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: queryKeys.inboxDelegation,
+    queryFn: async () =>
+      readJson(await client.settings['inbox-delegation'].$get(), InboxDelegationDto),
+  });
+}
+
+export function useSetInboxDelegation() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (json: InboxDelegationInput) =>
+      readJson(await client.settings['inbox-delegation'].$put({ json }), InboxDelegationDto),
+    onSuccess: (status) => {
+      queryClient.setQueryData(queryKeys.inboxDelegation, status);
     },
   });
 }

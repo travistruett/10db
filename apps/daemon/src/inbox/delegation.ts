@@ -27,10 +27,11 @@ const HOUR_MS = 60 * 60 * 1000;
 /** What each kind lets an agent do that can't be taken back, as the builder reads it when turning it on. */
 export const DELEGATION_CANT_UNDO: Record<DelegableCard, string> = {
   [DelegableCard.Acceptance]:
-    'Accept takes a criterion as met without proof; Drop takes it off the task.',
-  [DelegableCard.TryIt]: 'Accept closes a check you were asked to try, untried.',
+    'Acceptance: Looks Done accepts a criterion without proof; Not Needed drops it from the task.',
+  [DelegableCard.TryIt]:
+    'Try It: Works closes the check you were asked to try, untried; Skip stops asking.',
   [DelegableCard.ReadPermission]:
-    'Allow for project opens the folder to every later session of the project.',
+    'Read Access: Allow for Project opens the folder to every later session of the project.',
 };
 
 /**
@@ -68,7 +69,7 @@ export function setDelegation(
       });
     return null;
   }
-  if (input.projectId !== null) getProject(ctx.tx, input.projectId);
+  const project = input.projectId === null ? null : getProject(ctx.tx, input.projectId);
   const delegation: InboxDelegation = {
     kinds: [...new Set(input.kinds)],
     projectId: input.projectId,
@@ -84,8 +85,7 @@ export function setDelegation(
     tone: 'warning',
     line: 'You let an agent answer cards for you',
     body: [
-      `Kinds: ${delegation.kinds.join(', ')}.`,
-      delegation.projectId === null ? 'Every project.' : `Project ${delegation.projectId}.`,
+      project === null ? 'In every project.' : `In ${project.name}.`,
       delegation.until === null ? 'Until you turn it off.' : `Until ${delegation.until}.`,
       ...delegation.kinds.map((kind) => DELEGATION_CANT_UNDO[kind]),
     ].join('\n'),
