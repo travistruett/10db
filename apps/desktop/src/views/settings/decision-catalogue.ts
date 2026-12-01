@@ -176,9 +176,10 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     label: 'Which Area a New Task Works In',
     asks: 'When a new task names no area: which of the project’s areas does it work in?',
     onAnswer: 'The task is made in that area, and it can still widen its claim while it runs.',
-    whenUnsure: 'The project’s catch-all area, or every area when it has none.',
-    fellBack: 'the catch-all area or every area was used',
+    whenUnsure: 'Every area of the project except the ones that get a separate copy.',
+    fellBack: 'every area was used',
     mode: DecisionMode.Acting,
+    note: 'Needs a Decisions account on OpenRouter, Anthropic or Bedrock; with a plan login or none, the fallback is used at once.',
   },
   [JudgeDecision.ProposalMatch]: {
     group: DecisionGroup.Sizing,

@@ -188,7 +188,7 @@ export function NewTaskForm({
           ) : (
             <Group gap="xs">
               <Text size="xs" c="dimmed">
-                10db picks the areas from what you write.
+                10db picks the area from what you write.
               </Text>
               <Button
                 variant="subtle"

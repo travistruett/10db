@@ -176,8 +176,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   // A new project starts with an Icebox column for parked work. While it is empty it is folded to a rail.
   await expect(page.getByRole('group', { name: 'Icebox, collapsed' })).toBeVisible();
 
-  // Create two tasks; the form asks for no area, and 10db gives the first the project's only one. The first never runs. The second is made through the
-  // API so that it carries a Linear link, whose issue the reporter then writes to once the task is done.
+  // Create two tasks. The form asks for no area, and 10db gives the first the project's only one. The first
+  // never runs. The second is made through the API so that it carries a Linear link, whose issue the reporter
+  // then writes to once the task is done.
   await page.getByRole('button', { name: 'New Task' }).click();
   const taskDialog = page.getByRole('dialog', { name: 'New Task' });
   await taskDialog.getByLabel('Title', { exact: true }).fill(OTHER);
@@ -207,6 +208,9 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const ready = page.getByRole('list', { name: 'Ready tasks' });
   await expect(ready.getByRole('listitem')).toHaveCount(2);
   await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
+  await expect(ready.getByRole('button', { name: OTHER, exact: true })).toHaveAccessibleDescription(
+    /Areas: greeting\./,
+  );
   // A task is linked, so the project works from Linear: the task without an issue says so, and its drawer
   // offers to find or name one.
   await expect(
