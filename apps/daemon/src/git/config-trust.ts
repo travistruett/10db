@@ -51,6 +51,9 @@ const PLAIN_KEYS: ReadonlySet<string> = new Set([
   'pull.ff',
   'init.defaultbranch',
   'rerere.enabled',
+  // GitButler marks a checkout it manages with these; neither names a program or redirects git.
+  'submodule.active',
+  'log.excludedecoration',
 ]);
 
 /** Keys under a named subsection (`remote.<name>.url`); `any` accepts every key of the section. */
