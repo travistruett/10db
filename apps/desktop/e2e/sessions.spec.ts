@@ -1146,9 +1146,12 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
   await page.goto('/inbox');
-  await expect(
-    page.getByText('Report ready: Should the lane profile list fewer entries?').first(),
-  ).toBeVisible();
+  const reportCard = page
+    .getByText('Report ready: Should the lane profile list fewer entries?')
+    .first();
+  await expect(reportCard).toBeVisible();
+  // Earlier tests in the shard leave other cards open, so the detail pane shows this one only once chosen.
+  await reportCard.click();
   await page.getByRole('link', { name: 'Read Report' }).click();
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
 
