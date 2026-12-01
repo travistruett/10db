@@ -44,6 +44,7 @@ const WEB_LINES: Readonly<Record<ResearchSearchMode, string>> = {
 /** The rules the report is held to. */
 export const REPORT_RULES = [
   'How to report. Call file_report exactly once, when you are done; filing ends the run.',
+  '- A finding that bears on an active goal or an open task of the builder\'s, listed under "What the builder is working on", names it by title in its "where it touches" box. Act findings that touch an active goal come first.',
   '- Only file a finding that touches one of these projects, and point it at files or numbers that show it: evidencePaths are paths in the project, and the four boxes say what changed, where it touches, what happens if the builder does it, and what happens if they do not.',
   '- verdict: "act" is worth doing now; "try" is worth a small experiment; "watch" is worth knowing. An act finding needs at least one source of kind "primary" that you fetched yourself in this run (an official doc, a changelog, a repository, a paper). Posts, threads and summaries are leads: a lead can start a finding but never carries an act alone, and 10db refuses an act with no primary source.',
   '- size is the builder\'s own: "small" is a constant, copy or an obvious fix; "feature" is routes, wiring and views; "core" is security, permissions, data loss, git and recovery.',

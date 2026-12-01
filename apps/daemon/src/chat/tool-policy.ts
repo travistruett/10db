@@ -40,6 +40,7 @@ export const CHAT_TOOL_POLICY: Readonly<Record<ChatToolName, ChatToolPolicy>> = 
   [BuilderToolName.ListProposals]: R,
   [ChatToolName.SetTitle]: R,
   [ChatToolName.GetRadarFinding]: R,
+  [ChatToolName.GetRadarReport]: R,
   // New Topic's draft tools are served only to the draft's own chat; each call writes the brief the builder sees.
   [ChatToolName.GetTopicDraft]: R,
   [ChatToolName.UpdateTopicDraft]: R,

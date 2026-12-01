@@ -1,6 +1,7 @@
-import type { ResearchTopicDto } from '@10db/contracts';
+import { ResearchTrigger, TopicEvery, type ResearchTopicDto } from '@10db/contracts';
 import { getDecision, topicHistory, type DbReader } from '@10db/db';
 import { untrustedBlock } from './finding-text';
+import { releaseLine } from './release-check';
 
 // What a topic's run is told on top of any Radar run: the builder's brief for the topic, and what its earlier
 // reports found, so it reports only what changed. The brief is the builder's own words. Earlier claims, findings
@@ -25,6 +26,26 @@ type TopicBrief = Pick<
 
 const list = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ? [] : [`${heading}:`, ...items.map((item) => `- ${item}`)];
+
+/**
+ * The line that names the release a scheduled on-release run was started for, outside the untrusted fence. The
+ * topic's `releaseFrom` and `releaseSeen` are written as the run starts, so they are the range the run was told of; a run the builder
+ * started by hand names no release.
+ */
+export function releaseLines(
+  run: { readonly trigger: ResearchTrigger },
+  topic: Pick<ResearchTopicDto, 'rhythm' | 'releaseSeen'> & { readonly releaseFrom: string | null },
+): string[] {
+  const rhythm = topic.rhythm;
+  if (
+    run.trigger !== ResearchTrigger.Scheduled ||
+    rhythm?.every !== TopicEvery.OnRelease ||
+    topic.releaseSeen === null ||
+    topic.releaseFrom === null
+  )
+    return [];
+  return [releaseLine(rhythm.release, topic.releaseFrom, topic.releaseSeen)];
+}
 
 /** The topic's brief as the run reads it: what the builder wants to be true, and the bounds of the check. */
 export function topicBriefText(topic: TopicBrief): string {

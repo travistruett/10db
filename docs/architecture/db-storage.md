@@ -274,7 +274,9 @@ these stores. Add a line here when a migration adds or changes a store.
 - Radar topics (`store/research-topics.ts`, `store/radar-settings.ts`): `research_topics` holds a standing question: its
   `state` (`draft`, `active`, `paused`), name, objective, the projects it reads (`{ all: true }` or ids) and the
   measures, reads, exclusions and sources as JSON, its `rhythm` (null while a draft), the optional account, token cap
-  and tell-me override, `next_due_at` (null for a draft or a paused topic) and the `chat_id` of the New Topic
+  and tell-me override, `next_due_at` (null for a draft or a paused topic), an on-release topic's `release_seen` (the version it last ran on or
+  recorded at its first check), `release_from` (where its last release run began) and `release_checked_at`, and the
+  `chat_id` of the New Topic
   conversation that fills a draft. `research_runs.topic_id` links a run to its topic; deleting a topic clears it
   (`deleteResearchTopic` does so in the same write) and keeps the run. `saveResearchTopic` refuses a draft with no
   objective, projects or rhythm by name. A topic's last run, acted-on count and history (the last filed report's
