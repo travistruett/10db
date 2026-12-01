@@ -1,0 +1,11 @@
+.control {
+  flex: 0 1 var(--setting-control-width);
+  min-width: var(--setting-control-min-width);
+}
+
+/* A row whose control is a switch keeps only the switch's width, so its words take the rest of the row
+   rather than wrapping beside an empty field-wide column. */
+.control:has(input[role='switch']) {
+  flex: none;
+  min-width: 0;
+}

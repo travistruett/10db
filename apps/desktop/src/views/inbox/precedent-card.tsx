@@ -86,7 +86,12 @@ function reportOf(c: PrecedentCandidateDto): string {
 /** The agent's text, shown as text and folded when long. */
 function Folded({ children }: { readonly children: string }) {
   return (
-    <Spoiler maxHeight={120} showLabel="Show All" hideLabel="Show Less">
+    <Spoiler
+      maxHeight={120}
+      showLabel="Show All"
+      hideLabel="Show Less"
+      styles={{ control: { marginTop: 'var(--mantine-spacing-xs)' } }}
+    >
       <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {children}
       </Code>
