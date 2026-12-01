@@ -1078,10 +1078,6 @@ interface Failure {
   readonly reason: string;
 }
 
-/**
- * A rejection that used up the review rounds and ships: its findings, and the task this one was filed to
- * fix at that task's own limit (null when it was filed some other way).
- */
 /** The steps once an implement step that passed has had its forced Review and QA decisions applied. */
 interface SafetyNet {
   readonly steps: WorkstreamStep[];
@@ -1095,6 +1091,10 @@ interface SafetyNet {
   readonly qaDropped: boolean;
 }
 
+/**
+ * A rejection that used up the review rounds and ships: its findings, and the task this one was filed to
+ * fix at that task's own limit (null when it was filed some other way).
+ */
 interface AtLimit {
   readonly found: RetryLimitFindings;
   readonly parent: TaskDto | null;
@@ -3633,10 +3633,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     );
     const reviser = action.kind === 'revise' ? row.steps[action.reviewStep] : undefined;
     const readOnly = step.tools === ToolAccess.ReadOnly;
-    // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
-    // started: it may run the project's copy app command, exactly, to start the app in its copy.
-    const qaAppCommand =
-      step.role === StepRole.Qa ? (getProject(db, row.projectId).copyAppCommand ?? null) : null;
     // Work with no batch commits on one branch for its whole life: the one HEAD names as its first
     // session starts. A lane that switches branches later can't move its commits elsewhere. A run
     // that commits on a lane branch of its own until it lands has it pinned here too.
@@ -3937,6 +3933,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!(error instanceof CopyJournalMissingError)) throw error;
       return { kind: 'refused', message: error.message, providerSessionId: savedResumeId };
     }
+    // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
+    // started: in a copy it may run the project's copy app command, exactly, to start the app there.
+    // With no copy the command would run outside one, on names every such lane shares, so the brief
+    // and the guard both go without it and QA checks by reading.
+    const qaAppCommand =
+      step.role === StepRole.Qa && sessionCopyId !== null
+        ? (getProject(db, row.projectId).copyAppCommand ?? null)
+        : null;
     // The task's linked files and folders as they are now: the ones still there open in the sandbox
     // through the read list a stored Read rule uses, for Claude and Codex alike.
     const linked = linksForSession({ home: opts.builderHome, dataDir: opts.dataDir }, db, task.id);

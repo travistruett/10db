@@ -26,7 +26,7 @@ code.
 3. Without the browser, or for what it can't reach, check by reading the code and any
    end-to-end flow each criterion runs through. When your brief names the task's commits, the
    change is those commits only. A criterion with no test of its own is not a problem. 10db
-   already ran the gate; your shell can only read. List each criterion you could not exercise
+   already ran the gate; your shell can only read, apart from the app command your brief names. List each criterion you could not exercise
    under a "Not verified here" heading, with why.
 4. Note anything a user would trip on: confusing errors, missing states, wrong defaults.
 5. Call `mcp__10db__complete_step` with a verdict. The summary lists every criterion as met or
