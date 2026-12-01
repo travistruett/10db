@@ -1135,6 +1135,11 @@ interface Control {
   readonly skipResumes: Map<number, number>;
   /** Set when the step said it can't do its job without a skipped call: it fails when the turn ends. */
   blockedReason: string | null;
+  /**
+   * A claim the session asked for was refused because its branch conflicts with the base. Read when
+   * the session ends, which sends the run to its merge step; cleared before each session.
+   */
+  mergeAsked: boolean;
   done: Promise<void>;
 }
 
@@ -4482,6 +4487,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       askedToHandOff: () => {
         st.handoffAskedByTool = true;
       },
+      askedToMerge: () => {
+        ctl.mergeAsked = true;
+      },
       handoffCause: () => (st.handoffRequested ? st.handoffCause : null),
       // Codex's code mode answers a script text only, so the pictures a tool returned reach its model as a
       // message steered into the turn instead. The message carries 10db's own caption, never the tool's text:
@@ -5756,6 +5764,48 @@ export function createRunner(opts: RunnerOptions): Runner {
     });
   }
 
+  /** A function, so a read of the flag after a session is not narrowed to the value set before it. */
+  function clearMergeAsk(ctl: Control): void {
+    ctl.mergeAsked = false;
+  }
+
+  /**
+   * A claim the run needs was refused because its branch conflicts with the base: brings the base into
+   * the copy as a verify gate does, in the batch's turn, and sends the run to its merge step with the
+   * conflicting paths, with no gate run. False when the run was not sent: it has no copy of its own, a
+   * read-only step, a stop, or a conflict git can't lay out as markers (the batch's notice shows it,
+   * and the run carries on as it would have). Changes nothing else.
+   */
+  async function sendToMergeForClaim(id: WorkstreamId, ctl: Control): Promise<boolean> {
+    const row = getWorkstreamRow(db, id);
+    const batchId = row.batchId;
+    if (batchId === null || currentStep(row).role !== StepRole.Implement) return false;
+    if (stopRequested(ctl) !== null) return false;
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    let update: BaseUpdate | null;
+    try {
+      update = await opts.baseUpdates.gate(batchId, abort.signal, () =>
+        opts.baseUpdates.beforeGate(batchId, abort.signal, { inSession: true }),
+      );
+    } finally {
+      ctl.gateAbort = null;
+    }
+    if (update?.kind !== 'conflicted' || stopRequested(ctl) !== null) return false;
+    // A session's ending leaves the run Running or Handing off, and a launch Starting: all three go on
+    // to Verifying, the state the send to merge leaves from.
+    opts.state.write((ctx) => {
+      if (getWorkstreamRow(ctx.tx, id).state !== S.Verifying)
+        transitionWorkstream(ctx, id, {
+          to: S.Verifying,
+          fence: ctl.fence,
+          reason: 'the base conflicts with the branch, and a claim waits on it',
+        });
+    });
+    sendToMerge(id, ctl, getWorkstreamRow(db, id), update);
+    return true;
+  }
+
   /**
    * The run's own commits from `base` to the checkout's head, and the ranges of history they make up.
    * A run on a lane branch reads to the lane's tip, which the checkout's head does not carry.
@@ -6586,30 +6636,36 @@ export function createRunner(opts: RunnerOptions): Runner {
    * A run that holds the migrations hazard from its start (the task names it among its areas) takes
    * its base first, as request_claim does, so a migration it generates is numbered after the base's
    * latest. A branch that can't take its base gives the hazard back: the session runs without it, and
-   * asking for it again says why. Stopped like a gate is.
+   * asking for it again says why. A branch that conflicts with its base is sent to its merge step
+   * instead, before any session starts, unless this launch is that step's own session: the markers
+   * are there to be resolved, and the lane asks for the hazard again once they are. True when the run
+   * was sent. Stopped like a gate is.
    */
-  async function migrationsBaseFirst(id: WorkstreamId, ctl: Control): Promise<void> {
-    if (!opts.migrationsBase) return;
+  async function migrationsBaseFirst(id: WorkstreamId, ctl: Control): Promise<boolean> {
+    if (!opts.migrationsBase) return false;
     const row = getWorkstreamRow(db, id);
-    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
+    if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const claim = activeClaims(db, id).find(
       (c) => c.kind === ClaimKind.Hazard && c.name === MIGRATIONS_HAZARD,
     );
-    if (!claim) return;
+    if (!claim) return false;
     const abort = new AbortController();
     ctl.gateAbort = abort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    let conflict: boolean;
     try {
       const taken = await opts.migrationsBase.take(id, abort.signal);
-      if (taken.kind !== 'held') return;
+      if (taken.kind !== 'held') return false;
       opts.state.write((ctx) => releaseClaim(ctx, claim.id));
       opts.logger.info(
         { workstreamId: id },
         "migrations hazard held back: the branch can't take its base",
       );
+      conflict = taken.reason === 'conflict' && row.nextAction.kind !== 'merge';
     } finally {
       ctl.gateAbort = null;
     }
+    return conflict && (await sendToMergeForClaim(id, ctl));
   }
 
   async function run(id: WorkstreamId, ctl: Control): Promise<void> {
@@ -6639,7 +6695,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       } else {
         // A pass's branch takes no base and runs no migrations step: its work lands at its close.
         await baseFirst(id, ctl);
-        await migrationsBaseFirst(id, ctl);
+        if (await migrationsBaseFirst(id, ctl)) return;
       }
       for (;;) {
         const row = getWorkstreamRow(db, id);
@@ -6689,6 +6745,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           });
           return;
         }
+        clearMergeAsk(ctl);
         const outcome = await runSession(id, ctl);
         // A move starts no session, and a refused model is retried at once: neither ends the run.
         if (
@@ -6701,6 +6758,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           (outcome.kind === 'handoff' || outcome.kind === 'step_done') &&
           !pass &&
           parkedOnPrerequisite(id, ctl)
+        )
+          return;
+        // A claim refused for the base's conflict ended this session: the run goes to its merge step
+        // in its own copy, where the conflict can be resolved, not on to a gate or a fresh session.
+        if (
+          (outcome.kind === 'handoff' || outcome.kind === 'step_done') &&
+          !pass &&
+          ctl.mergeAsked &&
+          (await sendToMergeForClaim(id, ctl))
         )
           return;
         if (outcome.kind === 'handoff' && !pass && parkedOnClaim(id, ctl)) return;
@@ -6974,6 +7040,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         idleTimer: null,
         skipResumes: new Map(),
         blockedReason: null,
+        mergeAsked: false,
         done: Promise.resolve(),
       };
       active.set(id, ctl);

@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { checkoutOf, commitIn, opened as openedWorld } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
-import { createBaseUpdates, createMigrationsBase } from './index';
+import { baseConflictFilingRefusal, createBaseUpdates, createMigrationsBase } from './index';
+import { MERGE_ROUTE } from './migrations-base';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -95,15 +96,27 @@ describe("bringing main into a task's branch before it takes the migrations haza
     expect(h.cards()).toEqual([]);
     const notice = h.only(getBatch(h.store.db, batch.id).notices);
     expect(held.kind).toBe('held');
+    expect(held.kind === 'held' && held.reason).toBe('conflict');
     expect(held.kind === 'held' && held.instruction).toBe(
-      "origin/main conflicts with this branch in README.md, so 10db couldn't bring it in and has not given you the migrations hazard: a migration generated now would be numbered before main's latest. Don't generate or write a migration. The batch's task cards show the conflict. Carry on with your other work, and call request_claim again with the same opId once it is resolved; if the migration is all that is left, ask the builder with ask_human to resolve it.",
+      `origin/main conflicts with this branch in README.md, so 10db couldn't bring it in and has not given you the migrations hazard: a migration generated now would be numbered before main's latest. Don't generate or write a migration. ${MERGE_ROUTE}`,
     );
+    // The way to the merge step is spelled out, and a reconciling task is ruled out.
+    expect(MERGE_ROUTE).toContain('end your turn');
+    expect(MERGE_ROUTE).toContain("Don't propose a task");
     expect(notice.line).toBe('Conflicts with main: README.md');
     expect(notice.body).toContain('- README.md');
     expect(notice.body).toContain(
       'Task "Alpha" asked for the migrations hazard. 10db gives it only once this branch holds main, so that a migration it generates is numbered after main\'s latest: until the conflict is resolved, the task generates no migration.',
     );
     expect(tagsIn(checkout)).toEqual(['0000_init']);
+
+    // While the conflict stands, work filed to reconcile the copy from another checkout is refused,
+    // and other work is not.
+    const reconcile = 'Integrate the conflicting main base into the AMP-129 copy';
+    expect(baseConflictFilingRefusal(h.store.db, ws.id, reconcile)).toContain(
+      "can't reach this copy",
+    );
+    expect(baseConflictFilingRefusal(h.store.db, ws.id, 'Add a track-prs endpoint')).toBeNull();
 
     // Asked again: the same notice, and still no card.
     expect((await bases.take(ws.id, signal)).kind).toBe('held');
@@ -126,6 +139,7 @@ describe("bringing main into a task's branch before it takes the migrations haza
     expect(await bases.take(ws.id, signal)).toEqual({ kind: 'ready' });
     expect(tagsIn(checkout)).toEqual(['0000_init', '0001_track_prs']);
     expect(getBatch(h.store.db, batch.id).notices).toEqual([]);
+    expect(baseConflictFilingRefusal(h.store.db, ws.id, reconcile)).toBeNull();
   });
 
   it("holds the hazard back while the task's own uncommitted change is in main's way, and says to commit it, with no card", async () => {
@@ -136,6 +150,7 @@ describe("bringing main into a task's branch before it takes the migrations haza
 
     expect(await bases.take(ws.id, signal)).toEqual({
       kind: 'held',
+      reason: 'uncommitted',
       instruction:
         "Uncommitted changes in README.md are in the way of origin/main's newer commits, so 10db couldn't bring them in and has not given you the migrations hazard: a migration generated now would be numbered before main's latest. Don't generate or write a migration. Commit those files with the commit tool, or undo your change to them, then call request_claim again with the same opId.",
     });

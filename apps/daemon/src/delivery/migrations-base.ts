@@ -13,8 +13,16 @@ export type MigrationsBaseTake =
    * to bring it into (the builder's own checkout, work with no batch) or no way to (a failed fetch).
    */
   | { readonly kind: 'ready' }
-  /** The branch can't take its base: the task gets no hazard. `instruction` tells its agent why. */
-  | { readonly kind: 'held'; readonly instruction: string }
+  /**
+   * The branch can't take its base: the task gets no hazard. `instruction` tells its agent why, and
+   * `reason` is what kept the base out. A `conflict` is the one the task's own session can settle: it
+   * is sent to the merge step in its copy.
+   */
+  | {
+      readonly kind: 'held';
+      readonly reason: BaseHeld['reason'];
+      readonly instruction: string;
+    }
   /** The session stopped first. */
   | { readonly kind: 'aborted' };
 
@@ -29,6 +37,14 @@ export interface MigrationsBase {
   take(workstreamId: WorkstreamId, signal: AbortSignal): Promise<MigrationsBaseTake>;
 }
 
+/**
+ * What a session whose base conflicts is told to do: end its turn, and 10db sends it to resolve the
+ * conflict in its own copy. A task or follow-up filed to reconcile the copy would run in another
+ * checkout, which cannot reach it.
+ */
+export const MERGE_ROUTE =
+  "Commit what you have with the commit tool and end your turn (no handoff is needed): 10db then merges the base into this copy and starts a session in it that resolves the conflict, and you call request_claim for the hazard again once that is committed. Don't propose a task or file a follow-up to reconcile this branch with its base: it would run in another checkout and can't reach this copy. If git can't lay the conflict out as markers, 10db leaves the branch as it is: carry on with your other work, and ask the builder with ask_human if the migration is all that is left.";
+
 /** What a session held back from the migrations hazard is told: why, and what to do next. */
 function instructionFor(held: BaseHeld, base: string): string {
   const origin = `origin/${base}`;
@@ -36,7 +52,7 @@ function instructionFor(held: BaseHeld, base: string): string {
   const notGiven = `and has not given you the migrations hazard: a migration generated now would be numbered before ${base}'s latest. Don't generate or write a migration.`;
   switch (held.reason) {
     case 'conflict':
-      return `${origin} conflicts with this branch in ${files}, so 10db couldn't bring it in ${notGiven} The batch's task cards show the conflict. Carry on with your other work, and call request_claim again with the same opId once it is resolved; if the migration is all that is left, ask the builder with ask_human to resolve it.`;
+      return `${origin} conflicts with this branch in ${files}, so 10db couldn't bring it in ${notGiven} ${MERGE_ROUTE}`;
     case 'untracked':
       return `Files git doesn't track (${files}) are in the way of ${origin}'s newer commits, so 10db couldn't bring them in ${notGiven} Leave those files alone: the batch's task cards show them. Carry on with your other work, and call request_claim again with the same opId once they are out of the way; if the migration is all that is left, ask the builder with ask_human to move them.`;
     case 'uncommitted':
@@ -65,7 +81,11 @@ export function createMigrationsBase(
     if (update === null || update.kind === 'aborted') return { kind: 'aborted' };
     if (update.kind !== 'not_merged' || update.held === undefined) return { kind: 'ready' };
     const { held } = update;
-    return { kind: 'held', instruction: instructionFor(held, batch.baseBranch) };
+    return {
+      kind: 'held',
+      reason: held.reason,
+      instruction: instructionFor(held, batch.baseBranch),
+    };
   }
 
   return {

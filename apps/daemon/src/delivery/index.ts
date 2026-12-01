@@ -16,6 +16,7 @@ export {
   type MigrationsBaseTake,
 } from './migrations-base';
 export { uncarriedSaid } from './notices';
+export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { retireWorktree } from './worktree-cleanup';
 export { keptRoot } from './kept-files';

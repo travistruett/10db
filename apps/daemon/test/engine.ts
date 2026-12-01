@@ -586,6 +586,8 @@ export async function createTestEngine(
       waitObserverFor: (id) => live.get(id)?.observer,
       sessionSignal: (id) => live.get(id)?.signal,
       askedToHandOff: (id) => live.get(id)?.askedToHandOff(),
+      askedToMerge: (id) => live.get(id)?.askedToMerge(),
+      ...(runnerOverrides.migrationsBase ? { migrationsBase: runnerOverrides.migrationsBase } : {}),
       awayFor: (id) => live.get(id)?.away,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
       // A claim deadlock's age is read from the engine's clock, as the daemon reads it from its own.
