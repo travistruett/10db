@@ -4257,6 +4257,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         const conversationId = getSession(db, id).conversationId;
         if (conversationId !== null) chatLive.get(conversationId, id)?.showImages?.(images);
       },
+      readRequestFor: (id) => {
+        const lane = live.get(id);
+        if (lane !== undefined) return lane.readRequest;
+        const conversationId = getSession(db, id).conversationId;
+        return conversationId === null
+          ? undefined
+          : (chatLive.get(conversationId, id)?.readRequest ?? undefined);
+      },
       awayFor: (id) => live.get(id)?.away,
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,
       claimWaits,
