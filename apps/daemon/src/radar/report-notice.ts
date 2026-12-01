@@ -31,7 +31,7 @@ export function postRunNotice(
     inbox.flag({
       projectId,
       workstreamId: null,
-      tier: CardTier.Status,
+      tier: CardTier.Ask,
       urgency: Urgency.Normal,
       closesWhen: { by: 'withdrawn', when: 'the builder has read why the run failed' },
       decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
@@ -57,7 +57,7 @@ export function postRunNotice(
   inbox.flag({
     projectId,
     workstreamId: null,
-    tier: CardTier.Status,
+    tier: CardTier.Ask,
     urgency: Urgency.Low,
     closesWhen: { by: 'withdrawn', when: 'the builder has acted on every finding of the report' },
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
