@@ -29,7 +29,11 @@ export function FactoryStatusDot() {
   return (
     <HoverCard role="tooltip" position="right-start" width={300} withArrow openDelay={150}>
       <HoverCard.Target>
-        <span className={classes['target']} data-compact={compact ? '' : undefined}>
+        <span
+          className={classes['target']}
+          data-compact={compact ? '' : undefined}
+          data-10db-live=""
+        >
           <span className={classes['dot']} data-tone={tone} aria-hidden="true" />
           <VisuallyHidden>{phrase}</VisuallyHidden>
         </span>
