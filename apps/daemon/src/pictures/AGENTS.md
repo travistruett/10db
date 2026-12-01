@@ -71,7 +71,9 @@
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
   again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
   test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
-  (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text; else `Flagged`).
+  (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
+  paths on any page with links; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on its
+  first visit), not the 5 s an action gets, within the story's 20 s.
   A replay then draws a zoomed frame per step with `showOverlay` (outline, caption bar as escaped text) and the result frame
   first; a step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
   Four files may touch `playwright-core`: this is the fourth.
@@ -230,7 +232,8 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   a full page equal to its viewport. Measured live (headless shell, 2 x 10 MB PNGs as `data:` URLs, 2916 x 2096): a
   draw took about 1.1 s.
 - `pictures/story-frames.ts` is pure: a story step's zoom window, outline and caption-bar HTML for
-  `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`). A caption is agent text drawn into a
+  `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`; Node loads it as CommonJS, so its names come from `default`). A target larger than
+  the viewport gets the largest 16:10 window the viewport holds, never a clipped side. A caption is agent text drawn into a
   signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go through `px`.
   The caller checks a GIF against `GIF_MAX_BYTES`.
 - The replay (`playReplay`, `replayStories`, `storiesOf` in `pictures.ts`): once a task's verdicts are final, the
