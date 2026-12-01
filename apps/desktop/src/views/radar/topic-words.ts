@@ -68,12 +68,12 @@ export function actedOnWords(topic: Pick<ResearchTopicDto, 'actedOn'>): string {
   return shown === 0 ? '—' : `${String(acted)} of ${String(shown)}`;
 }
 
-/** The projects a topic reads, for a dim line: "acme-web", "2 projects" or "Everywhere". */
+/** The projects a topic reads, for a dim line: "acme-web", "2 projects" or "All projects". */
 export function topicScope(
   topic: Pick<ResearchTopicDto, 'projects'>,
   projects: readonly ProjectViewDto[],
 ): string {
-  if ('all' in topic.projects) return 'Everywhere';
+  if ('all' in topic.projects) return 'All projects';
   const [first] = topic.projects.ids;
   if (topic.projects.ids.length === 1 && first !== undefined)
     return projects.find((p) => p.id === first)?.name ?? 'A removed project';
