@@ -1,4 +1,4 @@
-import { PassState, type TaskId } from '@10db/contracts';
+import { PassCopyState, PassState, type TaskId } from '@10db/contracts';
 import { Box, Flex } from '@mantine/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { markPassNotificationsActed, shownPassNotifications } from '../../desktop/notify-pass';
@@ -39,6 +39,9 @@ export function PassWorkspace(props: PassWorkspaceProps) {
   const { view, inbox, project, selected, onAddPage, passActions } = props;
   const { panelShown, closeSheet } = useFrameSlots();
   const now = useNow(CLOCK_TICK_MS);
+  // The page opens in the pass's copy; a pass opened before copies still opens in the project's app.
+  const appUrl =
+    view.pass.copy.state === PassCopyState.Gone ? project.appUrl : view.pass.copy.appUrl;
   const rows = queueRows(view, inbox, now);
   const shown = shownRow(rows, selected);
   // A row picked in a sheet closes it, as the page it shows does not change the path the frame watches.
@@ -176,7 +179,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
     <>
       <QueueList
         passId={view.pass.id}
-        appUrl={project.appUrl}
+        appUrl={appUrl}
         rows={rows}
         current={shown?.page.taskId ?? null}
         onSelect={onSelect}
@@ -223,7 +226,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
       {shown === null ? null : (
         <PagePane
           passId={view.pass.id}
-          appUrl={project.appUrl}
+          appUrl={appUrl}
           projectId={project.id}
           repoPath={project.repoPath}
           picksFocus={picksFocus}

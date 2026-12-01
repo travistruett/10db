@@ -3,7 +3,7 @@ import {
   PASS_RETRY_TURN_CHOICE,
   PassAbandonedDto,
   passHoldsTasks,
-  PassOpenResponse,
+  PassOpenedDto,
   PassStartDto,
   PassTurnWithFilesDto,
   PassViewDto,
@@ -32,7 +32,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { z } from 'zod';
-import { readJson, type DaemonClient } from './client';
+import { readJson, refuse, type DaemonClient } from './client';
 import { useDaemon } from './provider';
 import { queryKeys } from './queries';
 import { conversationKeys } from './conversation-queries';
@@ -229,7 +229,7 @@ export function useOpenPass(projectId: ProjectId) {
     mutationFn: async (request: PassOpenRequest) =>
       readJson(
         await client.projects[':projectId'].passes.$post({ param: { projectId }, json: request }),
-        PassOpenResponse,
+        PassOpenedDto,
       ),
     onSuccess: refetch,
   });
@@ -249,6 +249,34 @@ export function useAddPages() {
         PassViewDto,
       ),
     onSuccess: refetch,
+  });
+}
+
+/** Try Again on a copy that failed, and the start after Allow Localhost is turned on: `202`, then the copy goes on. */
+export function useRetryPassCopy() {
+  const { client } = useDaemon();
+  const refetch = useRefetchAfter();
+  return useMutation({
+    mutationFn: async (passId: PassId) => {
+      const res = await client.passes[':passId'].copy.retry.$post({ param: { passId } });
+      // The type knows only the 202; the daemon's refusals arrive too.
+      const status: number = res.status;
+      if (status !== 202) refuse(status, await res.json().catch(() => null));
+    },
+    onSuccess: refetch,
+  });
+}
+
+/** Open in Editor: the daemon opens the pass's copy in the builder's editor; `204`, else the words of the refusal. */
+export function useOpenInEditor() {
+  const { client } = useDaemon();
+  return useMutation({
+    mutationFn: async (passId: PassId) => {
+      const res = await client.passes[':passId']['open-in-editor'].$post({ param: { passId } });
+      // The type knows only the 204; the daemon's refusals arrive too.
+      const status: number = res.status;
+      if (status !== 204) refuse(status, await res.json().catch(() => null));
+    },
   });
 }
 

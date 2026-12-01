@@ -18,8 +18,22 @@ const COPY_APP_TIMEOUT_MS = 120_000;
 export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
 
 export type CopyAppResult =
-  | { readonly ok: true; readonly appUrl: AppUrl }
-  | { readonly ok: false; readonly problem: string; readonly output: string };
+  | {
+      readonly ok: true;
+      readonly appUrl: AppUrl;
+      /**
+       * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
+       * running still uses. Call it once those processes are ended.
+       */
+      readonly release?: () => Promise<void>;
+    }
+  | {
+      readonly ok: false;
+      readonly problem: string;
+      readonly output: string;
+      /** As on success: set when the run left processes up that the caller must end first. */
+      readonly release?: () => Promise<void>;
+    };
 
 /**
  * The copy's app address: the command's last non-empty line when it is a loopback origin off the
@@ -37,13 +51,28 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
   return parsed.data;
 }
 
-/** Runs the project's copy app command in the copy and reads the address it printed. */
+/** A pass's copy app: the port 10db picked, and the copy's env files tracked at its start, opened for reading. */
+export interface CopyAppServing {
+  readonly port: number;
+  readonly envFiles: readonly string[];
+  /**
+   * Given, the command's processes stay up after it exits 0 (a started app outlives its command), and this
+   * is told their process group's leader so the caller can end them; the caller then owns them.
+   */
+  readonly onSpawn?: (pid: number) => void;
+}
+
+/**
+ * Runs the project's copy app command in the copy and reads the address it printed. With `app`, the
+ * command gets `PORT` and the app address set to its port, and its env files open for reading.
+ */
 export async function runCopyApp(
   deps: SignInDeps,
   project: CopyAppProject,
   copy: TaskCopy,
   daemonPort: number,
   signal: AbortSignal,
+  app?: CopyAppServing,
 ): Promise<CopyAppResult> {
   const command = project.copyAppCommand;
   if (command === null)
@@ -54,6 +83,7 @@ export async function runCopyApp(
   // Made before the command runs, so the runner's write keeps this mode.
   closeSync(openSync(logPath, 'wx', 0o600));
   let printed: string;
+  let release: (() => Promise<void>) | undefined;
   try {
     const result = await deps.gate.run({
       project: {
@@ -68,8 +98,12 @@ export async function runCopyApp(
       rules: deps.rules(project),
       checkouts: deps.checkouts(),
       copyId: copy.copyId,
+      // A pass's copy app is asked to serve on the port 10db picked, with its tracked env files readable.
+      ...(app === undefined ? {} : { appPort: app.port, dotEnvReadable: app.envFiles }),
+      ...(app?.onSpawn === undefined ? {} : { onSpawn: app.onSpawn, keepProcesses: true }),
       signal,
     });
+    release = result.release;
     if (result.timedOut)
       return {
         ok: false,
@@ -84,16 +118,28 @@ export async function runCopyApp(
         problem: `The copy app command failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
-    printed = readFileSync(logPath, 'utf8');
+    try {
+      printed = readFileSync(logPath, 'utf8');
+    } catch {
+      return {
+        ok: false,
+        problem: "The copy app command's output could not be read",
+        output: '',
+        ...(release === undefined ? {} : { release }),
+      };
+    }
   } finally {
     rmSync(logPath, { force: true });
   }
   const appUrl = copyAppAddress(printed, daemonPort);
+  // An answer 10db refuses is a failed start: the caller ends the group it tracked, then releases the temp dir.
+  const kept = release === undefined ? {} : { release };
   if (appUrl === null)
     return {
       ok: false,
       problem: "The copy app command's last line is no app address on this Mac",
       output: loginOutputTail(printed),
+      ...kept,
     };
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
   if (appUrl === project.appUrl)
@@ -101,6 +147,7 @@ export async function runCopyApp(
       ok: false,
       problem: "The copy app command printed the project's own app address",
       output: '',
+      ...kept,
     };
-  return { ok: true, appUrl };
+  return { ok: true, appUrl, ...kept };
 }

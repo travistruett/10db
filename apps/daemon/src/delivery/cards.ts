@@ -3,7 +3,6 @@ import {
   BatchState,
   BuilderOwns,
   CardDecider,
-  CARD_OPENS,
   type CardDecision,
   type DecisionRule,
   OPEN_INTEGRATIONS_DETAIL,
@@ -28,7 +27,6 @@ import {
   shellWord,
   worktreeRemovalCommand,
   type CheckoutPlace,
-  type PassDirtRecord,
 } from '../git';
 import { GhError, PrState, SIGN_IN_IN_SETTINGS } from '../github';
 import type { GateResult } from '../verify';
@@ -1886,42 +1884,6 @@ export const branchCards = {
       { label: StrayBranchChoice.Keep, description: 'Leave them where they are' },
     ],
     detail: { [STRAY_BRANCHES_DETAIL]: held.map((entry) => entry.branch) },
-  }),
-};
-
-/** One per pass branch a stop left with no pass. */
-export const passCardKey = {
-  unopened: (branch: string): string => `pass-unopened:${branch}`,
-} as const;
-
-/** The `detail` key of a pass-unopened card: the branch it is about, which closes it once it is gone. */
-export const PASS_UNOPENED_DETAIL = 'passUnopened';
-
-/** What 10db tells the builder about a Workbench pass's branches. */
-export const passCards = {
-  /**
-   * The daemon stopped opening a pass after it made the pass's branch and before the pass was
-   * written, and something has moved since, so start-up could not take it back. `folder` is Your
-   * folder, where the branch is dealt with; the card closes once the branch is gone, or on a dismiss.
-   */
-  unopened: (record: PassDirtRecord, folder: string): Card => ({
-    tier: CardTier.Ask,
-    urgency: Urgency.High,
-    // The branch is dealt with by hand and may be left, so a dismiss closes the card as well as the
-    // start-up withdrawal once the branch is gone.
-    closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${record.branch} is left from a UI Workbench pass that did not open`,
-    body:
-      `10db stopped while opening a UI Workbench pass, after it made ${record.branch} at the commit ${record.returnBranch} was on and before the pass was recorded. ` +
-      `Something has changed there since, so 10db leaves it as it is. ` +
-      `If Your folder is on it, switch back with git switch ${shellWord(record.returnBranch)}; a commit made on ${record.branch} is only there, so merge it into ${record.returnBranch} first if you want it. ` +
-      `Then delete the branch with git branch -D ${record.branch}, and the pass's copy of your uncommitted files with git update-ref -d ${record.ref}.`,
-    foldKey: passCardKey.unopened(record.branch),
-    detail: {
-      [PASS_UNOPENED_DETAIL]: record.branch,
-      [CARD_OPENS]: { to: 'path', path: folder, label: 'Open the Folder' },
-    },
   }),
 };
 

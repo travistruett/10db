@@ -1,5 +1,5 @@
 import { BRANCH_PREFIX, BatchState, type BatchId } from '@10db/contracts';
-import { getBatch, getProject } from '@10db/db';
+import { getBatch, getProject, passOfBatch } from '@10db/db';
 import type { Git } from '../git';
 import { branchCards } from './cards';
 import { post, raise, type DeliveryContext } from './context';
@@ -66,6 +66,8 @@ export async function settleBranch(
   if (batch.branch === null || base === null) return;
   // A CI fix batch's branch is its pull request's, which the batch it fixes owns.
   if (batch.ciFixOf !== null) return;
+  // A pass's branch stays whatever happens to its copy: it holds the committed pages and the pull request.
+  if (passOfBatch(ctx.state.db, batch.id) !== undefined) return;
   if (batch.state !== BatchState.Closed && batch.state !== BatchState.Abandoned) return;
   const repo = getProject(ctx.state.db, batch.projectId).repoPath;
   const { branch } = batch;

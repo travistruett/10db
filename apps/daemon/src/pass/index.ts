@@ -52,16 +52,15 @@ export {
 } from './sign-off';
 export { closeGateOf } from './close-lists';
 export { createPassCloses, type PassCloses } from './close';
-export {
-  answerMoveToCopy,
-  askMoveToCopy,
-  moveToCopyInstruction,
-  passHazardAsk,
-  slowPageLine,
-  type MoveToCopyDeps,
-} from './move-copy';
+export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';
 export { reopenSignedOffPage } from './reopen';
 export { subscribeMergedPasses } from './merged-open';
-export { openWhenBusy, type OpenWhenBusyDeps } from './open-when-busy';
-export { createPendingOpens, type PendingOpens } from './pending-open';
 export { openFailure, postFirstMessages } from './first-messages';
+export {
+  createEditorLookup,
+  createFolderOpener,
+  openPassInEditor,
+  type FolderOpener,
+  type OpenInEditorDeps,
+} from './open-in-editor';
+export { recordingFolderOpener } from './recording-folder-opener';

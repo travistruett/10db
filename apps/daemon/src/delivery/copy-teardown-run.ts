@@ -17,6 +17,8 @@ export interface CopyTeardown {
     readonly batchId: BatchId;
     readonly copyId: CopyId;
     readonly command: string;
+    /** The port the copy's app had, set as `PORT` as it was for the app; null when the copy never had one. */
+    readonly appPort?: number | null;
     readonly signal: AbortSignal;
   }): Promise<GateResult>;
 }
@@ -48,6 +50,7 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         project: input.project,
         command: input.command,
         copyId: input.copyId,
+        ...(input.appPort == null ? {} : { appPort: input.appPort }),
         logPath,
         timeoutMs: deps.timeoutMs,
         env: deps.sessionEnv(),

@@ -131,7 +131,9 @@ import {
   getProject,
   getSessionByProviderId,
   listProjects,
+  copySetupPassOf,
   getTask,
+  passCopyFacts,
   getPassTurn,
   getTaskMessageRow,
   getWorkstream,
@@ -385,6 +387,7 @@ import {
   laneWritableRoots,
   SandboxProfileError,
   SandboxTempDirError,
+  withAppEnv,
   withCopyId,
   type GateSandbox,
   type LaneSandbox,
@@ -3757,6 +3760,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const configDir = sessionConfigDir(agent.harness, launch.env, homedir());
     let laneSession: LaneSession | null = null;
     let sessionCopyId: CopyId | null;
+    // A copy's setup session runs the app's commands on the port 10db picked for the pass.
+    const setupPass = copySetupPassOf(db, task.id);
+    const sessionAppPort = setupPass === null ? null : passCopyFacts(db, setupPass).appPort;
     try {
       sessionCopyId = copyIdForBatch(db, row.batchId);
     } catch (error) {
@@ -3768,6 +3774,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       try {
         laneSession = await opts.laneSandbox.forSession({
           copyId: sessionCopyId,
+          appPort: sessionAppPort,
           setup: setupPlan.input,
           project: projectAtCheckout(project, checkout),
           env: launch.env,
@@ -4679,7 +4686,10 @@ export function createRunner(opts: RunnerOptions): Runner {
         effort: launchStep.effort,
         resumeProviderSessionId: resumeId,
         // An ambient copy id never reaches a session, and a copy's own is never missing from it.
-        env: withCopyId(launch.env, sessionCopyId),
+        env:
+          sessionAppPort === null
+            ? withCopyId(launch.env, sessionCopyId)
+            : withAppEnv(withCopyId(launch.env, sessionCopyId), { port: sessionAppPort }),
         account: launch.expect,
         projectMcpServers: { ...mcpServers.remote, ...laneSession?.mcpServers },
         yourMcpServers: yourServers,
@@ -4790,7 +4800,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     // A page's session streams into its task's conversation (sessions spec §6.1): its replies, its
     // thinking and its calls are the conversation's items, stored by the library as they finish.
     let items: { readonly recorder: ItemRecorder; readonly unserve: () => void } | null = null;
-    if (pass) {
+    // A copy's setup session streams into its task's conversation too: the calls it ran are read back from it.
+    if (pass || setupPass !== null) {
       const conversationId = opts.state.write((ctx) => ensureTaskConversation(ctx, task.id).id);
       const recorder = createItemRecorder({
         state: opts.state,

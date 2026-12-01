@@ -39,6 +39,8 @@ const DICTATE_EVERY: Duration = Duration::from_secs(3);
 struct Preview {
     project_id: String,
     origin: Url,
+    /// The pass copy the window shows, whose own sign-in and cookie store it uses; none for the project's app.
+    copy_id: Option<String>,
     /// The page picks made from now on go to.
     task_id: String,
     page_label: String,
@@ -124,8 +126,17 @@ fn valid_id(id: &str, prefix: &str) -> bool {
         })
 }
 
-/// The project's UUID as the 16 bytes of the window's own `WebKit` data store.
-fn data_store_id(project_id: &str) -> [u8; 16] {
+/// A copy id as `@10db/contracts` mints it: 12 lower-case hex digits.
+fn valid_copy_id(id: &str) -> bool {
+    id.len() == 12
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The project's UUID as the 16 bytes of the window's own `WebKit` data store; a pass copy's window
+/// takes the copy's 6 bytes for its last ones, so the project's app cookies never reach it.
+fn data_store_id(project_id: &str, copy_id: Option<&str>) -> [u8; 16] {
     let hex: Vec<u8> = project_id
         .trim_start_matches("prj_")
         .bytes()
@@ -135,6 +146,12 @@ fn data_store_id(project_id: &str) -> [u8; 16] {
     for (i, pair) in hex.chunks(2).take(16).enumerate() {
         let text = std::str::from_utf8(pair).unwrap_or("0");
         bytes[i] = u8::from_str_radix(text, 16).unwrap_or(0);
+    }
+    if let Some(copy) = copy_id {
+        for (i, pair) in copy.as_bytes().chunks(2).take(6).enumerate() {
+            let text = std::str::from_utf8(pair).unwrap_or("0");
+            bytes[10 + i] = u8::from_str_radix(text, 16).unwrap_or(0);
+        }
     }
     bytes
 }
@@ -165,9 +182,13 @@ pub async fn open_preview(
     page_label: String,
     repo_path: String,
     picker: String,
+    copy_id: Option<String>,
 ) -> Result<(), String> {
     if !valid_id(&project_id, "prj") || !valid_id(&task_id, "tsk") {
         return Err("not a project and page of 10db".into());
+    }
+    if copy_id.as_deref().is_some_and(|id| !valid_copy_id(id)) {
+        return Err("not a copy of 10db".into());
     }
     let origin =
         app_page::loopback_page(&app_url).map_err(|refusal| format!("{app_url}: {refusal}"))?;
@@ -186,12 +207,13 @@ pub async fn open_preview(
         let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
         let reuse = map
             .get(&label)
-            .is_some_and(|p| pick_rules::same_origin(&p.origin, &origin));
+            .is_some_and(|p| pick_rules::same_origin(&p.origin, &origin) && p.copy_id == copy_id);
         map.insert(
             label.clone(),
             Preview {
                 project_id: project_id.clone(),
                 origin: origin.clone(),
+                copy_id: copy_id.clone(),
                 task_id,
                 page_label,
                 rate: PickRate::default(),
@@ -226,7 +248,7 @@ pub async fn open_preview(
     .title(&title)
     .inner_size(1280.0, 860.0)
     .min_inner_size(420.0, 400.0)
-    .data_store_identifier(data_store_id(&project_id))
+    .data_store_identifier(data_store_id(&project_id, copy_id.as_deref()))
     .initialization_script(init_script(&origin, &repo_path, &picker))
     // The preview browses like a browser: only the app's own origin reaches the pick channel, and a
     // new window loads in the preview itself, never in the builder's own browser.
@@ -242,9 +264,12 @@ pub async fn open_preview(
     .map_err(|e| e.to_string())?;
 
     if let Some(host) = origin.host_str() {
-        for cookie in
-            crate::sign_in_state::cookies_for(&crate::connection::data_dir(), &project_id, host)
-        {
+        for cookie in crate::sign_in_state::cookies_for(
+            &crate::connection::data_dir(),
+            &project_id,
+            copy_id.as_deref(),
+            host,
+        ) {
             window.set_cookie(cookie).map_err(|e| e.to_string())?;
         }
     }
@@ -552,5 +577,12 @@ mod tests {
         assert!(valid_id("prj_0193f1a2-7b3c-7def-8a01-23456789abcd", "prj"));
         assert!(!valid_id("prj_../../etc", "prj"));
         assert!(!valid_id("tsk_0193f1a2-7b3c-7def-8a01-23456789abcd", "prj"));
+        // A pass copy's window has a cookie store of its own, apart from the project's.
+        let project = "prj_0193f1a2-7b3c-7def-8a01-23456789abcd";
+        assert_ne!(
+            data_store_id(project, None),
+            data_store_id(project, Some("0a1b2c3d4e5f"))
+        );
+        assert!(valid_copy_id("0a1b2c3d4e5f") && !valid_copy_id("../../etc"));
     }
 }
