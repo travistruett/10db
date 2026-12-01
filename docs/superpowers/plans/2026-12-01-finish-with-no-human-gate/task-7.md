@@ -44,10 +44,13 @@ export function queueIssueCheck(ctx: WriteContext, linkHolder: TaskId, reason: s
    (as `isVerified` step 3 reads it), and the read is unusable. Unusable means the newest acceptance row is
    missing, is a send-back, or reads a provable criterion as unread.
 2. **`not_ready`** when `judge.ready(JudgeDecision.Acceptance, { projectId })` is false.
-3. **`unreachable`** when there is no base or no head. The base is `row.baseHead`. The head is the last of the
-   newest evidence row's `commitShas`. It is also `unreachable` when git can't resolve either in the project's
-   checkout (`checkoutOf`).
-4. **Read.** Diff `base..head` with `diffOfRanges`, capped at `ACCEPTANCE_DIFF_CAP * 4` as `acceptanceAfter` does.
+3. **`unreachable`** when there is no base or no head. The base is `row.baseHead`. The head is the last sha of
+   the newest evidence row that has a non-empty `commitShas`. It is also `unreachable` when git can't resolve
+   either in the project's checkout (`checkoutOf`).
+4. **Read.** Take the run's own ranges as `acceptanceAfter` does (`ownWork`, runner.ts around lines 2095-2096):
+   `runCommits` from the base to that head, in place of the lane branch's tip, which may be gone after landing.
+   Diff those ranges with `diffOfRanges`, capped at `ACCEPTANCE_DIFF_CAP * 4`. Never diff `base..head` whole: on a
+   base that moved, that would count other work as the run's.
    Call `checkAcceptance` with the gate as the newest gate evidence's command and summary (blank when there is
    none). The report is `thisAttemptsReport` of the last Implement step. A null read is `not_ready`.
 5. **Record.** In one write:
@@ -68,9 +71,12 @@ The run's state never changes, since it is Done.
   - The body says why: the judge is off or has no account, or the change's commits can no longer be read.
   - It also says that the Linear issue stays at review, and that 10db tries again every hour for 30 days from the
     landing (R2, R3, R4).
-- One try per run per pass. The pass runs hourly, so the judge is asked at most once an hour per run.
+- **Back-off.** A run that keeps coming back `not_ready` or `unreachable` is tried less often: 1 hour after the
+  first miss, 6 hours after the second, then daily. Its tries and next time are kept in the app setting
+  `loop-reread.<run>` (`{ tries, nextAt }`, read through zod), which a `read` deletes. The pass skips a run whose
+  `nextAt` is still ahead. The notice names the next try.
 
-**State-table rows:** U1, R1-R4.
+**State-table rows:** U1, R1-R5.
 
 **Tests.** None of its own. The rule that a run nobody read is not verified is in task 6's table test, and
 `rereadAcceptance` reuses the read the acceptance pass already has. It is clicked through on a dev daemon with the

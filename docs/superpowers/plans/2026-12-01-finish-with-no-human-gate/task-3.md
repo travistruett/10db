@@ -13,7 +13,9 @@ every project). Depends on task 2.
 - `apps/daemon/src/acceptance/AGENTS.md`: "What the card says" becomes the product-call card. "Unproven criteria"
   says no card is raised at the gate.
 - A new decision, `2026-12-01-acceptance-and-try-it-cards-stop.md`, in `docs/architecture/decisions/`, for index
-  calls 1, 3, 4 and 7. The folder's README gives the format.
+  calls 1, 3, 4 and 7. The folder's README gives the format. It also records, as a deliberate departure from the
+  spec's Out of moves row ("A coordinating agent can take it (#1184)"), that the Unproven card is the builder's
+  alone: More and Change go past the round limit and Drop lowers the bar, so no agent answers it.
 
 **Implements, exactly:**
 

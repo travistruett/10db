@@ -69,8 +69,11 @@ Also these runner internals: `acceptanceAfter`, `sendBackForAcceptance`, `landTh
 3. **A guardrail change keeps its card (G6, B9).** Before landing, read the run's changed files (`runCommits`, as
    `checkFacts` reads them). When `guardrailHits(files)` is non-empty and the run lands outside a pull request,
    keep the BUILT `waitForBuilder`, which raises the Check card. A lane branch landed by `landThenDone` is outside
-   a pull request; the ship's guardrail hold runs only for pull requests (`delivery/ship.ts`, `readHold`). This
-   honours the builder's ruling that guardrail changes always wait for one card.
+   a pull request; the ship's guardrail hold runs only for pull requests (`delivery/ship.ts`, `readHold`). G6
+   covers exactly that case: a no-gate loop run, a change with `guardrailHits`, and a landing without a pull
+   request (a lane branch through `landThenDone`, or a run done in place). A run that ships a pull request is left
+   to the BUILT Merge card and hold (G3). This honours the builder's ruling that guardrail changes always wait for
+   one card. M2 makes a loop project deliver by pull request (index, Global Constraints, "For M2").
 
 A no-gate project outside the loop is unchanged.
 

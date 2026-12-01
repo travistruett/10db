@@ -39,7 +39,9 @@ export function settleLandedRuns(
 export function recentlyShippedRuns(db: DbReader, nowMs: number): WorkstreamId[];
 export function runLanded(db: DbReader, workstreamId: WorkstreamId): boolean;
 
-export const unprovenCardKey = (workstreamId: WorkstreamId): string => `unproven:${workstreamId}`;
+/** One card per run and round, so a fix cancelled after Spend More Attempts raises a new one. */
+export const unprovenCardKey = (workstreamId: WorkstreamId, round: number): string =>
+  `unproven:${workstreamId}:${String(round)}`;
 export function raiseUnprovenOutOfMoves(
   ctx: WriteContext,
   input: {
@@ -73,7 +75,7 @@ export function addQaChecklistSteps(
     readonly steps: readonly string[];
   },
 ): number;
-export function insertUnprovenFollowUp(
+export function setUnprovenFollowUp(
   ctx: WriteContext,
   input: { readonly taskId: TaskId; readonly sourceWorkstreamId: WorkstreamId; readonly round: number },
 ): void;
@@ -112,20 +114,22 @@ reads happen inside that write, so a repeat finds what the last one wrote (L6). 
 3. **Open criteria.** Read the newest acceptance row's `unprovenResults`. Keep only criteria the task still names
    and has not had accepted. When none are open, stop here (L1).
 4. **A fix task was filed before** (`unprovenFollowUpOf(run)` set). When its `taskId` is null or that task is
-   Cancelled, and the card's fold key is free: `raiseUnprovenOutOfMoves` with `why: 'fix_cancelled'` (L11).
-   Otherwise do nothing.
+   Cancelled, and `unprovenCardKey(run, row.round)` is free: `raiseUnprovenOutOfMoves` with `why: 'fix_cancelled'`
+   (L11). Otherwise do nothing.
 5. **None filed yet.** Let `round = fixRoundOf(task)`.
    - When `round < MAX_FIX_ROUNDS`: file `insertAcceptanceFollowUp(ctx, task, { criteria: open, note })`, with the
      note `Attempt <round + 1> of 3: 10db couldn't prove these after the last attempt landed.`, then
-     `insertUnprovenFollowUp` at `round + 1` (L2).
-   - Otherwise, when the fold key is free: `raiseUnprovenOutOfMoves` with `why: 'rounds_spent'` (L3).
+     `setUnprovenFollowUp` at `round + 1` (L2).
+   - Otherwise, when `unprovenCardKey(run, round)` is free: `raiseUnprovenOutOfMoves` with `why: 'rounds_spent'`
+     (L3).
 
 The sweep never reads Linear. The fix task reports to its source's issue through the BUILT chain (`linearLinkOf`).
 
 **`raiseUnprovenOutOfMoves`.**
 
 - It uses `flagCard` as `inbox/failed-card.ts` does: `CardTier.Ask`, `decidedByBuilder(BuilderOwns.OutOfMoves)`,
-  and fold key `unprovenCardKey(run)`.
+  and fold key `unprovenCardKey(run, round)`, where `round` is the run's row's round, or `fixRoundOf(task)`
+  when the run has no row.
 - Detail: `outOfMovesFields({ kind: OutOfMovesKind.Unproven, more: 1, batchId: null, workstreamId: run })`. It
   targets the run.
 - Title, for `rounds_spent`: `10db couldn't prove "<first check>" on <task> after <attempts> attempts`, plus " and
@@ -144,14 +148,18 @@ The sweep never reads Linear. The fix task reports to its source's issue through
 - **No shared write.** The hook runs before the answer's write and has no `ctx`. So each move takes its own
   `state.write`, as the BUILT moves do.
 - **`fixUnproven(id, note)`.** It reads the open criteria as step 3 does, and files a fix task with the note, or
-  with the attempt line when there is none. It writes `round + 1` with no limit check. Only the builder's answer
-  reaches it, so going past the limit is their call.
+  with the attempt line when there is none. Let `round` be the run's row's round, or `fixRoundOf(task)` when it has
+  none. It calls `setUnprovenFollowUp` with the new task and `round + 1`. That inserts the row, or replaces the
+  task and round of the row a cancelled fix left (X2), so it never hits the primary key. There is no limit check:
+  only the builder's answer reaches it, so going past the limit is their call.
+- **A second cancel (O5).** When the fix that More or Change filed is cancelled too, the run's row now holds the
+  new round. So `unprovenCardKey(run, round)` is free again, and the sweep raises one new card.
 - **`dropUnproven(id)`.** It calls `dropTaskCriteria` with those criteria on every task of
   `followUpChainOf(task)`.
 
 Task 6 adds the loop's `queueIssueCheck` to `dropUnproven`.
 
-**State-table rows:** L1-L11, O1-O4.
+**State-table rows:** L1-L11, O1-O5.
 
 **Tests.** `landed.test.ts`, on real SQLite in a temp directory, through the real stores, with no mocks. One `it`:
 `it('files a fix task per landed attempt, then one out-of-moves card, and repeats nothing')`.
@@ -162,6 +170,8 @@ Task 6 adds the loop's `queueIssueCheck` to `dropUnproven`.
 - Land the fix task the same way and sweep: round 3. Land that one and sweep: one Unproven card, and no fourth
   task.
 - A seeded run with an old acceptance card gets nothing (L9).
+- Answer that card More as the builder, cancel the fix it files, and sweep: one new card (O5), and the hook never
+  throws.
 - An agent's Drop is refused. The builder's Drop takes the criterion off all three tasks.
 
 Value card: `protects=at most two fix tasks per chain, one card, nothing twice after a restart or an upgrade;

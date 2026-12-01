@@ -90,7 +90,8 @@ export interface UnprovenFollowUp {
   readonly taskId: TaskId | null;
   readonly round: number;
 }
-export function insertUnprovenFollowUp(
+/** Inserts the run's row, or replaces its task and round. */
+export function setUnprovenFollowUp(
   ctx: WriteContext,
   input: { readonly taskId: TaskId; readonly sourceWorkstreamId: WorkstreamId; readonly round: number },
 ): void;
@@ -134,6 +135,8 @@ in this repo, so its row needs the rerun clause. "Passes on its first run, under
   then by `created_at`.
 - `setQaChecklistItemDone`: sets `done_at` to `ctx.now` or null. An unknown id throws `NotFoundError`
   (`packages/contracts/src/errors.ts`).
+- `setUnprovenFollowUp`: an insert with `onConflictDoUpdate` on `source_workstream_id`, setting `task_id` and
+  `round`.
 - `fixRoundOf`: the `round` of the row whose `task_id` is the task, else 1.
 - `followUpChainOf`: walks up with `skipFollowUpSourceTask` and `followUpSourceTask` to the root, guarding against
   cycles as `linearLinkOf` does. Then it walks down by `tasks.follow_up_of_task_id`, and by `skip_follow_ups` joined

@@ -15,6 +15,14 @@ on tasks 1-4.
   where a run is opened (around line 1415).
 - `apps/daemon/src/linear/reporter-guard.ts`: `ReporterRun.loop`, and the `save_issue` state check (around line
   151).
+- `apps/daemon/src/linear/reporter-brief.ts`: for a loop task, the brief must not say the note steers status.
+  - The rule list (around line 227) drops "The builder's note, when it steers status, overrides these defaults".
+    It also drops "Set no completed-type status unless the project note or the project's convention says so". In
+    their place goes: "In this project 10db owns the issue's status until Done. The builder's note does not change
+    it. Make only the `save_issue` 10db answers, which may set a completed status."
+  - The note block (around line 311) is introduced as "The builder's note on how to update Linear (it does not
+    steer status in this project)".
+  - `readReporterFacts` carries `loop: boolean` for this; it is pure from there.
 - `apps/daemon/src/linear/reconcile.ts`: the per-task loop in `createLinearReconciler` (around lines 165-190).
 - `apps/daemon/src/daemon/start.ts`:
   - after a product-call card is answered Accept or Drop (the `onAcceptanceAnswer` hook), call `queueIssueCheck`
@@ -97,8 +105,11 @@ Also `linearLinkOf`, `acceptedCriteria`, `tryItStep`, `enqueueLinearPost` and `t
    return true.
 4. The newest `Acceptance` row exists and has `sentBack: false`. A send-back newest means the last pass wrote
    nothing, so it counts as unread (U1).
-5. Every provable criterion not in `accepted` has a result in that row that is Met or has `standing: unprovable`.
-   A criterion with no result, or a result that is unread, unclear, not met or `product_call`, fails (B1, B4).
+5. Every provable criterion not in `accepted` has a result in that row, and that result is not unread, not
+   `product_call`, and not in `unprovenResults(row.criteria, row.reviewFollows ?? false)` (B1, B4). So an unclear
+   criterion that a Review followed and read counts, since step 2 already needs that Review to approve (X1). A
+   criterion that is not met, or unclear with no Review, is unproven and fails. `standing: unprovable` is set aside
+   by `unprovenResults` itself.
 
 **`runVerified`** reads the run's steps, its evidence, the task's criteria now, and `acceptedCriteria`.
 
@@ -183,6 +194,8 @@ So a loop run can set no status but 10db's pick.
     - a product call open (false);
     - the same accepted (true);
     - an unprovable standing (true);
+    - unclear, a Review followed and approved (true);
+    - unclear, no Review followed (false);
     - a Review whose last verdict is Reject (false);
     - a failed newest gate (false).
   - `chainVerified` rows:

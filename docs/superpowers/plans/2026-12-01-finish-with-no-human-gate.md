@@ -4,8 +4,8 @@ Size: Core (it changes how every task finishes, files follow-ups, and moves Line
 tracks, about 2,500 lines of code. This is milestone M1 of
 `docs/superpowers/specs/2026-12-01-a-linear-project-runs-to-done-design.md`, sections "3. Finish with no human gate
 (M1, Core)", "3.1 Every project: acceptance and Try it" and "3.2 The loop's cards". It builds on #1197 (the agent
-browser QA step) and changes nothing that pull request built. Status: designed, not built. Plan review round 1
-answered. This pull request holds the plan only.
+browser QA step) and changes nothing that pull request built. Status: designed, not built. Plan review rounds 1
+and 2 answered. This pull request holds the plan only.
 
 ## Brief
 
@@ -25,13 +25,15 @@ answered. This pull request holds the plan only.
 
 - An issue moves to Done when its latest task merges to main verified and nothing in its chain is still open.
 - The issue stays at the review status in four cases: a criterion is unproven, a product call is still open, a
-  review was rejected at its limit, or the check couldn't read the run. A read 10db couldn't make is tried again
-  hourly.
+  review was rejected at its limit, or the check couldn't read the run. A read 10db couldn't make is tried again,
+  hourly at first, then less often.
 - Watchpoints set to Ask or Hold tell you in Activity and never hold a pull request. The judge's concern goes to
   the reviewer, who sends the work back.
-- A no-gate loop project gets no Check card, unless its change touches a guardrail. A plan card comes only for a
-  call the plan names as yours.
-- Guardrail changes still wait for one Merge or Check card.
+- A no-gate loop project gets no Check card, unless its change touches a guardrail path and lands without a pull
+  request. A plan card comes only for a call the plan names as yours.
+- Guardrail changes still wait for one card: the Merge card on a pull request (as today), or the Check card when
+  a no-gate loop run would land without one. M2 makes a loop project deliver by pull request, so in the loop
+  every guardrail change gets its Merge card.
 
 These parts sleep until M2 lets you pick the loop project. Until then a developer can turn them on by hand on a
 dev daemon.
@@ -88,7 +90,12 @@ moment the work is really in.
   - the guardrail hold at ship (`delivery/guardrail-hold.ts`);
   - skipped-action cards or stray cards.
 
-  A guardrail change in a no-gate loop run keeps its Check card (G6).
+  G6 covers one case only: a no-gate loop run whose change has `guardrailHits` and would land outside a pull
+  request (a lane branch landed by `landThenDone`, or a run done in place). That run keeps its BUILT Check card.
+  A change that ships a pull request gets the BUILT Merge card and hold at ship (G3).
+- **For M2.** A loop project requires pull-request delivery, so every guardrail change in the loop gets its Merge
+  card at ship. M2's project picker refuses, or switches, a project that delivers any other way. Until then, G6
+  covers the gap.
 - **Nothing a run waits on is new.** A product-call card, an out-of-moves card, a notice and a checklist step are
   all raised after the run moves on or lands.
 - **Idempotent on restart.** The landed sweep repeats every read inside its write. Each write is keyed:
@@ -129,7 +136,7 @@ The judge can be off or have no account:
 
 - The pattern table alone sets aside unprovable criteria.
 - A criterion that would have been a product call is handled as unproven.
-- In the loop, a run nobody read stays at review and is tried again hourly (task 7). Activity says why.
+- In the loop, a run nobody read stays at review and is tried again with back-off (task 7). Activity says why.
 
 Nothing asks the builder to change provider.
 
@@ -235,7 +242,8 @@ export interface UnprovenFollowUp {
   readonly taskId: TaskId | null;
   readonly round: number;
 }
-export function insertUnprovenFollowUp(
+/** Inserts the run's row, or replaces its task and round (Spend More Attempts after a cancelled fix). */
+export function setUnprovenFollowUp(
   ctx: WriteContext,
   input: { readonly taskId: TaskId; readonly sourceWorkstreamId: WorkstreamId; readonly round: number },
 ): void;
@@ -353,7 +361,9 @@ export function recentlyShippedRuns(db: DbReader, nowMs: number): WorkstreamId[]
 export function runLanded(db: DbReader, workstreamId: WorkstreamId): boolean;
 
 // unproven-card.ts (NEW in task 4)
-export const unprovenCardKey = (workstreamId: WorkstreamId): string => `unproven:${workstreamId}`;
+/** One card per run and round, so a fix cancelled after Spend More Attempts raises a new one. */
+export const unprovenCardKey = (workstreamId: WorkstreamId, round: number): string =>
+  `unproven:${workstreamId}:${String(round)}`;
 export function raiseUnprovenOutOfMoves(
   ctx: WriteContext,
   input: {
@@ -371,9 +381,10 @@ export function raiseUnprovenOutOfMoves(
 /**
  * Pure: whether a finished run is verified (spec "1. Words"). False when the newest gate row failed; when any
  * Review or QA step's last result is not Approve; or, when the task names a lane-provable criterion (neither
- * hands-only nor deferred), when the newest acceptance row is missing, is a send-back, or reads any such
- * criterion not met, unclear, unread, missing or a product call. Accepted criteria count as met; a standing of
- * Unprovable is set aside.
+ * hands-only nor deferred), when the newest acceptance row is missing or is a send-back, or when such a
+ * criterion is missing from it, unread, a product call, or in `unprovenResults(results, row.reviewFollows ?? false)`.
+ * An unclear criterion a Review read is not unproven; step 2 already needs that Review to approve. Accepted criteria
+ * count as met.
  */
 export function isVerified(input: {
   readonly criteria: readonly string[];
@@ -541,10 +552,11 @@ These rows are design, not a test list. "Round" is `fixRoundOf` of the run's tas
 
 | # | Answer | Effect |
 |---|---|---|
-| O1 | Spend More Attempts, by the builder | `fixUnproven(id, null)`: one more fix task at round + 1, past the limit |
+| O1 | Spend More Attempts, by the builder | `fixUnproven(id, null)`: one more fix task at round + 1, past the limit; `setUnprovenFollowUp` inserts or replaces the run's row |
 | O2 | Change the Task, by the builder (a note is needed, BUILT) | `fixUnproven(id, note)` |
 | O3 | Drop It, by the builder | `dropUnproven(id)`: the criteria come off every chain task. In the loop, `queueIssueCheck` |
 | O4 | Any answer by any other answerer | Refused before the hook (`InboxAnswerRefused`). Flags are not delegable (`delegableKindOf` returns null) |
+| O5 | the fix that O1 or O2 filed is cancelled too | The run's row holds the new task and round, so `unprovenCardKey(run, round)` is new: one new card, with `why: fix_cancelled` |
 
 ### Done in the loop (Linear, task 6)
 
@@ -568,9 +580,10 @@ These rows are design, not a test list. "Round" is `fixRoundOf` of the run's tas
 | # | Event | What happens |
 |---|---|---|
 | R1 | U1 holds and the judge is ready | `rereadAcceptance` reads the run's own commits and records a new acceptance row (`sentBack: false`). Then the sweep acts on it as L1-L3 do, and `queueIssueCheck` runs |
-| R2 | the judge is not ready | The notice says why; tried again next hour |
-| R3 | the run's commits can no longer be read (`unreachable`) | The notice says so; the issue stays at review; no more tries |
+| R2 | the judge is not ready | The notice says why; tried again later (R5) |
+| R3 | the run's commits can no longer be read (`unreachable`) | The notice says so; the issue stays at review; tried again with back-off (R5), in case the commits come back with a fetch |
 | R4 | the 30-day window passes | No more tries; the notice stands |
+| R5 | misses repeat (`not_ready` or `unreachable`) | Back-off: 1 hour, then 6 hours, then daily, kept in `loop-reread.<run>` |
 
 ### The loop's gates (tasks 8, 9)
 
