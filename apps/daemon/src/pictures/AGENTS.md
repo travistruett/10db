@@ -203,3 +203,9 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   cluster makes the verdict `changed` (`its text changed`). Known limit: an app that scrolls an inner container has
   a full page equal to its viewport. Measured live (headless shell, 2 x 10 MB PNGs as `data:` URLs, 2916 x 2096): a
   draw took about 1.1 s.
+- `pictures/story-frames.ts` is pure: a story step's zoom window, outline and caption-bar HTML for
+  `page.screencast.showOverlay`, and `stepGif` (gifenc, typed in `gifenc.d.ts`). A caption is agent text drawn into a
+  signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go through `px`.
+  The caller checks a GIF against `GIF_MAX_BYTES`.
+- `kept-route.ts`'s `landedRoute(appUrl, url, areaRoutes)` is what counts a story step as landed: the app's own
+  origin and a page area's route (`keptRoute`), else null. The player calls it after every step and for every `goto`.
