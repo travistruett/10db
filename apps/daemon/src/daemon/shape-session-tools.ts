@@ -12,6 +12,7 @@ import type { ProtectedPath } from '../guard';
 import {
   createPermissionBroker,
   createProjectMcpReader,
+  createReadRequest,
   flagMcpFailure,
   type InboxService,
 } from '../inbox';
@@ -454,6 +455,19 @@ export function createShapePreparer(
         instructions,
         setup: sandboxed.setup,
         canUseTool: broker,
+        readRequest: createReadRequest(
+          { state, inbox },
+          {
+            projectId: project.id,
+            workstreamId: null,
+            conversationId: input.conversationId,
+            ...(input.shapeId === undefined ? {} : { shapeId: input.shapeId }),
+            sessionId: input.sessionId,
+            fileAccess: sandboxed.fileAccess,
+            signal: input.signal,
+            agent: input.harness,
+          },
+        ),
         trackProcesses: (pid) => {
           tracked = true;
           void sandboxed.trackProcesses({ pid, startedAt: null });

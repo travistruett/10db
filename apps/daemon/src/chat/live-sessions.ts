@@ -1,5 +1,5 @@
 import type { ConversationId, SessionId } from '@10db/contracts';
-import type { WaitObserver } from '../inbox';
+import type { ReadRequest, WaitObserver } from '../inbox';
 import type { ToolImages } from '../mcp';
 
 // A chat's session that is open now, as its tools need it: a card a tool raises is told to the
@@ -26,6 +26,8 @@ export interface ChatLive {
    * agent that drops the image blocks of a tool result.
    */
   readonly showImages?: (images: ToolImages) => void;
+  /** How the session asks the builder to read a folder outside its checkout; absent with no sandbox. */
+  readonly readRequest?: ReadRequest;
 }
 
 export interface ChatLiveSessions {

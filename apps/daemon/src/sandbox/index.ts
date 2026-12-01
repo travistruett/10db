@@ -3,6 +3,7 @@ export { withCopyId } from './command-env';
 export {
   buildLaneProfile,
   isSandboxDomain,
+  isSandboxPath,
   listingDir,
   SandboxProfileError,
   SYSTEM_READS,

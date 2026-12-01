@@ -5,9 +5,9 @@ import { playbookInputs, routingInputs } from './routing-inputs';
 
 /**
  * The model a Plan conversation runs on: what the Careful Plan cell chooses (the project's, then the global
- * one, then the default), by its fallback rung and never by score, so a conversation is never refused for
- * want of one. It runs at the plan role's own effort, not Careful's step up, unless the conversation's own
- * effort is given. Undefined when the account offers nothing to run it on.
+ * one, then the default pick), by its tier or fallback rung and never by score, so a conversation is never
+ * refused for want of one. It runs at the cell's effort unless the conversation's own effort is given.
+ * Undefined when the account offers nothing to run it on.
  */
 export function planConversationModel(
   db: DbReader,
@@ -23,6 +23,7 @@ export function planConversationModel(
     ...routingInputs(db, project),
     def: { role: StepRole.Plan, need: plan?.need ?? 0 },
     requirements: plan?.requirements ?? [{ kind: 'automatic' }],
+    defaultTier: plan?.defaultTier ?? null,
     effort: plan?.effort ?? null,
     // The rung is Careful's, one effort up; a conversation keeps the role's own effort unless a cell fixes one.
     fallback: plan?.fallback

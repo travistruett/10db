@@ -1,0 +1,150 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import {
+  PermissionChoice,
+  Provider,
+  QuestionCategory,
+  Urgency,
+  visibleLine,
+  type ConversationId,
+  type InboxOption,
+  type ProjectId,
+  type RequestReadInput,
+  type SessionId,
+  type ShapeId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import { listPermissionRules } from '@10db/db';
+import type { StateStore } from '../events';
+import { matchPermissionRule } from '../permissions';
+import {
+  expandHome,
+  isSandboxPath,
+  outsideCopyRefusal,
+  readAccess,
+  type FileAccessContext,
+} from '../sandbox';
+import type { InboxService } from './service';
+
+// A session asks to read a folder outside its copy by naming it (`request_read`), since a ChatGPT/Codex
+// session reads with shell commands and a sandboxed refusal raises no card. The card is the Read card a
+// Claude lane's Read tool raises, so Allow for project stores the same project Read rule, which every
+// later session's sandbox opens. Nothing waits on it: the session is answered at once and carries on.
+
+/** Whose session asks: a lane's workstream, or a conversation's, which a workstream rule never serves. */
+type ReadRequestOwner =
+  | {
+      readonly workstreamId: WorkstreamId;
+      readonly conversationId?: never;
+      readonly shapeId?: never;
+    }
+  | {
+      readonly workstreamId: null;
+      readonly conversationId: ConversationId;
+      readonly shapeId?: ShapeId;
+    };
+
+export type ReadRequestContext = ReadRequestOwner & {
+  readonly projectId: ProjectId;
+  readonly sessionId: SessionId;
+  readonly fileAccess: FileAccessContext;
+  /** Aborts when the session ends; the card outlives it. */
+  readonly signal: AbortSignal;
+  readonly agent: Provider;
+};
+
+/** Answers a session's request at once, raising the builder's card when the path needs one. */
+export type ReadRequest = (input: RequestReadInput) => string;
+
+const AGENT_NAME: Readonly<Record<Provider, string>> = {
+  [Provider.Claude]: 'Claude',
+  [Provider.Codex]: 'Codex',
+};
+
+/** Only a rule for the whole project: a running sandbox can't be widened, so allowing once gives nothing. */
+const READ_OPTIONS: readonly InboxOption[] = [
+  {
+    label: PermissionChoice.AllowProject,
+    description: 'Always allow in this project (records a decision)',
+  },
+  { label: PermissionChoice.Deny, description: 'Deny' },
+];
+
+const CARD_NOTE =
+  "Allow for project lets every later session of this project read everything under it; a session already running doesn't gain it.";
+
+const GLOB_CHARACTER = /[*?[\]{}]/;
+
+export function createReadRequest(
+  deps: { readonly state: StateStore; readonly inbox: InboxService },
+  ctx: ReadRequestContext,
+): ReadRequest {
+  const asked = new Set<string>();
+  const owner: ReadRequestOwner =
+    ctx.workstreamId === null
+      ? {
+          workstreamId: null,
+          conversationId: ctx.conversationId,
+          ...(ctx.shapeId === undefined ? {} : { shapeId: ctx.shapeId }),
+        }
+      : { workstreamId: ctx.workstreamId };
+
+  return ({ path: spelled, why }) => {
+    const { fileAccess } = ctx;
+    const path = expandHome(spelled.trim(), fileAccess.home);
+    if (!isAbsolute(path))
+      return `Not asked: give an absolute path (or one under ~/), not ${spelled}.`;
+    if (GLOB_CHARACTER.test(path))
+      return 'Not asked: name one folder or file, with no glob characters.';
+    if (!existsSync(path)) return `Not asked: ${path} does not exist.`;
+    const { access, realPath: real } = readAccess(path, fileAccess, true, fileAccess.checkout);
+    switch (access) {
+      case 'protected':
+      case 'contains-protected':
+        return `Not asked: ${path} is or holds a protected path; 10db never lets a session read it. Ask for a narrower folder that holds no secrets or account config.`;
+      case 'outside-copy':
+        return `Not asked: ${outsideCopyRefusal(path, fileAccess)}`;
+      case 'inside':
+        return `${path} is in your copy; read it there.`;
+      case 'allowed':
+        return `${path} is already readable in this session.`;
+      case 'ask':
+        break;
+    }
+    if (!isSandboxPath(real)) return `Not asked: 10db can't open ${real} in a sandbox.`;
+    const rules = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
+    if (
+      matchPermissionRule({ toolName: 'Read', input: { file_path: real } }, rules, {
+        realPaths: [real],
+      })
+    )
+      return `The builder already allowed ${real} for this project; a later session reads it. Carry on without it here.`;
+    if (asked.has(real))
+      return `10db already asked the builder about ${real}. Don't ask again or wait: carry on without it.`;
+    asked.add(real);
+    // What the agent says stays one quoted line with its hidden characters shown, so it can't pass for 10db's words.
+    const said = visibleLine(why.replace(/\s+/g, ' ').trim());
+    const { answer } = deps.inbox.ask({
+      projectId: ctx.projectId,
+      ...owner,
+      sessionId: ctx.sessionId,
+      kind: 'permission',
+      title: `Allow reading ${visibleLine(real)}?`,
+      body: [said === '' ? '' : `${AGENT_NAME[ctx.agent]} says: “${said}”`, CARD_NOTE]
+        .filter((part) => part !== '')
+        .join('\n\n'),
+      options: READ_OPTIONS,
+      recommendation: null,
+      category: QuestionCategory.Access,
+      urgency: Urgency.Normal,
+      // The Read card's detail, so the answer stores the Read rule a Claude lane's card stores.
+      detail: { toolName: 'Read', summary: real },
+      // One card per folder, whatever each session says it needs it for.
+      foldKey: `read-request:${real}`,
+      signal: ctx.signal,
+    });
+    // Nothing waits on the answer: the card stays for the builder after the session ends.
+    void answer.catch(() => undefined);
+    return `10db asked the builder to let this project's sessions read ${real}. Don't wait: carry on without it, and say in your handoff what it held up. A later session reads it once they allow it.`;
+  };
+}
