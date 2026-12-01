@@ -82,9 +82,9 @@ const fableHigh = at(ModelTier.Frontier, Effort.High);
 type RolePicks = Readonly<Partial<Record<StepRole, TierAtEffort>>>;
 
 /**
- * The tier and effort each cell runs on, after Claude's model guide: Balanced (Sonnet) for everyday coding and
- * agentic work at high, its default effort; Capable (Opus) for complex autonomous work at medium, its default;
- * Frontier (Fable) only where Capable falls short. No score decides a default
+ * The tier and effort each cell runs on, after Claude's model guide: Balanced for everyday coding and
+ * agentic work at high, its default effort; Capable for complex autonomous work at medium, its default;
+ * Frontier only where Capable falls short. No score decides a default
  * (`decisions/2026-11-30-each-default-cell-names-a-tier-and-an-effort.md`).
  */
 export const DEFAULT_PICKS: Readonly<Record<Rigor, RolePicks>> = {
@@ -105,8 +105,8 @@ export const DEFAULT_PICKS: Readonly<Record<Rigor, RolePicks>> = {
 };
 
 /**
- * The rungs a retry of a default pick climbs, weakest first: Sonnet at high, then Opus at medium, high and
- * xhigh, then Fable. A rung the account lacks the tier for runs the top of the next tier down, and a rung no
+ * The rungs a retry of a default pick climbs, weakest first: Balanced at high, then Capable at medium, high
+ * and xhigh, then Frontier. A rung the account lacks the tier for runs the top of the next tier down, and a rung no
  * stronger than the step's model is passed over.
  */
 export const DEFAULT_LADDER: readonly TierAtEffort[] = [
