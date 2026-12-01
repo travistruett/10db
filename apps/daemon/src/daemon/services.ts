@@ -133,6 +133,7 @@ import {
   listProjectViews,
   listRoutingRules,
   listTasks,
+  countTaskAttachments,
   listTaskWindowPlaces,
   listTaskThread,
   listSkipsForWorkstream,
@@ -431,7 +432,17 @@ export function createServices(deps: {
   readonly knowledge: KnowledgeApiServices;
   readonly thread: TaskThread;
   /** A task's attached files: kept by their hash and checked for secrets. */
-  readonly attachments: Pick<ApiServices, 'addTaskAttachment' | 'listTaskAttachments'>;
+  readonly attachments: Pick<
+    ApiServices,
+    | 'addTaskAttachment'
+    | 'listTaskAttachments'
+    | 'removeTaskAttachment'
+    | 'taskAttachmentThumbnail'
+    | 'openTaskAttachment'
+    | 'listTaskLinks'
+    | 'addTaskLink'
+    | 'removeTaskLink'
+  >;
   readonly pictures: Pictures;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -741,7 +752,14 @@ export function createServices(deps: {
     listTasks: (projectId) => listTasks(db, projectId),
     listTaskWindow(projectId, reach) {
       const kept = windowTaskIds(listTaskWindowPlaces(db, projectId), reach);
-      const tasks = listTasks(db, projectId).filter((t) => kept.has(t.id));
+      // The card's paperclip: how many files and links a task carries, counted in the query.
+      const carried = countTaskAttachments(db, projectId);
+      const tasks = listTasks(db, projectId)
+        .filter((t) => kept.has(t.id))
+        .map((t) => {
+          const attachmentCount = carried.get(t.id);
+          return attachmentCount === undefined ? t : { ...t, attachmentCount };
+        });
       if (!worksFromLinear(db, projectId)) return tasks;
       // The Board marks a live task that reports to no Linear issue, its own or its source's.
       return tasks.map((t) =>

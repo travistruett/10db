@@ -6,8 +6,16 @@ import {
   type PermissionRuleDto,
   type TaskId,
   type TaskLinkDto,
+  type TaskLinkId,
 } from '@10db/contracts';
-import { getTask, insertTaskLink, listTaskLinks, type DbReader, type TaskLinkRow } from '@10db/db';
+import {
+  deleteTaskLink,
+  getTask,
+  insertTaskLink,
+  listTaskLinks,
+  type DbReader,
+  type TaskLinkRow,
+} from '@10db/db';
 import type { StateStore } from '../events';
 import { expandHome, isEqualOrUnder, isSandboxPath, protectedReads } from '../sandbox';
 
@@ -88,6 +96,17 @@ export function addTaskLink(deps: LinkDeps, taskId: TaskId, spelled: string): Ta
 export function taskLinks(db: DbReader, taskId: TaskId): TaskLinkDto[] {
   getTask(db, taskId);
   return listTaskLinks(db, taskId).map(toDto);
+}
+
+/** Takes a link off a task: later sessions no longer read it. NotFoundError when the task holds none such. */
+export function removeTaskLink(
+  deps: Pick<LinkDeps, 'state'>,
+  taskId: TaskId,
+  id: TaskLinkId,
+): void {
+  deps.state.write((ctx) => {
+    deleteTaskLink(ctx, taskId, id);
+  });
 }
 
 /** A task's link as a session finds it. */

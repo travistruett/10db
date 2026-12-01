@@ -128,6 +128,9 @@ import {
   SHAPE_FILE_MAX_BYTES,
   ATTACHMENT_MAX_BYTES,
   AttachmentQuery,
+  TaskAttachmentId,
+  TaskLinkId,
+  TaskLinkInput,
   OneWayPathsDto,
   PassId,
   PassJoinRequest,
@@ -2864,6 +2867,51 @@ export function createApp(deps: ApiDeps) {
     .get('/tasks/:taskId/attachments', (c) =>
       c.json(deps.services.listTaskAttachments(TaskId.parse(c.req.param('taskId')))),
     )
+    .delete('/tasks/:taskId/attachments/:attachmentId', (c) => {
+      deps.services.removeTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A small PNG of a picture or a PDF's first page, made once and kept by the file's hash.
+    .get('/tasks/:taskId/attachments/:attachmentId/thumbnail', async (c) =>
+      c.body(
+        await deps.services.taskAttachmentThumbnail(
+          TaskId.parse(c.req.param('taskId')),
+          TaskAttachmentId.parse(c.req.param('attachmentId')),
+        ),
+        200,
+        PICTURE_HEADERS,
+      ),
+    )
+    .post('/tasks/:taskId/attachments/:attachmentId/open', async (c) => {
+      await deps.services.openTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A task's linked files and folders: paths in the builder's home that sessions read in place.
+    .get('/tasks/:taskId/links', (c) =>
+      c.json(deps.services.listTaskLinks(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post(
+      '/tasks/:taskId/links',
+      validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          201,
+        ),
+    )
+    .delete('/tasks/:taskId/links/:linkId', (c) => {
+      deps.services.removeTaskLink(
+        TaskId.parse(c.req.param('taskId')),
+        TaskLinkId.parse(c.req.param('linkId')),
+      );
+      return c.body(null, 204);
+    })
     .post('/tasks/:taskId/stop', async (c) => {
       await deps.services.stopPage(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);

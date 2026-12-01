@@ -284,7 +284,7 @@ export const McpToolInputs = {
       .boolean()
       .optional()
       .describe(
-        'For a new task: true when what you need is files only the builder has (a spec, an export, screenshots) rather than new work. Say in the body which files. The card then offers Attach Files, and what the builder attaches is placed read-only in .10db/attachments/ in your copy, with no permission card. Carry on with what you can meanwhile.',
+        'For a new task: true when what you need is files only the builder has (a spec, an export, screenshots) rather than new work. Say in the body which files. The card then offers Attach Files, and what the builder attaches is placed read-only in .10db/attachments/ in your copy when the next session on your task starts, listed in its brief, with no permission card. Carry on with what you can meanwhile, and say in your handoff which files you asked for.',
       ),
     prerequisite: z
       .boolean()

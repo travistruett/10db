@@ -241,7 +241,12 @@ these stores. Add a line here when a migration adds or changes a store.
 
 ## Task attachments
 
-- Task attachments, migration 0136 (generated, additive: a new table and its two unique indexes, nothing on an
+- Task links, migration 0140 (generated, additive: a new table and its unique index): `task_links` holds a file
+  or folder in the builder's home linked to a task (`path`, `created_at`), unique on (`task_id`, `path`). Only the
+  path is kept, never a copy: each session reads what is there when it starts (`attachments/links.ts`).
+  `countTaskAttachments` counts a project's files and links per task in two grouped reads, for the card's
+  paperclip; every write of either table emits `task.attachments_changed`.
+- Task attachments, migration 0139 (generated, additive: a new table and its two unique indexes, nothing on an
   existing table): `task_attachments` holds a file attached to a task (`name`, `media_type` a
   `TaskAttachmentKind`, `size`, `sha256`, `stored_path`, a one-line `description`, `created_at`). Unique on
   (`task_id`, `sha256`) and (`task_id`, `name`). The bytes are not in the database: they are

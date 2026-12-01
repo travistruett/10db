@@ -381,7 +381,16 @@ import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
 import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
-import { addTaskAttachment, taskAttachments } from '../attachments';
+import {
+  addTaskAttachment,
+  addTaskLink,
+  attachmentThumbnail,
+  openTaskAttachment,
+  removeTaskAttachment,
+  removeTaskLink,
+  taskAttachments,
+  taskLinks,
+} from '../attachments';
 import { createKeepAwake, systemCaffeinate, type CaffeinateSpawner } from '../keep-awake';
 import {
   capacitySettings,
@@ -3908,6 +3917,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       addTaskAttachment: (taskId, name, body) =>
         addTaskAttachment({ state, dataDir: opts.dataDir }, taskId, name, body),
       listTaskAttachments: (taskId) => taskAttachments(db, taskId),
+      removeTaskAttachment: (taskId, id) => {
+        removeTaskAttachment({ state }, taskId, id);
+      },
+      taskAttachmentThumbnail: (taskId, id) => attachmentThumbnail(db, taskId, id),
+      openTaskAttachment: (taskId, id) => openTaskAttachment(db, taskId, id),
+      listTaskLinks: (taskId) => taskLinks(db, taskId),
+      addTaskLink: (taskId, path) =>
+        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path),
+      removeTaskLink: (taskId, id) => {
+        removeTaskLink({ state }, taskId, id);
+      },
     },
     knowledge: createKnowledgeServices({
       state,

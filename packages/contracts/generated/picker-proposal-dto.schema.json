@@ -49,6 +49,11 @@
                 "type": "boolean",
                 "const": true
               },
+              "attachmentCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
               "areas": {
                 "type": "array",
                 "items": {

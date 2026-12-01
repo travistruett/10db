@@ -10,7 +10,7 @@ import {
 import { TaskDesignCheckDto } from './design-check';
 import { TaskSessionDto } from './task-session';
 import { TaskFileDto, TaskMessageDto, TaskMessageInput, TaskThreadDto } from './task-thread';
-import { TaskAttachmentDto } from './task-attachments';
+import { TaskAttachmentDto, TaskLinkDto, TaskLinkInput } from './task-attachments';
 import {
   ChatCreateInput,
   ChatDto,
@@ -741,6 +741,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'task-plan-context-dto': TaskPlanContextDto,
   'task-file-dto': TaskFileDto,
   'task-attachment-dto': TaskAttachmentDto,
+  'task-link-dto': TaskLinkDto,
+  'task-link-input': TaskLinkInput,
   'task-message-dto': TaskMessageDto,
   'task-message-input': TaskMessageInput,
   'task-thread-dto': TaskThreadDto,
