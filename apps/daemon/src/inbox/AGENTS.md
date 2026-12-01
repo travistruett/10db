@@ -98,6 +98,13 @@
   carries `repoMcpHash` of `.mcp.json` and the hosts file at the project's own checkout, never a worktree's). Each goes through `resolveStaleCards`.
 - A card that says where its fix is made carries `detail.opens` (`CARD_OPENS`, a `CardOpens`: a Settings section or a
   path on this Mac); the desktop draws it as a link beside the answers (`views/inbox/card-opens-link.tsx`).
+- `read-request.ts` (`createReadRequest`, behind the MCP tool `request_read`) is how a session asks to read a folder
+  outside its copy without a Read tool (a Codex session reads with commands, whose refusals raise no card;
+  `decisions/2026-11-30-a-session-asks-to-read-a-folder-through-request-read.md`). It judges the path as a tree read
+  (`readAccess`), refuses protected, secret and other-copy paths with no card, and otherwise raises the Claude Read
+  card's twin (`detail: { toolName: 'Read', summary: <real path> }`, folded per folder by `foldKey`), offering Allow for
+  project and Deny only. It answers at once and never waits or withdraws: the card outlives the session. Like
+  `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`).
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is Settings › Trust's view of the repo's `.mcp.json` servers: `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
   writes and the card closes) or, with none open, records the same verdict itself. A hash that is no longer current is

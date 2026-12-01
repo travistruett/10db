@@ -1,5 +1,5 @@
 import type { HandoffCause, SessionId } from '@10db/contracts';
-import type { WaitObserver } from '../inbox';
+import type { ReadRequest, WaitObserver } from '../inbox';
 import type { LaneBrowserSession } from '../lane-browser';
 import type { ToolImages } from '../mcp';
 import type { AwayLane } from '../trust';
@@ -20,6 +20,8 @@ export interface LiveSession {
   readonly away?: AwayLane;
   /** A lane session's sandbox as its browser reads it; absent for a session with no lane sandbox. */
   readonly browser?: LaneBrowserSession;
+  /** How the session asks the builder to read a folder outside its copy; absent with no lane sandbox. */
+  readonly readRequest?: ReadRequest;
 }
 
 /**
