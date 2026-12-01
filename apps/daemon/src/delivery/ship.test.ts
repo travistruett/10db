@@ -1,6 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   ConflictError,
   EvidenceKind,
   GUARDRAIL_DIFF_DETAIL,
@@ -1156,6 +1157,18 @@ describe('a pull request whose change hit a watchpoint set to Hold', () => {
     expect(card.body).toContain("10db could not read this whole diff, so it can't approve it");
 
     expect(() => answering().answer(card.id, { choice: 'merge' })).toThrow(InboxAnswerRefused);
+    await h.jobs.idle();
+    expect(h.gh.autoMerged).toEqual([]);
+    expect(openLookCard().id).toBe(card.id);
+  });
+
+  it("refuses an agent's Merge, and the pull request stays held", async () => {
+    await heldPullRequest();
+    const card = openLookCard();
+
+    expect(() => answering().answer(card.id, { choice: 'merge' }, Answerer.Agent)).toThrow(
+      'Only the builder can release the hold',
+    );
     await h.jobs.idle();
     expect(h.gh.autoMerged).toEqual([]);
     expect(openLookCard().id).toBe(card.id);

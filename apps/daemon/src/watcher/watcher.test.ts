@@ -476,19 +476,29 @@ describe('watcher', () => {
     expect(noticedPaths()).toEqual(['src/node_modules/index.js']);
   });
 
-  it.each(['.git/info/exclude', '.git/hooks/pre-commit', '.git/config'])(
-    'flags a write to %s',
-    async (rel) => {
-      running();
-      watcher.sync();
-      touch(rel);
-      emit(rel);
-      emit('.git/index');
-      emit('.git/refs/heads/main');
-      await watcher.flush();
-      expect(flags().map((f) => f.body.split('\n')[0])).toEqual([rel]);
-    },
-  );
+  it.each([
+    '.git/info/exclude',
+    '.git/hooks/pre-commit',
+    '.git/config',
+    '.git/modules/lib/hooks/pre-commit',
+    '.git/modules/lib/config',
+    '.git/worktrees/feat/config',
+    '.git/HOOKS/pre-commit',
+  ])('flags a write to %s', async (rel) => {
+    running();
+    watcher.sync();
+    touch(rel);
+    emit(rel);
+    emit('.git/index');
+    emit('.git/refs/heads/main');
+    // A submodule's gc output raises nothing.
+    touch('.git/modules/lib/info/refs');
+    emit('.git/modules/lib/info/refs');
+    touch('.git/modules/lib/objects/info/packs');
+    emit('.git/modules/lib/objects/info/packs');
+    await watcher.flush();
+    expect(flags().map((f) => f.body.split('\n')[0])).toEqual([rel]);
+  });
 
   it('never runs a core.fsmonitor script from the repository config', async () => {
     running();

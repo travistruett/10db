@@ -1,19 +1,23 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
 import { classifyPath } from '../guard';
 import { guardrailOf } from '../guardrails';
-import { isGitHousekeeping, isInsideClaudeCodeBookkeeping } from '../git';
+import { isGitHousekeeping, isInsideClaudeCodeBookkeeping, nestedGitHousekeepingAt } from '../git';
+import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
 
 /** More strays than this in one batch become a single card. */
 export const STRAY_BULK_THRESHOLD = 50;
 
 /**
  * Paths a session can use to change what runs or what is visible, so a write to one is flagged even when
- * git ignores it or never reports it: agent and tool config, secrets, and the parts of `.git` that hold
- * hooks, excludes and config (an exclude hides later writes; config can name programs git runs).
+ * git ignores it or never reports it: agent and tool config, secrets, and the parts of every git directory
+ * that hold hooks, local rules and config (`gitDirPart`: a rule can hide later writes; config can name
+ * programs git runs). Compared case folded, as APFS compares names.
  */
-const SENSITIVE_DIRECTORIES = ['.claude', '.codex', '.git/hooks', '.git/info'] as const;
-const SENSITIVE_FILES = ['.mcp.json', '.git/config'] as const;
+const SENSITIVE_DIRECTORIES = ['.claude', '.codex'] as const;
+const SENSITIVE_FILES = ['.mcp.json'] as const;
 const SENSITIVE_BASENAME = /^\.env(\..+)?$/;
+
+const basename = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
 
 /**
  * A sensitive directory itself counts: moving one into place arrives as a single event for its own path.
@@ -24,29 +28,33 @@ const SENSITIVE_BASENAME = /^\.env(\..+)?$/;
  */
 export function isSensitivePath(rel: string): boolean {
   if (isInsideClaudeCodeBookkeeping(rel)) return false;
-  // Git's own upkeep inside a sensitive directory (`.git/info/refs`) is carved out of the directory test only.
-  if (
-    !isGitHousekeeping(rel) &&
-    SENSITIVE_DIRECTORIES.some((dir) => rel === dir || rel.startsWith(`${dir}/`))
-  )
+  const part = gitDirPart(rel);
+  if (part === GitDirPart.Config || part === GitDirPart.Hooks) return true;
+  // Git's own upkeep in an `info` directory (`.git/info/refs`, a submodule's `objects/info/packs`) is carved
+  // out of the git directory test only, as its exact case-sensitive path, so the `.env*` test still applies.
+  if (part === GitDirPart.Info && !isGitHousekeeping(rel) && nestedGitHousekeepingAt(rel) === null)
     return true;
-  if (SENSITIVE_FILES.some((file) => file === rel)) return true;
-  if (rel === '.git/config.worktree' || WORKTREE_CONFIG.test(rel)) return true;
-  return SENSITIVE_BASENAME.test(rel.slice(rel.lastIndexOf('/') + 1));
+  const folded = foldCase(rel);
+  if (SENSITIVE_DIRECTORIES.some((dir) => folded === dir || folded.startsWith(`${dir}/`)))
+    return true;
+  if (SENSITIVE_FILES.some((file) => file === folded)) return true;
+  return SENSITIVE_BASENAME.test(basename(folded));
 }
 
-const GUARDRAIL_BASENAME = /^(AGENTS\.md|CLAUDE\.md|lefthook\.ya?ml|\.lefthook\.ya?ml)$/;
+const GUARDRAIL_BASENAME = /^(agents\.md|claude\.md|lefthook\.ya?ml|\.lefthook\.ya?ml)$/;
 
 /**
  * Paths the builder alone owns, whose change is the builder's to keep or revert (the git guard, hooks, agent
  * instructions and rules, CI workflows, secrets): the guardrail list (`guardrails/paths.ts`), the sensitive
  * paths above, plus the agent instructions and lefthook's config of any folder. A write outside every claim to
- * one of these is a card; to any other path it is a notice in Activity.
+ * one of these is a card; to any other path it is a notice in Activity. Compared case folded, so a case
+ * variant is a card too.
  */
 export function isGuardrailPath(rel: string): boolean {
-  if (guardrailOf(rel) !== null) return true;
+  const folded = foldCase(rel);
+  if (guardrailOf(folded) !== null) return true;
   if (isSensitivePath(rel)) return true;
-  return GUARDRAIL_BASENAME.test(rel.slice(rel.lastIndexOf('/') + 1));
+  return GUARDRAIL_BASENAME.test(basename(folded));
 }
 
 /** The file lefthook keeps in `.git/info` to decide whether to reinstall its hooks. */
@@ -85,16 +93,20 @@ export function changedConfigKeys(
   );
 }
 
-/** A config file whose keys are diffed rather than carded whole: the repository's, or a worktree's own. */
+/**
+ * A config file whose keys are diffed rather than carded whole: the repository's, a linked worktree's or a
+ * submodule's `config` or `config.worktree`. Only `.git/config` has a baseline read up front; the rest are
+ * diffed against an empty one.
+ */
 export function isConfigFile(rel: string): boolean {
-  return rel === '.git/config' || rel === '.git/config.worktree' || WORKTREE_CONFIG.test(rel);
+  return gitDirPart(rel) === GitDirPart.Config;
 }
-const WORKTREE_CONFIG = /^\.git\/worktrees\/[^/]+\/config\.worktree$/;
 
 /** Churn that is never the agent's work: git's own bookkeeping at the repo root, and Finder droppings. */
 export function isAlwaysIgnored(rel: string): boolean {
-  if (rel.slice(rel.lastIndexOf('/') + 1) === '.DS_Store') return true;
-  const inGitDir = rel === '.git' || rel.startsWith('.git/');
+  if (basename(rel) === '.DS_Store') return true;
+  const folded = foldCase(rel);
+  const inGitDir = folded === '.git' || folded.startsWith('.git/');
   return inGitDir && !isSensitivePath(rel);
 }
 
