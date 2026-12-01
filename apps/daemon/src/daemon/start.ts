@@ -4062,8 +4062,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const waitingOnCard = countWaitingOnCard(state.db);
     const working = Math.max(
       0,
-      midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) +
-        passesInUse(state.db, clock.now()) -
+      midSessionWork(state.db, deliveryJobs, shape, { waitingOnCard: false }) -
         updateDrain.parked() -
         installHold.parked(),
     );
@@ -4077,7 +4076,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   };
   const midSessionCount = (): number => {
     const { working, waitingOnCard } = midSessionWaits();
-    return updateDrain.draining ? working : working + waitingOnCard;
+    // A pass in use waits as a lane on a card does: until the drain begins, never draining for it.
+    return updateDrain.draining
+      ? working
+      : working + waitingOnCard + passesInUse(state.db, clock.now());
   };
   // Only a bundle in Applications that knows the repository it was built for follows it; a project,
   // its checkout and its origin have no say in where an update comes from.

@@ -696,13 +696,22 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         if (sha === null || !stillOpen()) return;
         // The first pull request waits for the review (the builder's flow: review, then open): with
         // findings it is not opened, and the header says so; Open PR again at the same tip, which is
-        // then reviewed, opens it anyway, and a fix committed since is reviewed in turn.
+        // then reviewed, opens it anyway, and a fix committed since is reviewed in turn. A review that
+        // can't run holds nothing: the pull request opens, and the checks after it ask once more and
+        // say so if it still can't.
         deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
         if (reviews && !unchanged(sha) && getPassPullRequest(db, passId) === null && deps.review) {
           const did = await reviewPassTip(
             { ...deps, ...deps.review },
             { passId, sha, baseRef: `refs/remotes/origin/${shown.base}`, signal },
-          );
+          ).catch((error: unknown) => {
+            if (signal.aborted) throw error;
+            deps.logger.warn(
+              { passId, sha, err: message(error) },
+              'pass review before the pull request failed',
+            );
+            return 'failed' as const;
+          });
           if (!stillOpen()) return;
           if (did === 'found') {
             deps.state.write((w) => {

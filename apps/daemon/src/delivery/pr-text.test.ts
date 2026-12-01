@@ -224,6 +224,10 @@ describe('passPrSubject', () => {
       ],
       'feat: the Board breathes, and 1 more page',
     ],
+    [
+      [{ title: 'Board: UI work', summary: '## What changed\n\n- **Empty columns** say so.\n' }],
+      'feat: empty columns say so',
+    ],
     [[{ title: 'Board: UI work', summary: null }], 'feat: board'],
   ])('names what the pass changed: %j', (pages, title) => {
     expect(prTitle('feat', passPrSubject(pages, 'Board'))).toBe(title);
