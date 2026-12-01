@@ -43,12 +43,31 @@ function notTheRunsOwn(entry: { readonly handedBy?: unknown; readonly leftBy?: u
 }
 
 /**
+ * What the lane's own commits made of `path`, when they changed it: its blob at the lane branch's tip
+ * (null: they removed it) and at HEAD. Null when they never touched it. The tip holds every other path
+ * as the base had it when the lane branch started, which goes stale as the base moves, so only a path
+ * that differs between the tip and where the branch left the base is the lane's.
+ */
+async function laneCommitted(
+  git: Git,
+  checkout: string,
+  lane: { readonly tip: string; readonly fork: string | null; readonly head: string },
+  path: string,
+): Promise<{ readonly blob: string | null; readonly atHead: string | null } | null> {
+  const blob = await git.blobAt(checkout, lane.tip, path);
+  const atFork = lane.fork === null ? null : await git.blobAt(checkout, lane.fork, path);
+  if (blob === atFork) return null;
+  return { blob, atHead: await git.blobAt(checkout, lane.head, path) };
+}
+
+/**
  * Puts the named hazard files of a lane's own copy back as last committed, with no claim needed: an
  * undo of the run's own change, so a hazard it wrote by mistake (a migration journal) cannot block the
  * claim that needs it clean. Only what it can tell is the run's own: a file of a hazard nobody else in
  * the same checkout holds, not dirty when the task started or handed with a claim, and changed from
- * HEAD. The content comes from the lane branch's tip when the run commits on one, else HEAD, so no
- * new content reaches a hazard path. Refusals are results, not errors.
+ * its source. The source is chosen per path: the lane branch's tip for a file the lane's own commits
+ * changed, else HEAD, so no new content and no stale copy of the base reaches a hazard path. Refusals
+ * are results, not errors.
  */
 export async function restoreCommitted(
   deps: { readonly db: DbReader; readonly git: Git },
@@ -65,8 +84,10 @@ export async function restoreCommitted(
   const project = getProject(db, row.projectId);
   const checkout = checkoutOf(db, row);
   const lane = laneBranchOf(row);
-  const source =
-    (lane === null ? null : await git.branchTip(checkout, lane.lane)) ?? (await git.head(checkout));
+  const head = await git.head(checkout);
+  const tip = lane === null ? null : await git.branchTip(checkout, lane.lane);
+  const ownLane =
+    tip === null ? null : { tip, fork: await git.mergeBase(checkout, tip, head), head };
   const startDirt = new Map((getTaskStartDirt(db, task.id) ?? []).map((e) => [e.path, e]));
   const areaScope = claimScopeOf(db, row);
   const copyHazards = copyHazardNames(project);
@@ -122,23 +143,42 @@ export async function restoreCommitted(
   const secret = new Set(
     candidates.length === 0 ? [] : await git.secretPaths(checkout, candidates),
   );
-  const changed = new Set(
+  // Differs from HEAD and git does not ignore it.
+  const changedFromHead = new Set(
     candidates.length === 0 ? [] : await git.changedPaths(checkout, candidates),
   );
-  const restorable: string[] = [];
+  const onDisk = new Map(
+    (candidates.length === 0 ? [] : await git.hashOnDisk(checkout, candidates)).map((e) => [
+      e.path,
+      e.blob,
+    ]),
+  );
+  const restorable: { readonly path: string; readonly from: string }[] = [];
   for (const rel of candidates) {
-    if (secret.has(rel)) refused.push({ path: rel, reason: SECRET });
-    else if (!changed.has(rel)) refused.push({ path: rel, reason: NOT_CHANGED });
-    else restorable.push(rel);
+    if (secret.has(rel)) {
+      refused.push({ path: rel, reason: SECRET });
+      continue;
+    }
+    const own = ownLane === null ? null : await laneCommitted(git, checkout, ownLane, rel);
+    if (ownLane === null || own === null) {
+      if (changedFromHead.has(rel)) restorable.push({ path: rel, from: head });
+      else refused.push({ path: rel, reason: NOT_CHANGED });
+      continue;
+    }
+    // A file the lane's commit removed is taken away again only when git tracks it at HEAD or lists it
+    // as untracked: one git ignores is never removed.
+    const differs = (onDisk.get(rel) ?? null) !== own.blob;
+    const removable = own.blob !== null || own.atHead !== null || changedFromHead.has(rel);
+    if (differs && removable) restorable.push({ path: rel, from: ownLane.tip });
+    else refused.push({ path: rel, reason: NOT_CHANGED });
   }
 
   let restored: string[] = [];
   if (restorable.length > 0) {
-    const expect = await git.hashOnDisk(checkout, restorable);
     const done = await git.restoreFiles(
       checkout,
-      restorable.map((rel) => ({ path: rel, from: source })),
-      expect.map((e) => ({ path: e.path, blob: e.blob })),
+      restorable,
+      restorable.map((e) => ({ path: e.path, blob: onDisk.get(e.path) ?? null })),
     );
     restored = [...done.written];
     for (const rel of done.left) refused.push({ path: rel, reason: CHANGED_WHILE_CHECKED });

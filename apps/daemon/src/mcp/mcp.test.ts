@@ -678,6 +678,48 @@ describe('restore_committed', () => {
     expect(existsSync(join(repo.path, 'db/drizzle/0001_x.sql'))).toBe(false);
     expect(run('status', '--porcelain', '-uall')).toBe('?? src/api/x.ts\n');
   });
+
+  it('on a lane branch, takes a file from the lane’s commit only when the lane committed it, else from the base as it is now', async () => {
+    const run = (...args: string[]) =>
+      execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv() }).toString();
+    const journal = 'db/drizzle/meta/_journal.json';
+    const mine = 'db/drizzle/0002_mine.sql';
+    const commit = (path: string, content: string) => {
+      mkdirSync(join(repo.path, 'db/drizzle/meta'), { recursive: true });
+      writeFileSync(join(repo.path, path), content);
+      run('add', path);
+      run('commit', '-q', '-m', path);
+    };
+    commit(journal, '{"entries":[]}\n');
+    const project = seedProject(base, {
+      repoPath: repo.path,
+      hazards: [{ name: 'migrations', globs: ['db/drizzle/**'], commands: [] }],
+    });
+    const s = await seedSession(['api'], undefined, { project, title: 'Lane run' });
+    const laneBranch = '10db/lane-test';
+    state.write((ctx) => {
+      patchWorkstream(ctx, s.workstream.id, null, { laneBranch });
+    });
+
+    // The lane's own commit, on its branch only: the folder stays on the base.
+    run('checkout', '-q', '-b', laneBranch);
+    commit(mine, 'CREATE TABLE mine (id int);\n');
+    run('checkout', '-q', 'main');
+    // The base moves under the lane: another run lands a journal entry.
+    const landed = '{"entries":[{"tag":"0005_theirs"}]}\n';
+    commit(journal, landed);
+
+    writeFileSync(join(repo.path, journal), '{"entries":[{"tag":"0006_mistake"}]}\n');
+    writeFileSync(join(repo.path, mine), 'CREATE TABLE edited (id int);\n');
+
+    const restored = await s.call('restore_committed', {
+      opId: 'restore-on-lane',
+      paths: [journal, mine],
+    });
+    expect(restored.json).toMatchObject({ restored: [mine, journal], refused: [] });
+    expect(readFileSync(join(repo.path, journal), 'utf8')).toBe(landed);
+    expect(readFileSync(join(repo.path, mine), 'utf8')).toBe('CREATE TABLE mine (id int);\n');
+  });
 });
 
 describe('a proposal that repeats open work', () => {

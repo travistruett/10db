@@ -7,13 +7,17 @@
   it in Your folder and names it (`runner/lane-take-out.ts`).
 - `restore_committed { opId, paths }` (`mcp/restore-committed.ts`,
   `decisions/2026-12-01-a-lane-undoes-its-own-hazard-change-through-the-daemon.md`) puts hazard files of the
-  lane's checkout back as last committed, with no claim: from the lane branch's tip on a Commit Directly run,
-  else HEAD, through `Git.restoreFiles` (repo lock, re-hashed against `hashOnDisk`, never through a link or
-  over a directory, a file the commit lacks removed). Each path is refused, in the result, when it is not
+  lane's checkout back as last committed, with no claim, through `Git.restoreFiles` (repo lock, re-hashed
+  against `hashOnDisk`, never through a link or over a directory, a file the commit lacks removed). The source
+  is chosen per path: the lane branch's tip only for a file the lane's own commits changed (its blob at the
+  tip differs from its blob at the tip's merge base with HEAD), else HEAD. The tip holds every other path as
+  the base had it when the branch started, which is stale once the base moves, so it is never read for those.
+  "Changed" is judged against the same source, and a file the lane's commit removed is taken away only when
+  HEAD tracks it or `changedPaths` lists it, so an ignored file is never removed. Each path is refused, in the result, when it is not
   exactly one repo-relative file (`resolveInRepoReadings`, a `.git` part), is in no hazard (`classifyPath`), is
   in the task's start-dirt record (dirty at start, left, or handed with a claim), has a hazard another
   workstream in the same checkout holds (`claimHolder` with `claimScopeOf` and `copyHazardNames`), is a secret
-  (`secretPaths`), or is not in `changedPaths` (unchanged, ignored, or a folder). It refuses what it can tell
+  (`secretPaths`), or does not differ from its source (unchanged, ignored, or a folder). It refuses what it can tell
   is not the run's own; it can't tell a hand edit or a stray write made after the task started by a writer
   holding no claim in a shared checkout. A read-only step and a Workbench pass page (its work is at its
   page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the
