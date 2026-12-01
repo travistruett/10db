@@ -153,7 +153,7 @@ async function expectNoSideways(page: Page, width: number) {
  */
 async function panelHeadFits(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
-  const head = framePanel(page).locator('[data-tauri-drag-region]');
+  const head = framePanel(page).locator(':scope > [data-tauri-drag-region]');
   await expect(head).toContainText('Settings and People');
   const menu = await head.getByRole('button', { name: 'More actions', exact: true }).boundingBox();
   expect(menu, `the ⋯ menu is drawn in the panel's head at ${String(width)}`).not.toBeNull();
