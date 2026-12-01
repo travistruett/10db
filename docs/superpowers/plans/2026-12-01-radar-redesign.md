@@ -213,8 +213,8 @@ same Plan chat on every account. Nothing changes per provider.
 - **Docs:**
   - Rewrite `apps/desktop/src/views/radar/AGENTS.md`, and update `apps/daemon/src/radar/AGENTS.md` for the
     lazy conversation.
-  - Add a decision file, `docs/architecture/decisions/2026-12-01-a-radar-topic-is-a-form-and-its-conversation-is-optional.md`.
-    It supersedes `2026-11-30-new-topic-edits-each-brief-field-in-place-and-a-draft-outlives-the-page.md`;
+  - Add a decision file in `docs/architecture/decisions/`, titled "A Radar topic is a form, and its
+    conversation is optional". It supersedes `2026-11-30-new-topic-edits-each-brief-field-in-place-and-a-draft-outlives-the-page.md`;
     mark that file superseded, following the decisions README.
   - Give `docs/superpowers/specs/2026-11-30-10db-radar-ui.md` a line at the top pointing to the mock-up and
     this plan for the redesigned screens.
