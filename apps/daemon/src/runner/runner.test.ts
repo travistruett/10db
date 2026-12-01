@@ -6750,6 +6750,17 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
     expect(cards).toHaveLength(1);
     expect(cards[0]?.body).toContain('accounts/money.py, gone.txt');
   });
+
+  it('stops a run that holds the hazard from its start before any session starts, when the base cannot be laid out as markers', async () => {
+    const { workstream } = await conflicting(['api', 'migrations'], [[turn], [turn]], {
+      kind: 'not_merged',
+      note: 'origin/main conflicts with this branch',
+      held: { reason: 'conflict', paths: ['methods/hooks.py'] },
+    });
+    expect(engine.adapter.prompts).toHaveLength(0);
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'base_not_merged' });
+    expect(listInbox(engine.store.db, { states: ['OPEN'] })).toHaveLength(1);
+  });
 });
 
 describe("the batch's base when a lane launches", () => {
