@@ -1,4 +1,5 @@
 import { scanOutbound } from '../stakeholders';
+import { liveLinePair } from './live-text';
 
 // What changed between two aria snapshots of a page, in words: the snapshots are diffed line by line and the
 // first one or two changed lines become a caption ("Button New is now Create Invoice", "New: Heading Billing").
@@ -39,11 +40,61 @@ function itemOf(line: string): Item {
   };
 }
 
-const linesOf = (snapshot: string): string[] =>
-  snapshot
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l !== '');
+/** The declared-live texts of each shot, whose words are data, not a change. */
+export interface LiveTexts {
+  readonly before: readonly string[];
+  readonly after: readonly string[];
+}
+
+const NO_LIVE: LiveTexts = { before: [], after: [] };
+/** Roles whose whole subtree is live. */
+const LIVE_ROLES = new Set(['timer', 'marquee']);
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A pattern for each text, longest first, matching it whole at word edges (a text edge that is not a word character needs none). */
+function strippers(texts: readonly string[]): RegExp[] {
+  return [...new Set(texts.map((t) => t.trim()).filter((t) => t !== ''))]
+    .sort((a, b) => b.length - a.length)
+    .map((t) => {
+      const head = /^\w/.test(t) ? '(?<!\\w)' : '';
+      const tail = /\w$/.test(t) ? '(?!\\w)' : '';
+      return new RegExp(`${head}${escaped(t).replace(/\s+/g, '\\s+')}${tail}`, 'g');
+    });
+}
+
+/** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. */
+function strippedLine(line: string, cuts: readonly RegExp[]): string {
+  if (cuts.length === 0) return line;
+  let out = line;
+  for (const cut of cuts) out = out.replace(cut, '');
+  return out
+    .replace(/"((?:[^"\\]|\\.)*)"/g, (_, name: string) => `"${name.replace(/\s+/g, ' ').trim()}"`)
+    .replace(/(\S)\s{2,}/g, '$1 ');
+}
+
+/**
+ * A snapshot's lines, trimmed, with the declared texts cut from each and the lines under a `timer` or `marquee`
+ * line dropped (the indent says what is under it).
+ */
+function linesOf(snapshot: string, declared: readonly string[]): string[] {
+  const cuts = strippers(declared);
+  const lines: string[] = [];
+  let liveIndent = -1;
+  for (const raw of snapshot.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === '') continue;
+    const indent = raw.length - raw.trimStart().length;
+    if (liveIndent >= 0) {
+      if (indent > liveIndent) continue;
+      liveIndent = -1;
+    }
+    if (LIVE_ROLES.has(itemOf(line).role)) liveIndent = indent;
+    const kept = strippedLine(line, cuts).trim();
+    if (kept !== '') lines.push(kept);
+  }
+  return lines;
+}
 
 /** A run of removed lines and the added lines that replace them. */
 interface Hunk {
@@ -128,17 +179,36 @@ function wordsOf(hunk: Hunk): string[] {
   return words;
 }
 
-/** The worded changes between two aria snapshots, first to last; empty when only structure or nothing changed. */
-export function ariaWords(before: string, after: string): string[] {
-  return hunksOf(linesOf(before), linesOf(after)).flatMap(wordsOf);
+/** A hunk without its live pairs: a removed line and an added line that differ only in live words are no change. */
+function withoutLivePairs(hunk: Hunk): Hunk {
+  return {
+    removed: hunk.removed.filter((r) => !hunk.added.some((a) => liveLinePair(r.text, a.text))),
+    added: hunk.added.filter((a) => !hunk.removed.some((r) => liveLinePair(r.text, a.text))),
+  };
+}
+
+/**
+ * The worded changes between two aria snapshots, first to last; empty when only structure or nothing changed.
+ * `live` names each shot's declared-live texts: they are cut from both snapshots (the union, so a text that
+ * changed cannot make an unchanged line elsewhere differ) and live lines changing alike are not a change.
+ */
+export function ariaWords(before: string, after: string, live: LiveTexts = NO_LIVE): string[] {
+  const declared = [...live.before, ...live.after];
+  return hunksOf(linesOf(before, declared), linesOf(after, declared))
+    .map(withoutLivePairs)
+    .flatMap(wordsOf);
 }
 
 /**
  * The caption for what changed between two aria snapshots: the first one or two changes, at most
  * `MAX_CAPTION_CHARS` characters. Null when no change can be worded, or when the outbound scan flags the words.
  */
-export function ariaCaption(before: string, after: string): string | null {
-  const words = ariaWords(before, after).slice(0, MAX_CHANGES).join('; ');
+export function ariaCaption(
+  before: string,
+  after: string,
+  live: LiveTexts = NO_LIVE,
+): string | null {
+  const words = ariaWords(before, after, live).slice(0, MAX_CHANGES).join('; ');
   if (words === '') return null;
   // Scanned whole, before any cut: a secret split by the cut would no longer match its pattern.
   if (scanOutbound(words).length > 0) return null;

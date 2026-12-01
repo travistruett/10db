@@ -6,6 +6,7 @@ import {
   ScreenKind,
   TaskStatus,
   type GoalId,
+  type LiveBox,
   type PassTurnId,
   type SessionId,
   type ScreenTheme,
@@ -49,6 +50,8 @@ export interface NewTaskScreen {
   /** The hash of the full-page PNG kept beside this viewport shot, and the page's aria snapshot text. */
   readonly fullSha256?: string | null;
   readonly ariaText?: string | null;
+  /** The page's live-text boxes. */
+  readonly liveBoxes?: readonly LiveBox[];
   /** Set only for a `lane` picture, taken by a lane's own browser. */
   readonly lane?: {
     readonly url: string;
@@ -114,8 +117,17 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
       );
     if (last?.sha256 === input.sha256) return null;
   }
-  const { lane, settled, settleReason, pageTime, motionCells, fullSha256, ariaText, ...stored } =
-    input;
+  const {
+    lane,
+    settled,
+    settleReason,
+    pageTime,
+    motionCells,
+    fullSha256,
+    ariaText,
+    liveBoxes,
+    ...stored
+  } = input;
   const row: TaskScreenRow = {
     id: mintId('TaskScreen'),
     ...stored,
@@ -125,6 +137,7 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
     motionCells: [...(motionCells ?? [])],
     fullSha256: fullSha256 ?? null,
     ariaText: ariaText ?? null,
+    liveBoxes: [...(liveBoxes ?? [])],
     url: lane?.url ?? null,
     title: lane?.title ?? null,
     note: lane?.note ?? null,
@@ -225,6 +238,7 @@ const pairedColumns = {
   pageTime: schema.taskScreens.pageTime,
   motionCells: schema.taskScreens.motionCells,
   fullSha256: schema.taskScreens.fullSha256,
+  liveBoxes: schema.taskScreens.liveBoxes,
   url: schema.taskScreens.url,
   title: schema.taskScreens.title,
   note: schema.taskScreens.note,

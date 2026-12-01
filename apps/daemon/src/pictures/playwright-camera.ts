@@ -1,4 +1,11 @@
-import { handOffTo, mockupDocument, routeUrl, ScreenTheme } from '@10db/contracts';
+import {
+  handOffTo,
+  LIVE_BOXES_MAX,
+  LiveBox,
+  mockupDocument,
+  routeUrl,
+  ScreenTheme,
+} from '@10db/contracts';
 import { z } from 'zod';
 import type { BrowserContext, BrowserContextOptions, Page, Response } from 'playwright-core';
 import { systemClock, type Clock } from '../clock';
@@ -12,6 +19,7 @@ import {
   type PageCamera,
   type Shot,
 } from './camera';
+import { LIVE_TEXT_SCRIPT } from './live-text';
 import { requestAllowed, type CameraReach } from './origin-guard';
 import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
@@ -263,13 +271,15 @@ const PAGE_HEIGHT_SCRIPT =
   'Math.max(document.documentElement.scrollHeight, document.body === null ? 0 : document.body.scrollHeight)';
 
 /**
- * The page's whole height as a PNG and its aria snapshot, taken right after a settled viewport shot. A page
+ * The page's whole height as a PNG, its aria snapshot and its live-text boxes, taken right after a settled viewport shot. A page
  * taller than `FULL_PAGE_MAX_HEIGHT` (an endless list) gives no full page; a part that fails is null, never
  * a failed shot.
  */
-async function pageKept(
-  page: Page,
-): Promise<{ readonly fullPng: Uint8Array | null; readonly ariaText: string | null }> {
+async function pageKept(page: Page): Promise<{
+  readonly fullPng: Uint8Array | null;
+  readonly ariaText: string | null;
+  readonly liveBoxes: readonly LiveBox[];
+}> {
   const height = z
     .number()
     .safeParse(await page.evaluate<unknown>(PAGE_HEIGHT_SCRIPT).catch(() => null));
@@ -292,7 +302,12 @@ async function pageKept(
     .ariaSnapshot({ timeout: PAGE_KEEP_MS })
     .then((text) => Buffer.from(text).subarray(0, ARIA_TEXT_MAX_BYTES).toString('utf8'))
     .catch(() => null);
-  return { fullPng, ariaText };
+  // The page's own answer is parsed, and any failure is no boxes: the verdict then reads text only.
+  const boxes = z
+    .array(LiveBox)
+    .max(LIVE_BOXES_MAX)
+    .safeParse(await page.evaluate<unknown>(LIVE_TEXT_SCRIPT).catch(() => null));
+  return { fullPng, ariaText, liveBoxes: boxes.success ? boxes.data : [] };
 }
 
 /** What one shot or sign-in runs with. */
@@ -420,6 +435,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         motionCells: [],
         fullPng: null,
         ariaText: null,
+        liveBoxes: [],
       });
       const routed = routeUrl(appUrl, route);
       if (routed === null) return failed(`${route} is not a route on ${appUrl}`, null, true);
@@ -453,7 +469,9 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               viewport,
               signal,
             });
-            const kept = keepPage ? await pageKept(page) : { fullPng: null, ariaText: null };
+            const kept = keepPage
+              ? await pageKept(page)
+              : { fullPng: null, ariaText: null, liveBoxes: [] };
             return {
               outcome,
               png: settled.png,
@@ -579,6 +597,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         motionCells: [],
         fullPng: null,
         ariaText: null,
+        liveBoxes: [],
       });
       signal.throwIfAborted();
       const drawn = host.use((browser, proxy) =>
@@ -618,6 +637,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               motionCells: [],
               fullPng: null,
               ariaText: null,
+              liveBoxes: [],
             } satisfies Shot;
           },
         ),

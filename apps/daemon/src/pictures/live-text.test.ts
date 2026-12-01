@@ -1,0 +1,89 @@
+import type { LiveBox } from '@10db/contracts';
+import { describe, expect, it } from 'vitest';
+import { ariaWords } from './aria-caption';
+import { declaredTexts, liveLinePair, liveMasks } from './live-text';
+import { comparePictures, type DecodedPicture } from './picture-diff';
+
+// The verdict's live-text rule: counts, dates, greetings and declared live regions are data, not a change.
+
+describe('which lines are live', () => {
+  it.each<[string, string, boolean]>([
+    ['751 tasks', '753 tasks', true],
+    ['Friday, November 27', 'Saturday, November 28', true],
+    ['Good evening', 'Good morning', true],
+    ['3 minutes ago', '5 minutes ago', true],
+    ['1 minute ago', '5 minutes ago', true],
+    ['10:42 AM', '10:45 AM', true],
+    ['step 4 of 5', 'step 3 of 5', true],
+    ['New', 'Create Invoice', false],
+    ['Draft', 'Sent', false],
+    ['Save', 'Save 2', false],
+    ['2 items', '2 tasks', false],
+    ['Market', 'Marked', false],
+    ['New', 'NEW', false],
+  ])('%s / %s -> %s', (removed, added, live) => {
+    expect(liveLinePair(removed, added)).toBe(live);
+  });
+});
+
+const box = (text: string, declared: boolean, x = 0, y = 0): LiveBox => ({
+  x,
+  y,
+  width: 40,
+  height: 10,
+  text,
+  declared,
+});
+
+describe('a snapshot diff with live text', () => {
+  it('words nothing for the link whose live child changed, and still words a real change', () => {
+    const live = {
+      before: declaredTexts([box('Your Mac is very busy', true)]),
+      after: declaredTexts([box('New work is waiting', true)]),
+    };
+    const before =
+      '- link "Factory Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
+    const after = '- link "Factory New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
+    expect(ariaWords(before, after, live)).toEqual([]);
+    expect(ariaWords(before, after)).not.toEqual([]);
+    expect(
+      ariaWords(`${before}\n- time: Nov 27`, `${after}\n- time: Nov 28`, {
+        before: [...live.before, 'Nov 27'],
+        after: [...live.after, 'Nov 28'],
+      }),
+    ).toEqual([]);
+    expect(ariaWords(before, after.replace('"New"', '"Create Invoice"'), live)).toEqual([
+      'Button New is now Create Invoice',
+    ]);
+  });
+
+  it('drops the lines under a timer and the pair of a count changing', () => {
+    const before = '- timer "Clock":\n  - text: 10:42\n- heading "751 tasks"';
+    const after = '- timer "Clock":\n  - text: 10:45\n- heading "753 tasks"';
+    expect(ariaWords(before, after, { before: [], after: [] })).toEqual([]);
+  });
+});
+
+describe('the masks and the pixels', () => {
+  const picture = (paint: [number, number][]): DecodedPicture => {
+    const data = new Uint8Array(64 * 64 * 4).fill(255);
+    for (const [x, y] of paint)
+      for (let j = 0; j < 8; j += 1)
+        for (let i = 0; i < 8; i += 1)
+          data.fill(0, ((y + j) * 64 + x + i) * 4, ((y + j) * 64 + x + i) * 4 + 3);
+    return { width: 64, height: 64, data };
+  };
+
+  it('counts a changed pixel outside a paired mask and not inside one', () => {
+    const masks = liveMasks([box('751 tasks', false, 0, 0)], [box('753 tasks', false, 10, 0)]);
+    expect(masks).toHaveLength(2);
+    expect(liveMasks([box('Save', false)], [box('Save 2', false, 5, 0)])).toEqual([]);
+    expect(liveMasks([box('a', true)], [])).toHaveLength(1);
+    const blank = picture([]);
+    const live = { ...blank, data: picture([[2, 2]]).data };
+    const far = { ...blank, data: picture([[48, 48]]).data };
+    const masked = [{ x: 0, y: 0, width: 16, height: 16 }];
+    expect(comparePictures(blank, live, new Set(), masked).kind).toBe('same');
+    expect(comparePictures(blank, far, new Set(), masked).kind).toBe('changed');
+  });
+});
