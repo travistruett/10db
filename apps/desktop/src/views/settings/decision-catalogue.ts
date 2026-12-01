@@ -171,6 +171,15 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'the rules decided',
     mode: DecisionMode.Acting,
   },
+  [JudgeDecision.TaskArea]: {
+    group: DecisionGroup.Sizing,
+    label: 'Which Area a New Task Works In',
+    asks: 'When a new task names no area: which of the project’s areas does it work in?',
+    onAnswer: 'The task is made in that area, and it can still widen its claim while it runs.',
+    whenUnsure: 'The project’s catch-all area, or every area when it has none.',
+    fellBack: 'the catch-all area or every area was used',
+    mode: DecisionMode.Acting,
+  },
   [JudgeDecision.ProposalMatch]: {
     group: DecisionGroup.Sizing,
     label: 'Work Already Asked For',
