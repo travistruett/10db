@@ -48,8 +48,8 @@ import {
   picturesSection,
   postedImages,
 } from './pr-pictures';
-import { signedOffTasks } from './pass-signed-off';
-import { passPrBody, prTitle, titlePrefix, type PassPrCheck } from './pr-text';
+import { signedOffSummaries, signedOffTasks } from './pass-signed-off';
+import { passPrBody, passPrSubject, prTitle, titlePrefix, type PassPrCheck } from './pr-text';
 import { gateInScratch, type ScratchGateDeps } from './scratch-gate';
 import { pushBranch, runGate } from './ship';
 
@@ -404,7 +404,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           repo,
           base: passPrBase(db, pass),
           head: branch,
-          title: prTitle(project.prTitlePrefix ?? titlePrefix(pages, null), pass.name),
+          title: prTitle(
+            project.prTitlePrefix ?? titlePrefix(pages, null),
+            passPrSubject(signedOffSummaries(db, pass.id), pass.name),
+          ),
           bodyFile,
           draft: !i.ready,
         },

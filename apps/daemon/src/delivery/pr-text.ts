@@ -27,6 +27,26 @@ export function titlePrefix(
  * full stop, and no longer than `MAX_HEADER`, cut at a word. A prefix too long to leave room is the
  * project's own and goes as written.
  */
+/**
+ * What a pass's pull request title says it changed: the first sentence of the first signed-off page's
+ * first reply, which names the change in the agent's words, with the other pages' labels when there are
+ * more; the pass's name when no page left a reply. The title becomes the squash commit on the base.
+ */
+export function passPrSubject(
+  pages: readonly { readonly title: string; readonly summary: string | null }[],
+  passName: string,
+): string {
+  const first = pages.find((page) => page.summary !== null);
+  if (first?.summary == null) return passName;
+  const sentence = (/^(.+?[.!?])(\s|$)/.exec(first.summary)?.[1] ?? first.summary)
+    .replace(/`/g, '')
+    .trim();
+  const others = pages.length - 1;
+  return others === 0
+    ? sentence
+    : `${sentence.replace(/[.!?]+$/, '')}, and ${String(others)} more page${others === 1 ? '' : 's'}`;
+}
+
 export function prTitle(prefix: string, title: string): string {
   const trimmed = title.trim().replace(/\.+$/, '').trim() || title.trim();
   const subject = `${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;

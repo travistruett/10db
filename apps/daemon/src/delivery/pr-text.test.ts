@@ -1,7 +1,7 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { prBody } from './index';
-import { testBudgetLines } from './pr-text';
+import { passPrSubject, prTitle, testBudgetLines } from './pr-text';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 
@@ -203,5 +203,29 @@ describe('prBody', () => {
     });
     expect(body).not.toContain('Exited');
     expect(body).toContain(`/commit/${SHA}/checks`);
+  });
+});
+
+describe('passPrSubject', () => {
+  it.each([
+    [
+      [
+        {
+          title: 'Board: UI work',
+          summary: 'Empty columns now say "Nothing here yet". The change is in `a.tsx`.',
+        },
+      ],
+      'feat: empty columns now say "Nothing here yet"',
+    ],
+    [
+      [
+        { title: 'Board: UI work', summary: 'The Board breathes.' },
+        { title: 'Inbox: UI work', summary: 'Rows are taller.' },
+      ],
+      'feat: the Board breathes, and 1 more page',
+    ],
+    [[{ title: 'Board: UI work', summary: null }], 'feat: board'],
+  ])('names what the pass changed: %j', (pages, title) => {
+    expect(prTitle('feat', passPrSubject(pages, 'Board'))).toBe(title);
   });
 });
