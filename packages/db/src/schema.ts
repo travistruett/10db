@@ -85,6 +85,7 @@ import type {
   PassCloseRequest,
   PassId,
   PassNotice,
+  PassCopyDependencies,
   PassCopyState,
   PassCopyStep,
   PassLandStep,
@@ -2612,6 +2613,12 @@ export const passes = sqliteTable(
       .default(sql`'[]'`),
     /** The last lines of the failed step's output, masked. */
     copyTail: text('copy_tail'),
+    /** When the copy's making last began; null for a pass whose copy began before it was recorded. */
+    copyStartedAt: text('copy_started_at'),
+    /** How the copy's dependencies come while it is made; null before its install begins. */
+    copyDependencies: text('copy_dependencies').$type<PassCopyDependencies>(),
+    /** How long the copy took from its making to its first `ready`, in ms; the project's estimate reads it. */
+    copyReadyMs: integer('copy_ready_ms'),
     /** The port the copy's app answers on, once picked. */
     appPort: integer('app_port'),
     appUrl: text('app_url').$type<AppUrl>(),

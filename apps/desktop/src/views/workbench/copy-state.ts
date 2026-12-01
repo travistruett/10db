@@ -1,4 +1,4 @@
-import { PassCopyState, type PassCopyDto } from '@10db/contracts';
+import { PassCopyDependencies, PassCopyState, type PassCopyDto } from '@10db/contracts';
 
 // Spec §8: a pass whose copy has not reached `ready` is the start page's progress card, not the workspace.
 // A copy that was ready stays the workspace whatever its app does, and a pass opened before copies reads
@@ -16,20 +16,31 @@ export function copyBeforeReady(copy: Pick<PassCopyDto, 'state'>): boolean {
   return BEFORE_READY.has(copy.state);
 }
 
+/** What the copy step is doing, by how its dependencies come (`PassCopyDto.dependencies`). */
+function makingWords(name: string, dependencies: PassCopyDependencies | null): string {
+  switch (dependencies) {
+    case PassCopyDependencies.Copying:
+      return `Copying ${name}'s dependencies into the pass's own copy, from the install made for this lockfile.`;
+    case PassCopyDependencies.Installing:
+      return `Installing ${name}'s dependencies: the first copy since they changed, so this one takes longer. Later copies reuse it.`;
+    case null:
+      return `Making the pass's own copy of ${name}.`;
+  }
+}
+
 /**
  * The states a copy goes through to `ready`, in order: each step's short label for the steps bar, and
- * what it is doing in a sentence that says how long it usually takes (`name` is the project's).
+ * what it is doing in a sentence (`name` is the project's).
  */
 export const COPY_STEPS: readonly {
   readonly state: PassCopyState;
   readonly label: string;
-  readonly words: (name: string) => string;
+  readonly words: (name: string, dependencies: PassCopyDependencies | null) => string;
 }[] = [
   {
     state: PassCopyState.Making,
     label: 'Copy',
-    words: (name) =>
-      `Making the pass's own copy of ${name} and its dependencies. Usually under a minute; the first copy after the dependencies change installs them fresh and takes longer.`,
+    words: makingWords,
   },
   {
     state: PassCopyState.Starting,
@@ -66,4 +77,31 @@ export function elapsedWords(ms: number): string | null {
   return seconds < 60
     ? `${String(seconds)} s`
     : `${String(Math.floor(seconds / 60))} min ${String(seconds % 60)} s`;
+}
+
+/** "about 40 s", "about 2 min": a usual time, rounded as a person would say it. */
+function aboutWords(ms: number): string {
+  if (ms < 55_000) return `about ${String(Math.max(5, Math.round(ms / 5_000) * 5))} s`;
+  return `about ${String(Math.max(1, Math.round(ms / 60_000)))} min`;
+}
+
+/** A start running past twice its usual time, and at least this much past it, says so. */
+const LONGER_BY_MS = 30_000;
+
+/**
+ * How long the project's copies usually take to be ready, from its recent starts, and whether this one is
+ * running well past it; null when the project has no usual time yet or the copy's start isn't known.
+ */
+export function usualWords(
+  copy: Pick<PassCopyDto, 'startedAt' | 'usualReadyMs'>,
+  name: string,
+  now: number,
+): string | null {
+  if (copy.usualReadyMs === null || copy.startedAt === null) return null;
+  const usual = aboutWords(copy.usualReadyMs);
+  const ran = now - Date.parse(copy.startedAt);
+  const longer = ran > Math.max(2 * copy.usualReadyMs, copy.usualReadyMs + LONGER_BY_MS);
+  return longer
+    ? `Taking longer than usual: ${name} is usually ready in ${usual}.`
+    : `${name} is usually ready in ${usual}.`;
 }
