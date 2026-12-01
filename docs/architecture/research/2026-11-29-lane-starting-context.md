@@ -33,7 +33,12 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
   Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
   Settings › Trust". Connectors exist only on Claude plan accounts, and their list shows once a Claude plan
-  session has read it. The "Saving per call" column below is what each item costs a call while it is on.
+  session has read it. The "Saving per call" column below is what each item costs a call while it is on. For a
+  skill it is the listing's size. For a server it is a measured delta (the setup run against one with that
+  server's tools disallowed); it reads "below noise" where the delta was 0 or less, because a saving can't be
+  that, and "name list est." beside it is the deferred tool names' size by character count. The skill call
+  counts are real: the 25 Skill-tool calls were the harness's own planning and review skills, which the setup
+  listing doesn't hold, so only typesafe-ai shows 1.
 - **Update: lanes start without the built-ins they can't use.** Every lane now leaves out Workflow,
   SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is off, and a read-only step
   also leaves out Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode and ExitPlanMode. Lanes also drop
@@ -59,10 +64,11 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
     5,053), because each run measures the newest brief in the transcripts.
   - **Real lanes' median first call** over the last day was 55,753, mostly from lanes that started before these
     cuts installed at about 00:40Z. A rerun with `--days 7` after a week of lanes gives the real after.
-- **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
-  Claude Code, the Claude login or `~/.claude/projects`. It fills the "Saving per call" column, the real
-  skill call counts and the lane-start tables further down. Run this once on each login (the plan; Bedrock
-  or an API key):
+- **Needed from you.** One measuring run per remaining account, because a lane's sandbox can't read 10db's
+  pinned Claude Code, the Claude login or `~/.claude/projects`, so the tables between the markers are
+  rewritten only by your run. The plan login's run is in. It is still owed on Bedrock or an API key, and
+  again on the plan login to fill the per-server savings that read "below noise". Each run is billed to the
+  account it runs on, about one query per server plus the base runs. Run it once on each login:
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write

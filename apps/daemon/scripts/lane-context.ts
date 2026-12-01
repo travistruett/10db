@@ -734,6 +734,26 @@ async function serverSavings(
   return savings;
 }
 
+/** A rough token count for text the token-count API doesn't see on its own; labelled "est." wherever shown. */
+const CHARS_PER_TOKEN = 4;
+
+/** What listing a server's deferred tool names costs a call, by character count. */
+function nameListEstimate(m: Measured, serverName: string): number {
+  return m.usage.mcpTools
+    .filter((t) => t.serverName === serverName && t.isLoaded === false)
+    .reduce((sum, t) => sum + Math.ceil(t.name.length / CHARS_PER_TOKEN), 0);
+}
+
+/**
+ * A server's saving is the measured delta when it is positive. A run that reads 0 or less saw no difference
+ * (Claude Code lists connector and deferred names after the first response, and the disallow rule has a fixed
+ * cost of its own), so it is not a saving; the name-list estimate stands beside it either way.
+ */
+function serverSavingText(m: Measured, serverName: string, delta: number | undefined): string {
+  const measured = delta !== undefined && delta > 0 ? String(delta) : 'below noise';
+  return `${measured} (name list est. ${String(nameListEstimate(m, serverName))})`;
+}
+
 function setupItems(
   m: Measured,
   savings: ReadonlyMap<string, number>,
@@ -754,7 +774,7 @@ function setupItems(
   return [
     ...[...servers].map(
       ([name, s]) =>
-        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${String(savings.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
+        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${serverSavingText(m, name, savings.get(name))} | ${used(usage?.byServer, name)} |`,
     ),
     // A skill's listing is all it costs a call until it is called, so turning it off saves that.
     ...(m.usage.skills?.skillFrontmatter ?? []).map(
