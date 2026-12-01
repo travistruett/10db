@@ -7,6 +7,7 @@ import {
   ProjectId,
   ResearchFindingId,
   ResearchRunId,
+  ResearchTopicId,
   TaskId,
 } from './ids';
 import { KnowledgeTarget } from './knowledge';
@@ -15,7 +16,13 @@ import { KnowledgeTarget } from './knowledge';
 // the report it files through `file_report`, and the findings the builder turns into work.
 
 /** What started a run. */
-export const ResearchTrigger = { ResearchIt: 'research_it' } as const;
+export const ResearchTrigger = {
+  ResearchIt: 'research_it',
+  /** A topic's rhythm came due, or it was due while the daemon was down. */
+  Scheduled: 'scheduled',
+  /** The builder pressed Run Now on a topic. */
+  RunNow: 'run_now',
+} as const;
 export type ResearchTrigger = (typeof ResearchTrigger)[keyof typeof ResearchTrigger];
 
 /** A run's state. `cut_short` is a run that hit its limit after filing a partial report. */
@@ -90,7 +97,7 @@ export const RESEARCH_INPUT_MAX = 100_000;
 export const REPORT_BRIEF_MAX = 1200;
 
 /** A source or claim address: https only, so a finding never carries a link another scheme could run. */
-const HttpsUrl = z
+export const HttpsUrl = z
   .string()
   .trim()
   .max(2000)
@@ -209,6 +216,8 @@ export const ResearchRunDto = z.strictObject({
   /** Where its findings' Knowledge goes. */
   target: KnowledgeTarget,
   accountId: z.string().nullable(),
+  /** The topic that made the run; null for Research It, and once its topic is deleted. */
+  topicId: ResearchTopicId.nullable(),
   state: z.enum(ResearchRunState),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
@@ -329,7 +338,7 @@ export function searchNote(mode: ResearchSearchMode): string | null {
     case ResearchSearchMode.Web:
       return null;
     case ResearchSearchMode.CodexLive:
-      return "Searches ran on OpenAI's servers and were not judged";
+      return "Searches ran on OpenAI's servers and were not judged. Codex reads files by name only: no code search.";
     case ResearchSearchMode.FetchOnly:
       return 'No open web search on this account: the run read pages it was given and your files';
     case ResearchSearchMode.None:

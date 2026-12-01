@@ -40,6 +40,9 @@ export const CHAT_TOOL_POLICY: Readonly<Record<ChatToolName, ChatToolPolicy>> = 
   [BuilderToolName.ListProposals]: R,
   [ChatToolName.SetTitle]: R,
   [ChatToolName.GetRadarFinding]: R,
+  // New Topic's draft tools are served only to the draft's own chat; each call writes the brief the builder sees.
+  [ChatToolName.GetTopicDraft]: R,
+  [ChatToolName.UpdateTopicDraft]: R,
   // Branching, switching, pulling and committing change what the builder has in Your folder only while the turn
   // holds it, and run at once like the edits they follow.
   [ChatToolName.MakeBranch]: R,

@@ -211,6 +211,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // A Radar run filed, failed or moved, or a finding was triaged: the lists, the report and a task's why follow.
   research_run: [radarKeys.all],
   research_finding: [radarKeys.all],
+  // A topic was saved, edited, paused, run or deleted: its page, the Topics table and the panel's groups follow.
+  research_topic: [radarKeys.all],
   // Placement follows the live connection: a sent card is Waiting's while Slack is connected, so every list
   // and every count is read again.
   slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],

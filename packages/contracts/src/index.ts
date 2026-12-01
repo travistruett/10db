@@ -56,6 +56,7 @@ export * from './sharing';
 export * from './offsite-backup';
 export * from './radar-tools';
 export * from './research';
+export * from './research-topics';
 export * from './review';
 export * from './pick-fence';
 export * from './stream-ticket';

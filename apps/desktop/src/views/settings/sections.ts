@@ -33,6 +33,7 @@ export const SettingsSectionKey = {
   Playbook: 'playbook',
   Decisions: 'decisions',
   Models: 'models',
+  Radar: 'radar',
 } as const;
 export type SettingsSectionKey = (typeof SettingsSectionKey)[keyof typeof SettingsSectionKey];
 
@@ -103,6 +104,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   section(SettingsSectionKey.Trust, App, 'Agents', 'Trust'),
   section(SettingsSectionKey.AllWatchpoints, App, 'Agents', 'Watchpoints'),
   section(SettingsSectionKey.Sessions, App, 'Agents', 'Sessions'),
+  section(SettingsSectionKey.Radar, App, 'Agents', 'Radar'),
   section(SettingsSectionKey.Integrations, App, 'Connections', 'Integrations'),
   section(SettingsSectionKey.People, App, 'Connections', 'People'),
   section(SettingsSectionKey.RemoteAccess, App, 'Connections', 'Remote Access'),
