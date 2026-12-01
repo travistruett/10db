@@ -28,6 +28,7 @@
         "reply_kind",
         "task_rigor",
         "task_kinds",
+        "task_area",
         "crosses_limit",
         "crosses_limit_second",
         "test_value",

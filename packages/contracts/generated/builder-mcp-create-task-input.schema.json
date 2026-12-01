@@ -25,7 +25,7 @@
       }
     },
     "areas": {
-      "minItems": 1,
+      "default": [],
       "type": "array",
       "items": {
         "type": "string",
@@ -195,7 +195,6 @@
   "required": [
     "title",
     "acceptanceCriteria",
-    "areas",
     "projectId"
   ]
 }

@@ -37,7 +37,7 @@ import {
   type ProjectInput,
   type ProjectPatch,
   type TaskId,
-  type TaskInput,
+  type NewTaskInput,
   type TaskPatch,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -571,7 +571,7 @@ export function useCreateTask(projectId: ProjectId) {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: TaskInput) =>
+    mutationFn: async (input: NewTaskInput) =>
       readJson(
         await client.projects[':projectId'].tasks.$post({ param: { projectId }, json: input }),
         TaskDto,
