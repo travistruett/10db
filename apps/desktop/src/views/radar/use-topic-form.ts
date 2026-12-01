@@ -1,12 +1,19 @@
 import {
   HttpsUrl,
+  TopicEvery,
   TopicRhythm,
   type ResearchTopicDto,
   type ResearchTopicPatch,
 } from '@10db/contracts';
 import { useEffect, useState } from 'react';
 import { usePatchTopic } from '../../daemon/radar-topic-queries';
-import { patchBetween, valuesOf, type BriefField, type BriefValues } from './brief-values';
+import {
+  patchBetween,
+  rhythmFor,
+  valuesOf,
+  type BriefField,
+  type BriefValues,
+} from './brief-values';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -136,7 +143,10 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     };
   }, [changed]);
 
-  const values: BriefValues = { ...server, ...edits };
+  const merged: BriefValues = { ...server, ...edits };
+  // A draft with no rhythm shows (and saves) the default one the schedule's controls are drawn with.
+  const values: BriefValues =
+    merged.rhythm === null ? { ...merged, rhythm: rhythmFor(TopicEvery.Weekly, null) } : merged;
   const unsaved = FIELDS.filter((k) => !same(values[k], server[k]));
 
   const send = (next: ResearchTopicPatch): Promise<unknown> => {

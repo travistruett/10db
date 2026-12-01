@@ -315,6 +315,7 @@ export function RadarPanel({
         </Box>
         <Link
           to="/radar"
+          activeOptions={{ exact: true }}
           className={classes['row']}
           {...(selectedRunId === undefined && selectedTopicId === undefined
             ? { 'aria-current': 'page' as const }
