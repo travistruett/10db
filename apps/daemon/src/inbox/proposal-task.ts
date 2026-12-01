@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import {
   BuilderOwns,
+  clipText,
   ConflictError,
   InvalidError,
+  PROPOSAL_ACCEPT_EFFECTS,
+  ProposalAnswer,
   ProposalKind,
   Rigor,
   StepRole,
@@ -11,7 +14,9 @@ import {
   isTerminal,
   kindsOfTask,
   withKindsNamed,
+  type CardBrief,
   type InboxItemDto,
+  type InboxOption,
   type KindDto,
   type ProposalId,
   type TaskDto,
@@ -146,6 +151,31 @@ export function raisedAsCardLine(reason: string): string {
 export function proposalCardBody(body: string, reason: string, costs?: string): string {
   const cost = costs === undefined ? [] : [`What it costs: ${costs}`];
   return [body, ...cost, `Why you are asked: ${reason}`].join('\n\n');
+}
+
+/**
+ * The answers of a proposal card that is not a new task's. The stored values stay `accept` and `reject`, which
+ * the daemon acts on; the buttons read `PROPOSAL_ACCEPT_LABELS`, and each option's line says what it does.
+ */
+export function proposalOptions(kind: ProposalKind): InboxOption[] {
+  return [
+    { label: ProposalAnswer.Accept, description: PROPOSAL_ACCEPT_EFFECTS[kind] },
+    { label: ProposalAnswer.Reject, description: 'Leaves everything as it is' },
+  ];
+}
+
+/** What a proposal's card opens with: an agent proposed a change, and nothing happens until the builder answers. */
+export function proposalBrief(input: {
+  readonly title: string;
+  /** The sentence saying why the builder is the one asked (`proposalCardBody`). */
+  readonly reason: string;
+}): CardBrief {
+  return {
+    happened: clipText(`An agent proposed: ${input.title}`, 200),
+    yours: clipText(input.reason, 300),
+    did: ['Changed nothing: the proposal waits on your answer.'],
+    ifLeft: 'Stays here. Nothing changes until you answer.',
+  };
 }
 
 /** Why a card that asks for files reached the Inbox: only the builder has them. */

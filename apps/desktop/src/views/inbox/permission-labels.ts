@@ -7,9 +7,14 @@ import {
   PermissionChoice,
   PlanChoice,
   PrincipleVerdict,
+  PROPOSAL_ACCEPT_LABELS,
+  PROPOSAL_REJECT_LABEL,
+  ProposalAnswer,
+  ProposalKind,
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
+import { z } from 'zod';
 import { MCP_APPROVAL_LABELS, mcpReview } from './mcp-approval';
 import {
   SCOPE_ALL_PROJECTS,
@@ -134,5 +139,38 @@ export function optionLabel(
       : words;
   }
   if (isTryItCard(item)) return TRY_IT_WORDS[option.label] ?? option.label;
-  return ANSWER_WORDS[item.kind]?.[option.label] ?? CHOICE_WORDS[option.label] ?? option.label;
+  if (item.kind === InboxKind.Proposal) {
+    const words = proposalWords(item, option.label);
+    if (words !== null) return words;
+  }
+  const words =
+    ANSWER_WORDS[item.kind]?.[option.label] ?? CHOICE_WORDS[option.label] ?? option.label;
+  // A lane's own options are its words, shown as written; every other card's are 10db's stored values.
+  return item.kind === InboxKind.Question ? words : plainLabel(words);
+}
+
+/** The kind a proposal's detail declares; the detail is JSON read back from the daemon, so it is parsed. */
+const DeclaredProposalKind = z.enum(ProposalKind);
+
+/** A proposal card's stored accept and reject, in the words of what accepting does for the kind it declares. */
+function proposalWords(item: InboxItemDto, label: string): string | null {
+  if (label === ProposalAnswer.Reject) return PROPOSAL_REJECT_LABEL;
+  if (label !== ProposalAnswer.Accept) return null;
+  const kind = DeclaredProposalKind.safeParse(item.detail?.['proposalKind']);
+  return kind.success ? PROPOSAL_ACCEPT_LABELS[kind.data] : 'Accept';
+}
+
+/** A stored value written as an identifier (`looks_right`, `accept`), read as title-case words. */
+const IDENTIFIER_LABEL = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+/**
+ * A button never shows a stored value as it is kept: one written as an identifier reads as words, and any other
+ * label is the card's own wording and stays as written.
+ */
+export function plainLabel(label: string): string {
+  if (!IDENTIFIER_LABEL.test(label)) return label;
+  return label
+    .split('_')
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(' ');
 }

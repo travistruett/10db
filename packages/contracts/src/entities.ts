@@ -1397,6 +1397,10 @@ export const INBOX_OPTION_LABEL_MAX = 80;
 export const InboxOption = z.object({
   label: z.string().min(1).max(INBOX_OPTION_LABEL_MAX),
   description: z.string(),
+  /** Whether what the answer does can be taken back; absent for an answer that only records something. */
+  undo: z.enum(['yes', 'no']).optional(),
+  /** The answer needs the builder's note, and the card says so before the click. */
+  needsNote: z.boolean().optional(),
 });
 export type InboxOption = z.infer<typeof InboxOption>;
 

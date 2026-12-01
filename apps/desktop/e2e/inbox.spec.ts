@@ -231,6 +231,69 @@ test('an acceptance card shows what it could not confirm and what Looks Done doe
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
 });
 
+test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({
+  page,
+}) => {
+  const title = "10db couldn't confirm this is done: Say hello";
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-question-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title,
+        body: 'Seeded for the brief check.',
+        options: [
+          { label: 'accept', description: 'The work is right as it is.', undo: 'no' },
+          {
+            label: 'send_back',
+            description: 'Files a task to fix what is missing.',
+            undo: 'yes',
+            needsNote: true,
+          },
+        ],
+        acceptance: {
+          criteria: [
+            { criterion: 'The greeting names the user', verdict: 'unclear', note: 'unclear' },
+          ],
+          unasked: null,
+          sentBack: false,
+        },
+        brief: {
+          happened: 'The work shipped, but 10db could not confirm one check.',
+          yours: 'Only you can say whether it counts as done.',
+          did: ['Read the change against its one check.'],
+          ifLeft: 'It stays in your Inbox; nothing else waits on it.',
+        },
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  for (const size of [
+    { width: 1280, height: 900, pick: true },
+    { width: 390, height: 844, pick: false },
+  ]) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto(inboxUrl('&kind=acceptance'));
+    // On a phone the list is a sheet that starts closed, and the filter leaves this one card, which is selected.
+    if (size.pick) await rowsOf(page).filter({ hasText: title }).click();
+    const brief = page.getByTestId('card-brief');
+    await expect(brief.getByTestId('brief-happened')).toContainText('could not confirm one check');
+    await expect(brief.getByTestId('brief-yours')).toContainText('Only you can say');
+    await expect(brief.getByTestId('brief-if-left')).toContainText('stays in your Inbox');
+    const buttons = brief.getByTestId('brief-buttons');
+    await expect(buttons).toContainText('Looks Done');
+    await expect(buttons).toContainText('Needs your note.');
+    await expect(buttons).not.toContainText('send_back');
+    await expect(buttons).not.toContainText('accept');
+  }
+  await page.getByRole('button', { name: /^Looks Done/ }).click();
+  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+});
+
 test('an agent answers an acceptance card for the builder only once they let it in Settings', async ({
   page,
   request,
@@ -553,6 +616,8 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({ hasText: `Out of moves: ${title} stalled again` });
   await row.click();
+  // The card opens with its brief; what 10db found folds under Details.
+  await page.getByRole('button', { name: 'Details' }).click();
   // The card body is one block of paragraphs, so each line is a substring of it, not an element of its own.
   await expect(
     page.getByText('10db restarted it once from its handoff, and it stalled again.'),

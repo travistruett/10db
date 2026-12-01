@@ -69,7 +69,9 @@ export {
   NEEDS_FILES_REASON,
   proposalOwns,
   ProposalChoice,
+  proposalBrief,
   proposalFiling,
+  proposalOptions,
   raisedAsCardLine,
 } from './proposal-task';
 export { joinProposalCard } from './proposal-join';
