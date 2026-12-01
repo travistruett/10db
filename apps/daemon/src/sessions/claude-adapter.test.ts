@@ -12,7 +12,7 @@ import { silentLogger } from '../log';
 import type { LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
 import type { QueryFn } from './claude-session';
-import { initMessage } from './claude-test-support';
+import { initMessage, resultMessage } from './claude-test-support';
 import type { LaneSessionSpec, SessionEvent } from './types';
 
 /** A lane's spec on an API-key account, which holds a key and no saved login. */
@@ -61,9 +61,18 @@ function fakeQuery(
   signedIn: readonly string[] = [],
   /** What Claude Code answers when asked which settings it loaded. */
   loadedSettings?: unknown,
-): { query: QueryFn; inputs: SDKUserMessage[]; registered: string[] } {
+  /** What the plan's usage meter answers; by default the plan limits do not apply. */
+  planUsage: unknown = { rate_limits_available: false, rate_limits: null },
+): {
+  query: QueryFn;
+  inputs: SDKUserMessage[];
+  registered: string[];
+  /** How many prompts had gone in when each read of the plan's meter came. */
+  planReadsAt: number[];
+} {
   const inputs: SDKUserMessage[] = [];
   const registered: string[] = [];
+  const planReadsAt: number[] = [];
   const query: QueryFn = ({ prompt, options }) => {
     let inputDone: () => void = () => undefined;
     const inputEnded = new Promise<void>((resolve) => {
@@ -107,9 +116,13 @@ function fakeQuery(
       getContextUsage: () =>
         Promise.resolve({ totalTokens: 30_000, maxTokens: 200_000, percentage: 15 }),
       getSettings: () => Promise.resolve(loadedSettings),
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => {
+        planReadsAt.push(inputs.length);
+        return Promise.resolve(planUsage);
+      },
     }) as unknown as Query;
   };
-  return { query, inputs, registered };
+  return { query, inputs, registered, planReadsAt };
 }
 
 describe('the account check', () => {
@@ -284,5 +297,72 @@ describe("the builder's plugin servers", () => {
     expect(fake.registered).toContain('plugin:figma:figma');
     expect(fake.registered).not.toContain('plugin_figma_figma');
     expect(JSON.stringify(fake.inputs[0]?.message)).not.toContain("isn't signed in");
+  });
+});
+
+describe("the plan's usage meter", () => {
+  const planMeter = {
+    rate_limits_available: true,
+    rate_limits: { seven_day: { utilization: 25, resets_at: null } },
+  };
+  const planAccount = {
+    apiProvider: 'firstParty',
+    subscriptionType: 'Claude Max',
+    email: 'builder@example.com',
+  } as const;
+  const turn = resultMessage({ input: 10, output: 5, costUsd: 0.01 });
+
+  /** Runs a lane through one turn and returns what it reported and when the meter was read. */
+  async function runTurn(
+    spec: LaneSessionSpec,
+    messages: readonly SDKMessage[],
+    account: AccountInfo,
+    meter: unknown,
+  ) {
+    const fake = fakeQuery(messages, account, [], undefined, meter);
+    const session = createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query: fake.query,
+      allowUnsandboxed: true,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+    }).open(spec);
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const deadline = Date.now() + 5_000;
+    while (!events.some((e) => e.type === 'turn_complete' || e.type === 'ended'))
+      if (Date.now() > deadline) break;
+      else await new Promise((resolve) => setImmediate(resolve));
+    await session.stop();
+    await drained;
+    return { events: events.map((e) => e.type), fake };
+  }
+
+  it('is read before the prompt and again before the turn ends, on a plan only', async () => {
+    const plan: LaneSessionSpec = {
+      ...keyedSpec(),
+      account: { ...keyedSpec().account, kind: 'claude_subscription', label: 'Claude plan' },
+    };
+    const onPlan = await runTurn(plan, [initMessage(), turn], planAccount, planMeter);
+    expect(onPlan.fake.planReadsAt).toEqual([0, 1]);
+    expect(onPlan.events.filter((t) => t === 'plan_usage' || t === 'turn_complete')).toEqual([
+      'plan_usage',
+      'plan_usage',
+      'turn_complete',
+    ]);
+
+    const keyed = await runTurn(
+      keyedSpec(),
+      [initMessage('ANTHROPIC_API_KEY'), turn],
+      { apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY' },
+      planMeter,
+    );
+    expect(keyed.fake.planReadsAt).toEqual([]);
+    expect(keyed.events).toContain('turn_complete');
+    expect(keyed.events).not.toContain('plan_usage');
   });
 });

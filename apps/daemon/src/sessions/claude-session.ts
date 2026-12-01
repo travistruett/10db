@@ -56,6 +56,7 @@ import {
   interruptReceipt,
   mapSdkMessage,
   modelRefusalOf,
+  planUsageOf,
   toSdkMcpServer,
   toShapeHookOutput,
   userMessage,
@@ -582,6 +583,9 @@ export const EXPLORE_STARTS: StartPlan = { waitsMs: [30_000], backoffMs: [] };
 /** How long the preflight waits for the status of the builder's own servers. */
 const MCP_STATUS_WAIT_MS = 5_000;
 
+/** How long a read of the plan's usage meter may take before the session goes on without it. */
+const PLAN_USAGE_WAIT_MS = 5_000;
+
 /** A line for the prompt naming repo servers that didn't connect, so the agent doesn't hunt for their tools. */
 function laneFailedServersNote(names: readonly string[]): string {
   return (
@@ -1082,6 +1086,26 @@ function startSession(
         `Account check failed: ${why}. ${printed}. ${rules.unsent} ${fixHint}`,
       );
   };
+  /** Only a lane on a Claude plan has a usage meter to read; a keyed or cloud account has none. */
+  const readsPlan =
+    session.profile === 'lane' && spec.account.kind === AccountKind.ClaudeSubscription;
+  /**
+   * Reads the plan's own meter and emits it. The read is experimental in the SDK and may be slow or
+   * missing, so a failure is logged and the session goes on without a reading.
+   */
+  const readPlan = async (): Promise<void> => {
+    try {
+      const answer = await settleWithin(
+        clock,
+        q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+        PLAN_USAGE_WAIT_MS,
+      );
+      const event = answer === undefined ? null : planUsageOf(answer);
+      if (event !== null) emit(event);
+    } catch (error) {
+      log.debug({ err: String(error) }, 'plan usage unavailable');
+    }
+  };
   /**
    * Before the prompt: the account Claude Code loaded must match the project's billing mode. A named
    * function, not an IIFE: TypeScript reads an IIFE as running inline, and would narrow `ended` to false.
@@ -1249,6 +1273,14 @@ function startSession(
           ]
         : []),
     ];
+    // The plan's meter before the prompt is the baseline the turn's rise is measured from.
+    if (readsPlan) {
+      await readPlan();
+      if (halted()) {
+        resolvePreflight(false);
+        return;
+      }
+    }
     input.push(
       userMessage(
         notes.length > 0 ? `${spec.prompt}\n\n${notes.join('\n')}` : spec.prompt,
@@ -1421,6 +1453,8 @@ function startSession(
             totals.cachedTokens += event.cachedTokens;
             totals.cacheWriteTokens += event.cacheWriteTokens;
             limitRejected = false;
+            // Read before the event goes out: the runner may stop the session on it, closing the query.
+            if (readsPlan) await readPlan();
             // A turn's result is that turn's tokens, summed here; its calls are the session's already.
             emit({
               ...event,
