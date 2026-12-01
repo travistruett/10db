@@ -12,7 +12,13 @@ export {
   ignoredBookkeepingWrite,
   isInsideClaudeCodeBookkeeping,
 } from './claude-code-bookkeeping';
-export { gitHousekeepingAt, isGitHousekeeping, isPlainHousekeepingFile } from './git-housekeeping';
+export { gitDirTails } from './git-dirs';
+export {
+  gitHousekeepingAt,
+  isGitHousekeeping,
+  isPlainHousekeepingFile,
+  nestedGitHousekeepingAt,
+} from './git-housekeeping';
 export { handMadeWorktreeFolders, skippedBySpotlightByName } from './hand-made-folder';
 export { equalOrUnder, samePath, surelyInside } from './lane-writable';
 export { comparablePath, existsAsEntry } from './path-entries';
