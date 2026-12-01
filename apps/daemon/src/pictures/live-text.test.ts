@@ -56,10 +56,8 @@ describe('a snapshot diff with live text', () => {
         [box('Your Mac is very busy', true)],
       ),
     };
-    const before =
-      '- link "Factory overview and status Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
-    const after =
-      '- link "Factory overview and status New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
+    const before = '- link "Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
+    const after = '- link "New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
     expect(ariaWords(before, after, live)).toEqual([]);
     expect(ariaWords(before, after)).not.toEqual([]);
     expect(
@@ -156,12 +154,6 @@ describe('what a page declares live cannot hide a change', () => {
       `- paragraph: ${'y'.repeat(80)} ${'x'.repeat(61)}`,
       `- paragraph: ${'y'.repeat(80)} ${'z'.repeat(61)}`,
       ['x'.repeat(61), 'z'.repeat(61)],
-    ],
-    [
-      'a text over half the line',
-      '- link "Your Mac is busy"',
-      '- link "Your Mac is down"',
-      ['Your Mac is busy', 'Your Mac is down'],
     ],
   ])('never cuts %s', (_, before, after, texts) => {
     expect(ariaWords(before, after, { before: texts, after: texts })).not.toEqual([]);

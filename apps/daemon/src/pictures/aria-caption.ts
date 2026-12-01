@@ -77,16 +77,16 @@ function declaredCuts(texts: readonly string[]): { anywhere: string[]; whole: Se
   return { anywhere, whole: new Set(distinct.filter((t) => !anywhere.includes(t))) };
 }
 
-/** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. A text over half the line is kept: it is most of what the line says. */
+/** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. */
 function strippedLine(line: string, cuts: readonly RegExp[], whole: ReadonlySet<string>): string {
   if (cuts.length === 0 && whole.size === 0) return line;
   let out = line;
   if (whole.size > 0) {
     const item = itemOf(line);
-    if (whole.has(item.label) && item.label.length * 2 <= line.length)
+    if (whole.has(item.label))
       out = out.replace(/"(?:[^"\\]|\\.)*"|:\s*[^:]*$/, (m) => (m.startsWith('"') ? '""' : ':'));
   }
-  for (const cut of cuts) out = out.replace(cut, (m) => (m.length * 2 > line.length ? m : ''));
+  for (const cut of cuts) out = out.replace(cut, '');
   return out
     .replace(/"((?:[^"\\]|\\.)*)"/g, (_, name: string) => `"${name.replace(/\s+/g, ' ').trim()}"`)
     .replace(/(\S)\s{2,}/g, '$1 ');

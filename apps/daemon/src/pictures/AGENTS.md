@@ -176,7 +176,7 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   declared box that has a declared box over it (half of the smaller) in the other shot, and a before and an after
   box that differ only in live words within 32 px; boxes are cut to the picture, one over 25% of it is dropped,
   and masks covering over 30% of it all drop), and the aria diff cuts each shot's declared texts that are also
-  declared in the other shot (never one over 60 characters or over half of its line) from every line's name, drops the lines under a `timer` or `marquee`, and skips a
+  declared in the other shot (never one over 60 characters) from every line's name, drops the lines under a `timer` or `marquee`, and skips a
   removed line and an added line with the same `liveForm` (`liveLinePair`). A row kept without boxes compares as
   before: the text rule only.
   A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
