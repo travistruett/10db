@@ -1146,8 +1146,10 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
   await page.goto('/inbox');
-  await expect(page.getByText('Radar: 1 to act on').first()).toBeVisible();
-  await page.getByRole('link', { name: 'Read report' }).click();
+  await expect(
+    page.getByText('Report ready: Should the lane profile list fewer entries?').first(),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Read Report' }).click();
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
 
   // Make a Task is one click; the card folds to a line and Open Task opens the drawer with Why This Exists.
@@ -1185,7 +1187,9 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(panel.getByText('Ready to Read')).toHaveCount(0);
   await expect(panel.getByText('One-off checks')).toBeVisible();
   await page.goto('/inbox');
-  await expect(page.getByText('Radar: 1 to act on')).toHaveCount(0);
+  // The list is drawn before its absence means anything.
+  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
+  await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
 
   // Later specs read Factory across projects: the task the report made is not left running.
   const streams = Workstreams.parse(
