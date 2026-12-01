@@ -1023,6 +1023,20 @@
       "when": 1796146943574,
       "tag": "0145_task_screens_live_boxes",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "6",
+      "when": 1796150775425,
+      "tag": "0146_page_stories_and_composite_format",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "6",
+      "when": 1796150780696,
+      "tag": "0147_composite_before_optional",
+      "breakpoints": true
     }
   ]
 }

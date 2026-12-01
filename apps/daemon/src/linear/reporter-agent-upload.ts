@@ -7,6 +7,7 @@ import type { NamedUpload } from './reporter-guard';
 import {
   LinearUploadError,
   parsePreparedPicture,
+  pictureContentType,
   sendPicture,
   type ReporterPicture,
   type UploadedPictures,
@@ -19,8 +20,6 @@ import {
 // agent has no network and never sees a picture. One file at a time, as Linear asks: the next is named only
 // after the last was sent, since a signed address lasts a minute.
 
-/** Every picture 10db takes is a PNG. */
-export const PICTURE_CONTENT_TYPE = 'image/png';
 /** How long 10db waits for the session to show the result of an upload request the guard let out. */
 export const RESULT_WAIT_MS = 20_000;
 
@@ -97,7 +96,7 @@ export async function nameNextPicture(
     });
     const named: NamedUpload = {
       filename: picture.name,
-      contentType: PICTURE_CONTENT_TYPE,
+      contentType: pictureContentType(picture.name),
       size: bytes.length,
       asked: false,
     };

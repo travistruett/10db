@@ -1,6 +1,8 @@
 import {
+  PictureFormat,
   PictureVerdict,
   ScreenKind,
+  STORY_FAILURE_TEXT,
   type TaskPictureVerdict,
   type TaskScreenDto,
   type TaskScreenId,
@@ -31,10 +33,12 @@ export interface PlannedPicture {
   readonly screen: TaskScreenDto;
 }
 
-/** A changed route's composite image, as the destinations post it. */
+/** A route's one image as the destinations post it: a changed route's composite, or a replayed story's GIF. */
 export interface PlannedComposite {
   readonly name: string;
   readonly storedPath: string;
+  /** A GIF's file name ends in `.gif`, so its destinations name it as one. */
+  readonly format: PictureFormat;
   /** What changed, in words; null when only pixels did. */
   readonly caption: string | null;
   /** The other looks of the route that changed the same way; null for none. */
@@ -48,8 +52,11 @@ export interface PagePicturePair {
   readonly before: PlannedPicture | null;
   /** Null only for a before shown while its task's after is still to come. */
   readonly after: PlannedPicture | null;
-  /** `after_only`: no usable before, so the after is shown alone. */
-  readonly verdict: typeof PictureVerdict.Changed | typeof PictureVerdict.AfterOnly;
+  /**
+   * The route's verdict. `after_only`: no usable before, so the after is shown alone. A `same` or `unsettled`
+   * route is planned only when a replayed story's GIF stands for it.
+   */
+  readonly verdict: PictureVerdict;
   /** Why a route has no before; null for a changed one. */
   readonly why: string | null;
   /** The one image of a changed route; null for a route without one, whose before and after are posted. */
@@ -100,6 +107,14 @@ export interface PictureNotes {
     readonly route: string;
     readonly reason: string;
   }[];
+  /** Routes whose replayed story was not shown, with the step that stopped it and why. */
+  readonly stepsFailed: readonly {
+    readonly title: string;
+    readonly route: string;
+    readonly failedStep: number | null;
+    /** A fixed sentence (`STORY_FAILURE_TEXT`), never page text; null when none was kept. */
+    readonly why: string | null;
+  }[];
 }
 
 /** A route as a file name's word: `/settings/[id]` is `settings-id`, `/` is `home`. */
@@ -119,19 +134,44 @@ function routeWord(route: string): string {
  */
 export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
   return pages.flatMap((page, index) => {
-    const name = (route: string, kind: string) =>
-      `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
+    const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
+      `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
     const byId = (id: string | null): TaskScreenDto | undefined =>
       id === null ? undefined : page.screens.find((s) => s.id === id);
     const { verdict } = page;
     if (page.pending) return [];
     if (verdict !== null)
       return verdict.routes.flatMap((r): PagePicturePair[] => {
-        if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
-          return [];
         const after = byId(r.afterId);
         const before = byId(r.beforeId);
         if (after === undefined) return [];
+        // A replayed story's GIF is the route's one image, whatever its verdict.
+        const steps = page.composites.find(
+          (c) => c.route === r.route && c.format === PictureFormat.Gif,
+        );
+        if (steps !== undefined)
+          return [
+            {
+              title: page.title,
+              route: r.route,
+              before:
+                r.verdict === PictureVerdict.Changed && before !== undefined
+                  ? { name: name(r.route, 'before'), screen: before }
+                  : null,
+              after: { name: name(r.route, 'after'), screen: after },
+              verdict: r.verdict,
+              why: r.reason,
+              composite: {
+                name: name(r.route, 'steps', PictureFormat.Gif),
+                storedPath: steps.storedPath,
+                format: PictureFormat.Gif,
+                caption: steps.caption,
+                alsoIn: null,
+              },
+            },
+          ];
+        if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
+          return [];
         const pair = {
           title: page.title,
           route: r.route,
@@ -147,7 +187,7 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
         // A changed route with composites is posted as one image for each change, never as its raw pair.
         const made =
           r.verdict === PictureVerdict.Changed
-            ? page.composites.filter((c) => c.route === r.route)
+            ? page.composites.filter((c) => c.route === r.route && c.format === PictureFormat.Png)
             : [];
         return made.length === 0
           ? [pair]
@@ -156,6 +196,7 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
               composite: {
                 name: name(r.route, at === 0 ? 'change' : `change-${String(at + 1)}`),
                 storedPath: c.storedPath,
+                format: c.format,
                 caption: c.caption,
                 alsoIn: c.alsoIn,
               },
@@ -222,6 +263,16 @@ export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
       const plain = [composite.caption, composite.alsoIn].filter((w) => w !== null);
       const said = plain.map(markdownText);
       const route = markdownText(pair.route);
+      if (composite.format === PictureFormat.Gif)
+        return [
+          {
+            name: composite.name,
+            label: `${route}: ${['steps', ...said].join(', ')}`,
+            title,
+            alt: `Steps on ${pair.route}, the result first`,
+            file: { path: composite.storedPath },
+          },
+        ];
       return [
         {
           name: composite.name,
@@ -256,10 +307,21 @@ export function imagePath(db: DbReader, image: Pick<PostedImage, 'file'>): strin
 export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   const same: PictureNotes['same'][number][] = [];
   const loading: PictureNotes['loading'][number][] = [];
+  const stepsFailed: PictureNotes['stepsFailed'][number][] = [];
   for (const page of pages) {
     const { verdict } = page;
     if (verdict === null) continue;
     for (const r of verdict.routes) {
+      if (r.steps?.shown === false)
+        stepsFailed.push({
+          title: page.title,
+          route: r.route,
+          failedStep: r.steps.failedStep,
+          why: r.steps.why === null ? null : STORY_FAILURE_TEXT[r.steps.why],
+        });
+      // A route a GIF stands for is not also said to look the same or to be loading.
+      if (page.composites.some((c) => c.route === r.route && c.format === PictureFormat.Gif))
+        continue;
       if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
       if (r.verdict === PictureVerdict.Unsettled)
         loading.push({ title: page.title, route: r.route, reason: r.reason ?? 'still loading' });
@@ -268,11 +330,15 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   return {
     same,
     afterOnly: picturePlan(pages).flatMap((pair) =>
-      pair.verdict === PictureVerdict.AfterOnly && pair.why !== null
+      // A route a GIF shows already is not said to have only an after.
+      pair.verdict === PictureVerdict.AfterOnly &&
+      pair.why !== null &&
+      pair.composite?.format !== PictureFormat.Gif
         ? [{ title: pair.title, route: pair.route, why: pair.why }]
         : [],
     ),
     loading,
+    stepsFailed,
   };
 }
 
@@ -320,6 +386,12 @@ export function noteLines(notes: PictureNotes): string[] {
     .map((n) => `${routeCode(n.route)} (${words(n.reason)})`)
     .join(', ');
   const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
+  const stepsLines = notes.stepsFailed.map((n) => {
+    const why = n.why === null ? '' : `: ${n.why}`;
+    return n.failedStep === null
+      ? `Steps on ${routeCode(n.route)} were not shown${why}`
+      : `Steps on ${routeCode(n.route)}: step ${String(n.failedStep)} failed${why}`;
+  });
   return [
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
     ...(notes.afterOnly.length > 0
@@ -330,20 +402,46 @@ export function noteLines(notes: PictureNotes): string[] {
           `Not pictured, ${loading.size === 1 ? 'it' : 'they'} did not settle within ${String(SETTLE_SECONDS)} s: ${loadingWhy}${fixable ? '; set a ready selector in Settings › App Preview' : ''}`,
         ]
       : []),
+    ...stepsLines,
   ];
 }
 
 /**
+ * The first pages of `plan` whose images fit in one post (`MAX_POSTED_IMAGES`), and how many images are
+ * left out; a page is shown whole or not at all.
+ */
+export function capPlan(plan: readonly PagePicturePair[]): {
+  readonly shown: PagePicturePair[];
+  readonly more: number;
+} {
+  const shown: PagePicturePair[] = [];
+  let used = 0;
+  for (const pair of plan) {
+    const count = postedImages([pair]).length;
+    if (used + count > MAX_POSTED_IMAGES) break;
+    shown.push(pair);
+    used += count;
+  }
+  return { shown, more: postedImages(plan).length - used };
+}
+
+/**
  * The pull request's Pictures section, its images at `sha` on `repo`; empty with nothing to show or say.
- * A route with no before shows its after alone; the notes say why.
+ * A route with no before shows its after alone; the notes say why. `more` counts the images left out.
  */
 export function picturesSection(
   repo: string,
   sha: string,
   plan: readonly PagePicturePair[],
-  notes: PictureNotes = { same: [], afterOnly: [], loading: [] },
+  notes: PictureNotes = { same: [], afterOnly: [], loading: [], stepsFailed: [] },
+  more = 0,
 ): string {
-  const lines = noteLines(notes);
+  const lines = [
+    ...noteLines(notes),
+    ...(more > 0
+      ? [`${String(more)} more ${more === 1 ? 'picture is' : 'pictures are'} in 10db.`]
+      : []),
+  ];
   if (plan.length === 0 && lines.length === 0) return '';
   const cell = (picture: PlannedPicture | null, kind: 'Before' | 'After'): string =>
     picture === null
@@ -366,7 +464,7 @@ export function picturesSection(
       heading,
       ...(said.length === 0 ? [] : ['', said.join(', ')]),
       '',
-      `![Before and after](https://github.com/${repo}/blob/${sha}/${pair.composite.name}?raw=true)`,
+      `![${pair.composite.format === PictureFormat.Gif ? 'Steps' : 'Before and after'}](https://github.com/${repo}/blob/${sha}/${pair.composite.name}?raw=true)`,
     ].join('\n');
   });
   const blocks = [

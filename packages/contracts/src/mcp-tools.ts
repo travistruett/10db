@@ -18,6 +18,7 @@ import {
   WorkstreamId,
 } from './ids';
 import { HyphenatedKey } from './keys';
+import { PageStory, StoryAnswer } from './page-story';
 import { PrincipleDraft } from './knowledge';
 import {
   AnchorCheckDto,
@@ -416,6 +417,13 @@ export const McpToolInputs = {
       .describe(
         "Paths on the app, such as /people/42 or /people?tab=all: each loaded for this turn's pictures.",
       ),
+    stories: z
+      .array(PageStory)
+      .max(REPORTED_ROUTES_MAX)
+      .optional()
+      .describe(
+        "Optional: up to 12 steps per route that show the change behind clicks; each story's route is kept with the call's routes, and a story on a route that is refused is refused with it. The steps run twice (a rehearsal now and a replay when the task is done) as the dev login's test user, so they must be safe to repeat.",
+      ),
   }),
 } as const satisfies Record<McpToolName, z.ZodType>;
 
@@ -580,5 +588,7 @@ export const McpToolOutputs = {
     /** The routes kept for this turn's (or this run's) pictures. */
     accepted: z.array(z.string()),
     refused: z.array(z.object({ route: z.string(), reason: z.string() })),
+    /** Each reported story's rehearsal answer; empty when none was reported. */
+    stories: z.array(StoryAnswer).default([]),
   }),
 } as const satisfies Record<McpToolName, z.ZodType>;
