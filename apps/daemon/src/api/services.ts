@@ -294,7 +294,7 @@ import type {
   PicturesStatusDto,
   SignInCheckDto,
   PreviewSignInDto,
-  TaskInput,
+  NewTaskInput,
   RunNextResult,
   TaskMove,
   TaskPatch,
@@ -459,7 +459,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   createTask(
     projectId: ProjectId,
-    input: TaskInput,
+    input: NewTaskInput,
     rigorSource?: RigorSource,
   ): TaskDto | Promise<TaskDto>;
   /**

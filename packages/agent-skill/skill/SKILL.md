@@ -62,6 +62,8 @@ task as soon as it is drafted, then report it. No confirmation step: a wrong tas
    - **areas**: find the files involved (search the repo for the view, module or command named),
      run `areas` on them and use the areas they fall in. With one area, use it without searching.
      Only the project's area names are valid; hazards (migrations, deps, harness) are not areas.
+     Areas are optional: leave `areas` out when you can't tell the files and 10db's judge picks one
+     from the task's words (the catch-all, or every area, when it can't). Areas you give are kept.
    - **dependsOn**: ids from `openTasks`, only when this work needs another task finished first.
    - **kinds**: keys from `kinds` (security, auth, migration, dependency, schema, infra, ui, docs, or the
      builder's own), only when the user says the work is of that kind. Leave it out otherwise: 10db's rules

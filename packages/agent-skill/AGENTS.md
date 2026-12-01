@@ -6,7 +6,7 @@ API.
 
 - Every command takes injected deps (`CommandDeps` in `src/commands.ts`): the API, output, git, files. Tests give
   it a fake API (the network is the boundary); the real API is exercised in the daemon's tests.
-- Validate a draft with `TaskInput` and `TaskPatch` from `@10db/contracts`, never with hand-written field checks;
+- Validate a draft with `NewTaskInput` (areas optional) and `TaskPatch` from `@10db/contracts`, never with hand-written field checks;
   only the live checks (areas, `dependsOn`, kinds) and the skill's own rule are local. That rule: `create` refuses a
   draft with no `why`, which the form and the API leave optional, because an agent filing for the builder always says
   why the task matters.

@@ -172,7 +172,7 @@ import {
   DesignCheckId,
   TaskId,
   ChangesScope,
-  TaskInput,
+  NewTaskInput,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -906,7 +906,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): TaskInput => TaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(

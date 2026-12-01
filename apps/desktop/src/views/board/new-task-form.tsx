@@ -32,12 +32,6 @@ export interface NewTaskFormProps {
   readonly initial?: { readonly title: string };
 }
 
-/** A project with one area is the common case; preselect it. */
-function initialAreas(project: ProjectDto): string[] {
-  const [only, ...rest] = project.areas;
-  return only && rest.length === 0 ? [only.name] : [];
-}
-
 export function NewTaskForm({
   formId,
   project,
@@ -53,7 +47,9 @@ export function NewTaskForm({
   const [why, setWhy] = useState('');
   const [description, setDescription] = useState('');
   const [criteriaText, setCriteriaText] = useState('');
-  const [areas, setAreas] = useState<string[]>(() => initialAreas(project));
+  // Left empty, 10db's judge picks the areas from what the task says.
+  const [areas, setAreas] = useState<string[]>([]);
+  const [choosingAreas, setChoosingAreas] = useState(false);
   const [dependsOn, setDependsOn] = useState<string[]>([]);
   const [landing, setLanding] = useState<LandingDraft>(() => draftFor(project));
   const [landingError, setLandingError] = useState<string | null>(null);
@@ -66,7 +62,7 @@ export function NewTaskForm({
   const pullRequests = project.delivery === Delivery.PullRequest;
 
   // Hazards stay out: an agent asks for one with `request_claim`.
-  const areaNames = project.areas.map((a) => a.name);
+  const areaOptions = project.areas.map((a) => ({ value: a.name, label: a.label ?? a.name }));
   const dependencyOptions = tasks
     .filter((t) => t.status === TaskStatus.Open)
     .map((t) => ({ value: t.id, label: t.title }));
@@ -78,7 +74,7 @@ export function NewTaskForm({
       setFormError('Give the task a title');
       return;
     }
-    const refusal = newTaskRefusal({ acceptanceCriteria, areas });
+    const refusal = newTaskRefusal({ acceptanceCriteria });
     if (refusal !== null) {
       setFormError(refusal);
       return;
@@ -171,22 +167,40 @@ export function NewTaskForm({
             }}
           />
         </Box>
-        {areaNames.length > 1 ? (
-          <Box>
-            <LabelWithHelp label="Areas" htmlFor={areasId}>
-              <Text size="sm">
-                The parts of the project this task may change. 10db keeps the agent's edits inside
-                them, and runs tasks in different areas at the same time.
+        {areaOptions.length > 1 ? (
+          choosingAreas ? (
+            <Box>
+              <LabelWithHelp label="Areas" htmlFor={areasId}>
+                <Text size="sm">
+                  The parts of the project this task may change. 10db keeps the agent's edits inside
+                  them, and runs tasks in different areas at the same time. Left empty, 10db picks
+                  the area from what you write.
+                </Text>
+              </LabelWithHelp>
+              <MultiSelect
+                id={areasId}
+                data={areaOptions}
+                value={areas}
+                onChange={setAreas}
+                searchable
+              />
+            </Box>
+          ) : (
+            <Group gap="xs">
+              <Text size="xs" c="dimmed">
+                10db picks the area from what you write.
               </Text>
-            </LabelWithHelp>
-            <MultiSelect
-              id={areasId}
-              data={areaNames}
-              value={areas}
-              onChange={setAreas}
-              searchable
-            />
-          </Box>
+              <Button
+                variant="subtle"
+                size="compact-xs"
+                onClick={() => {
+                  setChoosingAreas(true);
+                }}
+              >
+                Choose Areas Yourself
+              </Button>
+            </Group>
+          )
         ) : null}
         <MultiSelect
           label="Depends On"
