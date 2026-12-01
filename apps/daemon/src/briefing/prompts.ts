@@ -1135,6 +1135,18 @@ function reviewFactsSection(role: StepRole, facts: ReviewFacts | undefined): str
   return lines;
 }
 
+/**
+ * What a QA step does with the lane browser: drive every acceptance criterion in the app, or, where the lane
+ * has none, say so and check by reading, so the criteria it could not exercise are listed rather than
+ * rejected. The app is started by the step itself where 10db lets a read-only step do that; a step it
+ * refuses lists the criteria under "Not verified here".
+ */
+function qaBrowserSection(browser: boolean): string {
+  return browser
+    ? "Browser QA: this lane has 10db's browser, so check every acceptance criterion in the running app, as the persona the criterion names (the project's dev-login test user when it names none). Start the app if it is not running, sign in through its own pages, create the synthetic data a criterion needs through the app's pages, take a browser_screenshot per criterion with a note naming it, and name each flow you drove with report_pages (one story per flow, at most 12 steps). In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it. If the app cannot be started in this step (a read-only step may refuse the command that starts it), say so and list the criteria you could not exercise under \"Not verified here\"; do not reject for that."
+    : 'Browser QA: this lane has no browser (no lane sandbox, or the project has no app address or dev login to sign in with). Check each acceptance criterion by reading the code and its end-to-end flows, and list every criterion you could not exercise in an app under "Not verified here", with why. Do not reject because the app could not be driven.';
+}
+
 function stepSection(input: PromptInput): string[] {
   const { step } = input;
   const lines = [
@@ -1171,6 +1183,7 @@ function stepSection(input: PromptInput): string[] {
   if ((step.role === StepRole.Review || step.role === StepRole.Qa) && input.changeUnderReview)
     lines.push('', input.changeUnderReview);
   lines.push(...reviewFactsSection(step.role, input.reviewFacts));
+  if (step.role === StepRole.Qa) lines.push('', qaBrowserSection(input.browser === true));
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)
     lines.push('', input.testValue);
