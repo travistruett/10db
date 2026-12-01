@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectViewDto, ResearchRunDto } from '@10db/contracts';
+import type { ProjectViewDto, ResearchRunDto } from '@10db/contracts';
 import { ResearchRunState } from '@10db/contracts';
 import { Badge, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
@@ -13,13 +13,11 @@ import { firstSentence, openWords, stateWords } from './run-words';
 function RunRow({
   run,
   projects,
-  filter,
   fresh,
   showState,
 }: {
   readonly run: ResearchRunDto;
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
   readonly fresh: boolean;
   /** One-off checks end in their state; a report to read ends in what is open. */
   readonly showState: boolean;
@@ -29,12 +27,7 @@ function RunRow({
   const brief = run.brief === null ? '' : firstSentence(run.brief);
   const endWords = showState ? stateWords(run, now) : openWords(run);
   return (
-    <Link
-      to="/radar/runs/$runId"
-      params={{ runId: run.id }}
-      search={filter === null ? {} : { project: filter }}
-      className={classes['row']}
-    >
+    <Link to="/radar/runs/$runId" params={{ runId: run.id }} className={classes['row']}>
       <span className={classes['line']}>
         <span className={classes['name']} {...(fresh ? { 'data-new': '' } : {})}>
           {name}
@@ -63,14 +56,12 @@ export function RunList({
   title,
   runs,
   projects,
-  filter,
   seen,
   showState,
 }: {
   readonly title: string;
   readonly runs: readonly ResearchRunDto[];
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
   readonly seen: ReadonlySet<string>;
   readonly showState: boolean;
 }) {
@@ -88,7 +79,6 @@ export function RunList({
             key={run.id}
             run={run}
             projects={projects}
-            filter={filter}
             fresh={!showState && !seen.has(run.id)}
             showState={showState}
           />

@@ -28,12 +28,12 @@ import { projectsOfRun } from './use-run-again';
  */
 function StartDraft({
   projects,
-  filter,
+  project,
   from,
   starter,
 }: {
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
+  readonly project: ProjectId | null;
   readonly from: ResearchRunId | undefined;
   readonly starter: TopicStarterId | undefined;
 }) {
@@ -52,8 +52,8 @@ function StartDraft({
     const chosen: ResearchProjects =
       seed.data !== undefined && seed.data !== null
         ? projectsOfRun(seed.data.run)
-        : filter !== null
-          ? { ids: [filter] }
+        : project !== null
+          ? { ids: [project] }
           : first === undefined
             ? { all: true }
             : { ids: [first.id] };
@@ -130,18 +130,18 @@ function Existing({
 export function TopicRoute({
   topicId,
   projects,
-  filter,
+  project,
   from,
   starter,
 }: {
   readonly topicId: ResearchTopicId | 'new';
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
+  readonly project: ProjectId | null;
   readonly from: ResearchRunId | undefined;
   readonly starter: TopicStarterId | undefined;
 }) {
   return topicId === 'new' ? (
-    <StartDraft projects={projects} filter={filter} from={from} starter={starter} />
+    <StartDraft projects={projects} project={project} from={from} starter={starter} />
   ) : (
     <Existing topicId={topicId} projects={projects} />
   );

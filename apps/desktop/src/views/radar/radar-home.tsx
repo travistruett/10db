@@ -114,7 +114,6 @@ export function RadarHome({
             void navigate({
               to: '/radar/runs/$runId',
               params: { runId: run.id },
-              search: filter === null ? {} : { project: filter },
             });
           }}
         />
@@ -148,7 +147,6 @@ export function RadarHome({
               title="Ready to Read"
               runs={ready}
               projects={projects}
-              filter={filter}
               seen={seen}
               showState={false}
             />
@@ -163,7 +161,6 @@ export function RadarHome({
                   onClick: () => {
                     void navigate({
                       to: '/radar/topics/new',
-                      search: filter === null ? {} : { project: filter },
                     });
                   },
                 }}
@@ -185,7 +182,6 @@ export function RadarHome({
                 title="One-off checks"
                 runs={oneOffs}
                 projects={projects}
-                filter={filter}
                 seen={seen}
                 showState
               />

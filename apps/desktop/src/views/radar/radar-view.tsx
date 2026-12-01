@@ -17,7 +17,7 @@ import { ReportPage } from './report-page';
 import { TopicRoute } from './topic-route';
 
 export interface RadarViewProps {
-  /** The page's project filter; absent shows every project. */
+  /** The project a new topic's draft starts in; absent uses the rail's. */
   readonly project?: ProjectId | undefined;
   /** The task whose drawer is open over the report. */
   readonly task?: TaskId | undefined;
@@ -38,7 +38,6 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
   const topics = useResearchTopics();
   const navigate = useNavigate();
   const { closeSheet } = useFrameSlots();
-  const filter = project ?? null;
   const list = projects.data ?? [];
   return (
     <>
@@ -46,7 +45,7 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
         runs={runs.data?.runs ?? []}
         topics={topics.data?.topics ?? []}
         projects={list}
-        filter={filter}
+        railProject={railProject?.id ?? null}
         selectedRunId={runId}
         selectedTopicId={topicId === 'new' ? undefined : topicId}
         onPicked={closeSheet}
@@ -55,7 +54,7 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
         <TopicRoute
           topicId={topicId}
           projects={list}
-          filter={filter}
+          project={project ?? railProject?.id ?? null}
           from={from}
           starter={starter}
         />
@@ -68,18 +67,12 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
             error: runs.error ?? projects.error,
           }}
           projects={list}
-          filter={filter}
+          filter={null}
           railProject={railProject?.id ?? null}
-          onFilter={(next) => {
-            void navigate({
-              to: '/radar',
-              search: next === null ? {} : { project: next },
-              replace: true,
-            });
-          }}
+          onFilter={() => undefined}
         />
       ) : (
-        <ReportPage key={runId} runId={runId} projects={list} filter={filter} />
+        <ReportPage key={runId} runId={runId} projects={list} />
       )}
       {task === undefined ? null : (
         <RadarTaskDrawer
@@ -89,7 +82,6 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
             void navigate({
               to: runId === undefined ? '/radar' : '/radar/runs/$runId',
               ...(runId === undefined ? {} : { params: { runId } }),
-              search: filter === null ? {} : { project: filter },
               replace: true,
             });
           }}
