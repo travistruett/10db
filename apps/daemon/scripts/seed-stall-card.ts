@@ -1,7 +1,7 @@
 import { ProjectId } from '@10db/contracts';
 import { createStore, openDatabase } from '@10db/db';
 import { z } from 'zod';
-import { BY_ANSWER, flagCard } from '../src/inbox';
+import { BY_ANSWER, CardTier, decidedByBuilder, flagCard } from '../src/inbox';
 import { stallOutOfMovesCard, StallOutOfMovesReason } from '../src/stalls/card';
 import { StallFault } from '../src/stalls/restart-rule';
 import { StallKind } from '../src/stalls/rules';
@@ -44,5 +44,16 @@ store.write((ctx) => {
       holds: 'It holds its claims (greeting).',
     },
   );
-  flagCard(ctx, { ...card, closesWhen: BY_ANSWER });
+  // A run that stalled again is a status in Activity until it has stood for `STALL.againEscalatesMs`, then
+  // the builder's ask in place. The check covers the ask, so it is seeded as the escalation leaves it.
+  const { escalation, ...status } = card;
+  if (escalation === undefined) throw new Error('a run that stalled again raises a status card');
+  flagCard(ctx, {
+    ...status,
+    closesWhen: BY_ANSWER,
+    tier: CardTier.Ask,
+    decision: decidedByBuilder(escalation.owns),
+    options: escalation.options,
+    detail: { ...status.detail, ...escalation.detail },
+  });
 });
