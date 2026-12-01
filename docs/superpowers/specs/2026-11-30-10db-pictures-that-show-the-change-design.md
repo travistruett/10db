@@ -4,7 +4,7 @@
 decide what leaves the Mac. Milestone 3 is Core: agent-written steps drive a signed-in browser. Milestone 4 is Core
 and proposed as later.
 
-**Status: draft for the builder's cut.** Round 1 (Fable 5.2) found five blocking findings, answered here (§2.3 and
+**Status: cut by the builder (2026-11-30): milestones 1 and 2 run now; 3 and 4 later.** Round 1 (Fable 5.2) found five blocking findings, answered here (§2.3 and
 §2.5 a verdict every destination reads and its states, §2.4 a lone after, §3.1 pages of different heights, §4.1 the
 story's limits); round 2 (Fable 5.2) found two, also answered (§4.1 every step must land on a page-area route and the
 scan reads text; §2.1 the page's date is fixed, its timers still run). Research: `docs/architecture/research/2026-11-30-pictures-that-show-the-change-research.md`.
@@ -52,7 +52,7 @@ video codec, no AGPL code.
    dropped.
 
 **What you need to decide.**
-1. **The cut** (the table at the end): milestones 1-2 needed, 3 needed after two hand checks, 4 later.
+1. **The cut** (the table at the end): decided, milestones 1 and 2 now, 3 and 4 later.
 2. **For milestone 3, one call (§4.1):** may a lane's story click and type in the shared dev app, signed in as the
    dev login's fictional user? The dev login contract already keeps that to the dev database, so it touches no hard
    limit, and the proposed answer is yes, limited to page-area routes. The alternative replays stories only in a
@@ -287,5 +287,5 @@ replay at done, GIFs at most 960 px and 3 MB, at most 4 images a post.
 | --- | --- | --- | --- | --- |
 | 1 | Stop the bad posts: readiness, follow the change, one stored verdict for every destination, words for what isn't pictured | Feature (Core review of readiness and the verdict) | **Needed** | Ends identical pairs, spinners and pictures of untouched pages, in Slack, Linear and the PR |
 | 2 | Show the change: full-page detection, cropped and outlined Before/After, caption, grouping | Feature | **Needed** | Answers "what changed?" for every static change |
-| 3 | Steps the lane shows: stories in `report_pages`, rehearsal, step GIF | Core | **Needed, after the three hand checks and your call on writes** | The only way to show a change behind a click |
+| 3 | Steps the lane shows: stories in `report_pages`, rehearsal, step GIF | Core | **Later**: after the three hand checks and the call on writes | The only way to show a change behind a click |
 | 4 | Full motion: recorded video, MP4 where the Mac has ffmpeg | Core | **Later** | Most cost for the least added understanding; revisit if partners still ask after step GIFs |
