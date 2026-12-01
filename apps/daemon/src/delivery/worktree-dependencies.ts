@@ -24,7 +24,13 @@ import {
   removeBrokenInstall,
   ROOT_PACKAGE,
 } from './install-health';
-import { templateKey, templateKeysIn, type NodeModulesTemplates } from './node-modules-template';
+import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
+import {
+  templateKey,
+  templateKeysIn,
+  templateScope,
+  type NodeModulesTemplates,
+} from './node-modules-template';
 
 export { INSTALL_SUMMARY, PNPM_LOCKFILE };
 
@@ -51,12 +57,14 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
  * resolved (`pnpm`, an absolute path outside every checkout). The scripts and the pnpmfile are off: a
  * worktree install runs no code from the repository, so no install script can write into the main
  * checkout's git directory, which every worktree shares. A frozen install lays down the tree the
- * committed lockfile records, which already holds what the project's pnpmfile did, so the lockfile's
- * `pnpmfileChecksum` line (which pnpm compares with the pnpmfile it was told to ignore, and fails
- * on) is left out for the run and the lockfile put back as it was when the shell exits
- * (`decisions/2026-11-30-a-frozen-install-lays-down-the-lockfiles-tree-without-its-pnpmfile.md`).
- * The repository does not choose the program (`packageManager` and corepack are
- * switched off) or where pnpm writes (`.npmrc` and workspace settings can name a store, a modules
+ * committed lockfile records, which already holds what the project's pnpmfile did; `refresh` leaves the
+ * lockfile's `pnpmfileChecksum` line out for the run (`withoutPnpmfileChecksum`) because pnpm fails on
+ * the difference from the pnpmfile it was told to ignore
+ * (`decisions/2026-11-30-a-frozen-install-lays-down-the-lockfiles-tree-without-its-pnpmfile.md`). The
+ * program is a pnpm the daemon found itself: the one on the login PATH, or, for a project pinning another
+ * major, an installed one of the pinned major (`decisions/2026-11-30-a-pinned-pnpm-picks-among-installed-ones.md`);
+ * corepack and `packageManager` never fetch one. The repository does not choose where pnpm writes
+ * (`.npmrc` and workspace settings can name a store, a modules
  * directory and a virtual store, so all three are given on the command line).
  */
 export function installCommand(
@@ -66,18 +74,8 @@ export function installCommand(
 ): string {
   // A package below the root installs from its own folder, where its lockfile is.
   const enter = packageDir === ROOT_PACKAGE ? [] : [`cd ${quoted(packageDir)} &&`];
-  const leaveChecksumOut =
-    mode === 'frozen'
-      ? [
-          // The copy of the lockfile lives in `node_modules`, which git ignores and the install may write.
-          `mkdir -p node_modules && lock=node_modules/.10db-lockfile && cp ${PNPM_LOCKFILE} "$lock" &&`,
-          `trap 'cp "$lock" ${PNPM_LOCKFILE}; rm -f "$lock"' EXIT &&`,
-          `{ grep -v '^pnpmfileChecksum:' "$lock" > ${PNPM_LOCKFILE}; true; } &&`,
-        ]
-      : [];
   return [
     ...enter,
-    ...leaveChecksumOut,
     // A blocked registry host answers every request with a refusal; the default retries, a minute
     // apart, would keep the cut waiting for minutes before it says so.
     'pnpm_config_fetch_retries=1 pnpm_config_fetch_retry_mintimeout=1000 pnpm_config_fetch_retry_maxtimeout=5000',
@@ -253,6 +251,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       // Not pnpm's, or (seeded) the main checkout had no install to bring in line.
       if (!existsSync(join(path, PNPM_LOCKFILE))) return { kind: 'skipped' };
       if (seeded && !existsSync(join(path, 'node_modules'))) return { kind: 'skipped' };
+      repairLockfile(path);
       const env = deps.sessionEnv(project);
       const logPath = join(
         deps.dataDir,
@@ -266,8 +265,9 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       const pin = (await deps.pnpmPin?.(project, packageDir)) ?? null;
       const pnpm = await deps.resolvePnpm(env, checkouts, pin);
       if (pnpm === null) {
-        const tail =
-          "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.";
+        const tail = `No trustworthy pnpm was found${
+          pin === null ? '' : ` for the pnpm@${pin} this project pins`
+        } on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.`;
         mkdirSync(dirname(logPath), { recursive: true });
         writeFileSync(logPath, `${tail}\n`);
         return {
@@ -324,7 +324,10 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         const inUse = [...deps.checkouts(), worktree].flatMap((checkout) =>
           templateKeysIn(checkout, version),
         );
-        await templates.sweep(new Set([key, ...inUse]));
+        await templates.sweep(
+          new Set([key, ...inUse]),
+          version === null ? undefined : templateScope(version),
+        );
         return result;
       };
       // A frozen install whose lockfile has a template is a clone of it: nothing is downloaded and no
@@ -383,18 +386,20 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
         // output holds the real cause.
         const attemptLog =
           attempt === 1 ? logPath : logPath.replace(/\.log$/, `-retry${String(attempt - 1)}.log`);
-        const result = await deps.gate.run({
-          project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
-          command: installCommand(pnpm, mode, packageDir),
-          copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
-          logPath: attemptLog,
-          timeoutMs: deps.timeoutMs,
-          env,
-          rules: deps.rules(project),
-          checkouts,
-          signal,
-          packageInstall: true,
-        });
+        const run = (): ReturnType<typeof deps.gate.run> =>
+          deps.gate.run({
+            project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
+            command: installCommand(pnpm, mode, packageDir),
+            copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
+            logPath: attemptLog,
+            timeoutMs: deps.timeoutMs,
+            env,
+            rules: deps.rules(project),
+            checkouts,
+            signal,
+            packageInstall: true,
+          });
+        const result = await (mode === 'frozen' ? withoutPnpmfileChecksum(path, run) : run());
         // Appended once the run has ended, so what the log opened with is not lost to the stream.
         // Every attempt after the first names the first one's log, whether or not a node_modules
         // was there to remove: the first log holds the real cause.

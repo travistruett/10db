@@ -533,16 +533,20 @@ export function retryPassCopy(ctx: DeliveryContext, runs: PassCopyRuns, passId: 
   runs.start(passId);
 }
 
-/** Why an install failed, when its output or the pnpm it ran says: a clause for the failure sentence, or nothing. */
+/** Why an install failed, when its output says so: a clause for the failure sentence, or nothing. */
 function installCause(installed: {
   readonly tail: string;
   readonly unmetPnpmPin?: string;
 }): string {
-  if (installed.unmetPnpmPin !== undefined)
+  const lockfileTrouble =
+    installed.tail.includes("doesn't match the value found in the lockfile") ||
+    installed.tail.includes('lockfile');
+  // A pin whose major is not installed is the cause only when the install complained of the lockfile,
+  // which is what another major's pnpm does; any other failure is its own.
+  if (installed.unmetPnpmPin !== undefined && lockfileTrouble)
     return `: the project pins pnpm@${installed.unmetPnpmPin}, which isn't installed on this Mac`;
   if (installed.tail.includes('pnpmfileChecksum'))
     return ": the lockfile was made with a pnpmfile that doesn't match the one in the project";
-  if (installed.tail.includes("doesn't match the value found in the lockfile"))
-    return ": the lockfile's pnpm settings don't match the project's";
+  if (lockfileTrouble) return ": the lockfile's pnpm settings don't match the project's";
   return '';
 }
