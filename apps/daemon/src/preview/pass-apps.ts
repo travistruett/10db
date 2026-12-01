@@ -711,10 +711,15 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
     entry.healthy = true;
     if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project.id, plan.save);
-    // A restarted daemon may leave the app on another port: clients are told the new address.
-    if (facts.everReady && pass.copy.appUrl !== appUrl)
+    // A restarted daemon may leave the app on another port: clients are told the new address. A copy
+    // that was ready says its app answers again either way, so a picture asked while it was down (a
+    // page's before) is asked again now.
+    if (facts.everReady)
       deps.state.write((ctx) => {
-        const changed = patchPassCopy(ctx, passId, { appUrl });
+        const changed =
+          pass.copy.appUrl === appUrl
+            ? getPass(ctx.tx, passId)
+            : patchPassCopy(ctx, passId, { appUrl });
         ctx.emit({
           type: EventType.PassChanged,
           entityType: 'pass',
