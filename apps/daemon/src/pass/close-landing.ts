@@ -71,8 +71,13 @@ export class PassLandingStoppedError extends DomainError {
 export interface LandingHooks {
   /** The pass; throws when it is no longer closing. */
   readonly closing: () => PassDto;
-  /** Where the close gates: `copy` runs `gate`, `none` has no gate command. */
+  /** Whether the project has a gate command: the landed tip is gated before Your folder takes it. */
   readonly gates: boolean;
+  /**
+   * The close's own gate already ran on the tip a landing finds the base in (the gate in the copy,
+   * after the base came in); a gate run before the base came in (a scratch worktree) does not count.
+   */
+  readonly gatedAtClose: boolean;
   /** Gates the pass's tip `sha` in the copy; a failure reopens the pass and answers `reopened`. */
   readonly gate: (sha: string) => Promise<'passed' | 'reopened'>;
 }
@@ -224,6 +229,12 @@ export async function landLocally(
     withdrawWaitCards(deps, pass.projectId, pass.batchId);
   };
 
+  /** The landing ended in a reopen: no wait card of it stays. */
+  const reopened = (pass: PassDto): 'reopened' => {
+    withdrawWaitCards(deps, pass.projectId, pass.batchId);
+    return 'reopened';
+  };
+
   const waits = (
     pass: PassDto,
     landing: PassLanding,
@@ -231,9 +242,10 @@ export async function landLocally(
     detail: readonly string[],
     retryAt: string | null,
     card = true,
+    step: PassLandStep = PassLandStep.Promoting,
   ): Landed => {
     const base = getProject(db, pass.projectId).baseBranch;
-    write({ ...landing, step: PassLandStep.Promoting, wait, waitDetail: detail, retryAt });
+    write({ ...landing, step, wait, waitDetail: detail, retryAt });
     withdrawWaitCards(deps, pass.projectId, pass.batchId, wait);
     const said = ((): string => {
       switch (wait) {
@@ -331,12 +343,15 @@ export async function landLocally(
       });
       return 'again';
     }
+    // The landing stays at `merging`: once the base is still, the base comes in and the gate runs again.
     return waits(
       pass,
-      { ...landing, step: PassLandStep.Merging, base: now ?? landing.base },
+      { ...landing, base: now ?? landing.base },
       PassLandWait.BaseMoving,
       [],
       later(BASE_STILL_MS),
+      false,
+      PassLandStep.Merging,
     );
   };
 
@@ -421,8 +436,6 @@ export async function landLocally(
     const pass = hooks.closing();
     if (signal.aborted) throw new PassLandingStoppedError('The close was stopped');
     const project = getProject(db, pass.projectId);
-    const copy = passCheckout(db, pass);
-    const branch = passBranch(db, pass);
     const landing = getPassLanding(db, passId);
 
     // A promotion that may have written Your folder is read by the classifier before anything else.
@@ -431,9 +444,15 @@ export async function landLocally(
       if (next === 'again') continue;
       return next;
     }
+    // After the recovery above: a promotion's reading needs no copy, so a copy that is gone blocks nothing.
+    const copy = passCheckout(db, pass);
+    const branch = passBranch(db, pass);
     if (landing?.wait != null) {
       if (!(await due(pass, landing))) return 'waiting';
-      release(pass);
+      // A wait's card stays while the wait goes on: only its notice comes down for the look.
+      deps.state.write((ctx) => {
+        clearPassNotice(ctx, passId, CLOSE_NOTICE);
+      });
       if (
         landing.step === PassLandStep.Promoting &&
         (await deps.git.commitAt(copy, branch)) === landing.candidate
@@ -449,13 +468,18 @@ export async function landLocally(
     const t = await deps.git.branchTip(project.repoPath, project.baseBranch);
     if (t === null) throw new InvalidError(`${project.baseBranch} is not in the repository`);
     let c = await deps.git.commitAt(copy, branch);
-    if (!(await deps.git.isAncestor(copy, t, c))) {
+    // Only a tip a gate passed is promoted. A landing that stopped while merging or gating, or came back
+    // from a race, runs both again from the copy's head; one with no record of its own has the close's
+    // gate to lean on only where that gate ran after the base came in.
+    const resumed = landing !== null && landing.step !== PassLandStep.Promoting;
+    const behind = !(await deps.git.isAncestor(copy, t, c));
+    if (behind || resumed || (hooks.gates && !hooks.gatedAtClose)) {
       write(live(PassLandStep.Merging, t, c, attempt));
-      if ((await mergeBaseIn(deps, hooks, signal)) === 'reopened') return 'reopened';
+      if ((await mergeBaseIn(deps, hooks, signal)) === 'reopened') return reopened(pass);
       c = await deps.git.commitAt(copy, branch);
       if (hooks.gates) {
         write(live(PassLandStep.Gating, t, c, attempt));
-        if ((await hooks.gate(c)) === 'reopened') return 'reopened';
+        if ((await hooks.gate(c)) === 'reopened') return reopened(pass);
       }
     }
     const next = await promote(pass, live(PassLandStep.Gating, t, c, attempt));

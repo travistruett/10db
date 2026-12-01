@@ -276,7 +276,9 @@ import {
   createHandMadeFolderLook,
   removeMergedBranches,
   resolvePnpm,
+  queuePassSettle,
   resumePassSettles,
+  settleClosedPass,
   copyIdForBatch,
   subscribeCopyQueue,
   subscribeKeptWorkLanding,
@@ -3149,6 +3151,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     afterLanding: (passId, range, signal) =>
       afterPassLanding(delivery, passId, range.from, range.to, signal),
     retireCopy: (passId) => passCopies.retire(passId),
+    holdShips: () => updateDrain.draining,
+    carriedOver: (passId) => {
+      queuePassSettle(delivery, passId, settleClosedPass);
+    },
     openFollowOn: async (input) => {
       const opened = await openPass(delivery, input, passOpenDeps);
       // Nobody is at the start page to be asked, so a project with Allow localhost off gets its one card.

@@ -4,7 +4,7 @@ import type { PassApps } from '../preview';
 import type { DeliveryContext } from './context';
 import { runPinnedTeardown, teardownRef } from './copy-retire';
 import { writeCopy } from './pass-copy-write';
-import { retireWorktree } from './worktree-cleanup';
+import { FINISHED, retireWorktree } from './worktree-cleanup';
 
 // Retiring a pass's copy (spec §6.5), once the pass is `CLOSED`, `SETTLED` or `ABANDONED`: the copy's
 // app stops, its pinned teardown runs in a scratch worktree of the commit it was pinned at, then the
@@ -41,6 +41,8 @@ export async function retirePassCopy(
   if (facts.copyId === null || pass.copy.state === PassCopyState.Gone) return 'gone';
   if (pass.state === PassState.Open || pass.state === PassState.Closing) return 'not_finished';
   const batch = getBatch(db, pass.batchId);
+  // A worktree still on the batch belongs to a batch that can still run: nothing is removed or marked gone.
+  if (batch.worktreePath !== null && !FINISHED.includes(batch.state)) return 'not_finished';
   if (pass.copy.state !== PassCopyState.Retiring)
     ctx.state.write((w) => {
       writeCopy(w, passId, { state: PassCopyState.Retiring });

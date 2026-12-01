@@ -176,6 +176,12 @@ export async function runPinnedTeardown(
       teardownFailed(batch, `Log: ${result.logPath}\n\n${result.tail}`),
     );
     return false;
+  } catch (error) {
+    // A teardown that could not run keeps the copy and offers the same Retry as one that failed.
+    if (signal.aborted) return false;
+    const why = error instanceof Error ? error.message : String(error);
+    raise(ctx.inbox, batch.projectId, teardownFailed(batch, `The teardown could not run: ${why}`));
+    return false;
   } finally {
     await removeScratch(ctx, main, branch, path).catch((error: unknown) => {
       ctx.logger.warn(

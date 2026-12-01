@@ -63,7 +63,13 @@ export {
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { picturePlan } from './pr-pictures';
 export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
-export { answerPassRetargetCard, resumePassSettles, subscribePassSettles } from './pass-settle';
+export {
+  answerPassRetargetCard,
+  queuePassSettle,
+  resumePassSettles,
+  settleClosedPass,
+  subscribePassSettles,
+} from './pass-settle';
 export { createFailedRestarts } from './restart';
 export { CopyJournalMissingError, copyIdForBatch } from './copy-id';
 export { finalCheck, stepCheck } from './local-check';

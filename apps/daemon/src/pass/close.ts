@@ -118,6 +118,10 @@ export type CloseDeps = TakeOutDeps & {
   /** Takes the pass's copy away once the pass has closed (`PassCopyRuns.retire`). */
   readonly retireCopy?: (passId: PassId) => Promise<void>;
   readonly gateWhere: (pass: PassDto) => CloseGateWhere;
+  /** Told once a merged pass's carry-over has run, so the pass settles without waiting for a restart. */
+  readonly carriedOver?: (passId: PassId) => void;
+  /** True while an update drains the gates: a waiting landing is not looked at again until it ends. */
+  readonly holdShips?: () => boolean;
   /** How often a close whose folder is off the pass's branch looks again; `CLOSE_FOLDER_POLL_MS`. */
   readonly folderPollMs?: number;
   /** Opens the pass a merged pass's unfinished pages carry over to, as Start Pass does. */
@@ -317,6 +321,10 @@ export async function closeSteps(
   // Where nothing can merge the close lands the pass in Your folder itself; a pull request project
   // moves nothing there.
   const lands = await landsAtClose(deps, pass);
+  if (lands && passCopyFacts(db, passId).copyId === null)
+    throw new ConflictError(
+      `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here: Discard it (its committed pages stay on its branch) and start a new pass`,
+    );
   const landing: LandingDeps = deps;
   const gateOnTip = async (): Promise<'passed' | 'reopened'> => {
     const ran = await deps.ship.gatePassTip({ passId, sha: await tip(), where: 'copy', signal });
@@ -459,7 +467,12 @@ export async function closeSteps(
         landLocally(
           landing,
           passId,
-          { closing, gates: where === 'copy', gate: () => gateOnTip() },
+          {
+            closing,
+            gates: where !== 'none',
+            gatedAtClose: where === 'copy',
+            gate: () => gateOnTip(),
+          },
           AbortSignal.any([signal, jobSignal]),
         ),
       );
@@ -500,7 +513,10 @@ export async function closeSteps(
   return 'ended';
 }
 
-/** Runs `work` as a job in the pass's batch's ship queue and answers what it did. */
+/**
+ * Runs `work` as a job in the pass's batch's ship queue and answers what it did. An abort ends the wait
+ * for the queue at once, so a close that is stopped never hangs behind a job queued after it.
+ */
 function inShipQueue<T>(
   deps: CloseDeps,
   pass: PassDto,
@@ -509,11 +525,22 @@ function inShipQueue<T>(
 ): Promise<T> {
   const batch = getBatch(deps.state.db, pass.batchId);
   return new Promise<T>((resolve, reject) => {
+    const stopped = (): void => {
+      reject(new CloseStoppedError(pass.id));
+    };
+    if (signal.aborted) {
+      stopped();
+      return;
+    }
+    signal.addEventListener('abort', stopped, { once: true });
     deps.jobs.run(jobKey(batch, JobQueue.Ship), async (jobSignal) => {
       try {
+        if (signal.aborted) return;
         resolve(await work(AbortSignal.any([signal, jobSignal])));
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        signal.removeEventListener('abort', stopped);
       }
     });
   });
@@ -617,9 +644,11 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
                 deps.logger.warn({ passId, err: errorText(error) }, 'pass copy not retired');
               });
             // Outside this job: the follow-on pass opens in the same delivery queue.
-            void carryOver(deps, passId).catch((error: unknown) => {
-              deps.logger.warn({ passId, err: errorText(error) }, 'merged pass not carried over');
-            });
+            void carryOver(deps, passId)
+              .catch((error: unknown) => {
+                deps.logger.warn({ passId, err: errorText(error) }, 'merged pass not carried over');
+              })
+              .finally(() => deps.carriedOver?.(passId));
           } catch (error) {
             if (!(error instanceof CloseStoppedError)) {
               deps.logger.warn({ passId, err: errorText(error) }, 'close did not finish');
@@ -663,6 +692,12 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       if (pass.state !== PassState.Open)
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open pass is closed`,
+        );
+      // A pass opened before passes had a copy lives in Your folder; where its close would land in that same
+      // folder it has no place to land from, so only Discard is offered, before any job is queued.
+      if (passCopyFacts(db, passId).copyId === null && (await landsAtClose(deps, pass)))
+        throw new ConflictError(
+          `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here. Discard it (its committed pages stay on its branch) and start a new pass`,
         );
       // A copy that never reached `ready` holds no commit and no pull request: only Discard is offered.
       if (pass.copy.state !== PassCopyState.Gone && !passCopyFacts(db, passId).everReady)
@@ -715,6 +750,7 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
     },
     closeMerged,
     recheck() {
+      if (deps.holdShips?.() === true) return;
       for (const pass of listPassesIn(db, PassState.Closing))
         if (getPassLanding(db, pass.id)?.wait != null) run(pass.id);
     },
@@ -724,12 +760,14 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       for (const state of [PassState.Closed, PassState.Settled])
         for (const pass of listPassesIn(db, state))
           if (carryOverDue(db, pass.id))
-            void carryOver(deps, pass.id).catch((error: unknown) => {
-              deps.logger.warn(
-                { passId: pass.id, err: errorText(error) },
-                'merged pass not carried over',
-              );
-            });
+            void carryOver(deps, pass.id)
+              .catch((error: unknown) => {
+                deps.logger.warn(
+                  { passId: pass.id, err: errorText(error) },
+                  'merged pass not carried over',
+                );
+              })
+              .finally(() => deps.carriedOver?.(pass.id));
     },
   };
 }
