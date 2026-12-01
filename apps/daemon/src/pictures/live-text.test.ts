@@ -56,8 +56,9 @@ describe('a snapshot diff with live text', () => {
         [box('Your Mac is very busy', true)],
       ),
     };
-    const before = '- link "Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
-    const after = '- link "New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
+    const before =
+      '- link "Factory Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
+    const after = '- link "Factory New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
     expect(ariaWords(before, after, live)).toEqual([]);
     expect(ariaWords(before, after)).not.toEqual([]);
     expect(
@@ -130,11 +131,30 @@ describe('what a page declares live cannot hide a change', () => {
     ['declared only in the before', [box('a', true)], [], 0],
     ['declared over another place', [box('a', true)], [box('a', true, 500, 500)], 0],
     ['past the edge, clamped', [sized(100, 10, 'a', 950)], [sized(100, 10, 'a', 950)], 2],
-    ['one over a quarter of the page', [sized(600, 500, 'a')], [sized(600, 500, 'a')], 0],
+    ['one over a quarter of the page', [sized(520, 500, 'a')], [sized(520, 500, 'a')], 0],
+    ['one region of 16% in both shots', [sized(400, 400, 'a')], [sized(400, 400, 'a')], 2],
     [
       'all together over 30% of the page',
-      [sized(240, 400, 'a'), sized(240, 400, 'b', 300)],
-      [sized(240, 400, 'a'), sized(240, 400, 'b', 300)],
+      [0, 200, 400, 600].map((x) => sized(160, 500, 'a', x)),
+      [0, 200, 400, 600].map((x) => sized(160, 500, 'a', x)),
+      0,
+    ],
+    [
+      'a container around a declared time',
+      [sized(80, 16, 'Nov 27', 20, 20)],
+      [sized(80, 16, 'Nov 27', 20, 20), sized(600, 380, 'box', 0, 0)],
+      2,
+    ],
+    [
+      'a declared region blown up to a container in the after',
+      [sized(80, 16, 'Nov 27', 20, 20)],
+      [sized(600, 380, 'Nov 27', 20, 20)],
+      0,
+    ],
+    [
+      'a paired live text blown up to a container',
+      [{ ...box('751 tasks', false, 20, 20), width: 80, height: 16 }],
+      [{ ...box('752 tasks', false, 20, 20), width: 600, height: 380 }],
       0,
     ],
   ])('%s', (_, before, after, count) => {
@@ -146,6 +166,9 @@ describe('what a page declares live cannot hide a change', () => {
   it('cuts the text of a box declared in both shots only', () => {
     expect(declaredTexts([box('Busy', true)], [])).toEqual([]);
     expect(declaredTexts([box('Busy', true)], [box('Idle', true, 5, 0)])).toEqual(['Busy']);
+    const time = sized(80, 16, 'Nov 27', 20, 20);
+    expect(declaredTexts([sized(1, 1, 'Delete all projects', 40, 25)], [time])).toEqual([]);
+    expect(declaredTexts([time], [sized(1, 1, 'Delete all projects', 40, 25)])).toEqual([]);
   });
 
   it.each<[string, string, string, string[]]>([

@@ -140,8 +140,10 @@ export function liveLinePair(removed: string, added: string): boolean {
 const BOX_AREA_MAX = 0.25;
 /** The most of a page all masks together may cover, as a share of its area; past it no mask applies. */
 const MASKS_AREA_MAX = 0.3;
-/** Two declared boxes are one region when they overlap by this share of the smaller one. */
+/** Two declared boxes are one region when their overlap is this share of the area they cover together. */
 const MATCH_OVERLAP = 0.5;
+/** Two boxes of one live text differ in area by at most this factor. */
+const MAX_SIZE_RATIO = 2;
 
 /** The size of the picture the masks apply to, in pixels. */
 export interface MaskPage {
@@ -160,15 +162,42 @@ const overlapArea = (a: LiveBox, b: LiveBox): number =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
-/** Whether a declared box of one shot has a declared box in the other lying over at least half of the smaller. */
+const areaOf = (box: LiveBox): number => box.width * box.height;
+
+/** Whether two boxes are one region: about the same place and size, so a container or a speck inside one is not. */
+const sameRegion = (a: LiveBox, b: LiveBox): boolean => {
+  const both = overlapArea(a, b);
+  return both >= MATCH_OVERLAP * (areaOf(a) + areaOf(b) - both);
+};
+
+/** Whether a declared box of one shot has a declared box in the other that is the same region. */
 const matched = (box: LiveBox, others: readonly LiveBox[]): boolean =>
-  usable(box) &&
-  others.some(
-    (o) =>
-      o.declared &&
-      usable(o) &&
-      overlapArea(box, o) >= MATCH_OVERLAP * Math.min(box.width * box.height, o.width * o.height),
-  );
+  usable(box) && others.some((o) => o.declared && usable(o) && sameRegion(box, o));
+
+/** Whether two boxes of one live text are about the same size, so a box blown up to a container is not it. */
+const similarSize = (a: LiveBox, b: LiveBox): boolean =>
+  Math.max(areaOf(a), areaOf(b)) <= MAX_SIZE_RATIO * Math.min(areaOf(a), areaOf(b));
+
+/** The area the rectangles cover together, each point counted once. */
+function coveredArea(rects: readonly LiveMask[]): number {
+  const xs = [...new Set(rects.flatMap((r) => [r.x, r.x + r.width]))].sort((a, b) => a - b);
+  let total = 0;
+  for (let i = 1; i < xs.length; i += 1) {
+    const [left, right] = [xs[i - 1] ?? 0, xs[i] ?? 0];
+    const spans = rects
+      .filter((r) => r.x < right && r.x + r.width > left)
+      .map((r) => [r.y, r.y + r.height] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let height = 0;
+    let end = -Infinity;
+    for (const [top, bottom] of spans) {
+      height += Math.max(0, bottom - Math.max(top, end));
+      end = Math.max(end, bottom);
+    }
+    total += height * (right - left);
+  }
+  return total;
+}
 
 /** A box cut to the page; null when nothing of it lies on the page. */
 function clamped(box: LiveBox, page: MaskPage): LiveMask | null {
@@ -182,10 +211,10 @@ function clamped(box: LiveBox, page: MaskPage): LiveMask | null {
 }
 
 /**
- * The rectangles of two shots the pixel compare skips: each declared-live box that has a declared box over it in
- * the other shot (a declaration only one shot has, as a change would add, masks nothing), and each before box and
+ * The rectangles of two shots the pixel compare skips: each declared-live box that has a declared box of about the
+ * same place and size in the other shot (a declaration only one shot has, as a change would add, masks nothing), and each before box and
  * after box that are one live text changing (equal forms, different texts) lying within 32 px of each other.
- * Boxes are cut to the page and one over a quarter of it is dropped; when all together cover over 30% of the
+ * Boxes are cut to the page and one over a quarter of it is dropped; when all together cover (each point once) over 30% of the
  * page, none applies.
  */
 export function liveMasks(
@@ -201,7 +230,7 @@ export function liveMasks(
   const afterBoxes = candidates(after);
   for (const b of candidates(before))
     for (const a of afterBoxes)
-      if (liveTexts(b.text, a.text) && near(b, a)) {
+      if (liveTexts(b.text, a.text) && near(b, a) && similarSize(b, a)) {
         masked.add(b);
         masked.add(a);
       }
@@ -209,8 +238,7 @@ export function liveMasks(
   const masks = [...masked]
     .map((b) => clamped(b, page))
     .filter((m): m is LiveMask => m !== null && m.width * m.height <= BOX_AREA_MAX * pageArea);
-  const total = masks.reduce((sum, m) => sum + m.width * m.height, 0);
-  return total > MASKS_AREA_MAX * pageArea ? [] : masks;
+  return coveredArea(masks) > MASKS_AREA_MAX * pageArea ? [] : masks;
 }
 
 /**
