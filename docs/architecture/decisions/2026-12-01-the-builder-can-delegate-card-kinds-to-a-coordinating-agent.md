@@ -11,7 +11,9 @@ agent while they are away (`DelegableCard` in `packages/contracts/src/inbox-dele
 - `try_it`: Works closes the check the builder was asked to try, untried.
 - `read_permission`: a plain Read, Grep, Glob or LS card. Allow for Project opens the folder to every later session.
   A card is plain only when it names an absolute path and carries none of `escalated`, `limit`, `grantCall` or
-  `secretRead`. A judged read, a limit's and the checkout's secret are never delegated.
+  `secretRead`. A judged read, a limit's and the checkout's secret are never delegated. Nor does an Allow on a
+  folder above the secret reach it, whoever answers: the secret's Read keeps a card of its own, which no folder's
+  card joins or closes, and only a rule at or under the secret answers it.
 
 The builder picks kinds, one project or every one, and 1, 4 or 12 hours or until they turn it off. The daemon stores
 it as the `inbox_delegation` app setting with `until` from its own clock, so it needs no migration. Every read goes

@@ -7,10 +7,20 @@ import { isEqualOrUnder } from '../sandbox';
 // closes the cards beneath it, so one folder is asked about once, not once for the folder and once per file.
 
 const PREFIX = 'read:';
+/** Outside `PREFIX`, so no folder's card folds a secret's Read in or closes its card. */
+const SECRET_PREFIX = 'read-secret:';
 
 /** The fold key of the Read card for `real`: one per path, whichever provider's session asks. */
 export function readCardFoldKey(real: string): string {
   return `${PREFIX}${real}`;
+}
+
+/**
+ * The fold key of a card for a Read of the checkout's secret at `real`. It folds only with Reads of that same
+ * secret: the secret is opened by an answer on its own card, never by one on a folder above it.
+ */
+export function secretReadCardFoldKey(real: string): string {
+  return `${SECRET_PREFIX}${real}`;
 }
 
 /** The path a Read card's fold key names. */

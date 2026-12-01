@@ -95,7 +95,7 @@ import {
   limitOptions,
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
-import { readCardFoldKeyFor } from './read-card-fold';
+import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { AnsweredAwayError, ParkedError, type InboxService } from './service';
 
 export interface WaitObserver {
@@ -677,7 +677,19 @@ export function createPermissionBroker(
       if (refusal !== null) return { behavior: 'deny', message: refusal, by: DeniedBy.TenDb };
       if (remembered) return { behavior: 'allow' };
     }
-    const rules = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
+    const stored = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
+    // A Read of the checkout's secret is answered only by a rule for the secret itself, which only an answer on
+    // the secret's own card stores: a folder's rule above it never opens it.
+    const fileAccess = ctx.sandbox?.fileAccess;
+    const rules =
+      ask?.secret === true
+        ? stored.filter(
+            (rule) =>
+              rule.pattern !== null &&
+              fileAccess !== undefined &&
+              isSecretOnCard(rule.pattern, fileAccess),
+          )
+        : stored;
     const paths = ask?.realPaths === undefined ? undefined : { realPaths: ask.realPaths };
     const onceOnly = ask?.onceOnly === true;
     // A call a judge handed to a person (an escalation, or a limit 10db's judge noted) is answered by a
@@ -736,15 +748,16 @@ export function createPermissionBroker(
           : optionsFor(storable);
     // A sandboxed lane's Read card is folded by path: a path under a folder with an open card joins it, and the
     // builder's Allow on the folder covers it (`readCardFoldKeyFor`), as for a Codex session's request_read.
+    // A Read of the checkout's secret keeps a card of its own, which no folder's card joins or covers.
+    const [secretPath] = ask?.secret === true ? (ask.realPaths ?? []) : [];
     const readFold =
-      !judged &&
-      !onceOnly &&
-      storable &&
-      ctx.workstreamId !== null &&
-      isReadTool(req.toolName) &&
-      ask?.realPaths !== undefined
-        ? readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths)
-        : null;
+      judged || onceOnly || !storable || !isReadTool(req.toolName) || ask?.realPaths === undefined
+        ? null
+        : secretPath !== undefined
+          ? secretReadCardFoldKey(secretPath)
+          : ctx.workstreamId === null
+            ? null
+            : readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths);
     const { item, answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
