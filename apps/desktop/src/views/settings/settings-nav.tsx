@@ -35,7 +35,9 @@ import {
 import { hostsAvailable } from '../../hosts/host-store';
 import { SharingIcon } from '../../shell/sharing-indicator';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useFrameSlots } from '../../shell/frame-slots';
+import { PanelSearch } from '../../shell/panel-search';
 import {
   isSettingsSectionKey,
   sectionByKey,
@@ -44,6 +46,7 @@ import {
   SettingsScope,
   SettingsSectionKey,
 } from './sections';
+import { SettingsSearchResults, useOpenHit, useSettingsHits } from './settings-search-results';
 
 const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = {
   [SettingsSectionKey.Overview]: IconLayoutDashboard,
@@ -157,7 +160,8 @@ function Subhead({
 
 /**
  * Settings' panel: a switch between the selected project's sections and the ones that apply everywhere. It lists one
- * scope at a time, under subheads. Planned sections stay out.
+ * scope at a time, under subheads. Planned sections stay out. A search above it lists matching sections and settings
+ * from both scopes in place of the list.
  */
 export function SettingsNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -166,8 +170,77 @@ export function SettingsNav() {
   const current = isSettingsSectionKey(section) ? section : SettingsSectionKey.General;
   const scope = sectionByKey(current).scope;
 
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const open = useOpenHit();
+  const hits = useSettingsHits(
+    query,
+    (hit) => hit.section.key !== SettingsSectionKey.Host || hostsAvailable(),
+  );
+  const searching = query.trim() !== '';
+  const { panelShown, showPanel } = useFrameSlots();
+  const wantsFocus = useRef(false);
+  const [asked, setAsked] = useState(0);
+
+  // ⌘F while Settings is shown unfolds a folded panel, then focuses the search.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'f') return;
+      event.preventDefault();
+      showPanel();
+      wantsFocus.current = true;
+      setAsked((count) => count + 1);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showPanel]);
+  useEffect(() => {
+    if (!wantsFocus.current || !panelShown) return;
+    wantsFocus.current = false;
+    input.current?.focus();
+    input.current?.select();
+  }, [asked, panelShown]);
+
+  const pick = (hit: (typeof hits)[number]): void => {
+    open(hit);
+    setQuery('');
+    setActive(0);
+  };
+
   return (
     <Stack component="nav" aria-label="Settings sections" gap={2}>
+      <PanelSearch
+        ref={input}
+        aria-label="Search settings"
+        placeholder="Search settings"
+        maxLength={100}
+        mb={6}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.currentTarget.value);
+          setActive(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && query !== '') {
+            event.preventDefault();
+            event.stopPropagation();
+            setQuery('');
+          } else if (event.key === 'ArrowDown' && searching) {
+            event.preventDefault();
+            setActive((i) => Math.min(i + 1, hits.length - 1));
+          } else if (event.key === 'ArrowUp' && searching) {
+            event.preventDefault();
+            setActive((i) => Math.max(i - 1, 0));
+          } else if (event.key === 'Enter' && searching) {
+            const hit = hits[active];
+            if (hit) pick(hit);
+          }
+        }}
+      />
       <SegmentedControl
         aria-label="Settings scope"
         fullWidth
@@ -188,14 +261,18 @@ export function SettingsNav() {
           });
         }}
       />
-      {subheadRuns(scope).map((run) => (
-        <Subhead
-          key={run.subhead ?? ''}
-          subhead={run.subhead}
-          sections={run.sections}
-          current={current}
-        />
-      ))}
+      {searching ? (
+        <SettingsSearchResults hits={hits} active={active} onOpen={pick} />
+      ) : (
+        subheadRuns(scope).map((run) => (
+          <Subhead
+            key={run.subhead ?? ''}
+            subhead={run.subhead}
+            sections={run.sections}
+            current={current}
+          />
+        ))
+      )}
     </Stack>
   );
 }
