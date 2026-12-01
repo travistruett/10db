@@ -68,6 +68,12 @@ describe('the caption of a text change', () => {
     const long = 'x'.repeat(300);
     const caption = ariaCaption(page('- button "a"'), page(`- button "${long}"`));
     expect(caption?.length).toBe(MAX_CAPTION_CHARS);
+    // A secret that only matches whole must not slip past the scan by being cut in half.
+    const straddling = ariaCaption(
+      page('- button "a"'),
+      page(`- button "${'x'.repeat(95)} AKIAIOSFODNN7EXAMPLE"`),
+    );
+    expect(straddling).toBeNull();
     expect(ariaChanged(page('- list:'), page('- generic:'))).toBe(true);
   });
 });

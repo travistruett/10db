@@ -22,6 +22,8 @@ import { createBrowserHost, type BrowserHost } from './browser-host';
 import { ShotOutcome, type PageCamera } from './camera';
 import { launchChromium } from './playwright';
 import { createPlaywrightCamera } from './playwright-camera';
+import { compositeHtml } from './composite-html';
+import { PNG } from 'pngjs';
 
 // What only the real headless shell can prove (plan A4): that it sends loopback through the daemon's
 // proxy under `<-loopback>`, WebSockets by CONNECT; that a redirect of a document or a subresource to
@@ -784,6 +786,39 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       beacon.close();
     }
   }, 60_000);
+
+  it('keeps the whole page and its text, and draws a composite from multi-megabyte data URLs', async () => {
+    const kept = await shoot('/clean', null, { keepPage: true });
+    expect(kept.fullPng?.length).toBeGreaterThan(1000);
+    expect(kept.ariaText?.length).toBeGreaterThan(0);
+    // Noise does not compress: two 1440 by 2000 pictures are about 17 MB of base64 in the page.
+    const noise = new PNG({ width: 1440, height: 2000 });
+    for (let i = 0; i < noise.data.length; i += 1)
+      noise.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+    const bytes = PNG.sync.write(noise);
+    const side = {
+      dataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
+      width: 1440,
+      height: 2000,
+    };
+    const draw = compositeHtml({
+      before: side,
+      after: side,
+      box: { x: 0, y: 0, width: 1440, height: 2000 },
+      outlines: [{ x: 100, y: 100, width: 300, height: 80 }],
+      caption: 'Button New is now Create Invoice',
+    });
+    const started = Date.now();
+    const drawn = await camera.drawHtml({
+      html: draw.html,
+      viewport: draw.viewport,
+      theme: 'default',
+      signal: new AbortController().signal,
+    });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(drawn.outcome).toBe(ShotOutcome.Clean);
+    expect(PNG.sync.read(Buffer.from(drawn.png ?? [])).width).toBe(draw.viewport.width);
+  }, 120_000);
 
   it('lets a lane browser reach only its own server, below the routing', async () => {
     const other = await serverChild({ TITLE: 'B page' });

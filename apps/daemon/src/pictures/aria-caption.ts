@@ -146,7 +146,7 @@ export function ariaCaption(before: string, after: string): string | null {
     .slice(0, MAX_CHANGES)
     .join('; ');
   if (words === '') return null;
-  const caption =
-    words.length > MAX_CAPTION_CHARS ? `${words.slice(0, MAX_CAPTION_CHARS - 1)}…` : words;
-  return scanOutbound(caption).length > 0 ? null : caption;
+  // Scanned whole, before any cut: a secret split by the cut would no longer match its pattern.
+  if (scanOutbound(words).length > 0) return null;
+  return words.length > MAX_CAPTION_CHARS ? `${words.slice(0, MAX_CAPTION_CHARS - 1)}…` : words;
 }
