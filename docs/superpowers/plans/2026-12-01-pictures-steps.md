@@ -90,8 +90,9 @@ settled.
   nullable). Task 10 renumbers the branch's migrations after its final merge of `main` if `main` took their numbers.
   Only one open pull request adds migrations at a time. The root `AGENTS.md` sentence on regenerating the baseline is
   stale; task 2 fixes it.
-- A failed step's `why` is a fixed sentence per failure kind (`StoryFailure`), never an error message or target text;
-  `judgeStories` scans targets, captions and values; `RouteSteps.why` passes `scanOutbound` before `keepVerdict`.
+- A failed step's `why` is a `StoryFailure` KEY (a fixed kind, never an error message or target text); the sentence for a key
+  is looked up (`STORY_FAILURE_TEXT`) when text is written, so rewording one never breaks a stored row. `judgeStories` scans
+  targets, captions and values; the sentence text passes `scanOutbound` before `keepVerdict`.
 - Docs are part of done: each card updates the module notes it names.
 
 ## Provider parity
@@ -188,13 +189,17 @@ export type StoryAnswer = z.infer<typeof StoryAnswer>;
 export const RouteSteps = z.object({ shown: z.boolean(), failedStep: z.int().min(1).nullable(),
   why: z.enum(StoryFailure).nullable() });
 export type RouteSteps = z.infer<typeof RouteSteps>;
-export const StoryFailure = { NoMatch: "no element matched the step's target",
+export const StoryFailure = { NoMatch: 'NoMatch', ManyMatched: 'ManyMatched', TimedOut: 'TimedOut', LandedOff: 'LandedOff',
+  Flagged: 'Flagged', NotLoaded: 'NotLoaded', Stopped: 'Stopped', TooBig: 'TooBig', NoAfter: 'NoAfter',
+  BrowserOff: 'BrowserOff', Superseded: 'Superseded' } as const;   // the KEYS: rows store these, never a sentence
+export type StoryFailure = (typeof StoryFailure)[keyof typeof StoryFailure];
+/** The fixed sentence for each key, looked up when text is written. */
+export const STORY_FAILURE_TEXT: Record<StoryFailure, string> = { NoMatch: "no element matched the step's target",
   ManyMatched: "more than one element matched the step's target", TimedOut: 'the step timed out',
   LandedOff: 'the step landed off the page areas', Flagged: 'the outbound scan flagged the step or its page',
   NotLoaded: 'the page did not load', Stopped: 'the replay was stopped', TooBig: "the steps' picture was over 3 MB",
   NoAfter: 'the route had no after picture', BrowserOff: 'the browser is not available',
-  Superseded: 'a newer story or after replaced it' } as const;
-export type StoryFailure = (typeof StoryFailure)[keyof typeof StoryFailure];
+  Superseded: 'a newer story or after replaced it' };
 export const PictureFormat = { Png: 'png', Gif: 'gif' } as const;
 export type PictureFormat = (typeof PictureFormat)[keyof typeof PictureFormat];
 

@@ -36,7 +36,7 @@
      animations: 'disabled', caret: 'hide', scale: 'css' })`; dispose both overlays.
   After the last step of a replay, the result frame: the last step's window, its outline, the caption bar with `n`
   null ("Result"), placed first in `frames`. A story that ends early answers `ok: false` and no frames.
-  Every step result carries `landed` (a kept route) or a `why` that is a `StoryFailure` value: an action past its 5 s
+  Every step result carries `landed` (a kept route) or a `why` that is a `StoryFailure` key: an action past its 5 s
   is `TimedOut`, the story's 20 s deadline `TimedOut`, a failed `goto` load `NotLoaded`. **No `why` ever carries an
   error's message, a target string, a value or page text**; a thrown error is mapped to its kind and its message is
   only logged (masked as `sign-in-output.ts` masks). The steps not reached are absent.

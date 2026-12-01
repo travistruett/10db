@@ -18,7 +18,7 @@
   - `pictureNotes`: a route shown by a GIF is left out of `same`, `afterOnly` and `loading`; `stepsFailed` lists each
     route whose `steps.shown` is false, with `failedStep` and `why`.
   - `noteLines`: "Steps on `/route`: step 3 failed: <why>" (or "Steps on `/route` were not shown: <why>" with no
-    step). `why` is the stored `StoryFailure` sentence, never free text.
+    step). `why` is the sentence `STORY_FAILURE_TEXT` gives for the stored `StoryFailure` key, never free text.
 - `apps/daemon/src/delivery/slack-picture-text.ts`: the same line in the Slack words.
 - `apps/daemon/src/linear/reporter-agent-upload.ts` (`PICTURE_CONTENT_TYPE`) and `linear/reporter-writer.ts:132`:
   the content type follows the file name (`image/gif` for `.gif`, else `image/png`).

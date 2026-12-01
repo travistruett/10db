@@ -23,7 +23,7 @@
     `frames: true` and the scan; an `elsewhere` start signs in once more. A played story's frames are decoded and
     `stepGif` makes the GIF; over `GIF_MAX_BYTES` it is not kept (`StoryFailure.TooBig`). Each route
     gets `RouteSteps`: `{ shown: true, failedStep: null, why: null }`, or `shown: false` with the first step not ok
-    and its `StoryFailure`, or the run's (`NotLoaded`, `Stopped`, `BrowserOff`): fixed sentences only.
+    and its `StoryFailure`, or the run's (`NotLoaded`, `Stopped`, `BrowserOff`): keys only (stored as keys; sentences looked up when text is written).
   - Which routes replay: only story routes that are verdict routes. The verdict exists only for a route with a kept
     after, so a GIF row is always keyed by that route's `afterId` (the composites' primary key) and carries the
     verdict route's `beforeId` (null for `after_only` or `unsettled`). A story route with no verdict route (its after
@@ -32,7 +32,7 @@
   - `keepVerdict(taskId, verdicts, composed, replayed)`: each verdict route gains `steps` (null with no story); for a
     route with a GIF, its PNG composites are left out and one row is kept: `afterId` and `beforeId` of the verdict
     route, its look, `format: PictureFormat.Gif`, `caption` the story's first caption, `alsoIn` null. Before the
-    write, each `RouteSteps.why` (already a `StoryFailure` value) and the GIF row's caption pass `scanOutbound`; a
+    write, each `RouteSteps.why` sentence (`STORY_FAILURE_TEXT` of the stored key) and the GIF row's caption pass `scanOutbound`; a
     flagged caption is kept as null. One write, as
     today; `composing` holds `outlook` (`wait`) and `onAfterCapture` until it ends. A stop keeps nothing: start-up's
     catch-up asks the after again and the replay runs again.

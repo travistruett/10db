@@ -8,13 +8,14 @@ never regenerate the baseline.
 - `packages/contracts/src/page-story.ts` (new), exported from the package entry: `STORY_STEPS_MAX`,
   `STORY_CAPTION_MAX`, `STORY_VALUE_MAX`, `StoryRole`, `StoryKey`, `StoryTarget`, `StoryStep`, `PageStory`,
   `StoryStepResult`, `RehearsalOutcome`, `StoryRehearsal`, `StoryStatus`, `StoryAnswer`, `RouteSteps`,
-  `PictureFormat`, `StoryFailure`. `StoryStep` is a `z.discriminatedUnion('action', …)` of six `z.strictObject`s:
+  `PictureFormat`, `StoryFailure`, `STORY_FAILURE_TEXT`. `StoryStep` is a `z.discriminatedUnion('action', …)` of six `z.strictObject`s:
   `click {target}`, `fill {target, value: max STORY_VALUE_MAX}`, `select {target, value: min 1}`,
   `press {target?, key: StoryKey}`, `wait_for {target}`, `goto {route: string 1..512}`, each with
   `caption: z.string().min(1).max(STORY_CAPTION_MAX)`. Give each field a `.describe()` an agent can act on (targets
   "by role and accessible name, label, visible text or test id; never a CSS selector").
-- `StoryStepResult.why` is `z.enum(StoryFailure).nullable()` and `RouteSteps.why` the same: a fixed sentence, never free
-  text.
+- `StoryStepResult.why` is `z.enum(StoryFailure).nullable()` and `RouteSteps.why` the same: `StoryFailure`'s values are
+  its KEYS (`'NoMatch'`, ...), so a stored row holds a kind, never a sentence or free text. `STORY_FAILURE_TEXT`
+  (`Record<StoryFailure, string>`) holds the fixed sentence per key, looked up when text is written.
 - `packages/contracts/src/task-screens.ts`: `RoutePictureVerdict` gains `steps: RouteSteps.nullable().optional()`
   (old rows have none).
 - `packages/contracts/src/mcp-tools.ts`: `McpToolInputs.report_pages` gains

@@ -41,7 +41,7 @@
     `shootableAddress`, `resolveSite` as for an after, `appUp`, the kept storage state or `runSignIn`), unchanged
     for captures. It plays with `frames: false`, the project's first viewport and theme (`firstOfMatrix`), the area
     routes, `fixedTime` now and `flagged = (t) => scanOutbound(t).length > 0`. A `StoryPlay.elsewhere` signs in
-    once more and plays again, as `capture` does. Results and notes carry only the `StoryFailure` sentences and kept
+    once more and plays again, as `capture` does. Results and notes carry only `StoryFailure` keys (sentences looked up in `STORY_FAILURE_TEXT` for text) and kept
     routes the player answered; the note's route is the kept route. The result is kept with `keepStoryRehearsal`; when it answers
     false (a newer story) the result is discarded and the waiter answers `not_rehearsed`, `StoryFailure.Superseded`.
   - `CaptureStep.dropped` rehearsals, declined asks included, answer their waiter `not_rehearsed` with a fixed reason
@@ -50,7 +50,7 @@
     give way to a before answers nothing: it runs again.
   - Bus: `pass.turn_ended` (any ending) and `session.ended` (the session's task) apply `lane_idle`.
   - `takeStoryNotes(workstreamId)` hands out each carried result once: "The story for /settings: passed (3 steps)."
-    or "…: step 2 failed: no element matches button "Save"." Notes live in memory; a restart loses them, and the story
+    or "…: step 2 failed: no element matched the step's target." (the `NoMatch` sentence; never the target) Notes live in memory; a restart loses them, and the story
     stays unrehearsed (the replay still runs).
 - `McpDeps.pictures`' type gains `rehearse` and `takeStoryNotes`.
 - Docs: `apps/daemon/src/mcp/AGENTS.md` (stories, the 25 s answer, carried notes), `apps/daemon/src/pictures/AGENTS.md`

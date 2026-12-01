@@ -12,7 +12,9 @@
   - **The exception to the dedupe:** a rehearsal is never dropped as equal to a waiting one of the same `reportId`:
     it carries a newer story, so it replaces the waiting one, which goes in `dropped` (as a turn picture replaces its
     task's). A replay asked while one of the same task waits replaces it the same way; asked while one of the same
-    task loads, it aborts the loading one (in `dropped`: the newest after and its stories win) and waits.
+    task loads, it aborts the loading one (in `dropped`: the newest after and its stories win) and waits. A rehearsal
+    asked while one of the same `reportId` is loading is no duplicate either: the loading one finishes (and
+    `keepStoryRehearsal` discards it) and the newer story queues.
   - **Every story ask the queue declines is in `dropped`:** the queue `closed`, the browser `refused`, the pass
     `holding` (abandoning); a story request is never deferred as an after is. While `fetching` it waits, as a before
     does.
