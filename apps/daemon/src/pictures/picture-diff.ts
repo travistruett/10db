@@ -1,0 +1,153 @@
+import pixelmatch from 'pixelmatch';
+import { PNG } from 'pngjs';
+
+// How two pictures of a page are compared: pixelmatch over the decoded PNGs, the differing pixels
+// clustered on a grid, and the pixels that moved by themselves while a shot settled ignored.
+
+/** The side of a grid cell, in pixels: a cluster is a group of touching cells that hold differing pixels. */
+export const GRID = 16;
+/** A cluster under this many differing pixels is noise, not a change. */
+export const MIN_CLUSTER_PIXELS = 10;
+/** pixelmatch's matching threshold. */
+const THRESHOLD = 0.1;
+
+export interface Cluster {
+  /** The box of the cluster's cells, in pixels. */
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** The differing pixels it holds. */
+  readonly pixels: number;
+}
+
+export interface DecodedPicture {
+  readonly width: number;
+  readonly height: number;
+  /** RGBA, one byte a channel. */
+  readonly data: Uint8Array;
+}
+
+/** A PNG's pixels; throws when the bytes are not one. */
+export function decodePicture(png: Uint8Array): DecodedPicture {
+  const { width, height, data } = PNG.sync.read(Buffer.from(png));
+  return { width, height, data };
+}
+
+const columnsOf = (width: number): number => Math.ceil(width / GRID);
+
+/**
+ * Groups the changed pixels (`changed`, one byte a pixel, non-zero for a change) into clusters: cells of
+ * `GRID` pixels that hold one, joined to the cells touching them, even at a corner. A cluster with fewer
+ * than `MIN_CLUSTER_PIXELS` pixels is dropped.
+ */
+export function clusterChanges(changed: Uint8Array, width: number, height: number): Cluster[] {
+  const columns = columnsOf(width);
+  const rows = Math.ceil(height / GRID);
+  const counts = new Uint32Array(columns * rows);
+  for (let y = 0; y < height; y += 1)
+    for (let x = 0; x < width; x += 1) {
+      if (changed[y * width + x] === 0) continue;
+      const cell = Math.floor(y / GRID) * columns + Math.floor(x / GRID);
+      counts[cell] = (counts[cell] ?? 0) + 1;
+    }
+  const seen = new Uint8Array(counts.length);
+  const clusters: Cluster[] = [];
+  for (let start = 0; start < counts.length; start += 1) {
+    if (counts[start] === 0 || seen[start] === 1) continue;
+    const stack = [start];
+    seen[start] = 1;
+    let pixels = 0;
+    let [minX, minY, maxX, maxY] = [columns, rows, 0, 0];
+    for (let cell = stack.pop(); cell !== undefined; cell = stack.pop()) {
+      const cx = cell % columns;
+      const cy = Math.floor(cell / columns);
+      pixels += counts[cell] ?? 0;
+      [minX, minY, maxX, maxY] = [
+        Math.min(minX, cx),
+        Math.min(minY, cy),
+        Math.max(maxX, cx),
+        Math.max(maxY, cy),
+      ];
+      for (let dy = -1; dy <= 1; dy += 1)
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= columns || ny >= rows) continue;
+          const next = ny * columns + nx;
+          if (counts[next] === 0 || seen[next] === 1) continue;
+          seen[next] = 1;
+          stack.push(next);
+        }
+    }
+    if (pixels >= MIN_CLUSTER_PIXELS)
+      clusters.push({
+        x: minX * GRID,
+        y: minY * GRID,
+        width: Math.min(width, (maxX + 1) * GRID) - minX * GRID,
+        height: Math.min(height, (maxY + 1) * GRID) - minY * GRID,
+        pixels,
+      });
+  }
+  return clusters;
+}
+
+/** The pixels pixelmatch calls different, one byte each; `ignore` pixels (non-zero) are skipped. */
+function changedPixels(a: DecodedPicture, b: DecodedPicture, ignore?: Uint8Array): Uint8Array {
+  const output = new Uint8Array(a.width * a.height * 4);
+  pixelmatch(a.data, b.data, output, a.width, a.height, {
+    threshold: THRESHOLD,
+    diffMask: true,
+    ...(ignore === undefined ? {} : { ignoreMask: ignore }),
+  });
+  const changed = new Uint8Array(a.width * a.height);
+  for (let i = 0; i < changed.length; i += 1) changed[i] = output[i * 4 + 3] === 0 ? 0 : 1;
+  return changed;
+}
+
+/** The grid cells (their numbers, row by row) holding a pixel that differs between two shots of one size. */
+export function motionCells(a: DecodedPicture, b: DecodedPicture): number[] {
+  if (a.width !== b.width || a.height !== b.height) return [];
+  const changed = changedPixels(a, b);
+  const columns = columnsOf(a.width);
+  const cells = new Set<number>();
+  for (let i = 0; i < changed.length; i += 1)
+    if (changed[i] !== 0)
+      cells.add(Math.floor(i / a.width / GRID) * columns + Math.floor((i % a.width) / GRID));
+  return [...cells].sort((x, y) => x - y);
+}
+
+/** One byte a pixel, non-zero inside any of the cells (of shots `width` by `height`). */
+function ignoreMaskOf(cells: ReadonlySet<number>, width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  const columns = columnsOf(width);
+  for (const cell of cells) {
+    const x0 = (cell % columns) * GRID;
+    const y0 = Math.floor(cell / columns) * GRID;
+    for (let y = y0; y < Math.min(height, y0 + GRID); y += 1)
+      mask.fill(1, y * width + x0, y * width + Math.min(width, x0 + GRID));
+  }
+  return mask;
+}
+
+/** What comparing two pictures found. `changed` carries what is left once noise and motion are set aside. */
+export type Comparison =
+  | { readonly kind: 'same'; readonly pixels: number }
+  | { readonly kind: 'changed'; readonly pixels: number; readonly clusters: readonly Cluster[] }
+  | { readonly kind: 'resized' };
+
+/**
+ * Compares a before with an after: pixelmatch with the cells either shot's motion mask names ignored,
+ * then the cluster rule. Pictures of two sizes are `resized`: the page itself changed shape.
+ */
+export function comparePictures(
+  before: DecodedPicture,
+  after: DecodedPicture,
+  motion: ReadonlySet<number>,
+): Comparison {
+  if (before.width !== after.width || before.height !== after.height) return { kind: 'resized' };
+  const changed = changedPixels(before, after, ignoreMaskOf(motion, before.width, before.height));
+  const clusters = clusterChanges(changed, before.width, before.height);
+  const pixels = changed.reduce((sum, c) => sum + c, 0);
+  return clusters.length === 0 ? { kind: 'same', pixels } : { kind: 'changed', pixels, clusters };
+}

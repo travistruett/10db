@@ -83,6 +83,7 @@ export * from './waiting-on';
 export * from './team';
 export * from './design-checks';
 export * from './task-screens';
+export * from './picture-verdicts';
 export * from './task-start-dirt';
 export * from './skipped-actions';
 export * from './skip-listings';

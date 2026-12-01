@@ -964,8 +964,15 @@
     {
       "idx": 137,
       "version": "6",
-      "when": 1796106770426,
-      "tag": "0137_radar_research",
+      "when": 1796106079950,
+      "tag": "0137_picture_verdicts",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "6",
+      "when": 1796107119252,
+      "tag": "0138_radar_research",
       "breakpoints": true
     }
   ]

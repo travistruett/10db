@@ -138,7 +138,7 @@ import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { pageAreaRoutes } from '../pictures';
+import { pageAreaRoutes, taskInLocalCopy } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -1405,7 +1405,9 @@ export function createToolHandlers(
               ? 'This step is read-only; only an implement step names pages for pictures.'
               : inPass && turnId === null
                 ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
-                : inPass || task.workspaceMode === WorkspaceMode.Shared
+                : inPass ||
+                    task.workspaceMode === WorkspaceMode.Shared ||
+                    taskInLocalCopy(db, task.id)
                   ? null
                   : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
             per: inPass ? 'turn' : 'run',

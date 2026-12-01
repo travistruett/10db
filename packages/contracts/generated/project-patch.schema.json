@@ -362,6 +362,17 @@
         }
       ]
     },
+    "readySelector": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 500
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "previewCommand": {
       "anyOf": [
         {

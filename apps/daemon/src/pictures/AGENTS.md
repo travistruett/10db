@@ -140,9 +140,39 @@
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the
   project's one Inbox card. Absent, nothing is checked.
-- `PicturesDeps.onAfterCapture` is told, for every After capture of a task outside a pass that was not stopped,
-  which task it was (what the capture kept is already stored); the pictures module imports nothing of Slack or
-  delivery, and `daemon/start.ts` hands the call to `delivery/slack-picture-post.ts`.
+- `PicturesDeps.onAfterCapture` is told, for every After capture of a task outside a pass that was not stopped
+  and has its verdict (below), which task it was (what the capture kept is already stored); the pictures module
+  imports nothing of Slack or delivery, and `daemon/start.ts` hands the call to `delivery/slack-picture-post.ts`.
+- Readiness (`page-ready.ts`, `picture-diff.ts`, `playwright-camera.ts` `settle`;
+  `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`): a shot sets the page's date
+  with `page.clock.setFixedTime` before its scripts run (timers still run; an after reads the date its before
+  read, stored as `task_screens.page_time`), loads, then within `settleMs` (15 s for an after or a turn picture,
+  what is left of the launch's 20 s for a before, at least 2 s) waits for 10db's one fixed script (`EVIDENCE_SCRIPT`,
+  never page- or project-supplied code) to find no busy marker (`BUSY_SELECTORS`) and no infinite animation in
+  view, or, when the project sets `readySelector` (Settings › App Preview, plain CSS, no `>>`), for that selector
+  to show instead; the pure rule over the answer is `pageNotReady`. Then two shots in a row must be equal; the
+  grid cells (16 px) that differed between earlier unequal shots are the shot's `motionCells`. A `Shot` says
+  `settled` and, when not, its `settleReason` (`busy marker`, `animation`, `ready selector missing`, `still
+changing`); `shootNow`, the sign-in check and design checks take the default 5 s and no fixed date. An
+  unsettled before or after is stored (`task_screens.settled` false) but left out of `listTaskScreens`, so no
+  list, pair or post sees it; a turn picture is kept and shown whatever it was.
+- Follow the change (`picture-routes.ts` `pictureRoutes(…, changed)`): an After of a task outside a pass is taken of
+  a page area only when a file the task's run changed (`PicturesDeps.changedFiles`, `delivery/task-changed-files.ts`
+  over `run-commits.ts`, handed in because pictures imports nothing of delivery) matches the area's globs
+  (`areaMatches`), plus the routes its agent reported; with no list (git could not say) only the reported routes.
+  Befores, turn pictures and a pass page's after still take every page area the task names. `report_pages` is
+  accepted for any task that takes pictures, a task in a local copy included.
+- The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
+  pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
+  in, the first settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
+  pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
+  settled before, with why) or `unsettled` (the after's reason). A capture with an unsettled after is asked once
+  more at the back of the queue (`afterRetries`, `afterTried`) and fires nothing; the retry's verdict is final.
+  A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
+  verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
+  after its `computedAt`. `outlook` answers `wait` while an After capture of the task is queued or running, which
+  includes making the verdict, and start-up's catch-up asks the after again for a task whose newest after is
+  unsettled with no verdict (`afterOwed`).
 - `PageCamera.crop` takes a picture of one element, for a reviewer's note. It runs in a fresh context under the
   shot's origin guard and deadline, adds each cookie as `{ name, value, url: appUrl }` (host-only, so no
   `Set-Cookie` attribute is parsed), and finds the element with `locator('css=' + selector)`: a reviewer's
