@@ -59,8 +59,8 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   drift. The Codex folder is written only by `pnpm --filter @10db/daemon generate:codex`, run on a
   Mac, and `make gate` checks its `STAMP`. The exception is a
   `drizzle-kit generate --custom` migration: it is authored by hand once and its SQL never changes.
-  Until the first published release the migration baseline is regenerated instead of extended
-  (`packages/db/AGENTS.md`).
+  Migrations are forward-only: a schema change adds a migration with `pnpm --filter @10db/db generate`
+  and never regenerates one (`packages/db/AGENTS.md`).
 - **Briefs, not documents.** Every spec, plan and end-of-run report opens with a brief of one screen
   for the builder: what changes for them, what it buys, what could go wrong and how we'd know, the
   calls they might disagree with, and what is needed from them (usually nothing). The rest is for
