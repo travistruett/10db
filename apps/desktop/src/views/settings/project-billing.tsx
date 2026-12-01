@@ -147,7 +147,7 @@ export function ProjectBilling({ project }: { readonly project: ProjectDto }) {
       </SettingsCard>
       <SettingsCard
         title="Daily Ceiling for 10db's Own Work"
-        description="Fix tasks, CI fixes and re-runs 10db starts itself wait for the day once they reach it. Work you start is never held."
+        description="Fix tasks and CI fixes 10db starts itself wait for the day once they reach it. Work you or your agent start is never held."
       >
         <SettingRow
           label="Dollars a Day"

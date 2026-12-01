@@ -55,14 +55,12 @@ export function ceilingStatus(
 }
 
 /**
- * Whether a run is 10db's own work, which the ceiling holds: one 10db filed and started itself, or the
- * builder's own run that 10db re-runs once after a crash or a stall. Work the builder started is never held.
+ * Whether a run is 10db's own work, which the ceiling holds: one 10db filed and started itself. A run the
+ * builder or their agent started is never held, and neither is its restart after a stall, a crash or a
+ * recovery: only the run's origin decides.
  */
-export function isChecked(row: {
-  readonly selfStarted: boolean;
-  readonly autoRerun: boolean;
-}): boolean {
-  return row.selfStarted || row.autoRerun;
+export function isChecked(row: { readonly selfStarted: boolean }): boolean {
+  return row.selfStarted;
 }
 
 /** The ceilings a project's three fields hold. */

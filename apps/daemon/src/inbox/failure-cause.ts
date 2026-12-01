@@ -1,4 +1,4 @@
-import { WorkstreamFailure } from '@10db/contracts';
+import { SkipKind, WorkstreamFailure } from '@10db/contracts';
 
 /** Who a failed run's cause lies with, as the failed-run card says it. */
 const FailureSide = {
@@ -25,6 +25,10 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
     side: FailureSide.TenDb,
     line: "Cause: 10db couldn't land the finished work.",
   },
+  [WorkstreamFailure.BaseNotMerged]: {
+    side: FailureSide.Environment,
+    line: "Cause: the batch's base conflicts with its branch, not the work itself.",
+  },
   [WorkstreamFailure.NoResult]: {
     side: FailureSide.Task,
     line: "Cause: the task's own work.",
@@ -42,9 +46,27 @@ const CAUSES: Record<WorkstreamFailure, { readonly side: FailureSide; readonly l
   },
 };
 
-/** The line a failed-run card opens with, from the run's failure kind; null for a kind not kept or not known. */
-export function failureCauseLine(kind: string | null): string | null {
+const SETUP_LINE = "Cause: 10db's setup, not the work itself.";
+
+/**
+ * Whether a run that reported itself blocked was stopped by 10db's setup rather than by its work: its
+ * last claim request was refused (a base conflict or a deadlock the builder broke), or a command it
+ * needed can't run in the lane's sandbox.
+ */
+export function blockedBySetup(evidence: {
+  readonly skips: readonly SkipKind[];
+  readonly lastClaimRefused: boolean;
+}): boolean {
+  return evidence.lastClaimRefused || evidence.skips.includes(SkipKind.CantRunInLane);
+}
+
+/**
+ * The line a failed-run card opens with, from the run's failure kind; null for a kind not kept or not known.
+ * A blocked run says the cause is 10db's setup when `setup` is true.
+ */
+export function failureCauseLine(kind: string | null, setup = false): string | null {
   if (kind === null) return null;
   const known = Object.values(WorkstreamFailure).find((k) => k === kind);
-  return known === undefined ? null : CAUSES[known].line;
+  if (known === undefined) return null;
+  return known === WorkstreamFailure.Blocked && setup ? SETUP_LINE : CAUSES[known].line;
 }

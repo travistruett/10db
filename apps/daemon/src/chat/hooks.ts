@@ -261,6 +261,8 @@ export interface ChatHooksDeps {
   readonly judgeOf: (account: AccountAgent, model: string) => JudgeKind;
   /** Whether the agent on an account and model searches the web (`capabilities.webSearch`). */
   readonly webSearchOf: (account: AccountAgent, model: string) => boolean;
+  /** Whether the agent fetches pages but has no search (`capabilities.webFetch` without `webSearch`), as Claude on Bedrock. */
+  readonly fetchOnlyOf?: (account: AccountAgent, model: string) => boolean;
   /** 10db's judge, asked whether it is ready as each session starts; absent, a `tendb` chat is on the rules. */
   readonly judge?: Judge;
   /** Where a chat's judge reports a standing approval it paused or found changed; absent, none is raised. */
@@ -642,17 +644,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
                 },
                 background: () => runningNow(),
                 // A checkout shared with something that can write it can change between two reads of it, unseen
-                // by this session. A chat waiting for the folder and a closed pass waiting for its merge write
-                // nothing while this turn holds it.
+                // by this session. A chat waiting for the folder writes nothing while this turn holds it.
                 remembers: () =>
                   !backgrounded &&
                   !deps.folderHold
                     .holders(conv.projectId, chat.id)
-                    .some(
-                      (h) =>
-                        h.kind !== FolderHolderKind.WaitingChat &&
-                        h.kind !== FolderHolderKind.PassClosed,
-                    ),
+                    .some((h) => h.kind !== FolderHolderKind.WaitingChat),
                 checkoutState: () =>
                   deps.checkoutState(launch.cwd).catch((err: unknown) => {
                     log.warn(
@@ -825,6 +822,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const webOn =
         deps.webSearchOf(launch.account, launch.modelId) &&
         (launch.account.harness === Provider.Claude || switches.web);
+      const fetchOnly = webOn && deps.fetchOnlyOf?.(launch.account, launch.modelId) === true;
+      // Claude on Bedrock has WebFetch and no WebSearch: the agent is told, so it fetches what it is given.
+      const withFetchNote = (prompt: string): string =>
+        fetchOnly
+          ? `${prompt}\n\nOn this account you have WebFetch only and no web search: fetch pages you are given or know, and say when you could not search.`
+          : prompt;
       const subagents = deps.subagentsOf(launch.account, launch.modelId);
       noSubagents = !subagents;
       // The web the session has: the chat's confinement refuses Claude's web tools on any judge but auto
@@ -872,8 +875,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             judge,
             systemPrompt:
               plan === undefined
-                ? chatSystemPrompt(webOn, fullAgent, codexChat)
-                : `${chatSystemPrompt(webOn, fullAgent, codexChat)}\n\n${
+                ? withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat))
+                : `${withFetchNote(chatSystemPrompt(webOn, fullAgent, codexChat))}\n\n${
                     shapeId === null
                       ? PLANNING_STUB
                       : plan.systemPrompt(launch.agentModels, subagents, web)

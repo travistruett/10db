@@ -70,6 +70,18 @@
         "null"
       ]
     },
+    "generatedPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "regenerateCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "areas": {
       "type": "array",
       "items": {
@@ -372,6 +384,12 @@
       ]
     },
     "devLoginCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "readySelector": {
       "type": [
         "string",
         "null"
@@ -1478,6 +1496,8 @@
     "gateCommand",
     "changedCheckCommand",
     "precheckCommand",
+    "generatedPaths",
+    "regenerateCommand",
     "areas",
     "hazards",
     "maxLanes",
@@ -1516,6 +1536,7 @@
     "copyAppCommand",
     "appUrl",
     "devLoginCommand",
+    "readySelector",
     "previewCommand",
     "appStartCommand",
     "migrateCommand",

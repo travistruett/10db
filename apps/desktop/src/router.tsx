@@ -1,4 +1,12 @@
-import { GoalId, PrincipleId, ProjectId, ShapeId, TaskId } from '@10db/contracts';
+import {
+  GoalId,
+  PrincipleId,
+  ProjectId,
+  ResearchRunId,
+  ResearchTopicId,
+  ShapeId,
+  TaskId,
+} from '@10db/contracts';
 import {
   createRootRoute,
   createRoute,
@@ -17,6 +25,7 @@ import { InboxView } from './views/inbox/inbox-view';
 import { KnowledgeView } from './views/knowledge/knowledge-view';
 import { EvalsView } from './views/evals/evals-view';
 import { GoalsView } from './views/goals/goals-view';
+import { RadarView } from './views/radar/radar-view';
 import { recordSearch } from './views/sessions/plan/record/record-tabs';
 import { useRenderMode } from './screens/render-context';
 import { PlanScreen } from './views/sessions/plan/plan-screen';
@@ -61,6 +70,50 @@ function EvalsPage() {
   return (
     <ViewBoundary name="Evals">
       <EvalsView />
+    </ViewBoundary>
+  );
+}
+
+function RadarPage() {
+  const search = radarRoute.useSearch();
+  return (
+    <ViewBoundary name="Radar">
+      <RadarView {...search} runId={undefined} />
+    </ViewBoundary>
+  );
+}
+
+function RadarRunPage() {
+  const { runId } = radarRunRoute.useParams();
+  const search = radarRunRoute.useSearch();
+  const id = ResearchRunId.safeParse(runId);
+  return (
+    <ViewBoundary name="Radar">
+      {id.success ? <RadarView {...search} runId={id.data} /> : <Navigate to="/radar" />}
+    </ViewBoundary>
+  );
+}
+
+function RadarNewTopicPage() {
+  const search = radarNewTopicRoute.useSearch();
+  return (
+    <ViewBoundary name="Radar">
+      <RadarView {...search} runId={undefined} topicId="new" />
+    </ViewBoundary>
+  );
+}
+
+function RadarTopicPage() {
+  const { topicId } = radarTopicRoute.useParams();
+  const search = radarTopicRoute.useSearch();
+  const id = ResearchTopicId.safeParse(topicId);
+  return (
+    <ViewBoundary name="Radar">
+      {id.success ? (
+        <RadarView {...search} runId={undefined} topicId={id.data} />
+      ) : (
+        <Navigate to="/radar" />
+      )}
     </ViewBoundary>
   );
 }
@@ -241,6 +294,41 @@ const goalsRoute = createRoute({
   },
   component: GoalsPage,
 });
+/** Radar's search: the page's project filter, and the task whose drawer is open over the report. */
+function radarSearch(search: Record<string, unknown>): { project?: ProjectId; task?: TaskId } {
+  const task = TaskId.safeParse(search['task']);
+  return { ...projectFilter(search), ...(task.success ? { task: task.data } : {}) };
+}
+const radarRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar',
+  validateSearch: radarSearch,
+  component: RadarPage,
+});
+const radarRunRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar/runs/$runId',
+  validateSearch: radarSearch,
+  component: RadarRunPage,
+});
+// New Topic starts from a one-off report's input and projects when `from` names it (Track This).
+const radarNewTopicRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar/topics/new',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { project?: ProjectId; from?: ResearchRunId } => {
+    const from = ResearchRunId.safeParse(search['from']);
+    return { ...projectFilter(search), ...(from.success ? { from: from.data } : {}) };
+  },
+  component: RadarNewTopicPage,
+});
+const radarTopicRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar/topics/$topicId',
+  validateSearch: radarSearch,
+  component: RadarTopicPage,
+});
 const evalsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/evals',
@@ -317,6 +405,10 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   workbenchRoute,
   sessionsRoute,
+  radarRoute,
+  radarRunRoute,
+  radarNewTopicRoute,
+  radarTopicRoute,
   knowledgeRoute,
   evalsRoute,
   tasksRoute,

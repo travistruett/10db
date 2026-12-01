@@ -5,9 +5,12 @@ import {
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
-import { Box, Code, List, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
-import { useEffect, useId, useState, type SyntheticEvent } from 'react';
+import { Box, Button, Code, Group, List, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
+import { IconPaperclip } from '@tabler/icons-react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { AttachTarget, FileChip } from '../../attach';
 import { useCreateTask } from '../../daemon/queries';
+import { useAttachWithNotice } from './task-attach';
 import { criteriaLines } from './areas-text';
 import { LabelWithHelp } from './field-help';
 import { draftFor, landingFromDraft, type LandingDraft } from './landing-draft';
@@ -55,6 +58,10 @@ export function NewTaskForm({
   const [landing, setLanding] = useState<LandingDraft>(() => draftFor(project));
   const [landingError, setLandingError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Held here until the task exists, then sent to it.
+  const [files, setFiles] = useState<readonly File[]>([]);
+  const openPicker = useRef<() => void>(null);
+  const attachWithNotice = useAttachWithNotice();
   // Local delivery commits straight to the checked-out branch: there is no pull request to place.
   const pullRequests = project.delivery === Delivery.PullRequest;
 
@@ -97,6 +104,8 @@ export function NewTaskForm({
       },
       {
         onSuccess: (task) => {
+          // The files go once the task exists; the form closes at once and a notification says how far they are.
+          void attachWithNotice(task, files);
           onCreated(task);
         },
       },
@@ -198,6 +207,52 @@ export function NewTaskForm({
             }}
           />
         ) : null}
+        <AttachTarget
+          window="Drop Files to Attach"
+          inputLabel="Choose files to attach"
+          openRef={openPicker}
+          onFiles={(dropped) => {
+            setFiles((held) => [...held, ...dropped]);
+          }}
+        >
+          <Box>
+            <Text size="sm" fw={500}>
+              Attachments
+            </Text>
+            <Text size="xs" c="dimmed" mb="xs">
+              Reference files for the task: a spec, an export, screenshots. Drop them anywhere,
+              paste a screenshot, or choose them. Every session reads them read-only; they are never
+              committed.
+            </Text>
+            <Stack gap="xs" align="flex-start">
+              {files.length > 0 ? (
+                <Group component="ul" gap="xs" p={0} m={0} aria-label="Files to attach">
+                  {files.map((file, index) => (
+                    <FileChip
+                      // The same file can be picked twice; its place tells the two apart.
+                      key={`${String(index)}:${file.name}`}
+                      listItem
+                      file={file}
+                      onRemove={() => {
+                        setFiles((held) => held.filter((_, at) => at !== index));
+                      }}
+                    />
+                  ))}
+                </Group>
+              ) : null}
+              <Button
+                variant="default"
+                size="compact-sm"
+                leftSection={<IconPaperclip size={14} stroke={1.5} />}
+                onClick={() => {
+                  openPicker.current?.();
+                }}
+              >
+                Attach Files
+              </Button>
+            </Stack>
+          </Box>
+        </AttachTarget>
       </Stack>
     </form>
   );

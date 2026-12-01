@@ -74,8 +74,6 @@ export interface WorkstreamPatch {
   readonly nextAction?: NextAction;
   readonly attempt?: number;
   readonly recoveryAttempts?: number;
-  /** True when 10db re-runs the builder's run (crash retry, stall restart, recovery); the builder's own start or Retry writes false. */
-  readonly autoRerun?: boolean;
   readonly currentSessionId?: SessionId | null;
   readonly contextPct?: number | null;
   readonly pausedUntil?: string | null;
@@ -865,7 +863,13 @@ export function countBatchesInFlight(db: DbReader): number {
   const batches = db
     .select({ id: schema.batches.id, state: schema.batches.state })
     .from(schema.batches)
-    .where(inArray(schema.batches.state, [BatchState.Cutting, BatchState.Shipping]))
+    .where(
+      and(
+        inArray(schema.batches.state, [BatchState.Cutting, BatchState.Shipping]),
+        // A pass's batch is its copy's: a failed copy is no session in flight.
+        isNull(schema.batches.passId),
+      ),
+    )
     .all();
   return batches.filter(
     (b) => !queued.has(b.id) && !(b.state === BatchState.Shipping && parked.has(b.id)),

@@ -37,6 +37,9 @@ import {
   McpToolGrant,
   PermissionChoice,
   ProposalId,
+  PROPOSAL_ATTACH_FILES,
+  PROPOSAL_ATTACH_TASK_DETAIL,
+  TaskId,
   ProposalKind,
   QuestionCategory,
   SHARED_ASK_REPLY_CHOICE,
@@ -82,6 +85,9 @@ import {
   listInbox,
   openItemsForWorkstream,
   resolveProposal,
+  insertSystemNotice,
+  listTaskAttachments,
+  listTaskLinks,
   updateInboxItem,
   type DbReader,
   type Json,
@@ -94,6 +100,7 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { applyPrincipleCard, proposeStandingRules, recordAnswerDecision } from '../knowledge';
 import type { Logger } from '../log';
+<<<<<<< e4d7dd195aa5c19ce9a1d55475c4c288df29f83c
 import {
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
@@ -101,6 +108,12 @@ import {
   mcpGrantRules,
   storableRule,
 } from '../permissions';
+||||||| b1940f6e1
+import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
+=======
+import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
+import { readCardsBeneath } from './read-card-fold';
+>>>>>>> 1e5a0a0d6d241924ebc57477ddaea331f1f02ac9
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
 import {
@@ -111,7 +124,12 @@ import {
   type StoredTier,
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
+<<<<<<< e4d7dd195aa5c19ce9a1d55475c4c288df29f83c
 import { delegableKindOf, delegationCovers, readDelegation } from './delegation';
+||||||| b1940f6e1
+=======
+import { applyPassLocalhostChoice } from './pass-localhost-card';
+>>>>>>> 1e5a0a0d6d241924ebc57477ddaea331f1f02ac9
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
 import {
@@ -681,6 +699,30 @@ function applyGrantChoice(
 }
 
 /**
+ * Attach Files on a card whose lane asked for files: the proposal is met by what the builder attached or
+ * linked to the asking task, so no task is filed, and the task's thread says the files are there. Refused,
+ * with the card left open, while the task carries nothing: the answer would hand the lane nothing.
+ */
+function applyAttachFiles(ctx: WriteContext, item: InboxItemDto, proposalId: ProposalId): void {
+  const taskId = TaskId.safeParse(item.detail?.[PROPOSAL_ATTACH_TASK_DETAIL]);
+  if (!taskId.success) throw new InvalidError('This card takes no files');
+  const carried =
+    listTaskAttachments(ctx.tx, taskId.data).length + listTaskLinks(ctx.tx, taskId.data).length;
+  if (carried === 0)
+    throw new InvalidError('Attach or link at least one file first, then answer the card');
+  const rationale = 'The builder attached the files the lane asked for';
+  for (const id of [proposalId, ...joinedProposalIds(item.detail)]) {
+    if (getProposal(ctx.tx, id).status !== 'pending') continue;
+    resolveProposal(ctx, id, { status: 'accepted', rationale });
+  }
+  insertSystemNotice(
+    ctx,
+    taskId.data,
+    `The builder attached files in answer to "${item.title}". Every session on this task from now on finds them listed in its brief, read-only at .10db/attachments/ or linked in place.`,
+  );
+}
+
+/**
  * A proposal keeps its status and the builder's accept/reject rationale; a resolved one is final. Accepting
  * a new-task proposal files its task in the same transaction, so a task that cannot be filed leaves the
  * proposal pending.
@@ -697,6 +739,10 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
   const proposal = getProposal(ctx.tx, proposalId.data);
   if (proposal.status !== 'pending') {
     throw new ConflictError(`Proposal ${proposal.id} is already ${proposal.status}`);
+  }
+  if (answer.choice === PROPOSAL_ATTACH_FILES) {
+    applyAttachFiles(ctx, item, proposal.id);
+    return;
   }
   const accepted = isProposalYes(answer.choice);
   // Refused while nothing is written when the plan step that asked has ended.
@@ -905,6 +951,49 @@ export function createInboxService(deps: {
         // answering the flag redelivers.
         flagStuckDelivery(card);
       }
+    }
+  }
+
+  /**
+   * Allowing a folder for the project, or for the task, covers the open Read cards of paths beneath it: each
+   * closes as answered by the rule, which hands its waiting Claude lane the yes (and wakes a Codex session's
+   * parked lane as any answer does). It stores no rule or decision of its own. A project-wide allow covers
+   * every such card; a task's covers only the cards raised by the tasks' lanes it was given for. A card
+   * answered meanwhile is left as it is.
+   */
+  function closeCoveredReadCards(answered: InboxItemDto, choice: string): void {
+    const toolName = answered.detail?.['toolName'];
+    const summary = answered.detail?.['summary'];
+    if (typeof toolName !== 'string' || typeof summary !== 'string') return;
+    const rule = storableRule(toolName, summary);
+    if (rule?.toolName !== 'Read' || rule.pattern === null) return;
+    const folder = rule.pattern;
+    const lanes = new Set(answered.targets.map((t) => t.workstreamId));
+    try {
+      for (const { id } of readCardsBeneath(deps.state.db, answered.projectId, folder)) {
+        const card = getInboxItem(deps.state.db, id);
+        if (
+          card.kind !== InboxKind.Permission ||
+          (choice === PermissionChoice.AllowWorkstream &&
+            !card.targets.every((t) => lanes.has(t.workstreamId)))
+        )
+          continue;
+        const closed = deps.state.write((ctx) => {
+          if (getInboxItem(ctx.tx, id).state !== InboxState.Open) return undefined;
+          return updateInboxItem(ctx, id, {
+            state: InboxState.Answered,
+            answer: {
+              choice: PermissionChoice.AllowOnce,
+              note: `Covered by ${folder}, which was just allowed`,
+              answerer: Answerer.Rule,
+            },
+          });
+        });
+        if (closed !== undefined) deliver(closed);
+      }
+    } catch (error) {
+      // The builder's answer is stored and delivered; a covered card that stays open is asked again.
+      deps.log?.warn({ err: error, cardId: answered.id }, 'could not close the covered Read cards');
     }
   }
 
@@ -1177,6 +1266,7 @@ export function createInboxService(deps: {
           applyMcpApproval(ctx, updated, answer);
           applyGateHostChoice(ctx, updated, answer);
           applyDockerChoice(ctx, updated, answer);
+          applyPassLocalhostChoice(ctx, updated, answer);
           applyHazardChoice(ctx, updated, answer);
           // A file that changed under a Trust answer trusts nothing: its card comes back with the new stamp.
           const again = applyTrustChoice(ctx, updated, answer);
@@ -1197,6 +1287,13 @@ export function createInboxService(deps: {
         answer.choice === PermissionChoice.AllowProject
       ) {
         releaseCoveredEditCards(answered);
+      }
+      if (
+        answered.kind === InboxKind.Permission &&
+        (answer.choice === PermissionChoice.AllowProject ||
+          answer.choice === PermissionChoice.AllowWorkstream)
+      ) {
+        closeCoveredReadCards(answered, answer.choice);
       }
       return delivered;
     },

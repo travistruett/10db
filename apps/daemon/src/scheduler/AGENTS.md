@@ -19,9 +19,9 @@
   writes (claims, turns) is read again afterwards through `reads.launched()`. `scheduler.test.ts` counts the
   statements of a tick with two runs waiting against ten, so a per-run read fails it. Dependency waits are the
   exception: a queued task that has dependencies reads them once for the tick.
-- A checked run (10db's own: `selfStarted` or `autoRerun`) of a project at its daily ceiling stays Queued with
+- A checked run (`selfStarted`: one 10db filed and started itself) of a project at its daily ceiling stays Queued with
   `queueWait.ceiling()` each tick, after the account checks and before the lane room check, and is named on the project's one
-  ceiling card. A run the builder started is never looked at. It launches once the day's allowance rises (Carry On Today wakes
+  ceiling card. A run the builder or their agent started is never looked at, even after a stall, crash or recovery restart (`decisions/2026-12-01-the-daily-ceiling-counts-only-runs-10db-started-by-itself.md`). It launches once the day's allowance rises (Carry On Today wakes
   the scheduler) or the local day changes. See `accounts/auto-ceiling.ts`.
 - A run waiting to run holds no claim a running run waits for. After its launches, `launchQueued` calls
   `freeAwaitedClaims`: each claim a live `request_claim` wait names (`opts.awaitedClaims`,
@@ -33,4 +33,5 @@
   launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
   the runs and the claim.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
+- A pass's page launches only while the pass's checkout (`passCheckout`: its copy, else Your folder) names the pass's branch; the tick's branch snapshot and the pass's folder card read that checkout.
 - A run whose last sessions ended before any prompt (`crashed:unsent`, `refused:unsent`) is held until `startWait` says (1, 5, then 15 minutes; `TickReads.startsAfter`); Run Next skips it. The runner requeues it without charging recovery attempts (`waitToStartAgain`). `decisions/2026-11-30-a-start-that-sent-no-prompt-waits-and-is-not-charged.md`.

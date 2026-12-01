@@ -1,3 +1,5 @@
+import { McpToolName } from '@10db/contracts';
+
 /** A refusal; `write` marks a git command that changes the repository, a branch or a remote. */
 export type GitVerdict = { readonly deny: string; readonly write?: true } | null;
 
@@ -82,6 +84,11 @@ export function gitVerdict(words: readonly string[]): GitVerdict {
   }
   if (verb === 'push')
     return { deny: 'Lanes never push; 10db pushes the work when it ships.', write: true };
+  if (verb === 'restore' || verb === 'checkout')
+    return {
+      deny: `git ${verb} is not allowed. To put files back as last committed, call the 10db ${McpToolName.RestoreCommitted} tool with their paths.`,
+      write: true,
+    };
   return {
     deny: `git ${verb} is not allowed. Only read-only git is allowed; commit through the 10db commit tool.`,
     write: true,

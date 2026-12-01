@@ -63,7 +63,7 @@ export function makesDir(generated: Generated, manifest: string | null): boolean
  * The generated directories of the project checked out at `repo`: those whose package makes them in
  * each of `revs`, read from the commits, so nothing uncommitted counts.
  */
-export async function generatedIn(
+async function ownGeneratedIn(
   git: Pick<Git, 'fileAt'>,
   repo: string,
   revs: readonly string[],
@@ -80,6 +80,25 @@ export async function generatedIn(
   }
   return dirs;
 }
+
+/**
+ * Every generated path of the project checked out at `repo`: 10db's own directories where their
+ * packages make them (`ownGeneratedIn`), and the files and folders the project declares, which count
+ * in every revision. The declared ones are rebuilt only by the project's regenerate command.
+ */
+export async function generatedFor(
+  git: Pick<Git, 'fileAt'>,
+  project: Pick<ProjectDto, 'generatedPaths'>,
+  repo: string,
+  revs: readonly string[],
+): Promise<string[]> {
+  const own = await ownGeneratedIn(git, repo, revs);
+  return [...own, ...project.generatedPaths.filter((path) => !own.includes(path))];
+}
+
+/** The declared paths among `dirs`: those no package of 10db's makes. */
+const declaredIn = (dirs: readonly string[]): string[] =>
+  dirs.filter((dir) => !GENERATED.some((g) => g.dir === dir));
 
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -122,7 +141,10 @@ export type Regeneration =
   | { readonly kind: 'aborted' };
 
 export interface WorktreeGenerators {
-  /** Runs the generators of `dirs` (directories of `GENERATED`) in the batch's worktree. */
+  /**
+   * Runs the generators of `dirs` in the batch's worktree: the package generators of 10db's own
+   * directories (`GENERATED`), then, for any other path, the project's regenerate command.
+   */
   regenerate(input: {
     readonly batch: BatchDto;
     readonly project: ProjectDto;
@@ -150,14 +172,35 @@ export function createWorktreeGenerators(deps: WorktreeDependenciesDeps): Worktr
       );
       const env = deps.sessionEnv(project);
       const checkouts = [...new Set([...deps.checkouts(), path])];
-      const pnpm = await deps.resolvePnpm(env, checkouts);
-      if (pnpm === null) {
-        const tail =
-          "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.";
+      const declared = declaredIn(dirs);
+      const ownDirs = dirs.filter((dir) => !declared.includes(dir));
+      const failed = (tail: string): Regeneration => {
         mkdirSync(dirname(logPath), { recursive: true });
         writeFileSync(logPath, `${tail}\n`);
         return { kind: 'failed', exitCode: 127, timedOut: false, tail, logPath };
+      };
+      // A project's own command can be gone since the merge was settled: it can't be run.
+      if (declared.length > 0 && project.regenerateCommand === null)
+        return failed(
+          `The project no longer has a regenerate command, so ${declared.join(', ')} could not be rebuilt.`,
+        );
+      // pnpm is resolved only for 10db's own directories: another project may not use it at all.
+      let pnpm = '';
+      if (ownDirs.length > 0) {
+        const pin = (await deps.pnpmPin?.(project, '.')) ?? null;
+        const found = await deps.resolvePnpm(env, checkouts, pin);
+        if (found === null)
+          return failed(
+            "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.",
+          );
+        pnpm = found;
       }
+      // The project's command is the builder's own shell text, so beside 10db's it runs as a group:
+      // an `||` or `;` in it can't change whether 10db's generators must have passed first.
+      const own = ownDirs.length > 0 ? generateCommand(pnpm, ownDirs, migrations) : null;
+      const theirs = declared.length > 0 ? project.regenerateCommand : null;
+      const command =
+        own !== null && theirs !== null ? `${own} && (\n${theirs}\n)` : (own ?? theirs ?? '');
       const result = await deps.gate.run({
         project: {
           repoPath: path,
@@ -165,7 +208,7 @@ export function createWorktreeGenerators(deps: WorktreeDependenciesDeps): Worktr
           // A generator is the project's own command (a migration made in the compose stack, say).
           sandboxDocker: project.sandboxDocker,
         },
-        command: generateCommand(pnpm, dirs, migrations),
+        command,
         copyId: deps.copyIdOf(batch.id),
         logPath,
         timeoutMs: deps.timeoutMs,

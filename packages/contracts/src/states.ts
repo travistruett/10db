@@ -436,7 +436,7 @@ export const WorkstreamFailure = {
   SessionFailed: 'session_failed',
   /**
    * The session ran, said through report_blocked that the step can't do its job, and stopped; the
-   * failure reason is its own, with the calls 10db skipped in the run listed after it.
+   * failure reason is its own; the calls 10db skipped in the run are on the failed card's detail.
    */
   Blocked: 'blocked',
   /** The step ran out of fix attempts: uncommitted changes, merge conflicts or the builder's send-backs. */
@@ -464,6 +464,12 @@ export const WorkstreamFailure = {
    * nothing reached the base, and the work stays on the lane branch.
    */
   LandingRefused: 'landing_refused',
+  /**
+   * The batch's base conflicts with its branch in a way git can't lay out as markers for a session
+   * (a file one side deleted, a binary, a lockfile), and a claim the run needs waits on it: no step
+   * could settle it, so the run stops once with the files named instead of repeating its rounds.
+   */
+  BaseNotMerged: 'base_not_merged',
 } as const;
 export type WorkstreamFailure = ValueOf<typeof WorkstreamFailure>;
 

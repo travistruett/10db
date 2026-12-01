@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { BatchDto, FailingCheckDto } from './batches';
-import { NextActionKind, Title } from './entities';
+import { AppUrl, NextActionKind, Title } from './entities';
 import {
   BatchId,
   ConversationId,
@@ -15,7 +15,6 @@ import {
   TaskMessageId,
   WorkstreamId,
 } from './ids';
-import { PassWhenBusy } from './folder-hold';
 import { PassTurnActivity } from './pass-activity';
 import { GitObjectName } from './git-names';
 import { PassHoldDto, PassSharedChangeDto } from './pass-shared';
@@ -60,10 +59,10 @@ export function passHoldsTasks(state: PassState): boolean {
 }
 
 /**
- * Whether a pass still holds Your folder (W9): until its work is in the base or it is abandoned, an
- * ordinary task that would run in the folder runs in a separate copy or waits.
+ * Whether the Workbench still shows a pass: until its work is in the base or it is abandoned, a closed
+ * pass included, since its pull request is still to merge.
  */
-export function passHoldsFolder(state: PassState): boolean {
+export function passIsLive(state: PassState): boolean {
   return state !== PassState.Settled && state !== PassState.Abandoned;
 }
 
@@ -72,11 +71,61 @@ export const PASS_PAGE_CAP_DEFAULT = 4;
 export const PASS_PAGE_CAP_MAX = 6;
 export const PassPageCap = z.int().min(1).max(PASS_PAGE_CAP_MAX);
 
-/** The line an ordinary task in Your folder shows while a pass holds the folder. */
-export const PASS_FOLDER_WAIT_NOTICE_KEY = 'workbench-pass';
-export const PASS_FOLDER_WAIT_LINE = 'Waits for the UI Workbench pass to close';
-/** The same line once the pass has closed and waits for its pull request to merge (D22). */
-export const PASS_PR_WAIT_LINE = "Waits for the UI Workbench pass's pull request to merge";
+/**
+ * Where a pass's own copy of the repository stands (spec §3). A pass with no copy reads `gone`.
+ */
+export const PassCopyState = {
+  Making: 'making',
+  /** Waits for the builder to turn on Allow localhost (spec §7.1). */
+  NeedsLocalhost: 'needs_localhost',
+  SettingUp: 'setting_up',
+  Starting: 'starting',
+  /** Saved work is being put back; a restart here only reruns the put-back. */
+  PuttingBack: 'putting_back',
+  Ready: 'ready',
+  Failed: 'failed',
+  Retiring: 'retiring',
+  Gone: 'gone',
+} as const;
+export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
+
+/** The step of making a copy ready that failed. */
+export const PassCopyStep = { Cut: 'cut', Install: 'install', Setup: 'setup', App: 'app' } as const;
+export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
+
+export const PassCopyDto = z.object({
+  state: z.enum(PassCopyState),
+  /** The step that failed; null unless `state` is `failed`. */
+  failedStep: z.enum(PassCopyStep).nullable(),
+  /** One plain sentence; never a command. */
+  problem: z.string().nullable(),
+  /** What 10db tried, one plain line each. */
+  tried: z.array(z.string()),
+  /** The last lines of the failed step's output, masked; shown behind Show More. */
+  tail: z.string().nullable(),
+  /** The copy's folder while it stands. */
+  folder: z.string().nullable(),
+  /** Where the copy's app answers; null before `ready` or with no app. */
+  appUrl: AppUrl.nullable(),
+});
+export type PassCopyDto = z.infer<typeof PassCopyDto>;
+
+/** The step of a local close's landing into Your folder (spec §6.4). */
+export const PassLandStep = {
+  Merging: 'merging',
+  Gating: 'gating',
+  Promoting: 'promoting',
+} as const;
+export type PassLandStep = (typeof PassLandStep)[keyof typeof PassLandStep];
+
+/** Why a landing is paused until the builder's folder or the base changes. */
+export const PassLandWait = {
+  FolderOffBase: 'folder_off_base',
+  EditsInTheWay: 'edits_in_the_way',
+  IndexLocked: 'index_locked',
+  BaseMoving: 'base_moving',
+} as const;
+export type PassLandWait = (typeof PassLandWait)[keyof typeof PassLandWait];
 
 export const PassDto = z.object({
   id: PassId,
@@ -90,24 +139,13 @@ export const PassDto = z.object({
   returnBranch: z.string(),
   /** The commit HEAD was at when the pass opened; its branch starts here. */
   startSha: z.string(),
+  /** The pass's own copy of the repository, where every page works. */
+  copy: PassCopyDto,
   openedAt: Timestamp,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 export type PassDto = z.infer<typeof PassDto>;
-
-/**
- * One path of the folder that differed from the pass's start when it opened, with the hash of its
- * content on disk; `blob` is null for a file deleted from the folder.
- */
-export const PassDirtEntry = z.object({
-  path: z.string().min(1),
-  blob: z
-    .string()
-    .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/)
-    .nullable(),
-});
-export type PassDirtEntry = z.infer<typeof PassDirtEntry>;
 
 /** A git object name: what a kept commit, a pass's start or a branch tip is. */
 const Sha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
@@ -450,8 +488,6 @@ export const PassOpenRequest = z
     /** The goal the new tasks join (Work on This in Factory). */
     goalId: GoalId.nullable().optional(),
     pageCap: PassPageCap.optional(),
-    /** Chats' turns are the only holders: stop them and open, or open once they end. */
-    whenBusy: z.enum(PassWhenBusy).optional(),
     /** Sent to every page as its first message; without it a task with a description starts from that. */
     firstMessage: z.string().min(1).max(TASK_MESSAGE_MAX_CHARS).optional(),
   })
@@ -472,17 +508,9 @@ export type PassPageWaitDto = z.infer<typeof PassPageWaitDto>;
 export const PassOpenedDto = z.object({
   pass: PassDto,
   batch: BatchDto,
-  /** The folder's dirt when it opened, which stays as it was. */
-  dirt: z.array(PassDirtEntry),
-  /** The commits HEAD had that the project's base lacks; null with no base to compare with. */
-  aheadOfBase: z.int().min(0).nullable(),
   waiting: z.array(PassPageWaitDto),
 });
 export type PassOpenedDto = z.infer<typeof PassOpenedDto>;
-
-/** What `POST /projects/:projectId/passes` answers: the pass, or `pending` for an open that waits for chats' turns. */
-export const PassOpenResponse = z.union([PassOpenedDto, z.object({ pending: z.literal(true) })]);
-export type PassOpenResponse = z.infer<typeof PassOpenResponse>;
 
 /** What a take-out did (spec §5.4). */
 export const TakeOutResultDto = z.object({
@@ -509,8 +537,6 @@ export const PassAbandonedDto = z.object({
   stays: z.array(TaskId),
   /** Files left as they are because they kept changing, each with its page. */
   left: z.array(z.object({ path: z.string(), page: z.string() })),
-  /** The branch the folder is on now, and whether it is the branch the pass returned to. */
-  folder: z.object({ branch: z.string(), returned: z.boolean() }),
   /** Shared changes that had not landed and were dropped, newest first. */
   droppedShared: z.array(z.object({ seq: z.int().min(0), paths: z.array(z.string()) })),
   /** The pass's pull request, which stays open and is no longer watched; null when it had none. */

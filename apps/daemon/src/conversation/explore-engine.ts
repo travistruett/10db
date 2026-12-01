@@ -92,7 +92,8 @@ export interface ExploreEngine {
     kind:
       | typeof ConversationOwnerKind.Chat
       | typeof ConversationOwnerKind.Reporter
-      | typeof ConversationOwnerKind.Reviewer,
+      | typeof ConversationOwnerKind.Reviewer
+      | typeof ConversationOwnerKind.Radar,
     hooks: ExploreOwnerHooks,
   ): void;
   /** A turn starter was stored; reduces `builder_message`, or parks it behind a hold. */
@@ -182,10 +183,14 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const capabilitiesOf = (conv: ConversationRow) =>
     adapter.capabilities(accountOf(conv), conv.model);
 
-  /** A session 10db runs on its own errand (the Linear reporter, a Plan's reviewer), not a builder's chat. */
+  /** A session 10db runs on its own errand (the Linear reporter, a Plan's reviewer, a Radar run), not a builder's chat. */
   const isErrand = (rt: Runtime): boolean => {
     const kind = conversation(rt.id).ownerKind;
-    return kind === ConversationOwnerKind.Reporter || kind === ConversationOwnerKind.Reviewer;
+    return (
+      kind === ConversationOwnerKind.Reporter ||
+      kind === ConversationOwnerKind.Reviewer ||
+      kind === ConversationOwnerKind.Radar
+    );
   };
 
   const runtimeOf = (id: ConversationId): Runtime => {

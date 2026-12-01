@@ -11,7 +11,7 @@ Spec: `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design
 - A pass copy's app, and the copy setup, run with the project's Allow localhost (`sandboxLoopback`) and nothing
   more. No run gets loopback the project hasn't turned on.
 - Where it is off, the pass stops at `needs_localhost` before the app step. On the start page, for a pass the
-  builder started there: one plain line saying why the app needs it, the primary Turn On Allow Localhost and Start
+  builder started there: one plain line saying why the app needs it, the primary Allow Localhost
   (the existing project patch, then the start goes on) and Cancel (Discard).
 - A pass the builder didn't start at the start page (a follow-on pass) waits and leaves one Inbox item per project
   with the same line and the same one-click answer, which the daemon applies and continues.

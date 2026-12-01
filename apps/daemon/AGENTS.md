@@ -57,7 +57,12 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - `delivery/slack-picture-post.ts` (`createSlackPicturePost`, made once in `daemon/start.ts`) posts pictures to the
   project's Slack channel: a pass's when its pull request exists and its URL is not yet in
   `slack-pictures-posted.<projectId>`, and a finished task's (`announceTask`, from the pictures service's
-  `onAfterCapture`) when its newest after picture's id is not the task's mark there. Posts are detached (`void`, own
+  `onAfterCapture`, which fires on the task's stored picture verdict) when its newest after picture's id (an
+  unsettled one counts) is not the task's mark there. What it posts is the verdict (`delivery/pr-pictures.ts`
+  `picturePlan`, `pictureNotes`, `noteLines`: a changed route's before and after, an after-only route's after, a
+  line for the routes that looked the same or never settled), a task with only a line to say posts it as text;
+  Linear's `ended` comment and the pass pull request's Pictures section read the same plan
+  (`decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`). Posts are detached (`void`, own
   catch, the client's own timeouts), one in flight per pass or task, and a failure folds into one Inbox item per
   pass or task (`pictures-to-slack:<id>`). A pass retries at its next push; a task's `retryTasks` runs at start-up,
   when Settings › Sharing is saved and every 15 minutes, and `catchUp` posts tasks done within `MISSED_AFTER_MS`. The
@@ -115,7 +120,7 @@ build:app`) for `GET /app/*` on the share listener: a file the build made, else 
 modules import only that (ESLint enforces it). Dependencies point one way:
 
 `slow-work`, `clock`, `log`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
-`delivery`, `stakeholders`, `accounts` → `conversation` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
+`delivery`, `stakeholders`, `accounts` → `conversation` → `attachments` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
 `api` depends only on `@10db/contracts` and its own `ApiServices` interface; the composition root
 implements it and hands it to `createApp` in `ApiDeps`.
 
@@ -128,6 +133,7 @@ write a module's notes there, not here. This file keeps what crosses modules.
 
 - `accounts/`: account pauses, the monthly cap, readiness and staggered starts (`src/accounts/AGENTS.md`)
 - `agent-skill/`: installs the shipped 10db-task skill and links it for Claude Code and Codex (`src/agent-skill/AGENTS.md`)
+- `attachments/`: a task's attached files: streamed in, checked for secrets, kept by hash, placed read-only in each lane's copy (`src/attachments/AGENTS.md`)
 - `backups/`: the copies taken before migrations and nightly, and how many are kept (`src/backups/AGENTS.md`)
 - `benchmarks/`: Artificial Analysis's model list and OpenRouter's scores and speeds, each synced with the builder's own key (`src/benchmarks/AGENTS.md`)
 - `catalogue/`: the model catalogue from models.dev and its four rungs (`src/catalogue/AGENTS.md`)

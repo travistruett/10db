@@ -24,6 +24,7 @@ import {
   readAccess,
   type FileAccessContext,
 } from '../sandbox';
+import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
 import type { InboxService } from './service';
 
 // A session asks to read a folder outside its copy by naming it (`request_read`), since a ChatGPT/Codex
@@ -139,8 +140,9 @@ export function createReadRequest(
       urgency: Urgency.Normal,
       // The Read card's detail, so the answer stores the Read rule a Claude lane's card stores.
       detail: { toolName: 'Read', summary: real },
-      // One card per folder, whatever each session says it needs it for.
-      foldKey: `read-request:${real}`,
+      // One card per folder, whatever each session says it needs it for; a path under a folder with an open
+      // card joins it, as a Claude lane's Read card does.
+      foldKey: readCardFoldKeyFor(deps.state.db, ctx.projectId, [real]) ?? readCardFoldKey(real),
       signal: ctx.signal,
     });
     // Nothing waits on the answer: the card stays for the builder after the session ends.

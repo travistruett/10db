@@ -19,6 +19,9 @@ import {
   ProposalKind,
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
+  BuilderOwns,
+  PROPOSAL_ATTACH_FILES,
+  PROPOSAL_ATTACH_TASK_DETAIL,
   REVIEW_ROLES,
   refuseRigorBelowKinds,
   RigorBelowKindError,
@@ -113,6 +116,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
@@ -127,6 +131,7 @@ import {
   postNotice,
   ProposalChoice,
   proposalCardBody,
+  NEEDS_FILES_REASON,
   proposalFiling,
   proposalOwns,
   raisedAsCardLine,
@@ -136,16 +141,8 @@ import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
-import {
-  askMoveToCopy,
-  askShared,
-  grantSharedHold,
-  keepCommitToolPaths,
-  moveToCopyInstruction,
-  passHazardAsk,
-  slowPageLine,
-} from '../pass';
-import { pageAreaRoutes } from '../pictures';
+import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
+import { pageAreaRoutes, taskInLocalCopy } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -165,7 +162,9 @@ import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes } from './report-pages';
+import { restoreCommitted } from './restore-committed';
 import type { LinearReporter } from '../linear';
+import type { RadarSessionTools } from '../radar';
 import type { ChatToolsFor } from './chat-tools';
 import type { LaneBrowsers, LaneBrowserSession } from '../lane-browser';
 import type { ShapeToolsFor } from './shape-tools';
@@ -244,6 +243,8 @@ export interface McpDeps {
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
   readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  /** A Radar run's tool, offered only to a session of its own. */
+  readonly radar?: RadarSessionTools;
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
   readonly reviewer?: Pick<ReviewerRuns, 'report'>;
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
@@ -252,6 +253,8 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
+  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
+  readonly copySetup?: SetupHandOver;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
   /** Each lane session's browser; absent, a lane is not offered the browser tools. */
@@ -383,6 +386,8 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Install the dependency change you made in your copy's package.json files. Edit the manifests first, with each new or changed dependency pinned to an exact version (no ^, ~ or range), then call this: 10db resolves them, writes pnpm-lock.yaml and installs, outside your sandbox, so every workspace package still resolves its dependencies. Never run pnpm add or pnpm install yourself: your sandbox cannot, and it can leave the copy's node_modules broken. Commit the changed package.json files and pnpm-lock.yaml with the commit tool afterwards. If it answers installed: false, follow its instruction and call again with a new opId.",
   commit:
     'Commit the named paths (and only those) under the repository lock. Returns the commit SHA. Retry with the same opId if unsure it completed.',
+  restore_committed:
+    'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
     "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it. 10db only takes pictures for the builder; nothing is sent back to you.",
@@ -491,16 +496,11 @@ export function createToolHandlers(
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
-  const recordClaim = (
-    opId: string,
-    settled: ClaimResult,
-    line: string | null = null,
-  ): Out<'request_claim'> => {
+  const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
       const recorded = findToolOp(ctx.tx, workstreamId, opId);
       if (recorded) return McpToolOutputs.request_claim.parse(recorded.result);
-      if (line !== null) insertSystemNotice(ctx, getWorkstream(ctx.tx, workstreamId).taskId, line);
       return record(
         'request_claim',
         opId,
@@ -814,7 +814,9 @@ export function createToolHandlers(
             });
           };
           // `sentUp` names the rule that would have decided this itself had it not been set to ask.
-          const raiseCard = (reason: string, sentUp?: DecisionRule) => {
+          // `attach` is set for a lane that asks for files only the builder has: the card then offers
+          // Attach Files, which hands them to the asking lane's task.
+          const raiseCard = (reason: string, sentUp?: DecisionRule, attach = false) => {
             if (sentUp !== undefined) recordRuleMark(ctx, project.id, sentUp, RuleMark.SentUp);
             insertInboxItem(ctx, {
               projectId: project.id,
@@ -824,6 +826,14 @@ export function createToolHandlers(
               options:
                 input.kind === ProposalKind.NewTask
                   ? [
+                      ...(attach
+                        ? [
+                            {
+                              label: PROPOSAL_ATTACH_FILES,
+                              description: 'Hand the files to the task that asked',
+                            },
+                          ]
+                        : []),
                       {
                         label: ProposalChoice.CreateTask,
                         description: 'Add it to the Board as a task',
@@ -847,14 +857,18 @@ export function createToolHandlers(
                 ...(input.kind === ProposalKind.PlanReview
                   ? { [PLAN_REVIEW_WORKSTREAM_DETAIL]: workstreamId }
                   : {}),
+                ...(attach ? { [PROPOSAL_ATTACH_TASK_DETAIL]: ws.taskId } : {}),
                 ...decisionDetail({
                   decider: CardDecider.Builder,
-                  owns: proposalOwns({
-                    title: input.title,
-                    body: input.body,
-                    kinds: declared,
-                    known,
-                  }),
+                  // Handing a lane a file is a call on what to build with, whatever words name the file.
+                  owns: attach
+                    ? BuilderOwns.ProductAndTaste
+                    : proposalOwns({
+                        title: input.title,
+                        body: input.body,
+                        kinds: declared,
+                        known,
+                      }),
                 }),
               },
               foldKey: null,
@@ -968,6 +982,10 @@ export function createToolHandlers(
               ctx,
             );
           }
+          // A lane that asks for files gets a card that takes them, never a task filed on its own: only
+          // the builder has the files. The card says so, and names no risk the proposal's words happen to hold.
+          if (input.kind === ProposalKind.NewTask && input.needsFiles === true)
+            return raiseCard(NEEDS_FILES_REASON, undefined, true);
           const filing = proposalFiling({
             kind: input.kind,
             title: input.title,
@@ -1067,7 +1085,7 @@ export function createToolHandlers(
     request_claim: async (input) => {
       const done = prior(input.opId, McpToolName.RequestClaim);
       if (done !== undefined) return McpToolOutputs.request_claim.parse(done);
-      const { project, task } = context();
+      const { project } = context();
       // A name that is a project hazard is a hazard claim whatever kind the agent sent; claims are keyed on (kind, name).
       const hazardNames = project.hazards.map((h) => h.name);
       const areaNames = project.areas.map((a) => a.name);
@@ -1093,34 +1111,6 @@ export function createToolHandlers(
           queuedRefusal(db, workstreamId, behind, { kind, name: input.name }),
         );
       }
-      // A pass page asking for migrations or deps leaves Your folder for a copy where the project
-      // allows copies: the builder is asked to move it, and the claim is refused meanwhile. A page
-      // never holds one: its launch claims only its pass's areas.
-      const passAsk =
-        kind === ClaimKind.Hazard
-          ? passHazardAsk(db, project, task, input.name)
-          : ({ kind: 'none' } as const);
-      if (passAsk.kind === 'move')
-        return deps.state.write((ctx) => {
-          const asked = askMoveToCopy(ctx, {
-            pass: passAsk.pass,
-            taskId: task.id,
-            workstreamId,
-            cause: { hazard: input.name },
-          });
-          return record(
-            'request_claim',
-            input.opId,
-            {
-              granted: false,
-              heldBy: null,
-              inboxId: asked.inboxId,
-              waiting: false,
-              instruction: moveToCopyInstruction(input.name, asked.notNow),
-            },
-            ctx,
-          );
-        });
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
       const shared = sharedGrantOf(kind, input.name, input.reason, signal);
       // A claim another task holds is waited for, not given up on. Every call for the claim joins the
@@ -1226,13 +1216,7 @@ export function createToolHandlers(
           };
         }
         if (!settled.granted && settled.queued) deps.askedToHandOff(sessionId);
-        return recordClaim(
-          input.opId,
-          settled,
-          settled.granted && passAsk.kind === 'slow'
-            ? slowPageLine(input.name, passAsk.wholeProject)
-            : null,
-        );
+        return recordClaim(input.opId, settled);
       } finally {
         clearTimeout(timer);
       }
@@ -1405,6 +1389,15 @@ export function createToolHandlers(
       });
     },
 
+    restore_committed: async (input) => {
+      const done = prior(input.opId, McpToolName.RestoreCommitted);
+      if (done !== undefined) return McpToolOutputs.restore_committed.parse(done);
+      if (currentStep(getWorkstreamRow(db, workstreamId)).tools === ToolAccess.ReadOnly)
+        throw new InvalidError('This step is read-only; only an implement step puts files back.');
+      const result = await restoreCommitted({ db, git: deps.git }, workstreamId, input.paths);
+      return deps.state.write((ctx) => record('restore_committed', input.opId, result, ctx));
+    },
+
     record_evidence: (input) => {
       const done = prior(input.opId, McpToolName.RecordEvidence);
       if (done !== undefined) return Promise.resolve(McpToolOutputs.record_evidence.parse(done));
@@ -1446,7 +1439,9 @@ export function createToolHandlers(
               ? 'This step is read-only; only an implement step names pages for pictures.'
               : inPass && turnId === null
                 ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
-                : inPass || task.workspaceMode === WorkspaceMode.Shared
+                : inPass ||
+                    task.workspaceMode === WorkspaceMode.Shared ||
+                    taskInLocalCopy(db, task.id)
                   ? null
                   : 'Pictures are taken only of tasks in Your folder; this task runs in a separate copy.',
             per: inPass ? 'turn' : 'run',

@@ -39,7 +39,11 @@ export { clearAppStartCard, raiseAppStartCard } from './app-start-card';
 export { clearGateHoldCard, raiseGateHoldCard } from './gate-hold-card';
 export { raiseGateHostCards } from './gate-host-card';
 export { createStatusSweep } from './status-sweep';
-export { STATUS_ESCALATES_AFTER_MS, type StatusEscalation } from './status-escalation';
+export {
+  escalateDueStatusCards,
+  STATUS_ESCALATES_AFTER_MS,
+  type StatusEscalation,
+} from './status-escalation';
 export { raisePrerequisiteCard, withdrawPrerequisiteCards } from './prerequisite-card';
 export {
   applySignInSetupChoice,
@@ -62,6 +66,7 @@ export {
   fileProposalByItself,
   planReviewRoute,
   proposalCardBody,
+  NEEDS_FILES_REASON,
   proposalOwns,
   ProposalChoice,
   proposalFiling,
@@ -97,7 +102,7 @@ export {
   trustOptions,
   TrustChoice,
 } from './trusted-writes';
-export { failureCauseLine } from './failure-cause';
+export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { flagFailedRun, noteOnFailedCard, withdrawFailedCard } from './failed-card';
 export {
   createOutOfMovesAnswers,
@@ -105,6 +110,7 @@ export {
   OutOfMovesChoice,
   OutOfMovesDetail,
   OutOfMovesKind,
+  outOfMovesEscalation,
   outOfMovesFields,
 } from './out-of-moves-card';
 export { raiseStartHoldCard, withdrawStartHoldCard } from './start-hold-card';
@@ -116,6 +122,11 @@ export {
   type CardClosesWhen,
   type StoredTier,
 } from './card-tier';
+export {
+  isPassLocalhostCard,
+  PassLocalhostChoice,
+  raisePassLocalhostCard,
+} from './pass-localhost-card';
 export { fitNoticeKey, postNotice, type NoticeInput } from './notice';
 export { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
 export {

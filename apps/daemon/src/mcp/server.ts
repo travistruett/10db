@@ -5,28 +5,38 @@ import {
   ChatToolInputs,
   ChatToolName,
   CheckDesignInput,
+  CannotSetUpCopyInput,
   ConversationOwnerKind,
   DomainError,
   McpToolInputs,
   McpToolName,
   REPORTER_TOOL_DESCRIPTIONS,
+  RADAR_TOOL_DESCRIPTIONS,
+  RadarToolInputs,
+  RadarToolName,
   ReporterToolInputs,
   ReporterToolName,
+  SaveCopySetupInput,
   SaveDevLoginInput,
   ShapeToolInputs,
   ShapeToolName,
+  TopicDraftToolName,
   type ConversationId,
   type ProjectId,
   type SessionId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  copySetupPassOf,
   getConversation,
   getLiveSessionByTokenHash,
+  getWorkstreamRow,
   isLaneSession,
+  isTopicDraftChat,
   type SessionRow,
 } from '@10db/db';
 import { z } from 'zod';
+import { cannotSetUpCopyTool, saveCopySetupTool } from '../copy-setup';
 import { GitNetworkError, GitTrustError } from '../git';
 import { ParkedError } from '../inbox';
 import { hashToken } from './tokens';
@@ -136,6 +146,28 @@ function laneTools(
       run: (input) => save.run(SaveDevLoginInput.parse(input)),
     });
   }
+  // A pass copy's setup task is offered the two tools that end its session.
+  if (deps.copySetup !== undefined) {
+    const taskId = getWorkstreamRow(deps.state.db, workstreamId).taskId;
+    if (copySetupPassOf(deps.state.db, taskId) !== null) {
+      const save = saveCopySetupTool(deps.copySetup, taskId);
+      const cannot = cannotSetUpCopyTool(deps.copySetup, taskId);
+      tools.push(
+        {
+          name: save.name,
+          description: save.description,
+          schema: SaveCopySetupInput,
+          run: (input) => Promise.resolve(save.run(SaveCopySetupInput.parse(input))),
+        },
+        {
+          name: cannot.name,
+          description: cannot.description,
+          schema: CannotSetUpCopyInput,
+          run: (input) => Promise.resolve(cannot.run(CannotSetUpCopyInput.parse(input))),
+        },
+      );
+    }
+  }
   // A lane with a sandbox can ask the builder to read a folder outside its copy, in a read-only step too.
   const readRequest = deps.readRequestFor?.(sessionId);
   if (readRequest !== undefined) tools.push(requestReadTool(readRequest));
@@ -189,12 +221,17 @@ function shapeTools(
 function chatTools(deps: McpDeps, session: SessionRow, chat: ChatSession): RegisteredTool[] | null {
   if (!deps.chatTools) return null;
   const handlers = deps.chatTools({ sessionId: session.id, ...chat });
-  return Object.values(ChatToolName).map((name) => ({
-    name,
-    description: CHAT_TOOL_DESCRIPTIONS[name],
-    schema: ChatToolInputs[name],
-    run: handlers[name],
-  }));
+  // New Topic's draft tools are offered to the one chat that fills a draft, and to no other.
+  const draftChat = isTopicDraftChat(deps.state.db, chat.chatId);
+  const draftTools: readonly string[] = Object.values(TopicDraftToolName);
+  return Object.values(ChatToolName)
+    .filter((name) => draftChat || !draftTools.includes(name))
+    .map((name) => ({
+      name,
+      description: CHAT_TOOL_DESCRIPTIONS[name],
+      schema: ChatToolInputs[name],
+      run: handlers[name],
+    }));
 }
 
 /** The Linear reporter's tools, held to the session whose conversation is its own. */
@@ -228,6 +265,22 @@ function reporterTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | n
   ];
 }
 
+/** A Radar run's one tool, `file_report`, for the run whose conversation the session is. */
+function radarTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | null {
+  const { radar } = deps;
+  const { conversationId } = session;
+  if (radar === undefined || conversationId === null) return null;
+  const schema = RadarToolInputs[RadarToolName.FileReport];
+  return [
+    {
+      name: RadarToolName.FileReport,
+      description: RADAR_TOOL_DESCRIPTIONS[RadarToolName.FileReport],
+      schema,
+      run: (input) => Promise.resolve(radar.fileReport(conversationId, schema.parse(input))),
+    },
+  ];
+}
+
 /**
  * A Plan reviewer session's one tool: `report_finding`, stamped with its run's lens and held to its run's
  * efforts by the runs, whatever the call names.
@@ -253,6 +306,7 @@ function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[]
   const conv = getConversation(deps.state.db, session.conversationId);
   if (conv.ownerKind === ConversationOwnerKind.Reporter) return reporterTools(deps, session);
   if (conv.ownerKind === ConversationOwnerKind.Reviewer) return reviewerTools(deps, session);
+  if (conv.ownerKind === ConversationOwnerKind.Radar) return radarTools(deps, session);
   if (conv.ownerKind !== ConversationOwnerKind.Chat) return null;
   const chat: ChatSession = {
     // The owner id of a chat's conversation is a ChatId; parsed, as text read from the database.

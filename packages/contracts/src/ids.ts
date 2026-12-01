@@ -80,6 +80,11 @@ const ID_SCHEMAS = {
   EvalSweep: idSchema(['esw'], 'EvalSweepId'),
   ReviewLink: idSchema(['rl'], 'ReviewLinkId'),
   ReviewGeneration: idSchema(['rg'], 'ReviewGenerationId'),
+  TaskAttachment: idSchema(['att'], 'TaskAttachmentId'),
+  TaskLink: idSchema(['tln'], 'TaskLinkId'),
+  ResearchRun: idSchema(['rrn'], 'ResearchRunId'),
+  ResearchFinding: idSchema(['rfn'], 'ResearchFindingId'),
+  ResearchTopic: idSchema(['rtp'], 'ResearchTopicId'),
 } as const;
 
 const ID_PREFIX = {
@@ -145,6 +150,11 @@ const ID_PREFIX = {
   EvalSweep: 'esw',
   ReviewLink: 'rl',
   ReviewGeneration: 'rg',
+  TaskAttachment: 'att',
+  TaskLink: 'tln',
+  ResearchRun: 'rrn',
+  ResearchFinding: 'rfn',
+  ResearchTopic: 'rtp',
 } as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -293,6 +303,16 @@ export const ReviewLinkId = ID_SCHEMAS.ReviewLink;
 export type ReviewLinkId = IdOf<'ReviewLink'>;
 export const ReviewGenerationId = ID_SCHEMAS.ReviewGeneration;
 export type ReviewGenerationId = IdOf<'ReviewGeneration'>;
+export const TaskAttachmentId = ID_SCHEMAS.TaskAttachment;
+export type TaskAttachmentId = IdOf<'TaskAttachment'>;
+export const TaskLinkId = ID_SCHEMAS.TaskLink;
+export type TaskLinkId = IdOf<'TaskLink'>;
+export const ResearchRunId = ID_SCHEMAS.ResearchRun;
+export type ResearchRunId = IdOf<'ResearchRun'>;
+export const ResearchFindingId = ID_SCHEMAS.ResearchFinding;
+export type ResearchFindingId = IdOf<'ResearchFinding'>;
+export const ResearchTopicId = ID_SCHEMAS.ResearchTopic;
+export type ResearchTopicId = IdOf<'ResearchTopic'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;

@@ -40,6 +40,8 @@ export const AgentCapabilitiesDto = z.strictObject({
   backgroundTasks: z.boolean(),
   /** The agent searches the web: Codex's runs live on OpenAI's servers, under the Web switch. */
   webSearch: z.boolean(),
+  /** The agent fetches a page it is given. Claude on Bedrock fetches but has no search. */
+  webFetch: z.boolean(),
   modelSwitch: z.enum(ModelSwitch),
   /** The builder can take the session over in a terminal. */
   takeover: z.boolean(),

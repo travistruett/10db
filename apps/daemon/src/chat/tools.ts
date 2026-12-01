@@ -26,9 +26,13 @@ import {
   getInboxItem,
   getPrinciple,
   getProject,
+  requireResearchFinding,
+  requireResearchRun,
+  toResearchFindingDto,
   recordChatTask,
   setChatTitle,
 } from '@10db/db';
+import { createTopicDraftTools, untrustedFindingBlock } from '../radar';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import { ParkedError, type InboxService } from '../inbox';
@@ -324,6 +328,22 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         ),
       [ChatToolName.ListProposals]: (args) =>
         run(BuilderToolName.ListProposals, inProject(args, projectId)),
+      [ChatToolName.GetRadarFinding]: (args) => {
+        const { findingId } = ChatToolInputs[ChatToolName.GetRadarFinding].parse(args);
+        const finding = requireResearchFinding(state.db, findingId);
+        const run = requireResearchRun(state.db, finding.runId);
+        if (!run.projectIds.includes(projectId))
+          throw new ConflictError(
+            'That finding is from a report on other projects; this chat works in its own.',
+          );
+        return Promise.resolve({
+          finding: untrustedFindingBlock(toResearchFindingDto(finding), run.input),
+        });
+      },
+      [ChatToolName.GetTopicDraft]: (args) =>
+        Promise.resolve(createTopicDraftTools(state, chatId)[ChatToolName.GetTopicDraft](args)),
+      [ChatToolName.UpdateTopicDraft]: (args) =>
+        Promise.resolve(createTopicDraftTools(state, chatId)[ChatToolName.UpdateTopicDraft](args)),
       ...chatGitTools(deps.gitTools, session),
       [ChatToolName.SetTitle]: (args) => {
         const title = cutTitle(ChatToolInputs.set_title.parse(args).title);

@@ -10,6 +10,7 @@ import {
   DOCKER_REFUSAL,
   SandboxProfileError,
   SandboxTempDirError,
+  withAppEnv,
   withCopyId,
   type GateContainerWork,
   type GateRun,
@@ -34,6 +35,12 @@ export interface GateResult {
    * the tail then ends with the refusal. Absent means false.
    */
   readonly dockerRefused?: boolean;
+  /**
+   * Present only for a run that asked `keepProcesses` and exited 0: what it left running is still up, in
+   * the sandbox it started in, and this removes that sandbox's temp dir. The caller calls it once it has
+   * ended the processes (it tracked them through `onSpawn`).
+   */
+  readonly release?: () => Promise<void>;
 }
 
 export interface GateRequest {
@@ -57,6 +64,13 @@ export interface GateRequest {
   /** Receives the process-group leader's pid as soon as it exists. */
   readonly onSpawn?: (pid: number) => void;
   /**
+   * True for a command that starts something and returns (a copy's started app): when it exits 0, the
+   * processes it left in its group stay up, under the sandbox they started in, and the caller owns them
+   * (`GateResult.release`; it tracks the group through `onSpawn`). A timeout, a stop or a failing exit
+   * still ends the whole group. No other gate keeps a process.
+   */
+  readonly keepProcesses?: boolean;
+  /**
    * Called when the gate has to wait for another gate to finish before it starts, with the number of
    * gates ahead of it. Never called for a gate that starts at once.
    */
@@ -70,6 +84,8 @@ export interface GateRequest {
   readonly dotEnvReadable?: readonly string[];
   /** The copy the gate's batch runs in (`copyIdForBatch`); absent or null for any other gate. */
   readonly copyId?: CopyId | null;
+  /** The port of a pass's copy app: `PORT` and the app address are set last; see `GateRunInput.appPort`. */
+  readonly appPort?: number;
   /**
    * The models a live eval run tries, set last in the sandboxed command's env and refused when the
    * name is reserved (`SandboxProfileError`, so nothing runs). Only the live-run path passes it; an
@@ -108,6 +124,8 @@ export interface GateRunnerOptions {
 }
 
 const TAIL_BYTES = 4096;
+/** How long a kept-process run waits for its last output after its command exits. */
+const KEPT_OUTPUT_GRACE_MS = 250;
 const TIMEOUT_EXIT = 124;
 const ABORT_EXIT = 130;
 /** The exit code of a gate whose sandbox could not start, as a shell reports a command it can't run. */
@@ -125,7 +143,12 @@ function unsandboxed(request: GateRequest): Spawnable {
   return {
     file: '/bin/sh',
     args: ['-c', request.command],
-    env: withCopyId(request.env, request.copyId ?? null),
+    env: withCopyId(
+      request.appPort === undefined
+        ? request.env
+        : withAppEnv(request.env, { port: request.appPort }),
+      request.copyId ?? null,
+    ),
     cwd: request.project.repoPath,
   };
 }
@@ -173,7 +196,10 @@ function runGroup(
   });
   // A log that cannot be written must not take the daemon down; the gate still runs and reports its tail.
   log.on('error', () => undefined);
+  // A kept process may still write after the verdict; the pipes keep draining, and nothing more is recorded.
+  let finished = false;
   const onData = (chunk: Buffer | string): void => {
+    if (finished) return;
     log.write(chunk);
     tail = (tail + chunk.toString()).slice(-TAIL_BYTES);
   };
@@ -236,11 +262,13 @@ function runGroup(
         reject(error);
       });
     });
-    child.on('close', (code) => {
+    const finish = (code: number | null): void => {
+      if (finished) return;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      // Whatever the gate left running in its group must not outlive its verdict.
-      killGroup();
+      const keeps = request.keepProcesses === true && code === 0 && !timedOut && !aborted;
+      // Whatever the gate left running in its group must not outlive its verdict, but a started app's.
+      if (!keeps) killGroup();
       const rest = filter?.end() ?? '';
       if (rest !== '') onErr(rest);
       for (const scrub of [outScrub, errScrub]) {
@@ -262,6 +290,7 @@ function runGroup(
             request.packageInstall === true ? BlockedRun.Install : BlockedRun.Gate,
           ),
         );
+      finished = true;
       endLog(() => {
         resolve({
           blockedHosts,
@@ -272,9 +301,19 @@ function runGroup(
           timedOut,
           aborted,
           ...(dockerRefused ? { dockerRefused: true } : {}),
+          ...(keeps ? { release: () => Promise.resolve() } : {}),
         });
       });
-    });
+    };
+    child.on('close', finish);
+    if (request.keepProcesses === true)
+      // What the command started may hold its output open for as long as it runs, so its own exit is the
+      // verdict, after a moment for the last of its output to arrive. A real timer on purpose.
+      child.on('exit', (code) => {
+        setTimeout(() => {
+          finish(code);
+        }, KEPT_OUTPUT_GRACE_MS).unref();
+      });
     if (child.pid !== undefined && onSpawn) {
       try {
         onSpawn(child.pid);
@@ -343,6 +382,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             ? {}
             : { dotEnvReadable: request.dotEnvReadable }),
           copyId: request.copyId ?? null,
+          ...(request.appPort === undefined ? {} : { appPort: request.appPort }),
           ...(request.modelEnv === undefined ? {} : { modelEnv: request.modelEnv }),
           ...(request.secretEnv === undefined ? {} : { secretEnv: request.secretEnv }),
         });
@@ -354,9 +394,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
           );
         throw error;
       }
-      try {
-        return await runGroup(sandboxed, request, sandboxed);
-      } finally {
+      const dispose = async (): Promise<void> => {
         // Killing the group ends a `docker compose exec` client, never what it started in a container.
         logContainerWork(options.logger, await sandboxed.stopContainerWork());
         try {
@@ -367,6 +405,16 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
             "the gate's temp dir could not be removed",
           );
         }
+      };
+      let kept = false;
+      try {
+        const result = await runGroup(sandboxed, request, sandboxed);
+        // What a started app left running still uses the sandbox's temp dir; its owner removes it.
+        if (result.release === undefined) return result;
+        kept = true;
+        return { ...result, release: dispose };
+      } finally {
+        if (!kept) await dispose();
       }
     },
   };

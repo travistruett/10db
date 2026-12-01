@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
-import { mintId, ProjectDto } from '@10db/contracts';
+import { mintId, ProjectDto, TaskAttachmentDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -77,6 +77,7 @@ function skill(version: string = VERSION) {
     },
     readFile: (path) => readFileSync(path, 'utf8'),
     realpath: (path) => realpathSync(path),
+    fileSize: (path) => statSync(path).size,
   };
   return { lines, run: (...argv: string[]) => runCommand(argv, deps) };
 }
@@ -131,6 +132,14 @@ describe('the 10db-task skill against the real daemon', () => {
     expect(out.projects[0]?.openTasks.find((t) => t.id === second.id)?.dependsOn).toEqual([
       first.id,
     ]);
+
+    // An edit that only attaches streams the file to the daemon, which keeps and lists it.
+    const spec = join(scratch.path, 'spec.md');
+    writeFileSync(spec, '# Client spec\n');
+    await skill().run('edit', first.id, '--attach', spec);
+    expect(
+      await api.get(`/tasks/${first.id}/attachments`, z.array(TaskAttachmentDto)),
+    ).toMatchObject([{ name: 'spec.md', size: 14, description: 'Client spec' }]);
   });
 
   // A task row carries no projectId, so join must take the project from where it found the task. The

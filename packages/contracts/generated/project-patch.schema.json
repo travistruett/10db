@@ -39,6 +39,27 @@
         }
       ]
     },
+    "generatedPaths": {
+      "maxItems": 32,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255
+      }
+    },
+    "regenerateCommand": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "maxLanes": {
       "type": "integer",
       "minimum": 1,
@@ -327,7 +348,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -338,7 +359,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -355,7 +376,18 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "readySelector": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 500
         },
         {
           "type": "null"
@@ -366,7 +398,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -377,7 +409,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -388,7 +420,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -399,7 +431,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -410,7 +442,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -421,7 +453,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"
@@ -432,7 +464,7 @@
       "anyOf": [
         {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 6000
         },
         {
           "type": "null"

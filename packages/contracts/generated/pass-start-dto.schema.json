@@ -32,11 +32,6 @@
               }
             ]
           },
-          "uncommitted": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
           "heldBy": {
             "anyOf": [
               {
@@ -66,15 +61,9 @@
           "label",
           "route",
           "lastChangedAt",
-          "uncommitted",
           "heldBy"
         ]
       }
-    },
-    "otherUncommitted": {
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
     },
     "lacks": {
       "type": "array",
@@ -85,34 +74,13 @@
             "type": "string",
             "enum": [
               "docker_off",
-              "ahead_of_base",
               "no_app_url",
               "no_changed_check"
-            ]
-          },
-          "count": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "branch": {
-            "type": [
-              "string",
-              "null"
             ]
           }
         },
         "required": [
-          "kind",
-          "count",
-          "branch"
+          "kind"
         ]
       }
     },
@@ -141,7 +109,6 @@
   },
   "required": [
     "pages",
-    "otherUncommitted",
     "lacks",
     "refusal"
   ]

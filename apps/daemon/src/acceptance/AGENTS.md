@@ -33,6 +33,18 @@
   never recommend one. The stored values never change; only the words the builder reads do (Looks Done, Not Needed,
   Needs Work; on the try-it card Works, Skip, Still Broken).
 
+## Criteria no lane can prove before the merge
+
+- `deferredProof` (`packages/contracts/src/deferred-proof.ts`, a closed pattern table the agent skill's `create` warns from
+  too) names two kinds: a criterion about the pull request's checks ("green on its pull request"), which 10db reads
+  from the pull request, and one about later runs or a later measurement ("over the next ~300 CI runs", before/after
+  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a Try it step;
+  `noteDeferredCriteria` posts one notice per criterion on the task (so it shows in Activity), dated for the later kind.
+- A timing under the "live run" cause (`isTiming`, `laneCanTime` in `hands.ts`) is taken by the lane, so it is sent back
+  for proof like any other and never put on a Try it card.
+- A run with no commits raises no acceptance card (`raiseAcceptanceCard`'s `commits`); the failed run's `nothing_built`
+  card says nothing was built and why.
+
 ## In the runner
 
 - The pass (spec `docs/superpowers/specs/2026-11-25-acceptance-checks-each-criterion-design.md`; `acceptance/`). After the last Implement step's gate passes (never a no-gate project, never a plan with a `fixedPlan` step), `acceptanceAfter` asks the Acceptance decisions about the task's criteria outside the write (it asks `judge.ready` before any git work, and its calls end on a stop but not on a pause: `Control.acceptAbort`; a read a stop cut short leaves the run Verifying, so the gate and the check run again). `sendBackForAcceptance`, inside the step-ending write, records one `acceptance` evidence row and moves by `acceptanceMove`: a criterion not met goes back to the implement step that just ended while `atRoundLimit(step.acceptanceSentBack, reviewRounds)` allows, as `fix` with `providerSessionId` (and `fixFresh: Pending`) when the rigor's `fixBy` is resumed and the step has a session, else fresh one rung up, with `step.changed` `sentBackBy: 'acceptance'` and no `attempt` counted; at the limit, or with an unclear criterion and no Review, the run goes on and leaves one `acceptance` card the run never waits on (`settle` and recovery skip it). Only an acceptance row with `detail.sentBack` is fix evidence (`outstandingFixEvidence`). A resumed `fix` is kept through a crash, another account or a model change as a fresh one (`nextActionAfterCrash`, `nextActionOnAnotherAccount`, `reviseAfterModelDrift`); `withFreshFixEscalated` steps a fresh `fix` up only for an acceptance send-back (a later gate failure's fix is escalated once, by the gate). A retry clears `acceptanceSentBack` and drops a kept fix's session. A Review's first round is told the unclear criteria of its own implement step's pass.

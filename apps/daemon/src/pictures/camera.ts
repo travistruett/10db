@@ -1,4 +1,5 @@
 import type { AppUrl, DevUiHandOff, ScreenTheme, ScreenViewport } from '@10db/contracts';
+import type { SettleReason } from './page-ready';
 import type { StorageState } from './storage-state';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §13: the seam between
@@ -43,7 +44,29 @@ export interface Shot {
    * route. Such a load says nothing about the page, so it never counts as a broken preview.
    */
   readonly cameraFailed: boolean;
+  /**
+   * The page was ready when the picture was taken: nothing busy, nothing animating forever, its ready
+   * selector showing, and two shots in a row equal. A shot that is not is still a picture, kept so the
+   * retry and the post can see it, but it is never paired or sent.
+   */
+  readonly settled: boolean;
+  /** Why it did not settle; null when it did, and for a shot that has no picture. */
+  readonly settleReason: SettleReason | null;
+  /** The grid cells (`picture-diff.ts`) whose pixels moved by themselves while the shot settled. */
+  readonly motionCells: readonly number[];
+  /**
+   * The whole page as a PNG, taken just after the settled viewport shot, when the shot asked for it
+   * (`ShootInput.keepPage`) and the page is at most `FULL_PAGE_MAX_HEIGHT` high; null otherwise.
+   */
+  readonly fullPng: Uint8Array | null;
+  /** The page's aria snapshot, capped at `ARIA_TEXT_MAX_BYTES`, when the shot asked for it; null otherwise. */
+  readonly ariaText: string | null;
 }
+
+/** The tallest page kept whole; a taller one, an endless list among them, keeps its viewport shot only. */
+export const FULL_PAGE_MAX_HEIGHT = 8_000;
+/** The longest aria snapshot kept, in bytes. */
+export const ARIA_TEXT_MAX_BYTES = 200_000;
 
 export interface ShootInput {
   readonly appUrl: AppUrl;
@@ -56,6 +79,14 @@ export interface ShootInput {
    * through to the daemon for reads, when the app is 10db's own dev UI; null for every other app.
    */
   readonly devUi: DevUiHandOff | null;
+  /** The project's ready selector (a CSS selector) that says the page has loaded; absent or null when it names none. */
+  readonly readySelector?: string | null;
+  /** How long the page gets to become ready after it loads, before it is shot unsettled; a default when absent. */
+  readonly settleMs?: number;
+  /** Also keep the whole page and its aria snapshot (`Shot.fullPng`, `Shot.ariaText`): a before or an after asks for them. */
+  readonly keepPage?: boolean;
+  /** The page's date: it reads this one all through the shot, so relative times match between shots. Absent: the real one. */
+  readonly fixedTime?: Date;
   readonly signal: AbortSignal;
 }
 
@@ -123,6 +154,11 @@ export function refusedCamera(problem: string): PageCamera {
       overlayText: null,
       reason: problem,
       cameraFailed: true,
+      settled: false,
+      settleReason: null,
+      motionCells: [],
+      fullPng: null,
+      ariaText: null,
     });
   return {
     shoot: refused,

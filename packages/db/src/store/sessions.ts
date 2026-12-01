@@ -160,13 +160,6 @@ export function insertSession(ctx: WriteContext, input: NewSession): SessionRow 
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.sessions).values(row).run();
-  // A re-run counts one session: the counted insert is what ends the mark.
-  if (row.selfStarted && workstreamId !== undefined)
-    ctx.tx
-      .update(schema.workstreams)
-      .set({ autoRerun: false })
-      .where(and(eq(schema.workstreams.id, workstreamId), eq(schema.workstreams.autoRerun, true)))
-      .run();
   return row;
 }
 

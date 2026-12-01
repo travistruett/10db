@@ -7,20 +7,26 @@ import {
   EventType,
   NotFoundError,
   OPEN_PASS_STATES,
+  PassCopyState,
   PassState,
   passHeldAreas,
-  passHoldsFolder,
   passHoldsTasks,
+  passIsLive,
   TaskStatus,
   PassGateState,
   WHOLE_PROJECT_PAGE,
   type AreaDef,
   type BatchDto,
+  type BatchId,
   type PassChecksView,
   type PassCloseRequest,
-  type PassDirtEntry,
   type PassDto,
   type PassId,
+  type AppUrl,
+  type CopyId,
+  type PassCopyStep,
+  PassLandStep,
+  type PassLandWait,
   type PassNotice,
   type PassPullRequestView,
   type PassSettledHow,
@@ -28,10 +34,11 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { and, asc, eq, inArray, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { and, asc, eq, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
-import { findUnfinishedBatch, getBatchRow, insertBatch, transitionBatch } from './batches';
+import { getBatchRow, insertBatch, transitionBatch } from './batches';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 import { dropAllowThisOffers, ensureTaskConversation } from './task-thread';
@@ -39,7 +46,42 @@ import { getTask, getTasks } from './tasks';
 
 type PassRow = typeof schema.passes.$inferSelect;
 
-export function toPassDto(row: PassRow): PassDto {
+/** A pass row with the folder of its batch, which is the pass's copy while one stands. */
+export interface PassJoin {
+  readonly pass: PassRow;
+  readonly folder: string | null;
+}
+
+/** Thrown when a pass row's stored landing facts are unreadable or half-written. */
+export class PassCopyRowError extends Error {
+  override readonly name = 'PassCopyRowError';
+  readonly passId: PassId;
+  constructor(passId: PassId, detail: string) {
+    super(`The copy facts of pass ${passId} are unreadable (${detail}).`);
+    this.passId = passId;
+  }
+}
+
+const CopyTried = z.array(z.string());
+
+/**
+ * `copy_tried` is JSON on disk, a boundary. It only lists what a failed copy tried, so a damaged list reads
+ * as empty rather than failing every pass reader, recovery's included.
+ */
+function readTried(row: PassRow): string[] {
+  const parsed = CopyTried.safeParse(row.copyTried);
+  return parsed.success ? parsed.data : [];
+}
+
+/** Selects passes joined to their batch's folder; add `where` and `orderBy`, then map `toPassDto`. */
+function selectPasses(db: DbReader) {
+  return db
+    .select({ pass: schema.passes, folder: schema.batches.worktreePath })
+    .from(schema.passes)
+    .leftJoin(schema.batches, eq(schema.batches.id, schema.passes.batchId));
+}
+
+export function toPassDto({ pass: row, folder }: PassJoin): PassDto {
   // The batch is written in the pass's own insert, so a committed row always names one.
   if (row.batchId === null) throw new NotFoundError('batch of pass', row.id);
   return {
@@ -51,6 +93,15 @@ export function toPassDto(row: PassRow): PassDto {
     pageCap: row.pageCap,
     returnBranch: row.returnBranch,
     startSha: row.startSha,
+    copy: {
+      state: row.copyState,
+      failedStep: row.copyFailedStep,
+      problem: row.copyProblem,
+      tried: readTried(row),
+      tail: row.copyTail,
+      folder,
+      appUrl: row.appUrl,
+    },
     openedAt: row.openedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -65,15 +116,13 @@ export function getPass(db: DbReader, id: PassId): PassDto {
 
 /** The pass with this id, or undefined when no row has it. */
 export function findPass(db: DbReader, id: PassId): PassDto | undefined {
-  const row = db.select().from(schema.passes).where(eq(schema.passes.id, id)).get();
+  const row = selectPasses(db).where(eq(schema.passes.id, id)).get();
   return row ? toPassDto(row) : undefined;
 }
 
 /** The project's pass that is open, closing or abandoning: at most one. */
 export function findOpenPass(db: DbReader, projectId: ProjectId): PassDto | undefined {
-  const row = db
-    .select()
-    .from(schema.passes)
+  const row = selectPasses(db)
     .where(
       and(
         eq(schema.passes.projectId, projectId),
@@ -85,30 +134,12 @@ export function findOpenPass(db: DbReader, projectId: ProjectId): PassDto | unde
 }
 
 /**
- * The project's oldest pass that still holds Your folder (`passHoldsFolder`): while there is one, an
- * ordinary task that would run in the folder runs in a separate copy or waits (W9).
- */
-export function passHoldingFolder(db: DbReader, projectId: ProjectId): PassDto | undefined {
-  const done = Object.values(PassState).filter((s) => !passHoldsFolder(s));
-  const row = db
-    .select()
-    .from(schema.passes)
-    .where(and(eq(schema.passes.projectId, projectId), notInArray(schema.passes.state, done)))
-    .orderBy(asc(schema.passes.createdAt))
-    .get();
-  return row ? toPassDto(row) : undefined;
-}
-
-/**
- * Every project's passes the Workbench shows, oldest first: each that still holds Your folder, so an
- * open, closing or abandoning one, and a closed one whose work is not yet in the base.
+ * Every project's passes the Workbench shows, oldest first: an open, closing or abandoning one, and a
+ * closed one whose work is not yet in the base.
  */
 export function listLivePasses(db: DbReader): PassDto[] {
-  const done = Object.values(PassState).filter((s) => !passHoldsFolder(s));
-  return db
-    .select()
-    .from(schema.passes)
-    .where(notInArray(schema.passes.state, done))
+  return selectPasses(db)
+    .where(inArray(schema.passes.state, [...OPEN_PASS_STATES, PassState.Closed]))
     .orderBy(asc(schema.passes.openedAt), asc(schema.passes.id))
     .all()
     .map(toPassDto);
@@ -124,16 +155,6 @@ export function passHoldingTask(db: DbReader, task: Pick<TaskDto, 'passId'>): Pa
   return passHoldsTasks(pass.state) ? pass : undefined;
 }
 
-/** The folder's dirt recorded when the pass opened, by path. */
-export function listPassDirt(db: DbReader, passId: PassId): PassDirtEntry[] {
-  return db
-    .select({ path: schema.passDirt.path, blob: schema.passDirt.blob })
-    .from(schema.passDirt)
-    .where(eq(schema.passDirt.passId, passId))
-    .orderBy(asc(schema.passDirt.path))
-    .all();
-}
-
 export interface PassInsert {
   readonly id: PassId;
   readonly projectId: ProjectId;
@@ -142,6 +163,11 @@ export interface PassInsert {
   /** The branch HEAD named and the commit it was at when the pass opened. */
   readonly returnBranch: string;
   readonly startSha: string;
+  /** The pass's copy: its id and state when written, and the teardown pinned at the start commit. */
+  readonly copyId: CopyId | null;
+  readonly copyState: PassCopyState;
+  readonly teardownCommand: string | null;
+  readonly teardownSha: string | null;
   /** The pass's branch, made at `startSha`; its batch's branch. */
   readonly branch: string;
   /** The branch the pass's pull request targets: the project's base. */
@@ -149,14 +175,18 @@ export interface PassInsert {
   /** The GitHub `owner/name` read from origin, or null when there is none. */
   readonly repo: string | null;
   readonly taskIds: readonly TaskId[];
-  readonly dirt: readonly PassDirtEntry[];
+  /**
+   * The pass's batch id and the folder of its copy, when the open cuts one: the batch is then CUTTING at
+   * that path. Absent for a pass with no copy, whose batch is OPEN in the project's own checkout.
+   */
+  readonly batchId?: BatchId;
+  readonly worktreePath?: string;
 }
 
 /**
- * Writes an OPEN pass, its OPEN batch on the pass's branch with `base_sha` at the start, the folder's
- * dirt and each task's `pass_id`, in the caller's write. Refused for a task of another project or one
- * a pass still holds, and while the project has a pass open, closing or abandoning, or an unfinished
- * batch in Your folder.
+ * Writes an OPEN pass, its batch on the pass's branch with `base_sha` at the start and each task's
+ * `pass_id`, in the caller's write. Refused for a task of another project or one a pass still holds,
+ * and while the project has a pass open, closing or abandoning.
  */
 export function insertPass(
   ctx: WriteContext,
@@ -171,11 +201,6 @@ export function insertPass(
   }
   const open = findOpenPass(ctx.tx, input.projectId);
   if (open) throw new ConflictError(`Pass "${open.name}" is still ${open.state.toLowerCase()}`);
-  const unfinished = findUnfinishedBatch(ctx.tx, input.projectId);
-  if (unfinished)
-    throw new ConflictError(
-      `Batch "${unfinished.title}" in Your folder is still ${unfinished.state.toLowerCase()}`,
-    );
   ctx.tx
     .insert(schema.passes)
     .values({
@@ -187,6 +212,11 @@ export function insertPass(
       pageCap: input.pageCap,
       returnBranch: input.returnBranch,
       startSha: input.startSha,
+      copyId: input.copyId,
+      copyState: input.copyState,
+      copyEverReady: false,
+      teardownCommand: input.teardownCommand,
+      teardownSha: input.teardownSha,
       openedAt: ctx.now,
       createdAt: ctx.now,
       updatedAt: ctx.now,
@@ -198,18 +228,20 @@ export function insertPass(
     baseBranch: input.baseBranch,
     // A pass's pull request is a review record: it never merges by itself.
     autoMerge: false,
-    pass: { id: input.id, branch: input.branch, baseSha: input.startSha, repo: input.repo },
+    ...(input.batchId === undefined ? {} : { id: input.batchId }),
+    pass: {
+      id: input.id,
+      branch: input.branch,
+      baseSha: input.startSha,
+      repo: input.repo,
+      ...(input.worktreePath === undefined ? {} : { worktreePath: input.worktreePath }),
+    },
   });
   ctx.tx
     .update(schema.passes)
     .set({ batchId: batch.id })
     .where(eq(schema.passes.id, input.id))
     .run();
-  for (const entry of input.dirt)
-    ctx.tx
-      .insert(schema.passDirt)
-      .values({ passId: input.id, path: entry.path, blob: entry.blob, createdAt: ctx.now })
-      .run();
   for (const taskId of input.taskIds) {
     ctx.tx
       .update(schema.tasks)
@@ -319,7 +351,7 @@ export function joinPass(ctx: WriteContext, passId: PassId, taskIds: readonly Ta
  */
 export function renamePass(ctx: WriteContext, passId: PassId, name: string): PassDto {
   const pass = getPass(ctx.tx, passId);
-  if (!passHoldsFolder(pass.state))
+  if (!passIsLive(pass.state))
     throw new ConflictError(
       `Pass "${pass.name}" is ${pass.state.toLowerCase()}: it keeps its name`,
     );
@@ -432,10 +464,16 @@ export function setAbandonStep(ctx: WriteContext, passId: PassId, step: AbandonS
   const state = step === AbandonStep.IndexRefreshed ? PassState.Abandoned : PassState.Abandoning;
   if (!from.includes(pass.state))
     throw new ConflictError(`Pass "${pass.name}" is ${pass.state.toLowerCase()}`);
-  const closed = getPassProgress(ctx.tx, passId).closeStep;
-  if (pass.state === PassState.Closing && closed !== null && closed >= CloseStep.FastForwarded)
+  // A landing in a wait writes nothing in Your folder, so Discard ends it; one at `promoting` may be
+  // writing there now.
+  const landing = getPassLanding(ctx.tx, passId);
+  if (
+    pass.state === PassState.Closing &&
+    landing?.step === PassLandStep.Promoting &&
+    landing.wait === null
+  )
     throw new ConflictError(
-      `Pass "${pass.name}" is landing: its close is moving the branch Your folder came from`,
+      `Pass "${pass.name}" is landing: its close is moving the base branch in Your folder`,
     );
   if (last !== null && step < last)
     throw new ConflictError(
@@ -459,9 +497,7 @@ export function setAbandonStep(ctx: WriteContext, passId: PassId, step: AbandonS
  * folder's index was refreshed. Start-up goes on with each.
  */
 export function listUnfinishedAbandons(db: DbReader): PassDto[] {
-  return db
-    .select()
-    .from(schema.passes)
+  return selectPasses(db)
     .where(
       or(
         eq(schema.passes.state, PassState.Abandoning),
@@ -473,7 +509,7 @@ export function listUnfinishedAbandons(db: DbReader): PassDto[] {
     )
     .orderBy(asc(schema.passes.openedAt))
     .all()
-    .map((row) => getPass(db, row.id));
+    .map(toPassDto);
 }
 
 /**
@@ -489,6 +525,12 @@ export function abandonPassAndBatch(ctx: WriteContext, passId: PassId): void {
     .set({ state: PassState.Abandoned, abandonStep: AbandonStep.Abandoned, updatedAt: ctx.now })
     .where(eq(schema.passes.id, passId))
     .run();
+  // A copy never cut leaves its batch CUTTING, which ends through OPEN like any cut that stopped.
+  if (getBatchRow(ctx.tx, pass.batchId).state === BatchState.Cutting)
+    transitionBatch(ctx, pass.batchId, {
+      to: BatchState.Open,
+      reason: 'pass abandoned before its cut',
+    });
   transitionBatch(ctx, pass.batchId, { to: BatchState.Abandoned, reason: 'pass abandoned' });
   ctx.emit({
     type: EventType.PassChanged,
@@ -601,7 +643,20 @@ export function setCloseStep(ctx: WriteContext, passId: PassId, step: CloseStep)
  */
 export function reopenClosingPass(ctx: WriteContext, passId: PassId): boolean {
   const pass = getPass(ctx.tx, passId);
-  if (!whileClosing(ctx, passId, { state: PassState.Open, closeStep: null })) return false;
+  if (
+    !whileClosing(ctx, passId, {
+      state: PassState.Open,
+      closeStep: null,
+      landStep: null,
+      landBase: null,
+      landCandidate: null,
+      landAttempt: null,
+      landWait: null,
+      landWaitDetail: null,
+      landRetryAt: null,
+    })
+  )
+    return false;
   emitPass(ctx, pass, { state: PassState.Open });
   return true;
 }
@@ -784,9 +839,7 @@ export function forgetPassPullRequest(ctx: WriteContext, passId: PassId): void {
 
 /** Every pass in `state`, oldest first. */
 export function listPassesIn(db: DbReader, state: PassState): PassDto[] {
-  return db
-    .select()
-    .from(schema.passes)
+  return selectPasses(db)
     .where(eq(schema.passes.state, state))
     .orderBy(asc(schema.passes.createdAt))
     .all()
@@ -820,4 +873,160 @@ export function getPassChecks(db: DbReader, passId: PassId): PassChecksView {
     gate: { state, logPath: row.gateLogPath },
     review: { reviewedSha: getPassProgress(db, passId).reviewedSha },
   };
+}
+
+/** What a change to a pass's copy writes: only the fields given. */
+export interface PassCopyPatch {
+  readonly state?: PassCopyState;
+  readonly failedStep?: PassCopyStep | null;
+  readonly problem?: string | null;
+  readonly tried?: readonly string[];
+  readonly tail?: string | null;
+  readonly appPort?: number | null;
+  readonly appUrl?: AppUrl | null;
+  readonly teardownCommand?: string | null;
+  readonly teardownSha?: string | null;
+}
+
+/**
+ * Writes the fields given of the pass's copy and returns the pass. Writing `ready` records that the copy
+ * has been ready. It emits nothing: the caller emits `pass.changed` in its own write.
+ */
+export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPatch): PassDto {
+  const set: Partial<typeof schema.passes.$inferInsert> = { updatedAt: w.now };
+  if (patch.state !== undefined) {
+    set.copyState = patch.state;
+    if (patch.state === PassCopyState.Ready) set.copyEverReady = true;
+  }
+  if (patch.failedStep !== undefined) set.copyFailedStep = patch.failedStep;
+  if (patch.problem !== undefined) set.copyProblem = patch.problem;
+  if (patch.tried !== undefined) set.copyTried = [...patch.tried];
+  if (patch.tail !== undefined) set.copyTail = patch.tail;
+  if (patch.appPort !== undefined) set.appPort = patch.appPort;
+  if (patch.appUrl !== undefined) set.appUrl = patch.appUrl;
+  if (patch.teardownCommand !== undefined) set.teardownCommand = patch.teardownCommand;
+  if (patch.teardownSha !== undefined) set.teardownSha = patch.teardownSha;
+  const changed = w.tx
+    .update(schema.passes)
+    .set(set)
+    .where(eq(schema.passes.id, passId))
+    .run().changes;
+  if (changed === 0) throw new NotFoundError('pass', passId);
+  return getPass(w.tx, passId);
+}
+
+/**
+ * Moves the pass's start, and its batch's `base_sha`, to the commit its copy was cut at: the open writes the
+ * start as last read, and the cut fetches the base first.
+ */
+export function setPassStart(w: WriteContext, passId: PassId, sha: string): void {
+  const pass = getPass(w.tx, passId);
+  w.tx
+    .update(schema.passes)
+    .set({ startSha: sha, updatedAt: w.now })
+    .where(eq(schema.passes.id, passId))
+    .run();
+  w.tx
+    .update(schema.batches)
+    .set({ baseSha: sha, updatedAt: w.now })
+    .where(eq(schema.batches.id, pass.batchId))
+    .run();
+}
+
+/** The pass whose batch this is, or undefined for a batch no pass owns. */
+export function passOfBatch(db: DbReader, batchId: BatchId): PassDto | undefined {
+  const row = selectPasses(db).where(eq(schema.passes.batchId, batchId)).get();
+  return row ? toPassDto(row) : undefined;
+}
+
+export interface PassCopyFacts {
+  /** Null while the pass has no copy. */
+  readonly copyId: CopyId | null;
+  readonly appPort: number | null;
+  readonly teardownCommand: string | null;
+  readonly teardownSha: string | null;
+  /** True once the copy has been `ready`; it never leaves `ready` while the pass is open after that. */
+  readonly everReady: boolean;
+}
+
+/** The copy facts commands and teardown need, which the pass's DTO leaves out. */
+export function passCopyFacts(db: DbReader, passId: PassId): PassCopyFacts {
+  const row = db
+    .select({
+      copyId: schema.passes.copyId,
+      appPort: schema.passes.appPort,
+      teardownCommand: schema.passes.teardownCommand,
+      teardownSha: schema.passes.teardownSha,
+      everReady: schema.passes.copyEverReady,
+    })
+    .from(schema.passes)
+    .where(eq(schema.passes.id, passId))
+    .get();
+  if (!row) throw new NotFoundError('pass', passId);
+  return row;
+}
+
+/** Where a pass's local close stands in landing into Your folder (spec §6.4). */
+export interface PassLanding {
+  readonly step: PassLandStep;
+  readonly base: string;
+  readonly candidate: string;
+  readonly attempt: number;
+  readonly wait: PassLandWait | null;
+  readonly waitDetail: readonly string[];
+  readonly retryAt: string | null;
+}
+
+const LandWaitDetail = z.array(z.string());
+
+/** The pass's landing, or null while it is not landing. */
+export function getPassLanding(db: DbReader, passId: PassId): PassLanding | null {
+  const row = db
+    .select({
+      step: schema.passes.landStep,
+      base: schema.passes.landBase,
+      candidate: schema.passes.landCandidate,
+      attempt: schema.passes.landAttempt,
+      wait: schema.passes.landWait,
+      waitDetail: schema.passes.landWaitDetail,
+      retryAt: schema.passes.landRetryAt,
+    })
+    .from(schema.passes)
+    .where(eq(schema.passes.id, passId))
+    .get();
+  if (!row) throw new NotFoundError('pass', passId);
+  if (row.step === null) return null;
+  const detail = LandWaitDetail.safeParse(row.waitDetail ?? []);
+  if (!detail.success) throw new PassCopyRowError(passId, 'land_wait_detail');
+  // setPassLanding writes the step with its base, candidate and attempt, so one without them is damage.
+  if (row.base === null || row.candidate === null || row.attempt === null)
+    throw new PassCopyRowError(passId, 'land_step without its base, candidate or attempt');
+  return {
+    step: row.step,
+    base: row.base,
+    candidate: row.candidate,
+    attempt: row.attempt,
+    wait: row.wait,
+    waitDetail: detail.data,
+    retryAt: row.retryAt,
+  };
+}
+
+/** Writes the pass's landing, or clears it with null. Emits nothing; the caller emits `pass.changed`. */
+export function setPassLanding(w: WriteContext, passId: PassId, landing: PassLanding | null): void {
+  const changed = w.tx
+    .update(schema.passes)
+    .set({
+      landStep: landing?.step ?? null,
+      landBase: landing?.base ?? null,
+      landCandidate: landing?.candidate ?? null,
+      landAttempt: landing?.attempt ?? null,
+      landWait: landing?.wait ?? null,
+      landWaitDetail: landing ? [...landing.waitDetail] : null,
+      landRetryAt: landing?.retryAt ?? null,
+      updatedAt: w.now,
+    })
+    .where(eq(schema.passes.id, passId))
+    .run().changes;
+  if (changed === 0) throw new NotFoundError('pass', passId);
 }

@@ -11,7 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SANDBOXED, tempDir, type TempDir } from '../../test/fixtures';
-import { readPnpmVersion, resolvePnpm } from './pnpm-binary';
+import { choosePnpm, readPnpmVersion, resolvePnpm } from './pnpm-binary';
 
 let tmp: TempDir;
 beforeEach(() => {
@@ -144,5 +144,53 @@ describe('resolving the pnpm a worktree install runs', () => {
       script(join(tools, 'mise'), `echo '${join(tools, 'mise')}'`);
       expect(await resolvePnpm({ PATH: `${shims}:${tools}` }, [checkout])).toBeNull();
     });
+  });
+});
+
+describe('choosing the pnpm for a project that pins one', () => {
+  it.each([
+    [
+      'keeps the pnpm found when it is of the pin major',
+      '10.25.0',
+      '10.30.1',
+      ['10.25.0'],
+      'default',
+    ],
+    [
+      'takes the exact pin over a newer one of its major',
+      '10.25.0',
+      '12.1.0',
+      ['10.30.0', '10.25.0'],
+      '10.25.0',
+    ],
+    [
+      'takes the newest of the major when the pin is not installed',
+      '10.25.0',
+      '12.1.0',
+      ['10.9.0', '10.30.0', '12.1.0'],
+      '10.30.0',
+    ],
+    ['tries the installed ones when none was found', '10.25.0', null, ['10.25.0'], '10.25.0'],
+    [
+      'reports a pin whose major is installed nowhere',
+      '9.15.0',
+      '12.1.0',
+      ['10.25.0', '12.1.0'],
+      'missing',
+    ],
+  ])('%s', (_name, pin, have, installed, expected) => {
+    const choice = choosePnpm(pin, have, installed);
+    expect(choice.kind === 'installed' ? choice.version : choice.kind).toBe(expected);
+  });
+
+  it('runs an installed pnpm of the pin major, found in mise own folder, over the one on PATH', async () => {
+    const bin = dir('bin');
+    program(join(bin, 'pnpm'));
+    const mise = dir('mise');
+    program(join(dir('mise', 'installs', 'pnpm', '10.25.0'), 'pnpm'));
+    const env = { PATH: bin, MISE_DATA_DIR: mise };
+    const found = await resolvePnpm(env, [dir('checkout')], '10.25.0');
+    expect(found?.endsWith('/mise/installs/pnpm/10.25.0/pnpm')).toBe(true);
+    expect((await resolvePnpm(env, [dir('checkout')], '9.1.0'))?.endsWith('/bin/pnpm')).toBe(true);
   });
 });

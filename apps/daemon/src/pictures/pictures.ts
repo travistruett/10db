@@ -15,6 +15,7 @@ import {
   PassTurnId,
   ProjectId,
   ScreenKind,
+  PictureVerdict,
   ScreenTheme,
   SignInCheckState,
   TaskId,
@@ -38,12 +39,14 @@ import {
   type PreviewSignInDto,
 } from '@10db/contracts';
 import {
+  findOpenPass,
   findPass,
   getBatch,
   getDesignCheck,
   latestWorkstreamOf,
   latestTaskDesignChecks,
   getPassTurn,
+  getPictureVerdict,
   getProject,
   getTask,
   getTaskScreenRow,
@@ -53,6 +56,8 @@ import {
   isLocalCopy,
   listBatches,
   listLivePasses,
+  listPairedScreenRows,
+  listPairedScreenRowsWithText,
   listPassTasks,
   listProjects,
   listSharedChanges,
@@ -62,12 +67,15 @@ import {
   listGoalRouteScreens,
   listTaskCodexStarts,
   latestPassTurn,
+  passCopyFacts,
   listTaskPageReports,
   listTaskToolCalls,
   listWorkstreams,
   listTaskTurns,
   openPassTurn,
   openPreviewMark,
+  replacePictureComposites,
+  savePictureVerdict,
   taskStartFacts,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
@@ -81,12 +89,14 @@ import {
   keepScreen,
   picturePath,
   pngSize,
+  removeUnnamed,
   sweepPictureTemps,
   writePicture,
   type ScreenToKeep,
 } from './picture-files';
 import { runCopyApp } from './copy-app';
-import { copyOfTask, taskInLocalCopy } from './copy-task';
+import { devUiOrigins } from '../screens';
+import { copyOfPass, copyOfTask, passOfTask, taskInLocalCopy } from './copy-task';
 import { keptRoute, pageAreaRoutes } from './kept-route';
 import {
   pageRoute,
@@ -109,6 +119,8 @@ import { firstRoutedPage, runSignInCheck, uncheckedReport } from './sign-in-chec
 import { startSignInSchedule, type SignInSchedule } from './sign-in-schedule';
 import { signInRecordOf, type SignInReporter } from './sign-in-record';
 import { forgetStorageState, readStorageState, type StorageState } from './storage-state';
+import { composeRoutes, type ComposedRoute } from './composite';
+import { taskVerdicts, type TaskVerdicts } from './verdict';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
@@ -118,6 +130,15 @@ import { forgetStorageState, readStorageState, type StorageState } from './stora
 
 /** The longest a task's first launch waits for its before. */
 const BEFORE_WAIT_MS = 20_000;
+
+/** How long a page of an after or a turn picture gets to become ready after it loads. */
+const SETTLE_MS = 15_000;
+/** The least a page of a before gets, whatever the launch's wait has left. */
+const MIN_BEFORE_SETTLE_MS = 2_000;
+
+/** The longest a composite's draw gives way to a waiting before, and how often it looks. */
+const COMPOSITE_HOLD_MS = 15_000;
+const COMPOSITE_HOLD_POLL_MS = 250;
 
 /** How long a refused browser fetch rests before the next ask tries it again. */
 const FETCH_RETRY_MS = 10 * 60_000;
@@ -196,6 +217,12 @@ export interface PicturesDeps {
   readonly dataDir: string;
   readonly clock: Clock;
   readonly logger: Logger;
+  /**
+   * The files a task's newest run changed (null when they can't be read): an after is taken of a page
+   * area only when one of them falls in it, or its route was reported. Absent, every page area the task
+   * names is pictured. A pass page is pictured whole, whatever it changed.
+   */
+  readonly changedFiles?: (taskId: TaskId) => Promise<readonly string[] | null>;
   /** Told when a load found nothing answering at a project 10db runs the preview of. */
   readonly onNoAnswer?: (projectId: ProjectId) => void;
   /**
@@ -304,12 +331,23 @@ export interface Pictures {
   designCheckFile(checkId: DesignCheckId, part: 'mockup' | number): Uint8Array<ArrayBuffer>;
   /** A picture's PNG; throws NotFoundError for a pruned or missing one. */
   screenFile(screenId: TaskScreenId): Uint8Array<ArrayBuffer>;
+  /**
+   * Drops the pass's queued captures and aborts its load in flight, waiting for that load to end (at
+   * most `DROP_WAIT_MS`), so a pass copy's retire never removes the copy from under a picture.
+   */
+  dropPass(passId: PassId): Promise<void>;
   /** Drops what waits, aborts the load in flight and waits for it; nothing is asked again. */
   stop(): Promise<void>;
 }
 
-/** Passes in these states hold back their afters and take no turn or before. */
-const HOLDING: readonly PassState[] = [PassState.Closing, PassState.Abandoning];
+/** How long a pass copy's retire waits for an aborted capture to end. */
+const DROP_WAIT_MS = 15_000;
+
+/**
+ * Passes in these states hold back their afters and take no turn or before. A closing pass is not one:
+ * its pages are shot in its own copy, which stands until the close ends.
+ */
+const HOLDING: readonly PassState[] = [PassState.Abandoning];
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -327,6 +365,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
   let watchingFetch = false;
   /** The browser was refused since the missed afters were last asked. */
   let missedWhileRefused = false;
+  /** Why a task's after was not taken, for what says so (`outlook`). */
+  const noAfterWhy = new Map<TaskId, string>();
+  /** When a task's after capture, or its first try when it was retried, started: its verdict judges what was shot since. */
+  const afterWindow = new Map<TaskId, string>();
+  /** Copy tasks whose before was asked at done, once. */
+  const lateBefores = new Set<TaskId>();
+  /** Tasks whose after did not settle once: the next capture of their after is the last. */
+  const afterTried = new Set<TaskId>();
+  /** Tasks whose after capture just ended unsettled and is to be asked once more. */
+  const afterRetries = new Set<TaskId>();
+  /**
+   * Tasks whose verdict is being kept with its composites, drawn by the browser after the capture ended (so
+   * a waiting before takes the browser first): the verdict is not stored until they are, and every destination waits.
+   */
+  const composing = new Map<TaskId, Promise<void>>();
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
@@ -449,15 +502,53 @@ export function startPictures(deps: PicturesDeps): Pictures {
         );
         current = null;
         apply({ kind: 'done' });
-        if (request.kind === ScreenKind.After && request.passId === null && !abort.signal.aborted) {
-          try {
-            deps.onAfterCapture?.(request.taskId);
-          } catch (error) {
-            log.warn(
-              { taskId: request.taskId, err: errorText(error) },
-              'after capture not announced',
-            );
+        if (request.kind === ScreenKind.After) {
+          const retrying = !abort.signal.aborted && afterRetries.has(request.taskId);
+          if (abort.signal.aborted) {
+            afterWindow.delete(request.taskId);
+            afterRetries.delete(request.taskId);
           }
+          // However a capture ended (kept, kept nothing, threw, was stopped), a task left owing its
+          // verdict with no capture of its after still to come is judged now: its wait always ends.
+          if (!retrying) {
+            if (
+              verdictPending(request.taskId) &&
+              !afterQueued(request.taskId) &&
+              !composing.has(request.taskId)
+            )
+              finalVerdict(request.taskId);
+            afterWindow.delete(request.taskId);
+          }
+        }
+        if (
+          request.kind === ScreenKind.After &&
+          !abort.signal.aborted &&
+          afterRetries.delete(request.taskId)
+        ) {
+          // Its page never settled: one more try at the back of the queue, and the post waits for it.
+          ask({
+            kind: ScreenKind.After,
+            projectId: request.projectId,
+            passId: request.passId,
+            taskId: request.taskId,
+            turnId: null,
+          });
+        } else if (
+          request.kind === ScreenKind.After &&
+          request.passId === null &&
+          !abort.signal.aborted
+        ) {
+          // Announced once its composites are kept with the verdict: the next capture starts first.
+          void (composing.get(request.taskId) ?? Promise.resolve()).then(() => {
+            try {
+              deps.onAfterCapture?.(request.taskId);
+            } catch (error) {
+              log.warn(
+                { taskId: request.taskId, err: errorText(error) },
+                'after capture not announced',
+              );
+            }
+          });
         }
         pump();
       });
@@ -480,7 +571,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** The daemon's address and token for a shot of 10db's own dev UI; null for every other app. */
   function devUiFor(appUrl: AppUrl, port: number): { url: string; token: string } | null {
-    return deps.devUi !== null && URL.parse(appUrl)?.origin === deps.devUi.origin
+    const origin = URL.parse(appUrl)?.origin;
+    return deps.devUi !== null &&
+      origin !== undefined &&
+      devUiOrigins(db, deps.devUi.origin).has(origin)
       ? { url: `http://127.0.0.1:${String(port)}`, token: deps.devUi.token }
       : null;
   }
@@ -504,13 +598,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
           task.passId == null &&
           (!inLocalCopy(task) || project.copyAppCommand !== null) &&
           Date.parse(task.updatedAt) >= since &&
-          !hasTaskScreen(db, task.id, ScreenKind.After)
+          afterOwed(task.id)
         )
           askAfter(task, null);
     }
     for (const batch of listBatches(db, { states: [BatchState.Shipped] }))
       if (Date.parse(batch.updatedAt) >= since && isLocalCopy(db, batch.id))
         askCopyAfters(batch.id);
+    // What was not asked again and still owes its verdict (a restart lost its retry) is judged as it is.
+    for (const project of listProjects(db))
+      for (const task of listTasks(db, project.id))
+        if (verdictPending(task.id) && !afterQueued(task.id) && !composing.has(task.id))
+          finalVerdict(task.id);
   }
 
   /** Asks an after for each task a shipped local copy finished that has none. */
@@ -518,8 +617,46 @@ export function startPictures(deps: PicturesDeps): Pictures {
     for (const run of listWorkstreams(db, { batchId })) {
       if (run.state !== WorkstreamState.Done) continue;
       const task = getTask(db, run.taskId);
-      if (!hasTaskScreen(db, task.id, ScreenKind.After)) askAfter(task, null);
+      if (afterOwed(task.id)) askAfter(task, null);
     }
+  }
+
+  /**
+   * A copy task's work is done and it has no usable before: the shared app still runs the old code until the
+   * copy lands, so a before taken now is the back-to-back pair of its after, outside the before rule (the
+   * task has written, but not to the shared app). A copy task whose own app serves the after may hold its own
+   * data, so that pair can show data drift the change did not make; a local copy's pair is from one app.
+   */
+  function lateBeforeRefusal(task: TaskDto): string | null {
+    const batchId = latestWorkstreamOf(db, task.id)?.batchId ?? null;
+    if (batchId !== null && getBatch(db, batchId).state === BatchState.Shipped)
+      return 'its copy has landed, so the shared app runs the change';
+    if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.After))
+      return 'the task has its after';
+    return null;
+  }
+
+  function askLateBefore(task: TaskDto): void {
+    const project = getProject(db, task.projectId);
+    if (project.appUrl === null || !takesPictures(project, task, [], true)) return;
+    if (task.passId != null) return;
+    if (pictureRoutes(project, task).length === 0 || lateBefores.has(task.id)) return;
+    const refusal = lateBeforeRefusal(task);
+    if (refusal !== null) {
+      log.info({ taskId: task.id, why: refusal }, 'no late before asked');
+      return;
+    }
+    if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.Before && r.settled))
+      return;
+    lateBefores.add(task.id);
+    ask({
+      kind: ScreenKind.Before,
+      projectId: project.id,
+      passId: null,
+      taskId: task.id,
+      turnId: null,
+      late: true,
+    });
   }
 
   /** Asks a before for the task when it takes pictures, has none, and has started nothing. */
@@ -702,8 +839,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   async function keptShaOf(request: CaptureRequest, project: ProjectDto): Promise<string | null> {
     if (request.turnId !== null) return getPassTurn(db, request.turnId).keptSha;
+    // A pass page's picture is of the pass's own checkout, never of Your folder.
+    const folder =
+      request.passId === null ? project.repoPath : (copyOfPass(db, request.passId)?.folder ?? null);
+    if (folder === null) return null;
     try {
-      return await deps.git.head(project.repoPath);
+      return await deps.git.head(folder);
     } catch {
       return null;
     }
@@ -718,10 +859,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
   async function resolveSite(
     kind: ScreenKind,
     taskId: TaskId | null,
+    passId: PassId | null,
     project: ProjectDto,
     port: number,
     signal: AbortSignal,
   ): Promise<PictureSite | null> {
+    // Every picture of a pass page, its before included, is of the pass's own copy, never the shared
+    // app; a copy that is not ready has no app to shoot.
+    if (passId !== null) {
+      const copy = copyOfPass(db, passId);
+      return copy?.appUrl == null ? null : { appUrl: copy.appUrl, copy };
+    }
     const shared = shootableAddress(project.id, port);
     const sharedSite = shared === null ? null : { appUrl: shared, copy: null };
     if (kind === ScreenKind.Before || taskId === null || project.copyAppCommand === null)
@@ -745,8 +893,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /** Whether the site is still where the project's pictures go, read again around each await. */
-  function siteStands(site: PictureSite, projectId: ProjectId, port: number): boolean {
+  function siteStands(
+    site: PictureSite,
+    projectId: ProjectId,
+    port: number,
+    taskId: TaskId,
+    passId: PassId | null,
+  ): boolean {
     if (site.copy === null) return shootableAddress(projectId, port) === site.appUrl;
+    if (passId !== null) return copyOfPass(db, passId)?.appUrl === site.appUrl;
+    if (site.copy.appUrl !== null) return copyOfTask(db, taskId)?.appUrl === site.appUrl;
     return getProject(db, projectId).copyAppCommand !== null && !onDaemon(site.appUrl, port);
   }
 
@@ -756,6 +912,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const stopped = (): boolean => signal.aborted;
     const project = getProject(db, request.projectId);
     const task = getTask(db, request.taskId);
+    if (request.kind === ScreenKind.After && !afterWindow.has(task.id))
+      afterWindow.set(task.id, deps.state.now());
     /** Ends a capture that was not stopped but keeps nothing, saying why. */
     const skip = (why: string): number => {
       log.info({ taskId: task.id, kind: request.kind, why }, 'no picture taken');
@@ -772,28 +930,42 @@ export function startPictures(deps: PicturesDeps): Pictures {
       }),
     ]);
     if (port === null || stopped()) return 0;
-    if (shootableAddress(project.id, port) === null)
+    // A pass page's picture needs only its copy's app, which resolveSite finds.
+    if (request.passId === null && shootableAddress(project.id, port) === null)
       return skip("the project has no app address, or it names 10db's own port");
     // A copy task's after may be asked when it is done and again when its copy ships: one is kept.
-    if (
-      request.kind === ScreenKind.After &&
-      inLocalCopy(task) &&
-      hasTaskScreen(db, task.id, ScreenKind.After)
-    )
+    if (request.kind === ScreenKind.After && inLocalCopy(task) && !afterOwed(task.id))
       return skip('the task has its after already');
     const inPass = request.passId !== null;
+    if (request.kind === ScreenKind.Before && request.late === true) {
+      const refusal = lateBeforeRefusal(task);
+      if (refusal !== null) return skip(`no late before: ${refusal}`);
+    }
     if (
       request.kind === ScreenKind.Before &&
+      request.late !== true &&
       !beforeAllowed({ inPass, ...taskStartFacts(db, task.id) })
     )
       return skip('the task has started its work');
-    const targets = pictureRoutes(
-      project,
-      task,
-      reportedFor(request.kind, task, request.turnId, request.passId !== null),
-    );
-    if (targets.length === 0) return skip('the task names no page route that loads');
-    const site = await resolveSite(request.kind, task.id, project, port, signal);
+    const reportedRoutes = reportedFor(request.kind, task, request.turnId, request.passId !== null);
+    // An after follows the change: the page areas a changed file falls in, and the routes reported.
+    const readChanged = deps.changedFiles;
+    const changed =
+      readChanged !== undefined && request.kind === ScreenKind.After && request.passId === null
+        ? await readChanged(task.id).catch(() => null)
+        : undefined;
+    if (stopped()) return 0;
+    const targets = pictureRoutes(project, task, reportedRoutes, changed);
+    if (targets.length === 0) {
+      const why =
+        changed === undefined
+          ? 'the task names no page route that loads'
+          : 'no file the task changed is in a page area, and it reported no page';
+      if (request.kind === ScreenKind.After) noAfterWhy.set(task.id, why);
+      return skip(why);
+    }
+    noAfterWhy.delete(task.id);
+    const site = await resolveSite(request.kind, task.id, request.passId, project, port, signal);
     if (stopped()) return 0;
     if (site === null) return skip('there is no app to shoot');
     const { appUrl } = site;
@@ -810,7 +982,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     let storageState = readStorageState(deps.dataDir, project.id, copyId);
     if (storageState === null && project.devLoginCommand !== null) {
-      if (!siteStands(site, project.id, port)) return skip('the app address changed');
+      if (!siteStands(site, project.id, port, task.id, request.passId))
+        return skip('the app address changed');
       storageState = await runSignIn(project, signal, site);
       if (stopped()) return 0;
       if (storageState === null) return skip('the browser could not be signed in');
@@ -818,12 +991,33 @@ export function startPictures(deps: PicturesDeps): Pictures {
     let signedInAgain = false;
     const shots: Omit<ScreenToKeep, 'keptSha'>[] = [];
     const judged = pageRoute(project, task);
+    const captureStart = deps.clock.now().getTime();
+    // An after reads the date its before read, so a relative time in the page doesn't drift between them.
+    const fixedTime = pageTimeFor(request.kind, task.id);
     const loads: RouteShot[] = [];
     const devUi = devUiFor(appUrl, port);
     for (const target of targets) {
       const shoot = (state: StorageState | null): Promise<Shot> =>
-        siteStands(site, project.id, port)
-          ? deps.camera.shoot({ appUrl, ...target, storageState: state, devUi, signal })
+        siteStands(site, project.id, port, task.id, request.passId)
+          ? deps.camera.shoot({
+              appUrl,
+              ...target,
+              storageState: state,
+              devUi,
+              readySelector: project.readySelector,
+              // A before keeps what is left of the launch's wait, across all its routes.
+              settleMs:
+                request.kind === ScreenKind.Before
+                  ? Math.max(
+                      MIN_BEFORE_SETTLE_MS,
+                      BEFORE_WAIT_MS - (deps.clock.now().getTime() - captureStart),
+                    )
+                  : SETTLE_MS,
+              fixedTime,
+              // A before and an after keep the whole page and its text, which a post's one image is made from.
+              keepPage: request.kind === ScreenKind.Before || request.kind === ScreenKind.After,
+              signal,
+            })
           : Promise.reject(new Error("The app address changed or names 10db's own port"));
       const startedAt = deps.clock.now().getTime();
       let shot = await shoot(storageState);
@@ -835,7 +1029,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
         !redirectingRoutes.has(redirects)
       ) {
         signedInAgain = true;
-        if (!siteStands(site, project.id, port)) return skip('the app address changed');
+        if (!siteStands(site, project.id, port, task.id, request.passId))
+          return skip('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
         if (storageState === null) return skip('the browser could not be signed in again');
@@ -850,6 +1045,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
           outcome: shot.outcome,
           ms: deps.clock.now().getTime() - startedAt,
           bytes: shot.png?.length ?? 0,
+          settled: shot.settled,
+          ...(shot.settleReason === null ? {} : { settleReason: shot.settleReason }),
         },
         'took a picture',
       );
@@ -881,11 +1078,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
         viewport: target.viewport,
         theme: target.theme,
         png: shot.png,
+        settled: shot.settled,
+        settleReason: shot.settleReason,
+        pageTime: fixedTime.toISOString(),
+        motionCells: shot.motionCells,
+        fullPng: shot.fullPng,
+        ariaText: shot.ariaText,
       });
     }
     if (stopped()) return 0;
     const end = deps.state.now();
-    if (request.kind === ScreenKind.Before && wroteBefore(activityOf(task.id, end), end)) {
+    if (
+      request.kind === ScreenKind.Before &&
+      request.late !== true &&
+      wroteBefore(activityOf(task.id, end), end)
+    ) {
       log.info({ taskId: task.id }, 'dropped a before picture: the task wrote before it was taken');
       return 0;
     }
@@ -908,9 +1115,280 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (shots.length === 0) return skip('no page loaded cleanly');
     const keptSha = await keptShaOf(request, project);
     if (stopped()) return 0;
-    return shots.filter(
+    const kept = shots.filter(
       (screen) => keepScreen(deps.state, deps.dataDir, { ...screen, keptSha }) !== null,
     ).length;
+    if (request.kind === ScreenKind.After && kept > 0) judgeAfter(task.id);
+    return kept;
+  }
+
+  /**
+   * Makes the task's verdicts once its after capture ends and keeps them with its pictures. A page that
+   * never settled is asked once more first (`afterRetries`); after that its verdict is `unsettled`.
+   */
+  function judgeAfter(taskId: TaskId, final = false): void {
+    const verdicts = taskVerdicts(
+      listPairedScreenRowsWithText(db, taskId),
+      (path) => readFileSync(path),
+      afterWindow.get(taskId),
+    );
+    if (verdicts === null) return;
+    if (verdicts.routes.some((r) => r.verdict === PictureVerdict.Unsettled)) {
+      if (!final && !afterTried.has(taskId)) {
+        afterTried.add(taskId);
+        afterRetries.add(taskId);
+        return;
+      }
+    }
+    const since = afterWindow.get(taskId) ?? '';
+    afterTried.delete(taskId);
+    afterWindow.delete(taskId);
+    for (const r of verdicts.routes)
+      log.info(
+        {
+          taskId,
+          route: r.route,
+          verdict: r.verdict,
+          pixels: r.pixels,
+          clusters: r.clusters,
+          ...(r.reason === null ? {} : { reason: r.reason }),
+        },
+        'judged a picture',
+      );
+    if (!verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)) {
+      keepVerdict(taskId, verdicts, []);
+      return;
+    }
+    const done: Promise<void> = composeAndKeep(taskId, verdicts, since).finally(() => {
+      // Only this compose's own entry: a newer one for the task stays.
+      if (composing.get(taskId) === done) composing.delete(taskId);
+    });
+    composing.set(taskId, done);
+  }
+
+  /**
+   * Holds a composite's draw back while a before waits or loads (its task's launch waits on it, a composite's
+   * readers wait on nothing but this), at most `COMPOSITE_HOLD_MS`: the draw then shares the browser's one slot.
+   */
+  async function untilNoBefore(signal: AbortSignal): Promise<void> {
+    const isBefore = (r: CaptureRequest | null): boolean =>
+      r !== null && r.kind === ScreenKind.Before;
+    const until = deps.clock.now().getTime() + COMPOSITE_HOLD_MS;
+    while (
+      !signal.aborted &&
+      deps.clock.now().getTime() < until &&
+      (queue.waiting.some(isBefore) || isBefore(queue.loading))
+    )
+      await new Promise<void>((resolve) => {
+        deps.clock.setTimeout(resolve, COMPOSITE_HOLD_POLL_MS);
+      });
+  }
+
+  /** Keeps the verdict and the composites made with it in one write, and removes the files of those they replace. */
+  function keepVerdict(
+    taskId: TaskId,
+    verdicts: TaskVerdicts,
+    composed: readonly ComposedRoute[],
+  ): void {
+    const files: { composite: ComposedRoute; sha256: string; storedPath: string }[] = [];
+    let replaced: string[];
+    try {
+      for (const c of composed) files.push({ composite: c, ...writePicture(deps.dataDir, c.png) });
+      replaced = deps.state.write((ctx) => {
+        savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
+        return replacePictureComposites(
+          ctx,
+          taskId,
+          files.map(({ composite: c, sha256, storedPath }) => {
+            const size = pngSize(c.png) ?? { width: 0, height: 0 };
+            return {
+              afterId: c.afterId,
+              beforeId: c.beforeId,
+              route: c.route,
+              viewport: c.viewport,
+              theme: c.theme,
+              sha256,
+              storedPath,
+              size: c.png.length,
+              width: size.width,
+              height: size.height,
+              caption: c.caption,
+              alsoIn: c.alsoIn,
+            };
+          }),
+        );
+      });
+    } catch (error) {
+      for (const file of files) removeUnnamed(deps.state.db, deps.dataDir, file.sha256);
+      throw error;
+    }
+    for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
+  }
+
+  /**
+   * Draws the composites of the verdict's changed routes in the pictures browser and keeps them with the verdict.
+   * A composite that cannot be made leaves its route to the raw pair, and the verdict is kept either way, so
+   * no destination waits on a draw that failed.
+   */
+  async function composeAndKeep(
+    taskId: TaskId,
+    verdicts: TaskVerdicts,
+    since: string,
+  ): Promise<void> {
+    const abort = new AbortController();
+    nowRuns.add(abort);
+    let composed: ComposedRoute[] = [];
+    let composeStart = deps.clock.now().getTime();
+    try {
+      await untilNoBefore(abort.signal);
+      composeStart = deps.clock.now().getTime();
+      composed = await composeRoutes(
+        listPairedScreenRowsWithText(db, taskId),
+        verdicts,
+        since,
+        {
+          readSha: (sha256) => readFileSync(picturePath(deps.dataDir, sha256)),
+          draw: async (html, viewport) => {
+            const drawn = await deps.camera.drawHtml({
+              html,
+              viewport,
+              theme: ScreenTheme.Default,
+              signal: abort.signal,
+            });
+            return drawn.outcome === 'clean' && drawn.png !== null && pngSize(drawn.png) !== null
+              ? drawn.png
+              : null;
+          },
+        },
+        abort.signal,
+      );
+    } catch (error) {
+      if (!abort.signal.aborted)
+        log.warn({ taskId, err: errorText(error) }, 'no composite was made');
+    } finally {
+      nowRuns.delete(abort);
+    }
+    // A stop keeps nothing: start-up's catch-up draws it again.
+    if (abort.signal.aborted) return;
+    try {
+      keepVerdict(taskId, verdicts, composed);
+      log.info(
+        {
+          taskId,
+          composites: composed.length,
+          bytes: composed.reduce((sum, c) => sum + c.png.length, 0),
+          ms: deps.clock.now().getTime() - composeStart,
+        },
+        'composed the changed pictures',
+      );
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'the verdict was not kept with its composites');
+      // The verdict still ends: without composites, else as unsettled.
+      try {
+        keepVerdict(taskId, verdicts, []);
+      } catch (inner) {
+        log.warn({ taskId, err: errorText(inner) }, 'the verdict was not kept');
+        keepUnsettled(taskId);
+      }
+    }
+  }
+
+  /** Whether a capture of the task's after waits or loads. */
+  function afterQueued(taskId: TaskId): boolean {
+    const asked = (r: CaptureRequest | null): boolean =>
+      r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
+    return queue.waiting.some(asked) || queue.deferred.some(asked) || asked(queue.loading);
+  }
+
+  /**
+   * Ends a pending verdict: the task's pictures are judged as they are, and when that can't be done (a
+   * read that throws, nothing shot since the window) its newest after is `unsettled`, so no destination waits.
+   */
+  function finalVerdict(taskId: TaskId): void {
+    // A verdict being kept with its composites ends by itself.
+    if (composing.has(taskId)) return;
+    try {
+      judgeAfter(taskId, true);
+      if (composing.has(taskId)) {
+        // Started here, from start-up: nothing else announces it once its composites are kept.
+        void composing.get(taskId)?.then(() => {
+          try {
+            if (!stopping && getTask(db, taskId).passId == null) deps.onAfterCapture?.(taskId);
+          } catch (error) {
+            log.warn({ taskId, err: errorText(error) }, 'after capture not announced');
+          }
+        });
+        return;
+      }
+      if (!verdictPending(taskId)) return;
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'no verdict was made');
+    }
+    keepUnsettled(taskId);
+    afterTried.delete(taskId);
+    afterWindow.delete(taskId);
+  }
+
+  /** Keeps the task's newest after as `unsettled`, with no composites, so no destination waits. */
+  function keepUnsettled(taskId: TaskId): void {
+    try {
+      const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+      if (newest === undefined) return;
+      const replaced = deps.state.write((ctx) => {
+        savePictureVerdict(ctx, {
+          taskId,
+          afterId: newest.id,
+          routes: [
+            {
+              route: newest.route,
+              viewport: newest.viewport,
+              theme: newest.theme,
+              verdict: PictureVerdict.Unsettled,
+              beforeId: null,
+              afterId: newest.id,
+              reason: 'the verdict could not be made',
+              pixels: 0,
+              clusters: 0,
+            },
+          ],
+        });
+        return replacePictureComposites(ctx, taskId, []);
+      });
+      for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'no unsettled verdict could be kept');
+    }
+  }
+
+  /** Whether the task's newest after (taken since verdicts) has no verdict yet. */
+  function verdictPending(taskId: TaskId): boolean {
+    const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+    return (
+      newest !== undefined &&
+      newest.pageTime !== null &&
+      getPictureVerdict(db, taskId)?.afterId !== newest.id
+    );
+  }
+
+  /** Whether the task is owed an after: it has none, or its newest never settled and has no verdict. */
+  function afterOwed(taskId: TaskId): boolean {
+    const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+    if (newest === undefined) return true;
+    return !newest.settled && getPictureVerdict(db, taskId)?.afterId !== newest.id;
+  }
+
+  /**
+   * The date a page reads during a capture: the one its task's before read, so the pair agrees; else now.
+   */
+  function pageTimeFor(kind: ScreenKind, taskId: TaskId): Date {
+    if (kind === ScreenKind.After) {
+      const before = listPairedScreenRows(db, taskId).find(
+        (r) => r.kind === ScreenKind.Before && r.settled && r.pageTime !== null,
+      );
+      const time = before?.pageTime === null ? undefined : Date.parse(before?.pageTime ?? '');
+      if (time !== undefined && Number.isFinite(time)) return new Date(time);
+    }
+    return deps.clock.now();
   }
 
   /** The pass's state as last seen, and what moving out of it or into it means for the queue. */
@@ -1034,6 +1512,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (!runId.success) return;
       const run = getWorkstream(db, runId.data);
       const task = getTask(db, run.taskId);
+      if (run.batchId !== null && isLocalCopy(db, run.batchId)) askLateBefore(task);
       // A copy task's after is taken in the copy's own app when the project serves one per copy; with
       // none it waits for the batch to ship, when its change is in the shared app.
       if (
@@ -1179,7 +1658,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
       // A worktree's own preview answers already, its sign-in shared with the app's: cookies on this Mac's loopback span ports.
       const site =
         given === undefined
-          ? await resolveSite(ScreenKind.After, input.taskId ?? null, project, port, abort.signal)
+          ? await resolveSite(
+              ScreenKind.After,
+              input.taskId ?? null,
+              input.taskId === undefined ? null : passOfTask(db, input.taskId),
+              project,
+              port,
+              abort.signal,
+            )
           : { appUrl: given, copy: null };
       if (site === null) return none("the separate copy's own app did not come up");
       const { appUrl } = site;
@@ -1334,17 +1820,29 @@ export function startPictures(deps: PicturesDeps): Pictures {
   async function signInForPreview(projectId: ProjectId): Promise<PreviewSignInDto> {
     whileRunning();
     const project = getProject(db, projectId);
-    if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
     const port = listenPort ?? (await deps.daemonPort);
-    if (shootableAddress(project.id, port) === null)
-      return { ok: false, problem: APP_URL_IS_DAEMON };
-    if (project.devLoginCommand === null) return { ok: true, signedIn: false };
-    if (readStorageState(deps.dataDir, project.id) !== null) return { ok: true, signedIn: true };
+    // A live pass works in its own copy, so the Preview window signs in there; Your folder's app is
+    // the shared one.
+    const open = findOpenPass(db, projectId);
+    const copy = open === undefined ? null : copyOfPass(db, open.id);
+    // A pass with a copy that is not up yet has no app to sign in to: Your folder's is not its own.
+    if (open !== undefined && copy === null && passCopyFacts(db, open.id).copyId !== null)
+      return { ok: false, problem: "The pass's app is starting" };
+    if (copy?.appUrl == null) {
+      if (project.appUrl === null) return { ok: false, problem: 'The project has no app address' };
+      if (shootableAddress(project.id, port) === null)
+        return { ok: false, problem: APP_URL_IS_DAEMON };
+    } else if (onDaemon(copy.appUrl, port)) return { ok: false, problem: APP_URL_IS_DAEMON };
+    const copyId = copy?.copyId ?? null;
+    const site = copy?.appUrl == null ? undefined : { appUrl: copy.appUrl, copy };
+    if (project.devLoginCommand === null) return { ok: true, signedIn: false, copyId };
+    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
+      return { ok: true, signedIn: true, copyId };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
-      const state = await runSignIn(project, abort.signal);
-      if (state !== null) return { ok: true, signedIn: true };
+      const state = await runSignIn(project, abort.signal, site);
+      if (state !== null) return { ok: true, signedIn: true, copyId };
       return {
         ok: false,
         problem: abort.signal.aborted
@@ -1443,6 +1941,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const reported = reportedFor(ScreenKind.After, task, null, task.passId != null);
       if (pictureRoutes(project, task, reported).length === 0)
         return { kind: 'none', why: 'The task names no page to take a picture of' };
+      const asked = (r: CaptureRequest | null): boolean =>
+        r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
+      // Its verdict is made when the capture ends, so a task waits on its capture, not on its pictures.
+      if (queue.waiting.some(asked) || asked(queue.loading)) return { kind: 'wait' };
+      // An after whose verdict is not made yet is still owed to every destination.
+      if (verdictPending(taskId)) return { kind: 'wait' };
       if (hasTaskScreen(db, taskId, ScreenKind.After)) return { kind: 'none' };
       const localCopy = inLocalCopy(task);
       if (!takesPictures(project, task, reported, localCopy))
@@ -1455,15 +1959,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const batchId = localCopy ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;
       if (batchId !== null && getBatch(db, batchId).state !== BatchState.Shipped)
         return { kind: 'later' };
-      const asked = (r: CaptureRequest | null): boolean =>
-        r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
-      if (queue.waiting.some(asked) || asked(queue.loading)) return { kind: 'wait' };
       const failed = signInRecordOf(db, project.id);
       if (failed !== null) return { kind: 'skipped', reason: failed.problem };
       const browser = deps.camera.status();
       return browser.state === BrowserState.Refused
         ? { kind: 'skipped', reason: `The pictures browser is not available (${browser.problem})` }
-        : { kind: 'none', why: 'No capture of its page was asked or recorded' };
+        : {
+            kind: 'none',
+            why: noAfterWhy.has(taskId)
+              ? `No picture was taken: ${noAfterWhy.get(taskId) ?? ''}`
+              : 'No capture of its page was asked or recorded',
+          };
     },
     status(projectId) {
       const { appUrl } = getProject(db, projectId);
@@ -1505,6 +2011,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
         throw new NotFoundError('task screen', screenId);
       }
     },
+    async dropPass(passId) {
+      const running = current !== null && current.request.passId === passId ? current.done : null;
+      apply({ kind: 'pass_dropped', passId });
+      if (running === null) return;
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([
+        running,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, DROP_WAIT_MS);
+        }),
+      ]);
+      clearTimeout(timer);
+    },
     async stop() {
       stopping = true;
       unsubscribe();
@@ -1513,6 +2032,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       for (const abort of nowRuns) abort.abort();
       await Promise.allSettled([...checks.values()].map((c) => c.done));
       await current?.done;
+      await Promise.allSettled([...composing.values()]);
     },
   };
 }

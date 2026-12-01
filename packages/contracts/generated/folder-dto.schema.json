@@ -21,8 +21,6 @@
             "type": "string",
             "enum": [
               "lane",
-              "pass_open",
-              "pass_closed",
               "git_work",
               "chat_turn",
               "waiting_chat",
@@ -71,51 +69,11 @@
           "keepsChatOut"
         ]
       }
-    },
-    "limits": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "folder_git_until_merge"
-        ]
-      }
-    },
-    "limitPass": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "pendingOpen": {
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "waitsFor": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "name",
-            "waitsFor"
-          ]
-        },
-        {
-          "type": "null"
-        }
-      ]
     }
   },
   "required": [
     "projectId",
     "branch",
-    "holders",
-    "limits",
-    "limitPass",
-    "pendingOpen"
+    "holders"
   ]
 }

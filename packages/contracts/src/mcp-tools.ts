@@ -73,6 +73,7 @@ export const McpToolName = {
   RequestClaim: 'request_claim',
   InstallDependencies: 'install_dependencies',
   Commit: 'commit',
+  RestoreCommitted: 'restore_committed',
   RecordEvidence: 'record_evidence',
   WriteHandoff: 'write_handoff',
   CompleteStep: 'complete_step',
@@ -280,6 +281,12 @@ export const McpToolInputs = {
     riskTags: z.array(z.enum(['security', 'auth', 'migration', 'dependency'])).optional(),
     /** Set when the work must join a batch that is already running; a person decides that. */
     joinsRunningBatch: z.boolean().optional(),
+    needsFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        'For a new task: true when what you need is files only the builder has (a spec, an export, screenshots) rather than new work. Say in the body which files. The card then offers Attach Files, and what the builder attaches is placed read-only in .10db/attachments/ in your copy when the next session on your task starts, listed in its brief, with no permission card. Carry on with what you can meanwhile, and say in your handoff which files you asked for.',
+      ),
     prerequisite: z
       .boolean()
       .optional()
@@ -329,6 +336,16 @@ export const McpToolInputs = {
     watchpointNotes: WatchpointNotes.optional().describe(
       'One entry per file you changed that your brief says a watchpoint covers: { path, note } with your reason for the change, at most 400 characters. The builder reads it beside the changed lines.',
     ),
+  }),
+  restore_committed: z.object({
+    opId: OpId,
+    paths: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(200)
+      .describe(
+        'Repo-relative files in a hazard you changed and want back as they were last committed. Name each file, not a folder.',
+      ),
   }),
   record_evidence: z.object({
     opId: OpId,
@@ -532,6 +549,14 @@ export const McpToolOutputs = {
     alreadyCommitted: z.boolean(),
     /** The notes the call sent, echoed so the lane sees they were kept. */
     watchpointNotes: WatchpointNotes.default([]),
+  }),
+  restore_committed: z.object({
+    /** The files now back at their committed content (a file the commit lacks is removed). */
+    restored: z.array(z.string()),
+    /** The files left as they were, each with why. */
+    refused: z.array(z.object({ path: z.string(), reason: z.string() })),
+    /** What to do next. */
+    instruction: z.string(),
   }),
   record_evidence: z.object({ evidenceId: EvidenceId }),
   write_handoff: z.object({ handoffId: HandoffId, instruction: z.string() }),

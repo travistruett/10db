@@ -1,0 +1,46 @@
+# apps/daemon/src/radar
+
+- A Radar run (spec `docs/superpowers/specs/2026-11-30-10db-radar-design.md`, decision
+  `decisions/2026-11-30-a-radar-run-is-an-explore-owner-that-files-through-one-tool.md`) is an explore-engine owner
+  of `ConversationOwnerKind.Radar`. `runs.ts` is the lifecycle (start from Research It, the 30-minute deadline,
+  settle once, recover a restart's orphans), `owner.ts` the session (`radarHooks`: baselines, the packed Knowledge
+  and the report rules as the first message), `judge-call.ts` its PreToolUse (reads and web as a Plan session's
+  are judged; everything else refused), `launch.ts` the capable-tier launch, `search-mode.ts` the pure account to
+  web table.
+- The first line of a run's first message is `radarStarterLine(input)` (`Radar run: <first 60 characters>`); the
+  fake adapter's script book keys on it.
+- `file_report` is `RadarSessionTools.fileReport`, served by `mcp/server.ts` to a Radar conversation only. A
+  report naming a project the run does not read is refused so the agent can fix it.
+- `triage.ts` is the finding's actions: each makes its record (a Board task through `createTask`, a decision or a
+  principle with `via: 'radar'`, a Plan chat) and then moves the finding in its own write; a finding that is not
+  open or discussing is a 409. `finding-text.ts` renders the finding as the task's Markdown and holds
+  `findingTaskDefaults`, the one place a task's title, criteria and area come from when the builder changes none.
+- A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
+  open.
+- A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
+- A topic (`topics.ts`) is a draft until saved. New Topic's chat is a Plan chat whose first line is
+  `New Topic draft` (`topic-draft.ts`); `get_topic_draft` and `update_topic_draft` are offered only to the chat
+  linked to a draft (`isTopicDraftChat` in `mcp/server.ts`, and the handlers check it again). A topic run is a
+  Radar run with a `topicId`: its first message adds the topic's brief and, inside the untrusted fence, the last
+  report's claims, open Watch findings and `not_doing` findings (`topic-message.ts`), and the topic's `reads` join
+  each baseline.
+- `schedule.ts` is one timer at the earliest `nextDueAt` of an active topic; `rhythm.ts` is the pure next-due rule.
+  A topic due at daemon start runs once and its next time moves on from now. A topic whose run is still going is
+  skipped; one held by the project's daily ceiling tries again the next day at its time (decision
+  `decisions/2026-11-30-a-scheduled-radar-run-is-held-by-the-daily-ceiling-and-runs-once-after-a-restart.md`).
+- A run's cap counts the session's uncached input, cache writes and output tokens as the engine reports them
+  (`ExploreLaunch.usage`), and stops the run past the topic's cap, else Settings › Radar's. There is no dollar cap.
+- A Radar run's conversation is readable through `/conversations/:id` (state, items and live) so a report can show
+  it; it still takes no message.
+- `read-paths.ts` refuses a topic's reads (and `judge-call.ts` a run's Read, Grep and Glob targets) that name a key, credential or
+  secret file or git's own files; a broad Grep is allowed.
+- A Radar run's reads are checked by name, not by content: `read-paths.ts` (`targetRefused`) refuses a literal path
+  or a glob that can reach a key, credential or secret file (a glob that is not broad is matched, ignoring case and
+  with dot names, against one sample of each kind; a broad glob is every segment wildcard-only or literal, such as
+  `**` or `src/**`; extglob syntax is refused). Codex reads files through a shell by name only
+  (`shell-reads.ts`): one simple command of `cat`, `head -n N`, `tail -n N`, `ls -la1` or `wc -lwc`, over relative
+  paths with no glob characters. Codex searches the project with the baseline, which carries each project's key
+  files. A denylist of shell arguments cannot be made safe (a flag, a glob or a `rev:path` argument reaches one more
+  way each time), so grep, find, sed and git are not on the list. Residual: a broad Grep with no path can still
+  match lines inside a tracked key file. The web call that could carry it out is judged on Claude, but not on
+  Codex, whose search runs at OpenAI.

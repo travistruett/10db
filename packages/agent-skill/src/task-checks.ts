@@ -1,4 +1,11 @@
-import { AreaName, TaskInput, TaskPatch, type TaskKind } from '@10db/contracts';
+import {
+  AreaName,
+  DeferredProof,
+  deferredProof,
+  TaskInput,
+  TaskPatch,
+  type TaskKind,
+} from '@10db/contracts';
 import type { z } from 'zod';
 import type { KindView, ProjectView, TaskView } from './api-views';
 
@@ -60,6 +67,25 @@ export function draftProblems(
     if (!taskIds.has(d)) out.push(`dependsOn: ${d} isn't a task in this project`);
   }
   return out;
+}
+
+/**
+ * One warning for each acceptance criterion of a draft that no lane can prove before the merge: it is about the
+ * pull request's checks, or about later runs or a later measurement. Such a criterion is not refused; 10db
+ * settles the first from the pull request and turns the second into a dated reminder, and neither is a card.
+ */
+export function deferredCriterionWarnings(draft: unknown): string[] {
+  if (typeof draft !== 'object' || draft === null || !('acceptanceCriteria' in draft)) return [];
+  const criteria: unknown[] = Array.isArray(draft.acceptanceCriteria)
+    ? draft.acceptanceCriteria
+    : [];
+  return criteria.flatMap((c) => {
+    const kind = typeof c === 'string' ? deferredProof(c) : null;
+    if (kind === null) return [];
+    return kind === DeferredProof.Later
+      ? `"${String(c)}" can only be shown by later runs or a later measurement, so no lane can prove it before the merge: 10db will note it as a reminder on the task, not ask you. Put what a lane can check now in the criteria, and the later check in the description.`
+      : `"${String(c)}" is about the pull request's checks, which 10db reads itself: it will not be asked as a card. Say what the lane can check now instead.`;
+  });
 }
 
 /** Every reason a patch would not apply: TaskPatch's own rules and the live kinds. Empty when it is fine. */

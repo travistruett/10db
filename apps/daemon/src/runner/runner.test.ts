@@ -31,6 +31,7 @@ import {
   REVERT_COMMIT_LINE,
   ToolAccess,
   TRUST_DEFAULTS,
+  Urgency,
   WatchpointChoice,
   WatchpointFileStatus,
   WatchpointLoudness,
@@ -113,7 +114,13 @@ import { createQueueWaits, createScheduler } from '../scheduler';
 import { startTaskWithPlan } from '../team';
 import { setProjectLiveSystems } from '../trust';
 import { createInboxService } from '../inbox';
-import { announceWatchpointReading, applyReadAllowedAnswer, projectReadActs } from '../watchpoints';
+import {
+  announceWatchpointReading,
+  applyReadAllowedAnswer,
+  newestWatchpointRow,
+  projectReadActs,
+  raiseLookCard,
+} from '../watchpoints';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
@@ -2717,6 +2724,78 @@ describe('flows', () => {
     engine.launch(workstream.id); // the second gate passed; review again
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('DONE');
+  });
+
+  describe('when a review warns of a watched file', () => {
+    const PROMPT = 'src/api/prompts/a.txt';
+    const warnedApproval = (opId: string) => ({
+      do: 'mcp' as const,
+      tool: 'complete_step',
+      args: {
+        opId,
+        summary: 'Looks right.',
+        verdict: 'approve',
+        watchpointNotes: [{ path: PROMPT, note: '⚠ the prompt now contradicts the rule above it' }],
+      },
+    });
+    const prompting = (opId: string, content: string) => [
+      write(PROMPT, content),
+      commit(opId, [PROMPT]),
+      turn,
+    ];
+    const lookCards = () =>
+      listInbox(engine.store.db, { states: ['OPEN'] }).filter(
+        (item) => item.kind === InboxKind.Watchpoint,
+      );
+
+    it('sends the work back with the warning while its rounds last, with no Look card, then raises one that leads with it at the limit', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          prompting('op-flow-0601', 'one'),
+          [warnedApproval('op-flow-0602'), turn],
+          prompting('op-flow-0603', 'two'),
+          [warnedApproval('op-flow-0604'), turn],
+        ],
+      });
+      engine.state.write((ctx) =>
+        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 1 }] }),
+      );
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      engine.launch(workstream.id); // the review approves with a warning: a round is left, so it is sent back
+      await engine.runner.idle();
+      const [first] = step(workstream.id, 1)?.earlier ?? [];
+      expect(step(workstream.id, 1)?.sentBack).toBe(1);
+      expect(first).toMatchObject({ verdict: 'reject' });
+      expect(first?.summary).toContain(
+        `1. WARNING ${PROMPT}: the prompt now contradicts the rule above it`,
+      );
+      expect(engine.adapter.prompts[2]?.prompt).toContain('the prompt now contradicts the rule');
+      expect(lookCards()).toEqual([]);
+      await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
+      // The second review warns again with no round left: the work ships, and its one card leads with the warning.
+      expect(ws(workstream.id).state).toBe('DONE');
+      const [card, ...rest] = lookCards();
+      expect(rest).toEqual([]);
+      const lead = new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`);
+      expect(card?.body).toMatch(lead);
+      // The shipper refreshes the card once the pull request is open (`ensureHeldCards`): it keeps the lead.
+      engine.state.write((ctx) => {
+        const task = getTask(ctx.tx, workstream.taskId);
+        raiseLookCard(ctx, {
+          workstreamId: workstream.id,
+          projectId: task.projectId,
+          taskTitle: task.title,
+          detail: newestWatchpointRow(listEvidence(ctx.tx, workstream.id))?.detail ?? null,
+          landing: null,
+        });
+      });
+      const [refreshed, ...others] = lookCards();
+      expect(others).toEqual([]);
+      expect(refreshed?.body).toMatch(lead);
+      expect(refreshed?.urgency).toBe(Urgency.High);
+    });
   });
 
   const noVerdict = [turn, { do: 'await_message' as const, contains: RESULT_NUDGE }, turn];
@@ -6629,7 +6708,11 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
    * resolved, which is when the lane's merge session has run; `beforeGate` leaves them, as it does for a
    * session that can resolve them, and the hazard's own base merge only holds the claim back.
    */
-  async function conflicting(areas: string[], script: FakeScriptBook['Alpha']) {
+  async function conflicting(
+    areas: string[],
+    script: FakeScriptBook['Alpha'],
+    answer: BaseUpdate = conflicted,
+  ) {
     let resolved = false;
     const asks: string[] = [];
     const takes: string[] = [];
@@ -6645,7 +6728,7 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
         if (resolved) return Promise.resolve({ kind: 'up_to_date', note: null });
         // The merge session that follows resolves the markers.
         resolved = given?.inSession === true;
-        return Promise.resolve(conflicted);
+        return Promise.resolve(answer);
       },
       gate: (_batchId, _signal, go) => go(),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
@@ -6711,6 +6794,51 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
     expect(ws(workstream.id).state).toBe('DONE');
     // The claim was refused once, then the merge session's own request_claim found the base in.
     expect(takes).toEqual(['held', 'ready']);
+  });
+
+  it("stops a run once, with a card naming the files, when the base can't be laid out as markers, instead of repeating its rounds", async () => {
+    const claim = {
+      do: 'mcp' as const,
+      tool: 'request_claim',
+      args: { opId: 'op-claim-mig', kind: 'hazard', name: 'migrations', reason: 'a migration' },
+    };
+    const notMerged: BaseUpdate = {
+      kind: 'not_merged',
+      note: 'origin/main conflicts with this branch, so this gate ran without its newer commits',
+      held: { reason: 'conflict', paths: ['accounts/money.py', 'gone.txt'] },
+    };
+    const { workstream, asks } = await conflicting(
+      ['api'],
+      [
+        [
+          claim,
+          { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-claim-handoff', 'Migration') },
+          turn,
+        ],
+        [turn],
+      ],
+      notMerged,
+    );
+    // One session, no merge step, no second round.
+    expect(engine.adapter.prompts).toHaveLength(1);
+    expect(asks).toEqual(['{"inSession":true}']);
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'base_not_merged' });
+    expect(ws(workstream.id).failureReason).toContain('accounts/money.py, gone.txt');
+    expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
+    const cards = listInbox(engine.store.db, { states: ['OPEN'] });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.body).toContain('accounts/money.py, gone.txt');
+  });
+
+  it('stops a run that holds the hazard from its start before any session starts, when the base cannot be laid out as markers', async () => {
+    const { workstream } = await conflicting(['api', 'migrations'], [[turn], [turn]], {
+      kind: 'not_merged',
+      note: 'origin/main conflicts with this branch',
+      held: { reason: 'conflict', paths: ['methods/hooks.py'] },
+    });
+    expect(engine.adapter.prompts).toHaveLength(0);
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'base_not_merged' });
+    expect(listInbox(engine.store.db, { states: ['OPEN'] })).toHaveLength(1);
   });
 });
 

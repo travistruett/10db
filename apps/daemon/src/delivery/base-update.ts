@@ -12,7 +12,7 @@ import {
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
-import { SecretHandling, type BranchMerge, type ResolvedConflict } from '../git';
+import { SecretHandling, within, type BranchMerge, type ResolvedConflict } from '../git';
 import { batchBaseRef } from './base-ref';
 import {
   baseCards,
@@ -57,7 +57,7 @@ import {
 } from './notices';
 import { mergeRef, startRef } from './start-refs';
 import { PNPM_LOCKFILE, raiseInstallHostCards } from './worktree-dependencies';
-import { generatedIn, MIGRATIONS_DIR, type Regeneration } from './worktree-generated';
+import { generatedFor, MIGRATIONS_DIR, type Regeneration } from './worktree-generated';
 
 /**
  * What 10db keeps (`Git.keepNote`, at `mergeRef`) while a base merge's conflict markers wait for a
@@ -117,8 +117,9 @@ export type BaseUpdate =
    */
   | { readonly kind: 'unregenerated'; readonly head: string; readonly note: string }
   /**
-   * The gate tests the branch as it is; `note` says why. `held`, asked for the migrations hazard or
-   * for a pull request only, says what in the branch kept the base out.
+   * The gate tests the branch as it is; `note` says why. `held`, asked for the migrations hazard, for
+   * a pull request or by a caller that can send a session to resolve conflicts (`inSession`) only,
+   * says what in the branch kept the base out.
    */
   | { readonly kind: 'not_merged'; readonly note: string; readonly held?: BaseHeld }
   /**
@@ -694,7 +695,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       return notCarried(tag, reason, generated.logPath, restored);
     }
     const regenerated = (await ctx.git.changedPaths(path)).filter((file) =>
-      dirs.some((dir) => file.startsWith(dir)),
+      dirs.some((dir) => within(dir, file)),
     );
     // A secret file in a generated folder is never committed: it stays in the copy, named in the log.
     const secret = new Set(await ctx.git.secretPaths(path, regenerated));
@@ -720,9 +721,13 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       problem,
       renumbered: carried.renumbered,
     });
-    // Each directory conflicted, so the branch's version of it differs from the base's, which the
-    // merge took: one the generators left as it was has lost the branch's changes there.
-    const same = dirs.filter((dir) => !changed.some((file) => file.startsWith(dir)));
+    // Each of 10db's own directories conflicted, so the branch's version of it differs from the base's,
+    // which the merge took: one the generators left as it was has lost the branch's changes there. A
+    // path the project declared is not held to that: the command rebuilds it from the merged sources,
+    // and those may legitimately give the base's output.
+    const same = dirs.filter(
+      (dir) => !project.generatedPaths.includes(dir) && !changed.some((file) => within(dir, file)),
+    );
     if (same.length > 0)
       return done({
         why: `regenerating changed nothing in ${named(same)}, so the batch's own changes there are gone from it`,
@@ -1238,7 +1243,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     const context = migrationsFor === undefined ? {} : { migrationsFor };
     const forPullRequest = options.forPullRequest === true;
     const holding = (held: BaseHeld) =>
-      migrationsFor === undefined && !forPullRequest ? {} : { held };
+      migrationsFor === undefined && !forPullRequest && options.inSession !== true ? {} : { held };
     const origin = baseOf(batch);
     // An earlier gate merged the base and left markers: the merge stands, and what is left is whether
     // a session has resolved them.
@@ -1263,9 +1268,12 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     }
     let merged: BranchMerge;
     try {
-      // Only the directories the project's own packages make, on the branch and on the base: in any
-      // other project the same paths are just files.
-      const generated = await generatedIn(ctx.git, path, [`refs/heads/${branch}`, from]);
+      // The directories the project's own packages make, on the branch and on the base (in any other
+      // project the same paths are just files), and the paths the project declares.
+      const generated = await generatedFor(ctx.git, getProject(db, batch.projectId), path, [
+        `refs/heads/${branch}`,
+        from,
+      ]);
       merged = await ctx.git.mergeIntoBranch({
         repo: path,
         branch,

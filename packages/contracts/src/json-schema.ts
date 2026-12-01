@@ -10,6 +10,7 @@ import {
 import { TaskDesignCheckDto } from './design-check';
 import { TaskSessionDto } from './task-session';
 import { TaskFileDto, TaskMessageDto, TaskMessageInput, TaskThreadDto } from './task-thread';
+import { TaskAttachmentDto, TaskLinkDto, TaskLinkInput } from './task-attachments';
 import {
   ChatCreateInput,
   ChatDto,
@@ -48,7 +49,6 @@ import {
   PassCheckDetail,
   PassDto,
   PassOpenedDto,
-  PassOpenResponse,
   PassOpenRequest,
   PassTurnDto,
   PassViewDto,
@@ -215,6 +215,30 @@ import { HandoffInput } from './handoff';
 import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
 import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
+import {
+  RadarSearchDto,
+  RadarSettingsDto,
+  RadarSearchStatusDto,
+  ResearchTopicChangedData,
+  ResearchTopicDetailDto,
+  ResearchTopicListDto,
+  ResearchTopicPatch,
+  StartTopicDraftBody,
+} from './research-topics';
+import {
+  FileReportInput,
+  FindingDiscussBody,
+  FindingNotDoingBody,
+  FindingPrincipleBody,
+  FindingTaskBody,
+  FindingTriageDto,
+  ResearchFindingChangedData,
+  ResearchRunChangedData,
+  ResearchRunDetailDto,
+  ResearchRunListDto,
+  StartResearchRunBody,
+  TaskRadarFindingDto,
+} from './research';
 import {
   ConnectReviewRouterBody,
   ReviewLinkChangedData,
@@ -435,6 +459,26 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'review-send': ReviewSend,
   'review-note': ReviewNote,
   'review-link-changed-data': ReviewLinkChangedData,
+  'file-report-input': FileReportInput,
+  'start-research-run-body': StartResearchRunBody,
+  'research-run-detail-dto': ResearchRunDetailDto,
+  'research-run-list-dto': ResearchRunListDto,
+  'finding-task-body': FindingTaskBody,
+  'finding-not-doing-body': FindingNotDoingBody,
+  'finding-discuss-body': FindingDiscussBody,
+  'finding-principle-body': FindingPrincipleBody,
+  'finding-triage-dto': FindingTriageDto,
+  'task-radar-finding-dto': TaskRadarFindingDto,
+  'research-run-changed-data': ResearchRunChangedData,
+  'research-finding-changed-data': ResearchFindingChangedData,
+  'research-topic-detail-dto': ResearchTopicDetailDto,
+  'research-topic-list-dto': ResearchTopicListDto,
+  'research-topic-patch': ResearchTopicPatch,
+  'start-topic-draft-body': StartTopicDraftBody,
+  'research-topic-changed-data': ResearchTopicChangedData,
+  'radar-settings-dto': RadarSettingsDto,
+  'radar-search-status-dto': RadarSearchStatusDto,
+  'radar-search-dto': RadarSearchDto,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,
@@ -717,6 +761,9 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'plan-record-page': PlanRecordPage,
   'task-plan-context-dto': TaskPlanContextDto,
   'task-file-dto': TaskFileDto,
+  'task-attachment-dto': TaskAttachmentDto,
+  'task-link-dto': TaskLinkDto,
+  'task-link-input': TaskLinkInput,
   'task-message-dto': TaskMessageDto,
   'task-message-input': TaskMessageInput,
   'task-thread-dto': TaskThreadDto,
@@ -733,7 +780,6 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pass-check-detail': PassCheckDetail,
   'pass-open-request': PassOpenRequest,
   'pass-opened-dto': PassOpenedDto,
-  'pass-open-response': PassOpenResponse,
   'take-out-result-dto': TakeOutResultDto,
   'pass-abandoned-dto': PassAbandonedDto,
   'shared-choice': SharedChoice,

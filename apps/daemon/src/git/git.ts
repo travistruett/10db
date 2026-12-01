@@ -13,8 +13,7 @@ import { lstat, readdir, rm } from 'node:fs/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
-import { BRANCH_PREFIX, InvalidError } from '@10db/contracts';
-import { z } from 'zod';
+import { InvalidError } from '@10db/contracts';
 import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
@@ -51,6 +50,7 @@ import { GitError, runGit, runGitCapped, type RunOptions } from './run';
 import { listedSecrets, SecretHandling, secretRefusal, secretsAmong } from './secret-paths';
 import { GitTrustError, GitTrustFailure, type GitTrustDetail } from './trust-error';
 import { embeddedRepository, GitMode, isGitComponent } from './worktree-files';
+import { within } from './generated-path';
 import { handMadeWorktreeFolders } from './hand-made-folder';
 import { lockedOwner, parseWorktreeList, type WorktreeEntry } from './worktree-list';
 
@@ -65,24 +65,6 @@ export const BASE_TRAILER = '10db-Base';
 const OP_TRAILER_LINE = new RegExp(`^${OP_TRAILER}:`, 'm');
 const OP_SEARCH_DEPTH = 200;
 const OBJECT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-
-/** One record of `diff-index --raw`, as git printed it. */
-const IndexChange = z.object({
-  path: z.string().min(1),
-  mode: z.string().regex(/^[0-7]{6}$/),
-  blob: z.string().regex(OBJECT_ID),
-  status: z.string().min(1),
-});
-
-/** What a pass's dirt commit records, as `log` printed its parent and trailers. */
-const PassDirtTrailers = z.object({
-  startSha: z.string().regex(OBJECT_ID),
-  branch: z
-    .string()
-    .startsWith(BRANCH_PREFIX)
-    .regex(/^[^,\s]+$/),
-  returnBranch: z.string().regex(/^[^,\s]+$/),
-});
 
 /**
  * Config on every daemon git call beside `DAEMON_GIT_CONFIG`: no attributes file, git's own checks on
@@ -100,6 +82,16 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
 
 /** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
 export const UNLISTED_WORKTREE = 'git lists no worktree there';
+
+/**
+ * The folder a copy's app command keeps its run state in (`.tendb-run-$TENDB_COPY_ID` at the copy's root).
+ * It must sit in the copy, the one place both the app command and its teardown can write, and is 10db's
+ * own, so the status reads leave it untracked and unlisted rather than call the copy changed.
+ */
+export const COPY_RUN_FOLDER_PREFIX = '.tendb-run-';
+
+const isCopyRunState = (code: string, path: string): boolean =>
+  code === '??' && path.startsWith(COPY_RUN_FOLDER_PREFIX);
 
 /** `removeWorktree` was asked to remove a path that is not a worktree 10db made. */
 export class WorktreeNotOursError extends Error {
@@ -335,70 +327,6 @@ export interface MergedCommitInput {
   readonly message: string;
 }
 
-export interface PassBranchInput {
-  readonly repo: string;
-  /** The pass's branch to make at HEAD's commit; it must not exist yet. */
-  readonly branch: string;
-  /** Where the commit holding the folder's dirt is kept: a new ref under `refs/10db/`. */
-  readonly dirtRef: string;
-  readonly message: string;
-}
-
-/** What a pass's dirt commit says of where the pass opened, read back from its ref. */
-export interface PassDirtRecord {
-  /** The ref that keeps the commit, `refs/10db/passes/<pass id>/dirt`. */
-  readonly ref: string;
-  /** The pass's branch, under `10db/`. */
-  readonly branch: string;
-  /** The branch HEAD named when the pass opened. */
-  readonly returnBranch: string;
-  /** The commit the pass opened at: the dirt commit's parent. */
-  readonly startSha: string;
-}
-
-/** The trailers a dirt commit carries, so a pass a stop left with no row can be taken back. */
-const PASS_BRANCH_TRAILER = '10db-Pass-Branch';
-const RETURN_BRANCH_TRAILER = '10db-Return-Branch';
-
-/** What git leaves in a worktree's git dir while an operation waits for the builder to finish it. */
-const OPERATIONS_IN_PROGRESS = [
-  { entry: 'MERGE_HEAD', what: 'a merge', end: 'git merge --continue or git merge --abort' },
-  {
-    entry: 'CHERRY_PICK_HEAD',
-    what: 'a cherry-pick',
-    end: 'git cherry-pick --continue or git cherry-pick --abort',
-  },
-  { entry: 'REVERT_HEAD', what: 'a revert', end: 'git revert --continue or git revert --abort' },
-  { entry: 'rebase-merge', what: 'a rebase', end: 'git rebase --continue or git rebase --abort' },
-  { entry: 'BISECT_LOG', what: 'a bisect', end: 'git bisect reset' },
-  {
-    entry: 'rebase-apply',
-    what: 'a rebase or git am',
-    end: 'git rebase --continue, git am --continue, or their --abort',
-  },
-] as const;
-
-/** An operation git left waiting for the builder: what it is, and how to finish or stop it. */
-export interface OperationInProgress {
-  readonly what: string;
-  readonly end: string;
-}
-
-/** Where `openPassBranch` found the folder, and what in it differed from that commit. */
-export interface PassBranch {
-  /** The branch HEAD named. */
-  readonly returnBranch: string;
-  /** The commit it was at, where the pass's branch now is. */
-  readonly startSha: string;
-  /**
-   * Every path whose content on disk differs from `startSha`, untracked ones git doesn't ignore
-   * included, sorted, with the blob of its content on disk; null for a file deleted from the folder.
-   */
-  readonly dirt: readonly { readonly path: string; readonly blob: string | null }[];
-  /** The unsigned commit on `startSha` whose tree holds that dirt, kept at `dirtRef`. */
-  readonly dirtCommit: string;
-}
-
 /** HEAD does not name the pass's branch, so the folder's files are not the pass's to keep. */
 export class PassFolderOffBranchError extends Error {
   override readonly name = 'PassFolderOffBranchError';
@@ -548,8 +476,8 @@ export interface MergeIntoBranchInput {
   readonly message: string;
   /**
    * Settle conflicts instead of stopping at them. Text files where each side only added lines at the
-   * same place keep both; a conflict in a directory of `generated` (paths ending in `/`) takes the
-   * base's version of the directory. Anything else, such as two edits of one line, a deletion, a
+   * same place keep both; a conflict in a path of `generated` takes the base's version of it: the
+   * whole directory for a path ending in `/`, else that one file, however large. Anything else, such as two edits of one line, a deletion, a
    * binary file or a lockfile, still stops the merge. Without it every conflict does.
    * `generatedHeld`, for a caller that can't regenerate now, leaves every conflict in a directory of
    * `generated` a conflict for that reason instead: a generated file is never merged by line.
@@ -721,6 +649,14 @@ export interface Git extends ChatGit {
    */
   restoreDirs(repo: string, dirs: readonly string[]): Promise<string[]>;
   /**
+   * Puts a pass's copy back to `start`: HEAD back on the copy's own `branch` (whatever the session switched it
+   * to, no other ref moves), that branch at `start` (compare-and-swap on the value read, so a ref that moved
+   * meanwhile fails), the index and every tracked file as that commit has them, and every untracked file
+   * removed, ignored ones included, except the `keep` paths (root-anchored directories the cut seeded). Runs
+   * nothing from the repository; only the copy's own checkout is read or written.
+   */
+  restoreCopy(repo: string, branch: string, start: string, keep: readonly string[]): Promise<void>;
+  /**
    * The files changed since `base`, committed or not, sorted and unique. With `without`, the base
    * branch's ref, a commit it holds is left out, and of a merge only the files it changed against
    * every parent count: what a merge or fast-forward of the base brought in is not listed, while a
@@ -763,8 +699,6 @@ export interface Git extends ChatGit {
   lastChangedAt(repo: string, globs: readonly string[]): Promise<string | null>;
   /** When commit `rev` was committed, as an ISO time in UTC; null when `rev` names no commit. */
   commitTimeOf(repo: string, rev: string): Promise<string | null>;
-  /** The merge, cherry-pick, revert, rebase or `git am` waiting in the worktree, or null. */
-  operationInProgress(repo: string): Promise<OperationInProgress | null>;
   /** Filters the tree at `rev`, or the checkout's own attributes, ask for; empty when none. */
   filtersIn(repo: string, rev: string): Promise<{ path: string; filter: string }[]>;
   /**
@@ -851,32 +785,6 @@ export interface Git extends ChatGit {
    * text, holds none.
    */
   conflictMarkers(repo: string, paths: readonly string[], rev?: string): Promise<string[]>;
-  /**
-   * Opens a Workbench pass in the checkout: records every path that differs from HEAD's commit, its
-   * content written as git objects held by an unsigned commit at `dirtRef`, then makes `branch` at
-   * that commit and points HEAD at it. No file and no index entry is written, so uncommitted work stays
-   * as it is. Refused on a detached HEAD, a HEAD with no commit, a branch or ref that already exists,
-   * and when HEAD moved meanwhile, which leaves nothing behind.
-   */
-  openPassBranch(input: PassBranchInput): Promise<PassBranch>;
-  /**
-   * Takes back an `openPassBranch` nothing was built on: while HEAD names `branch` and both it and
-   * `returnBranch` are still at `startSha`, HEAD names `returnBranch` again and `branch` and `dirtRef`
-   * go; when `branch` was never made, only `dirtRef` goes. No file is written. Anything else is left
-   * as it is, and the answer says whether it was undone.
-   */
-  undoPassBranch(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly returnBranch: string;
-    readonly startSha: string;
-    readonly dirtRef: string;
-  }): Promise<boolean>;
-  /**
-   * Every pass dirt commit kept under `refs/10db/passes/`, with the branches its trailers name; one
-   * whose trailers or parent don't read as `openPassBranch` writes them is left out.
-   */
-  passDirtRecords(repo: string): Promise<PassDirtRecord[]>;
   /**
    * Keeps a pass task's work (spec §9.1), under the repo lock: an unsigned commit whose tree is the
    * branch's tip with `paths` as the folder has them (ignored files and secret files never: a secret
@@ -1237,6 +1145,22 @@ export interface Git extends ChatGit {
   ): Promise<boolean>;
   /** The commit `refs/remotes/origin/<branch>` is at; null when there is no such ref. */
   trackingTip(repo: string, branch: string): Promise<string | null>;
+  /**
+   * The other refs that hold commit `sha` in their history, as `heads/<name>` and `origin/<name>`,
+   * sorted: every local branch and remote-tracking ref except local branch `branch`, its own
+   * `origin/<branch>` (which a deleted remote branch leaves stale) and origin's `HEAD` alias.
+   * Empty when nothing but `branch` has it.
+   */
+  refsHolding(repo: string, sha: string, branch: string): Promise<string[]>;
+  /**
+   * The commits of local branch `branch` that no other ref holds (the refs `refsHolding` counts),
+   * oldest first, each with its subject: what deleting the branch would lose. Empty when the branch
+   * is missing or wholly held elsewhere.
+   */
+  commitsOnlyOn(
+    repo: string,
+    branch: string,
+  ): Promise<{ readonly sha: string; readonly subject: string }[]>;
   /**
    * Where local branch `branch` is in use: the main checkout or a worktree that has it checked out,
    * or is rebasing or bisecting it (which leaves it detached). Null when none is.
@@ -2021,7 +1945,8 @@ export function createGit(opts: GitOptions = {}): Git {
     return out
       .split('\0')
       .filter(Boolean)
-      .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
+      .map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }))
+      .filter((entry) => !isCopyRunState(entry.code, entry.path));
   }
 
   async function changes(c: Pinned, only?: readonly string[]): Promise<string[]> {
@@ -2519,6 +2444,32 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   /**
+   * The full names of the local branches and remote-tracking refs, less local branch `branch`, its
+   * `origin/<branch>` and origin's `HEAD` alias, that hold `sha` in their history (every one when
+   * `sha` is not given).
+   */
+  async function otherRefs(c: Pinned, branch: string, sha?: string): Promise<string[]> {
+    if (sha !== undefined && !OBJECT_ID.test(sha))
+      throw new GitError(['for-each-ref', sha], `${sha} is not a commit id`, null);
+    const own = new Set([
+      `refs/heads/${branch}`,
+      `refs/remotes/origin/${branch}`,
+      'refs/remotes/origin/HEAD',
+    ]);
+    const out = await git(c, [
+      'for-each-ref',
+      '--format=%(refname)',
+      ...(sha === undefined ? [] : [`--contains=${sha}`]),
+      'refs/heads',
+      'refs/remotes',
+    ]);
+    return out
+      .split('\n')
+      .filter((ref) => ref !== '' && !own.has(ref))
+      .sort();
+  }
+
+  /**
    * The tree that merges `theirs` into `ours`, and the files that conflict (none when it merged
    * cleanly). merge-tree writes objects only: no file, index, ref or hook, and with no attributes no
    * merge driver. It exits 1 on a conflict, listing the conflicted files after the tree.
@@ -2590,7 +2541,18 @@ export function createGit(opts: GitOptions = {}): Git {
     const base = sides.get(1);
     const ours = sides.get(2);
     const theirs = sides.get(3);
-    if (!base) return { reason: 'both sides added this file' };
+    if (!base) {
+      // Git writes a file both sides added into the merged tree with its markers, as it does a file both
+      // changed, so a session can resolve it when it is a text file of one kind on both sides.
+      const showable =
+        ours?.mode !== undefined &&
+        ours.mode === theirs?.mode &&
+        REGULAR_FILE_MODES.includes(ours.mode) &&
+        (await mergeableText(c, tree, path)) !== null;
+      return showable
+        ? { reason: 'both sides added this file', markers: true }
+        : { reason: 'both sides added this file' };
+    }
     if (!ours || !theirs) return { reason: 'one side deleted this file and the other changed it' };
     if (
       ours.mode !== theirs.mode ||
@@ -2658,7 +2620,7 @@ export function createGit(opts: GitOptions = {}): Git {
     const merged: { path: string; oid: string; mode: string }[] = [];
     const dirs = new Set<string>();
     for (const [path, found] of [...sides].sort(([a], [b]) => byPath(a, b))) {
-      const dir = generated.find((prefix) => path.startsWith(prefix));
+      const dir = generated.find((declared) => within(declared, path));
       if (dir !== undefined && generatedHeld !== undefined) {
         unresolved.push({ path, reason: generatedHeld });
         continue;
@@ -2679,6 +2641,11 @@ export function createGit(opts: GitOptions = {}): Git {
     if (unresolved.length > 0 && !marking) return { kind: 'unresolved', unresolved };
     const regenerate: { dir: string; dropped: string[] }[] = [];
     for (const dir of [...dirs].sort()) {
+      if (!dir.endsWith('/')) {
+        // A file the base deleted stays deleted; the caller regenerates it from the sources.
+        regenerate.push({ dir, dropped: [] });
+        continue;
+      }
       const theirs = new Set(await filesUnder(c, from, dir));
       const dropped = (await filesUnder(c, tip, dir)).filter((file) => !theirs.has(file)).sort();
       regenerate.push({ dir, dropped });
@@ -2695,7 +2662,23 @@ export function createGit(opts: GitOptions = {}): Git {
       for (const { dir } of regenerate) {
         const bare = dir.replace(/\/+$/, '');
         await git(c, ['rm', '-r', '-f', '-q', '--cached', '--ignore-unmatch', '--', bare], { env });
-        if ((await revParse(c, `${from}:${bare}`)) !== null)
+        if (!dir.endsWith('/')) {
+          const entry = (await git(c, ['ls-tree', '-z', from, '--', bare])).split('\0')[0] ?? '';
+          const found = /^(\d{6}) blob ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t/.exec(entry);
+          if (found)
+            await git(
+              c,
+              [
+                'update-index',
+                '--add',
+                '--cacheinfo',
+                `${found[1] ?? ''},${found[2] ?? ''},${bare}`,
+              ],
+              {
+                env,
+              },
+            );
+        } else if ((await revParse(c, `${from}:${bare}`)) !== null)
           await git(c, ['read-tree', `--prefix=${bare}/`, `${from}:${bare}`], { env });
       }
       return (await git(c, ['write-tree'], { env })).trim();
@@ -2788,195 +2771,6 @@ export function createGit(opts: GitOptions = {}): Git {
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept merge', input.ref, sha]);
       return sha;
     });
-  }
-
-  /**
-   * The paths a private index differs from `tip` by, each with its blob; null for one it lacks.
-   * Refused for a path the index now holds as a nested repository, whose content the record can't
-   * hold.
-   */
-  async function indexChanges(
-    c: Pinned,
-    env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
-    tip: string,
-  ): Promise<{ path: string; blob: string | null }[]> {
-    const fields = (
-      await git(c, ['diff-index', '--cached', '--raw', '--no-renames', '-z', tip], { env })
-    ).split('\0');
-    const found: { path: string; blob: string | null }[] = [];
-    for (let at = 0; at + 1 < fields.length; at += 2) {
-      const [, , mode, , blob, status] = (fields[at] ?? '').split(/[: ]/);
-      const parsed = IndexChange.safeParse({ path: fields[at + 1], mode, blob, status });
-      if (!parsed.success)
-        throw new GitError(['diff-index'], 'diff-index printed a record 10db cannot read', null);
-      const change = parsed.data;
-      if (change.mode === GitMode.Gitlink)
-        throw new InvalidError(
-          `${change.path} became a nested repository while the pass was opening; open it again`,
-        );
-      found.push({ path: change.path, blob: change.status === 'D' ? null : change.blob });
-    }
-    return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  }
-
-  /** The operation git left waiting in the worktree, or null when none is. */
-  function operationIn(c: Pinned): OperationInProgress | null {
-    const busy = OPERATIONS_IN_PROGRESS.find(({ entry }) =>
-      existsAsEntry(join(c.dirs.gitDir, entry)),
-    );
-    return busy === undefined ? null : { what: busy.what, end: busy.end };
-  }
-
-  async function openPassBranch(input: PassBranchInput): Promise<PassBranch> {
-    if (!input.dirtRef.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.dirtRef} is not under ${KEPT_REF_PREFIX}`);
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      // Checked first: a rebase leaves HEAD detached, and saying so would hide why.
-      const busy = operationIn(c);
-      if (busy)
-        throw new InvalidError(
-          `${c.real} is in the middle of ${busy.what}; finish it or stop it (${busy.end}) before opening a pass`,
-        );
-      const startSha = await revParse(c, 'HEAD^{commit}');
-      if (startSha === null) throw new InvalidError(`${c.real} has no commit yet`);
-      const returnBranch = await currentBranch(c);
-      if (returnBranch === null)
-        throw new InvalidError(
-          `${c.real} is on a detached HEAD; a pass needs a branch to return the folder to`,
-        );
-      const ref = `refs/heads/${input.branch}`;
-      if ((await revParse(c, ref)) !== null)
-        throw new InvalidError(`A branch named ${input.branch} already exists`);
-      // A nested repository is no file of the folder's: its content is its own. git refuses to add
-      // one with no commit and keeps one with a commit as a submodule entry, so neither is named, and
-      // the dirt and its commit's tree leave it out alike.
-      const paths = (await changes(c)).filter(
-        (path) => !path.endsWith('/') && embeddedRepository(c.real, path) === null,
-      );
-      const { tree, dirt } = await withPrivateIndex(c, startSha, async (env) => {
-        // On stdin, so no number of paths runs into the limit on a command's arguments.
-        if (paths.length > 0)
-          await git(c, ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], {
-            env,
-            input: `${paths.join('\0')}\0`,
-          });
-        return {
-          tree: (await git(c, ['write-tree'], { env })).trim(),
-          dirt: await indexChanges(c, env, startSha),
-        };
-      });
-      // Never pushed, so never signed. The trailers say where the pass opened, for start-up to take
-      // back a pass the daemon stopped opening before its row was written.
-      const dirtCommit = (
-        await git(c, ['commit-tree', '--no-gpg-sign', tree, '-p', startSha], {
-          input: `${input.message}\n\n${PASS_BRANCH_TRAILER}: ${input.branch}\n${RETURN_BRANCH_TRAILER}: ${returnBranch}\n`,
-        })
-      ).trim();
-      const zero = '0'.repeat(startSha.length);
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          '10db: pass dirt',
-          input.dirtRef,
-          dirtCommit,
-          zero,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
-        throw new InvalidError(`${input.dirtRef} already exists`);
-      }
-      const undo = async (): Promise<void> => {
-        await git(c, ['update-ref', '-d', input.dirtRef, dirtCommit]).catch(() => undefined);
-        await git(c, ['update-ref', '-d', ref, startSha]).catch(() => undefined);
-      };
-      try {
-        await git(c, ['update-ref', '--no-deref', '-m', '10db: pass', ref, startSha, zero]);
-      } catch (error) {
-        await undo();
-        if (!(error instanceof GitError)) throw error;
-        throw new InvalidError(
-          `A branch named ${input.branch} already exists, or the name is not valid`,
-        );
-      }
-      // A commit or a switch the builder made while the dirt was read: the pass would start elsewhere.
-      if (
-        (await currentBranch(c)) !== returnBranch ||
-        (await revParse(c, 'HEAD^{commit}')) !== startSha
-      ) {
-        await undo();
-        throw new InvalidError(`${c.real} moved while the pass was opening; open it again`);
-      }
-      // The branch is at HEAD's own commit, so naming it moves no file and no index entry.
-      await git(c, ['symbolic-ref', '-m', '10db: pass', 'HEAD', ref]);
-      return { returnBranch, startSha, dirt, dirtCommit };
-    });
-  }
-
-  async function undoPassBranch(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly returnBranch: string;
-    readonly startSha: string;
-    readonly dirtRef: string;
-  }): Promise<boolean> {
-    if (!input.dirtRef.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.dirtRef} is not under ${KEPT_REF_PREFIX}`);
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const ref = `refs/heads/${input.branch}`;
-      // Stopped before the branch was made: HEAD never moved, and the dirt's record is all there is.
-      if ((await revParse(c, ref)) === null) {
-        await git(c, ['update-ref', '--no-deref', '-d', input.dirtRef]).catch(() => undefined);
-        return true;
-      }
-      if ((await currentBranch(c)) !== input.branch) return false;
-      if ((await revParse(c, `${ref}^{commit}`)) !== input.startSha) return false;
-      if ((await revParse(c, `refs/heads/${input.returnBranch}^{commit}`)) !== input.startSha)
-        return false;
-      await git(c, [
-        'symbolic-ref',
-        '-m',
-        '10db: pass undone',
-        'HEAD',
-        `refs/heads/${input.returnBranch}`,
-      ]);
-      await git(c, ['update-ref', '-d', ref, input.startSha]).catch(() => undefined);
-      await git(c, ['update-ref', '--no-deref', '-d', input.dirtRef]).catch(() => undefined);
-      return true;
-    });
-  }
-
-  async function passDirtRecords(repo: string): Promise<PassDirtRecord[]> {
-    const c = await pinned(repo);
-    const refs = await git(c, [
-      'for-each-ref',
-      '--format=%(refname)%00%(objectname)',
-      `${KEPT_REF_PREFIX}passes/`,
-    ]);
-    const found: PassDirtRecord[] = [];
-    for (const line of refs.split('\n').filter(Boolean)) {
-      const [ref = '', sha = ''] = line.split('\0');
-      if (!ref.endsWith('/dirt') || !OBJECT_ID.test(sha)) continue;
-      const trailer = (key: string): string => `%(trailers:key=${key},valueonly,separator=%x2c)`;
-      const [startSha, branch, returnBranch] = (
-        await git(c, [
-          'log',
-          '-1',
-          '--no-show-signature',
-          `--format=%P%x1f${trailer(PASS_BRANCH_TRAILER)}%x1f${trailer(RETURN_BRANCH_TRAILER)}`,
-          sha,
-        ])
-      )
-        .trim()
-        .split('\x1f')
-        .map((field) => field.trim());
-      const record = PassDirtTrailers.safeParse({ startSha, branch, returnBranch });
-      if (record.success) found.push({ ref, ...record.data });
-    }
-    return found;
   }
 
   async function keepWork(input: KeepWorkInput): Promise<KeptCommit> {
@@ -5256,7 +5050,7 @@ export function createGit(opts: GitOptions = {}): Git {
       );
       const all = out
         .split('\0')
-        .filter(Boolean)
+        .filter((entry) => entry !== '' && !isCopyRunState(entry.slice(0, 2), entry.slice(3)))
         .map((entry) => ({
           path: entry.slice(3),
           status: entry.startsWith('??')
@@ -5313,6 +5107,35 @@ export function createGit(opts: GitOptions = {}): Git {
             });
         });
         return differing;
+      });
+    },
+    async restoreCopy(repo, branch, start, keep) {
+      await withRepoLock(realpathSync(repo), async () => {
+        const c = await pinned(repo);
+        const target = await revParse(c, `${start}^{commit}`);
+        if (target === null) throw new InvalidError(`The copy's start ${start} is not a commit`);
+        const ref = `refs/heads/${branch}`;
+        const valid = await git(c, ['check-ref-format', ref]).then(
+          () => true,
+          () => false,
+        );
+        if (!valid)
+          throw new InvalidError(`${ref} is not a branch name, so the copy is not restored`);
+        // A session may have made the branch a symbolic ref to another one: moving it would move that one.
+        const symbolic = await git(c, ['symbolic-ref', '-q', ref]).then(
+          () => true,
+          () => false,
+        );
+        if (symbolic)
+          throw new InvalidError(`${ref} is a symbolic ref, so the copy is not restored`);
+        const held = await revParse(c, `${ref}^{commit}`);
+        // A session may have switched HEAD to another branch or detached it: HEAD goes back to the copy's own
+        // branch first, so only that ref is ever moved, and only from the value read here.
+        await git(c, ['symbolic-ref', 'HEAD', ref]);
+        await git(c, ['update-ref', '--no-deref', ref, target, held ?? '0'.repeat(target.length)]);
+        await git(c, ['reset', '--hard', '-q', target]);
+        // Twice `-f` so a nested repository a try cloned goes too; `-x` so ignored files go with the rest.
+        await git(c, ['clean', '-f', '-f', '-d', '-x', '-q', ...keep.flatMap((k) => ['-e', k])]);
       });
     },
     async changedFilesSince(repo, base, without) {
@@ -5420,9 +5243,6 @@ export function createGit(opts: GitOptions = {}): Git {
         (await git(await pinned(repo), ['rev-list', '--count', `${base}..${tip}`, '--'])).trim(),
       );
     },
-    async operationInProgress(repo) {
-      return operationIn(await pinned(repo));
-    },
     async lastChangedAt(repo, globs) {
       if (globs.length === 0) return null;
       const c = await pinned(repo);
@@ -5497,9 +5317,6 @@ export function createGit(opts: GitOptions = {}): Git {
     finishPromotion,
     revertCommits,
     mergedCommit,
-    openPassBranch,
-    undoPassBranch,
-    passDirtRecords,
     keepWork,
     keepReview,
     pageChanges,
@@ -5704,6 +5521,40 @@ export function createGit(opts: GitOptions = {}): Git {
     },
     async trackingTip(repo, branch) {
       return revParse(await pinned(repo), `refs/remotes/origin/${branch}`);
+    },
+    async refsHolding(repo, sha, branch) {
+      return (await otherRefs(await pinned(repo), branch, sha)).map((ref) =>
+        ref.startsWith('refs/heads/') ? ref.replace('refs/', '') : ref.replace('refs/remotes/', ''),
+      );
+    },
+    async commitsOnlyOn(repo, branch) {
+      const c = await pinned(repo);
+      const tip = await revParse(c, `refs/heads/${branch}`);
+      if (tip === null) return [];
+      const others = await otherRefs(c, branch);
+      // The tips go in on stdin: a repository can have more refs than a command line holds.
+      const out = await git(
+        c,
+        [
+          'log',
+          '-z',
+          '--no-show-signature',
+          '--no-mailmap',
+          '--reverse',
+          '--format=%H%x00%s',
+          '--stdin',
+          '--',
+        ],
+        { input: `${tip}\n${others.map((ref) => `^${ref}`).join('\n')}\n` },
+      );
+      const fields = out.split('\0');
+      const found: { sha: string; subject: string }[] = [];
+      for (let at = 0; at + 1 < fields.length; at += 2) {
+        const sha = fields[at]?.trim();
+        const subject = fields[at + 1];
+        if (sha && OBJECT_ID.test(sha) && subject !== undefined) found.push({ sha, subject });
+      }
+      return found;
     },
     async branchInUse(repo, branch) {
       return branchInUse(await pinned(repo), branch);

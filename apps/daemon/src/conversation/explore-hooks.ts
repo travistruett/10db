@@ -62,6 +62,17 @@ export interface ExploreLaunch {
   track(pid: number): void;
   /** Hands the owner the session's handle once it is open, for what the owner sends it on its own. */
   opened?(handle: SessionHandle): void;
+  /** Told the session's usage so far as each model call raises it, for an owner that caps a session's spend. */
+  usage?(usage: ExploreUsage): void;
+}
+
+/** A session's usage so far, its totals since it opened. */
+export interface ExploreUsage {
+  readonly calls: number;
+  readonly uncachedInputTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly cachedTokens: number;
+  readonly outputTokens: number;
 }
 
 /** How a turn ended, and the turn starters it was begun with. */
@@ -117,6 +128,11 @@ export interface ExploreOwnerHooks {
    * absent or null.
    */
   account?(conv: ConversationRow): AccountId | null;
+  /**
+   * Whether the conversation's next session is 10db's own work, which the account's daily ceiling holds and
+   * counts; false where absent (the builder started it).
+   */
+  selfStarted?(conv: ConversationRow): boolean;
   readonly freshAtContextPct: number;
   /**
    * The picture limits the conversation's next session runs under, for the first message it is sent

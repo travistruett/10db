@@ -121,6 +121,47 @@ export const TaskScreenDto = z.object({
 });
 export type TaskScreenDto = z.infer<typeof TaskScreenDto>;
 
+/**
+ * What a route's before and after came to, once, when the task's after was taken (every destination reads it):
+ * `same` (they look alike, or are the same file), `changed`, `after_only` (no usable before: it is posted
+ * alone) or `unsettled` (the after never finished loading, even on its retry).
+ */
+export const PictureVerdict = {
+  Same: 'same',
+  Changed: 'changed',
+  AfterOnly: 'after_only',
+  Unsettled: 'unsettled',
+} as const;
+export type PictureVerdict = ValueOf<typeof PictureVerdict>;
+
+/** One route's verdict, in the viewport and theme its post shows. */
+export const RoutePictureVerdict = z.object({
+  route: PageRoute,
+  viewport: ScreenViewport,
+  theme: z.enum(ScreenTheme),
+  verdict: z.enum(PictureVerdict),
+  /** The settled before it was compared with; null with no verdict `changed` or `same`. */
+  beforeId: TaskScreenId.nullable(),
+  /** The route's newest after in that viewport and theme. */
+  afterId: TaskScreenId,
+  /** Why `after_only` or `unsettled`, or `changed` for a page that grew taller or whose text alone changed; a short sentence with no full stop. */
+  reason: z.string().nullable(),
+  /** The differing pixels left once motion was set aside, and the clusters of them that count. */
+  pixels: z.int().min(0),
+  clusters: z.int().min(0),
+});
+export type RoutePictureVerdict = z.infer<typeof RoutePictureVerdict>;
+
+/** A task's verdicts, kept with its pictures and keyed to its newest after. */
+export const TaskPictureVerdict = z.object({
+  taskId: TaskId,
+  /** The task's newest after when the verdicts were made; a newer one means these are stale. */
+  afterId: TaskScreenId,
+  routes: z.array(RoutePictureVerdict),
+  computedAt: Timestamp,
+});
+export type TaskPictureVerdict = z.infer<typeof TaskPictureVerdict>;
+
 /** A task's pictures, oldest first, and the pictures of the goal it came from (empty until a goal has them). */
 export const TaskScreensDto = z.object({
   taskId: TaskId,

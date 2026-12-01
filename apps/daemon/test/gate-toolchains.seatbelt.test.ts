@@ -101,9 +101,14 @@ const PRINTED_ENTRIES = 50;
 /** mise's shim for node in the builder's home, when there is one. */
 const NODE_SHIM = join(homedir(), '.local', 'share', 'mise', 'shims', 'node');
 
-/** The read lists of the settings file srt is given. */
+/** The four lists of the settings file srt is given. */
 const SettingsFile = z.object({
-  filesystem: z.object({ denyRead: z.array(z.string()), allowRead: z.array(z.string()) }),
+  filesystem: z.object({
+    denyRead: z.array(z.string()),
+    allowRead: z.array(z.string()),
+    allowWrite: z.array(z.string()),
+    denyWrite: z.array(z.string()),
+  }),
 });
 
 describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () => {
@@ -380,6 +385,12 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
       expect(filesystem.allowRead.length, filesystem.allowRead.join('\n')).toBeLessThanOrEqual(
         PRINTED_ENTRIES,
       );
+      expect(filesystem.allowWrite.length, filesystem.allowWrite.join('\n')).toBeLessThanOrEqual(
+        PRINTED_ENTRIES,
+      );
+      expect(filesystem.denyWrite.length, filesystem.denyWrite.join('\n')).toBeLessThanOrEqual(
+        PRINTED_ENTRIES,
+      );
       expect(
         filesystem.denyRead.filter((path) => path.includes('/latest/')),
         'denies spelled through an alias',
@@ -497,8 +508,9 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
         mcpServers: {},
       });
       try {
-        const { allowRead, denyRead, denyWrite } = session.spec.settings.filesystem;
+        const { allowRead, allowWrite, denyRead, denyWrite } = session.spec.settings.filesystem;
         expect(allowRead.length, allowRead.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
+        expect(allowWrite.length, allowWrite.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
         expect(denyRead.length, denyRead.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
         expect(denyWrite.length, denyWrite.join('\n')).toBeLessThanOrEqual(PRINTED_ENTRIES);
       } finally {

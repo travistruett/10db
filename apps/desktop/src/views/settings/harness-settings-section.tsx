@@ -1,6 +1,7 @@
 import { claudeHarnessNotes, parseClaudeHarnessSettings, type ProjectDto } from '@10db/contracts';
 import { Alert, JsonInput, Stack, Text } from '@mantine/core';
 import { CodexFeaturesCard } from './codex-features-card';
+import { ClaudeEffectiveCard, CodexEffectiveCard } from './effective-settings-card';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { MONO_INPUT, useProjectFields } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
@@ -89,12 +90,19 @@ export function HarnessSettingsSection({ project }: { readonly project: ProjectD
           />
         </SettingRow>
       </SettingsCard>
+      <ClaudeEffectiveCard
+        text={text}
+        onChange={(claudeHarnessSettings) => {
+          set({ claudeHarnessSettings });
+        }}
+      />
       <CodexFeaturesCard
         switches={values.codexFeatures}
         onChange={(codexFeatures) => {
           set({ codexFeatures });
         }}
       />
+      <CodexEffectiveCard switches={values.codexFeatures} />
       <HiddenFieldAlert fields={fields} />
     </Stack>
   );

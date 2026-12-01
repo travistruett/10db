@@ -19,8 +19,8 @@ import {
 import { PrState } from '../github';
 import { removeBranch, settleBranch } from './branch-cleanup';
 import { batchBranchName, LANE_BRANCH_PREFIX } from './branch-name';
-import { branchCardKey, branchCards, detailOf } from './cards';
-import { ghCall, networkCall, raise, withdraw, type DeliveryContext } from './context';
+import { branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
+import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
 import { ghDown } from './pr-watch';
 
 /**
@@ -169,7 +169,9 @@ async function strayBranchesOf(ctx: DeliveryContext, project: ProjectDto): Promi
   // title and id, so the branch such a cut may already have made is named too.
   const named = new Set(
     listBatches(ctx.state.db, { projectId: project.id }).map((batch) =>
-      batch.state === BatchState.Cutting ? batchBranchName(batch.title, batch.id) : batch.branch,
+      batch.state === BatchState.Cutting && batch.passId == null
+        ? batchBranchName(batch.title, batch.id)
+        : batch.branch,
     ),
   );
   // A lane branch holds a Your-folder run's commits, which may be all that is left of its work.
@@ -178,10 +180,47 @@ async function strayBranchesOf(ctx: DeliveryContext, project: ProjectDto): Promi
     .filter((name) => !named.has(name) && !name.startsWith(LANE_BRANCH_PREFIX));
 }
 
+/** A `10db/` branch no batch names, with the commits on it found on no other branch and not on origin. */
+interface HeldStray {
+  readonly branch: string;
+  readonly commits: readonly CardCommit[];
+}
+
 /**
- * Lists, in one card per project, the local `10db/` branches no batch names: 10db has no record of
- * making them, so it deletes them only when the builder answers Delete Them. The card is withdrawn
- * once none is left. It never rejects.
+ * Deletes each `10db/` branch no batch names whose tip is on another branch or on origin, since
+ * nothing on it can be lost, and posts one Activity line naming the tip and where it is. A branch
+ * holding commits found nowhere else is returned with them; one git has checked out and that holds
+ * nothing of its own is left for a later sweep.
+ */
+async function sweepStrayBranches(ctx: DeliveryContext, project: ProjectDto): Promise<HeldStray[]> {
+  const repo = project.repoPath;
+  const held: HeldStray[] = [];
+  for (const branch of await strayBranchesOf(ctx, project)) {
+    // `removeBranch` asks about the branch's tip first, then about its remote-tracking ref's.
+    const tip: { sha: string | null; heldBy: readonly string[] } = { sha: null, heldBy: [] };
+    const removal = await removeBranch(ctx.git, repo, branch, async (sha) => {
+      const holders = await ctx.git.refsHolding(repo, sha, branch);
+      if (tip.sha === null) Object.assign(tip, { sha, heldBy: holders });
+      return holders.length > 0;
+    });
+    if (removal.kind === 'removed' && tip.sha !== null) {
+      ctx.logger.info({ projectId: project.id, branch, tip: tip.sha }, 'stray branch deleted');
+      post(ctx.inbox, project.id, branchCards.strayBranchDeleted(branch, tip.sha, tip.heldBy));
+      continue;
+    }
+    if (removal.kind !== 'kept' && removal.kind !== 'checked_out') continue;
+    const commits = await ctx.git.commitsOnlyOn(repo, branch);
+    if (commits.length > 0) held.push({ branch, commits });
+  }
+  return held;
+}
+
+/**
+ * Cleans up the local `10db/` branches no batch names, in one pass per project. A branch whose tip is
+ * on another branch or on origin is deleted with an Activity line. The rest hold commits found
+ * nowhere else, so 10db has no record of making them and lists them, with those commits, in one card,
+ * and deletes them only when the builder answers Delete Them. The card is withdrawn once none is
+ * left. It never rejects.
  */
 export async function listStrayBranches(ctx: DeliveryContext): Promise<void> {
   for (const project of listActiveProjects(ctx.state.db)) {
@@ -191,8 +230,8 @@ export async function listStrayBranches(ctx: DeliveryContext): Promise<void> {
     )
       continue;
     try {
-      const stray = await strayBranchesOf(ctx, project);
-      if (stray.length > 0) raise(ctx.inbox, project.id, branchCards.withoutBatch(stray));
+      const held = await sweepStrayBranches(ctx, project);
+      if (held.length > 0) raise(ctx.inbox, project.id, branchCards.withoutBatch(held));
       else withdraw(ctx.state, ctx.inbox, project.id, [branchCardKey.withoutBatch]);
     } catch (error) {
       ctx.logger.warn({ projectId: project.id, err: detailOf(error) }, 'stray branches not listed');
@@ -222,7 +261,7 @@ export async function deleteListedStrayBranches(
       if (removal.kind === 'checked_out') checkedOut.push({ branch, path: removal.path });
       else ctx.logger.info({ projectId, branch, removal: removal.kind }, 'stray branch deleted');
     }
-    const left = await strayBranchesOf(ctx, project);
+    const left = await sweepStrayBranches(ctx, project);
     if (left.length > 0) raise(ctx.inbox, projectId, branchCards.withoutBatch(left, checkedOut));
   } catch (error) {
     ctx.logger.warn({ projectId, err: detailOf(error) }, 'stray branches not deleted');

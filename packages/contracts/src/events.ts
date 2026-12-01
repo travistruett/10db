@@ -16,6 +16,8 @@ export const EventType = {
   TaskMessageAdded: 'task.message_added',
   /** A picture of the task's page was kept (`TaskScreenAddedData`). */
   TaskScreenAdded: 'task.screen_added',
+  /** A file or a link was attached to a task or removed from it; `entityId` is the task. */
+  TaskAttachmentsChanged: 'task.attachments_changed',
   /** A Workbench pass opened in Your folder; `data.batchId` names its batch. */
   PassOpened: 'pass.opened',
   /**
@@ -136,6 +138,12 @@ export const EventType = {
   OwnershipShadow: 'ownership.shadow',
   /** A review link, one of its generations or one of its notes changed (`ReviewLinkChangedData`); never carries the address. */
   ReviewLinkChanged: 'review_link.changed',
+  /** A Radar run changed: started, filed, failed (`ResearchRunChangedData`). */
+  ResearchRunChanged: 'research.run_changed',
+  /** A Radar finding was triaged (`ResearchFindingChangedData`). */
+  ResearchFindingChanged: 'research.finding_changed',
+  /** A Radar topic was saved, edited, paused, run or deleted (`ResearchTopicChangedData`). */
+  ResearchTopicChanged: 'research.topic_changed',
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 

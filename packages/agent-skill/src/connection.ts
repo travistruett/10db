@@ -1,4 +1,6 @@
+import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { ANSWERER_HEADER, Answerer, SKILL_VERSION_HEADER } from '@10db/contracts';
 import { TendbError } from './errors';
@@ -9,6 +11,27 @@ export interface Connection {
 }
 
 export type Api = (method: string, path: string, body?: unknown) => Promise<unknown>;
+
+/** A file sent as a request's whole body, streamed from disk rather than read into memory or JSON. */
+export class FileBody {
+  readonly path: string;
+
+  constructor(path: string) {
+    this.path = path;
+  }
+}
+
+/** The request's body and the headers that say what it is. */
+function requestBody(body: unknown): { headers: Record<string, string>; init: RequestInit } {
+  if (body === undefined) return { headers: {}, init: {} };
+  if (body instanceof FileBody)
+    return {
+      headers: { 'content-type': 'application/octet-stream' },
+      // A stream body goes out as it is read; fetch needs `duplex` to send one.
+      init: { body: Readable.toWeb(createReadStream(body.path)), duplex: 'half' },
+    };
+  return { headers: { 'content-type': 'application/json' }, init: { body: JSON.stringify(body) } };
+}
 
 /** The app's data directory on macOS, where its daemon writes `daemon.json` and `ui-token`. */
 export const MACOS_APP_DIR_SEGMENTS = ['Library', 'Application Support', '10db'] as const;
@@ -56,6 +79,7 @@ export function httpApi(
 ): Api {
   return async (method, path, body) => {
     let res: Response;
+    const sent = requestBody(body);
     try {
       res = await fetchImpl(conn.base + path, {
         method,
@@ -64,9 +88,9 @@ export function httpApi(
           // The skill acts for an agent, never the builder, though it holds the window's token.
           [ANSWERER_HEADER]: Answerer.Agent,
           ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...sent.headers,
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...sent.init,
       });
     } catch {
       throw new TendbError(

@@ -5,6 +5,25 @@
   `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left
   uncommitted (`runner/claim-yield.ts` `claimedChanges`), and a failed Commit Directly run's take-out leaves
   it in Your folder and names it (`runner/lane-take-out.ts`).
+- `restore_committed { opId, paths }` (`mcp/restore-committed.ts`,
+  `decisions/2026-12-01-a-lane-undoes-its-own-hazard-change-through-the-daemon.md`) puts hazard files of the
+  lane's checkout back as last committed, with no claim, through `Git.restoreFiles` (repo lock, re-hashed
+  against `hashOnDisk`, never through a link or over a directory, a file the commit lacks removed). The source
+  is chosen per path: the lane branch's tip only for a file the lane's own commits changed (its blob at the
+  tip differs from its blob at the tip's merge base with HEAD), else HEAD. The tip holds every other path as
+  the base had it when the branch started, which is stale once the base moves, so it is never read for those.
+  "Changed" is judged against the same source, and a file the lane's commit removed is taken away only when
+  HEAD tracks it or `changedPaths` lists it, so an ignored file is never removed. Each path is refused, in the result, when it is not
+  exactly one repo-relative file (`resolveInRepoReadings`, a `.git` part), is in no hazard (`classifyPath`), is
+  in the task's start-dirt record (dirty at start, left, or handed with a claim), has a hazard another
+  workstream in the same checkout holds (`claimHolder` with `claimScopeOf` and `copyHazardNames`), is a secret
+  (`secretPaths`), or does not differ from its source (unchanged, ignored, or a folder). Only a path that passed all of these is hashed: `hashOnDisk` writes the
+  file's content into the object store, which a lane can read, so a secret is never hashed. It refuses what it can tell
+  is not the run's own; it can't tell a hand edit or a stray write made after the task started by a writer
+  holding no claim in a shared checkout. A read-only step and a Workbench pass page (its work is at its
+  page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the
+  `git restore`/`git checkout` deny in `guard/git-rules.ts` and the migrations base's `uncommitted`
+  instruction (`delivery/migrations-base.ts`, naming only the hazard files) name the tool.
 - Which lane tools load up front (`docs/architecture/research/2026-11-29-lane-starting-context.md`): the Claude
   server config keeps `alwaysLoad: true` (`sessions/claude-session.ts`), which loads every tool and makes the
   first turn wait for the server. Every lane tool outside `ALWAYS_LOADED_LANE_TOOLS` (`server.ts`) is listed
@@ -37,6 +56,7 @@
   of a pictured Your-folder task (`PromptInput.pictures`) names the tool.
 - Shared areas in a pass (Workbench spec §7.2, §7.3, §12; `decisions/2026-11-09-a-shared-area-is-held-one-turn-and-lands-with-its-page.md`) are held one turn at a time. `request_claim` for a pass lane's shared area (`mcp/tools.ts`) passes `claimOrWait` a `SharedGrant`: `claimOrWait` keeps its synchronous look at the claim, so a held claim names its holder before `ClaimWaits.join` returns, and only a free claim goes to the async `grantSharedHold` (`pass/shared-chain.ts`), which first keeps an open hold on the area whose claim its lane lost, refuses (null) once the lane's turn has ended, then records the area's shared files that differ from the chain's tip (never a page's file, a page held as one, or a hazard a page holds: `sharedPathOf`) with their content in an unsigned commit, writes `acquireClaims` and `insertHold` in one write (a lost race writes nothing), then sets `refs/10db/passes/<pass>/holds/<claim>`. Before that, `askShared` (`pass/shared-ask.ts`; pure `sharedAskNeeded`) raises the builder's question when another task changed the area, by a change not dropped, or holds it; the live wait holds it and ends, withdrawing it, once the lane's turn has ended (step 2 of a turn's end withdraws it too); the slice timer has a third answer, `waiting: true` with no holder while the question is open, the answer kept under the opId when it comes between calls. A question a pass page's run asks, its own or the shared one, is raised without Park the task (`inbox/service.ts` adds it only to a question no pass holds the asker of: a page leaves its pass by Take Out); on a card raised with it before, Park the task answers a shared question as Keep It to This Page (`inbox/service.ts` never parks for one), a reply (which needs words) is written to the thread as a delivered builder message, or, once the turn has ended, an undelivered one handed to the runner (`McpDeps.deliverMessage`) so it starts a turn, and a question a restart left is withdrawn (`withdrawStaleClaimWaits`). `pass/shared-chain.ts`: `keepHold` keeps a hold's change as one unsigned commit on `refs/10db/passes/<pass>/shared` (`Git.chainCommit`, compare-and-swap, trailer `10db-hold`), numbered as its grant was, and in one write upserts the row, closes the hold, releases the claim and tells the other pages; every grant, keep and drop refuses with `PassFolderOffBranchError` while HEAD is off the pass's branch, and start-up leaves a hold open then; `closeHoldsOf` is step 2 of every turn end (`runner/pass-turn.ts`) and of a usage pause (the runner's `settleLane`); `sharedNeeded` and `landSharedChanges` (number order, one signed commit per change, `Git.landPaths`) are slice 7's sign-off seam. `pass/shared-drop.ts`: `dropShared` puts a change's files back to its hold's record, hashed again before each write, and appends a drop; refused while a later change touches its files or one changed on disk (an Abandon's `force` skips the refusals, never the hash); `sharedUnlanded` is `GET /passes/:passId/tasks/:taskId/take-out`, and the POST refuses a Drop it would not offer.
 - `save_dev_login` (`sign-in-setup-tool.ts`) is offered only to the task the project's open sign-in card names as setting it up, and saves only a command 10db's sign-in check signs in with; see `../pictures/AGENTS.md`.
+- `save_copy_setup` and `cannot_set_up_copy` (`copy-setup/tools.ts`, registered in `server.ts`) are offered only to the lane of a task with `copy_setup_pass_id` (a pass copy's setup session); see `../copy-setup/AGENTS.md`.
 - `request_read` (`read-request-tool.ts`) is offered to a session whose owner gave it a `ReadRequest` through
   `McpDeps.readRequestFor`: a lane with a sandbox (`LiveSession.readRequest`) and a sandboxed chat
   (`ChatLive.readRequest`), in read-only steps too. The judging and the card are `../inbox/read-request.ts`

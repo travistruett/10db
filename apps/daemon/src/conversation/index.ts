@@ -17,7 +17,13 @@ export { itemsWithFull, readFullOutput } from './full-output';
 export { itemDtoOf } from './item-dto';
 export { createItemRecorder, type ItemRecorder } from './item-recorder';
 export { createLiveRegistry, type LiveRegistry } from './live-registry';
-export type { ExploreOwnerHooks, ExploreStart, Outgoing, TurnEnd } from './explore-hooks';
+export type {
+  ExploreOwnerHooks,
+  ExploreStart,
+  ExploreUsage,
+  Outgoing,
+  TurnEnd,
+} from './explore-hooks';
 export { safeFileName } from './file-check';
 export { classifyBytes, DroppedKind, unsupportedOffice } from './file-kind';
 export { ExtractionError } from './extraction-error';
@@ -26,6 +32,8 @@ export { keepPdfText, pdfTextPath } from './pdf-text';
 export { keepBuilderMessage, type PastedFile } from './intake';
 export { buildThreadDigest, builderMessageText, FRESH_SESSION_NOTICE } from './lane-text';
 export { keepPicture, keptPicturePath, readConversationPicture } from './pictures';
+export { settleKept } from './kept-file';
+export { receiveToPart } from './kept-stream';
 export { taskFilesDir } from './task-files';
 export { createTaskThread, type TaskThread } from './task-thread';
 export { readImageHeader, readImageSize } from './image-check';

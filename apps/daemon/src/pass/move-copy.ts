@@ -1,6 +1,5 @@
 import {
   BuilderOwns,
-  Delivery,
   InboxState,
   PASS_MOVE_TO_COPY_CHOICE,
   PASS_NOT_NOW_CHOICE,
@@ -10,11 +9,9 @@ import {
   type InboxItemDto,
   type InboxItemId,
   type PassDto,
-  type ProjectDto,
   type TaskDto,
   type TaskId,
   type WorkstreamId,
-  DEPS_HAZARD,
   Urgency,
 } from '@10db/contracts';
 import {
@@ -22,7 +19,6 @@ import {
   getTask,
   insertSystemNotice,
   listInbox,
-  isWholeProjectPass,
   passHoldingTask,
   placeTaskByRule,
   type DbReader,
@@ -31,66 +27,20 @@ import {
 import { flagCard, BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 import { takeOut, TakeOutWithin, type TakeOutDeps } from './take-out';
 
-// Workbench spec §8.4: a pass task that asks for the migrations or deps hazard runs it in a separate
-// copy, never in Your folder, where the project allows copies. The ask is refused and the builder
-// gets one card per task, Move to a Separate Copy, which takes the task out of the pass and starts it
-// in a copy, where the start puts its kept work back. With no copies the hazard is granted as today,
-// and the thread says the page will be slow. A task that broke the preview on two turns running
-// (§8.2) is offered the same card where copies are allowed; its Not Now tells the agent nothing.
-
-/** The hazards a pass task leaves Your folder for. */
-const COPY_HAZARDS: readonly string[] = ['migrations', DEPS_HAZARD];
+// Workbench spec §8.2: a pass task that broke the preview on two turns running is offered one card,
+// Move to a Separate Copy, which takes the task out of the pass and starts it in a copy, where the
+// start puts its kept work back. Its Not Now tells the agent nothing. A pass's lane asks for the
+// migrations and deps hazards as any copy's does, so they no longer raise it; a card an earlier
+// version raised for a hazard still answers.
 
 /** The fold key of a task's one Move to a Separate Copy card. */
 const moveToCopyKey = (taskId: TaskId): string => `pass-move-copy:${taskId}`;
-
-/** What a pass lane's ask for a hazard meets: the move's card, a slow page, or nothing of a pass. */
-export type PassHazardAsk =
-  | { readonly kind: 'move'; readonly pass: PassDto }
-  | { readonly kind: 'slow'; readonly wholeProject: boolean }
-  | { readonly kind: 'none' };
-
-/** How a pass treats `task` asking for hazard `name` in `project`. */
-export function passHazardAsk(
-  db: DbReader,
-  project: Pick<ProjectDto, 'delivery'>,
-  task: Pick<TaskDto, 'passId'>,
-  name: string,
-): PassHazardAsk {
-  if (!COPY_HAZARDS.includes(name)) return { kind: 'none' };
-  const pass = passHoldingTask(db, task);
-  if (pass === undefined) return { kind: 'none' };
-  // A pass of one has no other page to keep in Your folder, and moving its only page would end the pass.
-  if (isWholeProjectPass(db, pass.id)) return { kind: 'slow', wholeProject: true };
-  return project.delivery === Delivery.PullRequest
-    ? { kind: 'move', pass }
-    : { kind: 'slow', wholeProject: false };
-}
-
-/** The thread's line when a page of a project with no copies gets hazard `name` in Your folder. */
-export function slowPageLine(name: string, wholeProject = false): string {
-  if (wholeProject)
-    return `Granted the ${name} hazard in Your folder: this pass holds the whole project, so the preview may be slow while it changes.`;
-  return `Granted the ${name} hazard in Your folder: this project has no separate copies, so the page may be slow while it changes.`;
-}
-
-/** What the agent is told when its ask for hazard `name` waits for the builder's move. */
-export function moveToCopyInstruction(name: string, notNow = false): string {
-  return notNow
-    ? `The ${name} hazard runs in a separate copy, not in the Workbench pass's folder, and the builder chose Not Now: this task stays in the pass without it. Don't change any file of the ${name} hazard: finish what you can without it, end your turn and say what is left.`
-    : `The ${name} hazard runs in a separate copy, not in the Workbench pass's folder, and the builder is asked whether to move this task to one. Don't change any file of the ${name} hazard: finish what you can without it, end your turn and say what is left.`;
-}
 
 /**
  * The task's Move card in `pass` for the same kind of cause (a hazard, or a broken preview) the
  * builder answered Not Now: the page is asked no more for that kind of cause.
  */
-function notNowAnswered(
-  db: DbReader,
-  pass: PassDto,
-  taskId: TaskId,
-  cause: MoveToCopyCause,
-): InboxItemDto | undefined {
+function notNowAnswered(db: DbReader, pass: PassDto, taskId: TaskId): InboxItemDto | undefined {
   return listInbox(db, {
     projectId: pass.projectId,
     states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
@@ -101,14 +51,16 @@ function notNowAnswered(
       detail.success &&
       detail.data.passId === pass.id &&
       detail.data.taskId === taskId &&
-      (detail.data.hazard !== null) === 'hazard' in cause &&
+      detail.data.hazard === null &&
       item.answer?.choice === PASS_NOT_NOW_CHOICE
     );
   });
 }
 
-/** Why a pass task is offered a separate copy: a hazard it asked for, or a preview it broke twice running. */
-export type MoveToCopyCause = { readonly hazard: string } | { readonly route: string };
+/** Why a pass task is offered a separate copy: a preview it broke twice running. */
+export interface MoveToCopyCause {
+  readonly route: string;
+}
 
 /** The card's body and the thread's line for a cause. */
 function moveWords(
@@ -118,17 +70,11 @@ function moveWords(
 ): { readonly body: string; readonly line: string; readonly notNow: string } {
   const move =
     'Move takes the page out of the pass with its work kept and starts the task in a separate copy, its work put back there.';
-  return 'hazard' in cause
-    ? {
-        body: `"${task.title}" asked for the ${cause.hazard} hazard, which runs in a separate copy, not in Your folder while UI Workbench pass "${pass.name}" is open. ${move} Not Now leaves it in the pass without the hazard.`,
-        line: `The agent asked for the ${cause.hazard} hazard, which runs in a separate copy: "Move to a Separate Copy" waits in the Inbox.`,
-        notNow: 'Leaves the page in the pass without the hazard',
-      }
-    : {
-        body: `"${task.title}" broke the preview of \`${cause.route}\` on two turns running in UI Workbench pass "${pass.name}". ${move} Not Now leaves it in the pass as it is.`,
-        line: `The preview of \`${cause.route}\` broke on two turns running: "Move to a Separate Copy" waits in the Inbox.`,
-        notNow: 'Leaves the page in the pass as it is',
-      };
+  return {
+    body: `"${task.title}" broke the preview of \`${cause.route}\` on two turns running in UI Workbench pass "${pass.name}". ${move} Not Now leaves it in the pass as it is.`,
+    line: `The preview of \`${cause.route}\` broke on two turns running: "Move to a Separate Copy" waits in the Inbox.`,
+    notNow: 'Leaves the page in the pass as it is',
+  };
 }
 
 /**
@@ -147,16 +93,16 @@ export function askMoveToCopy(
 ): {
   readonly inboxId: InboxItemId;
   readonly notNow: boolean;
-  /** A broken preview met the task's open hazard card and left it as it is. */
+  /** A broken preview met the task's open hazard card, one an earlier version raised, and left it as it is. */
   readonly hazardCard: boolean;
 } {
-  const answered = notNowAnswered(ctx.tx, input.pass, input.taskId, input.cause);
+  const answered = notNowAnswered(ctx.tx, input.pass, input.taskId);
   if (answered !== undefined) return { inboxId: answered.id, notNow: true, hazardCard: false };
   const task = getTask(ctx.tx, input.taskId);
   const key = moveToCopyKey(input.taskId);
   const open = findOpenByFoldKey(ctx.tx, input.pass.projectId, key);
   // A hazard's card says what the agent waits on: a broken preview never words it over.
-  if (open !== undefined && 'route' in input.cause) {
+  if (open !== undefined) {
     // The detail is JSON read back from the database: a boundary, so parse it.
     const held = PassMoveToCopyDetail.safeParse(open.detail);
     if (held.success && held.data.hazard !== null)
@@ -168,8 +114,8 @@ export function askMoveToCopy(
     passId: input.pass.id,
     taskId: input.taskId,
     workstreamId: input.workstreamId,
-    hazard: 'hazard' in input.cause ? input.cause.hazard : null,
-    route: 'route' in input.cause ? input.cause.route : null,
+    hazard: null,
+    route: input.cause.route,
   };
   const words = moveWords(input.cause, task, input.pass);
   const card = flagCard(ctx, {

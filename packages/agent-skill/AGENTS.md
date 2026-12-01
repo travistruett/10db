@@ -20,3 +20,7 @@ API.
 - `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. It holds the window's token,
   so the daemon reads a call carrying the skill's version as an agent's whatever else it says
   (`apps/daemon/src/api/answerer.ts`).
+- `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
+  within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw
+  octet-stream body read from disk as it goes, never JSON. A refusal (400 or 413) is printed and the rest still go;
+  any refusal exits 1.

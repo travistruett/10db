@@ -1,0 +1,347 @@
+import { z } from 'zod';
+import {
+  ChatId,
+  ConversationId,
+  DecisionId,
+  PrincipleId,
+  ProjectId,
+  ResearchFindingId,
+  ResearchRunId,
+  ResearchTopicId,
+  TaskId,
+} from './ids';
+import { KnowledgeTarget } from './knowledge';
+
+// Radar (docs/superpowers/specs/2026-11-30-10db-radar-design.md): a run of 10db's own research session,
+// the report it files through `file_report`, and the findings the builder turns into work.
+
+/** What started a run. */
+export const ResearchTrigger = {
+  ResearchIt: 'research_it',
+  /** A topic's rhythm came due, or it was due while the daemon was down. */
+  Scheduled: 'scheduled',
+  /** The builder pressed Run Now on a topic. */
+  RunNow: 'run_now',
+} as const;
+export type ResearchTrigger = (typeof ResearchTrigger)[keyof typeof ResearchTrigger];
+
+/** A run's state. `cut_short` is a run that hit its limit after filing a partial report. */
+export const ResearchRunState = {
+  Queued: 'queued',
+  Running: 'running',
+  Filed: 'filed',
+  Failed: 'failed',
+  CutShort: 'cut_short',
+} as const;
+export type ResearchRunState = (typeof ResearchRunState)[keyof typeof ResearchRunState];
+
+/** What web reach the run had. */
+export const ResearchSearchMode = {
+  /** WebSearch and WebFetch, judged. */
+  Web: 'web',
+  /** Codex's live search, which runs on OpenAI's servers and is not judged. */
+  CodexLive: 'codex_live',
+  /** WebFetch only: Claude on Bedrock, or a judge that is not Native. */
+  FetchOnly: 'fetch_only',
+  /** No web tools at all. */
+  None: 'none',
+} as const;
+export type ResearchSearchMode = (typeof ResearchSearchMode)[keyof typeof ResearchSearchMode];
+
+export const FindingVerdict = { Act: 'act', Try: 'try', Watch: 'watch' } as const;
+export type FindingVerdict = (typeof FindingVerdict)[keyof typeof FindingVerdict];
+
+export const FindingLens = {
+  Ux: 'ux',
+  Security: 'security',
+  Cost: 'cost',
+  Speed: 'speed',
+  Reliability: 'reliability',
+  Flow: 'flow',
+} as const;
+export type FindingLens = (typeof FindingLens)[keyof typeof FindingLens];
+
+export const FindingSize = { Small: 'small', Feature: 'feature', Core: 'core' } as const;
+export type FindingSize = (typeof FindingSize)[keyof typeof FindingSize];
+
+export const FindingConfidence = { High: 'high', Medium: 'medium', Low: 'low' } as const;
+export type FindingConfidence = (typeof FindingConfidence)[keyof typeof FindingConfidence];
+
+/** A finding's triage state. `decided` and `watching` are reserved for later milestones. */
+export const FindingState = {
+  Open: 'open',
+  Tasked: 'tasked',
+  Decided: 'decided',
+  Principled: 'principled',
+  Discussing: 'discussing',
+  NotDoing: 'not_doing',
+  Watching: 'watching',
+} as const;
+export type FindingState = (typeof FindingState)[keyof typeof FindingState];
+
+/** What a source is: a primary document the run fetched, a lead (a post or a summary), or the builder's own. */
+export const SourceRole = { Primary: 'primary', Lead: 'lead', Yours: 'yours' } as const;
+export type SourceRole = (typeof SourceRole)[keyof typeof SourceRole];
+
+export const SetAsideReason = {
+  AlreadyDecided: 'already_decided',
+  NotInStack: 'not_in_stack',
+  SingleSource: 'single_source',
+  Other: 'other',
+} as const;
+export type SetAsideReason = (typeof SetAsideReason)[keyof typeof SetAsideReason];
+
+/** The longest a run's input may be: a pasted report. */
+export const RESEARCH_INPUT_MAX = 100_000;
+/** The longest a report's brief may be. */
+export const REPORT_BRIEF_MAX = 1200;
+
+/** A source or claim address: https only, so a finding never carries a link another scheme could run. */
+export const HttpsUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'A source url must be an https address');
+
+export const FindingSource = z.strictObject({
+  url: HttpsUrl,
+  title: z.string().trim().min(1).max(300),
+  kind: z.enum(SourceRole),
+  date: z.string().trim().min(1).max(40).optional(),
+});
+export type FindingSource = z.infer<typeof FindingSource>;
+
+const Text = (max: number) => z.string().trim().min(1).max(max);
+
+/** One finding as the agent files it. */
+export const FileReportFinding = z.strictObject({
+  verdict: z.enum(FindingVerdict),
+  title: Text(200),
+  lenses: z.array(z.enum(FindingLens)).max(6),
+  size: z.enum(FindingSize),
+  confidence: z.enum(FindingConfidence),
+  whatChanged: Text(1500),
+  whereItTouches: Text(1500),
+  ifYouDo: Text(1500),
+  ifYouDont: Text(1500),
+  nextStep: Text(1000),
+  evidencePaths: z.array(z.string().trim().min(1).max(500)).max(30),
+  projectId: ProjectId.optional(),
+  sources: z.array(FindingSource).max(20),
+});
+export type FileReportFinding = z.infer<typeof FileReportFinding>;
+
+export const ReportClaim = z.strictObject({
+  claim: Text(500),
+  url: HttpsUrl,
+  /** When the run saw it; 10db fills it when the agent leaves it out. */
+  seenAt: z.iso.datetime().optional(),
+});
+export type ReportClaim = z.infer<typeof ReportClaim>;
+
+/** A claim as stored, with the time the run saw it. */
+export const StoredClaim = ReportClaim.extend({ seenAt: z.iso.datetime() });
+export type StoredClaim = z.infer<typeof StoredClaim>;
+
+export const ReportSetAside = z.strictObject({
+  title: Text(200),
+  reason: z.enum(SetAsideReason),
+  note: z.string().trim().max(600),
+});
+export type ReportSetAside = z.infer<typeof ReportSetAside>;
+
+export const ACT_NEEDS_PRIMARY_SOURCE =
+  'An act finding needs at least one primary source the run fetched. Cite one, or make the finding a try or a watch.';
+
+/** The report a Radar run files, once: `file_report`'s input. An act finding must cite a primary source. */
+export const FileReportInput = z
+  .strictObject({
+    brief: Text(REPORT_BRIEF_MAX),
+    findings: z.array(FileReportFinding).max(40),
+    claims: z.array(ReportClaim).max(100),
+    setAside: z.array(ReportSetAside).max(60),
+  })
+  .superRefine((report, ctx) => {
+    report.findings.forEach((finding, index) => {
+      if (
+        finding.verdict === FindingVerdict.Act &&
+        !finding.sources.some((source) => source.kind === SourceRole.Primary)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: ACT_NEEDS_PRIMARY_SOURCE,
+          path: ['findings', index, 'sources'],
+        });
+      }
+    });
+  });
+export type FileReportInput = z.infer<typeof FileReportInput>;
+
+/** The projects a run reads: every active project at run time, or the ones named. */
+export const ResearchProjects = z.union([
+  z.strictObject({ all: z.literal(true) }),
+  z.strictObject({ ids: z.array(ProjectId).min(1).max(50) }),
+]);
+export type ResearchProjects = z.infer<typeof ResearchProjects>;
+
+/** `POST /radar/runs`. */
+export const StartResearchRunBody = z.strictObject({
+  text: z.string().trim().min(1).max(RESEARCH_INPUT_MAX),
+  projects: ResearchProjects,
+});
+export type StartResearchRunBody = z.infer<typeof StartResearchRunBody>;
+
+export const ReportTally = z.strictObject({
+  act: z.int().nonnegative(),
+  try: z.int().nonnegative(),
+  watch: z.int().nonnegative(),
+  /** Findings not yet triaged. */
+  open: z.int().nonnegative(),
+});
+export type ReportTally = z.infer<typeof ReportTally>;
+
+export const ResearchRunDto = z.strictObject({
+  id: ResearchRunId,
+  trigger: z.enum(ResearchTrigger),
+  input: z.string(),
+  /** The projects the run read; every active one when `allProjects`. */
+  projectIds: z.array(ProjectId),
+  allProjects: z.boolean(),
+  /** Where its findings' Knowledge goes. */
+  target: KnowledgeTarget,
+  accountId: z.string().nullable(),
+  /** The topic that made the run; null for Research It, and once its topic is deleted. */
+  topicId: ResearchTopicId.nullable(),
+  state: z.enum(ResearchRunState),
+  startedAt: z.iso.datetime(),
+  endedAt: z.iso.datetime().nullable(),
+  /** Why a run failed or was cut short. */
+  error: z.string().nullable(),
+  searchMode: z.enum(ResearchSearchMode),
+  /** The session that ran it. */
+  conversationId: ConversationId.nullable(),
+  /** The filed report's one paragraph; null until filed. */
+  brief: z.string().nullable(),
+  claims: z.array(StoredClaim),
+  setAside: z.array(ReportSetAside),
+  tokens: z.int().nonnegative().nullable(),
+  /** What the report header says about the run's reach; null when it had full web search. */
+  searchNote: z.string().nullable(),
+  tally: ReportTally,
+  /** Act and Try findings not yet triaged: what Ready to Read counts. */
+  openActTry: z.int().nonnegative(),
+  /** Act and Try findings not yet triaged, apart. */
+  openAct: z.int().nonnegative(),
+  openTry: z.int().nonnegative(),
+  /** How many distinct sources the findings cite. */
+  sourcesRead: z.int().nonnegative(),
+});
+export type ResearchRunDto = z.infer<typeof ResearchRunDto>;
+
+export const ResearchFindingDto = z.strictObject({
+  id: ResearchFindingId,
+  runId: ResearchRunId,
+  verdict: z.enum(FindingVerdict),
+  title: z.string(),
+  lenses: z.array(z.enum(FindingLens)),
+  size: z.enum(FindingSize),
+  confidence: z.enum(FindingConfidence),
+  whatChanged: z.string(),
+  whereItTouches: z.string(),
+  ifYouDo: z.string(),
+  ifYouDont: z.string(),
+  nextStep: z.string(),
+  evidencePaths: z.array(z.string()),
+  projectId: ProjectId.nullable(),
+  sources: z.array(FindingSource),
+  state: z.enum(FindingState),
+  taskId: TaskId.nullable(),
+  decisionId: DecisionId.nullable(),
+  principleId: PrincipleId.nullable(),
+  chatId: ChatId.nullable(),
+  reopenWhen: z.string().nullable(),
+  actedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type ResearchFindingDto = z.infer<typeof ResearchFindingDto>;
+
+/** `GET /radar/runs/:id`: a run and its findings. */
+export const ResearchRunDetailDto = z.strictObject({
+  run: ResearchRunDto,
+  findings: z.array(ResearchFindingDto),
+});
+export type ResearchRunDetailDto = z.infer<typeof ResearchRunDetailDto>;
+
+/** `GET /radar/runs`: newest first. */
+export const ResearchRunListDto = z.strictObject({ runs: z.array(ResearchRunDto) });
+export type ResearchRunListDto = z.infer<typeof ResearchRunListDto>;
+
+/** `POST /radar/findings/:id/task`. */
+export const FindingTaskBody = z.strictObject({
+  projectId: ProjectId,
+  /** Each defaults from the finding (`findingTaskDefaults`) when left out. */
+  title: Text(200).optional(),
+  criteria: z.array(Text(500)).min(1).max(20).optional(),
+  area: Text(100).optional(),
+});
+export type FindingTaskBody = z.infer<typeof FindingTaskBody>;
+
+/** `POST /radar/findings/:id/not-doing`. */
+export const FindingNotDoingBody = z.strictObject({
+  reason: Text(2000),
+  reopenWhen: z.string().trim().min(1).max(500).optional(),
+});
+export type FindingNotDoingBody = z.infer<typeof FindingNotDoingBody>;
+
+/** `POST /radar/findings/:id/discuss`: the project to discuss it in; one of the run's, else the finding's own. */
+export const FindingDiscussBody = z.strictObject({ projectId: ProjectId.optional() });
+export type FindingDiscussBody = z.infer<typeof FindingDiscussBody>;
+
+/** `POST /radar/findings/:id/principle`. */
+export const FindingPrincipleBody = z.strictObject({
+  kind: z.enum(['belief', 'heuristic']),
+  statement: z.string().trim().min(1).max(500),
+});
+export type FindingPrincipleBody = z.infer<typeof FindingPrincipleBody>;
+
+/** What a triage action that makes a record answers: the finding as it now stands. */
+export const FindingTriageDto = z.strictObject({ finding: ResearchFindingDto });
+export type FindingTriageDto = z.infer<typeof FindingTriageDto>;
+
+/** `GET /tasks/:id/radar-finding`: the finding a task was made from, and its report. */
+export const TaskRadarFindingDto = z
+  .strictObject({ finding: ResearchFindingDto, run: ResearchRunDto })
+  .nullable();
+export type TaskRadarFindingDto = z.infer<typeof TaskRadarFindingDto>;
+
+/** `research.run_changed` and `research.finding_changed`. */
+export const ResearchRunChangedData = z.strictObject({ runId: ResearchRunId });
+export type ResearchRunChangedData = z.infer<typeof ResearchRunChangedData>;
+export const ResearchFindingChangedData = z.strictObject({
+  findingId: ResearchFindingId,
+  runId: ResearchRunId,
+});
+export type ResearchFindingChangedData = z.infer<typeof ResearchFindingChangedData>;
+
+/** The `via` a Knowledge record made from a finding carries, so its provenance can name the finding. */
+export const RADAR_VIA = 'radar';
+
+/** What a report's header says about the run's reach; null when it had full, judged web search. */
+export function searchNote(mode: ResearchSearchMode): string | null {
+  switch (mode) {
+    case ResearchSearchMode.Web:
+      return null;
+    case ResearchSearchMode.CodexLive:
+      return "Searches ran on OpenAI's servers and were not judged. Codex reads files by name only: no code search.";
+    case ResearchSearchMode.FetchOnly:
+      return 'No open web search on this account: the run read pages it was given and your files';
+    case ResearchSearchMode.None:
+      return 'No web access on this account: the run read the text it was given and your files';
+  }
+}

@@ -718,6 +718,7 @@ export function insertRetryLimitFollowUp(
     dependsOn: [],
     proposalId: null,
     boardColumnId: null,
+    followUpOfTaskId: source.id,
   });
 }
 
@@ -768,6 +769,19 @@ export function retryLimitSourceOf(tx: DbReader, taskId: TaskId): TaskDto | null
 }
 
 /**
+ * The task `taskId` was filed to finish (a retry-limit, acceptance or Look follow-up), or null for any other
+ * task. A task made before the parent was recorded finds its retry-limit parent from the run that named it.
+ */
+export function followUpSourceTask(db: DbReader, taskId: TaskId): TaskId | null {
+  const row = db
+    .select({ source: schema.tasks.followUpOfTaskId })
+    .from(schema.tasks)
+    .where(eq(schema.tasks.id, taskId))
+    .get();
+  return row?.source ?? retryLimitSourceOf(db, taskId)?.id ?? null;
+}
+
+/**
  * Files what the builder sent back from an acceptance card: a task in the project's Ready column (planned, no
  * human column) touching the source's areas, with the criteria the card listed and the builder's note. The source
  * run is untouched.
@@ -791,6 +805,7 @@ export function insertAcceptanceFollowUp(
     dependsOn: [],
     proposalId: null,
     boardColumnId: null,
+    followUpOfTaskId: source.id,
   });
 }
 
@@ -827,6 +842,7 @@ export function insertWatchpointFollowUp(
     dependsOn: [],
     proposalId: null,
     boardColumnId: null,
+    followUpOfTaskId: source.id,
   });
 }
 
@@ -890,6 +906,8 @@ function writeTask(
       readonly rigorSource?: RigorSource;
       /** The human column to park the task in; absent, it is planned. */
       readonly boardColumnId?: BoardColumnId | null;
+      /** The task this one is filed to finish; absent for a task that follows none. */
+      readonly followUpOfTaskId?: TaskId;
     },
 ): TaskDto {
   const order = ctx.tx
@@ -921,6 +939,7 @@ function writeTask(
     externalId: config.external?.id ?? null,
     externalIssueId: config.external?.issueId ?? null,
     externalUrl: config.external?.url ?? null,
+    followUpOfTaskId: config.followUpOfTaskId ?? null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   };
@@ -1232,7 +1251,7 @@ export function getTasks(db: DbReader, ids: readonly TaskId[]): TaskDto[] {
 }
 
 /**
- * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed.
+ * The project's tasks in board order. A removed (cancelled) task keeps its row but is not listed, nor is a pass copy's setup task.
  * However many tasks there are, it reads in the same few queries: the tasks, the project and kinds, the
  * dependency edges, every task's latest run with its batch, and the project's passes.
  */
@@ -1242,7 +1261,11 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
     .select()
     .from(schema.tasks)
     .where(
-      and(eq(schema.tasks.projectId, projectId), ne(schema.tasks.status, TaskStatus.Cancelled)),
+      and(
+        eq(schema.tasks.projectId, projectId),
+        ne(schema.tasks.status, TaskStatus.Cancelled),
+        isNull(schema.tasks.copySetupPassId),
+      ),
     )
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
@@ -1567,6 +1590,8 @@ function removeUnstarted(
       and(
         eq(schema.batches.projectId, task.projectId),
         eq(schema.batches.state, BatchState.Cutting),
+        // A pass's batch stays CUTTING while its copy is made or has failed, and aborts no start.
+        isNull(schema.batches.passId),
       ),
     )
     .all()

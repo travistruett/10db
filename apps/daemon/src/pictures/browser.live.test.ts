@@ -22,6 +22,8 @@ import { createBrowserHost, type BrowserHost } from './browser-host';
 import { ShotOutcome, type PageCamera } from './camera';
 import { launchChromium } from './playwright';
 import { createPlaywrightCamera } from './playwright-camera';
+import { compositeHtml } from './composite-html';
+import { PNG } from 'pngjs';
 
 // What only the real headless shell can prove (plan A4): that it sends loopback through the daemon's
 // proxy under `<-loopback>`, WebSockets by CONNECT; that a redirect of a document or a subresource to
@@ -163,6 +165,35 @@ function appHandler(daemonPort: number, udpPort: number) {
           page(
             '<h1>Busy</h1>',
             "<script>addEventListener('load', () => { setTimeout(() => { for (;;) {} }, 50); });</script>",
+          ),
+        );
+        return;
+      case 'loading':
+        // A skeleton that goes after 800 ms and leaves the page `/loaded` is.
+        html(
+          page(
+            '<div id="sk" class="animate-pulse" style="width:100px;height:20px;background:#ccc"></div>',
+            `<script>setTimeout(() => { document.body.innerHTML = '<h1>Loaded</h1>'; }, 800);</script>`,
+          ),
+        );
+        return;
+      case 'loaded':
+        html(page('<h1>Loaded</h1>'));
+        return;
+      case 'never-ready':
+        html(page('<h1>Busy</h1><div aria-busy="true" style="width:10px;height:10px"></div>'));
+        return;
+      case 'marked-ready':
+        html(
+          page(
+            '<h1>Busy</h1><div aria-busy="true" style="width:10px;height:10px"></div><p id="ready">Here</p>',
+          ),
+        );
+        return;
+      case 'clock':
+        html(
+          page(
+            `<h1 id="now"></h1><script>document.getElementById('now').textContent = new Date().toISOString();</script>`,
           ),
         );
         return;
@@ -405,6 +436,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
   const shoot = (
     route: string,
     storageState: Parameters<PageCamera['shoot']>[0]['storageState'] = null,
+    more: Partial<Parameters<PageCamera['shoot']>[0]> = {},
   ) =>
     camera.shoot({
       appUrl,
@@ -414,6 +446,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       storageState,
       devUi: null,
       signal: new AbortController().signal,
+      ...more,
     });
 
   it('shoots a clean page, the same bytes twice', async () => {
@@ -427,6 +460,36 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         .toString(),
     ).toBe('PNG');
     expect(Buffer.from(second.png ?? []).equals(Buffer.from(first.png ?? []))).toBe(true);
+  }, 120_000);
+
+  it('waits for a page to be ready, reads one fixed date, and takes a ready selector at its word', async () => {
+    // A skeleton that goes away: the shot waits for it and is the page that was loaded.
+    const loading = await shoot('/loading', null, { settleMs: 8_000 });
+    const loaded = await shoot('/loaded');
+    expect(loading.settled).toBe(true);
+    expect(Buffer.from(loading.png ?? []).equals(Buffer.from(loaded.png ?? []))).toBe(true);
+
+    // A busy marker that never goes: kept as a shot, unsettled, with the reason.
+    const busy = await shoot('/never-ready', null, { settleMs: 1_500 });
+    expect(busy.settled).toBe(false);
+    expect(busy.settleReason).toBe('busy marker');
+    expect(busy.png).not.toBeNull();
+
+    // The project's ready selector replaces the search for loaders; one that never shows is named.
+    const marked = await shoot('/marked-ready', null, { readySelector: '#ready' });
+    expect(marked.settled).toBe(true);
+    const missing = await shoot('/marked-ready', null, {
+      readySelector: '#nothing',
+      settleMs: 1_500,
+    });
+    expect(missing.settleReason).toBe('ready selector missing');
+
+    // The page's date is fixed: two shots a while apart show the same time.
+    const fixedTime = new Date('2026-01-02T03:04:05.000Z');
+    const first = await shoot('/clock', null, { fixedTime });
+    const second = await shoot('/clock', null, { fixedTime });
+    expect(first.settled).toBe(true);
+    expect(Buffer.from(first.png ?? []).equals(Buffer.from(second.png ?? []))).toBe(true);
   }, 120_000);
 
   it.each([
@@ -723,6 +786,39 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       beacon.close();
     }
   }, 60_000);
+
+  it('keeps the whole page and its text, and draws a composite from multi-megabyte data URLs', async () => {
+    const kept = await shoot('/clean', null, { keepPage: true });
+    expect(kept.fullPng?.length).toBeGreaterThan(1000);
+    expect(kept.ariaText?.length).toBeGreaterThan(0);
+    // Noise does not compress: two 1440 by 2000 pictures are about 17 MB of base64 in the page.
+    const noise = new PNG({ width: 1440, height: 2000 });
+    for (let i = 0; i < noise.data.length; i += 1)
+      noise.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+    const bytes = PNG.sync.write(noise);
+    const side = {
+      dataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
+      width: 1440,
+      height: 2000,
+    };
+    const draw = compositeHtml({
+      before: side,
+      after: side,
+      box: { x: 0, y: 0, width: 1440, height: 2000 },
+      outlines: [{ x: 100, y: 100, width: 300, height: 80, bracket: false }],
+      caption: 'Button New is now Create Invoice',
+    });
+    const started = Date.now();
+    const drawn = await camera.drawHtml({
+      html: draw.html,
+      viewport: draw.viewport,
+      theme: 'default',
+      signal: new AbortController().signal,
+    });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(drawn.outcome).toBe(ShotOutcome.Clean);
+    expect(PNG.sync.read(Buffer.from(drawn.png ?? [])).width).toBe(draw.viewport.width);
+  }, 120_000);
 
   it('lets a lane browser reach only its own server, below the routing', async () => {
     const other = await serverChild({ TITLE: 'B page' });

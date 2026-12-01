@@ -28,7 +28,7 @@ import { withWorktreeLock } from './worktree-lock';
  * States in which no workstream of the batch can run again, so its worktree may go: once the path is
  * cleared, `checkoutOf` answers the main checkout.
  */
-const FINISHED: readonly BatchState[] = [
+export const FINISHED: readonly BatchState[] = [
   BatchState.Shipped,
   BatchState.Closed,
   BatchState.Abandoned,
@@ -94,7 +94,12 @@ async function retire(
       ignored,
       at: ctx.clock.now(),
     });
-  if (batch.state === BatchState.Abandoned && existsAsEntry(path)) {
+  // A pass's copy that shipped at its close can hold what a Leave Out or a take-out left: saved like an
+  // abandoned one's, never removed over.
+  if (
+    (batch.state === BatchState.Abandoned || batch.state === BatchState.Shipped) &&
+    existsAsEntry(path)
+  ) {
     let saved: Extract<Leftovers, { kind: 'saved' }> | null = null;
     try {
       const changed = await ctx.git.changedPaths(path);

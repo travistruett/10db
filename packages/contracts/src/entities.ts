@@ -508,6 +508,46 @@ export const DEFAULT_WORKTREE_SEED = ['node_modules'] as const;
 
 const WorktreeSeed = z.array(WorktreeSeedName).max(32);
 
+/** Characters that would make a generated path a pattern or an escape: paths are literal. */
+const GENERATED_PATH_FORBIDDEN = /[\\*?[\]{}!]|\0/;
+
+/**
+ * A file or folder of the repository that a command makes and a base merge takes from the base's
+ * side: a POSIX path relative to the repository root. A trailing `/` names a folder and everything
+ * under it. No glob characters, no `..` or `.git` component.
+ */
+export const GeneratedPath = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (p) =>
+      !p.startsWith('/') &&
+      !GENERATED_PATH_FORBIDDEN.test(p) &&
+      !p.split('/').some((part, i, parts) => {
+        const last = i === parts.length - 1;
+        return (
+          (part === '' && !(last && p.endsWith('/') && parts.length > 1)) ||
+          ['.', '..', '.git'].includes(part)
+        );
+      }),
+    {
+      message:
+        'Name a file or a folder ending in /, relative to the repository: no leading /, "..", ".git", empty parts or pattern characters',
+    },
+  );
+export type GeneratedPath = z.infer<typeof GeneratedPath>;
+
+/** The refusal for generated paths with no command to rebuild them. */
+export const GENERATED_PATHS_NEED_COMMAND =
+  'Generated paths need a regenerate command: set the command that rebuilds them';
+
+/** The refusal for a regenerate command with no generated paths to rebuild. */
+export const REGENERATE_NEEDS_PATHS =
+  'A regenerate command needs generated paths: list the files or folders it makes';
+
+const GeneratedPaths = z.array(GeneratedPath).max(32);
+
 /**
  * The area and hazard names whose tasks are proposed a separate copy unless a project says
  * otherwise: the stock hazards every project has. A project adds its own, such as `contracts`.
@@ -532,6 +572,9 @@ export const PRECHECK_NEEDS_GATE = 'A pre-check needs a gate command: set a gate
 export const NAME_COPY_TEARDOWN =
   "Separate copies need a teardown command: set one that drops a copy's databases";
 
+/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
+export const PROJECT_COMMAND_MAX_CHARS = 6000;
+
 export const ProjectInput = z
   .object({
     name: z.string().min(1),
@@ -550,6 +593,13 @@ export const ProjectInput = z
      * a gate command.
      */
     precheckCommand: z.string().min(1).nullable().default(null),
+    /**
+     * Files and folders (ending in `/`) a command makes. A base merge takes their conflicts from the
+     * base's side and rebuilds them with `regenerateCommand` once the merge step has resolved the rest.
+     */
+    generatedPaths: GeneratedPaths.default(() => []),
+    /** Rebuilds `generatedPaths` under the gate's sandbox; set together with them. */
+    regenerateCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     areas: z.array(AreaDef).min(1),
     hazards: z.array(HazardDef).default(() => [...DEFAULT_HAZARDS]),
     maxLanes: z.int().min(1).max(16).default(2),
@@ -623,9 +673,9 @@ export const ProjectInput = z
     /** Allows a separate copy for a task of a local-delivery project. */
     localCopies: z.boolean().default(false),
     /** Run when a copy is retired; required while `localCopies` is on. */
-    copyTeardownCommand: z.string().min(1).max(2000).nullable().default(null),
+    copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     /** Prints a separate copy's own app address; null when copies serve no app of their own. */
-    copyAppCommand: z.string().min(1).max(2000).nullable().default(null),
+    copyAppCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
   })
   .refine((p) => p.nudgePct > p.handoffPct, {
     message: 'nudgePct must be above handoffPct',
@@ -638,6 +688,14 @@ export const ProjectInput = z
   .refine((p) => p.precheckCommand === null || p.gateCommand !== null, {
     message: PRECHECK_NEEDS_GATE,
     path: ['precheckCommand'],
+  })
+  .refine((p) => p.generatedPaths.length === 0 || p.regenerateCommand !== null, {
+    message: GENERATED_PATHS_NEED_COMMAND,
+    path: ['regenerateCommand'],
+  })
+  .refine((p) => p.regenerateCommand === null || p.generatedPaths.length > 0, {
+    message: REGENERATE_NEEDS_PATHS,
+    path: ['generatedPaths'],
   })
   .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
@@ -719,10 +777,21 @@ export const GuestBrowserHost = z
   );
 
 /** A command the builder types for the project, such as its dev login; a blank one is no command. */
-const ProjectCommand = z
+export const ProjectCommand = z
   .string()
-  .max(2000)
+  .max(PROJECT_COMMAND_MAX_CHARS)
   .transform((c) => (c.trim() === '' ? null : c));
+
+/**
+ * A CSS selector that is showing once a page of the app has loaded (Settings › App Preview's ready
+ * selector); a blank one is none. `>>` chains another selector engine's parts, so it is refused: it
+ * reaches the browser only as plain CSS.
+ */
+const ReadySelector = z
+  .string()
+  .max(500)
+  .refine((s) => !s.includes('>>'), 'a ready selector is plain CSS')
+  .transform((s) => (s.trim() === '' ? null : s.trim()));
 
 export const ProjectDto = z.object({
   id: ProjectId,
@@ -736,6 +805,10 @@ export const ProjectDto = z.object({
   changedCheckCommand: z.string().nullable(),
   /** Runs in place of the gate when the base has required checks; null keeps the gate. */
   precheckCommand: z.string().nullable(),
+  /** Files and folders a base merge takes from the base's side; empty when the project has none. */
+  generatedPaths: z.array(z.string()),
+  /** Rebuilds `generatedPaths` after the merge step; set whenever they are. */
+  regenerateCommand: z.string().nullable(),
   areas: z.array(AreaDef),
   hazards: z.array(HazardDef),
   maxLanes: z.int(),
@@ -809,6 +882,11 @@ export const ProjectDto = z.object({
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
   devLoginCommand: z.string().nullable(),
   /**
+   * A CSS selector that shows once a page of the app has loaded. When set, a picture waits for it
+   * instead of looking for loaders and animations; null when the project has not said.
+   */
+  readySelector: z.string().nullable(),
+  /**
    * Serves the app at its address while a UI Workbench pass is open, run by 10db under the gate's
    * sandbox in the project's folder; null when the builder runs the dev server.
    */
@@ -864,6 +942,10 @@ export const ProjectPatch = z
     changedCheckCommand: z.string().min(1).nullable(),
     /** Refused while the project (after this patch) has no gate command. */
     precheckCommand: z.string().min(1).nullable(),
+    /** Replaces the generated paths; refused without a regenerate command. */
+    generatedPaths: GeneratedPaths,
+    /** Rebuilds the generated paths under the gate's sandbox; null forgets it, and the paths with it only if sent too. */
+    regenerateCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable(),
     maxLanes: z.int().min(1).max(16),
     handoffPct: z.int().min(5).max(95),
     nudgePct: z.int().min(6).max(98),
@@ -910,6 +992,8 @@ export const ProjectPatch = z
     appUrl: AppUrl.nullable(),
     /** Run under the gate's sandbox before pictures; blank or null forgets it. */
     devLoginCommand: ProjectCommand.nullable(),
+    /** What shows once a page has loaded, as plain CSS; blank or null forgets it. */
+    readySelector: ReadySelector.nullable(),
     /** Run under the gate's sandbox while a pass is open; blank or null forgets it. */
     previewCommand: ProjectCommand.nullable(),
     /** Run once, under the gate's sandbox with Docker allowed, when the app address is down; blank or null forgets it. */
@@ -937,6 +1021,22 @@ export const ProjectPatch = z
   })
   .partial()
   .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' })
+  .refine(
+    (p) =>
+      p.generatedPaths === undefined ||
+      p.regenerateCommand === undefined ||
+      p.generatedPaths.length === 0 ||
+      p.regenerateCommand !== null,
+    { message: GENERATED_PATHS_NEED_COMMAND, path: ['regenerateCommand'] },
+  )
+  .refine(
+    (p) =>
+      p.generatedPaths === undefined ||
+      p.regenerateCommand === undefined ||
+      p.regenerateCommand === null ||
+      p.generatedPaths.length > 0,
+    { message: REGENERATE_NEEDS_PATHS, path: ['generatedPaths'] },
+  )
   .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
     checkAreaRoles(p.areas, ctx);
@@ -1000,6 +1100,11 @@ export const TaskDto = z.object({
    * no issue, its own or its source's: the Board marks it. Absent otherwise, and on the task's own read.
    */
   linearUnlinked: z.literal(true).optional(),
+  /**
+   * How many files and links the task carries, set on a live task read from the project's list when it has
+   * any: the Board's paperclip. Absent otherwise, and on the task's own read, whose drawer lists them.
+   */
+  attachmentCount: z.number().int().min(1).optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),

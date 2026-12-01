@@ -48,6 +48,80 @@
             "startSha": {
               "type": "string"
             },
+            "copy": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "making",
+                    "needs_localhost",
+                    "setting_up",
+                    "starting",
+                    "putting_back",
+                    "ready",
+                    "failed",
+                    "retiring",
+                    "gone"
+                  ]
+                },
+                "failedStep": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "cut",
+                        "install",
+                        "setup",
+                        "app"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "problem": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tried": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "tail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "folder": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "appUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "failedStep",
+                "problem",
+                "tried",
+                "tail",
+                "folder",
+                "appUrl"
+              ]
+            },
             "openedAt": {
               "type": "string",
               "format": "date-time",
@@ -73,6 +147,7 @@
             "pageCap",
             "returnBranch",
             "startSha",
+            "copy",
             "openedAt",
             "createdAt",
             "updatedAt"
@@ -176,16 +251,12 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
-                  },
-                  "fromBeforePass": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
                   "path",
                   "added",
-                  "removed",
-                  "fromBeforePass"
+                  "removed"
                 ]
               }
             },
@@ -218,7 +289,7 @@
                   "type": "string",
                   "enum": [
                     "scratch",
-                    "folder",
+                    "copy",
                     "none"
                   ]
                 },

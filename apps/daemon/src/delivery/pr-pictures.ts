@@ -1,8 +1,29 @@
-import { ScreenKind, type TaskScreenDto } from '@10db/contracts';
+import {
+  PictureVerdict,
+  ScreenKind,
+  type TaskPictureVerdict,
+  type TaskScreenDto,
+  type TaskScreenId,
+  type TaskDto,
+} from '@10db/contracts';
+import {
+  getPictureVerdict,
+  getTaskScreenRow,
+  listPairedScreenRows,
+  listPictureComposites,
+  listTaskScreens,
+  type DbReader,
+  type PictureCompositeRow,
+} from '@10db/db';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
-// side, from a commit of those files alone on a `10db-pictures/<pass>` branch of origin.
+// side, from a commit of those files alone on a `10db-pictures/<pass>` branch of origin. Which routes show,
+// and with what, is the task's stored verdict (decision
+// decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md): a changed page shows its before and
+// after, a page with no before its after alone, and a page that looks the same or never finished loading
+// is named in a line, not pictured. A changed route is one composite image (`pictures/composite.ts`) with its
+// caption, the same change in several looks of the route named in it; the raw pair is its fallback.
 
 /** One picture on the pictures branch: its file name there and the row it comes from. */
 export interface PlannedPicture {
@@ -10,18 +31,75 @@ export interface PlannedPicture {
   readonly screen: TaskScreenDto;
 }
 
-/** One route of a signed-off page, with its before and after; at least one is there. */
+/** A changed route's composite image, as the destinations post it. */
+export interface PlannedComposite {
+  readonly name: string;
+  readonly storedPath: string;
+  /** What changed, in words; null when only pixels did. */
+  readonly caption: string | null;
+  /** The other looks of the route that changed the same way; null for none. */
+  readonly alsoIn: string | null;
+}
+
+/** One route of a page, with its before and after. */
 export interface PagePicturePair {
   readonly title: string;
   readonly route: string;
   readonly before: PlannedPicture | null;
+  /** Null only for a before shown while its task's after is still to come. */
   readonly after: PlannedPicture | null;
+  /** `after_only`: no usable before, so the after is shown alone. */
+  readonly verdict: typeof PictureVerdict.Changed | typeof PictureVerdict.AfterOnly;
+  /** Why a route has no before; null for a changed one. */
+  readonly why: string | null;
+  /** The one image of a changed route; null for a route without one, whose before and after are posted. */
+  readonly composite: PlannedComposite | null;
+}
+
+/**
+ * A task's pictures and verdict as the plan reads them. Its verdict counts only when it was made for the
+ * newest after; a task with a newer after and no verdict yet is `pending`, and nothing of it is posted until
+ * the verdict is made, except an after taken before verdicts existed (no `pageTime`), which pairs as it was.
+ */
+export function pageScreensOf(db: DbReader, task: Pick<TaskDto, 'id' | 'title'>): PageScreens {
+  const newest = listPairedScreenRows(db, task.id).findLast((r) => r.kind === ScreenKind.After);
+  const stored = getPictureVerdict(db, task.id);
+  const verdict = newest !== undefined && stored?.afterId === newest.id ? stored : null;
+  return {
+    title: task.title,
+    screens: listTaskScreens(db, task.id),
+    composites: verdict === null ? [] : listPictureComposites(db, task.id),
+    verdict,
+    pending: newest !== undefined && verdict === null && newest.pageTime !== null,
+  };
 }
 
 export interface PageScreens {
   readonly title: string;
   /** The page's pictures, oldest first. */
   readonly screens: readonly TaskScreenDto[];
+  /** The composites made with its verdict. */
+  readonly composites: readonly PictureCompositeRow[];
+  /** What its newest after came to; null when none was made for it. */
+  readonly verdict: TaskPictureVerdict | null;
+  /** Its newest after has no verdict yet: nothing of the task is posted. */
+  readonly pending: boolean;
+}
+
+/** What is said of the routes that are not pictured as a pair. */
+export interface PictureNotes {
+  readonly same: readonly { readonly title: string; readonly route: string }[];
+  readonly afterOnly: readonly {
+    readonly title: string;
+    readonly route: string;
+    readonly why: string;
+  }[];
+  /** Routes whose page never finished loading, with what kept it from it. */
+  readonly loading: readonly {
+    readonly title: string;
+    readonly route: string;
+    readonly reason: string;
+  }[];
 }
 
 /** A route as a file name's word: `/settings/[id]` is `settings-id`, `/` is `home`. */
@@ -34,11 +112,55 @@ function routeWord(route: string): string {
 }
 
 /**
- * The pictures each page's pull request shows: per route, in the viewport and theme the route was first
- * pictured in, its first before and its last after. Turn pictures are left out.
+ * The pictures each page's pull request shows: per route of the page's verdict, the changed ones' before and
+ * after and the after of those with no before. A page with no current verdict falls back to its first
+ * before and last after in the viewport and theme the route was first pictured in, with a pair that is
+ * the same file left out.
  */
 export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
   return pages.flatMap((page, index) => {
+    const name = (route: string, kind: string) =>
+      `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
+    const byId = (id: string | null): TaskScreenDto | undefined =>
+      id === null ? undefined : page.screens.find((s) => s.id === id);
+    const { verdict } = page;
+    if (page.pending) return [];
+    if (verdict !== null)
+      return verdict.routes.flatMap((r): PagePicturePair[] => {
+        if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
+          return [];
+        const after = byId(r.afterId);
+        const before = byId(r.beforeId);
+        if (after === undefined) return [];
+        const pair = {
+          title: page.title,
+          route: r.route,
+          before:
+            r.verdict === PictureVerdict.Changed && before !== undefined
+              ? { name: name(r.route, 'before'), screen: before }
+              : null,
+          after: { name: name(r.route, 'after'), screen: after },
+          verdict: r.verdict,
+          why: r.reason,
+          composite: null,
+        };
+        // A changed route with composites is posted as one image for each change, never as its raw pair.
+        const made =
+          r.verdict === PictureVerdict.Changed
+            ? page.composites.filter((c) => c.route === r.route)
+            : [];
+        return made.length === 0
+          ? [pair]
+          : made.map((c, at) => ({
+              ...pair,
+              composite: {
+                name: name(r.route, at === 0 ? 'change' : `change-${String(at + 1)}`),
+                storedPath: c.storedPath,
+                caption: c.caption,
+                alsoIn: c.alsoIn,
+              },
+            }));
+      });
     const routes = [...new Set(page.screens.map((s) => s.route))];
     return routes.flatMap((route) => {
       const first = page.screens.find((s) => s.route === route);
@@ -50,41 +172,206 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
           s.viewport.height === first.viewport.height &&
           s.theme === first.theme,
       );
-      const name = (kind: string) => `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
       const before = same.find((s) => s.kind === ScreenKind.Before);
       const after = same.findLast((s) => s.kind === ScreenKind.After);
       if (before === undefined && after === undefined) return [];
+      if (before?.sha256 === after?.sha256) return [];
+      // A task whose after is not taken yet (a local copy, until it lands) shows its before alone.
       return [
         {
           title: page.title,
           route,
-          before: before === undefined ? null : { name: name('before'), screen: before },
-          after: after === undefined ? null : { name: name('after'), screen: after },
+          before: before === undefined ? null : { name: name(route, 'before'), screen: before },
+          after: after === undefined ? null : { name: name(route, 'after'), screen: after },
+          verdict: before === undefined ? PictureVerdict.AfterOnly : PictureVerdict.Changed,
+          why: before === undefined ? 'no before was taken' : null,
+          composite: null,
         },
       ];
     });
   });
 }
 
-/** The pull request's Pictures section, its images at `sha` on `repo`; empty with no pictures. */
+/** One image a destination posts, and what it says of itself. */
+export interface PostedImage {
+  /** The file name it is posted under. */
+  readonly name: string;
+  /** What it is, in a few words: the route, and what changed. */
+  readonly label: string;
+  /** A title for destinations that show one: the page and its route. */
+  readonly title: string;
+  /** What a screen reader says: what it shows and what changed. */
+  readonly alt: string;
+  /** Its file: a picture row's, or a composite's own path. */
+  readonly file: { readonly screen: TaskScreenId } | { readonly path: string };
+}
+
+/** The most images one post carries; the rest are counted. */
+export const MAX_POSTED_IMAGES = 4;
+
+/**
+ * The images a plan posts, in order: a changed route's composite, else its before and after, and a route with no
+ * before its after.
+ */
+export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
+  return plan.flatMap((pair): PostedImage[] => {
+    // Slack shows the title and alt text as plain text, so they are not Markdown-escaped; the label goes to Linear.
+    const title = `${pair.title}: ${pair.route}`;
+    const { composite } = pair;
+    if (composite !== null) {
+      const plain = [composite.caption, composite.alsoIn].filter((w) => w !== null);
+      const said = plain.map(markdownText);
+      const route = markdownText(pair.route);
+      return [
+        {
+          name: composite.name,
+          label: said.length === 0 ? route : `${route}: ${said.join(', ')}`,
+          title,
+          alt: `Before and after of ${pair.route}${plain.length === 0 ? '' : `: ${plain.join(', ')}`}`,
+          file: { path: composite.storedPath },
+        },
+      ];
+    }
+    return [
+      ...(pair.before === null ? [] : [{ kind: 'Before', picture: pair.before }]),
+      ...(pair.after === null ? [] : [{ kind: 'After', picture: pair.after }]),
+    ].map(({ kind, picture }) => ({
+      name: picture.name,
+      label: `${kind}, ${markdownText(pair.route)}`,
+      title,
+      alt: `${kind} of ${pair.route}`,
+      file: { screen: picture.screen.id },
+    }));
+  });
+}
+
+/** Where an image's file is: the composite's own path, or the picture row's. */
+export function imagePath(db: DbReader, image: Pick<PostedImage, 'file'>): string {
+  return 'path' in image.file
+    ? image.file.path
+    : getTaskScreenRow(db, image.file.screen).storedPath;
+}
+
+/** The routes the plan does not picture as a pair: those that look the same, have no before, or never loaded. */
+export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
+  const same: PictureNotes['same'][number][] = [];
+  const loading: PictureNotes['loading'][number][] = [];
+  for (const page of pages) {
+    const { verdict } = page;
+    if (verdict === null) continue;
+    for (const r of verdict.routes) {
+      if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
+      if (r.verdict === PictureVerdict.Unsettled)
+        loading.push({ title: page.title, route: r.route, reason: r.reason ?? 'still loading' });
+    }
+  }
+  return {
+    same,
+    afterOnly: picturePlan(pages).flatMap((pair) =>
+      pair.verdict === PictureVerdict.AfterOnly && pair.why !== null
+        ? [{ title: pair.title, route: pair.route, why: pair.why }]
+        : [],
+    ),
+    loading,
+  };
+}
+
+/** How long a page gets to settle, as the words say it. */
+export const SETTLE_SECONDS = 15;
+
+/** What a settle reason says in words; a reason that is already a sentence is said as it is. */
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  'busy marker': 'a loading indicator was still showing',
+  animation: 'an animation never stopped',
+  'ready selector missing': 'its ready selector never showed',
+  'still changing': 'the page kept changing',
+};
+
+/**
+ * A route as a Markdown code span. A backtick is dropped, as `branchCode` drops one, so a route can never close
+ * the span and write Markdown of its own into a pull request, a Slack post or a Linear comment.
+ */
+export function routeCode(route: string): string {
+  return `\`${route.replace(/`/g, '')}\``;
+}
+
+/**
+ * Text from a page, a task or a caption as plain Markdown text: the characters Markdown reads are backslash-escaped,
+ * newlines become spaces and an `@` is broken so it names nobody, so a page's words can never write Markdown or
+ * mention a person in a pull request, a Slack post or a Linear comment.
+ */
+export function markdownText(text: string): string {
+  return text
+    .replace(/\s*[\r\n]+\s*/g, ' ')
+    .replace(/[\\[\]()!*_`<>#|&~]/g, (c) => `\\${c}`)
+    .replace(/@/g, '@\u200b');
+}
+
+/**
+ * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
+ * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
+ */
+export function noteLines(notes: PictureNotes): string[] {
+  const routes = (list: readonly { readonly route: string }[]): string =>
+    [...new Set(list.map((n) => n.route))].map(routeCode).join(', ');
+  const loading = new Set(notes.loading.map((n) => n.route));
+  const words = (reason: string): string => REASON_WORDS[reason] ?? reason;
+  const loadingWhy = notes.loading
+    .map((n) => `${routeCode(n.route)} (${words(n.reason)})`)
+    .join(', ');
+  const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
+  return [
+    ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
+    ...(notes.afterOnly.length > 0
+      ? [`After only: ${notes.afterOnly.map((n) => `${routeCode(n.route)} (${n.why})`).join(', ')}`]
+      : []),
+    ...(loading.size > 0
+      ? [
+          `Not pictured, ${loading.size === 1 ? 'it' : 'they'} did not settle within ${String(SETTLE_SECONDS)} s: ${loadingWhy}${fixable ? '; set a ready selector in Settings › App Preview' : ''}`,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The pull request's Pictures section, its images at `sha` on `repo`; empty with nothing to show or say.
+ * A route with no before shows its after alone; the notes say why.
+ */
 export function picturesSection(
   repo: string,
   sha: string,
   plan: readonly PagePicturePair[],
+  notes: PictureNotes = { same: [], afterOnly: [], loading: [] },
 ): string {
-  if (plan.length === 0) return '';
+  const lines = noteLines(notes);
+  if (plan.length === 0 && lines.length === 0) return '';
   const cell = (picture: PlannedPicture | null, kind: 'Before' | 'After'): string =>
     picture === null
       ? `No ${kind.toLowerCase()} picture`
       : `![${kind}](https://github.com/${repo}/blob/${sha}/${picture.name}?raw=true)`;
-  const pages = plan.map((pair) =>
-    [
-      `**${pair.title}** \`${pair.route}\``,
+  const pages = plan.map((pair) => {
+    const heading = `**${markdownText(pair.title)}** ${routeCode(pair.route)}`;
+    if (pair.composite === null)
+      return [
+        heading,
+        '',
+        '| Before | After |',
+        '| --- | --- |',
+        `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
+      ].join('\n');
+    const said = [pair.composite.caption, pair.composite.alsoIn]
+      .filter((w) => w !== null)
+      .map(markdownText);
+    return [
+      heading,
+      ...(said.length === 0 ? [] : ['', said.join(', ')]),
       '',
-      '| Before | After |',
-      '| --- | --- |',
-      `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
-    ].join('\n'),
-  );
-  return ['## Pictures', '', pages.join('\n\n')].join('\n');
+      `![Before and after](https://github.com/${repo}/blob/${sha}/${pair.composite.name}?raw=true)`,
+    ].join('\n');
+  });
+  const blocks = [
+    ...(pages.length > 0 ? [pages.join('\n\n')] : []),
+    ...(lines.length > 0 ? [lines.join('\n\n')] : []),
+  ];
+  return ['## Pictures', '', blocks.join('\n\n')].join('\n');
 }

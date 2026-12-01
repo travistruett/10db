@@ -1,8 +1,10 @@
 import {
   EvidenceKind,
+  FOLLOW_UPS_HEADING,
   McpToolName,
   McpToolOutputs,
   StepRole,
+  StepStatus,
   type EvidenceDto,
   type WatchpointDetail,
   type WatchpointFileView,
@@ -44,6 +46,64 @@ export function reviewerNotesOf(steps: readonly WorkstreamStep[]): Map<string, s
         : [],
     ),
   );
+}
+
+/** A reviewer's note marks a problem with this, and a check that passed with `✓`. */
+const WARNING_MARK = '⚠';
+/** The emoji variation selector some writers put after the mark; spelled by code point so it stays visible. */
+const VARIATION_SELECTOR = new RegExp(`^${String.fromCodePoint(0xfe0f)}`);
+
+/** What a reviewer found wrong with each file, the newest note per path, the mark taken off. */
+export function warningsIn(notes: readonly WatchpointNote[]): Map<string, string> {
+  const warnings = new Map<string, string>();
+  for (const [path, note] of newestPerPath(notes))
+    if (note.startsWith(WARNING_MARK))
+      warnings.set(path, note.slice(WARNING_MARK.length).replace(VARIATION_SELECTOR, '').trim());
+  return warnings;
+}
+
+/**
+ * The warnings the steps that finished left on files: only each Review or QA step's own latest result counts, never a
+ * round that sent the work back, so a warning a fix has cleared leads nothing. Used for a card refreshed after the work
+ * shipped, which keeps the lead the step at the round limit gave it.
+ */
+export function finishedWarnings(steps: readonly WorkstreamStep[]): Map<string, string> {
+  return warningsIn(
+    steps.flatMap((s) =>
+      CHECKING_ROLES.includes(s.role) && s.status === StepStatus.Done
+        ? (s.result?.watchpointNotes ?? [])
+        : [],
+    ),
+  );
+}
+
+/** The warnings on files a reading hit: a warning on a file no watchpoint covers is not about a watched file. */
+export function warningsOnHits(
+  warnings: ReadonlyMap<string, string>,
+  detail: WatchpointDetail | null,
+): Map<string, string> {
+  const hit = new Set(detail?.hits.flatMap((h) => h.files.map((f) => f.path)));
+  return new Map([...warnings].filter(([path]) => hit.has(path)));
+}
+
+/**
+ * A review's notes with its warnings on watched files put first as numbered findings, ahead of any follow-up list
+ * 10db appended (which is not part of the notes), so the fix is sent back with them and a card can lead with them.
+ */
+export function withWarningFindings(
+  summary: string,
+  warnings: ReadonlyMap<string, string>,
+  limit: number,
+): string {
+  const found = [...warnings].map(
+    ([path, note], i) => `${String(i + 1)}. WARNING ${path}: ${note}`,
+  );
+  const at = summary.indexOf(`\n${FOLLOW_UPS_HEADING}`);
+  const notes = at === -1 ? summary : summary.slice(0, at);
+  const tail = at === -1 ? '' : summary.slice(at);
+  const head = `${found.join('\n')}\n\n`;
+  const room = Math.max(0, limit - head.length - tail.length);
+  return `${head}${notes.slice(0, room)}${tail}`.slice(0, limit);
 }
 
 /** The newest watchpoint evidence row, which is the current reading of the run's change. */

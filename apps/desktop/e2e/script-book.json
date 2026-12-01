@@ -917,5 +917,121 @@
         "do": "turn_complete"
       }
     ]
+  ],
+  "Chat: New Topic draft": [
+    [
+      {
+        "do": "mcp",
+        "tool": "update_topic_draft",
+        "args": { "fields": { "objective": "Lane prompts stay short and cheap" } }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Radar run: Lane prompts stay short and cheap": [
+    [
+      {
+        "do": "mcp",
+        "tool": "file_report",
+        "args": {
+          "brief": "Nothing new this week except one release note worth watching.",
+          "findings": [
+            {
+              "verdict": "watch",
+              "title": "Watch the next Claude Code release for prompt trimming",
+              "lenses": ["cost"],
+              "size": "small",
+              "confidence": "medium",
+              "whatChanged": "The release notes hint at a shorter default prompt.",
+              "whereItTouches": "The lane profile in `src/login.ts` sets its own prompt.",
+              "ifYouDo": "Lanes could start cheaper once it ships.",
+              "ifYouDont": "Lanes keep their current prompt size.",
+              "nextStep": "Read the next release's notes for the change.",
+              "evidencePaths": ["src/login.ts"],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/changelog",
+                  "title": "Claude Code changelog",
+                  "kind": "primary",
+                  "date": "2026-11-27"
+                }
+              ]
+            }
+          ],
+          "claims": [],
+          "setAside": []
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Radar run: Should the lane profile list fewer entries?": [
+    [
+      {
+        "do": "mcp",
+        "tool": "file_report",
+        "args": {
+          "brief": "Claude Code now prints fewer built-in tools when a profile lists none it cannot use, so the lane profile can drop its long disallowed list.",
+          "findings": [
+            {
+              "verdict": "act",
+              "title": "Drop the lane profile's disallowed list",
+              "lenses": ["speed", "cost"],
+              "size": "small",
+              "confidence": "high",
+              "whatChanged": "Claude Code skips built-in tools a profile names as unavailable, so the list no longer has to be printed in full.",
+              "whereItTouches": "The lane profile in `src/login.ts` names every tool by hand.",
+              "ifYouDo": "Lanes start with a shorter prompt. It saves tokens on every run.",
+              "ifYouDont": "Lanes keep paying for the long list on every start.",
+              "nextStep": "Remove the disallowed names the profile never reaches, and keep the sandbox's own list.",
+              "evidencePaths": ["src/login.ts"],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/changelog",
+                  "title": "Claude Code changelog",
+                  "kind": "primary",
+                  "date": "2026-11-20"
+                }
+              ]
+            },
+            {
+              "verdict": "try",
+              "title": "Try the new tool search flag on one lane",
+              "lenses": ["speed"],
+              "size": "feature",
+              "confidence": "medium",
+              "whatChanged": "A flag defers tool schemas until a tool is searched for.",
+              "whereItTouches": "The lane start in `docs/a b.md` loads every tool schema.",
+              "ifYouDo": "One lane shows whether start time drops.",
+              "ifYouDont": "Start time stays as it is.",
+              "nextStep": "Turn the flag on for one lane and compare start times.",
+              "evidencePaths": [],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/flags",
+                  "title": "Claude Code flags",
+                  "kind": "lead"
+                }
+              ]
+            }
+          ],
+          "claims": [],
+          "setAside": [
+            {
+              "title": "A new theme for the terminal",
+              "reason": "not_in_stack",
+              "note": "10db draws its own window."
+            }
+          ]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
   ]
 }

@@ -14,9 +14,10 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
+import { compositeNamed } from './picture-verdicts';
 import { getTask } from './tasks';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §11: a task's pictures
@@ -38,6 +39,16 @@ export interface NewTaskScreen {
   readonly height: number;
   readonly storedPath: string;
   readonly keptSha: string | null;
+  /** The page was ready when it was taken; a picture left unsettled is kept but never paired or sent. */
+  readonly settled?: boolean;
+  readonly settleReason?: string | null;
+  /** The date the page read all through the shot. */
+  readonly pageTime?: string | null;
+  /** The grid cells that moved by themselves while it settled. */
+  readonly motionCells?: readonly number[];
+  /** The hash of the full-page PNG kept beside this viewport shot, and the page's aria snapshot text. */
+  readonly fullSha256?: string | null;
+  readonly ariaText?: string | null;
   /** Set only for a `lane` picture, taken by a lane's own browser. */
   readonly lane?: {
     readonly url: string;
@@ -103,10 +114,17 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
       );
     if (last?.sha256 === input.sha256) return null;
   }
-  const { lane, ...stored } = input;
+  const { lane, settled, settleReason, pageTime, motionCells, fullSha256, ariaText, ...stored } =
+    input;
   const row: TaskScreenRow = {
     id: mintId('TaskScreen'),
     ...stored,
+    settled: settled ?? true,
+    settleReason: settleReason ?? null,
+    pageTime: pageTime ?? null,
+    motionCells: [...(motionCells ?? [])],
+    fullSha256: fullSha256 ?? null,
+    ariaText: ariaText ?? null,
     url: lane?.url ?? null,
     title: lane?.title ?? null,
     note: lane?.note ?? null,
@@ -150,16 +168,89 @@ export function laneScreenBytesSentTo(db: DbReader, sessionIds: readonly Session
   );
 }
 
-/** A task's unpruned pictures, oldest first, each with its turn's number. */
+/**
+ * A before or after picture that was shot before its page settled: kept as a row, left out of every list of
+ * the task's pictures, and read only by the verdict.
+ */
+const settledOrNotPaired = or(
+  eq(schema.taskScreens.settled, true),
+  inArray(schema.taskScreens.kind, [ScreenKind.Turn, ScreenKind.Lane, ScreenKind.Review]),
+);
+
+/** A task's unpruned pictures, oldest first, each with its turn's number; a before or after that never settled is left out. */
 export function listTaskScreens(db: DbReader, taskId: TaskId): TaskScreenDto[] {
   return db
     .select(columns)
     .from(schema.taskScreens)
     .leftJoin(schema.passTurns, eq(schema.passTurns.id, schema.taskScreens.turnId))
-    .where(and(eq(schema.taskScreens.taskId, taskId), isNull(schema.taskScreens.prunedAt)))
+    .where(
+      and(
+        eq(schema.taskScreens.taskId, taskId),
+        isNull(schema.taskScreens.prunedAt),
+        settledOrNotPaired,
+      ),
+    )
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
     .all()
     .map((r) => toDto(r.row, r.turnSeq));
+}
+
+/** A before or after row without its aria text, which only the verdict and the composite read. */
+export type PairedScreenRow = Omit<TaskScreenRow, 'ariaText'>;
+
+function pairedWhere(taskId: TaskId) {
+  return and(
+    eq(schema.taskScreens.taskId, taskId),
+    inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
+    isNull(schema.taskScreens.prunedAt),
+  );
+}
+
+const pairedColumns = {
+  id: schema.taskScreens.id,
+  taskId: schema.taskScreens.taskId,
+  turnId: schema.taskScreens.turnId,
+  kind: schema.taskScreens.kind,
+  route: schema.taskScreens.route,
+  viewport: schema.taskScreens.viewport,
+  theme: schema.taskScreens.theme,
+  sha256: schema.taskScreens.sha256,
+  size: schema.taskScreens.size,
+  width: schema.taskScreens.width,
+  height: schema.taskScreens.height,
+  storedPath: schema.taskScreens.storedPath,
+  keptSha: schema.taskScreens.keptSha,
+  settled: schema.taskScreens.settled,
+  settleReason: schema.taskScreens.settleReason,
+  pageTime: schema.taskScreens.pageTime,
+  motionCells: schema.taskScreens.motionCells,
+  fullSha256: schema.taskScreens.fullSha256,
+  url: schema.taskScreens.url,
+  title: schema.taskScreens.title,
+  note: schema.taskScreens.note,
+  sentSessionId: schema.taskScreens.sentSessionId,
+  createdAt: schema.taskScreens.createdAt,
+  prunedAt: schema.taskScreens.prunedAt,
+};
+
+/** A task's unpruned before and after rows, settled or not, oldest first, without their aria text. */
+export function listPairedScreenRows(db: DbReader, taskId: TaskId): PairedScreenRow[] {
+  return db
+    .select(pairedColumns)
+    .from(schema.taskScreens)
+    .where(pairedWhere(taskId))
+    .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
+    .all();
+}
+
+/** The same rows with their aria text: what the verdict and the composite read. */
+export function listPairedScreenRowsWithText(db: DbReader, taskId: TaskId): TaskScreenRow[] {
+  return db
+    .select()
+    .from(schema.taskScreens)
+    .where(pairedWhere(taskId))
+    .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
+    .all();
 }
 
 /** One picture's row, pruned or not, with where its file is. */
@@ -169,14 +260,22 @@ export function getTaskScreenRow(db: DbReader, id: TaskScreenId): TaskScreenRow 
   return row;
 }
 
-/** Whether an unpruned picture names the file of `sha256`; a file no such row names may be deleted. */
+/**
+ * Whether an unpruned picture (its viewport shot or its full page) or a composite names the file of
+ * `sha256`; a file no such row names may be deleted.
+ */
 export function hashNamed(db: DbReader, sha256: string): boolean {
   return (
     db
       .select({ id: schema.taskScreens.id })
       .from(schema.taskScreens)
-      .where(and(eq(schema.taskScreens.sha256, sha256), isNull(schema.taskScreens.prunedAt)))
-      .get() !== undefined
+      .where(
+        and(
+          or(eq(schema.taskScreens.sha256, sha256), eq(schema.taskScreens.fullSha256, sha256)),
+          isNull(schema.taskScreens.prunedAt),
+        ),
+      )
+      .get() !== undefined || compositeNamed(db, sha256)
   );
 }
 
@@ -340,6 +439,7 @@ export function listGoalRouteScreens(db: DbReader, goalId: GoalId, route: string
         eq(schema.taskScreens.route, route),
         inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
         isNull(schema.taskScreens.prunedAt),
+        eq(schema.taskScreens.settled, true),
       ),
     )
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
@@ -349,10 +449,10 @@ export function listGoalRouteScreens(db: DbReader, goalId: GoalId, route: string
 
 /** Every hash a pruned picture names, once each: the files a sweep may still have to remove. */
 export function listPrunedHashes(db: DbReader): string[] {
-  return db
-    .selectDistinct({ sha256: schema.taskScreens.sha256 })
+  const rows = db
+    .select({ sha256: schema.taskScreens.sha256, full: schema.taskScreens.fullSha256 })
     .from(schema.taskScreens)
     .where(isNotNull(schema.taskScreens.prunedAt))
-    .all()
-    .map((r) => r.sha256);
+    .all();
+  return [...new Set(rows.flatMap((r) => (r.full === null ? [r.sha256] : [r.sha256, r.full])))];
 }

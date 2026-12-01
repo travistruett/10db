@@ -3,7 +3,6 @@ import {
   isTerminal,
   NEW_TASK_NO_AREAS,
   NEW_TASK_NO_CRITERIA,
-  PASS_FOLDER_WAIT_NOTICE_KEY,
   reviewRounds,
   BoardStatus,
   SYSTEM_COLUMN_LABEL,
@@ -23,7 +22,6 @@ import {
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Button,
   Group,
@@ -78,11 +76,13 @@ import { ModelSettingSelect } from '../settings/model-setting-select';
 import { KeptWork } from './kept-work';
 import { useTaskLinearPosts } from '../../daemon/linear-queries';
 import { LinearTab } from './linear-tab';
+import { TaskAttachments } from './task-attachments';
 import { TaskPictures } from './task-pictures';
 import { TaskPlan } from './task-plan';
 import { TaskReport } from './task-report';
 import { TaskEvalCoverage } from './eval-marker';
 import { TaskForYou } from './task-for-you';
+import { TaskRadarWhy } from './task-radar-why';
 import { TaskSkips } from './task-skips';
 import { LandingField } from './landing-field';
 import { placementOpen } from './placement';
@@ -367,7 +367,6 @@ export function TaskDrawer({
         <TaskNotices
           taskId={task.id}
           notices={[...taskNotices(workstream, batch), ...taskHistory(workstream, batch)]}
-          {...(onOpenWorkbench ? { onOpenWorkbench } : {})}
         />
         {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
         {batch && task.status === TaskStatus.Done && pullRequestClosed(batch) ? (
@@ -422,6 +421,7 @@ export function TaskDrawer({
           <Tabs.Panel value="overview" pt="lg">
             <Stack gap="xl">
               <TaskForYou workstreamId={workstream?.id} />
+              <TaskRadarWhy taskId={task.id} />
               <TaskEvalCoverage taskId={task.id} projectId={task.projectId} />
               {task.acceptanceCriteria.length > 0 ? (
                 <Stack gap="xs">
@@ -435,6 +435,7 @@ export function TaskDrawer({
                   ) : null}
                 </Stack>
               ) : null}
+              <TaskAttachments taskId={task.id} label={<SectionLabel>Attachments</SectionLabel>} />
               <QuestionRoutesLine task={task} />
               {waitsOn.length > 0 ? (
                 <Stack gap="xs" data-testid="waits-on">
@@ -728,11 +729,9 @@ function SectionLabel({ children }: { readonly children: string }) {
 function TaskNotices({
   taskId,
   notices: standing,
-  onOpenWorkbench,
 }: {
   readonly taskId: TaskId;
   readonly notices: readonly Notice[];
-  readonly onOpenWorkbench?: () => void;
 }) {
   // What the daemon posted about the task follows the notices its batch and run stand on.
   const posted = useTaskNotices(taskId);
@@ -750,11 +749,6 @@ function TaskNotices({
           <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
             {notice.body}
           </Text>
-          {notice.key === PASS_FOLDER_WAIT_NOTICE_KEY && onOpenWorkbench ? (
-            <Anchor component="button" type="button" size="sm" mt="xs" onClick={onOpenWorkbench}>
-              Open UI Workbench
-            </Anchor>
-          ) : null}
         </Alert>
       ))}
     </Stack>

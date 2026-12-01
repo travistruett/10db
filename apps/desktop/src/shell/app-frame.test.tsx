@@ -20,6 +20,7 @@ describe('the rail', () => {
       'Inbox',
       'Factory',
       'Sessions',
+      'Radar',
       'project tile',
       'Goals',
       'Board',

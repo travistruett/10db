@@ -1,6 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import {
   InvalidError,
   isShapeImage,
@@ -15,6 +14,7 @@ import {
 } from '@10db/contracts';
 import { getFile, type DbReader } from '@10db/db';
 import { refuseMislabelledBytes, safeFileName } from './file-check';
+import { keptPath, partPath, settleKept, type KeptFile } from './kept-file';
 
 // Workbench spec §4.3, §11, §12, §13. A picture pasted with a builder's message: what it must be,
 // and how the daemon keeps it.
@@ -61,19 +61,11 @@ export function checkPicture(file: {
 
 /** Where `keepPicture` keeps a picture with this hash and kind in `dir`. */
 export const keptPicturePath = (dir: string, sha256: string, mediaType: TaskPictureKind): string =>
-  join(dir, `${sha256}${EXTENSION[mediaType]}`);
+  keptPath(dir, sha256, EXTENSION[mediaType]);
 
-export interface KeptPicture {
-  readonly storedPath: string;
-  readonly sha256: string;
-  /** False when the same picture was kept for this task before, and this call wrote nothing. */
-  readonly written: boolean;
-}
+export type KeptPicture = KeptFile;
 
-/**
- * Keeps a picture in `dir` under its hash, readable by this user alone. It is written under a
- * temporary name and renamed, so a crash leaves no half picture under its real name.
- */
+/** Keeps a picture in `dir` under its hash, readable by this user alone (`settleKept`). */
 export function keepPicture(
   dir: string,
   picture: Pick<CheckedPicture, 'mediaType' | 'bytes'>,
@@ -82,14 +74,14 @@ export function keepPicture(
   const sha256 = createHash('sha256').update(picture.bytes).digest('hex');
   const storedPath = keptPicturePath(dir, sha256, picture.mediaType);
   if (existsSync(storedPath)) return { storedPath, sha256, written: false };
-  const temporary = join(dir, `.${sha256}.${randomUUID()}.part`);
+  const temporary = partPath(dir);
   try {
     writeFileSync(temporary, picture.bytes, { flag: 'wx', mode: 0o600 });
-    renameSync(temporary, storedPath);
-  } finally {
+  } catch (error) {
     rmSync(temporary, { force: true });
+    throw error;
   }
-  return { storedPath, sha256, written: true };
+  return settleKept(dir, temporary, sha256, EXTENSION[picture.mediaType]);
 }
 
 const isMissingFile = (error: unknown) =>

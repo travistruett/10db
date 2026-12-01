@@ -1993,6 +1993,43 @@ describe('permission broker in a sandboxed lane', () => {
     expect(openCards()).toEqual([]);
   });
 
+  it('asks about a folder once: a file under it joins its card, and allowing it closes a file card raised first', async () => {
+    const ws = seedWorkstream(base);
+    const other = join(root, 'work', 'other');
+    const file = { file_path: join(other, 'notes.txt') };
+    // A card keeps one waiting session per lane, so each call comes from a lane of its own.
+    const lanes = [
+      sandboxed(ws),
+      sandboxed(seedWorkstream(base, { project: ws.project })),
+      sandboxed(seedWorkstream(base, { project: ws.project })),
+    ] as const;
+
+    // A file card is open when its folder is asked about: two cards, since a folder is not under a file.
+    const early = lanes[0](request('Read', file));
+    await settle();
+    const folder = lanes[1](request('Grep', { pattern: 'x', path: other }));
+    await settle();
+    expect(openCards()).toHaveLength(2);
+
+    // A later file under the folder joins the folder's card.
+    const joined = lanes[2](request('Read', file));
+    await settle();
+    expect(openCards()).toHaveLength(2);
+
+    const folderCard = openCards().find((card) => card.detail?.['summary'] === other);
+    if (folderCard === undefined) throw new Error('no folder card');
+    inbox.answer(folderCard.id, { choice: 'allow_project' });
+    expect(await Promise.all([early, folder, joined])).toEqual([
+      { behavior: 'allow' },
+      { behavior: 'allow' },
+      { behavior: 'allow' },
+    ]);
+    expect(openCards()).toEqual([]);
+    expect(listPermissionRules(state.db, ws.project.id, null).map((rule) => rule.pattern)).toEqual([
+      other,
+    ]);
+  });
+
   it('cards a read that mixes an inside path with an outside one, naming the outside one', () => {
     const ws = seedWorkstream(base);
     const outside = join(root, 'work', 'other');

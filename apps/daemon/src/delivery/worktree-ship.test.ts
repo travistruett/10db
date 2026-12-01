@@ -259,9 +259,9 @@ describe("the base, brought into a worktree batch's branch before the shipping g
 
   it("ships the branch as it is when it conflicts with main, with no card; the tasks say the pull request conflicts once the worktree's own notice goes", async () => {
     const { batch, ws } = await opened(h);
-    // Both sides add the file: no session can see the choice in markers, so it stays the builder's.
-    const head = await commitIn(h, batch, 'src/api/both.txt');
-    h.teammatePush('main', 'src/api/both.txt', 'theirs\n');
+    // Both sides add a binary file: git can't lay the choice out as markers, so it stays the builder's.
+    const head = await commitIn(h, batch, 'src/api/both.bin', 'ours\0\n');
+    h.teammatePush('main', 'src/api/both.bin', 'theirs\0\n');
 
     const shipped = await ship(batch, ws);
 
@@ -311,8 +311,8 @@ describe("the base, brought into a worktree batch's branch before the shipping g
 
   it('names what kept main out in the fix task of a shipping gate that failed', async () => {
     const { batch, ws } = await opened(h);
-    await commitIn(h, batch, 'src/api/both.txt');
-    h.teammatePush('main', 'src/api/both.txt', 'theirs\n');
+    await commitIn(h, batch, 'src/api/both.bin', 'ours\0\n');
+    h.teammatePush('main', 'src/api/both.bin', 'theirs\0\n');
     gate('false');
 
     const failed = await ship(batch, ws);
@@ -322,7 +322,7 @@ describe("the base, brought into a worktree batch's branch before the shipping g
       listTasks(h.store.db, h.project.id).filter((t) => t.title.startsWith('Fix the gate')),
     );
     expect(fix.description).toMatch(
-      /^origin\/main conflicts with this branch in src\/api\/both\.txt/,
+      /^origin\/main conflicts with this branch in src\/api\/both\.bin/,
     );
     expect(onOrigin(h, batch.branch)).toBeNull();
   });

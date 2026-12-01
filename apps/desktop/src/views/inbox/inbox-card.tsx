@@ -7,6 +7,9 @@ import {
   AccountProblem,
   InboxKind,
   isParkChoice,
+  PROPOSAL_ATTACH_FILES,
+  PROPOSAL_ATTACH_TASK_DETAIL,
+  TaskId,
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
   type InboxItemDto,
@@ -18,10 +21,12 @@ import type { ReactNode, RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
 import { ExternalLink } from '../board/pull-request-link';
+import { TaskAttachments } from '../board/task-attachments';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
+import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
 import { AcceptanceCard } from './acceptance-card';
 import { WatchpointCard } from './watchpoint-card';
 import { FeedbackCard } from './feedback-card';
@@ -139,12 +144,23 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
       </Text>
     </Spoiler>
   );
+  // A failed run's skipped calls are folded behind a link under the words.
+  const skipped = item.kind === InboxKind.Flag ? skippedCallsOf(item) : [];
+  const skippedFold = skipped.length === 0 ? null : <SkippedCallsFold calls={skipped} />;
   // A lane's write to a guardrail file shows what it changed under the words.
   if (item.kind !== InboxKind.Flag || item.detail?.[GUARDRAIL_DIFF_DETAIL] === undefined)
-    return body;
+    return skippedFold === null ? (
+      body
+    ) : (
+      <Stack gap="xs">
+        {body}
+        {skippedFold}
+      </Stack>
+    );
   return (
     <Stack gap="xs">
       {body}
+      {skippedFold}
       <GuardrailDiffBlock detail={item.detail} />
     </Stack>
   );
@@ -171,6 +187,13 @@ function needsAccountModels(item: InboxItemDto): boolean {
 function integrationsFocusOf(item: InboxItemDto): string | null {
   const focus = z.string().min(1).safeParse(item.detail?.[OPEN_INTEGRATIONS_DETAIL]);
   return focus.success ? focus.data : null;
+}
+
+/** The task a proposal's Attach Files answer attaches to (`detail.attachToTaskId`), or null for any other card. */
+function attachTaskOf(item: InboxItemDto): TaskId | null {
+  if (!item.options.some((option) => option.label === PROPOSAL_ATTACH_FILES)) return null;
+  const task = TaskId.safeParse(item.detail?.[PROPOSAL_ATTACH_TASK_DETAIL]);
+  return task.success ? task.data : null;
 }
 
 function cardLink(item: InboxItemDto): string | null {
@@ -319,6 +342,7 @@ export function InboxCard({
   }
 
   const hasOptions = item.options.length > 0;
+  const attachTo = attachTaskOf(item);
   const link = cardLink(item);
   const opens = cardOpens(item);
   // A card that closes itself when its cause clears is never dismissed, so with no answer to send it has no button.
@@ -423,6 +447,20 @@ export function InboxCard({
             </Stack>
           </Radio.Group>
         ) : null}
+        {attachTo === null ? null : (
+          // A lane asked for files: they are attached here, to its task, and the first to land picks the answer.
+          <TaskAttachments
+            taskId={attachTo}
+            label={
+              <Text size="sm" fw={500}>
+                Files for the Task That Asked
+              </Text>
+            }
+            onAttached={() => {
+              onChoose(PROPOSAL_ATTACH_FILES);
+            }}
+          />
+        )}
         {recordable ? <RecordDecision item={item} value={recording} onChange={onRecord} /> : null}
       </Stack>
       <CardActions

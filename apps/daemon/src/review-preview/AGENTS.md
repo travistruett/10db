@@ -128,3 +128,4 @@ Designed: promotion, Held and Draining (R3).
     which a guest build with no registry host can't reach.
   - The workspace root: the worktree holds its own lockfile, so Next takes the worktree and warns of no
     other. No telemetry host was refused (telemetry was off on this Mac).
+- The review commit's hand-edit fold, kept-ref reads and `keepReview` run in the pass's checkout (`passCheckout`: its copy once the batch has one, else Your folder).

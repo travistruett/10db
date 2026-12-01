@@ -19,6 +19,7 @@ export const CLAUDE_CAPABILITIES: AgentCapabilitiesDto = {
   subagents: true,
   backgroundTasks: true,
   webSearch: true,
+  webFetch: true,
   modelSwitch: 'next_turn',
   takeover: true,
   costUsd: false,

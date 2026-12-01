@@ -1,4 +1,7 @@
 import type {
+  TaskAttachmentId,
+  TaskAttachmentKind,
+  TaskLinkId,
   AaModelDto,
   AcceptanceDetail,
   WatchpointDetail,
@@ -82,6 +85,10 @@ import type {
   PassCloseRequest,
   PassId,
   PassNotice,
+  PassCopyState,
+  PassCopyStep,
+  PassLandStep,
+  PassLandWait,
   PassPreview,
   PassPreviewMarkId,
   PassState,
@@ -141,6 +148,7 @@ import type {
   TaskId,
   TaskScreenId,
   ScreenKind,
+  RoutePictureVerdict,
   ScreenTheme,
   ScreenViewport,
   ScreensMatrix,
@@ -198,6 +206,25 @@ import type {
   ReviewNoteStatus,
   ReviewPick,
   ReviewSendId,
+  FindingConfidence,
+  FindingLens,
+  FindingSize,
+  FindingSource,
+  FindingState,
+  FindingVerdict,
+  StoredClaim,
+  ReportSetAside,
+  ResearchFindingId,
+  ResearchRunId,
+  ResearchRunState,
+  ResearchSearchMode,
+  ResearchTopicId,
+  ResearchTrigger,
+  TellMe,
+  TopicRhythm,
+  TopicSource,
+  TopicState,
+  ResearchProjects,
 } from '@10db/contracts';
 import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -277,6 +304,13 @@ export const projects = sqliteTable('projects', {
   changedCheckCommand: text('changed_check_command'),
   /** Runs in place of the gate when the base has required checks; set only with a gate command. */
   precheckCommand: text('precheck_command'),
+  /** Files and folders (ending in `/`) a command makes; a base merge takes their conflicts from the base. */
+  generatedPaths: text('generated_paths', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  /** Rebuilds `generated_paths` under the gate's sandbox; set exactly when they are. */
+  regenerateCommand: text('regenerate_command'),
   areas: text('areas', { mode: 'json' }).$type<AreaDef[]>().notNull(),
   hazards: text('hazards', { mode: 'json' }).$type<HazardDef[]>().notNull(),
   maxLanes: integer('max_lanes').notNull(),
@@ -361,6 +395,8 @@ export const projects = sqliteTable('projects', {
   appUrl: text('app_url').$type<AppUrl>(),
   /** Prints the address that signs the browser for pictures in; null when the app needs no sign-in. */
   devLoginCommand: text('dev_login_command'),
+  /** A CSS selector that shows once a page has loaded; a picture waits for it. Null when the project has not said. */
+  readySelector: text('ready_selector'),
   /** Serves the app at its address while a pass is open; null when the builder runs it. */
   previewCommand: text('preview_command'),
   /** Brings the dev stack up when a picture or the dev login finds the app address down; null when the builder keeps it up. */
@@ -613,6 +649,13 @@ export const tasks = sqliteTable(
     madeByPassId: text('made_by_pass_id')
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
+    /**
+     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
+     * that pass's copy, never listed on the Board. Null for every other task.
+     */
+    copySetupPassId: text('copy_setup_pass_id')
+      .$type<PassId>()
+      .references((): AnySQLiteColumn => passes.id),
     /** The tracker the task's issue is in (`ExternalKind`); null for a task made by hand. */
     externalKind: text('external_kind').$type<ExternalKind>(),
     /** The issue's readable id (AMP-119). */
@@ -620,6 +663,14 @@ export const tasks = sqliteTable(
     /** The tracker's own id for the issue, which an API call names it by. */
     externalIssueId: text('external_issue_id'),
     externalUrl: text('external_url'),
+    /**
+     * The task this one was filed to finish: set when a task ships at its retry limit, or an acceptance or Look
+     * card is sent back. A task that reports to a tracker through its parent reads the parent here; null for any
+     * other task, and for one made before this was recorded (its retry-limit parent is then found from the run).
+     */
+    followUpOfTaskId: text('follow_up_of_task_id')
+      .$type<TaskId>()
+      .references((): AnySQLiteColumn => tasks.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -769,7 +820,7 @@ export const workstreams = sqliteTable(
     notice: text('notice', { mode: 'json' }).$type<Notice>(),
     /** 10db filed and started the run's task by itself (a fix task, a CI fix); every session of it counts against the daily ceiling. */
     selfStarted: integer('self_started', { mode: 'boolean' }).notNull().default(false),
-    /** 10db is re-running a builder's run (a crash retry, a stall restart, a recovery); the next session counts, and its insert clears this. */
+    /** Unused: nothing reads or writes it. The column stays until a migration drops it. */
     autoRerun: integer('auto_rerun', { mode: 'boolean' }).notNull().default(false),
     /**
      * How the run's sessions are told to hand off: the project's percent pair when the run was made
@@ -1962,6 +2013,53 @@ export const conversationFiles = sqliteTable(
   (t) => [index('conversation_files_conversation_idx').on(t.conversationId, t.createdAt, t.id)],
 );
 
+/**
+ * A file attached to a task, kept by its hash in the task's files directory and placed read-only in each of
+ * its lanes' copies. A task holds one file per hash and one per name.
+ */
+export const taskAttachments = sqliteTable(
+  'task_attachments',
+  {
+    id: text('id').$type<TaskAttachmentId>().primaryKey(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    name: text('name').notNull(),
+    mediaType: text('media_type').$type<TaskAttachmentKind>().notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    /** Where the daemon keeps it, under the data directory. */
+    storedPath: text('stored_path').notNull(),
+    /** One line saying what it is, for the brief. */
+    description: text('description').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('task_attachments_task_sha_idx').on(t.taskId, t.sha256),
+    uniqueIndex('task_attachments_task_name_idx').on(t.taskId, t.name),
+  ],
+);
+
+/**
+ * A file or folder linked to a task: only its path is kept, never a copy, and every session on the task
+ * reads what is there then. A task names a path once.
+ */
+export const taskLinks = sqliteTable(
+  'task_links',
+  {
+    id: text('id').$type<TaskLinkId>().primaryKey(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    /** The absolute path, as written when it was linked. */
+    path: text('path').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('task_links_task_path_idx').on(t.taskId, t.path)],
+);
+
 /** A chat (sessions spec §7.1): a tab of its own over a conversation, until Do it hands it to a task. */
 export const chats = sqliteTable(
   'chats',
@@ -2493,6 +2591,40 @@ export const passes = sqliteTable(
     checkPidStart: text('check_pid_start'),
     /** How the pass's last judged page load went (spec §8.2); null before any. */
     preview: text('preview').$type<PassPreview>(),
+    /**
+     * The pass's own copy of the repository (spec §3). Null while the pass has no copy; the copy's
+     * folder is the batch's `worktree_path`.
+     */
+    copyId: text('copy_id').$type<CopyId>(),
+    /** Where the copy stands; `gone` while the pass has none. */
+    copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
+    /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
+    copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
+    /** The step that failed; null unless the copy is `failed`. */
+    copyFailedStep: text('copy_failed_step').$type<PassCopyStep>(),
+    /** One plain sentence about why the copy failed. */
+    copyProblem: text('copy_problem'),
+    /** What 10db tried, one plain line each; a JSON array of strings. */
+    copyTried: text('copy_tried', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** The last lines of the failed step's output, masked. */
+    copyTail: text('copy_tail'),
+    /** The port the copy's app answers on, once picked. */
+    appPort: integer('app_port'),
+    appUrl: text('app_url').$type<AppUrl>(),
+    /** The teardown command pinned at the start commit, and the commit it was read at. */
+    teardownCommand: text('teardown_command'),
+    teardownSha: text('teardown_sha'),
+    /** A local close's landing (spec §6.4); all null while the pass is not landing. */
+    landStep: text('land_step').$type<PassLandStep>(),
+    landBase: text('land_base'),
+    landCandidate: text('land_candidate'),
+    landAttempt: integer('land_attempt'),
+    landWait: text('land_wait').$type<PassLandWait>(),
+    landWaitDetail: text('land_wait_detail', { mode: 'json' }).$type<string[]>(),
+    landRetryAt: text('land_retry_at'),
     openedAt: text('opened_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -2503,25 +2635,6 @@ export const passes = sqliteTable(
       .on(t.projectId)
       .where(sql`state IN ('OPEN', 'CLOSING', 'ABANDONING')`),
   ],
-);
-
-/**
- * The folder's dirt when a pass opened: each path that differed from its start, with the hash of its
- * content on disk, or null for a file deleted from the folder. The content itself is held by an
- * unsigned commit at `refs/10db/passes/<pass id>/dirt`. A record, written once.
- */
-export const passDirt = sqliteTable(
-  'pass_dirt',
-  {
-    passId: text('pass_id')
-      .$type<PassId>()
-      .notNull()
-      .references(() => passes.id),
-    path: text('path').notNull(),
-    blob: text('blob'),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.passId, t.path] })],
 );
 
 /**
@@ -2745,6 +2858,23 @@ export const taskScreens = sqliteTable(
     storedPath: text('stored_path').notNull(),
     /** The pass turn's kept commit, or the folder's HEAD, the picture was taken at. */
     keptSha: text('kept_sha'),
+    /** The page was ready when the picture was taken (`pictures/page-ready.ts`); an unsettled before or after is never paired or sent. */
+    settled: integer('settled', { mode: 'boolean' }).notNull().default(true),
+    /** Why it did not settle; null when it did. */
+    settleReason: text('settle_reason'),
+    /** The date the page read all through the shot; its after reads the same one, so relative times match. */
+    pageTime: text('page_time'),
+    /** The grid cells that moved by themselves while it settled, ignored when it is compared. */
+    motionCells: text('motion_cells', { mode: 'json' })
+      .$type<number[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /**
+     * The hash of the page's full-page PNG (at most 8,000 px high) taken beside this viewport shot, and the page's
+     * aria snapshot text; null for a picture taken without them, one of a taller page, and every other kind.
+     */
+    fullSha256: text('full_sha256'),
+    ariaText: text('aria_text'),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),
@@ -2757,8 +2887,63 @@ export const taskScreens = sqliteTable(
   (t) => [
     index('task_screens_task_idx').on(t.taskId, t.createdAt),
     index('task_screens_sha_idx').on(t.sha256),
+    index('task_screens_full_sha_idx').on(t.fullSha256),
   ],
 );
+
+/**
+ * The one image a changed route is posted as (`pictures/composite.ts`): its before over its after, the change
+ * outlined, one row per route and look it leads, keyed to the after it was made for. Made with the task's
+ * verdict and replaced with it; its file lies under `screens/` by hash.
+ */
+export const taskPictureComposites = sqliteTable(
+  'task_picture_composites',
+  {
+    afterId: text('after_id')
+      .$type<TaskScreenId>()
+      .primaryKey()
+      .references(() => taskScreens.id),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    beforeId: text('before_id')
+      .$type<TaskScreenId>()
+      .notNull()
+      .references(() => taskScreens.id),
+    route: text('route').notNull(),
+    viewport: text('viewport', { mode: 'json' }).$type<ScreenViewport>().notNull(),
+    theme: text('theme').$type<ScreenTheme>().notNull(),
+    sha256: text('sha256').notNull(),
+    storedPath: text('stored_path').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** What changed, in words (from the two aria snapshots); null when the text did not change. */
+    caption: text('caption'),
+    /** The other looks of the route that changed the same way, in words ("same in dark and at 768"); null for none. */
+    alsoIn: text('also_in'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('task_picture_composites_task_idx').on(t.taskId),
+    index('task_picture_composites_sha_idx').on(t.sha256),
+  ],
+);
+
+/**
+ * What a task's after pictures came to (`TaskPictureVerdict`), made once when its after capture ends and
+ * keyed to the newest after; a reopened task's new after replaces it.
+ */
+export const taskPictureVerdicts = sqliteTable('task_picture_verdicts', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id),
+  afterId: text('after_id').$type<TaskScreenId>().notNull(),
+  routes: text('routes', { mode: 'json' }).$type<RoutePictureVerdict[]>().notNull(),
+  computedAt: text('computed_at').notNull(),
+});
 
 /**
  * A mock-up drawn and its page shot as it is now, kept with the verdict (plan-in-sessions spec §4): one row
@@ -3278,4 +3463,122 @@ export const reviewNotes = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [index('review_notes_link_received_idx').on(t.linkId, t.receivedAt)],
+);
+
+/**
+ * A Radar run: one execution of 10db's research session over the projects it was pointed at. The report it
+ * files is stored here (`brief`, `claims`, `set_aside`) and its findings in `research_findings`.
+ */
+export const researchRuns = sqliteTable(
+  'research_runs',
+  {
+    id: text('id').$type<ResearchRunId>().primaryKey(),
+    trigger: text('trigger').$type<ResearchTrigger>().notNull(),
+    /** The Research It text: a link, a pasted report or a question. */
+    input: text('input').notNull(),
+    /** The projects the run read, as the builder chose them; empty when `all_projects`. */
+    projectIds: text('project_ids', { mode: 'json' }).$type<ProjectId[]>().notNull(),
+    allProjects: integer('all_projects', { mode: 'boolean' }).notNull(),
+    /** Where findings' Knowledge goes: the builder-wide `you` scope or one project's. */
+    targetScope: text('target_scope').$type<KnowledgeScope>().notNull(),
+    targetProjectId: text('target_project_id')
+      .$type<ProjectId>()
+      .references(() => projects.id),
+    accountId: text('account_id').$type<AccountId>(),
+    state: text('state').$type<ResearchRunState>().notNull(),
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at'),
+    /** Why a run failed or was cut short. */
+    error: text('error'),
+    searchMode: text('search_mode').$type<ResearchSearchMode>().notNull(),
+    conversationId: text('conversation_id').$type<ConversationId>(),
+    brief: text('brief'),
+    claims: text('claims', { mode: 'json' }).$type<StoredClaim[]>().notNull(),
+    setAside: text('set_aside', { mode: 'json' }).$type<ReportSetAside[]>().notNull(),
+    tokens: integer('tokens'),
+    /** The topic that made the run; cleared when the topic is deleted. */
+    topicId: text('topic_id')
+      .$type<ResearchTopicId>()
+      .references(() => researchTopics.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('research_runs_topic_idx').on(t.topicId, t.startedAt),
+    index('research_runs_started_idx').on(t.startedAt),
+    index('research_runs_conversation_idx').on(t.conversationId),
+  ],
+);
+
+/** A standing research question that runs on a rhythm; a draft is one still being written in New Topic. */
+export const researchTopics = sqliteTable(
+  'research_topics',
+  {
+    id: text('id').$type<ResearchTopicId>().primaryKey(),
+    state: text('state').$type<TopicState>().notNull(),
+    name: text('name').notNull(),
+    objective: text('objective').notNull(),
+    /** The projects the topic reads: every active one, or the ones named. */
+    projects: text('projects', { mode: 'json' }).$type<ResearchProjects>().notNull(),
+    measures: text('measures', { mode: 'json' }).$type<string[]>().notNull(),
+    reads: text('reads', { mode: 'json' }).$type<string[]>().notNull(),
+    exclusions: text('exclusions', { mode: 'json' }).$type<string[]>().notNull(),
+    sources: text('sources', { mode: 'json' }).$type<TopicSource[]>().notNull(),
+    rhythm: text('rhythm', { mode: 'json' }).$type<TopicRhythm>(),
+    accountId: text('account_id').$type<AccountId>(),
+    capTokens: integer('cap_tokens'),
+    tellMe: text('tell_me').$type<TellMe>(),
+    /** When the rhythm next runs the topic; null for a draft or a paused topic. */
+    nextDueAt: text('next_due_at'),
+    /** The conversation that fills a draft. */
+    chatId: text('chat_id').$type<ChatId>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('research_topics_due_idx').on(t.state, t.nextDueAt)],
+);
+
+/** One finding of a filed report; its triage state and the record it made live on the row. */
+export const researchFindings = sqliteTable(
+  'research_findings',
+  {
+    id: text('id').$type<ResearchFindingId>().primaryKey(),
+    runId: text('run_id')
+      .$type<ResearchRunId>()
+      .notNull()
+      .references(() => researchRuns.id),
+    /** The finding's place in the report. */
+    position: integer('position').notNull(),
+    verdict: text('verdict').$type<FindingVerdict>().notNull(),
+    title: text('title').notNull(),
+    lenses: text('lenses', { mode: 'json' }).$type<FindingLens[]>().notNull(),
+    size: text('size').$type<FindingSize>().notNull(),
+    confidence: text('confidence').$type<FindingConfidence>().notNull(),
+    whatChanged: text('what_changed').notNull(),
+    whereItTouches: text('where_it_touches').notNull(),
+    ifYouDo: text('if_you_do').notNull(),
+    ifYouDont: text('if_you_dont').notNull(),
+    nextStep: text('next_step').notNull(),
+    evidencePaths: text('evidence_paths', { mode: 'json' }).$type<string[]>().notNull(),
+    /** The project the finding suggests work in; null when it names none. */
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .references(() => projects.id),
+    sources: text('sources', { mode: 'json' }).$type<FindingSource[]>().notNull(),
+    state: text('state').$type<FindingState>().notNull(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
+    decisionId: text('decision_id').$type<DecisionId>(),
+    principleId: text('principle_id').$type<PrincipleId>(),
+    chatId: text('chat_id').$type<ChatId>(),
+    reopenWhen: text('reopen_when'),
+    actedAt: text('acted_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('research_findings_run_idx').on(t.runId, t.position),
+    index('research_findings_task_idx').on(t.taskId),
+  ],
 );

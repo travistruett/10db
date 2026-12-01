@@ -1,14 +1,16 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { mintId, type ProjectDto } from '@10db/contracts';
@@ -28,6 +30,7 @@ import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { listNetworkHosts } from '../permissions';
 import { createGateRunner, type GateRequest, type GateRunner } from '../verify';
+import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
 import { createNodeModulesTemplates, templateKey, templatesRoot } from './node-modules-template';
 import { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 import {
@@ -834,5 +837,77 @@ describe('raiseInstallHostCards', () => {
       close();
       remote.cleanup();
     }
+  });
+});
+
+describe('the lockfile a frozen install is given', () => {
+  const COMMITTED = "lockfileVersion: '9.0'\n\npnpmfileChecksum: sha256-abc\n";
+
+  /** Runs `installCommand` in a folder holding the committed lockfile, with a fake pnpm that ends as `ending`. */
+  async function installEndingIn(ending: 'exit 0' | 'exit 1' | 'kill -9 0'): Promise<{
+    dir: string;
+    seen: string;
+  }> {
+    const dir = join(tmp.path, `folder-${ending.replaceAll(/\W/g, '')}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
+    const pnpm = join(tmp.path, `pnpm-${ending.replaceAll(/\W/g, '')}`);
+    writeFileSync(pnpm, `#!/bin/sh\ncp pnpm-lock.yaml seen.txt\n${ending}\n`);
+    chmodSync(pnpm, 0o755);
+    await withoutPnpmfileChecksum(
+      dir,
+      join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`),
+      async () => {
+        // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
+        const child = spawn('/bin/sh', ['-c', installCommand(pnpm, 'frozen')], {
+          cwd: dir,
+          detached: true,
+          stdio: 'ignore',
+          env: { ...process.env, pnpm_config_store_dir: join(dir, 'store') },
+        });
+        await new Promise((done) => child.once('exit', done));
+      },
+    );
+    return { dir, seen: readFileSync(join(dir, 'seen.txt'), 'utf8') };
+  }
+
+  it.each(['exit 0', 'exit 1', 'kill -9 0'] as const)(
+    'gives pnpm no checksum line and puts the committed bytes back when it ends in `%s`',
+    async (ending) => {
+      const { dir, seen } = await installEndingIn(ending);
+      expect(seen).not.toContain('pnpmfileChecksum');
+      expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
+      expect(existsSync(join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`))).toBe(false);
+    },
+  );
+
+  it('repairs what a killed daemon left, but never a lockfile changed since', () => {
+    const dir = join(tmp.path, 'left');
+    mkdirSync(dir, { recursive: true });
+    const backup = join(tmp.path, 'left-backup');
+    writeFileSync(backup, COMMITTED);
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\n");
+    repairLockfile(dir, backup);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
+    writeFileSync(backup, COMMITTED);
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), 'a lane edited this\n');
+    repairLockfile(dir, backup);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
+  });
+
+  it('restores a lockfile the install replaced with a link, and writes nothing through it', async () => {
+    const dir = join(tmp.path, 'linked');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
+    const outside = join(tmp.path, 'outside.txt');
+    writeFileSync(outside, 'not the daemon to write\n');
+    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), () => {
+      rmSync(join(dir, 'pnpm-lock.yaml'));
+      symlinkSync(outside, join(dir, 'pnpm-lock.yaml'));
+      return Promise.resolve();
+    });
+    expect(readFileSync(outside, 'utf8')).toBe('not the daemon to write\n');
+    expect(lstatSync(join(dir, 'pnpm-lock.yaml')).isFile()).toBe(true);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
   });
 });

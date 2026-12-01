@@ -18,12 +18,14 @@ import {
   decidedByRule,
   OutOfMovesKind,
   STATUS_ESCALATES_AFTER_MS,
+  outOfMovesEscalation,
   outOfMovesFields,
   type FlagInput,
 } from '../inbox';
 import type { Logger } from '../log';
 import type { StallFault } from './restart-rule';
 import { StallAction, stallKeptKey, type Stall } from './rules';
+import { STALL } from './thresholds';
 
 /** The `detail` key of a Stuck card: what it was raised for, which its answers act on. */
 export const STALL_CARD = 'stallCard';
@@ -177,12 +179,10 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     batchId: null,
     workstreamId: stall.workstreamId,
   });
-  return {
+  const shared = {
     projectId: stall.projectId,
-    tier: CardTier.Ask,
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key: stall.key } },
-    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     workstreamId: stall.workstreamId,
     title: `Out of moves: ${stall.title} ${words.ending}`,
     body: [
@@ -194,9 +194,30 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     ]
       .filter((part): part is string => part !== null)
       .join('\n\n'),
-    detail: { ...fields.detail, [STALL_CARD]: detail },
     foldKey: stall.key,
     refresh: true,
+  } as const;
+  // A run that stalled again is often only slow: it shows in Activity, and is the builder's ask (with its
+  // push) only if it is still stalled after `STALL.againEscalatesMs`; the sweep closes it first if it moves.
+  if (parts.reason === StallOutOfMovesReason.Again)
+    return {
+      ...shared,
+      tier: CardTier.Status,
+      decision: decidedByRule(),
+      detail: { [STALL_CARD]: detail },
+      escalation: outOfMovesEscalation({
+        kind: OutOfMovesKind.Stall,
+        more: 1,
+        batchId: null,
+        workstreamId: stall.workstreamId,
+        afterMs: STALL.againEscalatesMs,
+      }),
+    };
+  return {
+    ...shared,
+    tier: CardTier.Ask,
+    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    detail: { ...fields.detail, [STALL_CARD]: detail },
     options: fields.options,
   };
 }

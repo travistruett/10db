@@ -1,0 +1,208 @@
+import {
+  RadarSearchDto,
+  RadarSearchStatusDto,
+  RadarSettingsDto,
+  ResearchRunDto,
+  ResearchTopicDetailDto,
+  ResearchTopicDto,
+  ResearchTopicListDto,
+  type ResearchTopicId,
+  type ResearchTopicPatch,
+  type StartTopicDraftBody,
+} from '@10db/contracts';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { chatKeys } from './chat-queries';
+import { DaemonRequestError, readJson } from './client';
+import { useDaemon } from './provider';
+import { LIST_FRESH_MS } from './queries';
+import { radarKeys } from './radar-queries';
+
+// Radar topics: the list, one topic with its runs, the draft New Topic fills, and Settings › Radar. Every key
+// sits under `radarKeys.all`, so a run or topic event refreshes them with the reports.
+
+export const topicKeys = {
+  list: ['radar', 'topics'],
+  one: (id: ResearchTopicId | null) => ['radar', 'topic', id] as const,
+  settings: ['radar', 'settings'],
+  searchStatus: ['radar', 'search-status'],
+  search: (q: string) => ['radar', 'search', q] as const,
+} as const;
+
+/** Every topic, drafts included. */
+export function useResearchTopics() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: topicKeys.list,
+    queryFn: async () => readJson(await client.radar.topics.$get(), ResearchTopicListDto),
+    staleTime: LIST_FRESH_MS,
+  });
+}
+
+/** One topic and its runs; a topic that is gone stays gone. */
+export function useResearchTopic(id: ResearchTopicId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: topicKeys.one(id),
+    retry: (count, error) =>
+      !(error instanceof DaemonRequestError && error.status === 404) && count < 3,
+    queryFn: async () =>
+      id === null
+        ? null
+        : readJson(
+            await client.radar.topics[':id'].$get({ param: { id } }),
+            ResearchTopicDetailDto,
+          ),
+    enabled: id !== null,
+  });
+}
+
+/** New Topic: a draft and the conversation that fills it. */
+export function useStartTopicDraft() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: StartTopicDraftBody) =>
+      readJson(await client.radar.topics.draft.$post({ json: body }), ResearchTopicDto),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** What every topic action leaves stale: the topic's lists and its page. */
+function useAfterTopicChange() {
+  const queryClient = useQueryClient();
+  return {
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  };
+}
+
+/** The builder's own edit of a brief field. */
+export function usePatchTopic(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const after = useAfterTopicChange();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (patch: ResearchTopicPatch) =>
+      readJson(
+        await client.radar.topics[':id'].$patch({ param: { id }, json: patch }),
+        ResearchTopicDto,
+      ),
+    ...after,
+  });
+}
+
+/** Save Topic: a draft becomes active and scheduled; a 400 names what is missing. */
+export function useSaveTopic(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const after = useAfterTopicChange();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(await client.radar.topics[':id'].save.$post({ param: { id } }), ResearchTopicDto),
+    ...after,
+  });
+}
+
+/** Pause or Resume. */
+export function useSetTopicPaused(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const after = useAfterTopicChange();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (paused: boolean) => {
+      const route = paused ? client.radar.topics[':id'].pause : client.radar.topics[':id'].resume;
+      return readJson(await route.$post({ param: { id } }), ResearchTopicDto);
+    },
+    ...after,
+  });
+}
+
+/** Delete Topic; the runs and what was made from them stay. */
+export function useDeleteTopic(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () => {
+      const response = await client.radar.topics[':id'].$delete({ param: { id } });
+      if (!response.ok) await readJson(response, ResearchTopicDto);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** Run Now; on a draft, Run Once Now. */
+export function useRunTopic(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const after = useAfterTopicChange();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(await client.radar.topics[':id'].run.$post({ param: { id } }), ResearchRunDto),
+    ...after,
+  });
+}
+
+/** Settings › Radar. */
+export function useRadarSettings() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: topicKeys.settings,
+    queryFn: async () => readJson(await client.settings.radar.$get(), RadarSettingsDto),
+  });
+}
+
+export function usePutRadarSettings() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: RadarSettingsDto) =>
+      readJson(await client.settings.radar.$put({ json: body }), RadarSettingsDto),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(topicKeys.settings, saved);
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  });
+}
+
+/** What web each account's research runs have. */
+export function useRadarSearchStatus() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: topicKeys.searchStatus,
+    queryFn: async () => readJson(await client.radar['search-status'].$get(), RadarSearchStatusDto),
+  });
+}
+
+/** The panel's search over run inputs, briefs and finding titles; the last answer stays while the next is read. */
+export function useRadarSearch(q: string) {
+  const { client } = useDaemon();
+  const text = q.trim();
+  return useQuery({
+    queryKey: topicKeys.search(text),
+    queryFn: async ({ signal }) =>
+      readJson(
+        await client.radar.search.$get({ query: { q: text } }, { init: { signal } }),
+        RadarSearchDto,
+      ),
+    enabled: text !== '',
+    placeholderData: keepPreviousData,
+  });
+}
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** Topic names by id, for a run that a topic made: its report takes the topic's name. */
+export function useTopicNames(): ReadonlyMap<string, string> {
+  const topics = useResearchTopics().data?.topics;
+  if (topics === undefined) return NO_NAMES;
+  return new Map(topics.filter((t) => t.name !== '').map((t) => [t.id, t.name]));
+}

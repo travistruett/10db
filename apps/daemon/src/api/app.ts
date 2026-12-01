@@ -127,6 +127,11 @@ import {
   SelfUpdateInput,
   SelfUpdateWaitInput,
   SHAPE_FILE_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
+  AttachmentQuery,
+  TaskAttachmentId,
+  TaskLinkId,
+  TaskLinkInput,
   OneWayPathsDto,
   PassId,
   PassJoinRequest,
@@ -216,6 +221,17 @@ import {
   StayReachableBody,
   type PowerFactsDto,
   DeviceId,
+  FindingDiscussBody,
+  FindingNotDoingBody,
+  FindingPrincipleBody,
+  FindingTaskBody,
+  RadarSettingsDto,
+  ResearchTopicId,
+  ResearchTopicPatch,
+  StartTopicDraftBody,
+  ResearchFindingId,
+  ResearchRunId,
+  StartResearchRunBody,
 } from '@10db/contracts';
 import { serveApp } from './app-static';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -223,6 +239,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
+import type { RadarRoutes } from './radar-routes';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
@@ -342,6 +359,8 @@ export interface ApiDeps {
   readonly reviewRouter?: ReviewRouterRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
   readonly reviewLinks?: ReviewLinkRoutes;
+  /** Radar's runs and findings; the routes answer 501 without it. */
+  readonly radar?: RadarRoutes;
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
@@ -356,6 +375,8 @@ export interface ApiDeps {
   readonly skillVersion?: string | null;
   /** The browser origin opted in as 10db's own dev UI, for `/health`; absent when none is. */
   readonly devUiOrigin?: string | null;
+  /** Every origin that is 10db's own dev UI now (`devUiOrigins`), read at each request. */
+  readonly devUiOrigins?: () => ReadonlySet<string>;
   /**
    * 10db's own dev UI: its read-only token and what that token may reach (`devUiMayRead`); absent
    * when no dev UI origin is opted in.
@@ -460,12 +481,22 @@ const TASK_THREAD_PATH = /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^
 // A builder's message carries its pictures in the one request, and a little over so the service can
 // name the limit.
 const messageBodyLimit = bodyLimit({ maxSize: TASK_MESSAGE_PICTURES_MAX_BYTES + 1024 * 1024 });
+const ATTACHMENT_PATH = /^\/tasks\/[^/]+\/attachments$/;
+// An attached file streams to disk and is counted as it goes (`receiveToPart`), so this limit reads only
+// the length a request declares; Hono's would hold an undeclared body in memory whole.
+const attachmentBodyLimit: MiddlewareHandler = async (c, next) => {
+  if (Number(c.req.header('content-length') ?? '0') > ATTACHMENT_MAX_BYTES + 1024)
+    throw new HTTPException(413, { message: 'The file is over the limit of 100 MB' });
+  await next();
+};
 const limitBody: MiddlewareHandler = (c, next) =>
   (SHAPE_FILE_PATH.test(c.req.path)
     ? fileBodyLimit
     : TASK_THREAD_PATH.test(c.req.path)
       ? messageBodyLimit
-      : bodyLimiter)(c, next);
+      : ATTACHMENT_PATH.test(c.req.path)
+        ? attachmentBodyLimit
+        : bodyLimiter)(c, next);
 
 /** A builder's message as a multipart form: a `text` part and a `picture` part for each picture. */
 const TaskMessageForm = z.object({
@@ -581,7 +612,7 @@ export function createApp(deps: ApiDeps) {
           port === null
             ? []
             : [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`, `[::1]:${String(port)}`],
-        origins: deps.allowedOrigins,
+        origins: [...new Set([...deps.allowedOrigins, ...(deps.devUiOrigins?.() ?? [])])],
       };
     },
     hostLogin: () => deps.share.hostLogin(),
@@ -682,6 +713,7 @@ export function createApp(deps: ApiDeps) {
               startedAt: deps.startedAt.toISOString(),
               commit: deps.commit ?? null,
               devUiOrigin: deps.devUiOrigin ?? null,
+              devUiOrigins: [...(deps.devUiOrigins?.() ?? [])],
             }),
       ),
     )
@@ -715,6 +747,155 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/tasks/:taskId', (c) =>
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
+    )
+    .get('/tasks/:taskId/radar-finding', (c) =>
+      deps.radar
+        ? c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/runs',
+      validator('json', (value): StartResearchRunBody => StartResearchRunBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.start(c.req.valid('json')), 201)
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/runs', (c) =>
+      deps.radar ? c.json({ runs: deps.radar.list() }) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/runs/:id', (c) =>
+      deps.radar
+        ? c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/findings/:id', (c) =>
+      deps.radar
+        ? c.json({ finding: deps.radar.finding(ResearchFindingId.parse(c.req.param('id'))) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/task',
+      validator('json', (value): FindingTaskBody => FindingTaskBody.parse(value)),
+      async (c) =>
+        deps.radar
+          ? c.json({
+              finding: await deps.radar.task(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/not-doing',
+      validator('json', (value): FindingNotDoingBody => FindingNotDoingBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.notDoing(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/principle',
+      validator('json', (value): FindingPrincipleBody => FindingPrincipleBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.principle(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/findings/:id/discuss', async (c) => {
+      // The body is optional: a press with no project names none.
+      const body = FindingDiscussBody.parse(await c.req.json().catch(() => ({})));
+      return deps.radar
+        ? c.json({
+            finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
+          })
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/radar/findings/:id/reopen', (c) =>
+      deps.radar
+        ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/topics', (c) =>
+      deps.radar ? c.json(deps.radar.topics()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/topics/draft',
+      validator('json', (value): StartTopicDraftBody => StartTopicDraftBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.draftTopic(c.req.valid('json')), 201)
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/topics/:id', (c) =>
+      deps.radar
+        ? c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .patch(
+      '/radar/topics/:id',
+      validator('json', (value): ResearchTopicPatch => ResearchTopicPatch.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(
+              deps.radar.patchTopic(ResearchTopicId.parse(c.req.param('id')), c.req.valid('json')),
+            )
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/save', (c) =>
+      deps.radar
+        ? c.json(deps.radar.saveTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/pause', (c) =>
+      deps.radar
+        ? c.json(deps.radar.pauseTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/resume', (c) =>
+      deps.radar
+        ? c.json(deps.radar.resumeTopic(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/topics/:id/run', (c) =>
+      deps.radar
+        ? c.json(deps.radar.runTopic(ResearchTopicId.parse(c.req.param('id'))), 201)
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .delete('/radar/topics/:id', async (c) => {
+      if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
+      await deps.radar.deleteTopic(ResearchTopicId.parse(c.req.param('id')));
+      return c.body(null, 204);
+    })
+    .get('/radar/search-status', (c) =>
+      deps.radar ? c.json(deps.radar.searchStatus()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/search', (c) =>
+      deps.radar
+        ? c.json(deps.radar.search(c.req.query('q') ?? ''))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/settings/radar', (c) =>
+      deps.radar ? c.json(deps.radar.settings()) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .put(
+      '/settings/radar',
+      validator('json', (value): RadarSettingsDto => RadarSettingsDto.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.putSettings(c.req.valid('json')))
+          : c.json({ error: 'not_implemented' }, 501),
     )
     .post(
       '/projects/:projectId/tasks',
@@ -1850,11 +2031,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .delete('/projects/:projectId/pending-open', async (c) => {
-      const projectId = ProjectId.parse(c.req.param('projectId'));
-      deps.services.cancelPendingOpen(projectId);
-      return c.json(await deps.services.projectFolder(projectId));
-    })
     .get('/passes/:passId', (c) =>
       c.json(deps.services.passView(PassId.parse(c.req.param('passId')))),
     )
@@ -1881,6 +2057,14 @@ export function createApp(deps: ApiDeps) {
     .post('/passes/:passId/abandon', async (c) =>
       c.json(await deps.services.abandonPass(PassId.parse(c.req.param('passId')))),
     )
+    .post('/passes/:passId/copy/retry', (c) => {
+      deps.services.retryPassCopy(PassId.parse(c.req.param('passId')));
+      return c.body(null, 202);
+    })
+    .post('/passes/:passId/open-in-editor', async (c) => {
+      await deps.services.openPassInEditor(PassId.parse(c.req.param('passId')), c.req.raw.signal);
+      return c.body(null, 204);
+    })
     // The Workbench's own routes (Workbench spec §4). Only the live list of passes is served.
     .get(
       '/passes',
@@ -2742,6 +2926,69 @@ export function createApp(deps: ApiDeps) {
         );
       },
     )
+    // A task's attached files: the body is the file's bytes, streamed to disk, never read whole.
+    .post(
+      '/tasks/:taskId/attachments',
+      validator('query', (value): AttachmentQuery => AttachmentQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.addTaskAttachment(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('query').name,
+            // No body is an empty file, which the service refuses by name.
+            c.req.raw.body ?? new Blob([]).stream(),
+          ),
+          201,
+        ),
+    )
+    .get('/tasks/:taskId/attachments', (c) =>
+      c.json(deps.services.listTaskAttachments(TaskId.parse(c.req.param('taskId')))),
+    )
+    .delete('/tasks/:taskId/attachments/:attachmentId', (c) => {
+      deps.services.removeTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A small PNG of a picture or a PDF's first page, made once and kept by the file's hash.
+    .get('/tasks/:taskId/attachments/:attachmentId/thumbnail', async (c) =>
+      c.body(
+        await deps.services.taskAttachmentThumbnail(
+          TaskId.parse(c.req.param('taskId')),
+          TaskAttachmentId.parse(c.req.param('attachmentId')),
+        ),
+        200,
+        PICTURE_HEADERS,
+      ),
+    )
+    .post('/tasks/:taskId/attachments/:attachmentId/open', async (c) => {
+      await deps.services.openTaskAttachment(
+        TaskId.parse(c.req.param('taskId')),
+        TaskAttachmentId.parse(c.req.param('attachmentId')),
+      );
+      return c.body(null, 204);
+    })
+    // A task's linked files and folders: paths in the builder's home that sessions read in place.
+    .get('/tasks/:taskId/links', (c) =>
+      c.json(deps.services.listTaskLinks(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post(
+      '/tasks/:taskId/links',
+      validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          201,
+        ),
+    )
+    .delete('/tasks/:taskId/links/:linkId', (c) => {
+      deps.services.removeTaskLink(
+        TaskId.parse(c.req.param('taskId')),
+        TaskLinkId.parse(c.req.param('linkId')),
+      );
+      return c.body(null, 204);
+    })
     .post('/tasks/:taskId/stop', async (c) => {
       await deps.services.stopPage(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);

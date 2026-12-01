@@ -5,6 +5,7 @@ import {
   DEFAULT_BOARD_COLUMN,
   Delivery,
   EventType,
+  GENERATED_PATHS_NEED_COMMAND,
   GuestAdapter,
   hazardScope,
   InvalidError,
@@ -19,6 +20,7 @@ import {
   ProjectLanding,
   ProjectPatch,
   Provider,
+  REGENERATE_NEEDS_PATHS,
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
   WorkspaceMode,
@@ -114,6 +116,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     moveBackAutomatic: false,
     appUrl: null,
     devLoginCommand: null,
+    readySelector: null,
     previewCommand: null,
     appStartCommand: null,
     migrateCommand: null,
@@ -425,6 +428,13 @@ export function patchProject(ctx: WriteContext, id: ProjectId, patch: ProjectPat
   const precheckCommand =
     changes.precheckCommand === undefined ? current.precheckCommand : changes.precheckCommand;
   if (precheckCommand !== null && gateCommand === null) throw new InvalidError(PRECHECK_NEEDS_GATE);
+  const generatedPaths = changes.generatedPaths ?? current.generatedPaths;
+  const regenerateCommand =
+    changes.regenerateCommand === undefined ? current.regenerateCommand : changes.regenerateCommand;
+  if (generatedPaths.length > 0 && regenerateCommand === null)
+    throw new InvalidError(GENERATED_PATHS_NEED_COMMAND);
+  if (generatedPaths.length === 0 && regenerateCommand !== null)
+    throw new InvalidError(REGENERATE_NEEDS_PATHS);
   const localCopies = changes.localCopies ?? current.localCopies;
   const copyTeardownCommand =
     changes.copyTeardownCommand === undefined

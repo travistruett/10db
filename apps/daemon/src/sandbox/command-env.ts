@@ -1,4 +1,4 @@
-import { COPY_ID_VARIABLE, type CopyId } from '@10db/contracts';
+import { APP_URL_VARIABLE, COPY_ID_VARIABLE, type CopyId } from '@10db/contracts';
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { laneMiseConfig } from './mise-config';
@@ -18,6 +18,29 @@ export function withCopyId(
     Object.entries(env).filter(([name]) => name !== COPY_ID_VARIABLE),
   );
   return copyId === null ? rest : { ...rest, [COPY_ID_VARIABLE]: copyId };
+}
+
+/** The variable a dev server reads its port from. */
+const PORT_VARIABLE = 'PORT';
+
+/**
+ * `env` without any inherited `PORT` or app address, then with both set for the pass's copy app when
+ * `app` is given: the port 10db picked and `http://127.0.0.1:<port>`. Apply it last, beside `withCopyId`,
+ * so neither the project's env nor the daemon's own can name another app's port.
+ */
+export function withAppEnv(
+  env: Readonly<Record<string, string>>,
+  app: { readonly port: number } | null,
+): Record<string, string> {
+  const rest = Object.fromEntries(
+    Object.entries(env).filter(([name]) => name !== PORT_VARIABLE && name !== APP_URL_VARIABLE),
+  );
+  if (app === null) return rest;
+  return {
+    ...rest,
+    [PORT_VARIABLE]: String(app.port),
+    [APP_URL_VARIABLE]: `http://127.0.0.1:${String(app.port)}`,
+  };
 }
 
 /** Set for every sandboxed command, so a test that can't run in a sandbox can skip. */

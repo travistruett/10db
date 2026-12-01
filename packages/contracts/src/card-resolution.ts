@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { BatchId, PrincipleId, ProjectId, ProposalId, TaskId, WorkstreamId } from './ids';
+import {
+  BatchId,
+  PrincipleId,
+  ProjectId,
+  ProposalId,
+  ResearchRunId,
+  TaskId,
+  WorkstreamId,
+} from './ids';
 
 /**
  * The `detail` key of a flag that reports a failed action. It says what makes the card stale, so 10db
@@ -63,6 +71,8 @@ export const CardOpens = z.discriminatedUnion('to', [
   z.object({ to: z.literal('settings'), section: z.string().min(1), label: z.string().min(1) }),
   /** A file or folder on this Mac. */
   z.object({ to: z.literal('path'), path: z.string().startsWith('/'), label: z.string().min(1) }),
+  /** A Radar report, by its run. */
+  z.object({ to: z.literal('radar_report'), runId: ResearchRunId, label: z.string().min(1) }),
 ]);
 export type CardOpens = z.infer<typeof CardOpens>;
 
@@ -84,6 +94,12 @@ export const CardResolution = z.object({
   reason: z.string().min(1),
 });
 export type CardResolution = z.infer<typeof CardResolution>;
+
+/**
+ * The `detail` key of a failed-run card: the calls 10db skipped in the run (an array of strings), which the
+ * card folds behind a link instead of listing in its body.
+ */
+export const SKIPPED_CALLS_DETAIL = 'skippedCalls';
 
 /**
  * The `detail` key of a card that shows a guardrail file's change: the text of its diff, cut to a line cap

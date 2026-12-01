@@ -9,8 +9,7 @@
     "how": {
       "type": "string",
       "enum": [
-        "realigned",
-        "moved",
+        "merged",
         "local"
       ]
     }

@@ -3,7 +3,6 @@ import {
   BatchState,
   BuilderOwns,
   CardDecider,
-  CARD_OPENS,
   type CardDecision,
   type DecisionRule,
   OPEN_INTEGRATIONS_DETAIL,
@@ -28,7 +27,6 @@ import {
   shellWord,
   worktreeRemovalCommand,
   type CheckoutPlace,
-  type PassDirtRecord,
 } from '../git';
 import { GhError, PrState, SIGN_IN_IN_SETTINGS } from '../github';
 import type { GateResult } from '../verify';
@@ -271,6 +269,34 @@ export function listPaths(paths: readonly string[]): string {
   const extra = paths.length - MAX_LISTED_PATHS;
   return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
 }
+
+/** A commit a card names: its id and subject. */
+export interface CardCommit {
+  readonly sha: string;
+  readonly subject: string;
+}
+
+const SHORT_SHA = 7;
+
+/** A commit as a card names it: `abc1234 subject`. */
+export const shortCommit = (commit: CardCommit): string =>
+  `${commit.sha.slice(0, SHORT_SHA)} ${commit.subject}`;
+
+const MAX_NAMED_REFS = 3;
+
+/**
+ * The refs that hold a commit, as a line names them: the ones that are not 10db's own branches
+ * first, since those are where the work lives, at most `MAX_NAMED_REFS` of them.
+ */
+export function refsNamed(refs: readonly string[]): string {
+  const ownBranch = (ref: string): boolean => /^(heads|origin)\/10db\//.test(ref);
+  const ordered = [...refs.filter((r) => !ownBranch(r)), ...refs.filter(ownBranch)];
+  const extra = ordered.length - MAX_NAMED_REFS;
+  return `${ordered.slice(0, MAX_NAMED_REFS).join(', ')}${extra > 0 ? ` and ${String(extra)} more` : ''}`;
+}
+
+/** The commits as a list, newest last as git gave them, capped like a list of paths. */
+const listCommits = (commits: readonly CardCommit[]): string => listPaths(commits.map(shortCommit));
 
 /** The fold keys of the cards that name a kept worktree. */
 export const keptWorktreeKey = {
@@ -1752,34 +1778,59 @@ export const STRAY_BRANCHES_DETAIL = 'strayBranches';
 export const branchCardKey = {
   offer: (batchId: BatchId): string => `branch-offer:${batchId}`,
   deleted: (batchId: BatchId): string => `branch-deleted:${batchId}`,
+  strayDeleted: (branch: string, tip: string): string => `branch-stray-deleted:${branch}@${tip}`,
   /** One per project: the branches no batch names. */
   withoutBatch: 'branches-without-batch',
 } as const;
 
 /** What 10db tells the builder about the local branches of finished tasks. */
 export const branchCards = {
-  /** An abandoned task's branch holds work; `commits` counts what it has beyond its base. */
-  abandoned: (batch: BatchDto, commits: number): Card => ({
+  /**
+   * An abandoned task's branch holds work; `commits` are the ones found on no other branch and not
+   * on origin, which are all that deleting the branch would lose. Never empty.
+   */
+  abandoned: (batch: BatchDto, commits: readonly CardCommit[]): Card => ({
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
-    title: `Delete ${batch.branch ?? 'the branch'}? It holds ${commitsOf(commits)}`,
-    body: `"${batch.title}" was given up, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits)} beyond ${batch.baseBranch}. 10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
+    title: `Delete ${batch.branch ?? 'the branch'}? It holds ${commitsOf(commits.length)}`,
+    body: `"${batch.title}" was given up, and its branch ${batch.branch ?? '(none)'} holds ${commitsOf(commits.length)} found on no other branch and not on origin:\n${listCommits(commits)}\n\n10db keeps it until you answer: Delete Branch removes it from your repository, so that work is gone; Keep leaves it.`,
     foldKey: branchCardKey.offer(batch.id),
     ...branchOffer(batch),
   }),
   /**
-   * 10db deleted an abandoned task's branch because it held no commits beyond its base;
-   * `withWorktree` when the batch's separate copy was removed with it.
+   * 10db deleted an abandoned task's branch because it held no commits beyond its base, or every
+   * commit on it is on the refs in `heldBy` (another branch or origin); `withWorktree` when the
+   * batch's separate copy was removed with it.
    */
-  abandonedBranchDeleted: (batch: BatchDto, withWorktree: boolean): DeliveryNotice => ({
+  abandonedBranchDeleted: (
+    batch: BatchDto,
+    withWorktree: boolean,
+    heldBy: readonly string[] = [],
+  ): DeliveryNotice => ({
     tier: CardTier.Notice,
     taskId: null,
     key: branchCardKey.deleted(batch.id),
     tone: 'info',
     line: `"${batch.title}" given up: ${batch.branch ?? 'its branch'} deleted`,
-    body: `The branch ${batch.branch ?? '(none)'} held no commits beyond ${batch.baseBranch}, so 10db deleted it${withWorktree ? ' along with its worktree' : ''}. Nothing was lost.`,
+    body: `${
+      heldBy.length > 0
+        ? `Every commit on ${batch.branch ?? '(none)'} is also on ${refsNamed(heldBy)}`
+        : `The branch ${batch.branch ?? '(none)'} held no commits beyond ${batch.baseBranch}`
+    }, so 10db deleted it${withWorktree ? ' along with its worktree' : ''}. Nothing was lost.`,
+  }),
+  /**
+   * 10db deleted a `10db/` branch no task names because its tip commit is on `heldBy`: another
+   * branch or origin.
+   */
+  strayBranchDeleted: (branch: string, tip: string, heldBy: readonly string[]): DeliveryNotice => ({
+    tier: CardTier.Notice,
+    taskId: null,
+    key: branchCardKey.strayDeleted(branch, tip),
+    tone: 'info',
+    line: `${branch} deleted: its tip ${tip.slice(0, SHORT_SHA)} is on ${refsNamed(heldBy)}`,
+    body: `${branch} had no task, and its tip ${tip.slice(0, SHORT_SHA)} (so every commit on it) is also on ${refsNamed(heldBy)}, so 10db deleted it. Nothing was lost.`,
   }),
   /** A Delete Branch answer git can't carry out while the branch is checked out. */
   checkedOut: (batch: BatchDto, path: string): Card => ({
@@ -1793,20 +1844,32 @@ export const branchCards = {
     ...branchOffer(batch),
   }),
   /**
-   * `branches` is never empty. 10db never deletes these by itself: nothing records that it made them.
-   * Delete Them deletes exactly the listed ones, after the builder's answer; `checkedOut` names listed
-   * branches an earlier answer could not delete because git has them checked out.
+   * `held` is never empty: each entry is a branch with the commits found on no other branch and not
+   * on origin, which the sweep keeps asking about (a branch with none is deleted, not listed).
+   * 10db never deletes these by itself: nothing records that it made them. Delete Them deletes
+   * exactly the listed ones, after the builder's answer; `checkedOut` names listed branches an
+   * earlier answer could not delete because git has them checked out.
    */
   withoutBatch: (
-    branches: readonly string[],
+    held: readonly { readonly branch: string; readonly commits: readonly CardCommit[] }[],
     checkedOut: readonly { readonly branch: string; readonly path: string }[] = [],
   ): Card => ({
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'no branch under 10db/ lacks a task (branch-sweep)' },
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
-    title: `${String(branches.length)} local branch${branches.length === 1 ? '' : 'es'} under 10db/ without a task`,
-    body: `10db has no task for these local branches, so it can't tell whether they are yours and leaves them alone:\n${listPaths(branches)}\n\nDelete Them removes exactly these branches from your repository, so any work only on them is gone. Keep leaves them.${
+    title: `${String(held.length)} local branch${held.length === 1 ? '' : 'es'} under 10db/ without a task`,
+    body: `10db has no task for these local branches, and each holds commits found on no other branch and not on origin, so it can't tell whether they are yours and leaves them alone:\n${held
+      .map(
+        ({ branch, commits }) =>
+          `- ${branch} (${commitsOf(commits.length)})\n${listCommits(commits)
+            .split('\n')
+            .map((line) => `  ${line}`)
+            .join('\n')}`,
+      )
+      .join(
+        '\n',
+      )}\n\nDelete Them removes exactly these branches from your repository, so those commits are gone. Keep leaves them.${
       checkedOut.length === 0
         ? ''
         : `\n\nThese were not deleted, because git has them checked out:\n${checkedOut.map((c) => `- ${c.branch} (in ${c.path})`).join('\n')}`
@@ -1816,47 +1879,11 @@ export const branchCards = {
     options: [
       {
         label: StrayBranchChoice.Delete,
-        description: `Delete the ${String(branches.length)} listed branch${branches.length === 1 ? '' : 'es'}`,
+        description: `Delete the ${String(held.length)} listed branch${held.length === 1 ? '' : 'es'}`,
       },
       { label: StrayBranchChoice.Keep, description: 'Leave them where they are' },
     ],
-    detail: { [STRAY_BRANCHES_DETAIL]: [...branches] },
-  }),
-};
-
-/** One per pass branch a stop left with no pass. */
-export const passCardKey = {
-  unopened: (branch: string): string => `pass-unopened:${branch}`,
-} as const;
-
-/** The `detail` key of a pass-unopened card: the branch it is about, which closes it once it is gone. */
-export const PASS_UNOPENED_DETAIL = 'passUnopened';
-
-/** What 10db tells the builder about a Workbench pass's branches. */
-export const passCards = {
-  /**
-   * The daemon stopped opening a pass after it made the pass's branch and before the pass was
-   * written, and something has moved since, so start-up could not take it back. `folder` is Your
-   * folder, where the branch is dealt with; the card closes once the branch is gone, or on a dismiss.
-   */
-  unopened: (record: PassDirtRecord, folder: string): Card => ({
-    tier: CardTier.Ask,
-    urgency: Urgency.High,
-    // The branch is dealt with by hand and may be left, so a dismiss closes the card as well as the
-    // start-up withdrawal once the branch is gone.
-    closesWhen: BY_ANSWER,
-    decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${record.branch} is left from a UI Workbench pass that did not open`,
-    body:
-      `10db stopped while opening a UI Workbench pass, after it made ${record.branch} at the commit ${record.returnBranch} was on and before the pass was recorded. ` +
-      `Something has changed there since, so 10db leaves it as it is. ` +
-      `If Your folder is on it, switch back with git switch ${shellWord(record.returnBranch)}; a commit made on ${record.branch} is only there, so merge it into ${record.returnBranch} first if you want it. ` +
-      `Then delete the branch with git branch -D ${record.branch}, and the pass's copy of your uncommitted files with git update-ref -d ${record.ref}.`,
-    foldKey: passCardKey.unopened(record.branch),
-    detail: {
-      [PASS_UNOPENED_DETAIL]: record.branch,
-      [CARD_OPENS]: { to: 'path', path: folder, label: 'Open the Folder' },
-    },
+    detail: { [STRAY_BRANCHES_DETAIL]: held.map((entry) => entry.branch) },
   }),
 };
 
