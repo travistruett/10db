@@ -71,7 +71,7 @@ export function RadarHome({
       <TitleRow title="Radar" />
       <Stack gap="lg">
         <PageIntro
-          description="Standing research on what changes in the world, checked against your projects."
+          description="What changes in the world, checked against your projects."
           guide={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
           actions={<NewTopicButton project={railProject} />}
         />

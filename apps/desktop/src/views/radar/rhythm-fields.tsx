@@ -75,62 +75,61 @@ function ScheduleFields({
 }) {
   const weekly = rhythm.every === TopicEvery.Weekly || rhythm.every === TopicEvery.TwoWeeks;
   return (
-    <Group gap="xs" wrap="wrap" align="center" role="group" aria-label="Schedule">
-      <Text size="sm" c="dimmed">
-        Runs
-      </Text>
-      <Select
-        aria-label="How often"
-        size="sm"
-        w={170}
-        allowDeselect={false}
-        data={TIMED_OPTIONS}
-        value={rhythm.every}
-        onChange={(next) => {
-          const every = timedEvery(next);
-          if (every !== null) onChange(rhythmFor(every, rhythm), true);
-        }}
-      />
-      {weekly ? (
+    <Input.Wrapper label="Runs">
+      <Group gap="xs" wrap="wrap" align="center" role="group" aria-label="Schedule" mt={4}>
         <Select
-          aria-label="Day of the week"
+          aria-label="How often"
           size="sm"
-          w={140}
+          w={170}
           allowDeselect={false}
-          data={WEEKDAY_OPTIONS}
-          value={String(rhythm.weekday ?? 1)}
+          data={TIMED_OPTIONS}
+          value={rhythm.every}
           onChange={(next) => {
-            if (next !== null) onChange({ ...rhythm, weekday: Number(next) }, true);
+            const every = timedEvery(next);
+            if (every !== null) onChange(rhythmFor(every, rhythm), true);
           }}
         />
-      ) : null}
-      {rhythm.every === TopicEvery.Monthly ? (
-        <NumberInput
-          aria-label="Day of the month"
-          size="sm"
-          w={110}
-          min={1}
-          max={31}
-          allowDecimal={false}
-          prefix="Day "
-          value={rhythm.dayOfMonth ?? 1}
-          onChange={(next) => {
-            if (typeof next === 'number') onChange({ ...rhythm, dayOfMonth: next }, false);
+        {weekly ? (
+          <Select
+            aria-label="Day of the week"
+            size="sm"
+            w={140}
+            allowDeselect={false}
+            data={WEEKDAY_OPTIONS}
+            value={String(rhythm.weekday ?? 1)}
+            onChange={(next) => {
+              if (next !== null) onChange({ ...rhythm, weekday: Number(next) }, true);
+            }}
+          />
+        ) : null}
+        {rhythm.every === TopicEvery.Monthly ? (
+          <NumberInput
+            aria-label="Day of the month"
+            size="sm"
+            w={110}
+            min={1}
+            max={31}
+            allowDecimal={false}
+            prefix="Day "
+            value={rhythm.dayOfMonth ?? 1}
+            onChange={(next) => {
+              if (typeof next === 'number') onChange({ ...rhythm, dayOfMonth: next }, false);
+            }}
+            onBlur={onLeave}
+          />
+        ) : null}
+        <Text size="sm" c="dimmed">
+          at
+        </Text>
+        <TimeField
+          time={rhythm.time}
+          onTime={(time) => {
+            onChange({ ...rhythm, time }, false);
           }}
-          onBlur={onLeave}
+          onLeave={onLeave}
         />
-      ) : null}
-      <Text size="sm" c="dimmed">
-        at
-      </Text>
-      <TimeField
-        time={rhythm.time}
-        onTime={(time) => {
-          onChange({ ...rhythm, time }, false);
-        }}
-        onLeave={onLeave}
-      />
-    </Group>
+      </Group>
+    </Input.Wrapper>
   );
 }
 
@@ -147,14 +146,16 @@ function ReleaseFields({
         description="Runs only when a new version has shipped since the last run, and covers every version in between."
       >
         <Group gap="xs" wrap="nowrap" mt={4}>
-          <SegmentedControl
+          <Select
             size="sm"
+            w={110}
             aria-label="Release source"
-            value={watched.source}
+            allowDeselect={false}
             data={[
               { value: ReleaseSource.Github, label: 'GitHub' },
               { value: ReleaseSource.Npm, label: 'npm' },
             ]}
+            value={watched.source}
             onChange={(next) => {
               const source = Object.values(ReleaseSource).find((v) => v === next);
               if (source !== undefined)
@@ -164,7 +165,8 @@ function ReleaseFields({
           <TextInput
             aria-label="Release name"
             size="sm"
-            w={280}
+            flex={1}
+            miw={0}
             placeholder={
               watched.source === ReleaseSource.Github ? 'owner/repo' : 'package or @scope/name'
             }
@@ -184,14 +186,16 @@ function ReleaseFields({
       </Input.Wrapper>
       <Input.Wrapper label="Check">
         <Group gap="xs" wrap="wrap" align="center" mt={4}>
-          <SegmentedControl
+          <Select
             size="sm"
+            w={110}
             aria-label="Check"
-            value={rhythm.check}
+            allowDeselect={false}
             data={[
               { value: ReleaseCheck.Daily, label: 'Daily' },
               { value: ReleaseCheck.Weekly, label: 'Weekly' },
             ]}
+            value={rhythm.check}
             onChange={(next) => {
               const check = Object.values(ReleaseCheck).find((v) => v === next);
               if (check !== undefined)
@@ -224,16 +228,18 @@ function ReleaseFields({
         </Group>
       </Input.Wrapper>
       <Input.Wrapper label="Count">
-        <SegmentedControl
+        <Select
           mt={4}
           size="sm"
+          w={200}
           aria-label="Count"
-          value={watched.level}
+          allowDeselect={false}
           data={[
             { value: ReleaseLevel.Any, label: 'Any release' },
             { value: ReleaseLevel.Minor, label: 'Minor or bigger' },
             { value: ReleaseLevel.Major, label: 'Major only' },
           ]}
+          value={watched.level}
           onChange={(next) => {
             const level = Object.values(ReleaseLevel).find((v) => v === next);
             if (level !== undefined) onChange({ ...rhythm, release: { ...watched, level } }, true);

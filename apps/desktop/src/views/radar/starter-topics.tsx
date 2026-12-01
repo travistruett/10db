@@ -124,20 +124,25 @@ export function StarterCards({ project }: { readonly project: ProjectId | null }
             }}
             p="sm"
             style={{
+              display: 'flex',
+              alignItems: 'stretch',
+              height: '100%',
               border: '1px solid var(--mantine-color-default-border)',
               borderRadius: 'var(--mantine-radius-md)',
             }}
           >
-            <Stack gap={6} align="flex-start">
-              <Group gap={8} wrap="nowrap">
-                <card.icon size={16} stroke={1.5} color="var(--mantine-primary-color-filled)" />
-                <Text size="sm" fw={500} c="var(--mantine-color-bright)">
-                  {TOPIC_STARTER_NAMES[id]}
+            <Stack gap={6} align="flex-start" justify="space-between" style={{ flex: 1 }}>
+              <Stack gap={6} align="flex-start">
+                <Group gap={8} wrap="nowrap">
+                  <card.icon size={16} stroke={1.5} color="var(--mantine-primary-color-filled)" />
+                  <Text size="sm" fw={500} c="var(--mantine-color-bright)">
+                    {TOPIC_STARTER_NAMES[id]}
+                  </Text>
+                </Group>
+                <Text size="xs" c="dimmed" ta="left">
+                  {card.line}
                 </Text>
-              </Group>
-              <Text size="xs" c="dimmed">
-                {card.line}
-              </Text>
+              </Stack>
               <Badge size="xs" variant="light" color="gray" tt="none">
                 {card.chip}
               </Badge>

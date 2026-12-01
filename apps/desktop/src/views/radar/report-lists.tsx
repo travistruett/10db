@@ -54,7 +54,7 @@ export function ToRead({
               </Text>
               <Group gap="xs" wrap="nowrap" style={{ flex: 'none' }}>
                 {seen.has(run.id) ? null : (
-                  <Badge size="xs" variant="light" color="gray">
+                  <Badge size="xs" variant="light" color="gray" tt="none">
                     New
                   </Badge>
                 )}

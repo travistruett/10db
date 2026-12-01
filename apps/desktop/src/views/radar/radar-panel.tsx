@@ -7,13 +7,14 @@ import type {
   ResearchTopicId,
 } from '@10db/contracts';
 import { ResearchRunState, TopicEvery, TopicState } from '@10db/contracts';
-import { ActionIcon, Badge, Box, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Box, Text, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconClock, IconPlayerPause, IconPlus, IconTag } from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRadarSearch, useTopicNames } from '../../daemon/radar-topic-queries';
 import { RADAR_COLLAPSED_KEY, readCollapsed, writeCollapsed } from '../../shell/collapsed-projects';
+import { CountBadge, CountTone } from '../../shell/count-badge';
 import { CREATE_SLOT_CLASS } from '../../shell/create-button';
 import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
@@ -323,9 +324,11 @@ export function RadarPanel({
         >
           <span className={classes['name']}>Home</span>
           {toRead === 0 ? null : (
-            <Badge size="xs" variant="light" style={{ flex: 'none' }}>
-              {`${String(toRead)} to read`}
-            </Badge>
+            <CountBadge
+              count={toRead}
+              tone={CountTone.Attention}
+              phrase={`${String(toRead)} to read`}
+            />
           )}
         </Link>
         {acrossTopics.length === 0 && acrossRuns.length === 0

@@ -4,26 +4,17 @@ import { useEffect, useState } from 'react';
 import { useOpenChats } from '../../daemon/chat-queries';
 import { useStartTopicConversation } from '../../daemon/radar-topic-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { TopicConversation } from './topic-conversation';
 
 /**
- * Ask Claude: a side drawer holding the draft's optional conversation. The conversation starts the first time the
- * drawer opens, and closing the drawer keeps it.
+ * What Ask Claude holds: the draft's optional conversation. It is mounted only while the panel is open, and the
+ * conversation starts the first time it is; closing the panel keeps it.
  */
-export function AskClaudeDrawer({
-  topic,
-  opened,
-  onClose,
-}: {
-  readonly topic: ResearchTopicDto;
-  readonly opened: boolean;
-  readonly onClose: () => void;
-}) {
+export function AskClaude({ topic }: { readonly topic: ResearchTopicDto }) {
   const start = useStartTopicConversation(topic.id);
   const chats = useOpenChats();
   const [attempt, setAttempt] = useState(0);
-  const needsStart = opened && topic.chatId === null;
+  const needsStart = topic.chatId === null;
   // Each attempt starts it once; Retry after a failure is the next.
   const [tried] = useState(() => new Set<number>());
   useEffect(() => {
@@ -35,14 +26,7 @@ export function AskClaudeDrawer({
   }, [needsStart, attempt]);
   const chat = chats.data?.find((c) => c.id === topic.chatId) ?? null;
   return (
-    <SurfaceDrawer
-      opened={opened}
-      onClose={onClose}
-      label="Ask Claude"
-      title="Ask Claude"
-      closeLabel="Close Ask Claude"
-      widthPx={420}
-    >
+    <>
       {chat !== null ? (
         <TopicConversation chat={chat} />
       ) : start.isError ? (
@@ -69,6 +53,6 @@ export function AskClaudeDrawer({
       ) : (
         <PageLoading shape={PageLoadingShape.Lines} label="Starting the conversation" />
       )}
-    </SurfaceDrawer>
+    </>
   );
 }

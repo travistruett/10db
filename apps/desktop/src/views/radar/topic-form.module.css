@@ -9,14 +9,3 @@
 .field[data-changed] {
   outline-color: var(--mantine-primary-color-filled);
 }
-
-/* The bar of a form's actions stays at the foot of the page while the form scrolls. */
-.bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin-top: var(--mantine-spacing-xl);
-  padding-block: var(--mantine-spacing-sm);
-  background: var(--mantine-color-body);
-  border-top: 1px solid var(--mantine-color-default-border);
-}

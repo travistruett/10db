@@ -1,6 +1,5 @@
 import { Button, Group, Text } from '@mantine/core';
 import dayjs from 'dayjs';
-import classes from './topic-form.module.css';
 import type { TopicForm } from './use-topic-form';
 
 /** What the draft's bar says: the field's error, or when the draft last saved. */
@@ -54,8 +53,8 @@ export function DraftBar({
 }) {
   const failure = runError ?? saveError;
   return (
-    <Group className={classes['bar']} justify="space-between" wrap="nowrap" gap="sm">
-      <Button variant="subtle" color="red" size="sm" onClick={onDiscard}>
+    <Group justify="space-between" wrap="nowrap" gap="sm">
+      <Button variant="transparent" color="red" size="sm" px={0} onClick={onDiscard}>
         Discard Draft
       </Button>
       <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }} justify="flex-end">
@@ -66,10 +65,17 @@ export function DraftBar({
             {failure}
           </Text>
         )}
-        <Button variant="default" size="sm" disabled={!canRun} loading={running} onClick={onRun}>
+        <Button
+          variant="default"
+          size="sm"
+          style={{ flex: 'none' }}
+          disabled={!canRun}
+          loading={running}
+          onClick={onRun}
+        >
           Run Once Now
         </Button>
-        <Button size="sm" loading={saving} onClick={onSave}>
+        <Button size="sm" style={{ flex: 'none' }} loading={saving} onClick={onSave}>
           Save Topic
         </Button>
       </Group>
@@ -82,7 +88,7 @@ export function SavedBar({ form, saving }: { readonly form: TopicForm; readonly 
   const count = form.unsaved.length;
   if (count === 0) return null;
   return (
-    <Group className={classes['bar']} justify="flex-end" wrap="nowrap" gap="sm">
+    <Group justify="flex-end" wrap="nowrap" gap="sm">
       {form.error === null ? (
         <Text
           size="xs"

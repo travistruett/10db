@@ -36,6 +36,7 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { fromNow, useNow } from '../../shell/relative';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { TitleRow } from '../../shell/title-row';
+import { PinnedBarPage } from './pinned-bar-page';
 import { SavedBar } from './topic-form-bar';
 import { TopicFormFields } from './topic-form';
 import { TopicReports } from './topic-reports';
@@ -122,24 +123,6 @@ function LastSeen({ topic }: { readonly topic: ResearchTopicDto }) {
 const Tab = { Reports: 'reports', Settings: 'settings' } as const;
 type Tab = (typeof Tab)[keyof typeof Tab];
 
-/** The Settings tab: the topic's form over its saved values, with Save Changes while something is unsaved. */
-function SettingsTab({
-  topic,
-  projects,
-}: {
-  readonly topic: ResearchTopicDto;
-  readonly projects: readonly ProjectViewDto[];
-}) {
-  const form = useTopicForm(topic, false);
-  useReportUnsaved(form.unsaved.length > 0, 'the topic’s settings');
-  return (
-    <Stack gap="lg">
-      <TopicFormFields form={form} projects={projects} />
-      <SavedBar form={form} saving={form.saving} />
-    </Stack>
-  );
-}
-
 function Loaded({
   detail,
   projects,
@@ -154,16 +137,22 @@ function Loaded({
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
   const [tab, setTab] = useState<Tab>(Tab.Reports);
+  const form = useTopicForm(topic, false);
+  useReportUnsaved(form.unsaved.length > 0, 'the topic’s settings');
   const [deleting, setDeleting] = useState(false);
   const paused = topic.state === TopicState.Paused;
   const onRelease = topic.rhythm?.every === TopicEvery.OnRelease;
   const failure = pause.error ?? run.error;
   return (
-    <Container size={ContentWidth.Reading} w="100%">
+    <PinnedBarPage
+      {...(tab === Tab.Settings && form.unsaved.length > 0
+        ? { bar: <SavedBar form={form} saving={form.saving} /> }
+        : {})}
+    >
       <TitleRow
         title={topicName(topic)}
         meta={
-          <Badge size="sm" variant="light" color={paused ? 'gray' : 'green'}>
+          <Badge size="sm" variant="light" color={paused ? 'gray' : 'green'} tt="none">
             {paused ? 'Paused' : 'Active'}
           </Badge>
         }
@@ -253,7 +242,7 @@ function Loaded({
         {tab === Tab.Reports ? (
           <TopicReports runs={runs} />
         ) : (
-          <SettingsTab topic={topic} projects={projects} />
+          <TopicFormFields form={form} projects={projects} />
         )}
       </Stack>
       <ConfirmModal
@@ -277,6 +266,6 @@ function Loaded({
       >
         {`Delete “${topicName(topic)}”? It stops running. Tasks, decisions and principles made from its findings stay.`}
       </ConfirmModal>
-    </Container>
+    </PinnedBarPage>
   );
 }

@@ -21,7 +21,8 @@ import { ContentWidth } from '../../shell/content-width';
 import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { AskClaudeDrawer } from './ask-claude-drawer';
+import { AskClaude } from './ask-claude-drawer';
+import { PinnedBarPage } from './pinned-bar-page';
 import { RunOnceDrawer } from './run-once-drawer';
 import { TopicFormFields } from './topic-form';
 import { DraftBar } from './topic-form-bar';
@@ -82,11 +83,59 @@ function Loaded({
     await form.saveAll();
   };
   return (
-    <Container size={ContentWidth.Reading} w="100%">
+    <PinnedBarPage
+      bar={
+        <DraftBar
+          form={form}
+          createdAt={topic.createdAt}
+          runError={run.error?.message ?? null}
+          saveError={save.error?.message ?? null}
+          running={run.isPending}
+          saving={save.isPending}
+          canRun={values.objective.trim() !== ''}
+          onDiscard={() => {
+            setConfirming(true);
+          }}
+          onRun={() => {
+            void settle().then(() => {
+              run.mutate(undefined, {
+                onSuccess: (started) => {
+                  setRunId(started.id);
+                  setReportOpen(true);
+                },
+              });
+            });
+          }}
+          onSave={() => {
+            void settle().then(() => {
+              if (!form.check()) return;
+              save.mutate(undefined, {
+                onSuccess: (saved) => {
+                  void navigate({
+                    to: '/radar/topics/$topicId',
+                    params: { topicId: saved.id },
+                    replace: true,
+                  });
+                },
+              });
+            });
+          }}
+        />
+      }
+      aside={{
+        title: 'Ask Claude',
+        closeLabel: 'Close Ask Claude',
+        opened: asking,
+        onClose: () => {
+          setAsking(false);
+        },
+        content: <AskClaude topic={topic} />,
+      }}
+    >
       <TitleRow
         title={name === '' ? 'New Topic' : name}
         meta={
-          <Badge size="sm" variant="light" color="gray">
+          <Badge size="sm" variant="light" color="gray" tt="none">
             Draft
           </Badge>
         }
@@ -140,50 +189,7 @@ function Loaded({
           </Group>
         ) : null}
         <TopicFormFields form={form} projects={projects} />
-        <DraftBar
-          form={form}
-          createdAt={topic.createdAt}
-          runError={run.error?.message ?? null}
-          saveError={save.error?.message ?? null}
-          running={run.isPending}
-          saving={save.isPending}
-          canRun={values.objective.trim() !== ''}
-          onDiscard={() => {
-            setConfirming(true);
-          }}
-          onRun={() => {
-            void settle().then(() => {
-              run.mutate(undefined, {
-                onSuccess: (started) => {
-                  setRunId(started.id);
-                  setReportOpen(true);
-                },
-              });
-            });
-          }}
-          onSave={() => {
-            void settle().then(() => {
-              if (!form.check()) return;
-              save.mutate(undefined, {
-                onSuccess: (saved) => {
-                  void navigate({
-                    to: '/radar/topics/$topicId',
-                    params: { topicId: saved.id },
-                    replace: true,
-                  });
-                },
-              });
-            });
-          }}
-        />
       </Stack>
-      <AskClaudeDrawer
-        topic={topic}
-        opened={asking}
-        onClose={() => {
-          setAsking(false);
-        }}
-      />
       <RunOnceDrawer
         runId={reportOpen ? runId : null}
         projects={projects}
@@ -212,6 +218,6 @@ function Loaded({
       >
         The draft and its conversation are removed. Nothing has been scheduled.
       </ConfirmModal>
-    </Container>
+    </PinnedBarPage>
   );
 }
