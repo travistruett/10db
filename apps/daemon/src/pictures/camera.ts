@@ -1,4 +1,13 @@
-import type { AppUrl, DevUiHandOff, LiveBox, ScreenTheme, ScreenViewport } from '@10db/contracts';
+import {
+  StoryFailure,
+  type AppUrl,
+  type DevUiHandOff,
+  type LiveBox,
+  type ScreenTheme,
+  type ScreenViewport,
+  type StoryStep,
+  type StoryStepResult,
+} from '@10db/contracts';
 import type { SettleReason } from './page-ready';
 import type { StorageState } from './storage-state';
 
@@ -121,7 +130,50 @@ export interface CropInput {
   readonly signal: AbortSignal;
 }
 
+export interface StoryInput {
+  readonly appUrl: AppUrl;
+  /** The route the story starts on. */
+  readonly route: string;
+  readonly steps: readonly StoryStep[];
+  /** The routes of the project's page areas: the only pages a story starts on, goes to or lands on. */
+  readonly areaRoutes: readonly string[];
+  readonly viewport: ScreenViewport;
+  readonly theme: ScreenTheme;
+  readonly storageState: StorageState | null;
+  readonly devUi: DevUiHandOff | null;
+  readonly fixedTime?: Date;
+  /** A replay keeps frames; a rehearsal keeps none. */
+  readonly frames: boolean;
+  /** The outbound scan: true when the text must not leave the Mac. */
+  readonly flagged: (text: string) => boolean;
+  readonly signal: AbortSignal;
+}
+
+/** One picture of a replay: the window of the page a step ended on, drawn with its caption. */
+export interface StoryFrame {
+  readonly png: Uint8Array;
+  readonly caption: string;
+}
+
+/** How a story went. `landed` of a step is a kept route or null, never a path off the page areas. */
+export interface StoryPlay {
+  readonly ok: boolean;
+  readonly steps: readonly StoryStepResult[];
+  /** A replay that played every step: the result frame first, then one per step. Else empty. */
+  readonly frames: readonly StoryFrame[];
+  readonly why: StoryFailure | null;
+  /** The start page landed elsewhere (a sign-in page): the service signs in once more. */
+  readonly elsewhere: boolean;
+  /** The browser failed, not the story: refused, past its deadline or stuck. */
+  readonly cameraFailed: boolean;
+}
+
 export interface PageCamera {
+  /**
+   * Loads the story's start route in a fresh context, as `shoot` does, and plays its steps on it under
+   * the story's own deadline (`story-player.ts`). A replay answers a frame per step, the result first.
+   */
+  playStory(input: StoryInput): Promise<StoryPlay>;
   shoot(input: ShootInput): Promise<Shot>;
   /**
    * Loads `url` in a fresh context under the shot's guard and answers a PNG of the element `selector`
@@ -164,6 +216,15 @@ export function refusedCamera(problem: string): PageCamera {
       liveBoxes: [],
     });
   return {
+    playStory: () =>
+      Promise.resolve({
+        ok: false,
+        steps: [],
+        frames: [],
+        why: StoryFailure.BrowserOff,
+        elsewhere: false,
+        cameraFailed: true,
+      }),
     shoot: refused,
     crop: () => Promise.resolve({ png: null, reason: problem }),
     drawHtml: refused,

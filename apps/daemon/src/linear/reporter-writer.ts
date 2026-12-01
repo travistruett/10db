@@ -7,7 +7,11 @@ import {
 import { z } from 'zod';
 import type { YourSessionServer } from '../sessions';
 import { isLinearServer } from './lane-reads';
-import { parsePreparedPicture, type PictureUploader } from './reporter-pictures';
+import {
+  parsePreparedPicture,
+  pictureContentType,
+  type PictureUploader,
+} from './reporter-pictures';
 
 // 10db's own write of a reporter comment, through the account's Linear server. It needs a sign-in 10db can
 // present itself: a Linear entry of the builder's whose headers carry an Authorization. An account whose Linear is
@@ -129,7 +133,11 @@ export function createLinearCommentWriter(
       }
     },
     async preparePicture({ filename, size }) {
-      const text = await call(PREPARE_FILE_UPLOAD, { filename, contentType: 'image/png', size });
+      const text = await call(PREPARE_FILE_UPLOAD, {
+        filename,
+        contentType: pictureContentType(filename),
+        size,
+      });
       return parsePreparedPicture(text, filename);
     },
   };

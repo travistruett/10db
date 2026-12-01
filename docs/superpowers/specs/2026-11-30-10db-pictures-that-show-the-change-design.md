@@ -4,7 +4,7 @@
 decide what leaves the Mac. Milestone 3 is Core: agent-written steps drive a signed-in browser. Milestone 4 is Core
 and proposed as later.
 
-**Status: cut by the builder (2026-11-30): milestones 1 and 2 run now; 3 and 4 later.** Round 1 (Fable 5.2) found five blocking findings, answered here (§2.3 and
+**Status: cut by the builder (2026-11-30): milestones 1 and 2 run now; 4 later. Milestone 3 was cut in on 2026-12-01 (option B of the GIF research, §4.2).** Round 1 (Fable 5.2) found five blocking findings, answered here (§2.3 and
 §2.5 a verdict every destination reads and its states, §2.4 a lone after, §3.1 pages of different heights, §4.1 the
 story's limits); round 2 (Fable 5.2) found two, also answered (§4.1 every step must land on a page-area route and the
 scan reads text; §2.1 the page's date is fixed, its timers still run). Research: `docs/architecture/research/2026-11-30-pictures-that-show-the-change-research.md`.
@@ -54,9 +54,9 @@ video codec, no AGPL code.
 **What you need to decide.**
 1. **The cut** (the table at the end): decided, milestones 1 and 2 now, 3 and 4 later.
 2. **For milestone 3, one call (§4.1):** may a lane's story click and type in the shared dev app, signed in as the
-   dev login's fictional user? The dev login contract already keeps that to the dev database, so it touches no hard
-   limit, and the proposed answer is yes, limited to page-area routes. The alternative replays stories only in a
-   copy's own app, which leaves Your-folder tasks without step GIFs.
+   dev login's fictional user? Decided yes (2026-12-01), limited to page-area routes. The dev login contract already
+   keeps that to the dev database, so it touches no hard limit. The alternative, replaying only in a copy's own app,
+   would leave Your-folder tasks without step GIFs.
 
 Separately, your Ampsio dev app's /accounts has shown only its spinner on every capture since 2026-11-30 11:54:
 that looks like the app or its API stuck, apart from 10db.
@@ -189,7 +189,7 @@ outbound scan. A text change with no pixel cluster still counts as a change.
 
 The same change in several viewports or themes of the matrix is posted once ("same in dark and at 768"). Slack (with
 `alt_txt` and a title per file), the Linear `ended` comment, the PR's side branch and a pass's posts all get the
-composite. At most 4 images a post; the rest are counted.
+composite. At most 4 images a post in Linear and the PR and 3 in Slack; the rest are counted.
 
 ## 4. Milestone 3: steps the lane shows (Core)
 
@@ -207,18 +207,26 @@ and values capped at 200. zod checks it at the MCP boundary; `task_page_reports`
   that lands anywhere else ends the story there, that step's still dropped.
 - **Writes.** A story may click and type in the app it replays on, signed in as the dev login's fictional user, which
   the dev login contract limits to the dev database (`apps/daemon/src/pictures/AGENTS.md`, the sign-in contract): no
-  hard limit is crossed. This is the builder's call in the brief; the alternative is replaying only in a copy's own app.
+  hard limit is crossed. The builder decided this on 2026-12-01: yes, page-area routes only.
 - **Repeatable.** A story must be safe to run twice (a rehearsal and a replay).
 
 ### 4.2 Rehearsal and replay
 
 10db rehearses a story when it is reported, in the pictures browser behind the app-origin proxy, signed in as a
-capture is, and answers the tool call with each step's result (and, where the lane-screenshot rule allows, the final
-frame), so the lane fixes a story that fails. Each newly reported story gets one rehearsal; the final replay at done is
-separate and counted on its own. The replay takes one still per step with the caption drawn by
-`page.screencast.showOverlay` and the acted-on element outlined, assembled by gifenc 1.0.3 (MIT), result first, about
-1.4 s a frame, at most 960 px wide and 3 MB. A replay that fails at done falls back to milestone 2's image with one line
-saying which step failed.
+capture is, and answers the tool call with each step's result, in text only (its final frame is not sent to the lane's
+model), so the lane fixes a story that fails. Each newly reported story gets one rehearsal; the final replay at done is
+separate and counted on its own. A rehearsal and a replay give way to a before: a run that is loading when a before is
+asked is stopped and runs again right behind it.
+
+The replay is option B of the GIF research. Each step's still is clipped to the element the step acted on: its box
+padded 24 px, at least 800x500 at 16:10, grown to hold a bigger element, kept inside the window (the whole window when
+the window is under 800x500), then scaled to at most 800 px wide. The zoom moves only once a step has landed. The result
+frame comes first, captioned "Result", and the GIF loops, so a client with animation off still shows the result. Each
+frame has a numbered caption bar under the picture ("2/3 Type ...") drawn with `page.screencast.showOverlay`, the
+acted-on element outlined; `showChapter` is not used. gifenc 1.0.3 (MIT) assembles it: about 1.4 s a step frame and
+2.2 s for the result, at most 3 MB. A failed step's reason is a fixed sentence per kind of failure, never an error
+message or page or target text. A route with a replayed story posts the GIF in place of its before/after image, whatever
+its verdict. A replay that fails at done falls back to milestone 2's image with one line saying which step failed.
 
 Per workspace mode: a Your-folder task and a pass rehearse and replay on the shared app; a local copy's task rehearses
 nothing (the shared app runs old code until the copy ships) and replays at SHIPPED; a separate copy's task rehearses
@@ -235,12 +243,22 @@ it).
 | Rehearsing | Daemon restart | Story stays, unrehearsed; the replay at done still runs it |
 | Task done | Replay succeeds | GIF stored as the route's composite; destinations post |
 | Task done | Replay fails | Milestone 2's image, plus "step 3 failed: …" |
+| Story reported | A load or a draw holds the browser | Queued behind befores, ahead of afters and turn pictures; past 25 s the tool answers `queued`, the result rides in the lane's next tool answer |
+| Story reported | Browser refused, no app address, a local copy's task | Not queued; answers `not_rehearsed` with why |
+| Rehearsal carried | Its run never reports | The lane's next tool answer says once that the story was not rehearsed and is replayed when the task is done |
+| Rehearsing or replaying | A before is asked | The run is aborted and queued again right behind the before; nothing of it is kept |
+| After capture kept, a route has a story | Verdict made | One replay request for the task; the verdict is kept when it ends |
+| Replaying | Every step plays and the GIF is at most 3 MB | GIF kept as the route's composite in the verdict's one write; destinations post it whatever the route's verdict |
+| Replaying | A step fails, lands off a page area, or the scan flags it; or the GIF is over 3 MB | Milestone 2's image for the route, plus "Steps on /x: step 3 failed: ..." |
+| Replaying | A new after of the same task ends | The newest after and its stories win: the older replay is aborted and keeps nothing |
+| Replaying | Stop, shutdown, daemon restart | Nothing kept; start-up's catch-up asks the after again, which replays again |
+| Verdict made | A story route has no after picture | Not replayed; posts nothing, as a route with no after does today |
 
-### 4.3 Hand checks before the format is fixed
+### 4.3 Hand checks (settled)
 
-Three uploads by hand settle the research's UNKNOWNs: a 1 MB GIF in the builder's Slack (does it autoplay, at what size
-does it need a click), four images in one message (layout, the "+N" collapse), and a GIF in a Linear comment (does it
-animate).
+Settled 2026-12-01. In Slack, GIFs of 1-9 MB autoplay inline at about 246x154 px; a message shows at most 3 image
+tiles, the third becoming "+N" from 4 images; video gets a player but no autoplay; animated WebP is static, so it is not
+used. In Linear, GIFs and WebP animate inline and MP4 gets a player. Slack therefore posts at most 3 images.
 
 ## 5. Milestone 4: full motion (Core, proposed later)
 
@@ -282,7 +300,7 @@ through the dev login's fictional user to the dev database (§4.1).
 Measured costs are in the research's §7. The verdict and the composite are made once, when the after ends, on the
 capture queue's thread of work but off any task's launch; Slack, Linear and the PR read them. A replay is one more kind
 on the one capture queue, behind befores. Caps: 12 steps and 20 s a story, one rehearsal per reported story and one
-replay at done, GIFs at most 960 px and 3 MB, at most 4 images a post.
+replay at done, GIFs at most 800 px and 3 MB, at most 4 images a post in Linear and the PR and 3 in Slack.
 
 ## Builder's cut
 
@@ -290,5 +308,5 @@ replay at done, GIFs at most 960 px and 3 MB, at most 4 images a post.
 | --- | --- | --- | --- | --- |
 | 1 | Stop the bad posts: readiness, follow the change, one stored verdict for every destination, words for what isn't pictured | Feature (Core review of readiness and the verdict) | **Needed** | Ends identical pairs, spinners and pictures of untouched pages, in Slack, Linear and the PR |
 | 2 | Show the change: full-page detection, cropped and outlined Before/After, caption, grouping | Feature | **Needed** | Answers "what changed?" for every static change |
-| 3 | Steps the lane shows: stories in `report_pages`, rehearsal, step GIF | Core | **Later**: after the three hand checks and the call on writes | The only way to show a change behind a click |
+| 3 | Steps the lane shows: stories in `report_pages`, rehearsal, step GIF | Core | **Needed** (2026-12-01): the hand checks and the call on writes are settled | The only way to show a change behind a click |
 | 4 | Full motion: recorded video, MP4 where the Mac has ffmpeg | Core | **Later** | Most cost for the least added understanding; revisit if partners still ask after step GIFs |

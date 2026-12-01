@@ -3,16 +3,21 @@ import type {
   DrawInput,
   PageCamera,
   ShootInput,
+  StoryInput,
+  StoryPlay,
   Shot,
   ShotOutcome,
 } from '../src/pictures';
-import { pngOfSize } from './png';
+import { pngImage, pngOfSize } from './png';
 
 // The browser for pictures is a child process 10db does not own: daemon tests take pictures with this.
 
 /** The browser, faked: answers each shot with the page's current bytes, or as told. */
 export class FakeCamera implements PageCamera {
   readonly shots: ShootInput[] = [];
+  readonly stories: StoryInput[] = [];
+  /** What a story answers; absent, every step is ok and a replay gets two 800x500 frames, real PNGs the GIF encoder can read. */
+  story: ((input: StoryInput) => StoryPlay) | null = null;
   /** The browser's state as each shot was asked. */
   readonly shotWhile: string[] = [];
   readonly drawn: DrawInput[] = [];
@@ -54,6 +59,31 @@ export class FakeCamera implements PageCamera {
       this.browser = { state: 'ready', problem: null };
       done(true);
     };
+  }
+
+  playStory(input: StoryInput): Promise<StoryPlay> {
+    this.stories.push(input);
+    if (this.story !== null) return Promise.resolve(this.story(input));
+    const steps = input.steps.map((_, i) => ({
+      step: i + 1,
+      ok: true,
+      landed: input.route,
+      why: null,
+    }));
+    const frames = input.frames
+      ? [
+          { png: pngImage(800, 500, this.version), caption: 'Result' },
+          { png: pngImage(800, 500, this.version + 1), caption: input.steps[0]?.caption ?? '' },
+        ]
+      : [];
+    return Promise.resolve({
+      ok: true,
+      steps,
+      frames,
+      why: null,
+      elsewhere: false,
+      cameraFailed: false,
+    });
   }
 
   async shoot(input: ShootInput): Promise<Shot> {

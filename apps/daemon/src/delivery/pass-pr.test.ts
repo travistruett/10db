@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -13,7 +13,7 @@ import {
   type ProjectInput,
   type TaskDto,
 } from '@10db/contracts';
-import { AbandonStep } from '@10db/contracts';
+import { AbandonStep, AppUrl } from '@10db/contracts';
 import {
   abandonPassAndBatch,
   getAppSetting,
@@ -30,19 +30,19 @@ import {
   getTask,
   insertEvidence,
   insertSession,
+  insertTaskPageReports,
   insertTaskScreen,
+  listTaskPageReports,
+  setTaskPageStory,
   insertWorkstream,
-  listPairedScreenRows,
-  listPairedScreenRowsWithText,
   patchWorkstream,
-  replacePictureComposites,
-  savePictureVerdict,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
-import { taskVerdicts, writePicture } from '../pictures';
+import { FakeCamera } from '../../test/fake-camera';
+import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -887,9 +887,12 @@ describe('Pictures to Slack', () => {
   });
 });
 
+// Value: protects=a replayed story is posted as its GIF once, and a failed one falls back with its step;
+// fails_when=the replay, its keep or the plan drops the GIF or posts it twice; why_new=core: what leaves the
+// Mac, through the verdict's wiring; no_claim=Playwright plays it (the live case).
 describe('a task whose page looks the same', () => {
-  // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
-  it('is named in a line, and only the page that changed is pictured in Slack, as one image', async () => {
+  /** Slack, the project's channel, and the pictures service over the fake camera, as the daemon wires them. */
+  function slackOver() {
     const slack = fakeSlack();
     const client = createSlackClient({
       fetch: slack.fetch,
@@ -899,53 +902,153 @@ describe('a task whose page looks the same', () => {
     });
     const channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
     setup({ delivery: 'local' }, { slack: { channelOf: () => channel, clientFor: () => client } });
-    const post = poster;
-    if (post === null) throw new Error('no poster');
-    const task = h.addTask('Billing page', { areas: ['settings', 'people'] });
-    // /settings: the same pixels in two files (different bytes). /people: another picture.
-    picture(task, 'before', '/settings', pngImage(64, 64));
-    picture(task, 'after', '/settings', pngImage(64, 64, 9));
-    picture(task, 'before', '/people', pngImage(64, 64));
-    picture(task, 'after', '/people', noisePng(64, 64));
-    const verdicts = taskVerdicts(listPairedScreenRowsWithText(h.store.db, task.id), (path) =>
-      readFileSync(path),
+    h.state.write((w) =>
+      patchProject(w, h.project.id, { appUrl: AppUrl.parse('http://127.0.0.1:8801') }),
     );
-    if (verdicts === null) throw new Error('no verdicts');
-    // The changed page's before and after are drawn into one image, which is what Slack gets of it.
-    const rows = listPairedScreenRows(h.store.db, task.id).filter((r) => r.route === '/people');
-    const [before, after] = [
-      rows.find((r) => r.kind === 'before'),
-      rows.find((r) => r.kind === 'after'),
-    ];
-    if (before === undefined || after === undefined) throw new Error('no people pictures');
-    const composite = Buffer.from(pngImage(96, 64, 3));
-    const file = writePicture(h.dataDir, composite);
+    return slack;
+  }
+
+  /** The pictures service over a fake camera: its start-up catch-up judges, composes and replays what is owed. */
+  function startPicturesOver(cam: FakeCamera): Pictures {
+    return startPictures({
+      state: h.ctx.state,
+      bus: h.bus,
+      camera: cam,
+      daemonPort: Promise.resolve(8800),
+      prepareBrowser: () => undefined,
+      git: h.git,
+      signIn: {
+        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+        dataDir: h.dataDir,
+        now: () => Date.now(),
+        sessionEnv: () => ({}),
+        rules: () => [],
+        checkouts: () => [],
+      },
+      signInReporter: createSignInReporter({ state: h.ctx.state }),
+      dataDir: h.dataDir,
+      clock: new ManualClock(),
+      logger: silentLogger,
+      devUi: null,
+      onAfterCapture: (taskId) => poster?.announceTask(taskId),
+    });
+  }
+
+  /** A finished task with a before and an after of each route, a story reported on `storyRoute`. */
+  function finished(title: string, routes: Record<string, 'same' | 'changed'>, storyRoute: string) {
+    const task = h.addTask(title, { areas: ['settings', 'people'] });
+    const stored = (kind: ScreenKind, route: string, bytes: Uint8Array): void => {
+      const file = writePicture(h.dataDir, bytes);
+      h.state.write((w) =>
+        insertTaskScreen(w, {
+          taskId: task.id,
+          turnId: null,
+          kind,
+          route,
+          viewport: { width: 1440, height: 900 },
+          theme: 'default',
+          sha256: file.sha256,
+          size: bytes.length,
+          width: 1440,
+          height: 900,
+          storedPath: file.storedPath,
+          keptSha: null,
+          settled: true,
+          pageTime: '2000-01-01T00:00:00.000Z',
+        }),
+      );
+    };
+    for (const [route, look] of Object.entries(routes)) {
+      stored('before', route, pngImage(64, 64));
+      // The same pixels in other bytes, or another picture.
+      stored('after', route, look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64));
+    }
     h.state.write((w) => {
-      savePictureVerdict(w, { taskId: task.id, ...verdicts });
-      replacePictureComposites(w, task.id, [
-        {
-          afterId: after.id,
-          beforeId: before.id,
-          route: '/people',
-          viewport: after.viewport,
-          theme: after.theme,
-          ...file,
-          size: composite.length,
-          width: 96,
-          height: 64,
-          caption: 'Button New is now Create Invoice',
-          alsoIn: null,
-        },
-      ]);
+      const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
+      const run = insertWorkstream(w, task.id, { first }).id;
+      insertTaskPageReports(w, {
+        taskId: task.id,
+        workstreamId: run,
+        turnId: null,
+        routes: [storyRoute],
+      });
+      const [report] = listTaskPageReports(w.tx, { taskId: task.id, workstreamId: run });
+      if (report === undefined) throw new Error('no report');
+      setTaskPageStory(w, {
+        reportId: report.id,
+        steps: [
+          { action: 'click', target: { role: 'button', name: 'New' }, caption: 'Open the form' },
+        ],
+      });
       setTaskStatus(w, task.id, 'done');
     });
+    return task;
+  }
 
-    post.announceTask(task.id);
+  // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
+  it('is named in a line, and only the page that changed is pictured in Slack, as one image', async () => {
+    const slack = slackOver();
+    // /that looks the same and has no story: it is named in the line and none of its files is posted.
+    finished(
+      'Billing page',
+      { '/settings': 'same', '/people': 'changed', '/that': 'same' },
+      '/settings',
+    );
+    const cam = new FakeCamera();
+    const pictures = startPicturesOver(cam);
     await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
 
+    // Replayed once, frames kept: its GIF stands for /settings and /people keeps its composite.
+    expect(cam.stories).toHaveLength(1);
+    expect(cam.stories[0]?.frames).toBe(true);
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]?.files).toBe(1);
-    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/settings`');
+    expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
+    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/that`');
+    expect(slack.uploads[0]?.names.some((name) => name.includes('that'))).toBe(false);
+  });
+
+  it('posts the page as it looked, and the step that failed, when its story did not play whole', async () => {
+    const slack = slackOver();
+    finished('Billing page', { '/people': 'changed' }, '/people');
+    const cam = new FakeCamera();
+    cam.story = (input) => ({
+      ok: false,
+      steps: [
+        { step: 1, ok: true, landed: input.route, why: null },
+        { step: 2, ok: false, landed: null, why: 'NoMatch' },
+      ],
+      frames: [],
+      why: 'NoMatch',
+      elsewhere: false,
+      cameraFailed: false,
+    });
+    const pictures = startPicturesOver(cam);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
+    expect(slack.uploads[0]?.comment).toContain(
+      "Steps on `/people`: step 2 failed: no element matched the step's target",
+    );
+  });
+
+  // Recovery: a replay that threw once left the verdict unkept and nothing posted until a restart.
+  it('keeps the verdict and posts the page as it looked when the replay itself throws', async () => {
+    const slack = slackOver();
+    finished('Billing page', { '/people': 'changed' }, '/people');
+    const cam = new FakeCamera();
+    cam.story = () => {
+      throw new Error('the browser went away');
+    };
+    const pictures = startPicturesOver(cam);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-change.png']);
+    expect(slack.uploads[0]?.comment).toContain(
+      'Steps on `/people` were not shown: the browser is not available',
+    );
   });
 });
 
@@ -1012,7 +1115,7 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
 /** A fake Slack over `fetch`: one public channel the bot is not in, and every upload recorded. */
 function fakeSlack() {
   const state = {
-    uploads: [] as { channel_id: string; comment: string; files: number }[],
+    uploads: [] as { channel_id: string; comment: string; files: number; names: string[] }[],
     posts: [] as { channel: string; text: string }[],
     joins: [] as string[],
     joinError: null as string | null,
@@ -1051,12 +1154,13 @@ function fakeSlack() {
           const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
             channel_id: string;
             initial_comment: string;
-            files: unknown[];
+            files: { id: string }[];
           };
           state.uploads.push({
             channel_id: body.channel_id,
             comment: body.initial_comment,
             files: body.files.length,
+            names: body.files.map((f) => f.id.replace(/^F-/, '')),
           });
           return json({ ok: true });
         }
