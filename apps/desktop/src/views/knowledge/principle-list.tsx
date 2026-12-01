@@ -143,7 +143,7 @@ export function PrincipleList({
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: controls.filters.scope !== null,
+      filtering: controls.filters.picked.length > 0,
       filter: <ScopeFilter controls={controls} />,
       render: (p) => scopeText(p),
     },

@@ -34,8 +34,9 @@ import { queryKeys } from './queries';
 /** What the Knowledge view asks the list route for; `kind` is the tab. */
 export interface KnowledgeFilter {
   readonly projectId: ProjectId;
-  readonly scope: KnowledgeScope | null;
-  readonly area: string | null;
+  /** Records at any of these scopes (`you`, `project`) or in any of these areas; none is any scope. */
+  readonly scopes: readonly KnowledgeScope[];
+  readonly areas: readonly string[];
   readonly q: string;
   readonly shelf: KnowledgeListShelf;
 }
@@ -90,8 +91,9 @@ function useKnowledge(kind: KnowledgeItemKind, f: KnowledgeFilter, page: Knowled
             // The route's type asks for a direction always; it applies only beside a sort.
             dir: page.sort?.dir ?? SortDirection.Asc,
             ...(page.sort ? { sort: page.sort.by } : {}),
-            ...(f.scope ? { scope: f.scope } : {}),
-            ...(f.area ? { area: f.area } : {}),
+            // An empty list sends nothing, which the route reads as any scope.
+            scope: [...f.scopes],
+            area: [...f.areas],
             ...(q ? { q } : {}),
           },
         }),
