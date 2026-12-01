@@ -1,12 +1,29 @@
-import { TopicState, type ProjectViewDto, type ResearchTopicDetailDto } from '@10db/contracts';
-import { Alert, Button, Container, Group, Menu, ActionIcon, Stack, Text } from '@mantine/core';
-import { IconDots, IconRadar2 } from '@tabler/icons-react';
+import {
+  TopicEvery,
+  TopicState,
+  type ProjectViewDto,
+  type ResearchTopicDetailDto,
+  type ResearchTopicDto,
+} from '@10db/contracts';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Container,
+  Group,
+  Menu,
+  Paper,
+  SimpleGrid,
+  Stack,
+  Text,
+} from '@mantine/core';
+import { IconDots, IconPlayerPause, IconPlayerPlay, IconRadar2 } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import {
   useDeleteTopic,
-  usePatchTopic,
   useResearchTopic,
   useRunTopic,
   useSetTopicPaused,
@@ -14,20 +31,16 @@ import {
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
-import { PageIntro } from '../../shell/page-intro';
+import { PageIntro, PageTabs } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { ScopeBadge } from '../../shell/scope-badge';
+import { fromNow, useNow } from '../../shell/relative';
+import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { TitleRow } from '../../shell/title-row';
-import { TopicBrief } from './topic-brief';
+import { SavedBar } from './topic-form-bar';
+import { TopicFormFields } from './topic-form';
 import { TopicReports } from './topic-reports';
-import {
-  actedOnWords,
-  nextWords,
-  releaseSeenWords,
-  rhythmWords,
-  topicName,
-  topicProject,
-} from './topic-words';
+import { actedOnWords, lastReportWords, nextWords, topicName } from './topic-words';
+import { useTopicForm } from './use-topic-form';
 import type { ResearchTopicId } from '@10db/contracts';
 
 function Gone() {
@@ -49,17 +62,7 @@ function Gone() {
   );
 }
 
-/** What the byline says: the rhythm, when it runs next, and how much of what it found was acted on. */
-function bylineOf(detail: ResearchTopicDetailDto): string {
-  const { topic } = detail;
-  const next = topic.state === TopicState.Active ? `next ${nextWords(topic)}` : 'paused';
-  const acted = topic.actedOn.shown === 0 ? null : `${actedOnWords(topic)} findings acted on`;
-  return [rhythmWords(topic.rhythm), releaseSeenWords(topic, Date.now()), next, acted]
-    .filter((p): p is string => p !== null)
-    .join(' · ');
-}
-
-/** A saved topic: its brief, its reports, and Pause, Edit Topic and Run Now. */
+/** A saved topic: its status and facts, its reports, and its settings form. */
 export function TopicPage({
   topicId,
   projects,
@@ -89,6 +92,54 @@ export function TopicPage({
   return <Loaded detail={detail.data} projects={projects} />;
 }
 
+/** One of the three facts under the header: a dim label over its value. */
+function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+  return (
+    <Paper variant="raised" radius="md" p="sm">
+      <Text fz={12} c="dimmed">
+        {label}
+      </Text>
+      <Text size="sm" c="var(--mantine-color-bright)" mt={2}>
+        {children}
+      </Text>
+    </Paper>
+  );
+}
+
+/** Last seen for an on-release topic: the version and when it was checked, or why the feed could not be read. */
+function LastSeen({ topic }: { readonly topic: ResearchTopicDto }) {
+  const now = useNow();
+  if (topic.releaseCheckedAt === null) return 'Not checked yet';
+  if (topic.releaseError !== null)
+    return (
+      <Text span inherit c="red">
+        {`Couldn’t read the feed: ${topic.releaseError.replace(/\.$/, '')}`}
+      </Text>
+    );
+  return `${topic.releaseSeen ?? 'Nothing seen yet'} · checked ${fromNow(topic.releaseCheckedAt, now)}`;
+}
+
+const Tab = { Reports: 'reports', Settings: 'settings' } as const;
+type Tab = (typeof Tab)[keyof typeof Tab];
+
+/** The Settings tab: the topic's form over its saved values, with Save Changes while something is unsaved. */
+function SettingsTab({
+  topic,
+  projects,
+}: {
+  readonly topic: ResearchTopicDto;
+  readonly projects: readonly ProjectViewDto[];
+}) {
+  const form = useTopicForm(topic, false);
+  useReportUnsaved(form.unsaved.length > 0, 'the topic’s settings');
+  return (
+    <Stack gap="lg">
+      <TopicFormFields form={form} projects={projects} />
+      <SavedBar form={form} saving={form.saving} />
+    </Stack>
+  );
+}
+
 function Loaded({
   detail,
   projects,
@@ -98,33 +149,28 @@ function Loaded({
 }) {
   const { topic, runs } = detail;
   const navigate = useNavigate();
-  const patch = usePatchTopic(topic.id);
+  const now = useNow();
   const pause = useSetTopicPaused(topic.id);
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
-  const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<Tab>(Tab.Reports);
   const [deleting, setDeleting] = useState(false);
   const paused = topic.state === TopicState.Paused;
-  const one = topicProject(topic, projects);
+  const onRelease = topic.rhythm?.every === TopicEvery.OnRelease;
   const failure = pause.error ?? run.error;
   return (
     <Container size={ContentWidth.Reading} w="100%">
       <TitleRow
         title={topicName(topic)}
         meta={
-          <Group gap="xs" wrap="nowrap">
-            {one === null ? null : <ScopeBadge name={one.name} projectId={one.id} />}
-            {paused ? (
-              <Text span fz={12} c="dimmed">
-                Paused
-              </Text>
-            ) : null}
-          </Group>
+          <Badge size="sm" variant="light" color={paused ? 'gray' : 'green'}>
+            {paused ? 'Paused' : 'Active'}
+          </Badge>
         }
       />
       <Stack gap="lg">
         <PageIntro
-          description={bylineOf(detail)}
+          description={topic.objective}
           actions={
             <Group gap="xs" wrap="nowrap">
               {failure === null ? null : (
@@ -133,23 +179,7 @@ function Loaded({
                 </Text>
               )}
               <Button
-                variant="default"
-                loading={pause.isPending}
-                onClick={() => {
-                  pause.mutate(!paused);
-                }}
-              >
-                {paused ? 'Resume' : 'Pause'}
-              </Button>
-              <Button
-                variant="default"
-                onClick={() => {
-                  setEditing(!editing);
-                }}
-              >
-                {editing ? 'Done Editing' : 'Edit Topic'}
-              </Button>
-              <Button
+                size="sm"
                 loading={run.isPending}
                 onClick={() => {
                   run.mutate(undefined, {
@@ -161,9 +191,26 @@ function Loaded({
               >
                 Run Now
               </Button>
+              <Button
+                variant="default"
+                size="sm"
+                loading={pause.isPending}
+                leftSection={
+                  paused ? (
+                    <IconPlayerPlay size={14} stroke={1.5} />
+                  ) : (
+                    <IconPlayerPause size={14} stroke={1.5} />
+                  )
+                }
+                onClick={() => {
+                  pause.mutate(!paused);
+                }}
+              >
+                {paused ? 'Resume' : 'Pause'}
+              </Button>
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target>
-                  <ActionIcon variant="default" aria-label="More">
+                  <ActionIcon variant="default" size="lg" aria-label="More">
                     <IconDots size={16} stroke={1.5} />
                   </ActionIcon>
                 </Menu.Target>
@@ -181,18 +228,33 @@ function Loaded({
             </Group>
           }
         />
-        <TopicBrief
-          topic={topic}
-          projects={projects}
-          readOnly={!editing}
-          onPatch={(next) => patch.mutateAsync(next)}
+        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
+          <Fact label={onRelease ? 'Next check' : 'Next run'}>{nextWords(topic)}</Fact>
+          <Fact label={onRelease ? 'Last seen' : 'Last report'}>
+            {onRelease ? <LastSeen topic={topic} /> : lastReportWords(topic, now)}
+          </Fact>
+          <Fact label="Acted on">
+            {topic.actedOn.shown === 0 ? '—' : `${actedOnWords(topic)} findings`}
+          </Fact>
+        </SimpleGrid>
+        <PageIntro
+          tabs={
+            <PageTabs
+              label="Topic"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { value: Tab.Reports, label: 'Reports' },
+                { value: Tab.Settings, label: 'Settings' },
+              ]}
+            />
+          }
         />
-        <Stack gap={8}>
-          <Text fz={14} fw={600} c="var(--mantine-color-bright)" component="h2" m={0}>
-            Reports
-          </Text>
+        {tab === Tab.Reports ? (
           <TopicReports runs={runs} />
-        </Stack>
+        ) : (
+          <SettingsTab topic={topic} projects={projects} />
+        )}
       </Stack>
       <ConfirmModal
         opened={deleting}

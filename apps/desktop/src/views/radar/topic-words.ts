@@ -78,6 +78,11 @@ export function releaseSeenWords(
   return `${seen}, ${when}`;
 }
 
+/** When the topic last reported, or "Never". */
+export function lastReportWords(topic: Pick<ResearchTopicDto, 'lastRunAt'>, now: number): string {
+  return topic.lastRunAt === null ? 'Never' : fromNow(topic.lastRunAt, now);
+}
+
 /** When it runs next: "Paused" or a draft's "Draft" stand in for a date. */
 export function nextWords(topic: Pick<ResearchTopicDto, 'state' | 'nextDueAt'>): string {
   if (topic.state === TopicState.Paused) return 'Paused';

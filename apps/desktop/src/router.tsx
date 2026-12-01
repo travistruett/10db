@@ -333,7 +333,13 @@ const radarNewTopicRoute = createRoute({
 const radarTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/$topicId',
-  validateSearch: radarSearch,
+  // `starter` is the starter a draft was made from, for its header.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { task?: TaskId; starter?: TopicStarterId } => {
+    const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
+    return { ...radarSearch(search), ...(starter === undefined ? {} : { starter }) };
+  },
   component: RadarTopicPage,
 });
 const evalsRoute = createRoute({

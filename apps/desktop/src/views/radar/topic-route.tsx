@@ -23,7 +23,7 @@ import { TopicPage } from './topic-page';
 import { projectsOfRun } from './use-run-again';
 
 /**
- * `/radar/topics/new`: starts the draft and its conversation, then goes to the draft's own address, so a reload
+ * `/radar/topics/new`: starts the draft, then goes to the draft's own address, so a reload
  * finds the same draft and never makes a second. Track This names the one-off run the draft starts from.
  */
 function StartDraft({
@@ -69,6 +69,7 @@ function StartDraft({
           void navigate({
             to: '/radar/topics/$topicId',
             params: { topicId: draft.id },
+            ...(starter === undefined ? {} : { search: { starter } }),
             replace: true,
           });
         },
@@ -108,7 +109,7 @@ function StartDraft({
           </div>
         </Alert>
       ) : (
-        <PageLoading shape={PageLoadingShape.Lines} label="Starting the conversation" />
+        <PageLoading shape={PageLoadingShape.Lines} label="Starting the draft" />
       )}
     </Container>
   );
@@ -118,12 +119,15 @@ function StartDraft({
 function Existing({
   topicId,
   projects,
+  starter,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
+  readonly starter: TopicStarterId | undefined;
 }) {
   const topic = useResearchTopic(topicId).data?.topic;
-  if (topic?.state === TopicState.Draft) return <NewTopic topicId={topicId} projects={projects} />;
+  if (topic?.state === TopicState.Draft)
+    return <NewTopic topicId={topicId} projects={projects} starter={starter} />;
   return <TopicPage topicId={topicId} projects={projects} />;
 }
 
@@ -143,6 +147,6 @@ export function TopicRoute({
   return topicId === 'new' ? (
     <StartDraft projects={projects} project={project} from={from} starter={starter} />
   ) : (
-    <Existing topicId={topicId} projects={projects} />
+    <Existing topicId={topicId} projects={projects} starter={starter} />
   );
 }

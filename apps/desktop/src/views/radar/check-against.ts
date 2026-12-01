@@ -48,3 +48,8 @@ export function whereFindingsGo(
 export function startingChecked(project: ProjectId | null): CheckedAgainst {
   return project === null ? [ALL_PROJECTS] : [project];
 }
+
+/** What the projects field holds for a topic's projects. */
+export function checkedOf(projects: ResearchProjects): CheckedAgainst {
+  return 'all' in projects ? [ALL_PROJECTS] : projects.ids;
+}
