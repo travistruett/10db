@@ -26,9 +26,14 @@ describe('the chat tool policy', () => {
     );
   });
 
-  it('names every builder tool, set_title and the git tools, and nothing else', () => {
+  it('names every builder tool, set_title, get_radar_finding and the git tools, and nothing else', () => {
     expect(new Set(Object.values(ChatToolName))).toEqual(
-      new Set([...Object.values(BuilderToolName), 'set_title', ...Object.values(ChatGitToolName)]),
+      new Set([
+        ...Object.values(BuilderToolName),
+        'set_title',
+        'get_radar_finding',
+        ...Object.values(ChatGitToolName),
+      ]),
     );
     expect(new Set(Object.keys(CHAT_TOOL_POLICY))).toEqual(new Set(Object.values(ChatToolName)));
   });

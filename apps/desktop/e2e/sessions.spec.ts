@@ -1095,3 +1095,114 @@ test('New Plan: a dropped file and a message fill the panel, a pinned row surviv
   ).toBeVisible();
   await archive();
 });
+
+test('Radar: a question in Research It files a report, its finding becomes a task that says why it exists, and a try is set aside with a reason', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(240_000);
+  const projectId = await createProject(
+    request,
+    'sessions-radar',
+    [{ name: 'repo', globs: ['**'] }],
+    FILES,
+  );
+  await claudeIsInstalled(page);
+  await page.addInitScript((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    window.localStorage.setItem('mantine-color-scheme-value', 'dark');
+  }, projectId);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // The rail's Radar opens a page that starts empty, with the cursor in the box.
+  await page.goto('/board');
+  await expect(page.getByRole('button', { name: /^Project: sessions-radar/ })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Radar' })
+    .click();
+  await expect(page).toHaveURL(/\/radar/);
+  const box = page.getByRole('textbox', { name: 'What to research' });
+  await expect(box).toBeFocused();
+  await expect(page.getByText('Nothing to read yet')).toBeVisible();
+  await expect(
+    page.getByText("Findings go to sessions-radar's Board and Knowledge."),
+  ).toBeVisible();
+  await scan(page, [1280, 480], 'Radar, empty');
+
+  // Enter is a new line, ⌘↵ submits and the page goes to the report, which shows the run and then the report.
+  await box.fill('Should the lane profile list fewer entries?');
+  await box.press('Meta+Enter');
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+  await expect(page.getByRole('heading', { name: 'Act', exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  const card = page.locator('[id^="finding-"]').filter({
+    hasText: "Drop the lane profile's disallowed list",
+  });
+  await expect(card.getByText('Small · High confidence · Speed, Cost')).toBeVisible();
+  await expect(card.getByText('If you do it')).toBeVisible();
+  await expect(card.getByText('Primary')).toBeVisible();
+  await expect(page.getByText('1 to act on')).toBeVisible();
+  await expect(page.getByText('Set aside: 1 · 1 not in your stack')).toBeVisible();
+  await scan(page, [1280, 480], 'a filed report');
+
+  // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
+  await page.goto('/inbox');
+  const reportCard = page
+    .getByText('Report ready: Should the lane profile list fewer entries?')
+    .first();
+  await expect(reportCard).toBeVisible();
+  // Earlier tests in the shard leave other cards open, so the detail pane shows this one only once chosen.
+  await reportCard.click();
+  await page.getByRole('link', { name: 'Read Report' }).click();
+  await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
+
+  // Make a Task is one click; the card folds to a line and Open Task opens the drawer with Why This Exists.
+  await page.getByRole('button', { name: 'Make a Task', exact: true }).click();
+  await expect(card.getByText('Task made · in sessions-radar')).toBeVisible();
+  await expect(page.getByText('1 of 2 decided')).toBeVisible();
+  await card.getByRole('button', { name: 'Open Task' }).click();
+  await expect(page).toHaveURL(/task=tsk_/);
+  const why = page.getByTestId('radar-why');
+  await expect(why).toBeVisible();
+  await expect(why.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(why.getByText("Drop the lane profile's disallowed list")).toBeVisible();
+  await expect(why.getByText('Lanes start with a shorter prompt.')).toBeVisible();
+  await expectAccessible(page, 'the task drawer with Why This Exists');
+  await page.keyboard.press('Escape');
+  await expect(why).toHaveCount(0);
+
+  // A Try opens in place; Not Doing This wants a reason, then the row says what it became.
+  const tryRow = page.getByRole('button', { name: /Try the new tool search flag on one lane/ });
+  await tryRow.click();
+  await expect(tryRow).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Not Doing This' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Not Doing This' });
+  await dialog.getByRole('button', { name: 'Save Decision' }).click();
+  await expect(dialog.getByText('Say why, so the next run knows.')).toBeVisible();
+  await scanModal(page, 'Not Doing This');
+  await dialog.getByRole('textbox', { name: 'Reason' }).fill('One lane tells us nothing yet.');
+  await dialog.getByRole('textbox', { name: 'Reason' }).press('Meta+Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(tryRow).toContainText('Not doing');
+  await expect(page.getByText('2 of 2 decided')).toBeVisible();
+
+  // With nothing left to read the report leaves Ready to Read, and the Inbox card is gone.
+  const panel = page.getByRole('navigation', { name: 'Radar panel' });
+  await expect(panel.getByText('Ready to Read')).toHaveCount(0);
+  await expect(panel.getByText('One-off checks')).toBeVisible();
+  await page.goto('/inbox');
+  // The list is drawn before its absence means anything.
+  await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
+  await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
+
+  // Later specs read Factory across projects: the task the report made is not left running.
+  const streams = Workstreams.parse(
+    await (
+      await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth, maxRetries: 2 })
+    ).json(),
+  ).filter((w) => w.projectId === projectId);
+  for (const stream of streams)
+    await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
+});

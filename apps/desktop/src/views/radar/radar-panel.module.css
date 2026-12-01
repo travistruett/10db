@@ -1,0 +1,84 @@
+/* A row of the Radar panel: the Sessions rows' height, radius and fills, as a link. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-color-text);
+  text-decoration: none;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.row:hover {
+  background: var(--panel-row-hover, var(--mantine-color-default-hover));
+}
+
+.row[aria-current='page'] {
+  background: var(--panel-row-selected, var(--mantine-color-default-hover));
+  color: var(--mantine-color-bright);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name[data-new] {
+  font-weight: 600;
+  color: var(--mantine-color-bright);
+}
+
+.age {
+  flex: none;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.group {
+  padding: 12px 12px 4px;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* A running run's bare blue dot, and a failed run's red ring (DESIGN's status marks). */
+.mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.mark[data-state='running'] {
+  background: var(--mantine-color-blue-filled);
+}
+
+.mark[data-state='failed'] {
+  box-shadow: inset 0 0 0 1.5px var(--mantine-color-red-filled);
+}
+
+.more {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+  cursor: pointer;
+  border-radius: var(--mantine-radius-md);
+}
+
+.more:hover {
+  background: var(--panel-row-hover, var(--mantine-color-default-hover));
+}

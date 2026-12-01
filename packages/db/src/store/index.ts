@@ -49,6 +49,7 @@ export * from './knowledge-search';
 export * from './principles';
 export * from './landing-groups';
 export * from './local-copies';
+export * from './research';
 export * from './review-links';
 export * from './lane-times';
 export * from './plan-record';

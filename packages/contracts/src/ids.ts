@@ -81,6 +81,8 @@ const ID_SCHEMAS = {
   ReviewLink: idSchema(['rl'], 'ReviewLinkId'),
   ReviewGeneration: idSchema(['rg'], 'ReviewGenerationId'),
   TaskAttachment: idSchema(['att'], 'TaskAttachmentId'),
+  ResearchRun: idSchema(['rrn'], 'ResearchRunId'),
+  ResearchFinding: idSchema(['rfn'], 'ResearchFindingId'),
 } as const;
 
 const ID_PREFIX = {
@@ -147,6 +149,8 @@ const ID_PREFIX = {
   ReviewLink: 'rl',
   ReviewGeneration: 'rg',
   TaskAttachment: 'att',
+  ResearchRun: 'rrn',
+  ResearchFinding: 'rfn',
 } as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -297,6 +301,10 @@ export const ReviewGenerationId = ID_SCHEMAS.ReviewGeneration;
 export type ReviewGenerationId = IdOf<'ReviewGeneration'>;
 export const TaskAttachmentId = ID_SCHEMAS.TaskAttachment;
 export type TaskAttachmentId = IdOf<'TaskAttachment'>;
+export const ResearchRunId = ID_SCHEMAS.ResearchRun;
+export type ResearchRunId = IdOf<'ResearchRun'>;
+export const ResearchFindingId = ID_SCHEMAS.ResearchFinding;
+export type ResearchFindingId = IdOf<'ResearchFinding'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;

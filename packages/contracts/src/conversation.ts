@@ -21,6 +21,8 @@ export const ConversationOwnerKind = {
    * `ownerId` is `<ShapeId>:<reviewer>`, one conversation per plan and lens.
    */
   Reviewer: 'reviewer',
+  /** A Radar run: 10db's own research errand, not a chat. `ownerId` is the ResearchRunId. */
+  Radar: 'radar',
 } as const;
 export type ConversationOwnerKind = ValueOf<typeof ConversationOwnerKind>;
 
