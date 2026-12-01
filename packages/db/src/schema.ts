@@ -218,7 +218,13 @@ import type {
   ResearchRunId,
   ResearchRunState,
   ResearchSearchMode,
+  ResearchTopicId,
   ResearchTrigger,
+  TellMe,
+  TopicRhythm,
+  TopicSource,
+  TopicState,
+  ResearchProjects,
 } from '@10db/contracts';
 import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -2856,6 +2862,12 @@ export const taskScreens = sqliteTable(
       .$type<number[]>()
       .notNull()
       .default(sql`'[]'`),
+    /**
+     * The hash of the page's full-page PNG (at most 8,000 px high) taken beside this viewport shot, and the page's
+     * aria snapshot text; null for a picture taken without them, one of a taller page, and every other kind.
+     */
+    fullSha256: text('full_sha256'),
+    ariaText: text('aria_text'),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),
@@ -2868,6 +2880,47 @@ export const taskScreens = sqliteTable(
   (t) => [
     index('task_screens_task_idx').on(t.taskId, t.createdAt),
     index('task_screens_sha_idx').on(t.sha256),
+    index('task_screens_full_sha_idx').on(t.fullSha256),
+  ],
+);
+
+/**
+ * The one image a changed route is posted as (`pictures/composite.ts`): its before over its after, the change
+ * outlined, one row per route and look it leads, keyed to the after it was made for. Made with the task's
+ * verdict and replaced with it; its file lies under `screens/` by hash.
+ */
+export const taskPictureComposites = sqliteTable(
+  'task_picture_composites',
+  {
+    afterId: text('after_id')
+      .$type<TaskScreenId>()
+      .primaryKey()
+      .references(() => taskScreens.id),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    beforeId: text('before_id')
+      .$type<TaskScreenId>()
+      .notNull()
+      .references(() => taskScreens.id),
+    route: text('route').notNull(),
+    viewport: text('viewport', { mode: 'json' }).$type<ScreenViewport>().notNull(),
+    theme: text('theme').$type<ScreenTheme>().notNull(),
+    sha256: text('sha256').notNull(),
+    storedPath: text('stored_path').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** What changed, in words (from the two aria snapshots); null when the text did not change. */
+    caption: text('caption'),
+    /** The other looks of the route that changed the same way, in words ("same in dark and at 768"); null for none. */
+    alsoIn: text('also_in'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('task_picture_composites_task_idx').on(t.taskId),
+    index('task_picture_composites_sha_idx').on(t.sha256),
   ],
 );
 
@@ -3436,13 +3489,46 @@ export const researchRuns = sqliteTable(
     claims: text('claims', { mode: 'json' }).$type<StoredClaim[]>().notNull(),
     setAside: text('set_aside', { mode: 'json' }).$type<ReportSetAside[]>().notNull(),
     tokens: integer('tokens'),
+    /** The topic that made the run; cleared when the topic is deleted. */
+    topicId: text('topic_id')
+      .$type<ResearchTopicId>()
+      .references(() => researchTopics.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index('research_runs_topic_idx').on(t.topicId, t.startedAt),
     index('research_runs_started_idx').on(t.startedAt),
     index('research_runs_conversation_idx').on(t.conversationId),
   ],
+);
+
+/** A standing research question that runs on a rhythm; a draft is one still being written in New Topic. */
+export const researchTopics = sqliteTable(
+  'research_topics',
+  {
+    id: text('id').$type<ResearchTopicId>().primaryKey(),
+    state: text('state').$type<TopicState>().notNull(),
+    name: text('name').notNull(),
+    objective: text('objective').notNull(),
+    /** The projects the topic reads: every active one, or the ones named. */
+    projects: text('projects', { mode: 'json' }).$type<ResearchProjects>().notNull(),
+    measures: text('measures', { mode: 'json' }).$type<string[]>().notNull(),
+    reads: text('reads', { mode: 'json' }).$type<string[]>().notNull(),
+    exclusions: text('exclusions', { mode: 'json' }).$type<string[]>().notNull(),
+    sources: text('sources', { mode: 'json' }).$type<TopicSource[]>().notNull(),
+    rhythm: text('rhythm', { mode: 'json' }).$type<TopicRhythm>(),
+    accountId: text('account_id').$type<AccountId>(),
+    capTokens: integer('cap_tokens'),
+    tellMe: text('tell_me').$type<TellMe>(),
+    /** When the rhythm next runs the topic; null for a draft or a paused topic. */
+    nextDueAt: text('next_due_at'),
+    /** The conversation that fills a draft. */
+    chatId: text('chat_id').$type<ChatId>(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index('research_topics_due_idx').on(t.state, t.nextDueAt)],
 );
 
 /** One finding of a filed report; its triage state and the record it made live on the row. */

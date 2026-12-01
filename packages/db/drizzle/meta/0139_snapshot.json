@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "73aab84c-5294-488a-96ab-a8fc4b5a4f09",
+  "id": "8ab1b3ac-516f-47e6-82cd-f67947b47c1b",
   "prevId": "382be806-83d3-4cb9-ba23-d8d9a13a2f15",
   "tables": {
     "aa_models": {
@@ -11188,110 +11188,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "task_attachments": {
-      "name": "task_attachments",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "media_type": {
-          "name": "media_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "size": {
-          "name": "size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sha256": {
-          "name": "sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "stored_path": {
-          "name": "stored_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "task_attachments_task_sha_idx": {
-          "name": "task_attachments_task_sha_idx",
-          "columns": [
-            "task_id",
-            "sha256"
-          ],
-          "isUnique": true
-        },
-        "task_attachments_task_name_idx": {
-          "name": "task_attachments_task_name_idx",
-          "columns": [
-            "task_id",
-            "name"
-          ],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "task_attachments_task_id_tasks_id_fk": {
-          "name": "task_attachments_task_id_tasks_id_fk",
-          "tableFrom": "task_attachments",
-          "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "task_context": {
       "name": "task_context",
       "columns": {
@@ -11802,6 +11698,169 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "task_picture_composites": {
+      "name": "task_picture_composites",
+      "columns": {
+        "after_id": {
+          "name": "after_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "before_id": {
+          "name": "before_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "viewport": {
+          "name": "viewport",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stored_path": {
+          "name": "stored_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "width": {
+          "name": "width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "height": {
+          "name": "height",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "caption": {
+          "name": "caption",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "also_in": {
+          "name": "also_in",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "task_picture_composites_task_idx": {
+          "name": "task_picture_composites_task_idx",
+          "columns": [
+            "task_id"
+          ],
+          "isUnique": false
+        },
+        "task_picture_composites_sha_idx": {
+          "name": "task_picture_composites_sha_idx",
+          "columns": [
+            "sha256"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "task_picture_composites_after_id_task_screens_id_fk": {
+          "name": "task_picture_composites_after_id_task_screens_id_fk",
+          "tableFrom": "task_picture_composites",
+          "tableTo": "task_screens",
+          "columnsFrom": [
+            "after_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_picture_composites_task_id_tasks_id_fk": {
+          "name": "task_picture_composites_task_id_tasks_id_fk",
+          "tableFrom": "task_picture_composites",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_picture_composites_before_id_task_screens_id_fk": {
+          "name": "task_picture_composites_before_id_task_screens_id_fk",
+          "tableFrom": "task_picture_composites",
+          "tableTo": "task_screens",
+          "columnsFrom": [
+            "before_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "task_picture_verdicts": {
       "name": "task_picture_verdicts",
       "columns": {
@@ -11978,6 +12037,20 @@
           "autoincrement": false,
           "default": "'[]'"
         },
+        "full_sha256": {
+          "name": "full_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "aria_text": {
+          "name": "aria_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "url": {
           "name": "url",
           "type": "text",
@@ -12034,6 +12107,13 @@
           "name": "task_screens_sha_idx",
           "columns": [
             "sha256"
+          ],
+          "isUnique": false
+        },
+        "task_screens_full_sha_idx": {
+          "name": "task_screens_full_sha_idx",
+          "columns": [
+            "full_sha256"
           ],
           "isUnique": false
         }

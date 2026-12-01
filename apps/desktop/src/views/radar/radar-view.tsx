@@ -1,12 +1,14 @@
-import type { ProjectId, ResearchRunId, TaskId } from '@10db/contracts';
+import type { ProjectId, ResearchRunId, ResearchTopicId, TaskId } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useResearchRuns } from '../../daemon/radar-queries';
+import { useResearchTopics } from '../../daemon/radar-topic-queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useSelectedProject } from '../../shell/selected-project';
 import { RadarHome } from './radar-home';
 import { RadarPanel } from './radar-panel';
 import { RadarTaskDrawer } from './radar-task-drawer';
 import { ReportPage } from './report-page';
+import { TopicRoute } from './topic-route';
 
 export interface RadarViewProps {
   /** The page's project filter; absent shows every project. */
@@ -15,12 +17,17 @@ export interface RadarViewProps {
   readonly task?: TaskId | undefined;
   /** The report open; absent shows the home page. */
   readonly runId: ResearchRunId | undefined;
+  /** The topic open, or `new` while New Topic starts its draft. */
+  readonly topicId?: ResearchTopicId | 'new' | undefined;
+  /** The one-off run New Topic starts from (Track This). */
+  readonly from?: ResearchRunId | undefined;
 }
 
 /** Radar: its panel of reports, and either the home page or one report. */
-export function RadarView({ project, task, runId }: RadarViewProps) {
+export function RadarView({ project, task, runId, topicId, from }: RadarViewProps) {
   const { projects, project: railProject } = useSelectedProject();
   const runs = useResearchRuns();
+  const topics = useResearchTopics();
   const navigate = useNavigate();
   const { closeSheet } = useFrameSlots();
   const filter = project ?? null;
@@ -29,12 +36,18 @@ export function RadarView({ project, task, runId }: RadarViewProps) {
     <>
       <RadarPanel
         runs={runs.data?.runs ?? []}
+        topics={topics.data?.topics ?? []}
+        projects={list}
         filter={filter}
         selectedRunId={runId}
+        selectedTopicId={topicId === 'new' ? undefined : topicId}
         onPicked={closeSheet}
       />
-      {runId === undefined ? (
+      {topicId !== undefined ? (
+        <TopicRoute topicId={topicId} projects={list} filter={filter} from={from} />
+      ) : runId === undefined ? (
         <RadarHome
+          topics={topics.data?.topics}
           runs={{
             data: runs.data?.runs,
             isPending: runs.isPending || projects.isPending,

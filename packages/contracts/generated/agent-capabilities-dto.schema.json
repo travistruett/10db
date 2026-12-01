@@ -55,6 +55,9 @@
     "webSearch": {
       "type": "boolean"
     },
+    "webFetch": {
+      "type": "boolean"
+    },
     "modelSwitch": {
       "type": "string",
       "enum": [
@@ -90,6 +93,7 @@
     "subagents",
     "backgroundTasks",
     "webSearch",
+    "webFetch",
     "modelSwitch",
     "takeover",
     "costUsd",

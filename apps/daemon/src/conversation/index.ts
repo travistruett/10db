@@ -17,7 +17,13 @@ export { itemsWithFull, readFullOutput } from './full-output';
 export { itemDtoOf } from './item-dto';
 export { createItemRecorder, type ItemRecorder } from './item-recorder';
 export { createLiveRegistry, type LiveRegistry } from './live-registry';
-export type { ExploreOwnerHooks, ExploreStart, Outgoing, TurnEnd } from './explore-hooks';
+export type {
+  ExploreOwnerHooks,
+  ExploreStart,
+  ExploreUsage,
+  Outgoing,
+  TurnEnd,
+} from './explore-hooks';
 export { safeFileName } from './file-check';
 export { classifyBytes, DroppedKind, unsupportedOffice } from './file-kind';
 export { ExtractionError } from './extraction-error';

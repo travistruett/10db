@@ -20,6 +20,7 @@ import {
   SaveDevLoginInput,
   ShapeToolInputs,
   ShapeToolName,
+  TopicDraftToolName,
   type ConversationId,
   type ProjectId,
   type SessionId,
@@ -31,6 +32,7 @@ import {
   getLiveSessionByTokenHash,
   getWorkstreamRow,
   isLaneSession,
+  isTopicDraftChat,
   type SessionRow,
 } from '@10db/db';
 import { z } from 'zod';
@@ -219,12 +221,17 @@ function shapeTools(
 function chatTools(deps: McpDeps, session: SessionRow, chat: ChatSession): RegisteredTool[] | null {
   if (!deps.chatTools) return null;
   const handlers = deps.chatTools({ sessionId: session.id, ...chat });
-  return Object.values(ChatToolName).map((name) => ({
-    name,
-    description: CHAT_TOOL_DESCRIPTIONS[name],
-    schema: ChatToolInputs[name],
-    run: handlers[name],
-  }));
+  // New Topic's draft tools are offered to the one chat that fills a draft, and to no other.
+  const draftChat = isTopicDraftChat(deps.state.db, chat.chatId);
+  const draftTools: readonly string[] = Object.values(TopicDraftToolName);
+  return Object.values(ChatToolName)
+    .filter((name) => draftChat || !draftTools.includes(name))
+    .map((name) => ({
+      name,
+      description: CHAT_TOOL_DESCRIPTIONS[name],
+      schema: ChatToolInputs[name],
+      run: handlers[name],
+    }));
 }
 
 /** The Linear reporter's tools, held to the session whose conversation is its own. */

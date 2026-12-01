@@ -3,3 +3,6 @@ export { radarHooks } from './owner';
 export { createRadarLaunch } from './launch';
 export { createRadarRuns } from './runs';
 export { untrustedFindingBlock } from './finding-text';
+export { createTopicDraftTools } from './topic-draft';
+export { createRadarTopics } from './topics';
+export { createRadarSchedule } from './schedule';

@@ -9,18 +9,24 @@ import {
   KnowledgeScope,
   ResearchSearchMode,
   ResearchTrigger,
+  TellMe,
   type ConversationId,
   type FileReportInput,
   type KnowledgeTarget,
   type ProjectDto,
+  type ResearchProjects,
   type ResearchRunId,
   type ResearchRunDto,
+  type ResearchTopicId,
   type StartResearchRunBody,
 } from '@10db/contracts';
 import {
+  addResearchRunTokens,
   failResearchRun,
   fileResearchReport,
   getProject,
+  getRadarSettings,
+  getResearchTopic,
   insertConversation,
   insertItem,
   insertResearchRun,
@@ -32,7 +38,7 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { BUSY, type ExploreEngine, type TurnEnd } from '../conversation';
+import { BUSY, type ExploreEngine, type ExploreUsage, type TurnEnd } from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { radarStarterLine } from './first-message';
@@ -40,6 +46,9 @@ import { postRunNotice, type RunNoticeInbox } from './report-notice';
 
 // A Radar run's lifecycle: made by Research It, opened as a conversation of its own on the explore engine,
 // settled once, by the report it files, by a turn that ends without one, or by its deadline.
+
+/** The fewest milliseconds between two writes of a run's token count. */
+const TOKEN_WRITE_MS = 3000;
 
 /** How long a run may work before 10db stops it. */
 export const RADAR_DEADLINE_MS = 30 * 60_000;
@@ -52,11 +61,32 @@ interface Flight {
   error: string | null;
   busySeen: boolean;
   settled: boolean;
+  /** The most tokens the run may use before 10db stops it. */
+  readonly capTokens: number;
+  /** The tokens the session has used so far, as last reported. */
+  seen: number;
+  /** The part of `seen` written to the run. */
+  tokens: number;
+  /** When the count was last written, so a run's many usage reports write at most once in a few seconds. */
+  countedAt: number;
+}
+
+/** What starts a run: a Research It box, a topic's rhythm, or Run Now. */
+export interface RunStart {
+  readonly trigger: ResearchTrigger;
+  readonly input: string;
+  readonly projects: ResearchProjects;
+  /** The topic the run belongs to; its cap and tell-me apply. */
+  readonly topicId?: ResearchTopicId;
 }
 
 export interface RadarRuns {
   /** Starts a run over the chosen projects. Throws `InvalidError` with none to read. */
   start(body: StartResearchRunBody): ResearchRunDto;
+  /** Starts a run for any trigger. Throws `InvalidError` with no project to read. */
+  begin(spec: RunStart): ResearchRunDto;
+  /** The session's usage so far: a run past its cap is stopped. */
+  usage(conversationId: ConversationId, usage: ExploreUsage): void;
   /** The run's one report, from its session. A refused report leaves the run running. */
   fileReport(
     conversationId: ConversationId,
@@ -115,6 +145,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
     if (flight.settled || stopped) return;
     flight.settled = true;
     flight.deadline?.cancel();
+    countTokens(flight);
     try {
       const failed = state.write((ctx) => failResearchRun(ctx, flight.runId, reason));
       if (failed) notify(flight.runId);
@@ -126,76 +157,133 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
 
   const notify = (id: ResearchRunId): void => {
     const run = dtoOf(id);
-    const projectId = run.projectIds[0];
+    const projectId = run.projectIds[0] ?? firstActiveProject();
     if (projectId === undefined) return;
     try {
-      postRunNotice(deps.inbox, projectId, run);
+      const topic = run.topicId === null ? null : getResearchTopic(state.db, run.topicId);
+      // Only a scheduled report is quiet by default; Research It and Run Now are the builder's own asks.
+      const tellMe = topic?.tellMe ?? getRadarSettings(state.db).tellMe;
+      postRunNotice(deps.inbox, projectId, run, {
+        label: topic?.name ?? null,
+        everyReport: run.trigger === ResearchTrigger.Scheduled && tellMe === TellMe.Every,
+      });
     } catch (error) {
       log.warn({ err: error, runId: id }, 'a radar notice was not posted');
     }
   };
 
-  const timeOut = (flight: Flight): void => {
+  /** Writes the tokens seen but not yet counted to the run. */
+  const countTokens = (flight: Flight): void => {
+    const delta = flight.seen - flight.tokens;
+    if (delta <= 0) return;
+    flight.tokens = flight.seen;
+    flight.countedAt = clock.now().getTime();
+    try {
+      state.write((ctx) => {
+        addResearchRunTokens(ctx, flight.runId, delta);
+      });
+    } catch (error) {
+      log.warn({ err: error, runId: flight.runId }, 'a radar run’s tokens were not counted');
+    }
+  };
+
+  /** Stops the session and settles the run failed with `reason`, which a turn end that races it must not replace. */
+  const stopWith = (flight: Flight, reason: string): void => {
+    flight.error ??= reason;
     const done = (): void => {
-      settle(flight, 'The run did not finish within 30 minutes');
+      settle(flight, reason);
     };
     engine.stop(flight.conversationId).then(done, (error: unknown) => {
-      log.warn({ err: error, runId: flight.runId }, 'a timed-out radar run did not stop');
+      log.warn({ err: error, runId: flight.runId }, 'a radar run did not stop');
       done();
     });
   };
 
-  return {
-    start(body) {
-      const projects =
-        'all' in body.projects
-          ? listActiveProjects(state.db)
-          : [...new Set(body.projects.ids)].map((id) => getProject(state.db, id));
-      const first = projects[0];
-      if (first === undefined)
-        throw new InvalidError('Add a project before asking Radar to check one.');
-      const all = 'all' in body.projects;
-      const { run, conversationId } = state.write((ctx) => {
-        const row = insertResearchRun(ctx, {
-          trigger: ResearchTrigger.ResearchIt,
-          input: body.text,
-          projectIds: projects.map((p) => p.id),
-          allProjects: all,
-          target: targetOf(projects, all),
-          searchMode: ResearchSearchMode.None,
-        });
-        const conv = insertConversation(ctx, {
-          projectId: first.id,
-          owner: { kind: ConversationOwnerKind.Radar, id: row.id },
-          profile: ConversationProfile.Explore,
-          state: ConversationState.IdleCold,
-        });
-        insertItem(ctx, conv.id, {
-          author: ConversationItemAuthor.Builder,
-          kind: ConversationItemKind.Message,
-          body: { text: radarStarterLine(body.text) },
-        });
-        return { run: row, conversationId: conv.id };
+  const timeOut = (flight: Flight): void => {
+    stopWith(flight, 'The run did not finish within 30 minutes');
+  };
+
+  const firstActiveProject = () => listActiveProjects(state.db)[0]?.id;
+
+  const begin = (spec: RunStart): ResearchRunDto => {
+    const projects =
+      'all' in spec.projects
+        ? listActiveProjects(state.db)
+        : [...new Set(spec.projects.ids)].map((id) => getProject(state.db, id));
+    const first = projects[0];
+    if (first === undefined)
+      throw new InvalidError('Add a project before asking Radar to check one.');
+    const all = 'all' in spec.projects;
+    const topic = spec.topicId === undefined ? null : getResearchTopic(state.db, spec.topicId);
+    const { run, conversationId } = state.write((ctx) => {
+      const row = insertResearchRun(ctx, {
+        trigger: spec.trigger,
+        input: spec.input,
+        ...(spec.topicId === undefined ? {} : { topicId: spec.topicId }),
+        projectIds: projects.map((p) => p.id),
+        allProjects: all,
+        target: targetOf(projects, all),
+        searchMode: ResearchSearchMode.None,
       });
-      const flight: Flight = {
-        runId: run.id,
-        conversationId,
-        deadline: null,
-        error: null,
-        busySeen: false,
-        settled: false,
-      };
-      flights.set(conversationId, flight);
-      flight.deadline = clock.setTimeout(() => {
-        timeOut(flight);
-      }, RADAR_DEADLINE_MS);
-      try {
-        engine.unretire(conversationId);
-        engine.queued(conversationId);
-      } catch (error) {
-        settle(flight, error instanceof Error ? error.message : String(error));
-      }
-      return dtoOf(run.id);
+      const conv = insertConversation(ctx, {
+        projectId: first.id,
+        owner: { kind: ConversationOwnerKind.Radar, id: row.id },
+        profile: ConversationProfile.Explore,
+        state: ConversationState.IdleCold,
+      });
+      insertItem(ctx, conv.id, {
+        author: ConversationItemAuthor.Builder,
+        kind: ConversationItemKind.Message,
+        body: { text: radarStarterLine(spec.input) },
+      });
+      return { run: row, conversationId: conv.id };
+    });
+    const flight: Flight = {
+      runId: run.id,
+      conversationId,
+      deadline: null,
+      error: null,
+      busySeen: false,
+      settled: false,
+      capTokens: topic?.capTokens ?? getRadarSettings(state.db).capTokens,
+      seen: 0,
+      tokens: 0,
+      countedAt: 0,
+    };
+    flights.set(conversationId, flight);
+    flight.deadline = clock.setTimeout(() => {
+      timeOut(flight);
+    }, RADAR_DEADLINE_MS);
+    try {
+      engine.unretire(conversationId);
+      engine.queued(conversationId);
+    } catch (error) {
+      settle(flight, error instanceof Error ? error.message : String(error));
+    }
+    return dtoOf(run.id);
+  };
+
+  return {
+    start: (body) =>
+      begin({ trigger: ResearchTrigger.ResearchIt, input: body.text, projects: body.projects }),
+
+    begin,
+
+    usage(conversationId, usage) {
+      const flight = flights.get(conversationId);
+      if (flight === undefined || flight.settled || stopped) return;
+      const total = usage.uncachedInputTokens + usage.cacheWriteTokens + usage.outputTokens;
+      if (total <= flight.seen) return;
+      flight.seen = total;
+      const overCap = total > flight.capTokens;
+      // Written at most every few seconds, and at once past the cap; a run's end writes what was held back.
+      if (overCap || clock.now().getTime() - flight.countedAt >= TOKEN_WRITE_MS)
+        countTokens(flight);
+      if (overCap && flight.error === null)
+        stopWith(
+          flight,
+          `Stopped at its cap of ${flight.capTokens.toLocaleString('en-US')} tokens`,
+        );
     },
 
     fileReport(conversationId, input) {
@@ -211,6 +299,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       state.write((ctx) => fileResearchReport(ctx, flight.runId, input));
       flight.settled = true;
       flight.deadline?.cancel();
+      countTokens(flight);
       notify(flight.runId);
       retireAfter(flight);
       return { filed: true, findings: input.findings.length };

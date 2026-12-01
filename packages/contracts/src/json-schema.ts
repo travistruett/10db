@@ -215,6 +215,16 @@ import { HealthPublicResponse, HealthResponse } from './health';
 import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices';
 import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
 import {
+  RadarSearchDto,
+  RadarSettingsDto,
+  RadarSearchStatusDto,
+  ResearchTopicChangedData,
+  ResearchTopicDetailDto,
+  ResearchTopicListDto,
+  ResearchTopicPatch,
+  StartTopicDraftBody,
+} from './research-topics';
+import {
   FileReportInput,
   FindingDiscussBody,
   FindingNotDoingBody,
@@ -460,6 +470,14 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'task-radar-finding-dto': TaskRadarFindingDto,
   'research-run-changed-data': ResearchRunChangedData,
   'research-finding-changed-data': ResearchFindingChangedData,
+  'research-topic-detail-dto': ResearchTopicDetailDto,
+  'research-topic-list-dto': ResearchTopicListDto,
+  'research-topic-patch': ResearchTopicPatch,
+  'start-topic-draft-body': StartTopicDraftBody,
+  'research-topic-changed-data': ResearchTopicChangedData,
+  'radar-settings-dto': RadarSettingsDto,
+  'radar-search-status-dto': RadarSearchStatusDto,
+  'radar-search-dto': RadarSearchDto,
   'event-ticket-dto': EventTicketDto,
   'agent-capabilities-dto': AgentCapabilitiesDto,
   'agent-command-dto': AgentCommandDto,

@@ -99,7 +99,8 @@
         "ownership.shadow",
         "review_link.changed",
         "research.run_changed",
-        "research.finding_changed"
+        "research.finding_changed",
+        "research.topic_changed"
       ]
     },
     "entityType": {

@@ -5,7 +5,13 @@ import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { NO_ANSWER, NO_ANSWER_HEADER, type AppProxy } from './app-proxy';
 import { BrowserStuckError, type BrowserHost, type ClosableBrowser } from './browser-host';
-import { ShotOutcome, type PageCamera, type Shot } from './camera';
+import {
+  ARIA_TEXT_MAX_BYTES,
+  FULL_PAGE_MAX_HEIGHT,
+  ShotOutcome,
+  type PageCamera,
+  type Shot,
+} from './camera';
 import { requestAllowed, type CameraReach } from './origin-guard';
 import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
@@ -27,6 +33,8 @@ const READY_POLL_MS = 250;
 export const SHOT_DEADLINE_MS = 90_000;
 /** How long closing a context may take before it is left to the browser. */
 const CLOSE_TIMEOUT_MS = 10_000;
+/** How long the full-page shot and the aria read of a kept page each get; a page that is slower keeps neither. */
+const PAGE_KEEP_MS = 10_000;
 /** How long reading an overlay's text may take. */
 const OVERLAY_READ_MS = 1_000;
 
@@ -250,6 +258,43 @@ async function settle(
   return answer(last ?? (await shoot()), reason);
 }
 
+/** Runs in the page: the document's scrolled height, to tell a page that fits the full-page cap. */
+const PAGE_HEIGHT_SCRIPT =
+  'Math.max(document.documentElement.scrollHeight, document.body === null ? 0 : document.body.scrollHeight)';
+
+/**
+ * The page's whole height as a PNG and its aria snapshot, taken right after a settled viewport shot. A page
+ * taller than `FULL_PAGE_MAX_HEIGHT` (an endless list) gives no full page; a part that fails is null, never
+ * a failed shot.
+ */
+async function pageKept(
+  page: Page,
+): Promise<{ readonly fullPng: Uint8Array | null; readonly ariaText: string | null }> {
+  const height = z
+    .number()
+    .safeParse(await page.evaluate<unknown>(PAGE_HEIGHT_SCRIPT).catch(() => null));
+  const fullPng =
+    height.success && height.data <= FULL_PAGE_MAX_HEIGHT
+      ? await page
+          .screenshot({
+            type: 'png',
+            animations: 'disabled',
+            caret: 'hide',
+            scale: 'css',
+            fullPage: true,
+            timeout: PAGE_KEEP_MS,
+          })
+          .then((png) => new Uint8Array(png))
+          .catch(() => null)
+      : null;
+  const ariaText = await page
+    .locator('body')
+    .ariaSnapshot({ timeout: PAGE_KEEP_MS })
+    .then((text) => Buffer.from(text).subarray(0, ARIA_TEXT_MAX_BYTES).toString('utf8'))
+    .catch(() => null);
+  return { fullPng, ariaText };
+}
+
 /** What one shot or sign-in runs with. */
 interface ContextRun {
   readonly browser: CameraBrowser;
@@ -355,6 +400,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       readySelector = null,
       settleMs = READY_BUDGET_MS,
       fixedTime,
+      keepPage = false,
     }) {
       const failed = (
         reason: string,
@@ -372,6 +418,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         settled: false,
         settleReason: null,
         motionCells: [],
+        fullPng: null,
+        ariaText: null,
       });
       const routed = routeUrl(appUrl, route);
       if (routed === null) return failed(`${route} is not a route on ${appUrl}`, null, true);
@@ -405,6 +453,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               viewport,
               signal,
             });
+            const kept = keepPage ? await pageKept(page) : { fullPng: null, ariaText: null };
             return {
               outcome,
               png: settled.png,
@@ -417,6 +466,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               settled: settled.reason === null,
               settleReason: settled.reason,
               motionCells: settled.motionCells,
+              ...kept,
             };
           },
         ),
@@ -527,6 +577,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         settled: false,
         settleReason: null,
         motionCells: [],
+        fullPng: null,
+        ariaText: null,
       });
       signal.throwIfAborted();
       const drawn = host.use((browser, proxy) =>
@@ -564,6 +616,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               settled: true,
               settleReason: null,
               motionCells: [],
+              fullPng: null,
+              ariaText: null,
             } satisfies Shot;
           },
         ),

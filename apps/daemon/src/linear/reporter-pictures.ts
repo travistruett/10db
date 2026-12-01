@@ -1,14 +1,17 @@
 import { readFile } from 'node:fs/promises';
-import {
-  LinearEventKind,
-  LinearPostState,
-  type LinearPostDto,
-  type TaskId,
-  type TaskScreenId,
-} from '@10db/contracts';
-import { getTask, getTaskScreenRow, listLinearPosts, type DbReader } from '@10db/db';
+import { LinearEventKind, LinearPostState, type LinearPostDto, type TaskId } from '@10db/contracts';
+import { getTask, listLinearPosts, type DbReader } from '@10db/db';
 import { z } from 'zod';
-import { noteLines, pageScreensOf, pictureNotes, picturePlan } from '../delivery';
+import {
+  MAX_POSTED_IMAGES,
+  imagePath,
+  noteLines,
+  pageScreensOf,
+  pictureNotes,
+  picturePlan,
+  postedImages,
+  type PostedImage,
+} from '../delivery';
 import type { PicturesOutlook } from '../pictures';
 import { LOCAL_LANDING } from './reporter-events';
 
@@ -21,18 +24,14 @@ import { LOCAL_LANDING } from './reporter-events';
 // that commits directly has none of.
 
 /** The most pictures one comment carries; the rest are left in 10db. */
-export const MAX_LINEAR_PICTURES = 6;
+export const MAX_LINEAR_PICTURES = MAX_POSTED_IMAGES;
 
-/** One picture to upload: the row it is, the file name it is uploaded as and what it shows. */
-export interface ReporterPicture {
-  readonly id: TaskScreenId;
-  readonly name: string;
-  readonly label: string;
-}
+/** One picture to upload: its file, the name it is uploaded as and what it shows. */
+export type ReporterPicture = Pick<PostedImage, 'file' | 'name' | 'label'>;
 
 /**
- * The task's before and after pairs its stored verdict says changed (a route with no before, its after alone),
- * before first, at most `MAX_LINEAR_PICTURES`; how many did not fit; the lines that name the routes not
+ * The task's images its stored verdict says changed (a changed route's one composite, else its before and after;
+ * a route with no before, its after alone), at most `MAX_LINEAR_PICTURES`; how many did not fit; the lines that name the routes not
  * pictured (looked the same, after only, still loading); and whether the task has an after at all.
  */
 export function reporterPictures(
@@ -46,17 +45,7 @@ export function reporterPictures(
 } {
   const pages = [pageScreensOf(db, getTask(db, taskId))];
   const plan = picturePlan(pages);
-  const all = plan
-    .flatMap((pair) => [
-      pair.before === null ? null : { kind: 'Before', route: pair.route, picture: pair.before },
-      pair.after === null ? null : { kind: 'After', route: pair.route, picture: pair.after },
-    ])
-    .flatMap((p) => (p === null ? [] : [p]))
-    .map((p) => ({
-      id: p.picture.screen.id,
-      name: p.picture.name,
-      label: `${p.kind}, ${p.route}`,
-    }));
+  const all = postedImages(plan);
   return {
     pictures: all.slice(0, MAX_LINEAR_PICTURES),
     more: Math.max(0, all.length - MAX_LINEAR_PICTURES),
@@ -226,7 +215,7 @@ export async function uploadPictures(
   for (const picture of pictures) {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(getTaskScreenRow(db, picture.id).storedPath);
+      bytes = await readFile(imagePath(db, picture));
     } catch {
       failed.push(`${picture.label} is no longer kept`);
       continue;

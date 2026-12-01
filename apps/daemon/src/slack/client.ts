@@ -47,11 +47,18 @@ interface SlackPostInput {
   readonly metadata?: SlackMetadata;
 }
 
-/** One file of an upload: its name in the message and its bytes. */
+/** One file of an upload: its name in the message, its bytes, and the title and alt text Slack shows for it. */
 export interface SlackUploadFile {
   readonly name: string;
   readonly bytes: Uint8Array;
+  /** Slack's title for the file; the name when absent. */
+  readonly title?: string;
+  /** Slack's `alt_txt`, at most `MAX_ALT_TEXT` characters; none when absent. */
+  readonly altText?: string;
 }
+
+/** The longest alt text Slack takes for a file. */
+export const MAX_ALT_TEXT = 1000;
 
 export interface SlackMemberPage {
   readonly members: SlackMemberDto[];
@@ -265,11 +272,15 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       // Slack takes this call's arguments in the query, not as JSON.
       const slot = await read(
         'files.getUploadURLExternal',
-        { filename: file.name, length: String(file.bytes.byteLength) },
+        {
+          filename: file.name,
+          length: String(file.bytes.byteLength),
+          ...(file.altText === undefined ? {} : { alt_txt: file.altText.slice(0, MAX_ALT_TEXT) }),
+        },
         UploadUrlReply,
       );
       await sendBytes(slot.upload_url, file);
-      ids.push({ id: slot.file_id, title: file.name });
+      ids.push({ id: slot.file_id, title: file.title ?? file.name });
     }
     await write(
       'files.completeUploadExternal',

@@ -1,4 +1,5 @@
 import {
+  AccountKind,
   ImageFormat,
   isMetered,
   JudgeKind,
@@ -36,7 +37,9 @@ export function claudeCapabilities(
     reasoning: true,
     subagents: true,
     backgroundTasks: true,
-    webSearch: true,
+    // Claude Code has no WebSearch on Bedrock (code.claude.com/docs/en/amazon-bedrock); WebFetch still works.
+    webSearch: kind !== AccountKind.Bedrock,
+    webFetch: true,
     modelSwitch: ModelSwitch.NextTurn,
     takeover: true,
     costUsd: isMetered(kind),
@@ -63,6 +66,7 @@ export const codexCapabilities: (kind: SupportedAccountKind) => AgentCapabilitie
   backgroundTasks: false,
   // Live search runs on OpenAI's servers, so 10db's judge never sees a search or page URL before it is fetched.
   webSearch: true,
+  webFetch: true,
   modelSwitch: ModelSwitch.NextTurn,
   takeover: true,
   costUsd: false,
@@ -82,4 +86,9 @@ export function capabilitiesOf(
   model: string | null,
 ): AgentCapabilities {
   return CAPABILITIES_BY_ADAPTER[account.harness](account.kind, model);
+}
+
+/** Whether the agent reaches the web at all: it searches, or at least fetches a page it is given. */
+export function webReach(capabilities: Pick<AgentCapabilities, 'webSearch' | 'webFetch'>): boolean {
+  return capabilities.webSearch || capabilities.webFetch;
 }

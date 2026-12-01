@@ -21,11 +21,20 @@ export interface RunNoticeInbox {
   notice: InboxService['notice'];
 }
 
+export interface RunNoticeOptions {
+  /** The topic's name, which names a topic's reports in place of their input. */
+  readonly label: string | null;
+  /** The builder asked for a card for every report, so a quiet one is a card too. */
+  readonly everyReport: boolean;
+}
+
 export function postRunNotice(
   inbox: RunNoticeInbox,
   projectId: ProjectId,
   run: ResearchRunDto,
+  options: RunNoticeOptions = { label: null, everyReport: false },
 ): void {
+  const named = options.label ?? run.input.replace(/\s+/g, ' ').trim();
   const opens = { to: 'radar_report', runId: run.id, label: 'Read Report' };
   if (run.state === ResearchRunState.Failed) {
     inbox.flag({
@@ -36,13 +45,13 @@ export function postRunNotice(
       closesWhen: { by: 'withdrawn', when: 'the builder has read why the run failed' },
       decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
       title: `Radar run failed: ${run.error ?? 'it ended without a report'}`,
-      body: `The run for "${run.input.replace(/\s+/g, ' ').trim().slice(0, 100)}" did not file a report.`,
+      body: `The run for "${named.slice(0, 100)}" did not file a report.`,
       detail: { [CARD_OPENS]: { ...opens, label: 'Open run' } },
       foldKey: foldKeyOf(run),
     });
     return;
   }
-  if (run.openActTry === 0) {
+  if (run.openActTry === 0 && !options.everyReport) {
     inbox.notice({
       tier: CardTier.Notice,
       projectId,
@@ -61,7 +70,7 @@ export function postRunNotice(
     urgency: Urgency.Low,
     closesWhen: { by: 'withdrawn', when: 'the builder has acted on every finding of the report' },
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: `Report ready: ${run.input.replace(/\s+/g, ' ').trim().slice(0, 60)}`,
+    title: `Report ready: ${named.slice(0, 60)}`,
     body: [reportCounts(run), run.brief ?? ''].filter((part) => part !== '').join('\n\n'),
     detail: { [CARD_OPENS]: opens },
     foldKey: foldKeyOf(run),
