@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "restored": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "refused": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
+        ]
+      }
+    },
+    "instruction": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "restored",
+    "refused",
+    "instruction"
+  ]
+}
