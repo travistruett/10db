@@ -89,23 +89,41 @@ function LinkedChip({
   );
 }
 
+/** A path with its `//`, `.` and `..` parts collapsed, as the daemon reads it (it normalizes before checking). */
+function collapsed(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return `${path.startsWith('/') ? '/' : ''}${parts.join('/')}`;
+}
+
+const PROTECTED_PATH = /^(~|\/Users\/[^/]+)\/(Downloads|Desktop|Documents)(\/|$)/i;
+
 /**
- * Whether a path lies under a folder macOS keeps from the daemon, which refuses a link there: the builder's
- * own spelling (`~/Downloads/spec.md`, `/Users/me/Desktop`) names it, so the UI needn't read the refusal's words.
+ * Whether a refusal was for a path under a folder macOS keeps from the daemon, so a copy can be offered. The
+ * path is read as the builder spelled it (`~/Downloads/spec.md`), and the daemon's refusal must be that one,
+ * not a glob or another home's, which it words differently.
  */
-const PROTECTED_PATH = /^(~|\/Users\/[^/]+)\/(Downloads|Desktop|Documents)(\/|$)/;
+function refusedAsProtected(path: string, refusal: string): boolean {
+  return PROTECTED_PATH.test(collapsed(path)) && refusal.includes('macOS keeps');
+}
 
 /** The path field Type a Path reveals. A refusal is shown by the section, which also offers a copy instead. */
 function LinkPathField({
   path,
   onPath,
   onLink,
+  onClose,
   pending,
   failed,
 }: {
   readonly path: string;
   readonly onPath: (path: string) => void;
   readonly onLink: (path: string) => void;
+  readonly onClose: () => void;
   readonly pending: boolean;
   readonly failed: boolean;
 }) {
@@ -130,9 +148,19 @@ function LinkPathField({
           onChange={(event) => {
             onPath(event.currentTarget.value);
           }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+            }
+          }}
         />
         <Button type="submit" size="compact-sm" loading={pending}>
           Link
+        </Button>
+        <Button variant="default" size="compact-sm" onClick={onClose}>
+          Cancel
         </Button>
       </Group>
     </form>
@@ -176,6 +204,12 @@ export function TaskAttachments({
     });
   };
   const native = canChooseFolder();
+  const closePath = (): void => {
+    addLink.reset();
+    setPath('');
+    setTried('');
+    setTyping(false);
+  };
   const openPicker = useRef<() => void>(null);
   const attached = files.data ?? [];
   const linked = links.data ?? [];
@@ -193,12 +227,11 @@ export function TaskAttachments({
     >
       <Stack gap="xs" data-testid="task-attachments">
         {label}
-        {empty ? (
-          <Text size="sm" c="dimmed">
-            Drop files anywhere, paste a screenshot, or add one. A copy is uploaded; a link is read
-            where it is, read-only, and never committed.
-          </Text>
-        ) : (
+        <Text size="sm" c="dimmed">
+          {empty ? 'Drop files anywhere, paste a screenshot, or add one. ' : ''}A copy is uploaded;
+          a link is read where it is, read-only, and never committed.
+        </Text>
+        {empty ? null : (
           <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
             {attached.map((file) => (
               <AttachedChip
@@ -241,12 +274,12 @@ export function TaskAttachments({
             <Text size="xs" c="red" role="alert">
               {failure.message}
             </Text>
-            {failure === addLink.error && PROTECTED_PATH.test(tried) ? (
+            {failure === addLink.error && refusedAsProtected(tried, failure.message) ? (
               <Button
                 variant="default"
                 size="compact-xs"
                 onClick={() => {
-                  addLink.reset();
+                  closePath();
                   openPicker.current?.();
                 }}
               >
@@ -263,6 +296,7 @@ export function TaskAttachments({
               setPath(next);
             }}
             onLink={link}
+            onClose={closePath}
             pending={addLink.isPending}
             failed={addLink.isError}
           />
