@@ -25,9 +25,16 @@ function setupArea(project: Pick<ProjectDto, 'areas'>): string | null {
   return area?.name ?? null;
 }
 
+/** Where the builder's own stack answers, as a sentence part that ends the clause it sits in. */
+function stackAddress(appUrl: ProjectDto['appUrl']): string {
+  return appUrl === null
+    ? "which the project hasn't given an address for (it is usually on localhost, behind the port its compose file or README names)."
+    : `which answers at ${appUrl} (the project's App Address).`;
+}
+
 /** What the brief is built from. */
 export interface CopySetupBrief {
-  readonly project: Pick<ProjectDto, 'name' | 'areas' | 'copyTeardownCommand'>;
+  readonly project: Pick<ProjectDto, 'name' | 'areas' | 'copyTeardownCommand' | 'appUrl'>;
   /** The port 10db picked for this pass's app; the session's commands read it as `$PORT`. */
   readonly port: number;
   /** The app's last failure, when a saved command or a first try failed before the session. */
@@ -45,7 +52,7 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Your commands run with PORT=${String(port)} and TENDB_APP_URL=http://127.0.0.1:${String(port)} set, and with TENDB_COPY_ID set to this copy's id. A command you save names $PORT and $TENDB_COPY_ID, never a number or a fixed name.`,
     [
       'Try, in this order, and stop at the first that works:',
-      "1. The web package in this copy against the builder's own running stack, pointed at it by its own environment variable names, when the frontend reads its backend from env. No data is made.",
+      `1. The web package in this copy against the builder's own running stack, ${stackAddress(project.appUrl)} Point the frontend at it by its own environment variable names when it reads its backend from env; when it calls its own origin for API paths (such as /api), run the web server on $PORT behind a small proxy that sends those paths to the builder's address and everything else to the web server. This needs no Docker: it only sends requests to an address, so don't list or start containers for it. No data is made.`,
       "2. A database of this copy's own on the builder's running database server, when the repository has targets that read TENDB_COPY_ID (in its Makefile or scripts).",
       "3. A stack of this copy's own, only under its own compose project name (`-p <name>-$TENDB_COPY_ID`), with no fixed host port, no container_name and no volume shared with the builder's stack.",
     ].join('\n'),

@@ -12,6 +12,7 @@ commands once and 10db saves them after checking them itself.
   `passes.app_port`: `forSession`'s `appPort`, `withAppEnv`) and `TENDB_COPY_ID`. The runner records the lane's
   calls as its task conversation's items, which `session-calls.ts` reads back: what the session did is read from
   those rows, never from the model's word.
+- **The brief names where the builder's own stack answers**: the project's App Address (`appUrl`) when set, else says it isn't given, and that try 1 (the copy's frontend against that stack, with a small proxy for API paths when the frontend calls its own origin) needs no Docker; words only, the same for Claude and Codex lanes.
 - **The tools** (`tools.ts`, registered in `mcp/server.ts` for that lane only): `save_copy_setup` is refused
   (`takeHandOver`) unless each command's exact text is a Bash call of the session that ran and exited 0 (Claude's
   `exitCode` is filled in `sessions/claude-tool-calls.ts`) and the app command's latest run is after the

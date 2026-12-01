@@ -264,6 +264,7 @@ import {
   openPass,
   retryPassCopy,
   readPnpmVersion,
+  readPnpmPin,
   recoverBatches,
   keptRoot,
   closeFinishedSkippedCards,
@@ -1858,6 +1859,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     timeoutMs: limits.gateTimeoutMs,
     copyIdOf: (batchId: BatchId) => copyIdForBatch(state.db, batchId),
     resolvePnpm,
+    pnpmPin: (project: ProjectDto, packageDir: string) => readPnpmPin(git, project, packageDir),
     pnpmVersion: readPnpmVersion,
     templates: createNodeModulesTemplates({
       root: templatesRoot(opts.dataDir),
