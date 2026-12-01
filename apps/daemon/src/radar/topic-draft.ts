@@ -30,7 +30,11 @@ const SEED_MAX = 20_000;
  * The conversation's first message: fixed words, the draft's id and, for Track This, the one-off run's input.
  * Its first line is stable so a session can be told apart by it.
  */
-export function topicDraftFirstMessage(draftId: ResearchTopicId, seedText?: string): string {
+export function topicDraftFirstMessage(
+  draftId: ResearchTopicId,
+  seedText?: string,
+  starterName?: string,
+): string {
   return [
     'New Topic draft',
     `I am setting up a Radar topic: a standing question that 10db researches on a schedule and reports as what changed. The draft is ${draftId}.`,
@@ -43,6 +47,11 @@ export function topicDraftFirstMessage(draftId: ResearchTopicId, seedText?: stri
       '- When the objective, projects and rhythm are set, say so. I save the topic myself; do not try to.',
     ].join('\n'),
     'Your tools, by full name: mcp__10db__get_topic_draft, mcp__10db__update_topic_draft. If a tool is not in your list, search for it by that name first (ToolSearch, tool_search).',
+    ...(starterName === undefined
+      ? []
+      : [
+          `The brief was started from the "${starterName}" starter, so the draft is already filled. Read it, then confirm the projects and ask only what I might want to change (the objective's wording, the sources, the rhythm); do not ask for an objective from scratch.`,
+        ]),
     ...(seedText === undefined
       ? []
       : [

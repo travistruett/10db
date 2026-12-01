@@ -1,4 +1,4 @@
-import { TopicEvery, type TopicRhythm } from '@10db/contracts';
+import { ReleaseCheck, TopicEvery, type TopicRhythm } from '@10db/contracts';
 
 // When a topic next runs. Pure: the clock, the rhythm and a time zone in, a moment out.
 
@@ -72,6 +72,8 @@ function matches(rhythm: TopicRhythm, day: LocalDay): boolean {
   switch (rhythm.every) {
     case TopicEvery.Daily:
       return true;
+    case TopicEvery.OnRelease:
+      return rhythm.check === ReleaseCheck.Daily || date.getUTCDay() === rhythm.weekday;
     case TopicEvery.Weekly:
     case TopicEvery.TwoWeeks:
       return date.getUTCDay() === rhythm.weekday;
@@ -83,7 +85,7 @@ function matches(rhythm: TopicRhythm, day: LocalDay): boolean {
 /**
  * The first moment strictly after `after` that the rhythm names, in `timeZone`. A weekly or two-weekly rhythm
  * names its weekday and a monthly one its day of the month, clamped to the month's last day. Every other week is
- * a matter of where the count starts, which `nextDueAfterRun` settles.
+ * a matter of where the count starts, which `nextDueAfterRun` settles. An on-release topic is checked on its daily or weekly schedule.
  */
 export function nextDue(rhythm: TopicRhythm, after: Date, timeZone: string): Date {
   const start = localDayOf(after, timeZone);

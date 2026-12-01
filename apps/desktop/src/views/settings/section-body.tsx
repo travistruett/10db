@@ -203,12 +203,8 @@ export function SectionBody({
         </>
       );
     case SettingsSectionKey.Radar:
-      return (
-        <>
-          {heading}
-          <RadarSection />
-        </>
-      );
+      // The page draws its own header, which holds the link to its guide.
+      return <RadarSection />;
     case SettingsSectionKey.Backups:
       return (
         <>

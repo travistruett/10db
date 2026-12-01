@@ -29,7 +29,7 @@ const isStatedKind = (kind: PrincipleKind): kind is 'belief' | 'heuristic' =>
   kind === PrincipleKind.Belief || kind === PrincipleKind.Heuristic;
 
 /** A menu of the projects a run read, for a split button's chevron or a button with no suggestion. */
-function ProjectItems({
+export function ProjectItems({
   projects,
   onPick,
 }: {
