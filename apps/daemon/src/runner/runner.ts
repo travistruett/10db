@@ -497,6 +497,7 @@ import {
   type WatchpointChangeReader,
 } from '../watchpoints';
 import { FORCED_REVIEW_DIFF_BYTES, forcedReview } from './forced-review';
+import { qaForcedBy, type QaRouting } from './forced-qa';
 import {
   createLaneMessages,
   outgoingMessage,
@@ -1075,6 +1076,19 @@ function laneBrowserSession(
 interface Failure {
   readonly kind: WorkstreamFailure;
   readonly reason: string;
+}
+
+/** The steps once an implement step that passed has had its forced Review and QA decisions applied. */
+interface SafetyNet {
+  readonly steps: WorkstreamStep[];
+  /** Why a Review was added, or null when none was. */
+  readonly added: string | null;
+  /** The QA step the change's frontend files added, or null. */
+  readonly qaStep: WorkstreamStep | null;
+  /** The drawer's words for why `qaStep` was added; empty when it was not. */
+  readonly qaWhy: string;
+  /** Whether a planned QA step was left out because the change is documentation only. */
+  readonly qaDropped: boolean;
 }
 
 /**
@@ -1762,17 +1776,25 @@ export function createRunner(opts: RunnerOptions): Runner {
    * the workstream.
    */
   async function changesOnlyMarkdown(row: WorkstreamRow, checkout: string): Promise<boolean> {
-    if (row.baseHead === null) return false;
+    const files = await changedFilesOf(row, checkout);
+    return files !== null && files.length > 0 && files.every((f) => f.endsWith('.md'));
+  }
+
+  /**
+   * The paths the run's commits since the batch's base touched, or null when the base is unknown or git
+   * cannot be read (checkout gone, index locked): the QA decisions then leave the plan as it stands.
+   */
+  async function changedFilesOf(row: WorkstreamRow, checkout: string): Promise<string[] | null> {
+    if (row.baseHead === null) return null;
     try {
       const { ranges } = await ownWork(row, checkout, row.baseHead);
-      const files = await filesOfRanges(opts.git, checkout, ranges);
-      return files.length > 0 && files.every((f) => f.endsWith('.md'));
+      return await filesOfRanges(opts.git, checkout, ranges);
     } catch (err) {
       opts.logger.warn(
         { workstreamId: row.id, err: err instanceof Error ? err.message : String(err) },
-        'keeping the QA step: the changed files could not be listed',
+        'the QA step is left as planned: the changed files could not be listed',
       );
-      return false;
+      return null;
     }
   }
 
@@ -1819,13 +1841,21 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
   }
 
-  /** Inside a write that saves the re-planned steps: the drawer's notice of the steps the re-plan added. */
-  function noteAdded(ctx: WriteContext, plan: ReturnType<typeof currentPlan>): void {
+  /**
+   * Inside a write that saves the re-planned steps: the drawer's notice of the steps the re-plan added, and
+   * the QA step the change's files added (`net`), in one notice.
+   */
+  function noteAdded(
+    ctx: WriteContext,
+    plan: ReturnType<typeof currentPlan>,
+    net?: SafetyNet,
+  ): void {
+    const qa = net?.qaStep ?? null;
     noteStepsAdded(ctx, plan.row, {
       title: getTask(ctx.tx, plan.row.taskId).title,
-      steps: plan.row.steps,
-      added: plan.added,
-      why: plan.why,
+      steps: net?.steps ?? plan.row.steps,
+      added: qa === null ? plan.added : [...plan.added, qa],
+      why: (role) => (qa !== null && role === StepRole.Qa ? (net?.qaWhy ?? '') : plan.why(role)),
     });
   }
 
@@ -1845,34 +1875,95 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * The steps of `row`, an implement step that has just passed, with a Review added after it when the change
-   * forced one (`forced`, why) and no review follows. The Review is planned for the task's rigor like any
-   * added step. `added` is why, or null when nothing was added.
+   * The steps of `row`, an implement step that has just passed, with the steps the change forced: a Review
+   * (`forced`, why) when none follows, a QA step (`qa.forcedBy`, the frontend file) when none follows, and
+   * no QA step directly after a change that is only documentation. Each added step is planned for the task's
+   * rigor like any added step. `added` is why the Review was added, null when it was not; `qaStep` is the QA
+   * step added, if any, with `qaWhy` saying why; `qaDropped` is whether a planned QA step was left out.
    */
   function withSafetyNet(
     tx: DbReader,
     leased: AccountId,
     row: WorkstreamRow,
     forced: string | null,
-  ): { readonly steps: WorkstreamStep[]; readonly added: string | null } {
+    qa: QaRouting,
+  ): SafetyNet {
     const at = row.stepIndex;
-    const follows = row.steps.slice(at + 1).some((s) => s.role === StepRole.Review);
-    if (
-      forced === null ||
-      row.steps[at]?.role !== StepRole.Implement ||
-      follows ||
-      row.steps.some((s) => s.fixedPlan === true)
-    )
-      return { steps: row.steps, added: null };
-    const review = planAddedStep(planInputOf(tx, row, leased), StepRole.Review);
-    if (review === undefined) return { steps: row.steps, added: null };
-    // The step's own reason is what the task drawer shows, so it says why the step is there before how its
-    // model was picked.
-    const added = { ...review, reason: `review added: ${forced}; ${review.reason}` };
-    return {
-      steps: [...row.steps.slice(0, at + 1), added, ...row.steps.slice(at + 1)],
-      added: forced,
+    const unchanged: SafetyNet = {
+      steps: row.steps,
+      added: null,
+      qaStep: null,
+      qaWhy: '',
+      qaDropped: false,
     };
+    if (row.steps[at]?.role !== StepRole.Implement || row.steps.some((s) => s.fixedPlan === true))
+      return unchanged;
+    const input = planInputOf(tx, row, leased);
+    let steps = row.steps;
+    let added: string | null = null;
+    if (forced !== null && !steps.slice(at + 1).some((s) => s.role === StepRole.Review)) {
+      const review = planAddedStep(input, StepRole.Review);
+      if (review !== undefined) {
+        // The step's own reason is what the task drawer shows, so it says why the step is there before how
+        // its model was picked.
+        const withReason = { ...review, reason: `review added: ${forced}; ${review.reason}` };
+        steps = [...steps.slice(0, at + 1), withReason, ...steps.slice(at + 1)];
+        added = forced;
+      }
+    }
+    let qaStep: WorkstreamStep | null = null;
+    const qaWhy = qa.forcedBy === null ? '' : `the change edits the frontend file ${qa.forcedBy}`;
+    if (qa.forcedBy !== null && !steps.slice(at + 1).some((s) => s.role === StepRole.Qa)) {
+      const planned = planAddedStep(input, StepRole.Qa);
+      if (planned !== undefined) {
+        qaStep = { ...planned, reason: `QA added: ${qaWhy}; ${planned.reason}` };
+        // QA runs after the last review, or straight after the build when none is planned.
+        const lastReview = steps.reduce(
+          (found, s, i) => (i > at && s.role === StepRole.Review ? i : found),
+          at,
+        );
+        steps = [...steps.slice(0, lastReview + 1), qaStep, ...steps.slice(lastReview + 1)];
+      }
+    }
+    // A QA step straight after a documentation-only build has no behavior to exercise. One after a Review
+    // is dropped when that Review ends.
+    const qaDropped = qa.docsOnly && steps[at + 1]?.role === StepRole.Qa;
+    if (qaDropped) steps = [...steps.slice(0, at + 1), ...steps.slice(at + 2)];
+    return { steps, added, qaStep, qaWhy: qaStep === null ? '' : `QA added: ${qaWhy}`, qaDropped };
+  }
+
+  /** The words a stage's transition reason adds for what the safety net did to the steps. */
+  function safetyNetNotes(net: SafetyNet): string {
+    return [
+      net.added === null ? '' : `; review added: ${net.added}`,
+      net.qaStep === null ? '' : `; ${net.qaWhy}`,
+      net.qaDropped ? '; QA skipped: the change is documentation only' : '',
+    ].join('');
+  }
+
+  /**
+   * What the change to the frontend means for QA after the implement step that just passed: the first
+   * frontend file it edits (QA is added when the plan has none after it), and whether it is documentation
+   * only (a QA step planned straight after it is left out). Nothing when the step is not the build, the
+   * plan is fixed or the changed files cannot be read; a read failure is logged and never fails the step.
+   */
+  async function qaRoutingAfter(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    checkout: string,
+  ): Promise<QaRouting> {
+    const none: QaRouting = { forcedBy: null, docsOnly: false };
+    const now = withCurrentPlan(db, id, ctl.accountId);
+    if (
+      now.steps[now.stepIndex]?.role !== StepRole.Implement ||
+      now.steps.some((s) => s.fixedPlan === true)
+    )
+      return none;
+    const files = await changedFilesOf(row, checkout);
+    if (files === null || files.length === 0) return none;
+    if (files.every((f) => f.endsWith('.md'))) return { forcedBy: null, docsOnly: true };
+    return { forcedBy: qaForcedBy(files, getProject(db, row.projectId).areas), docsOnly: false };
   }
 
   /**
@@ -3842,6 +3933,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!(error instanceof CopyJournalMissingError)) throw error;
       return { kind: 'refused', message: error.message, providerSessionId: savedResumeId };
     }
+    // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
+    // started: in a copy it may run the project's copy app command, exactly, to start the app there.
+    // With no copy the command would run outside one, on names every such lane shares, so the brief
+    // and the guard both go without it and QA checks by reading.
+    const qaAppCommand =
+      step.role === StepRole.Qa && sessionCopyId !== null
+        ? (getProject(db, row.projectId).copyAppCommand ?? null)
+        : null;
     // The task's linked files and folders as they are now: the ones still there open in the sandbox
     // through the read list a stored Read rule uses, for Claude and Codex alike.
     const linked = linksForSession({ home: opts.builderHome, dataDir: opts.dataDir }, db, task.id);
@@ -4245,6 +4344,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       pictures:
         project.appUrl !== null && takesPictures(project, task, [], taskInLocalCopy(db, task.id)),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
+      ...(qaAppCommand === null ? {} : { qaAppCommand }),
       generators: devStackElsewhere({ checkout, builderFolder: project.repoPath, devAccess }),
       sandboxed: Boolean(opts.laneSandbox),
       instructionsLoaded: projectInstructionsLoaded(setupPlan.instructions),
@@ -4667,6 +4767,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         hazards: live.hazards,
         claims: claims(),
         readOnly,
+        ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
         delivery: project.delivery,
         protectedPaths: opts.protectedPaths,
         // Every page of the pass is a page here: another task's is never written.
@@ -6084,6 +6185,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
       (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
+    const qa = await qaRoutingAfter(id, ctl, row, checkout);
     const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
@@ -6096,9 +6198,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
       // step it put ahead of this one runs next.
       const plan = currentPlan(ctx.tx, id, ctl.accountId);
-      noteAdded(ctx, plan);
       const current = plan.row;
-      const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced);
+      const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced, qa);
+      noteAdded(ctx, plan, net);
       if (!reviewFollows(net.steps, current.stepIndex))
         fileTestValueFollowUps(ctx, row.taskId, testValue);
       const move = moveAfter(net.steps, current.stepIndex);
@@ -6114,17 +6216,14 @@ export function createRunner(opts: RunnerOptions): Runner {
             model: next.model,
             effort: next.effort,
           },
-          reason:
-            net.added === null
-              ? `no gate command; next: ${next.role}`
-              : `no gate command; review added: ${net.added}; next: ${next.role}`,
+          reason: `no gate command${safetyNetNotes(net)}; next: ${next.role}`,
         });
         clearLease(ctx, id);
         return;
       }
-      if (current.steps.length > 0)
+      if (net.steps.length > 0)
         patchWorkstream(ctx, id, ctl.fence, {
-          steps: advanceSteps(current.steps, current.stepIndex, -1, entryFor(ctx, id)),
+          steps: advanceSteps(net.steps, current.stepIndex, -1, entryFor(ctx, id)),
         });
       waitForBuilder(ctx, id, ctl.fence, current, facts);
     });
@@ -6607,6 +6706,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const forced =
         (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
       // With no Review after this step, the judge's flags on the new tests become follow-up tasks.
+      const qa = await qaRoutingAfter(id, ctl, row, checkout);
       const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
       const acceptance = await acceptanceAfter(id, ctl, row, checkout, {
         command: gateCommand,
@@ -6629,9 +6729,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
         // decides whether a Review follows or the work is done, and a step it put ahead of this one runs next.
         const plan = currentPlan(ctx.tx, id, ctl.accountId);
-        noteAdded(ctx, plan);
         const current = plan.row;
-        const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced);
+        const net = withSafetyNet(ctx.tx, ctl.accountId, current, forced, qa);
+        noteAdded(ctx, plan, net);
         const steps = net.steps;
         if (
           acceptance !== null &&
@@ -6664,10 +6764,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               model: next.model,
               effort: next.effort,
             },
-            reason:
-              net.added === null
-                ? `gate passed; next: ${next.role}`
-                : `gate passed; review added: ${net.added}; next: ${next.role}`,
+            reason: `gate passed${safetyNetNotes(net)}; next: ${next.role}`,
           });
           clearLease(ctx, id);
           return null;

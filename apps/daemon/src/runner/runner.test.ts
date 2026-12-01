@@ -7559,6 +7559,59 @@ describe("a Light task's review safety net", () => {
     ).toBe(true);
   });
 
+  it('adds a QA step to a Light task that edits a frontend file, and none to one that edits Markdown', async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        implement('op-qa-0001', 'src/ui/Page.tsx', 'export {};'),
+        [approve('op-qa-0002'), turn],
+      ],
+      Beta: [implement('op-qa-0003', 'src/ui/notes.md', '# notes')],
+      Gamma: [
+        implement('op-qa-0004', 'src/ui/Other.tsx', 'export {};'),
+        [approve('op-qa-0005'), turn],
+        [approve('op-qa-0006'), turn],
+      ],
+    });
+    const frontend = engine.addTask('Alpha', ['ui'], [], { flow: 'quick' }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick' }).workstream;
+    const standard = engine.addTask('Gamma', ['ui'], [], { flow: 'standard' }).workstream;
+    await until(frontend.id, (s) => s === 'DONE');
+    await until(docs.id, (s) => s === 'DONE');
+    await until(standard.id, (s) => s === 'DONE');
+    // A Standard task's QA runs after its review.
+    expect(ws(standard.id).steps.map((s) => [s.role, s.status])).toEqual([
+      ['implement', 'done'],
+      ['review', 'done'],
+      ['qa', 'done'],
+    ]);
+    expect(ws(frontend.id).steps.map((s) => [s.role, s.status])).toEqual([
+      ['implement', 'done'],
+      ['qa', 'done'],
+    ]);
+    expect(step(frontend.id, 1)?.reason).toMatch(
+      /^QA added: the change edits the frontend file src\/ui\/Page\.tsx/,
+    );
+    expect(reasons(frontend.id).some((r) => typeof r === 'string' && r.includes('next: qa'))).toBe(
+      true,
+    );
+    expect(ws(docs.id).steps.map((s) => s.role)).toEqual(['implement']);
+  });
+
+  it('runs QA for a UI task and leaves it out when the build changed only Markdown', async () => {
+    engine = await createTestEngine({
+      Alpha: [implement('op-qa-0011', 'src/ui/a.txt'), [approve('op-qa-0012'), turn]],
+      Beta: [implement('op-qa-0013', 'src/ui/notes.md', '# notes')],
+    });
+    const shown = engine.addTask('Alpha', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
+    expect(ws(shown.id).steps.map((s) => s.role)).toEqual(['implement', 'qa']);
+    await until(shown.id, (s) => s === 'DONE');
+    await until(docs.id, (s) => s === 'DONE');
+    expect(ws(shown.id).steps.map((s) => s.status)).toEqual(['done', 'done']);
+    expect(ws(docs.id).steps.map((s) => s.role)).toEqual(['implement']);
+    expect(ws(docs.id).state).toBe('DONE');
+  });
+
   it("judges only the task's own commits when the builder commits a migration between them", async () => {
     engine = await createTestEngine({
       Alpha: [

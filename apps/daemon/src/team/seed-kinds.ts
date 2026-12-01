@@ -15,6 +15,12 @@ export const KINDS_SEEDED_KEY = 'kinds.seeded';
 /** The app setting that records the seeded kinds were given what implies them, so the builder's change to it stays. */
 export const KINDS_IMPLIED_SEEDED_KEY = 'kinds.implied-seeded';
 
+/** The app setting that records the UI kind was given its QA step, so the builder's change to it stays. */
+export const KINDS_UI_QA_SEEDED_KEY = 'kinds.ui-qa-seeded';
+
+/** The key of the seeded kind for work on a screen. */
+const UI_KIND_KEY = 'ui';
+
 /** The hazards whose presence on a task gives it a seeded kind, by the kind's key. */
 const SEEDED_IMPLIED_BY: Readonly<Record<string, readonly string[]>> = {
   migration: ['migrations'],
@@ -99,7 +105,12 @@ export const SEEDED_KINDS: readonly KindInput[] = [
     description: 'Changes CI, deployment or build configuration.',
     minimumRigor: Rigor.Careful,
   },
-  { key: 'ui', label: 'UI', description: 'Changes what a screen shows or how it behaves.' },
+  {
+    key: 'ui',
+    label: 'UI',
+    description: 'Changes what a screen shows or how it behaves.',
+    addsSteps: [StepRole.Qa],
+  },
   { key: 'docs', label: 'Docs', description: 'Changes documentation or comments only.' },
 ];
 
@@ -114,6 +125,20 @@ export function seedKinds(ctx: WriteContext): void {
     setAppSetting(ctx, KINDS_SEEDED_KEY, true);
   }
   seedImpliedBy(ctx);
+  seedUiQa(ctx);
+}
+
+/**
+ * Gives the UI kind its QA step, once, for an install that seeded the kind without one: browser QA is the
+ * default for work on a screen. A UI kind that already adds steps keeps them, and a builder who clears
+ * them afterwards is not overruled.
+ */
+function seedUiQa(ctx: WriteContext): void {
+  if (getAppSetting(ctx.tx, KINDS_UI_QA_SEEDED_KEY) === true) return;
+  for (const kind of listKinds(ctx.tx))
+    if (kind.key === UI_KIND_KEY && kind.addsSteps.length === 0)
+      patchKind(ctx, kind.id, { addsSteps: [StepRole.Qa] });
+  setAppSetting(ctx, KINDS_UI_QA_SEEDED_KEY, true);
 }
 
 /**

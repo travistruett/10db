@@ -401,7 +401,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
-    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
+    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. When the task is done it is replayed into a GIF. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
     'Write the six-part handoff when 10db asks you to hand off, or when you must stop with work left: name that work under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step: ending your turn finishes the step, and a handoff that names nothing left ends it too.',
   report_blocked:
@@ -1445,15 +1445,16 @@ export function createToolHandlers(
             ? listTaskPageReports(ctx.tx, { taskId: task.id, turnId })
             : listTaskPageReports(ctx.tx, { taskId: task.id, workstreamId });
         const kept = reportsOf().map((r) => r.route);
-        const readOnly =
-          currentStep(getWorkstreamRow(ctx.tx, workstreamId)).tools === ToolAccess.ReadOnly;
+        // A QA step is read-only but drives the app, so it names the flows it exercised for the GIF.
+        const step = currentStep(getWorkstreamRow(ctx.tx, workstreamId));
+        const readOnly = step.tools === ToolAccess.ReadOnly && step.role !== StepRole.Qa;
         const areaRoutes = pageAreaRoutes(project.areas);
         const stories = input.stories ?? [];
         const judged = judgeReportedRoutes({
           appUrl: project.appUrl,
           areaRoutes,
           refusal: readOnly
-            ? 'This step is read-only; only an implement step names pages for pictures.'
+            ? 'This step is read-only; only an implement or QA step names pages for pictures.'
             : inPass && turnId === null
               ? "This page has no turn open, so there is no turn's picture to name routes for: call it during a turn."
               : inPass ||
