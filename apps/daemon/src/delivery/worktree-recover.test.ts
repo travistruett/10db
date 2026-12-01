@@ -309,7 +309,12 @@ describe('recoverBatches with worktrees', () => {
     // A branch with a commit origin's base lacks can't be removed to cut again, so this cut is not repeated.
     const { batch, branch } = cuttingRow();
     h.commit('src/api/mine.txt');
-    h.git$('branch', branch, 'HEAD');
+    // One commit on the branch alone: a branch at HEAD would be on main, and swept as holding nothing.
+    h.git$(
+      'update-ref',
+      `refs/heads/${branch}`,
+      h.git$('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'mine'),
+    );
     const ws = h.only(listWorkstreams(h.store.db, { batchId: batch.id }));
     await recover();
     const card = h.only(h.cards().filter((c) => c.title === CUT_INTERRUPTED));

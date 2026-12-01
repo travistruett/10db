@@ -394,8 +394,6 @@ export function retryWorkstream(
         patch: {
           attempt: 0,
           recoveryAttempts: 0,
-          // A retry is the builder's start, or a second review inside their run: neither is counted.
-          autoRerun: false,
           failureReason: null,
           failureKind: null,
           steps: clearSendBacks(
@@ -436,7 +434,6 @@ export function retryWorkstream(
       patch: {
         attempt: 0,
         recoveryAttempts: 0,
-        autoRerun: false,
         failureReason: null,
         failureKind: null,
         steps,

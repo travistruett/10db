@@ -62,7 +62,8 @@
   of the status afterwards rewrites only its words and detail. `tests/repo/src/card-deciders.test.ts` fails on a builder
   that declares both. A card the builder must act on is an `ask`; a status with no real answer to offer has no escalation.
 - The ceiling card (`auto-ceiling-card.ts`) is a Money card, `decidedByBuilder(BuilderOwns.Money)`, raised by the scheduler
-  for a project whose checked runs it holds at the daily ceiling. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
+  for a project whose self-started runs it holds at the daily ceiling; its words (what 10db did by itself, the limit, the
+  waiting runs, what each answer does) are the pure `autoCeilingCard`, in the unit of the measure passed. It folds on `autoCeilingFoldKey(project, day, carryOns)`: one
   card per allowance, none once its card was answered (`hasAnsweredByFoldKey`, so Wait Until Tomorrow stays quiet that day),
   and a Carry On Today moves the project to the next key, so a second ceiling the same day is a second card. Carry On Today
   writes the day's allowance and wakes the scheduler (`createAutoCeilingAnswers`); a tick on a later day withdraws an open
@@ -102,8 +103,13 @@
   outside its copy without a Read tool (a Codex session reads with commands, whose refusals raise no card;
   `decisions/2026-11-30-a-session-asks-to-read-a-folder-through-request-read.md`). It judges the path as a tree read
   (`readAccess`), refuses protected, secret and other-copy paths with no card, and otherwise raises the Claude Read
-  card's twin (`detail: { toolName: 'Read', summary: <real path> }`, folded per folder by `foldKey`), offering Allow for
-  project and Deny only. It answers at once and never waits or withdraws: the card outlives the session. Like
+  card's twin (`detail: { toolName: 'Read', summary: <real path> }`), offering Allow for project and Deny only.
+  Both Read cards fold by path (`read-card-fold.ts`: fold key `read:<path>`), so a Claude lane's Read, Grep, Glob
+  or LS card and a Codex session's card behave alike: a path under a folder with an open card joins the widest
+  such card, and `InboxService.answer` of Allow for project or for this task on a folder closes the open Read cards
+  beneath it (`closeCoveredReadCards`), answered `allow_once` by the rule with a note, storing no rule of its own;
+  a task's allow closes only cards its lanes raised. Several paths in one call fold only into a card for a folder
+  that holds them all. A conversation's, escalated, once-only or limit-noted Read card never folds. It answers at once and never waits or withdraws: the card outlives the session. Like
   `judgeHost`'s card, an answer can wake a lane parked on another card (`deliverParkedAnswer`).
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is Settings › Trust's view of the repo's `.mcp.json` servers: `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`

@@ -1,4 +1,5 @@
 import { coverageSection } from '../evals';
+import { CardTier, postNotice } from '../inbox';
 import { proofNeedsHands } from './hands';
 import { unaskedDescription, unprovenResults } from './read';
 import {
@@ -6,13 +7,17 @@ import {
   AcceptanceDetail,
   AcceptanceVerdict,
   Answerer,
+  DeferredProof,
+  deferredProof,
   foundNote,
   InboxKind,
   InboxState,
   type InboxAnswer,
   type InboxItemDto,
+  type AcceptanceCriterionResult,
   type InboxOption,
   type ProjectId,
+  type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -124,10 +129,48 @@ export function noteFindingsFollowUp(
 }
 
 /**
+ * Notes, on the task and in Activity, each criterion the run could not prove that no lane can prove before the
+ * merge (`deferredProof`): one the pull request's checks settle, or one that needs later runs or a later
+ * measurement. It asks the builder nothing. A later pass of the same criterion replaces its notice (same key).
+ */
+export function noteDeferredCriteria(
+  ctx: WriteContext,
+  input: {
+    projectId: ProjectId;
+    taskId: TaskId;
+    taskTitle: string;
+    results: readonly AcceptanceCriterionResult[];
+  },
+): void {
+  const day = ctx.now.slice(0, 10);
+  for (const r of input.results) {
+    const kind = deferredProof(r.criterion);
+    if (kind === null || r.verdict === AcceptanceVerdict.Met) continue;
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      key: `deferred-criterion:${input.taskId}:${r.criterion}`,
+      tone: 'info',
+      line:
+        kind === DeferredProof.Later
+          ? `Check later (noted ${day}): ${r.criterion}`
+          : `Left to its pull request's checks: ${r.criterion}`,
+      body:
+        kind === DeferredProof.Later
+          ? `"${input.taskTitle}" has a criterion that only later runs or a later measurement can show, so no lane could prove it before the merge. It is noted here on ${day} as a reminder to look, and asks nothing of you now.`
+          : `"${input.taskTitle}" has a criterion about its pull request's checks, which only exist once the pull request is open. 10db reads them there; it asks nothing of you.`,
+    });
+  }
+}
+
+/**
  * Tells the builder which criteria the acceptance check could not settle on a run that went on. A workstream has
  * one live acceptance card: a second pass updates it. The run never waits on it. Criteria only the builder can
  * check are left off this card: they are asked once the change is in the builder's hands (`raiseTryItCards`), so
- * this returns null when they are all there is to ask.
+ * this returns null when they are all there is to ask. So are criteria no lane can prove before the merge
+ * (`noteDeferredCriteria`). A run with no commits raises none: it built nothing, so there is nothing to confirm;
+ * the failed run's card says so.
  */
 export function raiseAcceptanceCard(
   ctx: WriteContext,
@@ -139,14 +182,25 @@ export function raiseAcceptanceCard(
     reviewFollows: boolean;
     /** What the eval suites the change touched have to say; the card is never raised for them alone. */
     evalLines: readonly string[];
+    /** How many commits the run made. */
+    commits: number;
   },
 ): InboxItemDto | null {
+  if (input.commits === 0) return null;
   const later = new Set(criteriaOnlyBuilderCanCheck(input.detail, input.reviewFollows));
+  const left = new Set(
+    input.detail.criteria.map((c) => c.criterion).filter((c) => deferredProof(c) !== null),
+  );
   const asked: AcceptanceDetail = {
     ...input.detail,
-    criteria: input.detail.criteria.filter((c) => !later.has(c.criterion)),
+    criteria: input.detail.criteria.filter(
+      (c) => !later.has(c.criterion) && !left.has(c.criterion),
+    ),
   };
-  if (later.size > 0 && unprovenResults(asked.criteria, input.reviewFollows).length === 0)
+  if (
+    later.size + left.size > 0 &&
+    unprovenResults(asked.criteria, input.reviewFollows).length === 0
+  )
     return null;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,

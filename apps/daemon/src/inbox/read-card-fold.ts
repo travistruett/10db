@@ -1,0 +1,56 @@
+import type { InboxItemId, ProjectId } from '@10db/contracts';
+import { listOpenByFoldKeyPrefix, type DbReader } from '@10db/db';
+import { isEqualOrUnder } from '../sandbox';
+
+// A Read card, from a Claude lane's Read tool or a Codex session's `request_read`, is folded by the path it
+// asks about. A path under a folder that already has an open card joins that card, and allowing the folder
+// closes the cards beneath it, so one folder is asked about once, not once for the folder and once per file.
+
+const PREFIX = 'read:';
+
+/** The fold key of the Read card for `real`: one per path, whichever provider's session asks. */
+export function readCardFoldKey(real: string): string {
+  return `${PREFIX}${real}`;
+}
+
+/** The path a Read card's fold key names. */
+const pathOf = (foldKey: string): string => foldKey.slice(PREFIX.length);
+
+/**
+ * The fold key a request for `paths` raises its card under: that of the open card for the widest folder that
+ * holds every path, else the path's own when there is one. Several paths with no card for all
+ * of them fold with nothing (null), since a card for one of them would not cover the rest once allowed.
+ */
+export function readCardFoldKeyFor(
+  db: DbReader,
+  projectId: ProjectId,
+  paths: readonly string[],
+): string | null {
+  const [first] = paths;
+  if (first === undefined) return null;
+  const [widest] = listOpenByFoldKeyPrefix(db, PREFIX)
+    .filter(
+      (card) =>
+        card.projectId === projectId &&
+        paths.every((path) => isEqualOrUnder(path, pathOf(card.foldKey))),
+    )
+    .sort((a, b) => a.foldKey.length - b.foldKey.length);
+  if (widest !== undefined) return widest.foldKey;
+  return paths.length === 1 ? readCardFoldKey(first) : null;
+}
+
+/** The open Read cards of a project strictly beneath `folder`, which allowing `folder` covers. */
+export function readCardsBeneath(
+  db: DbReader,
+  projectId: ProjectId,
+  folder: string,
+): { readonly id: InboxItemId }[] {
+  return listOpenByFoldKeyPrefix(db, PREFIX)
+    .filter(
+      (card) =>
+        card.projectId === projectId &&
+        pathOf(card.foldKey) !== folder &&
+        isEqualOrUnder(pathOf(card.foldKey), folder),
+    )
+    .map(({ id }) => ({ id }));
+}

@@ -26,6 +26,7 @@ import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
+import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
 import { AcceptanceCard } from './acceptance-card';
 import { WatchpointCard } from './watchpoint-card';
 import { FeedbackCard } from './feedback-card';
@@ -143,12 +144,23 @@ export function CardBody({ item }: { readonly item: InboxItemDto }) {
       </Text>
     </Spoiler>
   );
+  // A failed run's skipped calls are folded behind a link under the words.
+  const skipped = item.kind === InboxKind.Flag ? skippedCallsOf(item) : [];
+  const skippedFold = skipped.length === 0 ? null : <SkippedCallsFold calls={skipped} />;
   // A lane's write to a guardrail file shows what it changed under the words.
   if (item.kind !== InboxKind.Flag || item.detail?.[GUARDRAIL_DIFF_DETAIL] === undefined)
-    return body;
+    return skippedFold === null ? (
+      body
+    ) : (
+      <Stack gap="xs">
+        {body}
+        {skippedFold}
+      </Stack>
+    );
   return (
     <Stack gap="xs">
       {body}
+      {skippedFold}
       <GuardrailDiffBlock detail={item.detail} />
     </Stack>
   );

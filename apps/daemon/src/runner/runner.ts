@@ -41,6 +41,7 @@ import {
   parseFindings,
   PermissionChoice,
   REVIEW_CARD_DETAIL,
+  SKIPPED_CALLS_DETAIL,
   SkipKind,
   SkipSource,
   REVIEW_ROLES,
@@ -198,6 +199,7 @@ import {
   approvedCallKeys,
   approvedSkipsForTask,
   listSkipsForWorkstream,
+  listToolOps,
   getTaskStartDirt,
   isRuleAsking,
   recordRuleMark,
@@ -327,6 +329,7 @@ import {
   createReadRequest,
   raiseGateHostCards,
   createProjectMcpReader,
+  blockedBySetup,
   failureCauseLine,
   flagFailedRun,
   flagMcpFailure,
@@ -460,6 +463,7 @@ import {
   acceptedCriteria,
   checkAcceptance,
   noteFindingsFollowUp,
+  noteDeferredCriteria,
   raiseAcceptanceCard,
 } from '../acceptance';
 import {
@@ -474,6 +478,10 @@ import {
   askWatchpointQuestions,
   newestWatchpointRow,
   announceWatchpointReading,
+  raiseWarnedLookCard,
+  warningsIn,
+  warningsOnHits,
+  withWarningFindings,
   watchpointReviewReason,
   watchpointBuildBrief,
   WATCHPOINT_HIT_SOURCES,
@@ -728,11 +736,10 @@ export interface Runner {
    * time: a call while one is in flight answers that one's promise and stops nothing. `stop_hung`: the
    * stop outlasted `deadlineMs` (two minutes by default) and nothing was written; `not_active`: the run
    * is no longer starting, running or verifying, so nothing was written. `note` reaches the next brief.
-   * `byBuilder` says the builder asked for the restart, so the run is not marked as one 10db re-ran.
    */
   restartStalled(
     id: WorkstreamId,
-    opts?: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+    opts?: { note?: string; deadlineMs?: number },
   ): Promise<StallRestartResult>;
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
@@ -1599,6 +1606,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     outOfMoves = false,
   ): void {
     // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
+    const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
     const batch = batchCardFields(
       row,
       undefined,
@@ -1607,8 +1615,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         { state: S.Failed, failureKind: kind ?? null },
         secondReviewRequested(db, row.id),
       ),
-      // A run that never sent a prompt has no work to ship, with or without it.
-      neverStarted(db, row.id),
+      // A run that never sent a prompt has no work to ship, with or without it, and a run 10db's own
+      // setup stopped has nothing to ship or send back either: only Retry and Later fit.
+      neverStarted(db, row.id) || blocked?.setup === true,
     );
     const builtNothingKind = kind === WorkstreamFailure.NothingBuilt;
     const oom =
@@ -1625,7 +1634,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // Where a lane run's work went is added to the card by its take-out, once it has moved it.
     const lane = laneBranchOf(row);
     opts.state.write((ctx) => {
-      const cause = failureCauseLine(kind ?? null);
+      const cause = failureCauseLine(kind ?? null, blocked?.setup === true);
       flagFailedRun(ctx, row, {
         body: builtNothingKind
           ? `"${getTask(ctx.tx, row.taskId).title}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
@@ -1635,18 +1644,38 @@ export function createRunner(opts: RunnerOptions): Runner {
         ...(builtNothingKind ? { title: reason } : {}),
         ...(blocker === null ? {} : { recommendation: OutOfMovesChoice.Change }),
         ...(options ? { options } : {}),
-        ...(batch || oom || review || lane
+        ...(batch || oom || review || lane || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(lane ? { [LANE_BRANCH_DETAIL]: lane.lane } : {}),
+                ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
               },
             }
           : {}),
       });
     });
+  }
+
+  /**
+   * What a blocked run's card needs: the calls 10db skipped in it, and whether its own setup stopped it
+   * (a refused claim, a base conflict, a command that can't run in the lane) rather than its work.
+   */
+  function blockedEvidence(id: WorkstreamId): { setup: boolean; skipped: string[] } {
+    const skips = listSkipsForWorkstream(db, id).filter((skip) => skip.kind !== SkipKind.Question);
+    // The stored result is JSON read back from the database: a boundary, so parse it.
+    const lastClaim = McpToolOutputs.request_claim.safeParse(
+      listToolOps(db, id, McpToolName.RequestClaim).at(-1)?.result,
+    ).data;
+    return {
+      setup: blockedBySetup({
+        skips: skips.map((skip) => skip.kind),
+        lastClaimRefused: lastClaim?.granted === false,
+      }),
+      skipped: skips.map((skip) => skip.summary),
+    };
   }
 
   /**
@@ -2528,6 +2557,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
+      // A warning on a watched file reaches here only when no round was left to send the work back with it.
+      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
+        const task = getTask(ctx.tx, started.taskId);
+        raiseWarnedLookCard(ctx, {
+          workstreamId: id,
+          projectId: task.projectId,
+          taskTitle: task.title,
+          landing: heldLandingOf(ctx.tx, id),
+          warnings: warningsIn(step.result?.watchpointNotes ?? []),
+        });
+      }
       const plan = currentPlan(ctx.tx, id, ctl.accountId);
       const current = plan.row;
       const qaAt = current.stepIndex + 1;
@@ -2625,12 +2665,35 @@ export function createRunner(opts: RunnerOptions): Runner {
     const floorSession = (sessionId: SessionId) =>
       (listSessions(db, id).find((x) => x.id === sessionId)?.sequence ?? 0) > step.sessionFloor;
     const recorded = step.result !== null && floorSession(step.result.sessionId);
-    const move = recorded
+    const earlierMove = recorded
       ? moveAfter(row.steps, row.stepIndex)
       : moveAfter(
           row.steps.map((s, i) => (i === row.stepIndex ? { ...s, result: null } : s)),
           row.stepIndex,
         );
+    // A Review that approved while warning of a watched file sends the work back with the warning while its
+    // rounds last: the file is what the builder would otherwise be asked about, and the lane can fix it first.
+    // At the limit it approves as it said, and the card the work ships with leads with the warning.
+    const warned =
+      recorded && step.role === StepRole.Review && step.result?.verdict === Verdict.Approve
+        ? warningsOnHits(
+            warningsIn(step.result.watchpointNotes ?? []),
+            newestWatchpointRow(listEvidence(db, id))?.detail ?? null,
+          )
+        : new Map<string, string>();
+    const warnedBack =
+      warned.size > 0 &&
+      earlierMove.kind !== 'no_result' &&
+      !atRoundLimit(
+        step.sentBack,
+        rowProcess(
+          getTask(db, row.taskId).effectiveRigor,
+          playbookInputs(db, row.projectId).playbook,
+        ).reviewRounds,
+      );
+    const move: ReturnType<typeof moveAfter> = warnedBack
+      ? { kind: 'send_back', to: sendBackTarget(row.steps, row.stepIndex) }
+      : earlierMove;
     switch (move.kind) {
       case 'no_result': {
         // Sessions of this step since it started, or since the builder last retried it, that ended
@@ -2769,9 +2832,22 @@ export function createRunner(opts: RunnerOptions): Runner {
           // The steps still to come are planned again for the rigor as it is now; the rejecting step and
           // every step before it stay, so the target and the pending fix's reviewer keep their places.
           const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
+          // The approval becomes the rejection it is: the warnings lead its notes, which the fix is briefed with.
+          const rejecting = current.steps.map((s, i) =>
+            warnedBack && i === current.stepIndex && s.result
+              ? {
+                  ...s,
+                  result: {
+                    ...s.result,
+                    verdict: Verdict.Reject,
+                    summary: withWarningFindings(s.result.summary, warned, MAX_STEP_SUMMARY),
+                  },
+                }
+              : s,
+          );
           patchWorkstream(ctx, id, ctl.fence, {
             steps: countSendBack(
-              sendBackSteps(current.steps, current.stepIndex, move.to, up.step, entryFor(ctx, id)),
+              sendBackSteps(rejecting, current.stepIndex, move.to, up.step, entryFor(ctx, id)),
               current.stepIndex,
               rounds,
             ),
@@ -3077,8 +3153,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           transitionWorkstream(ctx, id, {
             to: S.Queued,
             fence: ctl.fence,
-            // 10db re-runs the run itself: the one session it starts counts against the daily ceiling.
-            patch: { nextAction, recoveryAttempts: attempts, autoRerun: true },
+            patch: { nextAction, recoveryAttempts: attempts },
             reason: 'retrying after a crash',
           });
           clearLease(ctx, id);
@@ -4264,8 +4339,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     let session: ReturnType<typeof insertSession>;
     try {
       session = opts.state.write((ctx) => {
-        // Read in the write, so a re-run mark set a moment ago is seen and this insert ends it.
-        const checked = getWorkstreamRow(ctx.tx, id);
         const s = insertSession(ctx, {
           workstreamId: id,
           provider: agent.harness,
@@ -4276,7 +4349,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           mcpTokenHash: hash,
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
-          selfStarted: checked.selfStarted || checked.autoRerun,
+          selfStarted: row.selfStarted,
           harnessSettings: harnessSettings === null ? null : JSON.stringify(harnessSettings),
         });
         patchWorkstream(ctx, id, ctl.fence, {
@@ -5399,14 +5472,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             // told to carry on, a bounded number of times per step. A handoff, a background
             // hold, a builder message or a stop has the turn end as it would.
             if (ctl.blockedReason !== null) {
-              const skipped = listSkipsForWorkstream(db, id)
-                .filter((skip) => skip.kind !== SkipKind.Question)
-                .map((skip) => skip.summary);
-              // The reason is the session's own: a skip let it report, but need not be its cause.
+              // The reason is the session's own: a skip let it report, but need not be its cause. The
+              // skipped calls go on the failed card's detail (`blockedEvidence`), folded behind a link.
               st.outcome = {
                 kind: 'refused',
                 failure: WorkstreamFailure.Blocked,
-                message: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}. Calls 10db skipped in this run: ${skipped.join('; ')}`,
+                message: `The ${step.role} step stopped and reported it was blocked: ${ctl.blockedReason.replace(/[\s.]+$/, '')}.`,
                 providerSessionId: st.providerSessionId,
               };
               await handle.stop();
@@ -6140,6 +6211,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       commitShas: [...commitShas],
       detail,
     });
+    noteDeferredCriteria(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      taskTitle: task.title,
+      results: criteria,
+    });
     if (move === AcceptanceMove.GoOnWithCard)
       raiseAcceptanceCard(ctx, {
         workstreamId: id,
@@ -6148,6 +6225,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         detail,
         reviewFollows: reviewFollows(plan, current.stepIndex),
         evalLines: coverageLinesOf(ctx.tx, id),
+        commits: commitShas.length,
       });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.
@@ -6810,15 +6888,15 @@ export function createRunner(opts: RunnerOptions): Runner {
           return;
         }
         const lane = getProject(db, getWorkstreamRow(db, id).projectId);
-        // 10db's own work stops at the project's daily ceiling, passed here mid-run: the run goes back to
-        // the queue, which the scheduler holds. The scheduler never launches a checked run at the
-        // ceiling, so this is reached once; the builder's own runs are never checked.
+        // A run 10db filed and started itself stops at the project's daily ceiling, passed here mid-run: the
+        // run goes back to the queue, which the scheduler holds. The scheduler never launches such a run at
+        // the ceiling, so this is reached once; a run the builder or their agent started is never checked.
         if (
           opts.ceiling !== undefined &&
           isChecked(getWorkstreamRow(db, id)) &&
           opts.ceiling.reached(lane.id) !== null
         ) {
-          requeue(id, ctl, "the project's own work reached today's ceiling", 'waits for tomorrow');
+          requeue(id, ctl, '10db reached its daily limit in this project', 'waits for tomorrow');
           return;
         }
         // A running session finished on the account it started on; the next one runs where the project is now.
@@ -7023,7 +7101,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     fence: number | null,
     stalled: WorkstreamRow,
     note: string | undefined,
-    restartedByBuilder: boolean,
   ): 'restarted' | 'not_active' {
     try {
       return opts.state.write((ctx) => {
@@ -7061,12 +7138,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence,
-          // A restart the builder asked for is the builder's; one 10db made on a stall is its own.
-          patch: {
-            nextAction,
-            recoveryAttempts: row.recoveryAttempts + 1,
-            autoRerun: !restartedByBuilder,
-          },
+          patch: { nextAction, recoveryAttempts: row.recoveryAttempts + 1 },
           reason: 'restarted after it showed no activity',
         });
         clearLease(ctx, id);
@@ -7091,7 +7163,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   async function restartNow(
     id: WorkstreamId,
-    opt: { note?: string; deadlineMs?: number; byBuilder?: boolean },
+    opt: { note?: string; deadlineMs?: number },
   ): Promise<StallRestartResult> {
     const stalled = getWorkstreamRow(db, id);
     if (
@@ -7103,7 +7175,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const ctl = active.get(id);
     if (ctl && (await stopForStall(ctl, opt.deadlineMs ?? STALL_STOP_DEADLINE_MS)) === 'hung')
       return 'stop_hung';
-    return requeueStalled(id, ctl?.fence ?? null, stalled, opt.note, opt.byBuilder === true);
+    return requeueStalled(id, ctl?.fence ?? null, stalled, opt.note);
   }
 
   const runner: Runner = {

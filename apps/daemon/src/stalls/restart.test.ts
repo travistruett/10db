@@ -1,6 +1,6 @@
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DecisionRule, EventType, type WorkstreamId } from '@10db/contracts';
+import { DecisionRule, EventType, isBuilderCard, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   getWorkstreamRow,
@@ -14,8 +14,9 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs, waitFor } from '../../test/fixtures';
+import { isChecked } from '../accounts';
 import { projectPinKey } from '../git';
-import { createOutOfMovesAnswers, OutOfMovesChoice } from '../inbox';
+import { createOutOfMovesAnswers, escalateDueStatusCards, OutOfMovesChoice } from '../inbox';
 import { silentLogger } from '../log';
 import type { FakeScriptBook } from '../sessions';
 import { readRestart } from './restart-record';
@@ -165,6 +166,14 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(readRestart(engine.store.db, id)).toMatchObject({ state: 'RUNNING', stopHungAt: null });
     expect(listSessions(engine.store.db, id)).toHaveLength(2);
+    // The builder's run stays theirs: the daily ceiling never holds it after 10db's restart, and the
+    // session the restart launches is not counted as 10db's own.
+    expect(isChecked(row(id))).toBe(false);
+    engine.launch(id);
+    await waitFor(
+      () => listSessions(engine.store.db, id).length === 3 && row(id).state === 'RUNNING',
+    );
+    expect(listSessions(engine.store.db, id)[2]?.selfStarted).toBe(false);
   });
 
   it('ends in the Out of Moves card naming a filed defect, with no requeue, when its stop has not finished in time', async () => {
@@ -226,9 +235,23 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(restartNotices()).toHaveLength(1);
     expect(row(id)).toMatchObject({ state: 'RUNNING', recoveryAttempts: 1 });
+    // A second stall shows in Activity first: a status, not the builder's, with nothing to answer yet.
+    const first = outOfMoves();
+    expect(first).toHaveLength(1);
+    expect(first[0]?.title).toMatch(/stalled again$/);
+    expect(first[0] !== undefined && isBuilderCard(first[0])).toBe(false);
+    expect(first[0]?.options).toEqual([]);
+    // Still stalled a little under 15 minutes on: still only a status.
+    engine.clock.advance(STALL.againEscalatesMs - 60_000);
+    engine.store.write((ctx) => escalateDueStatusCards(ctx));
+    expect(outOfMoves().every((c) => !isBuilderCard(c))).toBe(true);
+    // Still the same stall 15 minutes after it first showed: the builder's ask, with its answers.
+    engine.clock.advance(60_000);
+    expect(engine.store.write((ctx) => escalateDueStatusCards(ctx)).value).toBe(1);
     const cards = outOfMoves();
     expect(cards).toHaveLength(1);
     const [card] = cards;
+    expect(card !== undefined && isBuilderCard(card)).toBe(true);
     expect(card?.title).toMatch(/stalled again$/);
     expect(card?.options.map((o) => o.label)).toEqual([
       OutOfMovesChoice.More,
@@ -246,6 +269,27 @@ describe('a stalled active run', () => {
     // Drop It cancels the run.
     answers(card, { choice: OutOfMovesChoice.Drop });
     await waitFor(() => row(id).state === 'CANCELLED');
+  });
+
+  it('raises no ask when the run moves within 15 minutes of stalling again', async () => {
+    const { id, sweep, outOfMoves, silence } = await silentRun();
+    silence();
+    sweep.sweep();
+    await waitFor(() => !engine.runner.isRestarting(id));
+    engine.launch(id);
+    await waitFor(
+      () => listSessions(engine.store.db, id).length === 3 && row(id).state === 'RUNNING',
+    );
+    silence();
+    sweep.sweep();
+    expect(outOfMoves()).toHaveLength(1);
+    // The run ends, so the stall is gone at the next look: the status closes before its deadline.
+    await engine.runner.cancel(id);
+    sweep.sweep();
+    expect(outOfMoves()).toEqual([]);
+    engine.clock.advance(STALL.againEscalatesMs);
+    expect(engine.store.write((ctx) => escalateDueStatusCards(ctx)).value).toBe(0);
+    expect(outOfMoves()).toEqual([]);
   });
 
   it('requeues a run once on Spend More Attempts, however many sweeps run while it stops', async () => {

@@ -1,4 +1,5 @@
-import { getWorkstream, listSessions } from '@10db/db';
+import { SKIPPED_CALLS_DETAIL, WORKSTREAM_FAILED_TITLE_PREFIX } from '@10db/contracts';
+import { getWorkstream, listInbox, listSessions } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
@@ -109,8 +110,15 @@ describe('a blocked step', () => {
       state: 'FAILED',
       failureKind: 'blocked',
       failureReason:
-        'The implement step stopped and reported it was blocked: It needs the network. Calls 10db skipped in this run: curl -s https://example.com',
+        'The implement step stopped and reported it was blocked: It needs the network.',
     });
+    // The card folds the skipped calls behind a link and, with nothing refused or unrunnable, blames the work.
+    const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((c) =>
+      c.title.startsWith(WORKSTREAM_FAILED_TITLE_PREFIX),
+    );
+    expect(card?.body).toContain("Cause: the task's own work.");
+    expect(card?.body).not.toContain('curl');
+    expect(card?.detail?.[SKIPPED_CALLS_DETAIL]).toEqual(['curl -s https://example.com']);
     expect(resumes()).toEqual([]);
   });
 });

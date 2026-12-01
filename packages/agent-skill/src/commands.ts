@@ -43,7 +43,12 @@ import {
   placeLabel,
   summaryOf,
 } from './knowledge-commands';
-import { draftProblems, patchProblems, withKindObjects } from './task-checks';
+import {
+  deferredCriterionWarnings,
+  draftProblems,
+  patchProblems,
+  withKindObjects,
+} from './task-checks';
 
 export interface CommandDeps {
   api: Api;
@@ -433,6 +438,7 @@ const create: Command = async (args, deps) => {
   if (found.length > 0) {
     throw new TendbError(`The draft doesn't fit 10db's New Task rules:\n- ${found.join('\n- ')}`);
   }
+  for (const warning of deferredCriterionWarnings(draft)) deps.out(`Warning: ${warning}`);
   if (dryRun) {
     deps.out(`DRY RUN: valid for project ${p.name}; would POST /projects/${id}/tasks with:`);
     print(deps, draft);

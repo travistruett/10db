@@ -13,6 +13,8 @@ export const STALL = {
   activeIdleMs: 20 * MINUTE,
   /** A batch in SHIPPING or CUTTING. */
   batchMovingMs: 60 * MINUTE,
+  /** How long a run that stalled again after its restart stays a status in Activity before it is an ask. */
+  againEscalatesMs: 15 * MINUTE,
 } as const;
 
 /**

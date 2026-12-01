@@ -32,6 +32,7 @@ import {
   insertInboxItem,
   insertSource,
   insertWatchpointFollowUp,
+  listEvidence,
   openItemsForWorkstream,
   updateInboxItem,
   type DbReader,
@@ -39,7 +40,7 @@ import {
 } from '@10db/db';
 import { CardTier, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
-import { reviewerNotesOf } from './notes';
+import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
 import { holdingHits, holdsMerge } from './read';
 import { raiseReadDisagreement } from './read-disagreement-card';
 
@@ -101,7 +102,9 @@ export function announceWatchpointReading(
     landing: HeldLanding | null;
   },
 ): void {
-  raiseLookCard(ctx, input);
+  // A reading comes while review rounds may remain, so a reviewer's warning is sent back to the lane instead
+  // (`raiseWarnedLookCard` is the card for one the rounds could not send back).
+  raiseLookCard(ctx, { ...input, warnings: new Map() });
   if (hitsAt(input.detail, WatchpointLoudness.Ask).length > 0)
     raiseReadDisagreement(ctx, input.projectId);
   // A clean read of an Ask hit is told as a Show hit is, with no card: the judge read it and found nothing.
@@ -118,6 +121,28 @@ export function announceWatchpointReading(
         .map((h) => `${h.watchpoint.label}: ${h.files.map((f) => f.path).join(', ')}`)
         .join('\n'),
     });
+}
+
+/**
+ * The one Look card for a reviewer's warning on a watched file that review rounds did not send back: the review that
+ * gave it was at the round limit, so the work ships and the builder is told, the card leading with the warning. It
+ * reads the run's newest reading, so it names the files that reading hit; a warning on any other file, or a step that
+ * warned of nothing, raises nothing.
+ */
+export function raiseWarnedLookCard(
+  ctx: WriteContext,
+  input: {
+    workstreamId: WorkstreamId;
+    projectId: ProjectId;
+    taskTitle: string;
+    landing: HeldLanding | null;
+    /** What the step that was at the limit found wrong, per file. */
+    warnings: ReadonlyMap<string, string>;
+  },
+): void {
+  const detail = newestWatchpointRow(listEvidence(ctx.tx, input.workstreamId))?.detail ?? null;
+  const warnings = warningsOnHits(input.warnings, detail);
+  if (detail !== null && warnings.size > 0) raiseLookCard(ctx, { ...input, detail, warnings });
 }
 
 /**
@@ -170,24 +195,6 @@ function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
   });
 }
 
-/** The reviewer's note marks a problem with this, and a check that passed with `✓`. */
-const WARNING_MARK = '⚠';
-
-/** What the reviewer found wrong with each file of the run, newest note per file, the mark taken off. */
-function reviewerWarnings(db: DbReader, workstreamId: WorkstreamId): Map<string, string> {
-  const warnings = new Map<string, string>();
-  for (const [path, note] of reviewerNotesOf(getWorkstreamRow(db, workstreamId).steps))
-    if (note.startsWith(WARNING_MARK))
-      warnings.set(
-        path,
-        note
-          .slice(WARNING_MARK.length)
-          .replace(/^\uFE0F/, '')
-          .trim(),
-      );
-  return warnings;
-}
-
 /** The most the reviewer's warnings a card's body leads with; the rest are on the diff. */
 const WARNINGS_SHOWN = 3;
 
@@ -238,9 +245,17 @@ export function raiseLookCard(
     taskTitle: string;
     detail: WatchpointDetail | null;
     landing: HeldLanding | null;
+    /**
+     * The reviewer's warnings the card leads with, per file. A reading made while review rounds can still send the
+     * work back gives none; left out, they are what the workstream's finished Review and QA steps found, so a card
+     * refreshed after the work shipped keeps its lead.
+     */
+    warnings?: ReadonlyMap<string, string>;
   },
 ): void {
   const { detail, landing } = input;
+  const warnings =
+    input.warnings ?? finishedWarnings(getWorkstreamRow(ctx.tx, input.workstreamId).steps);
   const looked = lookedAt(ctx.tx, input.workstreamId);
   const merged = mergeApproval(ctx.tx, input.workstreamId);
   const holding = new Map(
@@ -250,7 +265,6 @@ export function raiseLookCard(
     ]),
   );
   const cleared = new Set(cleanReadHits(detail).map((h) => h.watchpoint.key));
-  const warnings = reviewerWarnings(ctx.tx, input.workstreamId);
   const hits = (detail?.hits ?? []).filter(
     (h) =>
       // A reviewer's warning on a file a Show watchpoint matched is worth a card the watchpoint alone is not.

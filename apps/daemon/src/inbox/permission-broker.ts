@@ -93,6 +93,7 @@ import {
   limitOptions,
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
+import { readCardFoldKeyFor } from './read-card-fold';
 import { AnsweredAwayError, ParkedError, type InboxService } from './service';
 
 export interface WaitObserver {
@@ -730,11 +731,23 @@ export function createPermissionBroker(
         : judged
           ? limitOptions(noteNeeded)
           : optionsFor(storable);
+    // A sandboxed lane's Read card is folded by path: a path under a folder with an open card joins it, and the
+    // builder's Allow on the folder covers it (`readCardFoldKeyFor`), as for a Codex session's request_read.
+    const readFold =
+      !judged &&
+      !onceOnly &&
+      storable &&
+      ctx.workstreamId !== null &&
+      READ_FAMILY.has(req.toolName) &&
+      ask?.realPaths !== undefined
+        ? readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths)
+        : null;
     const { item, answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
+      ...(readFold === null ? {} : { foldKey: readFold }),
       title: ask?.title ?? (noted === undefined ? `Allow ${req.toolName}?` : limitCardTitle(noted)),
       body: noted === undefined ? (ask?.body ?? summary) : summary,
       // The service refuses a choice the card does not offer, so a once-only card stores no rule.

@@ -813,7 +813,7 @@ export const workstreams = sqliteTable(
     notice: text('notice', { mode: 'json' }).$type<Notice>(),
     /** 10db filed and started the run's task by itself (a fix task, a CI fix); every session of it counts against the daily ceiling. */
     selfStarted: integer('self_started', { mode: 'boolean' }).notNull().default(false),
-    /** 10db is re-running a builder's run (a crash retry, a stall restart, a recovery); the next session counts, and its insert clears this. */
+    /** Unused: nothing reads or writes it. The column stays until a migration drops it. */
     autoRerun: integer('auto_rerun', { mode: 'boolean' }).notNull().default(false),
     /**
      * How the run's sessions are told to hand off: the project's percent pair when the run was made

@@ -268,6 +268,37 @@ describe('abandonPass', () => {
     expect(w.h.git$('status', '--porcelain')).toBe('');
   });
 
+  it.each(['main', 'origin/main'] as const)(
+    'moves the folder of a pass opened before copies back with one Activity line and no card when every commit on its branch is on %s',
+    async (where) => {
+      w = await openPassWorld();
+      const { pass, batch } = w.opened;
+      w.h.git$('worktree', 'remove', '-f', '-f', w.copy);
+      const sql = w.h.store.db.$client;
+      sql
+        .prepare("update passes set copy_id = null, copy_state = 'gone' where id = ?")
+        .run(pass.id);
+      sql.prepare('update batches set worktree_path = null where id = ?').run(batch.id);
+      w.h.git$('switch', '-q', w.branch);
+      // A page landed on the pass's branch, as a sign-off does.
+      const landed = w.h.commit('src/settings/page.tsx', 'landed\n');
+      if (where === 'main') w.h.git$('branch', '-f', 'main', landed);
+      // Origin's copy has it while the local main is behind, as after a merge nobody has pulled.
+      else w.h.git$('update-ref', 'refs/remotes/origin/main', landed);
+
+      await abandonPass({ ...deps(), retireCopy: (id) => w.copies.retire(id) }, pass.id);
+
+      expect(w.h.git$('symbolic-ref', '--short', 'HEAD')).toBe('main');
+      expect(listInbox(w.h.store.db, { states: [InboxState.Open] })).toEqual([]);
+      expect(
+        w.h
+          .notices()
+          .filter((n) => n.key === `pass-abandon:${pass.id}`)
+          .map((n) => n.body),
+      ).toEqual([expect.stringContaining(`every commit on ${w.branch} is already on ${where}`)]);
+    },
+  );
+
   it('refuses the built batch Abandon on an open pass, changing nothing, then retires a page the pass made before it had a run, and takes a Board task with none out open, its saved work deleted', async () => {
     w = await openPassWorld();
     const pass = w.opened.pass.id;
