@@ -1,11 +1,13 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
@@ -852,16 +854,20 @@ describe('the lockfile a frozen install is given', () => {
     const pnpm = join(tmp.path, `pnpm-${ending.replaceAll(/\W/g, '')}`);
     writeFileSync(pnpm, `#!/bin/sh\ncp pnpm-lock.yaml seen.txt\n${ending}\n`);
     chmodSync(pnpm, 0o755);
-    await withoutPnpmfileChecksum(dir, async () => {
-      // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
-      const child = spawn('/bin/sh', ['-c', installCommand(pnpm, 'frozen')], {
-        cwd: dir,
-        detached: true,
-        stdio: 'ignore',
-        env: { ...process.env, pnpm_config_store_dir: join(dir, 'store') },
-      });
-      await new Promise((done) => child.once('exit', done));
-    });
+    await withoutPnpmfileChecksum(
+      dir,
+      join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`),
+      async () => {
+        // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
+        const child = spawn('/bin/sh', ['-c', installCommand(pnpm, 'frozen')], {
+          cwd: dir,
+          detached: true,
+          stdio: 'ignore',
+          env: { ...process.env, pnpm_config_store_dir: join(dir, 'store') },
+        });
+        await new Promise((done) => child.once('exit', done));
+      },
+    );
     return { dir, seen: readFileSync(join(dir, 'seen.txt'), 'utf8') };
   }
 
@@ -871,20 +877,37 @@ describe('the lockfile a frozen install is given', () => {
       const { dir, seen } = await installEndingIn(ending);
       expect(seen).not.toContain('pnpmfileChecksum');
       expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
-      expect(existsSync(join(dir, 'node_modules', '.10db-lockfile'))).toBe(false);
+      expect(existsSync(join(tmp.path, `backup-${ending.replaceAll(/\W/g, '')}`))).toBe(false);
     },
   );
 
   it('repairs what a killed daemon left, but never a lockfile changed since', () => {
     const dir = join(tmp.path, 'left');
-    mkdirSync(join(dir, 'node_modules'), { recursive: true });
-    writeFileSync(join(dir, 'node_modules', '.10db-lockfile'), COMMITTED);
+    mkdirSync(dir, { recursive: true });
+    const backup = join(tmp.path, 'left-backup');
+    writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\n");
-    repairLockfile(dir);
+    repairLockfile(dir, backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
-    writeFileSync(join(dir, 'node_modules', '.10db-lockfile'), COMMITTED);
+    writeFileSync(backup, COMMITTED);
     writeFileSync(join(dir, 'pnpm-lock.yaml'), 'a lane edited this\n');
-    repairLockfile(dir);
+    repairLockfile(dir, backup);
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
+  });
+
+  it('restores a lockfile the install replaced with a link, and writes nothing through it', () => {
+    const dir = join(tmp.path, 'linked');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
+    const outside = join(tmp.path, 'outside.txt');
+    writeFileSync(outside, 'not the daemon to write\n');
+    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), async () => {
+      rmSync(join(dir, 'pnpm-lock.yaml'));
+      symlinkSync(outside, join(dir, 'pnpm-lock.yaml'));
+      return Promise.resolve();
+    });
+    expect(readFileSync(outside, 'utf8')).toBe('not the daemon to write\n');
+    expect(lstatSync(join(dir, 'pnpm-lock.yaml')).isFile()).toBe(true);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
   });
 });
