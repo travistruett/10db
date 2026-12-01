@@ -131,7 +131,7 @@ import {
   raisedAsCardLine,
   raisePrerequisiteCard,
 } from '../inbox';
-import type { InboxService, WaitObserver } from '../inbox';
+import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
@@ -198,6 +198,11 @@ export interface McpDeps {
    * tool result (Codex's code mode answers a script text only); absent, none does.
    */
   showImages?(sessionId: SessionId, images: ToolImages): void;
+  /**
+   * The request a session with a sandbox asks the builder to read a folder outside its copy through
+   * (`request_read`); absent, or undefined for a session with no sandbox, the tool is not offered.
+   */
+  readRequestFor?(sessionId: SessionId): ReadRequest | undefined;
   /** The lane nobody watches a session runs in, whose questions are answered at once; absent, it asks. */
   awayFor?(sessionId: SessionId): AwayLane | undefined;
   /** Why 10db asked a session to hand off, or null when it did not ask; absent, a handoff has no cause. */

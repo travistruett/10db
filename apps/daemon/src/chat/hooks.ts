@@ -709,6 +709,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               },
             }
           : {}),
+        ...(ready?.readRequest === undefined ? {} : { readRequest: ready.readRequest }),
       });
       holdingSession.set(chat.id, start.sessionId);
       // A read that fails counts as still running: the deadline then closes the session and gives the folder back.

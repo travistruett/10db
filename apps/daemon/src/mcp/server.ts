@@ -37,6 +37,7 @@ import { SHAPE_TOOL_DESCRIPTIONS } from './shape-tools';
 import { browserTools } from './browser-tools';
 import { checkDesignTool, offersDesignCheck } from './design-check-tool';
 import { offersSignInSetup, saveDevLoginTool } from './sign-in-setup-tool';
+import { requestReadTool } from './read-request-tool';
 import { ToolImages } from './tool-images';
 import { createToolHandlers, TOOL_DESCRIPTIONS, type McpDeps } from './tools';
 
@@ -135,6 +136,9 @@ function laneTools(
       run: (input) => save.run(SaveDevLoginInput.parse(input)),
     });
   }
+  // A lane with a sandbox can ask the builder to read a folder outside its copy, in a read-only step too.
+  const readRequest = deps.readRequestFor?.(sessionId);
+  if (readRequest !== undefined) tools.push(requestReadTool(readRequest));
   // A lane with a sandbox is offered its own browser, held to the servers the lane started.
   if (deps.laneBrowser !== undefined && deps.dataDir !== undefined) {
     for (const tool of browserTools({
@@ -258,7 +262,12 @@ function conversationTools(deps: McpDeps, session: SessionRow): RegisteredTool[]
   };
   const own = chatTools(deps, session, chat);
   if (own === null) return null;
-  return [...own, ...(shapeTools(deps, session.id, chat) ?? [])];
+  const readRequest = deps.readRequestFor?.(session.id);
+  return [
+    ...own,
+    ...(shapeTools(deps, session.id, chat) ?? []),
+    ...(readRequest === undefined ? [] : [requestReadTool(readRequest)]),
+  ];
 }
 
 /** Stateless streamable-HTTP MCP endpoint; the bearer token identifies the calling session. */
