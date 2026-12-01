@@ -536,7 +536,9 @@ describe('the sweep at startup', () => {
     const card = h.only(cardsAbout(holding.branch));
     expect(card.title).toBe(`Delete ${holding.branch ?? ''}? It holds 1 commit`);
     expect(card.body).toContain('Add src/api/alpha-2.txt');
-    expect(card.body).not.toContain('alpha-1');
+    // The commits' file names, not 'alpha-1' alone: the branch's random suffix can start with a 1.
+    expect(card.body).not.toContain('alpha-0.txt');
+    expect(card.body).not.toContain('alpha-1.txt');
     expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
     // The holding branch's card is the only one: none for the bare branch, the merged one or the gone one.
     expect(h.cards()).toEqual([card]);
