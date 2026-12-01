@@ -45,8 +45,8 @@ export function shipCheck(project: CheckProject): LocalCheck | null {
 }
 
 /**
- * The full check a Commit Directly task runs once, after its last step's own check passed. Work in
- * that delivery has no batch and no ship, so nothing else runs the gate before it is Done. Null for
+ * The full check a Commit Directly task runs once, after its review and acceptance check passed. Work
+ * in that delivery has no batch and no ship, so nothing else runs the gate before it is Done. Null for
  * other deliveries, and when the step check already is that command.
  */
 export function finalCheck(project: CheckProject): LocalCheck | null {
