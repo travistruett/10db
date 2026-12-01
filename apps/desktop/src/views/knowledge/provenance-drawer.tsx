@@ -1,5 +1,6 @@
 import {
   KnowledgeItemKind,
+  RADAR_VIA,
   KnowledgeState,
   type ChatId,
   type DecisionItem,
@@ -7,6 +8,7 @@ import {
   type ProvenanceDto,
 } from '@10db/contracts';
 import { Alert, Anchor, Blockquote, Group, Stack, Text } from '@mantine/core';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
@@ -119,6 +121,11 @@ function Origin({ p }: { readonly p: ProvenanceDto }) {
   return (
     <Stack gap={6}>
       <Text size="sm">{sourceLabel(p)}</Text>
+      {p.origin?.via === RADAR_VIA ? (
+        <Anchor size="sm" renderRoot={(props) => <Link {...props} to="/radar" />}>
+          Open Radar
+        </Anchor>
+      ) : null}
       <Text size="sm" c="dimmed">{`Recorded by ${recorded}`}</Text>
       {/* A record the builder wrote is confirmed as it is written: a second line would only repeat the first. */}
       {confirmed !== null && confirmed !== recorded ? (

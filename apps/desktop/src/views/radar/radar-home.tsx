@@ -10,7 +10,7 @@ import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { ProjectFilter } from '../../shell/project-filter';
 import { TitleRow } from '../../shell/title-row';
-import { startingChecked } from './check-against';
+import { startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { ResearchBox } from './research-box';
 import { groupRuns, runsFor } from './run-groups';
@@ -48,7 +48,9 @@ export function RadarHome({
   const guide = usePageGuide(RADAR_GUIDE);
   const seen = useSeenReports();
   const [text, setText] = useState('');
-  const [checked, setChecked] = useState(() => startingChecked(filter ?? railProject));
+  // Until the builder picks, Check against follows the page's project, or the rail's.
+  const [picked, setChecked] = useState<CheckedAgainst | null>(null);
+  const checked = picked ?? startingChecked(filter ?? railProject);
   const [showAll, setShowAll] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   // The page opens with the cursor in the box.

@@ -90,11 +90,12 @@ export function ResearchBox({
         </Text>
       ) : null}
       <Stack gap="xs" mt="xs">
-        <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-          <Group gap="sm" wrap="wrap" style={{ flex: '1 1 auto', minWidth: 0 }}>
+        <Group justify="flex-end" align="center" wrap="wrap" gap="sm">
+          <Group gap="sm" wrap="wrap" style={{ flex: '1 1 320px', minWidth: 0 }}>
             <MultiSelect
               size="sm"
               w={260}
+              style={{ flex: 'none' }}
               aria-label="Check against"
               placeholder={checked.length === 0 ? 'Check against' : undefined}
               searchable
@@ -108,7 +109,7 @@ export function ResearchBox({
                 onChecked(pickChecked(checked, next));
               }}
             />
-            <Text size="xs" c="dimmed" style={{ flex: '1 1 200px', minWidth: 0 }}>
+            <Text size="xs" c="dimmed" lineClamp={2} style={{ flex: '1 1 0', minWidth: 0 }}>
               {whereFindingsGo(checked, projects)}
             </Text>
           </Group>
