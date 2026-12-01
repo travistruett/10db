@@ -1,6 +1,5 @@
 import {
   KnowledgeItemKind,
-  KnowledgeScope,
   matchesSearch,
   PRINCIPLE_KIND_ORDER,
   type PrincipleDto,
@@ -18,6 +17,7 @@ import {
   type FilterState,
   type ListControls,
 } from './knowledge-filters';
+import { inScope, isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import { dateText, scopeText, shortDateText } from './knowledge-labels';
 import { sortRows, type Comparators } from './knowledge-sort';
 import {
@@ -42,9 +42,12 @@ export function pendingPrinciples(proposals: readonly ProposalDto[]): PendingRow
 }
 
 /** Search and scope narrow pending principles the way they narrow the lists. */
-function matches({ proposal, principle }: PendingRow, filter: FilterState): boolean {
-  if (filter.scope !== null && principle.scope !== filter.scope) return false;
-  if (filter.scope === KnowledgeScope.Area && principle.area !== filter.area) return false;
+function matches(
+  { proposal, principle }: PendingRow,
+  filter: FilterState,
+  areas: readonly string[],
+): boolean {
+  if (!inScope(scopeNarrowing(filter.picked, areas), principle)) return false;
   // The same rule as the daemon's search of the other shelves: every word starts some word of the text.
   return matchesSearch(
     [proposal.title, proposal.body, principle.statement, principle.topicKey].join(' '),
@@ -89,7 +92,7 @@ export function ProposalList({
     return <PageLoading shape={PageLoadingShape.List} label="Loading proposals" />;
   const pending = pendingPrinciples(proposals.data);
   const rows = sortRows(
-    pending.filter((row) => matches(row, filter)),
+    pending.filter((row) => matches(row, filter, controls.areas)),
     sort,
     COMPARATORS,
   );
@@ -137,7 +140,7 @@ export function ProposalList({
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: controls.filters.scope !== null,
+      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
       filter: <ScopeFilter controls={controls} />,
       render: (row) => scopeText(row.principle),
     },

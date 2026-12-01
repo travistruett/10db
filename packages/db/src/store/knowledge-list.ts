@@ -26,8 +26,10 @@ import type { DbReader } from './store';
 
 export interface KnowledgePageQuery {
   readonly projectId: ProjectId;
-  readonly scope?: KnowledgeScope | undefined;
-  readonly area?: string | undefined;
+  /** Records at any of these scopes; `area` stands for every area. With `areas`, none is a scope but a name. */
+  readonly scopes?: readonly KnowledgeScope[] | undefined;
+  /** Records scoped to any of these areas. With no scopes and no areas, any scope. */
+  readonly areas?: readonly string[] | undefined;
   /** Whether decisions are listed. */
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
@@ -75,6 +77,28 @@ const inList = (values: readonly string[]): SQL =>
     sql`, `,
   );
 
+/**
+ * The scopes and areas asked for, any of them matching: each of `you` and `project` names its own
+ * records, the areas name the records scoped to them, and `area` among the scopes with no area named
+ * takes every area's. Null when nothing is asked for.
+ */
+function scopeMatchSql(
+  column: (name: string) => SQL,
+  scopes: readonly KnowledgeScope[],
+  areas: readonly string[],
+): SQL | null {
+  const any: SQL[] = [];
+  const whole = scopes.filter((s) => s !== KnowledgeScope.Area);
+  if (whole.length > 0) any.push(sql`${column('scope')} IN (${inList(whole)})`);
+  if (areas.length > 0)
+    any.push(
+      sql`(${column('scope')} = ${KnowledgeScope.Area} AND ${column('area')} IN (${inList(areas)}))`,
+    );
+  else if (scopes.includes(KnowledgeScope.Area))
+    any.push(sql`${column('scope')} = ${KnowledgeScope.Area}`);
+  return any.length === 0 ? null : sql`(${sql.join(any, sql` OR `)})`;
+}
+
 /** One table's matching rows with the columns the page is ordered by; null when none can match. */
 function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   const decision = kind === KnowledgeItemKind.Decision;
@@ -84,8 +108,8 @@ function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   const where: SQL[] = [
     sql`(${column('project_id')} = ${q.projectId} OR ${column('project_id')} IS NULL)`,
   ];
-  if (q.scope) where.push(sql`${column('scope')} = ${q.scope}`);
-  if (q.area) where.push(sql`${column('area')} = ${q.area}`);
+  const scopeMatch = scopeMatchSql(column, q.scopes ?? [], q.areas ?? []);
+  if (scopeMatch) where.push(scopeMatch);
   if (!decision && !PRINCIPLE_KIND_ORDER.every((k) => q.principleKinds.includes(k)))
     where.push(sql`p.kind IN (${inList(q.principleKinds)})`);
   switch (q.shelf) {

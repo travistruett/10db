@@ -32,6 +32,7 @@ import {
   ProposalActions,
 } from './record-actions';
 import { itemOf, ProvenanceDrawer } from './provenance-drawer';
+import { scopeNarrowing } from './knowledge-scope-tree';
 import { scopeAreas } from './knowledge-areas';
 import { ContentWidth } from '../../shell/content-width';
 
@@ -165,14 +166,13 @@ function ProjectKnowledge({
       : linkedState !== undefined && isPast(linkedState)
         ? KnowledgeShelf.Past
         : KnowledgeShelf.Current);
+  const areas = scopeAreas(project.areas);
   const filterFor = (shelf: KnowledgeShelf): KnowledgeFilter => ({
     projectId: project.id,
-    scope: filters.scope,
-    area: filters.area,
+    ...scopeNarrowing(filters.picked, areas),
     q,
     shelf: listShelf(shelf),
   });
-  const areas = scopeAreas(project.areas);
   const principleControls: ListControls = {
     shelves: [
       { shelf: KnowledgeShelf.Pending, count: pending },
@@ -182,6 +182,7 @@ function ProjectKnowledge({
     shelf: principleShelf,
     onShelf: setChosenShelf,
     filters,
+    projectName: project.name,
     areas,
     onFilters: setFilters,
   };
@@ -193,6 +194,7 @@ function ProjectKnowledge({
     shelf: decisionShelf,
     onShelf: setDecisionShelf,
     filters,
+    projectName: project.name,
     areas,
     onFilters: setFilters,
   };
