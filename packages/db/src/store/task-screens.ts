@@ -14,7 +14,20 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 import { compositeNamed } from './picture-verdicts';
@@ -195,18 +208,42 @@ export function listTaskScreens(db: DbReader, taskId: TaskId): TaskScreenDto[] {
     .map((r) => toDto(r.row, r.turnSeq));
 }
 
-/** A task's unpruned before and after rows, settled or not, oldest first: what the verdict reads. */
-export function listPairedScreenRows(db: DbReader, taskId: TaskId): TaskScreenRow[] {
+/** A before or after row without its aria text, which only the verdict and the composite read. */
+export type PairedScreenRow = Omit<TaskScreenRow, 'ariaText'>;
+
+function omitAriaText<T extends { ariaText: unknown }>(all: T): Omit<T, 'ariaText'> {
+  // A column map minus one key keeps its type: the entries are the table's own.
+  return Object.fromEntries(Object.entries(all).filter(([name]) => name !== 'ariaText')) as Omit<
+    T,
+    'ariaText'
+  >;
+}
+
+function pairedWhere(taskId: TaskId) {
+  return and(
+    eq(schema.taskScreens.taskId, taskId),
+    inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
+    isNull(schema.taskScreens.prunedAt),
+  );
+}
+
+/** A task's unpruned before and after rows, settled or not, oldest first, without their aria text. */
+export function listPairedScreenRows(db: DbReader, taskId: TaskId): PairedScreenRow[] {
+  const columnsOf = omitAriaText(getTableColumns(schema.taskScreens));
+  return db
+    .select(columnsOf)
+    .from(schema.taskScreens)
+    .where(pairedWhere(taskId))
+    .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
+    .all();
+}
+
+/** The same rows with their aria text: what the verdict and the composite read. */
+export function listPairedScreenRowsWithText(db: DbReader, taskId: TaskId): TaskScreenRow[] {
   return db
     .select()
     .from(schema.taskScreens)
-    .where(
-      and(
-        eq(schema.taskScreens.taskId, taskId),
-        inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
-        isNull(schema.taskScreens.prunedAt),
-      ),
-    )
+    .where(pairedWhere(taskId))
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
     .all();
 }

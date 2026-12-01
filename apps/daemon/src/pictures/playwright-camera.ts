@@ -33,6 +33,8 @@ const READY_POLL_MS = 250;
 export const SHOT_DEADLINE_MS = 90_000;
 /** How long closing a context may take before it is left to the browser. */
 const CLOSE_TIMEOUT_MS = 10_000;
+/** How long the full-page shot and the aria read of a kept page each get; a page that is slower keeps neither. */
+const PAGE_KEEP_MS = 10_000;
 /** How long reading an overlay's text may take. */
 const OVERLAY_READ_MS = 1_000;
 
@@ -280,13 +282,14 @@ async function pageKept(
             caret: 'hide',
             scale: 'css',
             fullPage: true,
+            timeout: PAGE_KEEP_MS,
           })
           .then((png) => new Uint8Array(png))
           .catch(() => null)
       : null;
   const ariaText = await page
     .locator('body')
-    .ariaSnapshot({ timeout: OVERLAY_READ_MS * 5 })
+    .ariaSnapshot({ timeout: PAGE_KEEP_MS })
     .then((text) => Buffer.from(text).subarray(0, ARIA_TEXT_MAX_BYTES).toString('utf8'))
     .catch(() => null);
   return { fullPng, ariaText };

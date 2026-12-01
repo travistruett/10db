@@ -51,22 +51,30 @@ interface Changed {
   readonly signature: string;
   readonly beforePicture: DecodedPicture;
   readonly afterPicture: DecodedPicture;
+  /** The PNG bytes each picture was decoded from, kept so the draw reads nothing again. */
+  readonly beforeBytes: Uint8Array;
+  readonly afterBytes: Uint8Array;
 }
 
-/** The whole page of a row when it kept one that reads, else its viewport shot. */
-function pageOf(row: TaskScreenRow, io: CompositeIo): DecodedPicture {
+/** The whole page of a row when it kept one that reads, else its viewport shot; with the bytes it came from. */
+function pageOf(
+  row: TaskScreenRow,
+  io: CompositeIo,
+): { readonly picture: DecodedPicture; readonly bytes: Uint8Array } {
   if (row.fullSha256 !== null)
     try {
-      return decodePicture(io.readSha(row.fullSha256));
+      const bytes = io.readSha(row.fullSha256);
+      return { picture: decodePicture(bytes), bytes };
     } catch {
       // The whole page is gone or will not decode: the viewport shot stands in.
     }
-  return decodePicture(io.readSha(row.sha256));
+  const bytes = io.readSha(row.sha256);
+  return { picture: decodePicture(bytes), bytes };
 }
 
 function changeOf(before: TaskScreenRow, after: TaskScreenRow, io: CompositeIo): Changed | null {
-  const beforePicture = pageOf(before, io);
-  const afterPicture = pageOf(after, io);
+  const { picture: beforePicture, bytes: beforeBytes } = pageOf(before, io);
+  const { picture: afterPicture, bytes: afterBytes } = pageOf(after, io);
   // The motion cells number the viewport's grid, so they apply to a page as wide as the viewport.
   const motion =
     beforePicture.width === before.viewport.width && afterPicture.width === after.viewport.width
@@ -79,15 +87,21 @@ function changeOf(before: TaskScreenRow, after: TaskScreenRow, io: CompositeIo):
     words && before.ariaText !== null && after.ariaText !== null
       ? ariaCaption(before.ariaText, after.ariaText)
       : null;
-  const boxes = found.clusters.map((c) => `${String(c.x)},${String(c.y)},${String(c.width)}`);
+  // Two looks changed alike when their words and the shape of their clusters agree, the shape as shares of the width.
+  const share = (n: number): number => Math.round((n / found.width) * 20);
+  const shape = found.clusters.map(
+    (c) => `${String(share(c.x))},${String(share(c.width))},${String(c.height)}`,
+  );
   return {
     before,
     after,
     plan: planCrop(found.clusters, found, before.viewport),
     caption,
-    signature: caption ?? `${String(before.viewport.width)}:${boxes.join(';')}`,
+    signature: `${caption ?? ''}|${String(found.clusters.length)}|${shape.join(';')}`,
     beforePicture,
     afterPicture,
+    beforeBytes,
+    afterBytes,
   };
 }
 
@@ -160,31 +174,33 @@ export async function composeRoutes(
     for (const [lead, ...others] of groups.values()) {
       if (lead === undefined) continue;
       signal.throwIfAborted();
-      const { html, viewport } = compositeHtml({
-        before: sideOf(
-          lead.beforePicture,
-          io.readSha(lead.before.fullSha256 ?? lead.before.sha256),
-        ),
-        after: sideOf(lead.afterPicture, io.readSha(lead.after.fullSha256 ?? lead.after.sha256)),
-        box: lead.plan.box,
-        outlines: lead.plan.outlines,
-        caption: lead.caption,
-      });
-      const png = await io.draw(html, viewport);
-      if (png === null) continue;
-      composed.push({
-        afterId: lead.after.id,
-        beforeId: lead.before.id,
-        route: verdict.route,
-        viewport: lead.after.viewport,
-        theme: lead.after.theme,
-        png,
-        caption: lead.caption,
-        alsoIn: alsoInWords(
-          lead.after,
-          others.map((o) => o.after),
-        ),
-      });
+      try {
+        const { html, viewport } = compositeHtml({
+          before: sideOf(lead.beforePicture, lead.beforeBytes),
+          after: sideOf(lead.afterPicture, lead.afterBytes),
+          box: lead.plan.box,
+          outlines: lead.plan.outlines,
+          caption: lead.caption,
+        });
+        const png = await io.draw(html, viewport);
+        if (png === null) continue;
+        composed.push({
+          afterId: lead.after.id,
+          beforeId: lead.before.id,
+          route: verdict.route,
+          viewport: lead.after.viewport,
+          theme: lead.after.theme,
+          png,
+          caption: lead.caption,
+          alsoIn: alsoInWords(
+            lead.after,
+            others.map((o) => o.after),
+          ),
+        });
+      } catch (error) {
+        // A stop ends the run; any other failure leaves only this change to its raw pair.
+        if (signal.aborted) throw error;
+      }
     }
   }
   return composed;

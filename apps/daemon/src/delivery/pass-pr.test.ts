@@ -33,6 +33,7 @@ import {
   insertTaskScreen,
   insertWorkstream,
   listPairedScreenRows,
+  listPairedScreenRowsWithText,
   patchWorkstream,
   replacePictureComposites,
   savePictureVerdict,
@@ -875,7 +876,7 @@ describe('a task whose page looks the same', () => {
     picture(task, 'after', '/settings', pngImage(64, 64, 9));
     picture(task, 'before', '/people', pngImage(64, 64));
     picture(task, 'after', '/people', noisePng(64, 64));
-    const verdicts = taskVerdicts(listPairedScreenRows(h.store.db, task.id), (path) =>
+    const verdicts = taskVerdicts(listPairedScreenRowsWithText(h.store.db, task.id), (path) =>
       readFileSync(path),
     );
     if (verdicts === null) throw new Error('no verdicts');

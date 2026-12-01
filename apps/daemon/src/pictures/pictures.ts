@@ -57,6 +57,7 @@ import {
   listBatches,
   listLivePasses,
   listPairedScreenRows,
+  listPairedScreenRowsWithText,
   listPassTasks,
   listProjects,
   listSharedChanges,
@@ -1127,7 +1128,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
    */
   function judgeAfter(taskId: TaskId, final = false): void {
     const verdicts = taskVerdicts(
-      listPairedScreenRows(db, taskId),
+      listPairedScreenRowsWithText(db, taskId),
       (path) => readFileSync(path),
       afterWindow.get(taskId),
     );
@@ -1241,7 +1242,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       await untilNoBefore(abort.signal);
       composeStart = deps.clock.now().getTime();
       composed = await composeRoutes(
-        listPairedScreenRows(db, taskId),
+        listPairedScreenRowsWithText(db, taskId),
         verdicts,
         since,
         {

@@ -215,16 +215,19 @@ export const MAX_POSTED_IMAGES = 4;
  */
 export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
   return plan.flatMap((pair): PostedImage[] => {
-    const title = `${pair.title}: ${pair.route}`;
+    const title = markdownText(`${pair.title}: ${pair.route}`);
     const { composite } = pair;
     if (composite !== null) {
-      const said = [composite.caption, composite.alsoIn].filter((w) => w !== null);
+      const said = [composite.caption, composite.alsoIn]
+        .filter((w) => w !== null)
+        .map(markdownText);
+      const route = markdownText(pair.route);
       return [
         {
           name: composite.name,
-          label: said.length === 0 ? pair.route : `${pair.route}: ${said.join(', ')}`,
+          label: said.length === 0 ? route : `${route}: ${said.join(', ')}`,
           title,
-          alt: `Before and after of ${pair.route}${said.length === 0 ? '' : `: ${said.join(', ')}`}`,
+          alt: `Before and after of ${route}${said.length === 0 ? '' : `: ${said.join(', ')}`}`,
           file: { path: composite.storedPath },
         },
       ];
@@ -234,9 +237,9 @@ export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
       ...(pair.after === null ? [] : [{ kind: 'After', picture: pair.after }]),
     ].map(({ kind, picture }) => ({
       name: picture.name,
-      label: `${kind}, ${pair.route}`,
+      label: `${kind}, ${markdownText(pair.route)}`,
       title,
-      alt: `${kind} of ${pair.route}`,
+      alt: `${kind} of ${markdownText(pair.route)}`,
       file: { screen: picture.screen.id },
     }));
   });
@@ -293,6 +296,18 @@ export function routeCode(route: string): string {
 }
 
 /**
+ * Text from a page, a task or a caption as plain Markdown text: the characters Markdown reads are backslash-escaped,
+ * newlines become spaces and an `@` is broken so it names nobody, so a page's words can never write Markdown or
+ * mention a person in a pull request, a Slack post or a Linear comment.
+ */
+export function markdownText(text: string): string {
+  return text
+    .replace(/\s*[\r\n]+\s*/g, ' ')
+    .replace(/[\\[\]()!*_`<>#|&~]/g, (c) => `\\${c}`)
+    .replace(/@/g, '@\u200b');
+}
+
+/**
  * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
  * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
  */
@@ -335,7 +350,7 @@ export function picturesSection(
       ? `No ${kind.toLowerCase()} picture`
       : `![${kind}](https://github.com/${repo}/blob/${sha}/${picture.name}?raw=true)`;
   const pages = plan.map((pair) => {
-    const heading = `**${pair.title}** ${routeCode(pair.route)}`;
+    const heading = `**${markdownText(pair.title)}** ${routeCode(pair.route)}`;
     if (pair.composite === null)
       return [
         heading,
@@ -344,7 +359,9 @@ export function picturesSection(
         '| --- | --- |',
         `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
       ].join('\n');
-    const said = [pair.composite.caption, pair.composite.alsoIn].filter((w) => w !== null);
+    const said = [pair.composite.caption, pair.composite.alsoIn]
+      .filter((w) => w !== null)
+      .map(markdownText);
     return [
       heading,
       ...(said.length === 0 ? [] : ['', said.join(', ')]),

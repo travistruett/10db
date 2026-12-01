@@ -94,8 +94,8 @@ export function compositeHtml(input: CompositeInput): CompositeDraw {
   return {
     html,
     viewport: {
-      width: Math.max(MIN_DRAW, Math.ceil(width * scale)),
-      height: Math.max(MIN_DRAW, Math.ceil(height * scale)),
+      width: Math.min(MAX_DRAW_WIDTH, Math.max(MIN_DRAW, Math.ceil(width * scale))),
+      height: Math.min(MAX_DRAW_HEIGHT, Math.max(MIN_DRAW, Math.ceil(height * scale))),
     },
   };
 }
