@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { SKILL_VERSION_HEADER } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, SKILL_VERSION_HEADER } from '@10db/contracts';
 import { TendbError } from './errors';
 
 export interface Connection {
@@ -85,6 +85,8 @@ export function httpApi(
         method,
         headers: {
           authorization: `Bearer ${conn.token}`,
+          // The skill acts for an agent, never the builder, though it holds the window's token.
+          [ANSWERER_HEADER]: Answerer.Agent,
           ...(skillVersion === null ? {} : { [SKILL_VERSION_HEADER]: skillVersion }),
           ...sent.headers,
         },

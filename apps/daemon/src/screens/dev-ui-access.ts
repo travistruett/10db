@@ -92,6 +92,7 @@ export const DEV_UI_READS: readonly string[] = [
   '/settings/agent-skill',
   '/agent-skill',
   '/settings/lane-permissions',
+  '/settings/inbox-delegation',
   '/settings/self-update',
   '/settings/codex-features',
   '/decisions/:id/provenance',
