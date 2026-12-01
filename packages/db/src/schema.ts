@@ -1,6 +1,7 @@
 import type {
   TaskAttachmentId,
   TaskAttachmentKind,
+  TaskLinkId,
   AaModelDto,
   AcceptanceDetail,
   WatchpointDetail,
@@ -2025,6 +2026,25 @@ export const taskAttachments = sqliteTable(
     uniqueIndex('task_attachments_task_sha_idx').on(t.taskId, t.sha256),
     uniqueIndex('task_attachments_task_name_idx').on(t.taskId, t.name),
   ],
+);
+
+/**
+ * A file or folder linked to a task: only its path is kept, never a copy, and every session on the task
+ * reads what is there then. A task names a path once.
+ */
+export const taskLinks = sqliteTable(
+  'task_links',
+  {
+    id: text('id').$type<TaskLinkId>().primaryKey(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    /** The absolute path, as written when it was linked. */
+    path: text('path').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('task_links_task_path_idx').on(t.taskId, t.path)],
 );
 
 /** A chat (sessions spec §7.1): a tab of its own over a conversation, until Do it hands it to a task. */

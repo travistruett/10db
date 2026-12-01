@@ -280,6 +280,12 @@ export const McpToolInputs = {
     riskTags: z.array(z.enum(['security', 'auth', 'migration', 'dependency'])).optional(),
     /** Set when the work must join a batch that is already running; a person decides that. */
     joinsRunningBatch: z.boolean().optional(),
+    needsFiles: z
+      .boolean()
+      .optional()
+      .describe(
+        'For a new task: true when what you need is files only the builder has (a spec, an export, screenshots) rather than new work. Say in the body which files. The card then offers Attach Files, and what the builder attaches is placed read-only in .10db/attachments/ in your copy, with no permission card. Carry on with what you can meanwhile.',
+      ),
     prerequisite: z
       .boolean()
       .optional()
