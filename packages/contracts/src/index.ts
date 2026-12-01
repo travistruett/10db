@@ -44,6 +44,7 @@ export * from './eval-coverage';
 export * from './hazard-assessment';
 export * from './human-touch';
 export * from './inbox-card-types';
+export * from './inbox-delegation';
 export * from './lane-browser';
 export * from './inbox-page';
 export * from './inbox-rows';

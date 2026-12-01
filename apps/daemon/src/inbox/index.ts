@@ -5,6 +5,7 @@ export {
   raiseDockerOnNote,
 } from './docker-card';
 export { createCreditsCard } from './credits-card';
+export { readDelegation, setDelegation } from './delegation';
 export { createJudgeOutageCard } from './judge-outage-card';
 export {
   AutoCeilingChoice,

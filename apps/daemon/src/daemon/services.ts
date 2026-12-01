@@ -223,7 +223,9 @@ import { hazardAssessmentDto, type HazardAssessor } from '../hazards';
 import {
   createActivityActions,
   earlierMcpApproval,
+  readDelegation,
   requestMcpApproval,
+  setDelegation,
   withdrawStartHoldCard,
   type InboxService,
 } from '../inbox';
@@ -1237,6 +1239,10 @@ export function createServices(deps: {
       });
       return { autoMode };
     },
+    inboxDelegation: () => ({ delegation: readDelegation(db, deps.state.now()) }),
+    setInboxDelegation: (input) => ({
+      delegation: deps.state.write((ctx) => setDelegation(ctx, input.delegation)),
+    }),
     eventsHead: () => latestEventSeq(db),
     listNetworkHosts(projectId) {
       getProject(db, projectId);

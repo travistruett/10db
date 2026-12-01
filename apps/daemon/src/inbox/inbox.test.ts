@@ -51,6 +51,7 @@ import {
   foundHostFile,
   listNetworkHosts,
   removeNetworkHost,
+  SECRET_READ_KEY,
   storableRule,
 } from '../permissions';
 import {
@@ -1873,6 +1874,8 @@ describe('permission broker in a sandboxed lane', () => {
     const denied = decide(request('Read', { file_path: env }));
     await settle();
     expect(onlyOpenCard().body).toBe(env);
+    // The marker keeps the card the builder's alone, delegation or not.
+    expect(onlyOpenCard().detail?.[SECRET_READ_KEY]).toBe(true);
     inbox.answer(onlyOpenCard().id, { choice: 'deny' });
     expect((await denied).behavior).toBe('deny');
     expect(readdirSync(reads)).toEqual([]);

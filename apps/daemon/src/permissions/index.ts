@@ -14,6 +14,7 @@ export {
   allowedWritesIn,
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
+  SECRET_READ_KEY,
 } from './expected-write';
 export { mcpGrantRules, mcpServerPattern, mcpToolGrant } from './mcp-server-rule';
 export { laneAutoMode, setLaneAutoMode } from './lane-auto-mode';
@@ -32,6 +33,7 @@ export {
   allowedToolsFor,
   baseAllowedTools,
   commandPrefix,
+  isReadTool,
   matchesAllowedTool,
   matchPermissionRule,
   storableRule,

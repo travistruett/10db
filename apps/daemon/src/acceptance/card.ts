@@ -5,8 +5,8 @@ import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
-  Answerer,
   foundNote,
+  isBuildersAnswer,
   InboxKind,
   InboxState,
   type InboxAnswer,
@@ -176,14 +176,14 @@ export function raiseAcceptanceCard(
 
 /**
  * The criteria the builder accepted without proof, as they stood: those an answered acceptance card of the workstream
- * listed as open. Only the builder's own answer counts; an answer an agent or a rule gave accepts nothing. One stored
- * before answers named who gave them has no answerer and counts, since the builder was the only one who could answer then.
+ * listed as open. Only the builder's answer counts (`isBuildersAnswer`): their own, or an agent's they delegated the
+ * card to. Any other answer an agent or a rule gave accepts nothing.
  */
 export function acceptedCriteria(db: DbReader, workstreamId: WorkstreamId): Set<string> {
   const accepted = new Set<string>();
   for (const card of answeredItemsForWorkstream(db, workstreamId, InboxKind.Acceptance)) {
     if (card.answer?.choice !== AcceptanceChoice.Accept) continue;
-    if (card.answer.answerer !== undefined && card.answer.answerer !== Answerer.Builder) continue;
+    if (!isBuildersAnswer(card.answer)) continue;
     const detail = AcceptanceDetail.safeParse(card.detail);
     if (!detail.success) continue;
     for (const c of detail.data.criteria)

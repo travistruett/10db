@@ -54,8 +54,10 @@ import {
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
   foundHostFile,
+  isReadTool,
   matchPermissionRule,
   mcpToolGrant,
+  SECRET_READ_KEY,
   storableRule,
 } from '../permissions';
 import { takeFoundHostsReading } from '../registries';
@@ -297,7 +299,6 @@ const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-const READ_FAMILY: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']);
 /** The Monitor input keys a card-free call may carry; any other (`ws`, or one added later) cards. */
 const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
 
@@ -375,6 +376,8 @@ interface Ask {
    * project grant does. The one yes that is remembered is this exact call, for this session.
    */
   readonly chatOnce?: boolean;
+  /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
+  readonly secret?: boolean;
 }
 
 /** Why an unattended lane skipped what would have been a card, by kind; null where the kind says it. */
@@ -756,6 +759,7 @@ export function createPermissionBroker(
         ...editDetail(req, ask),
         ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
         ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
+        ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
         ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
         ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
       },
@@ -1000,11 +1004,14 @@ export function createPermissionBroker(
     const [first] = asking;
     if (first === undefined && !req.escalated) return { behavior: 'allow' };
     const body = asking.length > 1 ? asking.join('\n') : undefined;
+    const secret =
+      req.toolName === 'Read' && asking.some((path) => isSecretOnCard(path, sandbox.fileAccess));
     return {
       summary: first ?? summarize(req),
       ...(body === undefined ? {} : { body }),
       realPaths: asking,
       kind: SkipKind.ReadOutside,
+      ...(secret ? { secret } : {}),
     };
   }
 
@@ -1113,7 +1120,7 @@ export function createPermissionBroker(
     let verdict: ToolDecision | Ask | null = null;
     if (req.toolName === 'Bash') verdict = judgeBash(req, sandbox);
     else if (req.toolName === 'Monitor') verdict = judgeMonitor(req, sandbox);
-    else if (READ_FAMILY.has(req.toolName)) verdict = judgeRead(req, sandbox);
+    else if (isReadTool(req.toolName)) verdict = judgeRead(req, sandbox);
     else if (isEditTool(req.toolName)) verdict = judgeEdit(req, sandbox);
     if (verdict === null) return askPermission(req, null, noted);
     if (isDecision(verdict)) {

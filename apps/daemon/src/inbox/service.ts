@@ -88,12 +88,19 @@ import {
   type WriteContext,
   insertTrustGrant,
   applyWatchpointProposal,
+  BUILDER_HANDLE,
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { applyPrincipleCard, proposeStandingRules, recordAnswerDecision } from '../knowledge';
 import type { Logger } from '../log';
-import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
+import {
+  ESCALATED_KEY,
+  EXACT_WRITE_KEY,
+  isReadTool,
+  mcpGrantRules,
+  storableRule,
+} from '../permissions';
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
 import {
@@ -104,6 +111,7 @@ import {
   type StoredTier,
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
+import { delegableKindOf, delegationCovers, readDelegation } from './delegation';
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
 import {
@@ -558,13 +566,48 @@ function applyMcpServerChoice(ctx: WriteContext, item: InboxItemDto, answer: Inb
   });
 }
 
+/** How a refusal of an agent's answer to a delegable kind says the builder can hand it over. */
+const DELEGATE_HINT = ', unless they let an agent answer these in Settings › Lane Permissions';
+
+/** A permission card for one of the read tools, plain or not. */
+function isReadCard(item: InboxItemDto): boolean {
+  const toolName = item.detail?.['toolName'];
+  return typeof toolName === 'string' && isReadTool(toolName);
+}
+
+/** An agent's answer for the builder is posted to Activity on the card's task, or its project when it has none. */
+function postDelegatedAnswerNotice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): void {
+  const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId: item.projectId,
+    taskId,
+    key: `delegated-answer:${item.id}`,
+    tone: 'info',
+    line: `An agent answered for you: ${item.title}: ${answer.choice}`,
+    body: [
+      'You let a coordinating agent answer this kind of card in Settings › Lane Permissions.',
+      ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+    ].join('\n'),
+  });
+}
+
 /**
  * A permission card's choice becomes rules in the answer's own transaction, so the choice holds even
  * when the asking session was parked before the builder answered. A Bash command with no storable
  * prefix, and a sandboxed file path that holds a glob character, get no rule: the choice then
  * behaves as allow-once.
  */
-function applyPermissionChoice(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void {
+function applyPermissionChoice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+  answerer: Answerer,
+): void {
   const toolName = item.detail?.['toolName'];
   const summary = item.detail?.['summary'];
   if (typeof toolName !== 'string' || typeof summary !== 'string') return;
@@ -603,7 +646,8 @@ function applyPermissionChoice(ctx: WriteContext, item: InboxItemDto, answer: In
       question: `Allow ${rule.toolName}${rule.pattern ? ` (${rule.pattern})` : ''} in this project?`,
       choice: 'Always allow',
       rationale: answer.note ?? 'Allowed for the project from the inbox',
-      decidedBy: 'me',
+      // An agent's delegated answer is still its own decision: the builder only let it answer.
+      decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
       scope: 'project',
       area: null,
       sourceId,
@@ -1008,6 +1052,23 @@ export function createInboxService(deps: {
     answer(id, raw, answerer = Answerer.Builder) {
       const answer = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
+      // An agent answers for the builder only on a kind they delegated, while it lasts.
+      const onBehalf =
+        answerer === Answerer.Agent &&
+        delegationCovers(readDelegation(deps.state.db, deps.state.now()), current);
+      if (
+        current.kind === InboxKind.Permission &&
+        current.state === InboxState.Open &&
+        answerer !== Answerer.Builder &&
+        !onBehalf &&
+        answer.choice !== PermissionChoice.Deny &&
+        isReadCard(current)
+      )
+        throw new InboxAnswerRefused(
+          delegableKindOf(current) === null
+            ? 'Only the builder can allow this read: a judge, a limit or the checkout’s secret is behind it'
+            : `Only the builder can allow a read outside the copy${DELEGATE_HINT}`,
+        );
       const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
       if (flagActed) {
         if (
@@ -1035,10 +1096,11 @@ export function createInboxService(deps: {
         // Accepting a criterion without proof, or dropping it, lowers the bar: only the builder does either.
         if (
           (answer.choice === AcceptanceChoice.Accept || answer.choice === AcceptanceChoice.Drop) &&
-          answerer !== Answerer.Builder
+          answerer !== Answerer.Builder &&
+          !onBehalf
         )
           throw new InboxAnswerRefused(
-            'Only the builder can accept a criterion without proof or drop it',
+            `Only the builder can accept a criterion without proof or drop it${DELEGATE_HINT}`,
           );
       }
       if (current.kind === InboxKind.Watchpoint && current.state === InboxState.Open) {
@@ -1092,7 +1154,7 @@ export function createInboxService(deps: {
           parks || (item.kind !== InboxKind.Question && item.kind !== InboxKind.Permission);
         let updated = updateInboxItem(ctx, id, {
           state: closesDirectly ? InboxState.Resolved : InboxState.Answered,
-          answer: { ...answer, answerer },
+          answer: { ...answer, answerer, ...(onBehalf ? { onBehalfOf: Answerer.Builder } : {}) },
         });
         if (!parks && item.kind === InboxKind.Question) {
           // Inside this transaction: an area the project lacks refuses the answer and the card stays open.
@@ -1107,7 +1169,9 @@ export function createInboxService(deps: {
         }
         if (item.kind === InboxKind.Feedback)
           deps.onFeedbackAnswerInWrite?.(ctx, updated, feedbackChoiceOf(answer));
-        if (item.kind === InboxKind.Permission) applyPermissionChoice(ctx, updated, answer);
+        if (item.kind === InboxKind.Permission)
+          applyPermissionChoice(ctx, updated, answer, answerer);
+        if (onBehalf) postDelegatedAnswerNotice(ctx, updated, answer);
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);
