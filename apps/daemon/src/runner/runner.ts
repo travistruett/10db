@@ -209,6 +209,7 @@ import {
   getSession,
   recordCrossing,
   usageOfOtherSessions,
+  listTaskAttachments,
 } from '@10db/db';
 import {
   BACKGROUND_DONE_NUDGE,
@@ -216,6 +217,7 @@ import {
   briefedFromHandoff,
   buildContextPack,
   buildSessionPrompt,
+  type AttachmentsBrief,
   changeUnderReviewBrief,
   compactionReinjection,
   contextPackedEvent,
@@ -238,6 +240,7 @@ import {
   snapshotSection,
   type LinearSnapshot,
 } from '../linear';
+import { placeAttachments } from '../attachments';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
 import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
@@ -3915,6 +3918,24 @@ export function createRunner(opts: RunnerOptions): Runner {
       lanePermissionMode !== null && sessionJudge === JudgeKind.Tendb
         ? 'default'
         : lanePermissionMode;
+    // The task's attached files go into the copy before anything reads what it holds, so the judge counts them
+    // as there before the session. A failure is said in the brief, and the session still starts.
+    const attachmentRows = listTaskAttachments(db, task.id);
+    let attachments: AttachmentsBrief | undefined;
+    if (attachmentRows.length > 0) {
+      try {
+        attachments = { placed: await placeAttachments(checkout, attachmentRows), failed: null };
+      } catch (err) {
+        opts.logger.warn({ workstreamId: id, err }, "could not place the task's attached files");
+        attachments = {
+          placed: [],
+          failed: {
+            count: attachmentRows.length,
+            reason: err instanceof Error ? err.message : String(err),
+          },
+        };
+      }
+    }
     // What the checkout held before this session, so 10db's judge tells it from what the session makes.
     const preExistingRead =
       laneSession === null || !tendbReady
@@ -4131,6 +4152,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const prompt = buildSessionPrompt({
       provider,
       linearIssue: linearIssue === null ? null : snapshotSection(linearIssue),
+      ...(attachments === undefined ? {} : { attachments }),
       brief: opts.laneBrief ?? LaneBrief.Full,
       inPass: pass !== null,
       attended: policy.attended,

@@ -297,6 +297,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     dropShapeProposal: track('dropShapeProposal'),
     addShapeFile: track('addShapeFile'),
     postTaskMessage: track('postTaskMessage'),
+    addTaskAttachment: track('addTaskAttachment'),
+    listTaskAttachments: () => [],
     stopPage: track('stopPage'),
     taskLinearPosts: () => ({ link: null, followUpOf: null, posts: [] }),
     taskScreens: track('taskScreens'),

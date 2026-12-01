@@ -126,6 +126,8 @@ import {
   SelfUpdateInput,
   SelfUpdateWaitInput,
   SHAPE_FILE_MAX_BYTES,
+  ATTACHMENT_MAX_BYTES,
+  AttachmentQuery,
   OneWayPathsDto,
   PassId,
   PassJoinRequest,
@@ -457,12 +459,22 @@ const TASK_THREAD_PATH = /^\/tasks\/[^/]+\/thread(\/redo)?$|^\/conversations\/[^
 // A builder's message carries its pictures in the one request, and a little over so the service can
 // name the limit.
 const messageBodyLimit = bodyLimit({ maxSize: TASK_MESSAGE_PICTURES_MAX_BYTES + 1024 * 1024 });
+const ATTACHMENT_PATH = /^\/tasks\/[^/]+\/attachments$/;
+// An attached file streams to disk and is counted as it goes (`receiveToPart`), so this limit reads only
+// the length a request declares; Hono's would hold an undeclared body in memory whole.
+const attachmentBodyLimit: MiddlewareHandler = async (c, next) => {
+  if (Number(c.req.header('content-length') ?? '0') > ATTACHMENT_MAX_BYTES + 1024)
+    throw new HTTPException(413, { message: 'The file is over the limit of 100 MB' });
+  await next();
+};
 const limitBody: MiddlewareHandler = (c, next) =>
   (SHAPE_FILE_PATH.test(c.req.path)
     ? fileBodyLimit
     : TASK_THREAD_PATH.test(c.req.path)
       ? messageBodyLimit
-      : bodyLimiter)(c, next);
+      : ATTACHMENT_PATH.test(c.req.path)
+        ? attachmentBodyLimit
+        : bodyLimiter)(c, next);
 
 /** A builder's message as a multipart form: a `text` part and a `picture` part for each picture. */
 const TaskMessageForm = z.object({
@@ -2738,6 +2750,24 @@ export function createApp(deps: ApiDeps) {
           201,
         );
       },
+    )
+    // A task's attached files: the body is the file's bytes, streamed to disk, never read whole.
+    .post(
+      '/tasks/:taskId/attachments',
+      validator('query', (value): AttachmentQuery => AttachmentQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.addTaskAttachment(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('query').name,
+            // No body is an empty file, which the service refuses by name.
+            c.req.raw.body ?? new Blob([]).stream(),
+          ),
+          201,
+        ),
+    )
+    .get('/tasks/:taskId/attachments', (c) =>
+      c.json(deps.services.listTaskAttachments(TaskId.parse(c.req.param('taskId')))),
     )
     .post('/tasks/:taskId/stop', async (c) => {
       await deps.services.stopPage(TaskId.parse(c.req.param('taskId')));

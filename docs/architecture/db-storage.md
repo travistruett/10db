@@ -238,3 +238,14 @@ these stores. Add a line here when a migration adds or changes a store.
   `setProjectIcon` (`store/projects.ts`) sets or clears the column with `updated_at` and emits `project.changed` in
   the same write; `countProjectsWithIcon` says how many projects still use a sha, so the daemon removes a file only
   once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.
+
+## Task attachments
+
+- Task attachments, migration 0136 (generated, additive: a new table and its two unique indexes, nothing on an
+  existing table): `task_attachments` holds a file attached to a task (`name`, `media_type` a
+  `TaskAttachmentKind`, `size`, `sha256`, `stored_path`, a one-line `description`, `created_at`). Unique on
+  (`task_id`, `sha256`) and (`task_id`, `name`). The bytes are not in the database: they are
+  `<dataDir>/tasks/<id>/files/<sha256><ext>`, the store a task's pasted pictures share. `insertTaskAttachment`
+  (`store/task-attachments.ts`) answers the row the task already holds for the same hash, else writes one under a
+  name none of its files holds (`stem-2.ext`); `listTaskAttachments` reads a task's rows oldest first. The daemon
+  side is `apps/daemon/src/attachments`.

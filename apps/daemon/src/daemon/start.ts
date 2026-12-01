@@ -365,6 +365,7 @@ import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
 import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
 import { createAgentSkill, type AgentSkillPlacement } from '../agent-skill';
+import { addTaskAttachment, taskAttachments } from '../attachments';
 import { createKeepAwake, systemCaffeinate, type CaffeinateSpawner } from '../keep-awake';
 import {
   capacitySettings,
@@ -3744,6 +3745,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     preview: previewNow,
     daemonPort: () => listenPort,
     thread,
+    attachments: {
+      addTaskAttachment: (taskId, name, body) =>
+        addTaskAttachment({ state, dataDir: opts.dataDir }, taskId, name, body),
+      listTaskAttachments: (taskId) => taskAttachments(db, taskId),
+    },
     knowledge: createKnowledgeServices({
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,

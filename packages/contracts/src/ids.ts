@@ -80,6 +80,7 @@ const ID_SCHEMAS = {
   EvalSweep: idSchema(['esw'], 'EvalSweepId'),
   ReviewLink: idSchema(['rl'], 'ReviewLinkId'),
   ReviewGeneration: idSchema(['rg'], 'ReviewGenerationId'),
+  TaskAttachment: idSchema(['att'], 'TaskAttachmentId'),
 } as const;
 
 const ID_PREFIX = {
@@ -145,6 +146,7 @@ const ID_PREFIX = {
   EvalSweep: 'esw',
   ReviewLink: 'rl',
   ReviewGeneration: 'rg',
+  TaskAttachment: 'att',
 } as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -293,6 +295,8 @@ export const ReviewLinkId = ID_SCHEMAS.ReviewLink;
 export type ReviewLinkId = IdOf<'ReviewLink'>;
 export const ReviewGenerationId = ID_SCHEMAS.ReviewGeneration;
 export type ReviewGenerationId = IdOf<'ReviewGeneration'>;
+export const TaskAttachmentId = ID_SCHEMAS.TaskAttachment;
+export type TaskAttachmentId = IdOf<'TaskAttachment'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;

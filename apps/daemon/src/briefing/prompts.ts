@@ -23,6 +23,7 @@ import {
 } from '@10db/contracts';
 import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
 import { isOutsideCopy } from '../sandbox';
+import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
 import { failedSteps } from './failed-steps';
 import { LaneBrief } from './lane-brief';
 import { renderMockups, renderPlanContext, renderPlanIndex } from './plan-context-text';
@@ -131,6 +132,8 @@ export interface PromptInput {
   } | null;
   /** The task's linked Linear issue as 10db read it for this attempt, or why it could not; null for no link. */
   readonly linearIssue?: string | null;
+  /** The task's attached files as placed in the session's copy; absent for a task with none. */
+  readonly attachments?: AttachmentsBrief;
   /** The session runs in the lane sandbox, which loads no repo settings and blocks paths outside its profile. */
   readonly sandboxed?: boolean;
   /** Calls the builder denied for this workstream, in any of its sessions; every session is told. */
@@ -1223,6 +1226,7 @@ export function buildSessionPrompt(input: PromptInput): string {
     'Acceptance criteria:',
     bullets(input.task.acceptanceCriteria),
     ...(input.linearIssue ? ['', input.linearIssue] : []),
+    ...attachmentsSection(input.attachments),
     ...planBlock(input.contextPack.plan, brief),
     ...renderMockups(input.contextPack.mockups),
     '',

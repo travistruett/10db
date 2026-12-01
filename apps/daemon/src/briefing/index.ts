@@ -19,6 +19,7 @@ export {
   RESULT_NUDGE,
   type TakenWhileQueued,
 } from './prompts';
+export type { AttachmentsBrief } from './attachments-text';
 export { changeUnderReviewBrief } from './change-under-review';
 export { failedSteps } from './failed-steps';
 export { LaneBrief } from './lane-brief';

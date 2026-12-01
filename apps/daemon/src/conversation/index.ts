@@ -26,6 +26,8 @@ export { keepPdfText, pdfTextPath } from './pdf-text';
 export { keepBuilderMessage, type PastedFile } from './intake';
 export { buildThreadDigest, builderMessageText, FRESH_SESSION_NOTICE } from './lane-text';
 export { keepPicture, keptPicturePath, readConversationPicture } from './pictures';
+export { settleKept, type KeptFile } from './kept-file';
+export { receiveToPart, type ReceivedPart } from './kept-stream';
 export { taskFilesDir } from './task-files';
 export { createTaskThread, type TaskThread } from './task-thread';
 export { readImageHeader, readImageSize } from './image-check';

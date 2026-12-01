@@ -280,6 +280,7 @@ import type {
   StakeholderSendDto,
   StakeholderTimersDto,
   TaskMessageDto,
+  TaskAttachmentDto,
   TaskPictureKind,
   TaskScreenId,
   TaskScreensDto,
@@ -689,6 +690,18 @@ export interface ApiServices extends PlanRecordServices {
     },
     opts?: { readonly redo?: boolean },
   ): Promise<TaskMessageDto>;
+  /**
+   * Attaches a file to a task, streamed from `body`, and answers its row: the one the task already holds
+   * for the same bytes, or a new one. Throws NotFoundError for an unknown task and InvalidError, naming the
+   * file and why, for one refused (a kind 10db can't check, a secret, over 100 MB); a refusal keeps nothing.
+   */
+  addTaskAttachment(
+    taskId: TaskId,
+    name: string,
+    body: ReadableStream<Uint8Array>,
+  ): Promise<TaskAttachmentDto>;
+  /** A task's attached files, oldest first. */
+  listTaskAttachments(taskId: TaskId): TaskAttachmentDto[];
   /**
    * Stops the running turn of a page of an open Workbench pass, keeping its work and raising nothing;
    * a page with no running turn is left as it is. Refused (409) for a task no open pass holds.

@@ -1,4 +1,6 @@
 import type {
+  TaskAttachmentId,
+  TaskAttachmentKind,
   AaModelDto,
   AcceptanceDetail,
   WatchpointDetail,
@@ -1968,6 +1970,34 @@ export const conversationFiles = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [index('conversation_files_conversation_idx').on(t.conversationId, t.createdAt, t.id)],
+);
+
+/**
+ * A file attached to a task, kept by its hash in the task's files directory and placed read-only in each of
+ * its lanes' copies. A task holds one file per hash and one per name.
+ */
+export const taskAttachments = sqliteTable(
+  'task_attachments',
+  {
+    id: text('id').$type<TaskAttachmentId>().primaryKey(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    name: text('name').notNull(),
+    mediaType: text('media_type').$type<TaskAttachmentKind>().notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    /** Where the daemon keeps it, under the data directory. */
+    storedPath: text('stored_path').notNull(),
+    /** One line saying what it is, for the brief. */
+    description: text('description').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('task_attachments_task_sha_idx').on(t.taskId, t.sha256),
+    uniqueIndex('task_attachments_task_name_idx').on(t.taskId, t.name),
+  ],
 );
 
 /** A chat (sessions spec §7.1): a tab of its own over a conversation, until Do it hands it to a task. */

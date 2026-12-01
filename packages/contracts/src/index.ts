@@ -123,6 +123,7 @@ export * from './skipped-actions';
 export * from './task-screens';
 export * from './task-session';
 export * from './task-thread';
+export * from './task-attachments';
 export * from './team';
 export * from './trust';
 export * from './trust-policy';

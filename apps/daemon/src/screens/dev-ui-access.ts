@@ -11,6 +11,8 @@ export const DEV_UI_READS: readonly string[] = [
   ...RENDER_READS.map((r) => r.route),
   '/tasks/:taskId/screens',
   '/tasks/:taskId/linear-posts',
+  // A task's attached files as rows: names, sizes and one-line descriptions. A database read.
+  '/tasks/:taskId/attachments',
   '/screens/:screenId',
   '/tasks/:taskId/design-checks',
   '/design-checks/:checkId/mockup',

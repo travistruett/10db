@@ -430,6 +430,8 @@ export function createServices(deps: {
   readonly planRecord: PlanRecordServices;
   readonly knowledge: KnowledgeApiServices;
   readonly thread: TaskThread;
+  /** A task's attached files: kept by their hash and checked for secrets. */
+  readonly attachments: Pick<ApiServices, 'addTaskAttachment' | 'listTaskAttachments'>;
   readonly pictures: Pictures;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
@@ -1368,6 +1370,7 @@ export function createServices(deps: {
     ...deps.planRecord,
     ...deps.knowledge,
     ...deps.thread,
+    ...deps.attachments,
     taskLinearPosts: (taskId) => {
       const found = linearLinkOf(db, taskId);
       return {
