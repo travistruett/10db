@@ -39,13 +39,6 @@
       "minimum": 1,
       "maximum": 6
     },
-    "whenBusy": {
-      "type": "string",
-      "enum": [
-        "stop_turns",
-        "wait"
-      ]
-    },
     "firstMessage": {
       "type": "string",
       "minLength": 1,

@@ -38,10 +38,10 @@ import { CardTier, decidedByBuilder } from '../inbox';
 
 // Workbench spec §5.3, D24, calls 34 and 35: a pass may open on a pass that has closed and not
 // settled, and stacks on it: the same return branch, its start at the closed pass's tip, its pull
-// request based on the closed pass's branch while that one's is open. The closed pass's Move card
-// and realignment wait while the stacked pass is open or closing.
+// request based on the closed pass's branch while that one's is open. The closed pass settles when its
+// pull request merges, after the stacked pass has followed the merge.
 
-/** The fold key of a closed pass's one Move card. */
+/** The fold key of the Move card an earlier build raised for a closed pass, still withdrawn when it is found. */
 export const passMoveKey = (passId: PassId): string => `pass-move:${passId}`;
 
 /** The fold key of a stacked pass's Retarget card. */
@@ -91,30 +91,48 @@ export function passBelow(
 }
 
 /**
- * Read before the write that opens a pass at `startSha`: the pass it will stack on (`passBelow`), or
- * null. On a `local` project only one whose branch's tip `startSha` holds: a folder whose branch was
- * moved off that pass carries none of its work, and its record pull request is no base for this one.
+ * Read before the write that opens a pass: the commit it starts at and the pass it stacks on, or null.
+ * Only refs are read, as last fetched; the cut fetches the base and moves the start to what it finds.
+ * On a pull request project a pass stacks on the newest closed, unsettled one and starts at that pass's
+ * branch tip, else at origin's base. On a `local` project it starts at the local base and stacks only
+ * on a pass whose branch's tip that base holds: a base that was moved off that pass carries none of its
+ * work, and its record pull request is no base for this one. The start is null when the project's base
+ * branch is nowhere to read.
  */
 export async function stackTarget(
   ctx: Pick<DeliveryContext, 'state' | 'git'>,
   projectId: ProjectId,
-  startSha: string,
-): Promise<PassId | null> {
+): Promise<{ readonly target: PassId | null; readonly start: string | null }> {
   const db = ctx.state.db;
-  const below = passBelow(db, projectId);
-  if (below === undefined) return null;
   const project = getProject(db, projectId);
-  if (project.delivery === Delivery.PullRequest) return below.id;
-  const branch = getBatch(db, below.batchId).branch;
-  const tip = branch === null ? null : await ctx.git.branchTip(project.repoPath, branch);
-  return tip !== null && (await ctx.git.isAncestor(project.repoPath, tip, startSha))
-    ? below.id
-    : null;
+  const below = passBelow(db, projectId);
+  const tipOf = async (pass: PassDto): Promise<string | null> => {
+    const branch = getBatch(db, pass.batchId).branch;
+    return branch === null ? null : ctx.git.branchTip(project.repoPath, branch);
+  };
+  if (project.delivery === Delivery.PullRequest) {
+    const under = below === undefined ? null : await tipOf(below);
+    if (below !== undefined && under !== null) return { target: below.id, start: under };
+    return {
+      target: null,
+      start:
+        (await ctx.git.trackingTip(project.repoPath, project.baseBranch)) ??
+        (await ctx.git.branchTip(project.repoPath, project.baseBranch)),
+    };
+  }
+  const start = await ctx.git.branchTip(project.repoPath, project.baseBranch);
+  if (below === undefined || start === null) return { target: null, start };
+  const tip = await tipOf(below);
+  return {
+    target:
+      tip !== null && (await ctx.git.isAncestor(project.repoPath, tip, start)) ? below.id : null,
+    start,
+  };
 }
 
 /**
  * In the write that opens pass `passId`: the pass it stacks on, `target` from `stackTarget` while it
- * is still the one `passBelow` names, recorded as `stacked_on`; that pass's Move card waits while the
+ * is still the one `passBelow` names, recorded as `stacked_on`; that pass settles after the
  * new one is open (`subscribePassSettles`). Answers that pass, or undefined.
  */
 export function stackOn(
@@ -193,7 +211,7 @@ export async function followStackedMerge(
         });
       });
   }
-  ctx.state.write((w) => settlePass(w, below.id, 'realigned'));
+  ctx.state.write((w) => settlePass(w, below.id, 'merged'));
   withdraw(ctx.state, ctx.inbox, below.projectId, [passMoveKey(below.id)]);
 }
 
@@ -209,31 +227,14 @@ async function takeBase(
   const batch = getBatch(ctx.state.db, above.batchId);
   const branch = batch.branch;
   if (branch === null) return;
-  const before = await ctx.git.branchTip(project.repoPath, branch);
   const merged = await ctx.git.mergeKeepingTree({
+    // The project's checkout, not the copy: the pass above may have closed and its copy gone. The tree is
+    // unchanged and the swap names the old tip, so a copy that still stands keeps a matching index.
     repo: project.repoPath,
     branch,
     theirs: base,
     message: `Merge ${batch.baseBranch}, which holds pass "${below.name}", into ${branch}`,
   });
-  // A stacked pass that has closed left its return branch at its tip: the branch follows the merge,
-  // whose tree is the same, so its realignment still finds it at the tip. A rerun after a crash
-  // between the two finds the branch merged already: only a merge whose second parent is the base,
-  // as 10db's is, is followed, from its first parent. Not while a pass is stacked on the closed one:
-  // that pass's close moves the return branch from its own start, which is this tip.
-  if (above.state === PassState.Closed && stackedAbove(ctx.state.db, above) === undefined) {
-    const parent = (n: 1 | 2) =>
-      ctx.git.commitAt(project.repoPath, `${merged.sha}^${String(n)}`).catch(() => null);
-    const from =
-      merged.kind === 'merged' ? before : (await parent(2)) === base ? await parent(1) : null;
-    if (from !== null)
-      await ctx.git.moveBranchCas({
-        repo: project.repoPath,
-        branch: above.returnBranch,
-        to: merged.sha,
-        expect: from,
-      });
-  }
   const pushed = await ctx.git.trackingTip(project.repoPath, branch);
   if (pushed !== null && pushed !== merged.sha)
     await pushBranch(ctx, batch, project, branch, signal);

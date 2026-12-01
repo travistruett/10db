@@ -80,7 +80,6 @@ import { withdrawCard } from '../inbox';
 import { refuseArchived } from '../projects';
 import type { FolderHold, ServeResult } from '../folder-hold';
 import type { Logger } from '../log';
-import type { PendingOpens } from '../pass';
 import { chatFolder } from './hooks';
 import type { ChatWorkService } from './work-service';
 import { chatWorkCardKey } from './work-card';
@@ -111,15 +110,10 @@ export class ChatArchiveWarning extends ConflictError {
 
 /** What a message to an archived chat is refused with. */
 export const CHAT_ARCHIVED = 'This session is archived.';
-/** What Redo and archive are refused with while a pass's open has stopped the chat's turn. */
-export const PASS_OPENING =
-  'A pass is opening and has stopped this chat’s turn; try again once it has opened';
 /** What a send is refused with while Do It hands the chat's work to a task in a separate copy. */
 export const HANDING_OFF = 'This chat is handing its work to a task';
 /** What Show Plan is refused with on a chat whose work moved to a task. */
 export const SEALED_NO_PLAN = 'This session’s work moved to a task, so it has no Plan.';
-/** What Do It and archive are refused with while a pass waits to open for the chat. */
-export const PENDING_OPEN_FOR_CHAT = 'A pass is waiting to open for this chat; Cancel it first';
 /** What archive is refused with while the task a chat was handed to is unfinished. */
 export const HANDED_TASK_RUNNING = 'The task this session was handed to is still running';
 /** What a model change while a turn runs is refused with. */
@@ -220,14 +214,6 @@ export interface ChatService {
   carryOn(chatId: ChatId, text: string): void;
   /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
   post(conversationId: ConversationId, input: ChatMessageInput): ConversationItemRow;
-  /**
-   * Stops the chat's turn so a pass can open under it, keeping its queued messages parked: its starts stay
-   * held, its Stop answers at once and changes nothing, and Redo and archive are refused until the returned
-   * `release` runs, which lets what is queued run. Refused when the chat is already stopped for one.
-   */
-  stopForOpen(chatId: ChatId): Promise<() => void>;
-  /** Whether an open has stopped the chat's turn and not yet given its starts back. */
-  underWay(chatId: ChatId): boolean;
   /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
   seal(chatId: ChatId): Promise<void>;
   /**
@@ -249,8 +235,6 @@ export interface ChatServiceDeps {
   readonly state: StateStore;
   readonly engine: ExploreEngine;
   readonly folderHold: FolderHold;
-  /** A pass waiting to open names the chat that asked, and the chat can't be archived meanwhile. */
-  readonly pendingOpens: Pick<PendingOpens, 'get'>;
   readonly clock: Pick<Clock, 'now'>;
   readonly dataDir: string;
   /** Where each plan's folder lives, `<shapesDir>/<plan>`. */
@@ -292,8 +276,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       throw new InvalidError(MODEL_NOT_OFFERED);
   };
 
-  // Chats a pass's open has stopped, until it is done: Stop must not give back the starts it holds.
-  const stoppedForOpen = new Set<ChatId>();
   // The words a refused action gives while a session is moving to its branch.
   const MOVING_WORDS = 'Wait for the move to finish.';
   // Whether the chat has a worktree of its own that Archive removes: a branch session that still has one.
@@ -349,10 +331,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       setChatFullAccess(ctx, chat.id, on);
     });
     await engine.relocate(chat.conversationId);
-  };
-
-  const refuseWhileDoing = (chatId: ChatId): void => {
-    if (stoppedForOpen.has(chatId)) throw new ConflictError(PASS_OPENING);
   };
 
   // A chat sealed into a task of its own has nothing left to archive until that task ends: the tab it
@@ -489,11 +467,8 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       const archive = async (): Promise<ChatDto> => {
         const chat = getChat(state.db, id);
         if (chat.archivedAt !== null) return dtoOf(id);
-        refuseWhileDoing(id);
         if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
         refuseWhileHandedTaskRuns(chat);
-        if (deps.pendingOpens.get(chat.projectId)?.chatId === id)
-          throw new ConflictError(PENDING_OPEN_FOR_CHAT);
         // Refused before anything is stopped when more is at risk than the builder was told.
         await refuseUnwarned(chat, request);
         // The session ends first (a start cancelled, a turn stopped, a card withdrawn), so nothing it
@@ -565,9 +540,8 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     async stop(conversationId) {
       const chat = requireChat(conversationId);
-      // The turn is already stopping, and the open's hold on its starts is not Stop's to undo; a move holds
-      // them too, and finishes on its own.
-      if (stoppedForOpen.has(chat.id) || chat.workPlace === WorkPlace.Moving) return;
+      // A move holds the chat's starts, and finishes on its own.
+      if (chat.workPlace === WorkPlace.Moving) return;
       // The parked start is dropped by the stop; the hold on new starts goes with the wait.
       deps.folderHold.cancelWait(chat.id);
       await engine.stop(conversationId);
@@ -594,7 +568,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     async redo(conversationId, input, folder) {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
-      refuseWhileDoing(chat.id);
       if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
       deps.folderHold.cancelWait(chat.id);
       await engine.stop(conversationId);
@@ -619,29 +592,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     async seal(chatId) {
       const chat = getChat(state.db, chatId);
       await engine.seal(chat.conversationId);
-    },
-
-    underWay: (chatId) => stoppedForOpen.has(chatId),
-
-    async stopForOpen(chatId) {
-      const chat = getChat(state.db, chatId);
-      refuseWhileDoing(chatId);
-      stoppedForOpen.add(chatId);
-      // Starts are held first, so a chained or queued message parks instead of beginning a turn.
-      engine.holdStarts(chat.conversationId);
-      try {
-        deps.folderHold.cancelWait(chatId);
-        await engine.stop(chat.conversationId);
-        await engine.settled(chat.conversationId);
-      } catch (error) {
-        stoppedForOpen.delete(chatId);
-        engine.releaseStarts(chat.conversationId);
-        throw error;
-      }
-      return () => {
-        if (!stoppedForOpen.delete(chatId)) return;
-        engine.releaseStarts(chat.conversationId);
-      };
     },
 
     parkForFolder(chatId) {

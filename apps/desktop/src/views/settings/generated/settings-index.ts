@@ -135,6 +135,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"remote-access","kind":"row","label":"Test","description":"Asks the router for one signed request through the tunnel to this Mac."},
   {"section":"remote-access","kind":"row","label":"Tunnel"},
   {"section":"sessions","kind":"row","label":"Notify When a Chat Replies","description":"A notification with the reply's first line, while 10db is behind another app."},
+  {"section":"sessions","kind":"row","label":"Open Folders In","description":"Where Open in Editor opens a pass's copy."},
   {"section":"sessions","kind":"row","label":"Open Sessions In","description":"Where Open in Terminal continues a chat."},
   {"section":"sharing","kind":"card","label":"GitHub"},
   {"section":"sharing","kind":"card","label":"Slack"},

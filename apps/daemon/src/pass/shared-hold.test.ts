@@ -66,6 +66,8 @@ describe('grantSharedHold', () => {
         workstreamId: w.runOf(people),
         requests: [{ kind: ClaimKind.Area, name: 'src' }],
         leaseExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+        // Areas are exclusive within the pass's copy only.
+        areaScope: w.opened.batch.id,
       }),
     );
 

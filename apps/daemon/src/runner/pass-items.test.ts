@@ -86,11 +86,14 @@ async function openPage(
       pageCap: 4,
       returnBranch: 'main',
       startSha,
+      copyId: null,
+      copyState: 'gone',
+      teardownCommand: null,
+      teardownSha: null,
       branch,
       baseBranch: 'main',
       repo: null,
       taskIds: [t.id],
-      dirt: [],
     });
     const w = insertWorkstream(ctx, t.id, {
       batchId: opened.batch.id,
