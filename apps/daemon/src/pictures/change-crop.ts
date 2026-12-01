@@ -59,7 +59,7 @@ export function planCrop(
   canvasSize: { readonly width: number; readonly height: number },
   viewport: { readonly width: number; readonly height: number },
 ): CropPlan {
-  const canvas: Box = { x: 0, y: 0, ...canvasSize };
+  const canvas: Box = { x: 0, y: 0, width: canvasSize.width, height: canvasSize.height };
   const window = (top: number): Box => ({
     x: 0,
     y: Math.min(Math.max(0, top), Math.max(0, canvas.height - viewport.height)),
