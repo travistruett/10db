@@ -1,6 +1,5 @@
-import { realpathSync } from 'node:fs';
-import { request } from 'node:http';
 import { z } from 'zod';
+import { ContainerEngineError, distinctSockets, engineCall, isNoEngine } from './engine-call';
 import { isEqualOrUnder } from './protected-reads';
 
 /**
@@ -154,77 +153,14 @@ export interface ContainerEngine {
   stop(container: ListedContainer): Promise<void>;
 }
 
-/** What the engine could not do over its socket. */
-export class ContainerEngineError extends Error {
-  override readonly name = 'ContainerEngineError';
-}
-
 const LIST_PATH = '/containers/json';
-const inspectPath = (id: string): string => `/containers/${encodeURIComponent(id)}/json`;
+/** The engine's `GET /containers/{id}/json`. */
+export const inspectPath = (id: string): string => `/containers/${encodeURIComponent(id)}/json`;
 const stopPath = (id: string): string => `/containers/${encodeURIComponent(id)}/stop?t=5`;
-const LIST_TIMEOUT_MS = 3_000;
+/** How long a listing or an inspect may take. */
+export const LIST_TIMEOUT_MS = 3_000;
 /** The engine waits up to the `t=5` it is given before it kills a container. */
 const STOP_TIMEOUT_MS = 15_000;
-const MAX_BODY_BYTES = 8 * 1024 * 1024;
-/** Codes for a socket with no engine behind it, which is no failure: nothing can have started there. */
-const NO_ENGINE: ReadonlySet<string> = new Set(['ENOENT', 'ECONNREFUSED']);
-
-const errorCode = (error: unknown): string | undefined =>
-  error instanceof Error && 'code' in error && typeof error.code === 'string'
-    ? error.code
-    : undefined;
-
-/** One HTTP call over a unix socket: its status and body. */
-function call(
-  socket: string,
-  method: 'GET' | 'POST',
-  path: string,
-  timeoutMs: number,
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = request(
-      { socketPath: socket, method, path, headers: { host: 'docker' } },
-      (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        res.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > MAX_BODY_BYTES) req.destroy(new ContainerEngineError('answer too large'));
-          else chunks.push(chunk);
-        });
-        res.on('end', () => {
-          clearTimeout(timer);
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
-        });
-        res.on('error', reject);
-      },
-    );
-    const timer = setTimeout(() => {
-      req.destroy(new ContainerEngineError(`no answer in ${String(timeoutMs)} ms`));
-    }, timeoutMs);
-    timer.unref();
-    req.on('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    req.end();
-  });
-}
-
-/** Each socket once, by real path; a path that resolves to nothing is kept as written. */
-function distinctSockets(sockets: readonly string[]): string[] {
-  const byReal = new Map<string, string>();
-  for (const socket of sockets) {
-    let real = socket;
-    try {
-      real = realpathSync(socket);
-    } catch {
-      // No socket there now: the call says so.
-    }
-    if (!byReal.has(real)) byReal.set(real, socket);
-  }
-  return [...byReal.values()];
-}
 
 /** The engine behind `sockets`, the profile's own (`dockerAccess`). */
 export function socketEngine(sockets: readonly string[]): ContainerEngine {
@@ -234,19 +170,20 @@ export function socketEngine(sockets: readonly string[]): ContainerEngine {
       const failed: { socket: string; error: unknown }[] = [];
       for (const socket of distinctSockets(sockets)) {
         try {
-          const { status, body } = await call(socket, 'GET', LIST_PATH, LIST_TIMEOUT_MS);
+          const { status, bytes } = await engineCall(socket, 'GET', LIST_PATH, LIST_TIMEOUT_MS);
           if (status !== 200) throw new ContainerEngineError(`listing answered ${String(status)}`);
           // The engine's JSON is parsed by the schema in `parseContainerList`.
-          containers.push(...parseContainerList(JSON.parse(body) as unknown, socket));
+          containers.push(
+            ...parseContainerList(JSON.parse(bytes.toString('utf8')) as unknown, socket),
+          );
         } catch (error) {
-          const code = errorCode(error);
-          if (code === undefined || !NO_ENGINE.has(code)) failed.push({ socket, error });
+          if (!isNoEngine(error)) failed.push({ socket, error });
         }
       }
       return { containers, failed };
     },
     async startedAt(container) {
-      const { status, body } = await call(
+      const { status, bytes } = await engineCall(
         container.socket,
         'GET',
         inspectPath(container.id),
@@ -255,10 +192,10 @@ export function socketEngine(sockets: readonly string[]): ContainerEngine {
       if (status === 404) return null;
       if (status !== 200) throw new ContainerEngineError(`inspect answered ${String(status)}`);
       // The engine's JSON is parsed by the schema in `parseStartedAt`.
-      return parseStartedAt(JSON.parse(body) as unknown);
+      return parseStartedAt(JSON.parse(bytes.toString('utf8')) as unknown);
     },
     async stop(container) {
-      const { status } = await call(
+      const { status } = await engineCall(
         container.socket,
         'POST',
         stopPath(container.id),
