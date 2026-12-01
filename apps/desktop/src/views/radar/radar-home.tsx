@@ -1,40 +1,42 @@
 import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
-import { ActionIcon, Alert, Button, Container, Group, Stack, Text, Tooltip } from '@mantine/core';
-import { IconHelp, IconRadar2 } from '@tabler/icons-react';
+import { Alert, Container, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ContentWidth } from '../../shell/content-width';
-import { EmptyState } from '../../shell/empty-state';
-import { PageIntro } from '../../shell/page-intro';
+import { PageIntro, GuideLink } from '../../shell/page-intro';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { ProjectFilter } from '../../shell/project-filter';
 import { TitleRow } from '../../shell/title-row';
 import { startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
+import { RecentReports, ToRead } from './report-lists';
 import { ResearchBox } from './research-box';
-import { groupRuns, runsFor } from './run-groups';
-import { RunList } from './run-list';
+import { isReadyToRead } from './run-words';
 import { NewTopicButton, StarterCards } from './starter-topics';
-import { TopicsTable } from './topics-table';
-import { topicsFor } from './topic-words';
+import { nextWords, topicName } from './topic-words';
 import { useSeenReports } from './seen-reports';
 
-/** One-off checks on the home page: the last few runs that are not waiting to be read. */
-const ONE_OFFS_ON_HOME = 5;
+/** Recent reports show this many runs. */
+const RECENT = 10;
 
-/** The example the empty page offers, naming the project checked. */
-function exampleFor(name: string): string {
-  return `Is there anything in the latest Claude Code release that ${name} should start using?`;
+/** The line under To read when nothing is waiting: when the next topic checks. */
+function caughtUp(topics: readonly ResearchTopicDto[]): string {
+  const next = topics
+    .filter((t) => t.nextDueAt !== null)
+    .sort((a, b) => (a.nextDueAt ?? '').localeCompare(b.nextDueAt ?? ''))[0];
+  return next === undefined
+    ? 'You’re caught up.'
+    : `You’re caught up. Next: ${topicName(next)}, ${nextWords(next)}.`;
 }
 
-/** Radar's home: the Research It box, the reports to read and the other runs. */
+/**
+ * Radar's home asks one thing at a time: Ask once (the Research It box), then Keep watching (the starters) while
+ * there are no topics or runs, else what is waiting to read and the recent reports.
+ */
 export function RadarHome({
   runs,
   topics,
   projects,
-  filter,
-  onFilter,
   railProject,
 }: {
   readonly runs: {
@@ -45,167 +47,80 @@ export function RadarHome({
   /** Undefined while the topics are read. */
   readonly topics: readonly ResearchTopicDto[] | undefined;
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
-  readonly onFilter: (project: ProjectId | null) => void;
-  /** The rail's project, where Check against starts. */
+  /** The rail's project, where Check against starts and a new topic is made. */
   readonly railProject: ProjectId | null;
 }) {
   const navigate = useNavigate();
   const guide = usePageGuide(RADAR_GUIDE);
   const seen = useSeenReports();
   const [text, setText] = useState('');
-  // Until the builder picks, Check against follows the page's project, or the rail's.
+  // Until the builder picks, Check against follows the rail's project.
   const [picked, setChecked] = useState<CheckedAgainst | null>(null);
-  const checked = picked ?? startingChecked(filter ?? railProject);
-  const [showAll, setShowAll] = useState(false);
+  const checked = picked ?? startingChecked(railProject);
   const field = useRef<HTMLTextAreaElement | null>(null);
   // The page opens with the cursor in the box.
   useEffect(() => {
     field.current?.focus();
   }, []);
   const all = runs.data ?? [];
-  const shown = runsFor(all, filter);
-  const { ready, rest } = groupRuns(shown);
-  const oneOffs = showAll ? rest : rest.slice(0, ONE_OFFS_ON_HOME);
-  const shownTopics = topicsFor(topics ?? [], filter);
-  const firstTime =
-    runs.data !== undefined && topics !== undefined && all.length === 0 && topics.length === 0;
-  const checkedName =
-    projects.find((p) => checked.includes(p.id))?.name ??
-    (checked.length === 0 ? 'your project' : 'your projects');
-  const fillExample = (): void => {
-    setText(exampleFor(checkedName));
-    field.current?.focus();
-  };
-  const filterName = projects.find((p) => p.id === filter)?.name;
+  const toRead = all.filter(isReadyToRead);
+  const loaded = runs.data !== undefined && topics !== undefined;
+  const empty = loaded && all.length === 0 && topics.length === 0;
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title="Radar" />
       <Stack gap="lg">
         <PageIntro
-          description="Research, checked against your projects."
-          actions={
-            <Group gap="xs" wrap="nowrap">
-              {firstTime ? null : (
-                <Tooltip label={RADAR_GUIDE}>
-                  <ActionIcon
-                    variant="subtle"
-                    color="gray"
-                    aria-label={RADAR_GUIDE}
-                    onClick={guide.opener.onOpen}
-                  >
-                    <IconHelp size={16} stroke={1.5} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              <ProjectFilter projects={projects} value={filter} onChange={onFilter} />
-              <NewTopicButton filter={filter} />
-            </Group>
-          }
+          description="What changes in the world, checked against your projects."
+          guide={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
+          actions={<NewTopicButton project={railProject} />}
         />
-        <ResearchBox
-          projects={projects}
-          text={text}
-          onText={setText}
-          checked={checked}
-          onChecked={setChecked}
-          fieldRef={field}
-          onStarted={(run) => {
-            void navigate({
-              to: '/radar/runs/$runId',
-              params: { runId: run.id },
-              search: filter === null ? {} : { project: filter },
-            });
-          }}
-        />
+        <section aria-label="Ask once">
+          <Text fz={14} fw={600} c="var(--mantine-color-bright)" component="h2" mb={8}>
+            Ask once
+          </Text>
+          <ResearchBox
+            projects={projects}
+            text={text}
+            onText={setText}
+            checked={checked}
+            onChecked={setChecked}
+            fieldRef={field}
+            onStarted={(run) => {
+              void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
+            }}
+          />
+        </section>
         {runs.error !== null ? (
           <Alert color="red" title="Couldn't load Radar">
             {runs.error.message}
           </Alert>
-        ) : runs.isPending ? (
+        ) : runs.isPending || !loaded ? (
           <PageLoading shape={PageLoadingShape.List} rows={3} label="Loading Radar" />
-        ) : firstTime ? (
-          <EmptyState
-            icon={IconRadar2}
-            title="Nothing to read yet"
-            action={{ label: 'Try an Example', onClick: fillExample }}
-            extra={
-              <Button variant="default" onClick={guide.opener.onOpen}>
-                How Radar Works
-              </Button>
-            }
-          >
-            Paste something you read today. Radar checks it against your project&apos;s files and
-            decisions.
-          </EmptyState>
-        ) : shown.length === 0 && shownTopics.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            {`Nothing for ${filterName ?? 'this project'} yet.`}
-          </Text>
+        ) : empty ? (
+          <section aria-label="Keep watching">
+            <Text fz={14} fw={600} c="var(--mantine-color-bright)" component="h2" mb={8}>
+              Keep watching
+            </Text>
+            <Text size="xs" c="dimmed" mb="sm">
+              Start a topic from one of these, or make your own.
+            </Text>
+            <StarterCards project={railProject} />
+          </section>
         ) : (
           <>
-            <RunList
-              title="Ready to Read"
-              runs={ready}
-              projects={projects}
-              filter={filter}
-              seen={seen}
-              showState={false}
-            />
-            {shownTopics.length > 0 ? (
-              <TopicsTable topics={shownTopics} runs={all} projects={projects} />
-            ) : topics === undefined ? null : (
-              <EmptyState
-                icon={IconRadar2}
-                title="No topics yet"
-                action={{
-                  label: 'New Topic',
-                  onClick: () => {
-                    void navigate({
-                      to: '/radar/topics/new',
-                      search: filter === null ? {} : { project: filter },
-                    });
-                  },
-                }}
-                extra={
-                  <Stack gap="sm" align="center">
-                    <StarterCards filter={filter} />
-                    <Button variant="default" onClick={guide.opener.onOpen}>
-                      How Radar Works
-                    </Button>
-                  </Stack>
-                }
-              >
-                A topic runs on a schedule and tells you only what changed. Start from one of these,
-                or make your own.
-              </EmptyState>
-            )}
-            <Stack gap="xs">
-              <RunList
-                title="One-off checks"
-                runs={oneOffs}
-                projects={projects}
-                filter={filter}
-                seen={seen}
-                showState
-              />
-              {showAll || rest.length <= ONE_OFFS_ON_HOME ? null : (
-                <Button
-                  variant="subtle"
-                  size="compact-sm"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={() => {
-                    setShowAll(true);
-                  }}
-                >
-                  Show All
-                </Button>
-              )}
-            </Stack>
+            {toRead.length > 0 ? (
+              <ToRead runs={toRead} projects={projects} seen={seen} />
+            ) : topics.length > 0 ? (
+              <Text size="sm" c="dimmed">
+                {caughtUp(topics)}
+              </Text>
+            ) : null}
+            <RecentReports runs={all.slice(0, RECENT)} projects={projects} />
           </>
         )}
       </Stack>
-      <RadarGuide guide={guide} {...(firstTime ? { onTry: fillExample } : {})} />
+      <RadarGuide guide={guide} />
     </Container>
   );
 }

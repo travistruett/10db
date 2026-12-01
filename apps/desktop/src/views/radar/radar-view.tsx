@@ -6,18 +6,20 @@ import type {
   TopicStarterId,
 } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useResearchRuns } from '../../daemon/radar-queries';
 import { useResearchTopics } from '../../daemon/radar-topic-queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useSelectedProject } from '../../shell/selected-project';
 import { RadarHome } from './radar-home';
 import { RadarPanel } from './radar-panel';
+import { RadarPanelFoldContext } from './radar-panel-fold';
 import { RadarTaskDrawer } from './radar-task-drawer';
 import { ReportPage } from './report-page';
 import { TopicRoute } from './topic-route';
 
 export interface RadarViewProps {
-  /** The page's project filter; absent shows every project. */
+  /** The project a new topic's draft starts in; absent uses the rail's. */
   readonly project?: ProjectId | undefined;
   /** The task whose drawer is open over the report. */
   readonly task?: TaskId | undefined;
@@ -37,25 +39,29 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
   const runs = useResearchRuns();
   const topics = useResearchTopics();
   const navigate = useNavigate();
+  const [panelFolded, setPanelFolded] = useState(false);
   const { closeSheet } = useFrameSlots();
-  const filter = project ?? null;
   const list = projects.data ?? [];
   return (
-    <>
-      <RadarPanel
-        runs={runs.data?.runs ?? []}
-        topics={topics.data?.topics ?? []}
-        projects={list}
-        filter={filter}
-        selectedRunId={runId}
-        selectedTopicId={topicId === 'new' ? undefined : topicId}
-        onPicked={closeSheet}
-      />
+    <RadarPanelFoldContext value={setPanelFolded}>
+      {panelFolded ? null : (
+        <RadarPanel
+          runs={runs.data?.runs ?? []}
+          topics={topics.data?.topics ?? []}
+          projects={list}
+          railProject={railProject?.id ?? null}
+          selectedRunId={runId}
+          selectedTopicId={topicId === 'new' ? undefined : topicId}
+          onPicked={closeSheet}
+        />
+      )}
       {topicId !== undefined ? (
         <TopicRoute
+          // A topic's form state and conversation start belong to it, so another topic mounts afresh.
+          key={topicId}
           topicId={topicId}
           projects={list}
-          filter={filter}
+          project={project ?? railProject?.id ?? null}
           from={from}
           starter={starter}
         />
@@ -68,18 +74,10 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
             error: runs.error ?? projects.error,
           }}
           projects={list}
-          filter={filter}
           railProject={railProject?.id ?? null}
-          onFilter={(next) => {
-            void navigate({
-              to: '/radar',
-              search: next === null ? {} : { project: next },
-              replace: true,
-            });
-          }}
         />
       ) : (
-        <ReportPage key={runId} runId={runId} projects={list} filter={filter} />
+        <ReportPage key={runId} runId={runId} projects={list} />
       )}
       {task === undefined ? null : (
         <RadarTaskDrawer
@@ -89,12 +87,11 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
             void navigate({
               to: runId === undefined ? '/radar' : '/radar/runs/$runId',
               ...(runId === undefined ? {} : { params: { runId } }),
-              search: filter === null ? {} : { project: filter },
               replace: true,
             });
           }}
         />
       )}
-    </>
+    </RadarPanelFoldContext>
   );
 }

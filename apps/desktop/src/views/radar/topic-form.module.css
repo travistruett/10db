@@ -1,0 +1,11 @@
+/* A field the assistant just wrote: outlined in the primary colour for a moment. */
+.field {
+  border-radius: var(--mantine-radius-md);
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  transition: outline-color 300ms ease;
+}
+
+.field[data-changed] {
+  outline-color: var(--mantine-primary-color-filled);
+}

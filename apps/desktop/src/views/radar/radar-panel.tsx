@@ -6,35 +6,41 @@ import type {
   ResearchTopicDto,
   ResearchTopicId,
 } from '@10db/contracts';
-import { ResearchRunState, TopicState } from '@10db/contracts';
-import { Box, Text } from '@mantine/core';
+import { ResearchRunState, TopicEvery, TopicState } from '@10db/contracts';
+import { ActionIcon, Box, Text, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconPlayerPause } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { IconClock, IconPlayerPause, IconPlus, IconTag } from '@tabler/icons-react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRadarSearch, useTopicNames } from '../../daemon/radar-topic-queries';
+import { RADAR_COLLAPSED_KEY, readCollapsed, writeCollapsed } from '../../shell/collapsed-projects';
+import { CountBadge, CountTone } from '../../shell/count-badge';
+import { CREATE_SLOT_CLASS } from '../../shell/create-button';
+import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
 import { PanelSearch } from '../../shell/panel-search';
 import { fromNow, useNow } from '../../shell/relative';
 import classes from './radar-panel.module.css';
-import { groupRuns, runsFor, runsNamed } from './run-groups';
+import { runsNamed } from './run-names';
 import { runLabel } from './run-label';
+import { isReadyToRead } from './run-words';
 import { useSeenReports } from './seen-reports';
-import { topicName, topicsFor } from './topic-words';
+import { topicName } from './topic-words';
 
-/** One-off checks show this many before Show All. */
-const ONE_OFFS_SHOWN = 10;
+/** A project's folder shows this many one-off checks before Show All. */
+const ONE_OFFS_SHOWN = 5;
+
+/** The folder for work that reads several projects or all of them; it is not a project's id. */
+const ACROSS = 'across';
 
 function RunRow({
   run,
   selected,
   fresh,
-  filter,
 }: {
   readonly run: ResearchRunDto;
   readonly selected: boolean;
   readonly fresh: boolean;
-  readonly filter: ProjectId | null;
 }) {
   const now = useNow();
   const mark =
@@ -48,8 +54,7 @@ function RunRow({
     <Link
       to="/radar/runs/$runId"
       params={{ runId: run.id }}
-      search={filter === null ? {} : { project: filter }}
-      className={classes['row']}
+      className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
       {...(selected ? { 'aria-current': 'page' as const } : {})}
       title={name}
     >
@@ -62,51 +67,32 @@ function RunRow({
   );
 }
 
-interface TopicGroup {
-  readonly name: string;
-  readonly topics: readonly ResearchTopicDto[];
-}
-
-/**
- * Topics under Across projects (every project, or several) and then under the one project each reads, in the
- * order the projects are listed.
- */
-function topicGroups(
-  topics: readonly ResearchTopicDto[],
-  projects: readonly ProjectViewDto[],
-): readonly TopicGroup[] {
-  const everywhere = topics.filter((t) => 'all' in t.projects || t.projects.ids.length !== 1);
-  const groups: TopicGroup[] =
-    everywhere.length === 0 ? [] : [{ name: 'Across projects', topics: everywhere }];
-  for (const project of projects) {
-    const own = topics.filter(
-      (t) =>
-        !('all' in t.projects) && t.projects.ids.length === 1 && t.projects.ids[0] === project.id,
-    );
-    if (own.length > 0) groups.push({ name: project.name, topics: own });
-  }
-  return groups;
-}
-
 function TopicRow({
   topic,
   selected,
+  unread,
 }: {
   readonly topic: ResearchTopicDto;
   readonly selected: boolean;
+  readonly unread: boolean;
 }) {
   const paused = topic.state === TopicState.Paused;
+  const Icon = topic.rhythm?.every === TopicEvery.OnRelease ? IconTag : IconClock;
   return (
     <Link
       to="/radar/topics/$topicId"
       params={{ topicId: topic.id }}
-      className={classes['row']}
+      className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
       title={topicName(topic)}
       {...(selected ? { 'aria-current': 'page' as const } : {})}
     >
+      <span className={classes['icon']} aria-hidden>
+        <Icon size={14} stroke={1.5} />
+      </span>
       <span className={classes['name']} style={paused ? { opacity: 0.6 } : undefined}>
         {topicName(topic)}
       </span>
+      {unread ? <span className={classes['unread']} role="img" aria-label="New report" /> : null}
       {paused ? (
         <IconPlayerPause
           size={12}
@@ -121,15 +107,29 @@ function TopicRow({
   );
 }
 
+/** Whether work reads exactly one project, and which. */
+function onlyProjectOf(
+  projects: { readonly all: true } | { readonly ids: readonly ProjectId[] },
+): ProjectId | null {
+  if ('all' in projects) return null;
+  const [only] = projects.ids;
+  return projects.ids.length === 1 && only !== undefined ? only : null;
+}
+
+function runProject(run: ResearchRunDto): ProjectId | null {
+  const [only] = run.projectIds;
+  return !run.allProjects && run.projectIds.length === 1 && only !== undefined ? only : null;
+}
+
 /**
- * Radar's panel: All, then the reports with something open to read, then the other runs newest first.
- * It follows the page's project filter and has a search by name.
+ * Radar's panel: Home, then a folder per project as Sessions has (Across projects first, when it has any), each
+ * holding its topics and its one-off checks. The page follows the rail's project; the panel lists them all.
  */
 export function RadarPanel({
   runs,
   topics,
   projects,
-  filter,
+  railProject,
   selectedRunId,
   selectedTopicId,
   onPicked,
@@ -137,29 +137,182 @@ export function RadarPanel({
   readonly runs: readonly ResearchRunDto[];
   readonly topics: readonly ResearchTopicDto[];
   readonly projects: readonly ProjectViewDto[];
+  /** Where a new topic starts. */
+  readonly railProject: ProjectId | null;
   readonly selectedTopicId: ResearchTopicId | undefined;
-  readonly filter: ProjectId | null;
   readonly selectedRunId: ResearchRunId | undefined;
-  /** A row or All was chosen: a narrow window's sheet closes. */
+  /** A row was chosen: a narrow window's sheet closes. */
   readonly onPicked: () => void;
 }): ReactNode {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const [all, setAll] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(RADAR_COLLAPSED_KEY));
+  useEffect(() => {
+    writeCollapsed(RADAR_COLLAPSED_KEY, collapsed);
+  }, [collapsed]);
   const seen = useSeenReports();
-  const { ready, rest } = groupRuns(runsNamed(runsFor(runs, filter), query));
   const [searched] = useDebouncedValue(query.trim(), 250);
   const hits = useRadarSearch(searched);
-  const groups = topicGroups(
-    topicsFor(topics, filter).filter(
-      (topic) =>
-        query.trim() === '' || topicName(topic).toLowerCase().includes(query.trim().toLowerCase()),
-    ),
-    projects,
+  const q = query.trim().toLowerCase();
+  const shownTopics = topics.filter((t) => q === '' || topicName(t).toLowerCase().includes(q));
+  const oneOffs = runsNamed(
+    runs.filter((run) => run.topicId === null),
+    query,
   );
+  const toRead = runs.filter(isReadyToRead).length;
   const matches = searched === '' ? [] : (hits.data?.hits ?? []);
-  const shown = all ? rest : rest.slice(0, ONE_OFFS_SHOWN);
+  const unreadTopics = new Set(
+    topics
+      .filter((t) => {
+        const newest = runs.find(
+          (run) =>
+            run.topicId === t.id &&
+            (run.state === ResearchRunState.Filed || run.state === ResearchRunState.CutShort),
+        );
+        return newest !== undefined && !seen.has(newest.id);
+      })
+      .map((t) => t.id),
+  );
+
+  const toggle = (key: string): void => {
+    setCollapsed((now) => {
+      const next = new Set(now);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+  const newTopic = (project: ProjectId | null): void => {
+    onPicked();
+    void navigate({
+      to: '/radar/topics/new',
+      search: project === null ? {} : { project },
+    });
+  };
+
+  const folder = (
+    key: string,
+    label: string,
+    folderTopics: readonly ResearchTopicDto[],
+    folderRuns: readonly ResearchRunDto[],
+    createIn: ProjectId | undefined,
+  ): ReactNode => {
+    // A search shows the folders that match; an empty folder has nothing to match.
+    if (q !== '' && folderTopics.length === 0 && folderRuns.length === 0) return null;
+    const open = !collapsed.has(key);
+    const all = expanded.has(key);
+    const shownRuns = all ? folderRuns : folderRuns.slice(0, ONE_OFFS_SHOWN);
+    return (
+      <div key={key} role="presentation">
+        <FolderGroup
+          label={label}
+          open={open}
+          onToggle={() => {
+            toggle(key);
+          }}
+        />
+        {open ? (
+          <>
+            {createIn === undefined || q !== '' ? null : (
+              <button
+                type="button"
+                className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''} ${classes['create'] ?? ''} ${CREATE_SLOT_CLASS}`}
+                onClick={() => {
+                  newTopic(createIn);
+                }}
+              >
+                <span className={classes['icon']} aria-hidden>
+                  <IconPlus size={14} stroke={1.5} />
+                </span>
+                <span className={classes['name']}>New Topic</span>
+              </button>
+            )}
+            {folderTopics.map((topic) => (
+              <TopicRow
+                key={topic.id}
+                topic={topic}
+                selected={topic.id === selectedTopicId}
+                unread={unreadTopics.has(topic.id)}
+              />
+            ))}
+            {folderRuns.length === 0 ? null : (
+              <>
+                <div className={classes['label']}>One-off checks</div>
+                {shownRuns.map((run) => (
+                  <RunRow
+                    key={run.id}
+                    run={run}
+                    selected={run.id === selectedRunId}
+                    fresh={isReadyToRead(run) && !seen.has(run.id)}
+                  />
+                ))}
+                {all || folderRuns.length <= ONE_OFFS_SHOWN ? null : (
+                  <button
+                    type="button"
+                    className={`${classes['more'] ?? ''} ${classes['nested'] ?? ''}`}
+                    onClick={() => {
+                      setExpanded((now) => new Set([...now, key]));
+                    }}
+                  >
+                    Show All
+                  </button>
+                )}
+              </>
+            )}
+          </>
+        ) : null}
+      </div>
+    );
+  };
+
+  // Work whose projects are all archived has no folder of its own, so it can still be paused or deleted.
+  const known = new Set<ProjectId>(projects.map((p) => p.id));
+  const archivedTopic = (t: ResearchTopicDto): boolean =>
+    projects.length > 0 &&
+    !('all' in t.projects) &&
+    t.projects.ids.length > 0 &&
+    t.projects.ids.every((id) => !known.has(id));
+  const archivedRun = (run: ResearchRunDto): boolean =>
+    projects.length > 0 &&
+    !run.allProjects &&
+    run.projectIds.length > 0 &&
+    run.projectIds.every((id) => !known.has(id));
+  const acrossTopics = shownTopics.filter(
+    (t) => onlyProjectOf(t.projects) === null && !archivedTopic(t),
+  );
+  const acrossRuns = oneOffs.filter((run) => runProject(run) === null && !archivedRun(run));
+  const archivedTopics = shownTopics.filter(archivedTopic);
+  const archivedRuns = oneOffs.filter(archivedRun);
+  const folders = projects.map((project) =>
+    folder(
+      project.id,
+      project.name,
+      shownTopics.filter((t) => onlyProjectOf(t.projects) === project.id),
+      oneOffs.filter((run) => runProject(run) === project.id),
+      project.id,
+    ),
+  );
+  const nothing =
+    q !== '' && shownTopics.length === 0 && oneOffs.length === 0 && matches.length === 0;
   return (
-    <Panel section="radar" title="Radar">
+    <Panel
+      section="radar"
+      title="Radar"
+      controls={
+        <Tooltip label="New Topic" openDelay={500}>
+          <ActionIcon
+            variant="subtle"
+            aria-label="New Topic"
+            onClick={() => {
+              newTopic(railProject);
+            }}
+          >
+            <IconPlus size={16} stroke={1.5} />
+          </ActionIcon>
+        </Tooltip>
+      }
+    >
       <Box
         component="nav"
         aria-label="Radar panel"
@@ -179,61 +332,28 @@ export function RadarPanel({
         </Box>
         <Link
           to="/radar"
-          search={filter === null ? {} : { project: filter }}
+          activeOptions={{ exact: true }}
           className={classes['row']}
           {...(selectedRunId === undefined && selectedTopicId === undefined
             ? { 'aria-current': 'page' as const }
             : {})}
         >
-          <span className={classes['name']}>All</span>
+          <span className={classes['name']}>Home</span>
+          {toRead === 0 ? null : (
+            <CountBadge
+              count={toRead}
+              tone={CountTone.Attention}
+              phrase={`${String(toRead)} to read`}
+            />
+          )}
         </Link>
-        {ready.length === 0 ? null : (
-          <>
-            <div className={classes['group']}>Ready to Read</div>
-            {ready.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                selected={run.id === selectedRunId}
-                fresh={!seen.has(run.id)}
-                filter={filter}
-              />
-            ))}
-          </>
-        )}
-        {rest.length === 0 ? null : (
-          <>
-            <div className={classes['group']}>One-off checks</div>
-            {shown.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                selected={run.id === selectedRunId}
-                fresh={false}
-                filter={filter}
-              />
-            ))}
-            {all || rest.length <= ONE_OFFS_SHOWN ? null : (
-              <button
-                type="button"
-                className={classes['more']}
-                onClick={() => {
-                  setAll(true);
-                }}
-              >
-                Show All
-              </button>
-            )}
-          </>
-        )}
-        {groups.map((group) => (
-          <div key={group.name}>
-            <div className={classes['group']}>{group.name}</div>
-            {group.topics.map((topic) => (
-              <TopicRow key={topic.id} topic={topic} selected={topic.id === selectedTopicId} />
-            ))}
-          </div>
-        ))}
+        {acrossTopics.length === 0 && acrossRuns.length === 0
+          ? null
+          : folder(ACROSS, 'Across projects', acrossTopics, acrossRuns, undefined)}
+        {folders}
+        {archivedTopics.length === 0 && archivedRuns.length === 0
+          ? null
+          : folder('archived', 'Archived projects', archivedTopics, archivedRuns, undefined)}
         {matches.length === 0 ? null : (
           <>
             <div className={classes['group']}>In reports</div>
@@ -243,7 +363,6 @@ export function RadarPanel({
                 to="/radar/runs/$runId"
                 params={{ runId: hit.runId }}
                 {...(hit.findingId === null ? {} : { hash: `finding-${hit.findingId}` })}
-                search={filter === null ? {} : { project: filter }}
                 className={classes['row']}
                 title={hit.text}
               >
@@ -252,13 +371,9 @@ export function RadarPanel({
             ))}
           </>
         )}
-        {ready.length === 0 &&
-        rest.length === 0 &&
-        groups.length === 0 &&
-        matches.length === 0 &&
-        (query.trim() !== '' || filter !== null) ? (
+        {nothing ? (
           <Text size="xs" c="dimmed" px="xs" py="xs">
-            {query.trim() !== '' ? 'No report matches.' : 'Nothing for this project yet.'}
+            No report matches.
           </Text>
         ) : null}
       </Box>

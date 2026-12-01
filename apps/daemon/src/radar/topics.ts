@@ -10,6 +10,7 @@ import {
   type ResearchTopicDto,
   type ResearchTopicId,
   type ResearchTopicListDto,
+  type ResearchProjects,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
   type TopicRelease,
@@ -56,8 +57,13 @@ import { checkProjects, topicDraftFirstMessage } from './topic-draft';
 export interface RadarTopics {
   list(): ResearchTopicListDto;
   detail(id: ResearchTopicId): ResearchTopicDetailDto;
-  /** A draft over the chosen projects and the conversation that fills it. */
+  /** A draft over the chosen projects, filled from a starter or a prefilled objective; it starts no conversation. */
   draft(body: StartTopicDraftBody): ResearchTopicDto;
+  /**
+   * Starts the draft's conversation, once: a Plan chat in its first project, linked and titled, then the first
+   * message. A draft that has one returns it unchanged; a topic that is not a draft is a conflict.
+   */
+  conversation(id: ResearchTopicId): ResearchTopicDto;
   patch(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   save(id: ResearchTopicId): ResearchTopicDto;
   pause(id: ResearchTopicId): ResearchTopicDto;
@@ -81,12 +87,15 @@ export interface RadarTopicsDeps {
   readonly log: Logger;
   readonly timeZone: string;
   readonly runs: Pick<RadarRuns, 'begin'>;
-  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'archive'>;
+  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'archive' | 'get'>;
   readonly ceiling: Pick<AutoCeiling, 'reached'>;
   readonly inbox: Pick<InboxService, 'notice'>;
   /** The latest version of what an on-release topic watches. */
   readonly releaseFeed: ReleaseFeed;
 }
+
+/** The longest a topic's objective is; a prefilled one is cut to it. */
+const OBJECTIVE_MAX = 2000;
 
 export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
   const { state, clock, log, timeZone } = deps;
@@ -103,8 +112,10 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
   // On-release topics whose feed is being read, so one topic is never checked twice at once.
   const checking = new Set<ResearchTopicId>();
 
-  const projectIdsOf = (row: ResearchTopicRow) =>
-    'all' in row.projects ? listActiveProjects(state.db).map((p) => p.id) : row.projects.ids;
+  const projectIdsOf = (row: { readonly projects: ResearchProjects }) =>
+    'all' in row.projects
+      ? listActiveProjects(state.db).map((p) => p.id)
+      : [...new Set(row.projects.ids)];
 
   /** Whether two rhythms watch the same thing: its count, check and time are settings, not another watch. */
   const sameWatch = (next: TopicRhythm, before: TopicRhythm | null): boolean =>
@@ -238,35 +249,56 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
     detail: (id) => researchTopicDetail(state.db, id),
 
     draft(body) {
-      const projectIds =
-        'all' in body.projects
-          ? listActiveProjects(state.db).map((p) => p.id)
-          : [...new Set(body.projects.ids)];
-      const first = projectIds[0];
-      if (first === undefined) throw new InvalidError('Add a project before setting up a topic.');
+      const projectIds = projectIdsOf(body);
+      if (projectIds.length === 0)
+        throw new InvalidError('Add a project before setting up a topic.');
       for (const id of projectIds) getProject(state.db, id);
       const row = state.write((ctx) =>
         insertTopicDraft(ctx, { projects: body.projects, chatId: null }),
       );
-      const chat = deps.chat.create({
-        projectId: first,
-        model: null,
-        tabPosition: deps.chat.open().length,
-        plan: true,
-      });
-      state.write((ctx) => {
-        setTopicChat(ctx, row.id, chat.id);
-        setChatTitle(ctx, chat.id, 'New Topic', ChatTitleSource.Builder);
-      });
       const starter = body.starter === undefined ? null : STARTERS[body.starter];
       if (starter !== null)
         state.write((ctx) => patchResearchTopic(ctx, row.id, starter, undefined));
-      deps.chat.send(chat.conversationId, {
-        text: topicDraftFirstMessage(row.id, body.seedText, starter?.name),
-        mentions: [],
-        pictures: [],
-      });
+      // Track This: the one-off run's input is the objective to start from, cut to the field's length.
+      const objective = body.seedText?.trim().slice(0, OBJECTIVE_MAX).trim() ?? '';
+      if (starter === null && objective !== '')
+        state.write((ctx) => patchResearchTopic(ctx, row.id, { objective }, undefined));
       return dtoOf(row.id);
+    },
+
+    conversation(id) {
+      const row = requireResearchTopic(state.db, id);
+      if (row.state !== TopicState.Draft)
+        throw new ConflictError('Only a draft has a conversation to start.');
+      let chat = row.chatId === null ? null : deps.chat.get(row.chatId);
+      if (chat === null) {
+        const first = projectIdsOf(row)[0];
+        if (first === undefined) throw new InvalidError('Add a project before setting up a topic.');
+        const created = deps.chat.create({
+          projectId: first,
+          model: null,
+          tabPosition: deps.chat.open().length,
+          plan: true,
+        });
+        state.write((ctx) => {
+          setTopicChat(ctx, row.id, created.id);
+          setChatTitle(
+            ctx,
+            created.id,
+            row.name === '' ? 'New Topic' : `New Topic: ${row.name}`,
+            ChatTitleSource.Builder,
+          );
+        });
+        chat = created;
+      }
+      // A chat that has never had a message (the first send threw) gets its setup message on the retry.
+      if (chat.lastActivityAt === null)
+        deps.chat.send(chat.conversationId, {
+          text: topicDraftFirstMessage(row.id),
+          mentions: [],
+          pictures: [],
+        });
+      return dtoOf(id);
     },
 
     patch(id, patch) {

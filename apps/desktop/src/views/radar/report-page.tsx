@@ -1,6 +1,5 @@
 import {
   ResearchRunState,
-  type ProjectId,
   type ProjectViewDto,
   type ResearchFindingDto,
   type ResearchRunDto,
@@ -95,11 +94,9 @@ function Gone() {
 export function ReportPage({
   runId,
   projects,
-  filter,
 }: {
   readonly runId: ResearchRunId;
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
 }): ReactNode {
   const detail = useResearchRun(runId);
   if (detail.isError)
@@ -120,26 +117,17 @@ export function ReportPage({
         <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the report" />
       </Container>
     );
-  return (
-    <LoadedReport
-      run={detail.data.run}
-      findings={detail.data.findings}
-      projects={projects}
-      filter={filter}
-    />
-  );
+  return <LoadedReport run={detail.data.run} findings={detail.data.findings} projects={projects} />;
 }
 
 function LoadedReport({
   run,
   findings,
   projects,
-  filter,
 }: {
   readonly run: ResearchRunDto;
   readonly findings: readonly ResearchFindingDto[];
   readonly projects: readonly ProjectViewDto[];
-  readonly filter: ProjectId | null;
 }) {
   const accounts = useAccounts().data;
   const topicNames = useTopicNames();
@@ -153,12 +141,11 @@ function LoadedReport({
   useEffect(() => {
     if (filed) markReportSeen(run.id);
   }, [filed, run.id]);
-  const search = filter === null ? {} : { project: filter };
   const again = useRunAgain(run, (next) => {
     // A topic's run goes back to its page, where the new report is listed; a one-off's goes to its report.
     if (run.topicId !== null)
-      void navigate({ to: '/radar/topics/$topicId', params: { topicId: run.topicId }, search });
-    else void navigate({ to: '/radar/runs/$runId', params: { runId: next.id }, search });
+      void navigate({ to: '/radar/topics/$topicId', params: { topicId: run.topicId } });
+    else void navigate({ to: '/radar/runs/$runId', params: { runId: next.id } });
   });
   const account = accountWords(accounts?.find((a) => a.id === run.accountId)?.kind);
   const one = onlyProject(run, projects);
@@ -169,7 +156,7 @@ function LoadedReport({
     void navigate({
       to: '/radar/runs/$runId',
       params: { runId: run.id },
-      search: { ...search, task: taskId },
+      search: { task: taskId },
     });
   };
   return (
@@ -221,7 +208,7 @@ function LoadedReport({
                   onClick={() => {
                     void navigate({
                       to: '/radar/topics/new',
-                      search: { ...search, from: run.id },
+                      search: { from: run.id },
                     });
                   }}
                 >
