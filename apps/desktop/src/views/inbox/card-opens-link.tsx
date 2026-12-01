@@ -15,8 +15,8 @@ export function cardOpens(item: InboxItemDto): CardOpens | null {
 }
 
 /**
- * A link to the place a card's fix is made: a Settings section, or a file or folder on the Mac whose daemon
- * raised the card. A window showing another Mac names the path on it instead, since a `file://` link would
+ * A link to the place a card's fix is made: a Settings section, a Radar report, or a file or folder on the Mac
+ * whose daemon raised the card. A window showing another Mac names the path on it instead, since a `file://` link would
  * open this Mac's.
  */
 export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
@@ -30,6 +30,17 @@ export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
   if (opens.to === 'path')
     return (
       <Anchor size="sm" href={`file://${opens.path}`} title={opens.path}>
+        {opens.label}
+      </Anchor>
+    );
+  if (opens.to === 'radar_report')
+    return (
+      <Anchor
+        size="sm"
+        renderRoot={(props) => (
+          <Link {...props} to="/radar/runs/$runId" params={{ runId: opens.runId }} />
+        )}
+      >
         {opens.label}
       </Anchor>
     );

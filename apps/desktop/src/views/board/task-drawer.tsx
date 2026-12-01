@@ -83,6 +83,7 @@ import { TaskPlan } from './task-plan';
 import { TaskReport } from './task-report';
 import { TaskEvalCoverage } from './eval-marker';
 import { TaskForYou } from './task-for-you';
+import { TaskRadarWhy } from './task-radar-why';
 import { TaskSkips } from './task-skips';
 import { LandingField } from './landing-field';
 import { placementOpen } from './placement';
@@ -422,6 +423,7 @@ export function TaskDrawer({
           <Tabs.Panel value="overview" pt="lg">
             <Stack gap="xl">
               <TaskForYou workstreamId={workstream?.id} />
+              <TaskRadarWhy taskId={task.id} />
               <TaskEvalCoverage taskId={task.id} projectId={task.projectId} />
               {task.acceptanceCriteria.length > 0 ? (
                 <Stack gap="xs">
