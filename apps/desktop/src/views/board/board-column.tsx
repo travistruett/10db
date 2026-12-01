@@ -20,11 +20,13 @@ export const COLUMN_MAX_WIDTH = 380;
 export const RAIL_WIDTH = 44;
 /** How far the cards fade at an end of the list with more cards past it. */
 const LIST_FADE_DEPTH = 24;
+/** What an empty open column says; its hint stays as the tooltip. */
+const EMPTY_COLUMN_TEXT = 'Nothing here yet';
 
 export interface BoardColumnProps {
   readonly label: string;
   readonly count: number;
-  /** What the column holds, shown while it is empty. */
+  /** What the column holds, offered as a tooltip while it is empty. */
   readonly hint: string;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
@@ -161,8 +163,8 @@ export function BoardColumn({
         </Group>
         <Stack gap="xs" p="lg" flex={1} mih={0}>
           {count === 0 ? (
-            <Text size="xs" c="dimmed">
-              {hint}
+            <Text size="xs" c="dimmed" title={hint}>
+              {EMPTY_COLUMN_TEXT}
             </Text>
           ) : null}
           {/* Only the cards scroll; the hint above and the footer below stay in view. The scrollbar is never drawn, so the cards keep the same inset on all sides; an end fades into the column while cards are hidden past it. */}
