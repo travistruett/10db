@@ -43,6 +43,7 @@ import {
   type ProjectId,
   type ShapeId,
   type SystemCheckDto,
+  type CodexFeaturesDto,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -777,6 +778,8 @@ export interface DaemonOptions {
     resolved: ResolvedTools,
     ghLogin: GhLoginProbe,
   ) => Promise<SystemCheckDto>;
+  /** The features the pinned Codex lists, for Settings › Harness Settings; none wired (tests) lists nothing and says so. */
+  readonly codexFeatures?: () => Promise<CodexFeaturesDto>;
   /** The pinned Claude Code and Codex the daemon runs; the system check reports them. None where nothing is managed (tests). */
   readonly agents?: AgentTools;
   /** `false` turns the file watcher off (tests that don't need it). */
@@ -3611,6 +3614,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             }),
           )
         : noSystemCheck(),
+    codexFeatures:
+      opts.codexFeatures ??
+      (() => Promise.resolve({ features: [], problem: 'This daemon runs no Codex.' })),
     agents: opts.agents ?? null,
     benchmarks,
     benchmarkApi: createBenchmarkServices({
@@ -4250,6 +4256,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         // A chat's or plan's session is no lane: it is found by its conversation.
         const conversationId = getSession(db, id).conversationId;
         if (conversationId !== null) chatLive.get(conversationId, id)?.showImages?.(images);
+      },
+      readRequestFor: (id) => {
+        const lane = live.get(id);
+        if (lane !== undefined) return lane.readRequest;
+        const conversationId = getSession(db, id).conversationId;
+        return conversationId === null
+          ? undefined
+          : (chatLive.get(conversationId, id)?.readRequest ?? undefined);
       },
       awayFor: (id) => live.get(id)?.away,
       handoffCauseOf: (id) => live.get(id)?.handoffCause() ?? null,

@@ -253,7 +253,16 @@ export interface ExploreProfile {
 }
 
 /** Everything an adapter needs to open a session: the core every session shares, and what it is for. */
-export type LaneSessionSpec = AgentSessionCore & { readonly profile: LaneProfile };
+export type LaneSessionSpec = AgentSessionCore & {
+  readonly profile: LaneProfile;
+  /**
+   * The project's harness settings for the session's agent. A Claude lane's are its settings JSON, parsed,
+   * passed through `--settings` with 10db's own keys kept (`claude-query-options.ts`); a Codex lane's are
+   * its `CodexHarnessSettings`, whose feature switches go into the thread's config under 10db's own
+   * (`codex-lane-config.ts`). Absent or null for none.
+   */
+  readonly harnessSettings?: Readonly<Record<string, unknown>> | null;
+};
 /**
  * How a chat the builder turned Full access on for runs: as Claude Code does in a terminal, outside 10db's
  * sandbox (decision `2026-11-24-a-chat-the-builder-turns-full-access-on-for-runs-as-claude-code-does.md`).

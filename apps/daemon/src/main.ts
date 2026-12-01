@@ -56,6 +56,9 @@ import {
   createPinnedAdapter,
   createRoutedAdapter,
   FakeAdapter,
+  codexFeaturesDto,
+  createCodexFeaturesReader,
+  FAKE_CODEX_FEATURES,
   fakeFigmaFetch,
   loadFakeScriptBook,
   scriptedShapeBehaviour,
@@ -224,6 +227,14 @@ try {
     loginEnv: login.vars,
     keychain: systemKeychain,
     systemCheck: check,
+    // With the fake adapter no Codex is installed, so Settings lists a fixed few features.
+    codexFeatures: env.TENDB_FAKE_SCRIPTS
+      ? () => Promise.resolve(codexFeaturesDto(FAKE_CODEX_FEATURES))
+      : createCodexFeaturesReader(
+          () => sourceOf(AgentTool.Codex),
+          join(dataDir, 'codex-features'),
+          login.vars['PATH'],
+        ),
     ...(agents ? { agents } : {}),
     networkEnv: () => buildNetworkEnv(login.vars),
     ...(sqliteBinding ? { sqliteBinding } : {}),

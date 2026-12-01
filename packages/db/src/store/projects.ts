@@ -109,6 +109,8 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     movedFromAccountId: null,
     moveBackAt: null,
     sandboxDockerOptOut: false,
+    claudeHarnessSettings: null,
+    codexHarnessSettings: null,
     moveBackAutomatic: false,
     appUrl: null,
     devLoginCommand: null,
