@@ -18,19 +18,22 @@ const FORMAT_OF_KIND: Readonly<Partial<Record<ShapeFileKind, ImageFormat>>> = {
   [ShapeFileKind.Webp]: 'webp',
 };
 
-const EXTENSIONS: Readonly<Record<ImageFormat, string>> = {
-  png: '.png',
-  jpeg: '.jpg,.jpeg',
-  webp: '.webp',
+const ACCEPT: Readonly<Record<ImageFormat, readonly [string, string[]]>> = {
+  png: [ShapeFileKind.Png, ['.png']],
+  jpeg: [ShapeFileKind.Jpeg, ['.jpg', '.jpeg']],
+  webp: [ShapeFileKind.Webp, ['.webp']],
 };
 
 const WORDS: Readonly<Record<ImageFormat, string>> = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' };
 
 const MIB = 1024 * 1024;
 
-/** What Attach offers for these formats; a paste or a drop skips it, so the checks below still run. */
-export function pickerAccept(images: readonly ImageFormat[]): string {
-  return images.map((format) => EXTENSIONS[format]).join(',');
+/**
+ * What Attach offers for these formats, as media types with their extensions; a paste or a drop of anything
+ * else still reaches the checks below, which say why it is refused.
+ */
+export function pickerAccept(images: readonly ImageFormat[]): Record<string, string[]> {
+  return Object.fromEntries(images.map((format) => ACCEPT[format]));
 }
 
 /** "PNG, JPEG or WebP". */

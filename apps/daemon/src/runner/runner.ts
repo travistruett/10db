@@ -211,6 +211,7 @@ import {
   getSession,
   recordCrossing,
   usageOfOtherSessions,
+  listTaskAttachments,
 } from '@10db/db';
 import {
   BACKGROUND_DONE_NUDGE,
@@ -218,6 +219,7 @@ import {
   briefedFromHandoff,
   buildContextPack,
   buildSessionPrompt,
+  type AttachmentsBrief,
   changeUnderReviewBrief,
   compactionReinjection,
   contextPackedEvent,
@@ -240,6 +242,7 @@ import {
   snapshotSection,
   type LinearSnapshot,
 } from '../linear';
+import { linksForSession, placeAttachments } from '../attachments';
 import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './handoff-rule';
 import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
@@ -3770,6 +3773,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (!(error instanceof CopyJournalMissingError)) throw error;
       return { kind: 'refused', message: error.message, providerSessionId: savedResumeId };
     }
+    // The task's linked files and folders as they are now: the ones still there open in the sandbox
+    // through the read list a stored Read rule uses, for Claude and Codex alike.
+    const linked = linksForSession({ home: opts.builderHome, dataDir: opts.dataDir }, db, task.id);
     if (opts.laneSandbox) {
       try {
         laneSession = await opts.laneSandbox.forSession({
@@ -3778,7 +3784,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           setup: setupPlan.input,
           project: projectAtCheckout(project, checkout),
           env: launch.env,
-          rules: listPermissionRules(db, project.id, id),
+          rules: [...listPermissionRules(db, project.id, id), ...linked.rules],
           resumeProviderSessionId: resumeId,
           configDir,
           checkouts: allCheckouts(db),
@@ -3922,6 +3928,31 @@ export function createRunner(opts: RunnerOptions): Runner {
       lanePermissionMode !== null && sessionJudge === JudgeKind.Tendb
         ? 'default'
         : lanePermissionMode;
+    // The task's attached files go into the copy before anything reads what it holds, so the judge counts them
+    // as there before the session. A failure is said in the brief, and the session still starts.
+    const attachmentRows = listTaskAttachments(db, task.id);
+    let attachments: AttachmentsBrief | undefined;
+    if (attachmentRows.length > 0) {
+      try {
+        attachments = {
+          placed: await placeAttachments(checkout, attachmentRows),
+          failed: null,
+          links: linked.links,
+        };
+      } catch (err) {
+        opts.logger.warn({ workstreamId: id, err }, "could not place the task's attached files");
+        attachments = {
+          placed: [],
+          failed: {
+            count: attachmentRows.length,
+            reason: err instanceof Error ? err.message : String(err),
+          },
+          links: linked.links,
+        };
+      }
+    } else if (linked.links.length > 0) {
+      attachments = { placed: [], failed: null, links: linked.links };
+    }
     // What the checkout held before this session, so 10db's judge tells it from what the session makes.
     const preExistingRead =
       laneSession === null || !tendbReady
@@ -4138,6 +4169,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const prompt = buildSessionPrompt({
       provider,
       linearIssue: linearIssue === null ? null : snapshotSection(linearIssue),
+      ...(attachments === undefined ? {} : { attachments }),
       brief: opts.laneBrief ?? LaneBrief.Full,
       inPass: pass !== null,
       attended: policy.attended,

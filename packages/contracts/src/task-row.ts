@@ -38,6 +38,7 @@ const LiveRow = Core.extend({
   settled: z.literal(false).optional(),
   criteriaCount: z.number(),
   linearUnlinked: TaskDto.shape.linearUnlinked,
+  attachmentCount: TaskDto.shape.attachmentCount,
   ...TaskDto.pick({
     status: true,
     boardStatus: true,
@@ -89,6 +90,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
     boardColumnId: task.boardColumnId,
     ...(task.keptWork === undefined ? {} : { keptWork: task.keptWork }),
     ...(task.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
+    ...(task.attachmentCount === undefined ? {} : { attachmentCount: task.attachmentCount }),
   };
 }
 
@@ -152,5 +154,6 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     boardColumnId: row.boardColumnId,
     ...(row.keptWork === undefined ? {} : { keptWork: row.keptWork }),
     ...(row.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
+    ...(row.attachmentCount === undefined ? {} : { attachmentCount: row.attachmentCount }),
   };
 }

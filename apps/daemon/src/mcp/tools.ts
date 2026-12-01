@@ -19,6 +19,9 @@ import {
   ProposalKind,
   QUESTION_CATEGORY_HINTS,
   QuestionCategory,
+  BuilderOwns,
+  PROPOSAL_ATTACH_FILES,
+  PROPOSAL_ATTACH_TASK_DETAIL,
   REVIEW_ROLES,
   refuseRigorBelowKinds,
   RigorBelowKindError,
@@ -128,6 +131,7 @@ import {
   postNotice,
   ProposalChoice,
   proposalCardBody,
+  NEEDS_FILES_REASON,
   proposalFiling,
   proposalOwns,
   raisedAsCardLine,
@@ -807,7 +811,9 @@ export function createToolHandlers(
             });
           };
           // `sentUp` names the rule that would have decided this itself had it not been set to ask.
-          const raiseCard = (reason: string, sentUp?: DecisionRule) => {
+          // `attach` is set for a lane that asks for files only the builder has: the card then offers
+          // Attach Files, which hands them to the asking lane's task.
+          const raiseCard = (reason: string, sentUp?: DecisionRule, attach = false) => {
             if (sentUp !== undefined) recordRuleMark(ctx, project.id, sentUp, RuleMark.SentUp);
             insertInboxItem(ctx, {
               projectId: project.id,
@@ -817,6 +823,14 @@ export function createToolHandlers(
               options:
                 input.kind === ProposalKind.NewTask
                   ? [
+                      ...(attach
+                        ? [
+                            {
+                              label: PROPOSAL_ATTACH_FILES,
+                              description: 'Hand the files to the task that asked',
+                            },
+                          ]
+                        : []),
                       {
                         label: ProposalChoice.CreateTask,
                         description: 'Add it to the Board as a task',
@@ -840,14 +854,18 @@ export function createToolHandlers(
                 ...(input.kind === ProposalKind.PlanReview
                   ? { [PLAN_REVIEW_WORKSTREAM_DETAIL]: workstreamId }
                   : {}),
+                ...(attach ? { [PROPOSAL_ATTACH_TASK_DETAIL]: ws.taskId } : {}),
                 ...decisionDetail({
                   decider: CardDecider.Builder,
-                  owns: proposalOwns({
-                    title: input.title,
-                    body: input.body,
-                    kinds: declared,
-                    known,
-                  }),
+                  // Handing a lane a file is a call on what to build with, whatever words name the file.
+                  owns: attach
+                    ? BuilderOwns.ProductAndTaste
+                    : proposalOwns({
+                        title: input.title,
+                        body: input.body,
+                        kinds: declared,
+                        known,
+                      }),
                 }),
               },
               foldKey: null,
@@ -961,6 +979,10 @@ export function createToolHandlers(
               ctx,
             );
           }
+          // A lane that asks for files gets a card that takes them, never a task filed on its own: only
+          // the builder has the files. The card says so, and names no risk the proposal's words happen to hold.
+          if (input.kind === ProposalKind.NewTask && input.needsFiles === true)
+            return raiseCard(NEEDS_FILES_REASON, undefined, true);
           const filing = proposalFiling({
             kind: input.kind,
             title: input.title,
