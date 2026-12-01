@@ -30,25 +30,6 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-<<<<<<< 5b8630d65e002821950ab285c5bed48609a3e2a1
-import { jobKey, JobQueue } from '../delivery';
-import { shellWord, type Git } from '../git';
-import { CardTier, decidedByBuilder, flagCard, postNotice, withdrawCard } from '../inbox';
-import {
-  PASS_CARD_DETAIL,
-  PASS_CARD_KIND,
-  PassCardKind,
-  switchRefusal,
-  withdrawFolderCard,
-} from './folder';
-import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
-||||||| 9b2b31d5b
-import { jobKey, JobQueue } from '../delivery';
-import { shellWord } from '../git';
-import { CardTier, decidedByBuilder, flagCard, postNotice, withdrawCard } from '../inbox';
-import { PASS_CARD_DETAIL, PASS_CARD_KIND, PassCardKind, withdrawFolderCard } from './folder';
-import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
-=======
 import {
   jobKey,
   JobQueue,
@@ -58,7 +39,6 @@ import {
 } from '../delivery';
 import { withdrawFolderCard } from './folder';
 import { passBranch, readKeptRef } from './kept-work';
->>>>>>> ab3440bae453b40080a6ab11f935a5b652449576
 import { keepOrLetGo } from './shared-chain';
 import { dropShared } from './shared-drop';
 import { sharedRef } from './shared-hold';
@@ -158,249 +138,6 @@ async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
 }
 
 /**
-<<<<<<< 5b8630d65e002821950ab285c5bed48609a3e2a1
- * The confirm's own words for what an Abandon did to the pages, by label: those whose changes were
- * deleted, then those signed off, which stay.
- */
-function pagesLine(db: DbReader, pass: PassDto): string {
-  const areas = passAreasOf(db, pass.id);
-  const label = (task: TaskDto): string =>
-    pageLabel(pageOf(areas, task) ?? { name: task.areas[0] ?? task.title });
-  // The pages whose changes were deleted, by this Abandon or a Discard before it: not one taken out
-  // with its work kept.
-  // A page discarded and then added back is the pass's again: what became of it is said below.
-  const discards = takenOut(db, pass)
-    .rows.filter((row) => row.discarded && getTask(db, row.taskId).passId !== pass.id)
-    .map((row) => label(getTask(db, row.taskId)));
-  const stays = listPassTasks(db, pass.id).filter((task) => signedOff(db, task));
-  return [
-    discards.length > 0 ? `Discards: ${discards.join(', ')} (their changes are deleted).` : '',
-    stays.length > 0 ? `Stays: ${stays.map(label).join(', ')} (committed).` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-/**
- * Says, or says again, what an Abandon leaves: where the folder is, the pages whose changes it
- * deleted and those that stay, each file left as it was with its page, and a pull request no longer
- * watched. While the folder stays on the pass's branch it is a card that offers the move back to the
- * branch the pass came from. With no move to offer it asks nothing, so it is a notice, and a card
- * still open for the pass (the folder was moved off its branch since) is withdrawn in the same write.
- */
-export function raiseAbandonCard(
-  deps: PassWorkDeps,
-  pass: PassDto,
-  input: {
-    readonly on: string | null;
-    readonly left: readonly LeftFile[];
-    readonly pullRequest: string | null;
-    readonly why?: string;
-    /** Where the pass's commits are found besides its branch, when 10db moved the folder back for that reason. */
-    readonly heldBy?: string;
-  },
-): void {
-  const branch = passBranch(deps.state.db, pass);
-  const stays = input.on === branch;
-  const where = input.on ?? 'a detached HEAD';
-  const parts = [
-    stays
-      ? input.heldBy === undefined
-        ? `Your folder stays on ${branch}, which holds what the pass landed. Merge it into ${pass.returnBranch} with \`git merge ${shellWord(branch)}\`, or move to ${pass.returnBranch}, which takes the landed pages off the screen and keeps them on ${branch}.`
-        : `Your folder stays on ${branch}. Every commit on it is already on ${input.heldBy}, so there is nothing to merge: move to ${pass.returnBranch}.`
-      : input.heldBy === undefined
-        ? `Your folder is on ${where}.`
-        : `Your folder is back on ${where}: every commit on ${branch} is already on ${input.heldBy}, so there was nothing to merge.`,
-  ];
-  const pages = pagesLine(deps.state.db, pass);
-  if (pages !== '') parts.push(pages);
-  if (input.left.length > 0)
-    parts.push(
-      `Left as they are, because they kept changing:\n${input.left.map((f) => `- ${f.path} (${f.page})`).join('\n')}`,
-    );
-  if (input.pullRequest !== null)
-    parts.push(
-      `Its pull request stays open and is no longer watched: ${input.pullRequest}. Close it on GitHub if it is not wanted.`,
-    );
-  if (input.why !== undefined) parts.push(`10db could not move it: ${input.why}`);
-  const title = `UI Workbench pass "${pass.name}" was abandoned`;
-  const body = parts.join('\n\n');
-  deps.state.write((ctx) => {
-    if (!stays) {
-      const open = findOpenByFoldKey(ctx.tx, pass.projectId, passAbandonCardKey(pass.id));
-      if (open) withdrawCard(ctx, open.id);
-      postNotice(ctx, {
-        tier: CardTier.Notice,
-        projectId: pass.projectId,
-        taskId: null,
-        key: passAbandonCardKey(pass.id),
-        tone: 'info',
-        line: title,
-        body,
-      });
-      return;
-    }
-    flagCard(ctx, {
-      projectId: pass.projectId,
-      workstreamId: null,
-      tier: CardTier.Ask,
-      urgency: Urgency.Normal,
-      closesWhen: { by: 'withdrawn', when: 'the folder moves to the return branch (abandon)' },
-      decision: decidedByBuilder(BuilderOwns.YourHands),
-      title,
-      body,
-      foldKey: passAbandonCardKey(pass.id),
-      ...(input.why === undefined ? {} : { refresh: true }),
-      detail: { [PASS_CARD_DETAIL]: pass.id, [PASS_CARD_KIND]: PassCardKind.Abandon },
-      options: [
-        {
-          label: moveToLabel(pass.returnBranch),
-          description: `Checks out ${pass.returnBranch} in Your folder, keeping uncommitted changes; refused while one lies where the switch writes`,
-        },
-      ],
-    });
-  });
-}
-
-/** Withdraws the card an Abandon left, if it is open. */
-export function withdrawAbandonCard(deps: PassWorkDeps, pass: PassDto): void {
-  deps.state.write((ctx) => {
-    const card = findOpenByFoldKey(ctx.tx, pass.projectId, passAbandonCardKey(pass.id));
-    if (card) withdrawCard(ctx, card.id);
-  });
-}
-
-/**
- * Where every commit of the pass's `branch` is found besides it: the return branch, or origin's copy
- * of it. `sha` is the local return branch's tip, where the folder goes. Null when the branch holds a
- * commit neither has, or the return branch is gone.
- */
-async function heldByReturnBranch(
-  git: Git,
-  repo: string,
-  pass: PassDto,
-  branch: string,
-): Promise<{ readonly heldBy: string; readonly sha: string } | null> {
-  const tip = await git.branchTip(repo, branch);
-  const sha = await git.branchTip(repo, pass.returnBranch);
-  if (tip === null || sha === null) return null;
-  if (await git.isAncestor(repo, tip, sha)) return { heldBy: pass.returnBranch, sha };
-  const remote = await git.remoteTrackingCommit(repo, pass.returnBranch);
-  if (remote !== null && (await git.isAncestor(repo, tip, remote)))
-    return { heldBy: `origin/${pass.returnBranch}`, sha };
-  return null;
-}
-
-/**
-||||||| 9b2b31d5b
- * The confirm's own words for what an Abandon did to the pages, by label: those whose changes were
- * deleted, then those signed off, which stay.
- */
-function pagesLine(db: DbReader, pass: PassDto): string {
-  const areas = passAreasOf(db, pass.id);
-  const label = (task: TaskDto): string =>
-    pageLabel(pageOf(areas, task) ?? { name: task.areas[0] ?? task.title });
-  // The pages whose changes were deleted, by this Abandon or a Discard before it: not one taken out
-  // with its work kept.
-  // A page discarded and then added back is the pass's again: what became of it is said below.
-  const discards = takenOut(db, pass)
-    .rows.filter((row) => row.discarded && getTask(db, row.taskId).passId !== pass.id)
-    .map((row) => label(getTask(db, row.taskId)));
-  const stays = listPassTasks(db, pass.id).filter((task) => signedOff(db, task));
-  return [
-    discards.length > 0 ? `Discards: ${discards.join(', ')} (their changes are deleted).` : '',
-    stays.length > 0 ? `Stays: ${stays.map(label).join(', ')} (committed).` : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-/**
- * Says, or says again, what an Abandon leaves: where the folder is, the pages whose changes it
- * deleted and those that stay, each file left as it was with its page, and a pull request no longer
- * watched. While the folder stays on the pass's branch it is a card that offers the move back to the
- * branch the pass came from. With no move to offer it asks nothing, so it is a notice, and a card
- * still open for the pass (the folder was moved off its branch since) is withdrawn in the same write.
- */
-export function raiseAbandonCard(
-  deps: PassWorkDeps,
-  pass: PassDto,
-  input: {
-    readonly on: string | null;
-    readonly left: readonly LeftFile[];
-    readonly pullRequest: string | null;
-    readonly why?: string;
-  },
-): void {
-  const branch = passBranch(deps.state.db, pass);
-  const stays = input.on === branch;
-  const where = input.on ?? 'a detached HEAD';
-  const parts = [
-    stays
-      ? `Your folder stays on ${branch}, which holds what the pass landed. Merge it into ${pass.returnBranch} with \`git merge ${shellWord(branch)}\`, or move to ${pass.returnBranch}, which takes the landed pages off the screen and keeps them on ${branch}.`
-      : `Your folder is on ${where}.`,
-  ];
-  const pages = pagesLine(deps.state.db, pass);
-  if (pages !== '') parts.push(pages);
-  if (input.left.length > 0)
-    parts.push(
-      `Left as they are, because they kept changing:\n${input.left.map((f) => `- ${f.path} (${f.page})`).join('\n')}`,
-    );
-  if (input.pullRequest !== null)
-    parts.push(
-      `Its pull request stays open and is no longer watched: ${input.pullRequest}. Close it on GitHub if it is not wanted.`,
-    );
-  if (input.why !== undefined) parts.push(`10db could not move it: ${input.why}`);
-  const title = `UI Workbench pass "${pass.name}" was abandoned`;
-  const body = parts.join('\n\n');
-  deps.state.write((ctx) => {
-    if (!stays) {
-      const open = findOpenByFoldKey(ctx.tx, pass.projectId, passAbandonCardKey(pass.id));
-      if (open) withdrawCard(ctx, open.id);
-      postNotice(ctx, {
-        tier: CardTier.Notice,
-        projectId: pass.projectId,
-        taskId: null,
-        key: passAbandonCardKey(pass.id),
-        tone: 'info',
-        line: title,
-        body,
-      });
-      return;
-    }
-    flagCard(ctx, {
-      projectId: pass.projectId,
-      workstreamId: null,
-      tier: CardTier.Ask,
-      urgency: Urgency.Normal,
-      closesWhen: { by: 'withdrawn', when: 'the folder moves to the return branch (abandon)' },
-      decision: decidedByBuilder(BuilderOwns.YourHands),
-      title,
-      body,
-      foldKey: passAbandonCardKey(pass.id),
-      ...(input.why === undefined ? {} : { refresh: true }),
-      detail: { [PASS_CARD_DETAIL]: pass.id, [PASS_CARD_KIND]: PassCardKind.Abandon },
-      options: [
-        {
-          label: moveToLabel(pass.returnBranch),
-          description: `Checks out ${pass.returnBranch} in Your folder, keeping uncommitted changes; refused while one lies where the switch writes`,
-        },
-      ],
-    });
-  });
-}
-
-/** Withdraws the card an Abandon left, if it is open. */
-export function withdrawAbandonCard(deps: PassWorkDeps, pass: PassDto): void {
-  deps.state.write((ctx) => {
-    const card = findOpenByFoldKey(ctx.tx, pass.projectId, passAbandonCardKey(pass.id));
-    if (card) withdrawCard(ctx, card.id);
-  });
-}
-
-/**
-=======
->>>>>>> ab3440bae453b40080a6ab11f935a5b652449576
  * Step 1 of an Abandon, in the caller's write: the pass is ABANDONING, and no sign-off is taken from
  * here on, so one waiting for a hold ends with it.
  */
@@ -419,9 +156,7 @@ function beginAbandon(ctx: WriteContext, passId: PassId): void {
  * deleted and a task the pass made for it is retired; 6 signed-off pages
  * stay as landed; 7 the pass and its batch are ABANDONED in one write; 8 where nothing landed, HEAD is
  * pointed back at the branch the pass came from, and the folder's own index is refreshed for the files
- * the take-outs wrote; a pass branch whose every commit is on the return branch or its remote-tracking
- * ref has nothing to merge, so the folder moves back and a notice says why. A card says where the
- * folder is when it stays, and names each file left.
+ * the take-outs wrote. A card says where the folder is when it stays, and names each file left.
  */
 export async function abandonPassSteps(
   deps: AbandonDeps,
@@ -549,49 +284,6 @@ export async function abandonPassSteps(
         (await git.currentBranch(repo)) === branch &&
         (await git.commitAt(repo, branch)) === pass.startSha
       )
-<<<<<<< 5b8630d65e002821950ab285c5bed48609a3e2a1
-        for (const path of await git.filesChangedBetween(repo, row.keptBaseSha, row.keptSha))
-          if (!row.left.includes(path)) written.add(path);
-    await git.refreshIndex(repo, [...written]);
-    // A branch whose every commit is already on the return branch, or on origin's copy of it, has
-    // nothing to merge: the folder goes back, and an Activity line says why instead of a card.
-    let heldBy: string | undefined;
-    let why: string | undefined;
-    if ((await git.currentBranch(repo)) === branch) {
-      const held = await heldByReturnBranch(git, repo, pass, branch);
-      if (held !== null) {
-        heldBy = held.heldBy;
-        const outcome = await git.switchBack(
-          repo,
-          branch,
-          { branch: pass.returnBranch, sha: held.sha },
-          { keepChanges: true },
-        );
-        if (outcome.kind !== 'switched') why = switchRefusal(outcome);
-      }
-    }
-    const on = await git.currentBranch(repo);
-    if (
-      on !== pass.returnBranch ||
-      done.left.length > 0 ||
-      pullRequest !== null ||
-      heldBy !== undefined
-    )
-      raiseAbandonCard(deps, pass, {
-        on,
-        left: done.left,
-        pullRequest,
-        ...(heldBy === undefined ? {} : { heldBy }),
-        ...(why === undefined ? {} : { why }),
-      });
-||||||| 9b2b31d5b
-        for (const path of await git.filesChangedBetween(repo, row.keptBaseSha, row.keptSha))
-          if (!row.left.includes(path)) written.add(path);
-    await git.refreshIndex(repo, [...written]);
-    const on = await git.currentBranch(repo);
-    if (on !== pass.returnBranch || done.left.length > 0 || pullRequest !== null)
-      raiseAbandonCard(deps, pass, { on, left: done.left, pullRequest });
-=======
         await git.pointHeadAt({ repo, from: branch, to: pass.returnBranch, sha: pass.startSha });
       // A discarded page's kept commit is unnamed once its refs are deleted, and git may have pruned
       // it after a restart: the files of a commit no longer there are left to git's own refresh.
@@ -615,7 +307,6 @@ export async function abandonPassSteps(
         'abandoned pass copy not retired',
       );
     });
->>>>>>> ab3440bae453b40080a6ab11f935a5b652449576
     record(AbandonStep.IndexRefreshed);
   }
   return {
