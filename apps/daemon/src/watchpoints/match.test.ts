@@ -345,6 +345,22 @@ describe('revisedWatchpoints', () => {
     expect(untouched).toEqual(other);
   });
 
+  it('moves an unedited Contracts copy saved at revision 3 to show, and leaves an edited one and Migrations at ask', () => {
+    const starter = (key: string): Watchpoint => {
+      const found = STARTER_WATCHPOINTS.find((w) => w.key === key);
+      if (found === undefined) throw new Error(`no ${key} starter`);
+      return { ...found, loudness: WatchpointLoudness.Ask };
+    };
+    const edited = { ...starter('contracts'), guidance: 'my own check' };
+    const [moved, kept, migrations] = revisedWatchpoints(
+      [starter('contracts'), edited, starter('migrations')],
+      3,
+    );
+    expect(moved?.loudness).toBe(WatchpointLoudness.Show);
+    expect(kept).toEqual(edited);
+    expect(migrations?.loudness).toBe(WatchpointLoudness.Ask);
+  });
+
   it('leaves a list saved at the current revision alone, so a starter set back to show stays show', () => {
     const [kept] = revisedWatchpoints([firstShippedMigrations()], STARTER_REVISION);
     expect(kept?.loudness).toBe(WatchpointLoudness.Show);
