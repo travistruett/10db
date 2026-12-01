@@ -216,7 +216,7 @@ export function CapacitySection() {
         )}
         <SettingRow
           label={machineCap}
-          searchTerms="Tasks at Once"
+          searchTerms={['Tasks at Once']}
           description={`Across all projects. Default ${String(DEFAULT_CAPACITY_SETTINGS.machineLaneCap)}; applies from the next task start.`}
           {...(suggested
             ? {

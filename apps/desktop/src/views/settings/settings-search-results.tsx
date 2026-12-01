@@ -1,5 +1,6 @@
 import { NavLink, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useRef } from 'react';
 import { SETTINGS_INDEX } from './generated/settings-index';
 import { searchSettings, type SettingsHit } from './settings-search';
 import { SettingsScope } from './sections';
@@ -36,6 +37,10 @@ export function SettingsSearchResults({
   readonly active: number;
   readonly onOpen: (hit: SettingsHit) => void;
 }) {
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest' });
+  }, [active, hits]);
   if (hits.length === 0)
     return (
       <Text size="xs" c="dimmed" px="sm" py="xs">
@@ -45,6 +50,7 @@ export function SettingsSearchResults({
   return hits.map((hit, i) => (
     <NavLink
       key={hit.id}
+      ref={i === active ? current : undefined}
       component="button"
       type="button"
       label={hit.label}

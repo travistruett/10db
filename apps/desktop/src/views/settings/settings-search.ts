@@ -89,7 +89,7 @@ export function searchSettings(
     if (r !== null) ranked.push({ c, rank: r });
   }
   ranked.sort(
-    (a, b) => a.rank - b.rank || a.c.order - b.c.order || a.c.label.localeCompare(b.c.label),
+    (a, b) => a.rank - b.rank || a.c.order - b.c.order || a.c.label.localeCompare(b.c.label, 'en'),
   );
   return ranked.slice(0, MAX_HITS).map((r) => r.c.hit);
 }

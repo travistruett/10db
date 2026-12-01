@@ -11,6 +11,19 @@ export interface RawSettingsEntry {
   readonly focus?: string;
 }
 
+/** A name and one line, as a table of settings spells them in an object literal. */
+export interface TableRow {
+  readonly label: string;
+  readonly description?: string;
+}
+
+/** What a file's imports bring: string constants by name, and the rows of a table by name. */
+export interface ImportedSources {
+  readonly constants: ReadonlyMap<string, string>;
+  /** The rows of a table defined elsewhere, by the name the file imports it as. */
+  readonly tables: ReadonlyMap<string, readonly TableRow[]>;
+}
+
 export interface Extraction {
   readonly entries: readonly RawSettingsEntry[];
   /** Elements whose label is not a literal and which carry no `searchTerms` to stand in for it. */
@@ -25,11 +38,14 @@ const ELEMENTS: Readonly<
   SettingsCard: { kind: 'card', label: 'title', description: 'description' },
   SettingsCardHeading: { kind: 'card', label: 'title', description: 'description' },
   SectionHeading: { kind: 'card', label: 'title', description: 'line' },
+  // Local wrappers that draw a titled card.
+  ItemSwitches: { kind: 'card', label: 'title', description: 'description' },
+  CardGroup: { kind: 'card', label: 'title', description: 'description' },
   IntegrationCard: { kind: 'integration', label: 'name', description: null },
 };
 
-/** The file's top-level `const NAME = 'text'` declarations, which a prop may name instead of spelling out. */
-function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string> {
+/** A file's top-level `const NAME = 'text'` declarations, which a prop may name instead of spelling out. */
+export function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   for (const statement of file.statements) {
     if (!ts.isVariableStatement(statement)) continue;
@@ -40,7 +56,40 @@ function stringConstants(file: ts.SourceFile): ReadonlyMap<string, string> {
   return found;
 }
 
-/** A prop's text when it is a string literal, a braced one, or a name bound to one at the top of the file. */
+/** Every object literal in a file with a string-literal `label`, with its `description` when it has one. */
+export function tableRows(file: ts.SourceFile): readonly TableRow[] {
+  const rows: TableRow[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const text = (name: string): string | null => {
+        for (const p of node.properties)
+          if (
+            ts.isPropertyAssignment(p) &&
+            ts.isIdentifier(p.name) &&
+            p.name.text === name &&
+            ts.isStringLiteralLike(p.initializer)
+          )
+            return p.initializer.text;
+        return null;
+      };
+      const label = text('label');
+      const description = text('description');
+      if (label !== null) rows.push({ label, ...(description === null ? {} : { description }) });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return rows;
+}
+
+function stringList(expression: ts.Expression): readonly string[] | null {
+  if (!ts.isArrayLiteralExpression(expression)) return null;
+  const items: string[] = [];
+  for (const e of expression.elements) if (ts.isStringLiteralLike(e)) items.push(e.text);
+  return items;
+}
+
+/** A prop's text when it is a string literal, a braced one, or a name bound to one. */
 function literal(
   initializer: ts.JsxAttributeValue | undefined,
   constants: ReadonlyMap<string, string>,
@@ -55,6 +104,13 @@ function literal(
   return null;
 }
 
+/** A `searchTerms` array literal's strings. */
+function terms(initializer: ts.JsxAttributeValue | undefined): readonly string[] | null {
+  if (initializer === undefined || !ts.isJsxExpression(initializer) || !initializer.expression)
+    return null;
+  return stringList(initializer.expression);
+}
+
 function attributes(
   node: ts.JsxOpeningLikeElement,
 ): ReadonlyMap<string, ts.JsxAttributeValue | undefined> {
@@ -64,8 +120,38 @@ function attributes(
   return found;
 }
 
-/** The settings, cards and integration cards a source file draws with literal text, in order. */
-export function extractSettingsEntries(source: string, fileName: string): Extraction {
+/** The table a `label={row.label}` reads, when `row` is the parameter of a `.map` over a named table. */
+function mappedTable(node: ts.Node, label: ts.JsxAttributeValue | undefined): string | null {
+  if (label === undefined || !ts.isJsxExpression(label) || !label.expression) return null;
+  const read = label.expression;
+  if (!ts.isPropertyAccessExpression(read) || !ts.isIdentifier(read.expression)) return null;
+  const param = read.expression.text;
+  for (let n: ts.Node = node.parent; !ts.isSourceFile(n); n = n.parent) {
+    if (
+      (ts.isArrowFunction(n) || ts.isFunctionExpression(n)) &&
+      n.parameters[0] &&
+      ts.isIdentifier(n.parameters[0].name) &&
+      n.parameters[0].name.text === param &&
+      ts.isCallExpression(n.parent) &&
+      ts.isPropertyAccessExpression(n.parent.expression) &&
+      n.parent.expression.name.text === 'map' &&
+      ts.isIdentifier(n.parent.expression.expression)
+    )
+      return n.parent.expression.expression.text;
+  }
+  return null;
+}
+
+/**
+ * The settings, cards and integration cards a source file draws, in order. A label is read when it is a string
+ * literal, a name bound to one here or in an import, or `row.label` of a `.map` over a table whose rows spell
+ * their labels out; otherwise `searchTerms` names it, and without one the element is counted as computed.
+ */
+export function extractSettingsEntries(
+  source: string,
+  fileName: string,
+  imported: ImportedSources = { constants: new Map(), tables: new Map() },
+): Extraction {
   const file = ts.createSourceFile(
     fileName,
     source,
@@ -73,7 +159,8 @@ export function extractSettingsEntries(source: string, fileName: string): Extrac
     true,
     ts.ScriptKind.TSX,
   );
-  const constants = stringConstants(file);
+  const constants = new Map([...imported.constants, ...stringConstants(file)]);
+  const local = tableRows(file);
   const entries: RawSettingsEntry[] = [];
   let computed = 0;
   const visit = (node: ts.Node): void => {
@@ -82,27 +169,31 @@ export function extractSettingsEntries(source: string, fileName: string): Extrac
       if (spec) {
         const props = attributes(node);
         const label = literal(props.get(spec.label), constants);
-        const terms = literal(props.get('searchTerms'), constants);
+        const extra = terms(props.get('searchTerms')) ?? [];
         const description =
           spec.description === null ? null : literal(props.get(spec.description), constants);
         const focus = literal(props.get('focusName'), constants);
-        if (label === null && terms === null) {
-          if (props.has(spec.label)) computed += 1;
-        } else if (label === null) {
-          // A label built at run time: each comma-separated term is its own entry.
-          for (const name of (terms ?? '')
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean))
-            entries.push({ kind: spec.kind, label: name, ...(focus === null ? {} : { focus }) });
-        } else
+        const common = focus === null ? {} : { focus };
+        const table = label === null ? mappedTable(node, props.get(spec.label)) : null;
+        if (label !== null)
           entries.push({
             kind: spec.kind,
             label,
             ...(description === null || description === '' ? {} : { description }),
-            ...(terms === null ? {} : { terms }),
-            ...(focus === null ? {} : { focus }),
+            ...(extra.length === 0 ? {} : { terms: extra.join(' ') }),
+            ...common,
           });
+        else if (table !== null && (imported.tables.has(table) || local.length > 0))
+          for (const row of imported.tables.get(table) ?? local)
+            entries.push({
+              kind: spec.kind,
+              label: row.label,
+              ...(row.description === undefined ? {} : { description: row.description }),
+              ...common,
+            });
+        else if (extra.length > 0)
+          for (const name of extra) entries.push({ kind: spec.kind, label: name, ...common });
+        else if (props.has(spec.label)) computed += 1;
       }
     }
     ts.forEachChild(node, visit);

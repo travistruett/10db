@@ -274,7 +274,6 @@ export function ProjectTrustSection({ project }: { readonly project: ProjectDto 
             <SettingRow
               key={row.key}
               label={row.label}
-              searchTerms="Web, Project Instructions, Your Instructions, Your Skills, Your Plugins, Your MCP Servers"
               description={SHORT[row.key]}
               below={<SwitchItems label={row.label} items={items.bySwitch.get(row.key) ?? []} />}
               help={
