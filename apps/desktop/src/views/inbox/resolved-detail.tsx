@@ -80,7 +80,7 @@ function resolvedHow(item: InboxItemDto): string {
   const resolution = CardResolution.safeParse(item.detail?.[CARD_RESOLUTION]);
   if (resolution.success) return `Resolved by 10db: ${resolution.data.reason}`;
   if (item.answer)
-    return `Answered ${answererWords(item.answer.answerer, item.answer.onBehalfOf)}:${answerWords(item, item.answer.choice)}`;
+    return `Answered ${answererWords(item.answer.answerer, item.answer.onBehalfOf)}: ${answerWords(item, item.answer.choice)}`;
   return 'Resolved';
 }
 

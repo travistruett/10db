@@ -285,7 +285,7 @@ test('an agent answers an acceptance card for the builder only once they let it 
     expect((await agentDrops()).ok()).toBe(true);
     await page.goto(inboxUrl('&state=resolved'));
     await rowsOf(page).filter({ hasText: title }).click();
-    await expect(page.getByText(/Answered by an agent on your behalf/)).toBeVisible();
+    await expect(page.getByText(/Answered by an agent on your behalf: Not Needed/)).toBeVisible();
     await page.goto(`/factory?project=${projectId}`);
     await page.getByRole('button', { name: 'Activity', exact: true }).click();
     await expect(
