@@ -117,8 +117,9 @@ export type BaseUpdate =
    */
   | { readonly kind: 'unregenerated'; readonly head: string; readonly note: string }
   /**
-   * The gate tests the branch as it is; `note` says why. `held`, asked for the migrations hazard or
-   * for a pull request only, says what in the branch kept the base out.
+   * The gate tests the branch as it is; `note` says why. `held`, asked for the migrations hazard, for
+   * a pull request or by a caller that can send a session to resolve conflicts (`inSession`) only,
+   * says what in the branch kept the base out.
    */
   | { readonly kind: 'not_merged'; readonly note: string; readonly held?: BaseHeld }
   /**
@@ -1238,7 +1239,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     const context = migrationsFor === undefined ? {} : { migrationsFor };
     const forPullRequest = options.forPullRequest === true;
     const holding = (held: BaseHeld) =>
-      migrationsFor === undefined && !forPullRequest ? {} : { held };
+      migrationsFor === undefined && !forPullRequest && options.inSession !== true ? {} : { held };
     const origin = baseOf(batch);
     // An earlier gate merged the base and left markers: the merge stands, and what is left is whether
     // a session has resolved them.
