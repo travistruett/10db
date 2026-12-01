@@ -54,7 +54,7 @@ const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\
 
 /** A pattern for each text, longest first, matching it whole at word edges (a text edge that is not a word character needs none). */
 function strippers(texts: readonly string[]): RegExp[] {
-  return [...new Set(texts.map((t) => t.trim()).filter((t) => t !== ''))]
+  return [...texts]
     .sort((a, b) => b.length - a.length)
     .map((t) => {
       const head = /^\w/.test(t) ? '(?<!\\w)' : '';
@@ -63,10 +63,25 @@ function strippers(texts: readonly string[]): RegExp[] {
     });
 }
 
+/** The shortest declared text cut from inside a line: a short or all-digit text would cut a count's digit out of "Save 5". */
+const MIN_CUT_CHARS = 4;
+
+/** Declared texts, trimmed and distinct, split into those cut wherever they appear and those cut only as a line's whole name. */
+function declaredCuts(texts: readonly string[]): { anywhere: string[]; whole: Set<string> } {
+  const distinct = [...new Set(texts.map((t) => t.trim()).filter((t) => t !== ''))];
+  const anywhere = distinct.filter((t) => t.length >= MIN_CUT_CHARS && /\D/.test(t));
+  return { anywhere, whole: new Set(distinct.filter((t) => !anywhere.includes(t))) };
+}
+
 /** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. */
-function strippedLine(line: string, cuts: readonly RegExp[]): string {
-  if (cuts.length === 0) return line;
+function strippedLine(line: string, cuts: readonly RegExp[], whole: ReadonlySet<string>): string {
+  if (cuts.length === 0 && whole.size === 0) return line;
   let out = line;
+  if (whole.size > 0) {
+    const item = itemOf(line);
+    if (whole.has(item.label))
+      out = out.replace(/"(?:[^"\\]|\\.)*"|:\s*[^:]*$/, (m) => (m.startsWith('"') ? '""' : ':'));
+  }
   for (const cut of cuts) out = out.replace(cut, '');
   return out
     .replace(/"((?:[^"\\]|\\.)*)"/g, (_, name: string) => `"${name.replace(/\s+/g, ' ').trim()}"`)
@@ -78,7 +93,8 @@ function strippedLine(line: string, cuts: readonly RegExp[]): string {
  * line dropped (the indent says what is under it).
  */
 function linesOf(snapshot: string, declared: readonly string[]): string[] {
-  const cuts = strippers(declared);
+  const { anywhere, whole } = declaredCuts(declared);
+  const cuts = strippers(anywhere);
   const lines: string[] = [];
   let liveIndent = -1;
   for (const raw of snapshot.split(/\r?\n/)) {
@@ -90,7 +106,7 @@ function linesOf(snapshot: string, declared: readonly string[]): string[] {
       liveIndent = -1;
     }
     if (LIVE_ROLES.has(itemOf(line).role)) liveIndent = indent;
-    const kept = strippedLine(line, cuts).trim();
+    const kept = strippedLine(line, cuts, whole).trim();
     if (kept !== '') lines.push(kept);
   }
   return lines;

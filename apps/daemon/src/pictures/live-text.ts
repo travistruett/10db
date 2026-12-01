@@ -10,6 +10,8 @@ const BOX_TEXT_MAX = 200;
 /** Two boxes of one live text pair when they overlap or lie this close, in pixels. */
 const PAIR_DISTANCE = 32;
 
+const GREETING = /\bgood\s+(?:morning|afternoon|evening|night)\b/g;
+const RELATIVE = /\b(?:today|yesterday|tomorrow|just now)\b/g;
 const WEEKDAYS =
   /\b(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/g;
 const MONTHS =
@@ -31,9 +33,19 @@ export const LIVE_TEXT_SCRIPT = String.raw`(() => {
   const boxes = [];
   const seen = new Set();
   const clean = (t) => t.replace(/\s+/g, ' ').trim().slice(0, textMax);
-  const box = (el, text, declared) => {
-    const r = el.getBoundingClientRect();
-    return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height, text, declared };
+  const rect = (r, text, declared) => ({ x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height, text, declared });
+  const box = (el, text, declared) => rect(el.getBoundingClientRect(), text, declared);
+  const ownBox = (nodes, text) => {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const node of nodes) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        left = Math.min(left, r.left); top = Math.min(top, r.top);
+        right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+      }
+    }
+    return right < left ? null : rect({ left, top, width: right - left, height: bottom - top }, text, false);
   };
   for (const el of document.querySelectorAll('[role="timer"], [role="marquee"], time, [data-10db-live]')) {
     if (boxes.length >= max) break;
@@ -45,13 +57,13 @@ export const LIVE_TEXT_SCRIPT = String.raw`(() => {
     if (boxes.length >= max || visited > 50000) break;
     visited += 1;
     if (seen.has(el) || skipped.has(el.tagName) || el instanceof SVGElement) continue;
+    const nodes = [];
     let own = '';
-    for (const node of el.childNodes) if (node.nodeType === 3) own += node.nodeValue;
+    for (const node of el.childNodes) if (node.nodeType === 3) { own += node.nodeValue; nodes.push(node); }
     own = clean(own);
     if (own === '' || !candidate.test(own)) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 && r.height === 0) continue;
-    boxes.push(box(el, own, false));
+    const found = ownBox(nodes, own);
+    if (found !== null) boxes.push(found);
   }
   return boxes;
 })()`;
@@ -90,12 +102,12 @@ function singular(noun: string): string {
 export function liveForm(text: string): string {
   return text
     .toLowerCase()
-    .replace(/\bgood\s+(?:morning|afternoon|evening|night)\b/g, Mark.Greeting)
+    .replace(GREETING, Mark.Greeting)
     .replace(WEEKDAYS, Mark.Weekday)
     .replace(MONTHS, Mark.Month)
     .replace(/\d+(?:[,.:]\d+)*/g, Mark.Number)
     .replace(/\b(?:am|pm)\b/g, Mark.Meridiem)
-    .replace(/\b(?:today|yesterday|tomorrow|just now)\b/g, Mark.Relative)
+    .replace(RELATIVE, Mark.Relative)
     .replace(
       new RegExp(`(${Mark.Number}\\s*)([a-z]+)\\b`, 'g'),
       (_, head: string, noun: string) => `${head}${singular(noun)}`,
@@ -104,11 +116,19 @@ export function liveForm(text: string): string {
     .trim();
 }
 
-/** Two texts that differ only in live words: their forms are equal, something live was normalised, and the texts differ. */
+const TOKENS = new RegExp(
+  `${GREETING.source}|${WEEKDAYS.source}|${MONTHS.source}|\\d+(?:[,.:]\\d+)*|\\b(?:am|pm)\\b|${RELATIVE.source}`,
+  'g',
+);
+
+/** The live words of a text in order (numbers, dates, weekdays, meridiems, relative words, greetings), case folded. */
+const liveTokens = (text: string): string => (text.toLowerCase().match(TOKENS) ?? []).join('|');
+
+/** Two texts that differ only in live words: their forms are equal and their live words (not a wording around them) differ. */
 function liveTexts(a: string, b: string): boolean {
   if (a === b) return false;
   const form = liveForm(a);
-  return MARKED.test(form) && form === liveForm(b);
+  return MARKED.test(form) && form === liveForm(b) && liveTokens(a) !== liveTokens(b);
 }
 
 /** Whether a removed line and an added line are one live line changing (751 tasks, 753 tasks). */

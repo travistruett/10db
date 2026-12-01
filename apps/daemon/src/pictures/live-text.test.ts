@@ -24,6 +24,10 @@ describe('which lines are live', () => {
     ['2 items', '2 tasks', false],
     ['Market', 'Marked', false],
     ['New', 'NEW', false],
+    ['1 tasks', '1 task', false],
+    ['Limit 5 files', 'Limit 5 file', false],
+    ['3 news', '3 new', false],
+    ['Good Morning', 'Good morning', false],
   ])('%s / %s -> %s', (removed, added, live) => {
     expect(liveLinePair(removed, added)).toBe(live);
   });
@@ -58,6 +62,14 @@ describe('a snapshot diff with live text', () => {
     expect(ariaWords(before, after.replace('"New"', '"Create Invoice"'), live)).toEqual([
       'Button New is now Create Invoice',
     ]);
+  });
+
+  it.each([
+    ['- button "Save 5"', '- button "Save"', '5'],
+    ['- button "Buy now"', '- button "Buy"', 'now'],
+  ])('a short declared text does not cut a word out of %s', (before, after, text) => {
+    const live = { before: [text], after: [text] };
+    expect(ariaWords(before, after, live)).not.toEqual([]);
   });
 
   it('drops the lines under a timer and the pair of a count changing', () => {

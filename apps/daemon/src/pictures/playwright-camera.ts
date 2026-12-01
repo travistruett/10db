@@ -270,6 +270,21 @@ async function settle(
 const PAGE_HEIGHT_SCRIPT =
   'Math.max(document.documentElement.scrollHeight, document.body === null ? 0 : document.body.scrollHeight)';
 
+/** The page script's answer, or null when it fails or takes longer than `ms`: a page that hangs must not hang the shot. */
+async function liveBoxesWithin(page: Page, ms: number): Promise<unknown> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+    }, ms);
+  });
+  try {
+    return await Promise.race([page.evaluate<unknown>(LIVE_TEXT_SCRIPT).catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The page's whole height as a PNG, its aria snapshot and its live-text boxes, taken right after a settled viewport shot. A page
  * taller than `FULL_PAGE_MAX_HEIGHT` (an endless list) gives no full page; a part that fails is null, never
@@ -306,7 +321,7 @@ async function pageKept(page: Page): Promise<{
   const boxes = z
     .array(LiveBox)
     .max(LIVE_BOXES_MAX)
-    .safeParse(await page.evaluate<unknown>(LIVE_TEXT_SCRIPT).catch(() => null));
+    .safeParse(await liveBoxesWithin(page, PAGE_KEEP_MS));
   return { fullPng, ariaText, liveBoxes: boxes.success ? boxes.data : [] };
 }
 
