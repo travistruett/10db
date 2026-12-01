@@ -1,4 +1,4 @@
-# Task 4: step frames and the GIF (pure)
+# Task 4: step frames, the GIF and the landing rule (pure)
 
 **Size:** Core (agent text drawn into a signed-in page). Pure code; no Playwright.
 
@@ -21,14 +21,20 @@
     gifenc (`quantize(data, 256)`, `applyPalette`, `writeFrame(…, { palette, delay, repeat: 0 })`), the first frame
     `RESULT_FRAME_MS`, the rest `STEP_FRAME_MS`, looping. Throws a typed `StepGifError` when frames differ in size.
     The 3 MB check is the caller's.
-- `apps/daemon/src/pictures/AGENTS.md`: one line naming `story-frames.ts` and its escape rule.
+- `apps/daemon/src/pictures/kept-route.ts`: `landedRoute(appUrl, url, areaRoutes)`: parses `url` (a parse failure is
+  null), null unless its origin is `appUrl`'s, else `keptRoute(areaRoutes, path + search)`. The player (task 5) calls it
+  after every step and for every `goto`.
+- `apps/daemon/src/pictures/AGENTS.md`: one line naming `story-frames.ts` and its escape rule, one naming
+  `landedRoute`.
 
 ## Interfaces
 
 Implements `GIF_WIDTH`, `GIF_HEIGHT`, `GIF_MAX_BYTES`, `STEP_FRAME_MS`, `RESULT_FRAME_MS`, `ZOOM_PAD`, `Box`,
 `zoomWindow(target: Box | null, viewport: ScreenViewport): Box`, `outlineHtml(target: Box): string`,
 `captionBarHtml(input: { readonly n: number | null; readonly of: number; readonly caption: string; readonly window: Box }): string`,
-`stepGif(frames: readonly DecodedPicture[]): Uint8Array`. Calls `DecodedPicture` from `picture-diff.ts`.
+`stepGif(frames: readonly DecodedPicture[]): Uint8Array`,
+`landedRoute(appUrl: AppUrl, url: string, areaRoutes: readonly string[]): string | null`. Calls
+`keptRoute(areaRoutes: readonly string[], route: string): string | null`, `DecodedPicture` from `picture-diff.ts`.
 
 ## States handled
 
@@ -42,6 +48,13 @@ viewport (whole window); and `captionBarHtml` with the caption `<img src=x onerr
 it red first. Value card: `protects=the zoom window rule and caption escaping; fails_when=a window leaves the
 viewport or a caption becomes markup; why_new=core: pure rule table and agent text in a signed-in page;
 no_claim=what Playwright's overlay does with the HTML (the live case checks that)`.
+
+Second table test, `apps/daemon/src/pictures/kept-route.test.ts` (core: permissions of agent steps over the
+signed-in browser), over `landedRoute`: a page area's route on the app's origin is kept (query dropped, the area's
+own kept); another port or host, `http` for `https`, a non-area path, a parameter value equal to another page's
+literal segment, an `about:blank` and an unparseable URL are null. Prove it red first. Value card: `protects=a story
+step counts as landed only on a page area of the app; fails_when=a landing off the areas or the origin passes;
+why_new=core: the pictures browser's reach; no_claim=the player calls it after every step (the live case)`.
 
 ## Spec
 

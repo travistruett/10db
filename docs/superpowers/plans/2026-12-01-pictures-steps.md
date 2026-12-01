@@ -15,8 +15,8 @@ browser and write to the dev app).
 **What changes for you.**
 
 - *Now (task 1):* a page whose only differences are counts, dates, times, "3 minutes ago" or a greeting is "Looked
-  the same", and its caption no longer reads them. What the page itself marks as live (a status line, a timer, a
-  `<time>`) is set aside too, and 10db's own sidebar status is marked so. On the "Board: UI work" post, the 751→753
+  the same", and its caption no longer reads them. What the page itself marks as live (a timer, a marquee, a
+  `<time>`, or anything a project tags `data-10db-live`) is set aside too, and 10db's own sidebar status is tagged so. On the "Board: UI work" post, the 751→753
   count, the column counts, "step 4 of 5" and the status dot drop out; Ampsio's "Friday, November 27" and "Good
   evening" drop out.
 - *Then (milestone 3):* a lane can add a short story to `report_pages`: up to 12 steps (click, fill, select, press,
@@ -39,12 +39,15 @@ GIF needs no before, so Codex lanes (whose befores are often dropped) get a real
 - *A replay holding the browser while a task launches:* a replay or rehearsal gives way to a before (it is stopped
   and runs again right after), so a launch never waits behind it.
 - *A caption injected into the app's page:* captions are agent text drawn over a signed-in page, so they are escaped
-  as text; the live test checks a caption holding markup shows as text.
+  as text; the live test checks a caption holding markup fetches nothing.
+- *Page text leaking through a failure:* a failed step's reason is one of a few fixed sentences, never an error
+  message or the agent's target text, and passes the outbound scan before it is kept.
 
 **Calls you might disagree with.**
 
-1. Noise is judged by the form of the text (digits, dates, times, greetings) plus what the page declares live, not
-   by the task's diff. The diff rule would also catch the status label and the moved card, but it hides behaviour
+1. Noise is judged by the form of the text (digits, dates, times, greetings) plus what the page declares live (timer,
+   marquee, `<time>`, `data-10db-live`; not status, log or aria-live, which 10db's UI uses for real notices), not by
+   the task's diff. The diff rule would also catch the status label and the moved card, but it hides behaviour
    fixes whose visible effect is data (a filter or sort fix), and needs diff text from committed and uncommitted work.
 2. A route with a replayed story posts its GIF in place of its before/after image (one image a route), and posts it
    even when the route "looked the same" before the clicks.
@@ -71,6 +74,8 @@ settled.
   story (at report time: the story is refused).
 - Page scripts are 10db's own fixed strings (`EVIDENCE_SCRIPT`'s rule), never page-, project- or agent-supplied code.
   Agent text reaches the page only as escaped text inside 10db's overlay HTML, and as Playwright `fill` values.
+  `showOverlay` is in the pinned `playwright-core` 1.65.0 (the research rendered stills with it); the implementer
+  confirms its type in `types/types.d.ts` before relying on it.
 - A before always goes first: a rehearsal or replay loading when a before is asked is aborted and queued again right
   behind it.
 - Caps: 12 steps, 80-character captions, 200-character values, 20 s a story after its page loads, one rehearsal per
@@ -78,9 +83,15 @@ settled.
   and 2.2 s for the result frame; gifenc 1.0.3 (MIT), pinned exactly.
 - Posts: at most `MAX_POSTED_IMAGES` (4) images in Linear and the PR, 3 in Slack (the cut lands separately as
   `fix/slack-three-pictures`).
-- Migrations: task 1's pull request regenerates the baseline once, after its final merge of `main`. Milestone 3's
-  branch regenerates it last (task 10), after its final merge of `main`, and only while no other open pull request
-  adds migrations.
+- Migrations are **forward-only**: `v0.1.0` is released (`.release-please-manifest.json`), so `packages/db/AGENTS.md`'s
+  forward rule applies and the baseline is never regenerated (that would stop the builder's daemon with
+  `StaleSchemaBaselineError`). The task that changes `schema.ts` runs `pnpm --filter @10db/db generate --name <name>`
+  and commits the new file (task 1: one; task 3: two, the added column before the rebuild that makes `before_id`
+  nullable). Task 10 renumbers the branch's migrations after its final merge of `main` if `main` took their numbers.
+  Only one open pull request adds migrations at a time. The root `AGENTS.md` sentence on regenerating the baseline is
+  stale; task 2 fixes it.
+- A failed step's `why` is a fixed sentence per failure kind (`StoryFailure`), never an error message or target text;
+  `judgeStories` scans targets, captions and values; `RouteSteps.why` passes `scanOutbound` before `keepVerdict`.
 - Docs are part of done: each card updates the module notes it names.
 
 ## Provider parity
@@ -104,7 +115,7 @@ export const LiveBox = z.object({
   x: z.number(), y: z.number(), width: z.number().min(0), height: z.number().min(0),
   /** The element's own text, at most 200 characters. */
   text: z.string().max(200),
-  /** The page marks it live: aria-live, role status/timer/marquee/log, or <time>. */
+  /** The page marks it live: role timer or marquee, <time>, or data-10db-live. */
   declared: z.boolean(),
 });
 export type LiveBox = z.infer<typeof LiveBox>;
@@ -118,16 +129,23 @@ export interface LiveMask { readonly x: number; readonly y: number; readonly wid
 export function liveForm(text: string): string;
 export function liveLinePair(removed: string, added: string): boolean;
 export function liveMasks(before: readonly LiveBox[], after: readonly LiveBox[]): LiveMask[];
-export function outsideLive<C extends LiveMask>(clusters: readonly C[], masks: readonly LiveMask[]): C[];
+/** The texts of a shot's declared-live boxes, stripped from its aria snapshot's accessible names before diffing. */
+export function declaredTexts(boxes: readonly LiveBox[]): string[];
 
-// apps/daemon/src/pictures/picture-diff.ts (a trailing parameter, default [])
+// apps/daemon/src/pictures/picture-diff.ts (a trailing parameter, default []: painted into pixelmatch's ignoreMask with motion)
 export function comparePictures(before: DecodedPicture, after: DecodedPicture,
   motion: ReadonlySet<number>, live?: readonly LiveMask[]): Comparison;
 export function comparePages(before: DecodedPicture, after: DecodedPicture,
   motion: ReadonlySet<number>, live?: readonly LiveMask[]): PageComparison;
 ```
 
-`ariaWords(before, after)` keeps its signature; it now sets live lines aside. `packages/db` `task_screens` gains
+```ts
+// apps/daemon/src/pictures/aria-caption.ts (the trailing parameter defaults to none)
+export function ariaWords(before: string, after: string,
+  live?: { readonly before: readonly string[]; readonly after: readonly string[] }): string[];
+export function ariaCaption(before: string, after: string,
+  live?: { readonly before: readonly string[]; readonly after: readonly string[] }): string | null;
+``` `packages/db` `task_screens` gains
 `live_boxes` (json `LiveBox[]`, not null, default `[]`); `TaskScreenRow.liveBoxes` and `ScreenToKeep.liveBoxes`.
 
 Milestone 3:
@@ -155,7 +173,7 @@ export const PageStory = z.strictObject({ route: z.string().min(1).max(512),
   steps: z.array(StoryStep).min(1).max(STORY_STEPS_MAX) });
 export type PageStory = z.infer<typeof PageStory>;
 export const StoryStepResult = z.object({ step: z.int().min(1), ok: z.boolean(),
-  landed: z.string().nullable(), why: z.string().nullable() });
+  landed: z.string().nullable(), why: z.enum(StoryFailure).nullable() });   // StoryFailure is declared first in the file
 export type StoryStepResult = z.infer<typeof StoryStepResult>;
 export const RehearsalOutcome = { Passed: 'passed', Failed: 'failed', NotRehearsed: 'not_rehearsed' } as const;
 export type RehearsalOutcome = (typeof RehearsalOutcome)[keyof typeof RehearsalOutcome];
@@ -167,8 +185,16 @@ export type StoryStatus = (typeof StoryStatus)[keyof typeof StoryStatus];
 export const StoryAnswer = z.object({ route: z.string(), status: z.enum(StoryStatus),
   steps: z.array(StoryStepResult), why: z.string().nullable() });
 export type StoryAnswer = z.infer<typeof StoryAnswer>;
-export const RouteSteps = z.object({ shown: z.boolean(), failedStep: z.int().min(1).nullable(), why: z.string().nullable() });
+export const RouteSteps = z.object({ shown: z.boolean(), failedStep: z.int().min(1).nullable(),
+  why: z.enum(StoryFailure).nullable() });
 export type RouteSteps = z.infer<typeof RouteSteps>;
+export const StoryFailure = { NoMatch: "no element matched the step's target",
+  ManyMatched: "more than one element matched the step's target", TimedOut: 'the step timed out',
+  LandedOff: 'the step landed off the page areas', Flagged: 'the outbound scan flagged the step or its page',
+  NotLoaded: 'the page did not load', Stopped: 'the replay was stopped', TooBig: "the steps' picture was over 3 MB",
+  NoAfter: 'the route had no after picture', BrowserOff: 'the browser is not available',
+  Superseded: 'a newer story or after replaced it' } as const;
+export type StoryFailure = (typeof StoryFailure)[keyof typeof StoryFailure];
 export const PictureFormat = { Png: 'png', Gif: 'gif' } as const;
 export type PictureFormat = (typeof PictureFormat)[keyof typeof PictureFormat];
 
@@ -190,7 +216,7 @@ export type StoryRun = (typeof StoryRun)[keyof typeof StoryRun];
 export type CaptureKind = ScreenKind | StoryRun;
 // CaptureRequest.kind becomes CaptureKind; CaptureRequest gains  readonly reportId?: TaskPageReportId  (a rehearsal's story)
 // CaptureEvent gains  | { readonly kind: 'lane_idle'; readonly taskId: TaskId }
-// CaptureStep gains   readonly dropped: readonly CaptureRequest[]   (story requests removed or aborted for good)
+// CaptureStep gains   readonly dropped: readonly CaptureRequest[]   (story requests declined, replaced, removed or aborted for good)
 
 // apps/daemon/src/pictures/camera.ts
 export interface StoryInput {
@@ -204,12 +230,15 @@ export interface StoryInput {
   readonly signal: AbortSignal;
 }
 export interface StoryFrame { readonly png: Uint8Array; readonly caption: string }
+// `landed` is a kept route or null, never a path off the page areas
 export interface StoryPlay {
   readonly ok: boolean;
   readonly steps: readonly StoryStepResult[];
   /** A replay that played every step: the result frame first, then one per step. Else empty. */
   readonly frames: readonly StoryFrame[];
-  readonly why: string | null;
+  readonly why: StoryFailure | null;
+  /** The start page landed elsewhere (a sign-in page): the service signs in once more. */
+  readonly elsewhere: boolean;
   readonly cameraFailed: boolean;
 }
 // PageCamera gains
@@ -237,8 +266,15 @@ takeStoryNotes(workstreamId: WorkstreamId): string[];
 // apps/daemon/src/pictures/picture-files.ts
 export function writePicture(dataDir: string, bytes: Uint8Array,
   format?: PictureFormat): { sha256: string; storedPath: string };
+export const picturePath: (dataDir: string, sha256: string, format?: PictureFormat) => string;
+
+// apps/daemon/src/pictures/kept-route.ts
+/** The kept route a page's URL is on, when it is on `appUrl`'s origin and a page area; null otherwise. */
+export function landedRoute(appUrl: AppUrl, url: string, areaRoutes: readonly string[]): string | null;
 
 // apps/daemon/src/delivery/pr-pictures.ts: PlannedComposite gains  readonly format: PictureFormat
+// PagePicturePair.verdict widens to PictureVerdict (a GIF can stand for a same or unsettled route);
+// picturePlan(pages: readonly PageScreens[]): PagePicturePair[] keeps its signature
 // PictureNotes gains  readonly stepsFailed: readonly { title: string; route: string; step: number | null; why: string }[]
 ```
 
@@ -252,8 +288,11 @@ Milestone 2's table (spec §2.5) stands. This extends spec §4.2's.
 | Story reported | A load or a draw holds the browser | Queued behind befores, ahead of afters and turn pictures; past 25 s the tool answers `queued`, the result rides in the lane's next tool answer |
 | Story reported | Browser fetching | Queued and held, as befores are; answers `queued` |
 | Story reported | Browser refused, no app address, a local copy's task | Not queued; answers `not_rehearsed` with why (a local copy: "replayed when the copy ships") |
+| Story or replay asked | Queue closed, browser refused, the pass holding (abandoning) | Declined by the queue and named in `CaptureStep.dropped`; the rehearsal answers `not_rehearsed`, the replay's waiter ends and the verdict is kept with `StoryFailure.BrowserOff` or `Stopped` |
 | Story reported | Separate copy's task | Queued; its copy app starts (up to 120 s), so it answers `rehearsing` and carries the result |
 | Rehearsal queued | A second story for the same route | The newer story replaces the queued request (one rehearsal for the newest story) |
+| Queued or rehearsing | Sign-off of the pass page | Dropped, as turn pictures are |
+| Rehearsal carried (tool answered `queued`/`rehearsing`) | Its run never reports (dropped later, superseded) | The lane's next tool answer says once: "The story for /x was not rehearsed; it is replayed when the task is done." |
 | Rehearsing | A second story for the same route | The running one finishes and is discarded (`keepStoryRehearsal` false); the newer one queues |
 | Queued or rehearsing | Turn ends (any ending), session ends, turn starts, take-out, app address change, pass abandoning, pass copy dropped | Dropped or aborted, nothing kept; the story stays unrehearsed; a waiting tool call answers `not_rehearsed` with why |
 | Rehearsing or replaying | A before is asked | The story run is aborted and queued again right behind the before; nothing of the aborted run is kept or answered |
@@ -261,9 +300,12 @@ Milestone 2's table (spec §2.5) stands. This extends spec §4.2's.
 | After capture kept, a route has a story | Verdict made | One replay request for the task (every story route); the verdict is not kept yet; `outlook` says `wait`; `onAfterCapture` holds |
 | Replaying | Every step plays and the GIF is at most 3 MB | GIF kept as the route's composite in the verdict's one write; route `steps.shown`; destinations post it whatever the route's verdict |
 | Replaying | A step fails, lands off a page area, or the scan flags it; or the GIF is over 3 MB | Milestone 2's image for the route (or its raw pair or after), plus "Steps on /x: step 3 failed: …" |
+| Replaying | A new after of the same task ends | The newest after and its stories win: the older replay is aborted (`Superseded`) and its compose keeps nothing; a new replay is queued |
+| Replaying | `composeAndKeep`'s abort (a stop) | The replay waiter ends at once; nothing is kept |
 | Replaying | Stop, shutdown, daemon restart | Nothing kept; start-up's catch-up asks the after again, which replays again |
 | Replaying | App address change, take-out, pass copy dropped | Replay ends unplayed: the verdict is kept with "the replay was stopped" |
-| Replay queued | Browser refused | Dropped: the verdict is kept with "the browser is not available" |
+| Replay queued | Browser refused | Dropped: the verdict is kept with `StoryFailure.BrowserOff` |
+| Verdict made | A story route has no after picture | Not replayed (no verdict route, so no `afterId` to key a GIF row on); logged with `StoryFailure.NoAfter`; posts nothing, as a route with no after does today |
 | Verdict kept | A reopened task's new after | A new replay with the route's newest story |
 
 ## Tracks
@@ -280,22 +322,23 @@ Milestone 2's table (spec §2.5) stands. This extends spec §4.2's.
 | 1 | `task-1.md` Live data and clock text are not a change | Feature, Core review | one pure table (`live-text.test.ts`); extends the live composite case |
 | 2 | `task-2.md` Spec amendment and decision records | Docs | none |
 | 3 | `task-3.md` Story contracts and stores | Core | none |
-| 4 | `task-4.md` Step frames and the GIF (pure) | Core | one pure table (`story-frames.test.ts`) |
+| 4 | `task-4.md` Step frames, the GIF and the landing rule (pure) | Core | one pure table each: `story-frames.test.ts`, `kept-route.test.ts` (`landedRoute`) |
 | 5 | `task-5.md` The story player | Core | one case in `browser.live.test.ts` |
 | 6 | `task-6.md` Stories on the capture queue | Core | one table case in `capture-queue.test.ts` |
 | 7 | `task-7.md` Rehearsal through `report_pages` | Core | one pure table (`report-pages.test.ts`, the story judge) |
 | 8 | `task-8.md` Replay at done, kept with the verdict | Core | none (task 9's wiring case runs it) |
 | 9 | `task-9.md` Destinations post the GIF | Feature (inside Core) | extends `pass-pr.test.ts`'s Slack picture case |
-| 10 | `task-10.md` Merge `main`, regenerate the baseline, notes, pull request | Core | none |
+| 10 | `task-10.md` Merge `main`, renumber migrations, one real story end to end, notes, pull request | Core | none |
 
 ## Doc changes (named in their cards)
 
-- Spec §4.1 (writes decided), §4.2 (option B), §4.3 (settled), §9 (800 px), Builder's cut row 3 (Needed): task 2.
+- Spec §4.1 (writes decided), §4.2 (option B), §4.3 (settled), §9 (800 px), Builder's cut row 3 (Needed), and the root
+  `AGENTS.md` sentence on regenerating the baseline (stale since `v0.1.0`): task 2.
 - a new decision file in `docs/architecture/decisions/`, named `2026-12-01-a-verdict-sets-aside-live-text` (with `.md`) (amends
   `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`): task 1.
 - a new decision file in `docs/architecture/decisions/`, named `2026-12-01-a-lanes-story-is-replayed-in-the-dev-app-and-posted-as-a-step-gif` (with `.md`)
   (amends `decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md` and
   `decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`): task 2.
-- `apps/daemon/src/pictures/AGENTS.md` (tasks 1, 4-8), `apps/daemon/src/mcp/AGENTS.md` (task 7),
+- `apps/daemon/src/pictures/AGENTS.md` (tasks 1, 4-8; task 1 documents `data-10db-live` as how a project marks a live region), `apps/daemon/src/mcp/AGENTS.md` (task 7),
   `apps/daemon/AGENTS.md` (task 9), `docs/architecture/db-storage.md` (tasks 1, 3), `report_pages`'s description in
   `mcp/tools.ts` (task 7).

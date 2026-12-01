@@ -10,18 +10,30 @@
     any route, `composeAndKeep` runs even when no route is `changed`.
   - `composeAndKeep`: after `untilNoBefore` and `composeRoutes` (unchanged), when the task has stories it asks one
     `{ kind: StoryRun.Replay, projectId, passId, taskId, turnId: null }` and waits for its run's result (a
-    `Map<TaskId, waiter>`); a replay aborted to give way to a before is requeued by the queue and the wait goes on;
-    a dropped replay resolves with the drop's reason. Then `keepVerdict` once, with the replayed routes.
+    `Map<TaskId, waiter>`). A replay aborted to give way to a before is requeued by the queue and the wait goes on. A
+    dropped replay, a declined ask included, resolves with `StoryFailure.BrowserOff` or `Stopped`. The wait also ends
+    at once on `composeAndKeep`'s own abort signal (a stop), which keeps nothing. Then `keepVerdict` once, with the
+    replayed routes.
+  - A new after of the same task that ends while a replay runs: its `judgeAfter` asks a new replay, the queue aborts
+    the older one (`dropped`), and the older compose resolves `Superseded` and keeps nothing. The newest after and its
+    stories win.
   - The pump runs a replay through task 7's `siteFor` (as an after: a separate copy's own app, a pass's copy, else
     the shared app; a local copy's after comes at SHIPPED, so its replay does too). Per story route, in the verdict
     route's viewport and theme, `fixedTime = pageTimeFor(ScreenKind.After, taskId)`: `playStory` with
     `frames: true` and the scan; an `elsewhere` start signs in once more. A played story's frames are decoded and
-    `stepGif` makes the GIF; over `GIF_MAX_BYTES` it is not kept ("the steps' picture was over 3 MB"). Each route
+    `stepGif` makes the GIF; over `GIF_MAX_BYTES` it is not kept (`StoryFailure.TooBig`). Each route
     gets `RouteSteps`: `{ shown: true, failedStep: null, why: null }`, or `shown: false` with the first step not ok
-    and its why, or the run's why (the start page, a stop, the browser).
+    and its `StoryFailure`, or the run's (`NotLoaded`, `Stopped`, `BrowserOff`): fixed sentences only.
+  - Which routes replay: only story routes that are verdict routes. The verdict exists only for a route with a kept
+    after, so a GIF row is always keyed by that route's `afterId` (the composites' primary key) and carries the
+    verdict route's `beforeId` (null for `after_only` or `unsettled`). A story route with no verdict route (its after
+    kept no picture) has no row to key a GIF on, so it is not replayed: it is logged with `StoryFailure.NoAfter` and
+    posts nothing, as a route with no after does today.
   - `keepVerdict(taskId, verdicts, composed, replayed)`: each verdict route gains `steps` (null with no story); for a
     route with a GIF, its PNG composites are left out and one row is kept: `afterId` and `beforeId` of the verdict
-    route, its look, `format: PictureFormat.Gif`, `caption` the story's first caption, `alsoIn` null. One write, as
+    route, its look, `format: PictureFormat.Gif`, `caption` the story's first caption, `alsoIn` null. Before the
+    write, each `RouteSteps.why` (already a `StoryFailure` value) and the GIF row's caption pass `scanOutbound`; a
+    flagged caption is kept as null. One write, as
     today; `composing` holds `outlook` (`wait`) and `onAfterCapture` until it ends. A stop keeps nothing: start-up's
     catch-up asks the after again and the replay runs again.
   - Logs: `replayed a story` per route (route, steps, ok, bytes, ms) and the why of one that failed.
@@ -33,7 +45,8 @@
 
 ## Interfaces
 
-Implements `writePicture(dataDir: string, bytes: Uint8Array, format?: PictureFormat): { sha256: string; storedPath: string }`.
+Implements `writePicture(dataDir: string, bytes: Uint8Array, format?: PictureFormat): { sha256: string; storedPath: string }`
+and `picturePath: (dataDir: string, sha256: string, format?: PictureFormat) => string`.
 Calls `playStory(input: StoryInput): Promise<StoryPlay>`, `stepGif(frames: readonly DecodedPicture[]): Uint8Array`,
 `decodePicture(png: Uint8Array): DecodedPicture`, `captureStep(queue: CaptureQueue, event: CaptureEvent): CaptureStep`,
 `replacePictureComposites(ctx: WriteContext, taskId: TaskId, rows: readonly NewPictureComposite[]): string[]` (with
@@ -43,7 +56,9 @@ Calls `playStory(input: StoryInput): Promise<StoryPlay>`, `stepGif(frames: reado
 
 "After capture kept, a route has a story | Verdict made"; "Replaying | Every step plays …"; "Replaying | A step fails
 …"; "Replaying | Stop, shutdown, daemon restart"; "Replaying | App address change, take-out, pass copy dropped";
-"Replay queued | Browser refused"; "Rehearsing or replaying | A before is asked" (the driver side); "Verdict kept | A
+"Replay queued | Browser refused"; "Story or replay asked | Queue closed, browser refused, the pass holding"
+(the waiter side); "Replaying | A new after of the same task ends"; "Replaying | `composeAndKeep`'s abort"; "Verdict
+made | A story route has no after picture"; "Rehearsing or replaying | A before is asked" (the driver side); "Verdict kept | A
 reopened task's new after".
 
 ## Tests

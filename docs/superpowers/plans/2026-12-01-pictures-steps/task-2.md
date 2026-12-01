@@ -15,13 +15,18 @@
     loops; each frame has a numbered caption bar under the picture ("2/3 Type …") drawn with
     `page.screencast.showOverlay`, the acted-on element outlined; no `showChapter`; gifenc 1.0.3 (MIT), about 1.4 s
     a step frame and 2.2 s for the result, at most 3 MB. A replay and a rehearsal give way to a before. A rehearsal
-    answers in text only (its final frame is not sent to the lane's model). A route with a replayed story posts the
+    answers in text only (its final frame is not sent to the lane's model). A failed step's reason is a fixed
+    sentence per kind of failure, never an error message or page or target text. A route with a replayed story posts the
     GIF in place of its before/after image, whatever its verdict. Add the rows of the plan's States table that §4.2's
     table lacks.
   - §4.3: settled 2026-12-01: in Slack, GIFs of 1-9 MB autoplay inline at about 246x154 px; a message shows at most
     3 image tiles, the third becoming "+N" from 4 images; video gets a player but no autoplay; animated WebP is
     static. In Linear, GIFs and WebP animate inline and MP4 gets a player. Slack posts at most 3 images.
   - §9: "GIFs at most 960 px" becomes 800 px; "at most 4 images a post" becomes 4 in Linear and the PR, 3 in Slack.
+- `AGENTS.md` (root), the Rules bullet on generated files: its sentence "Until the first published release the
+  migration baseline is regenerated instead of extended (`packages/db/AGENTS.md`)" is stale since `v0.1.0`
+  (`.release-please-manifest.json`). Replace it with: "Migrations are forward-only: a schema change adds a migration
+  with `pnpm --filter @10db/db generate` and never regenerates one (`packages/db/AGENTS.md`)."
 - a new decision file in `docs/architecture/decisions/`, named `2026-12-01-a-lanes-story-is-replayed-in-the-dev-app-and-posted-as-a-step-gif` (with `.md`)
   (format: `docs/architecture/decisions/README.md`), **Amends**
   `decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md` and

@@ -5,6 +5,9 @@
 ## Files
 
 - `apps/daemon/src/delivery/pr-pictures.ts`:
+  - `PagePicturePair.verdict` widens from `Changed | AfterOnly` to `PictureVerdict`, since a GIF can stand for a
+    `same` or `unsettled` route; every reader of it (`postedImages`, `pictureNotes`, `picturesSection`, the Slack and
+    Linear text) handles the wider type, exhaustively.
   - `PlannedComposite.format`; a composite's file name takes its format's extension (`1-settings-steps.gif` for a
     GIF, `…-change.png` as today).
   - `picturePlan`: a route whose composites hold a GIF posts that GIF as its one image, whatever its verdict (a
@@ -15,7 +18,7 @@
   - `pictureNotes`: a route shown by a GIF is left out of `same`, `afterOnly` and `loading`; `stepsFailed` lists each
     route whose `steps.shown` is false, with `failedStep` and `why`.
   - `noteLines`: "Steps on `/route`: step 3 failed: <why>" (or "Steps on `/route` were not shown: <why>" with no
-    step).
+    step). `why` is the stored `StoryFailure` sentence, never free text.
 - `apps/daemon/src/delivery/slack-picture-text.ts`: the same line in the Slack words.
 - `apps/daemon/src/linear/reporter-agent-upload.ts` (`PICTURE_CONTENT_TYPE`) and `linear/reporter-writer.ts:132`:
   the content type follows the file name (`image/gif` for `.gif`, else `image/png`).
@@ -26,7 +29,8 @@
 
 ## Interfaces
 
-Implements `PlannedComposite.format: PictureFormat` and `PictureNotes.stepsFailed`. Calls
+Implements `PlannedComposite.format: PictureFormat`, `PagePicturePair.verdict: PictureVerdict` and
+`PictureNotes.stepsFailed`; `picturePlan(pages: readonly PageScreens[]): PagePicturePair[]` keeps its signature. Calls
 `listPictureComposites(db: DbReader, taskId: TaskId): PictureCompositeRow[]` (rows now with `format`),
 `RoutePictureVerdict.steps`.
 
