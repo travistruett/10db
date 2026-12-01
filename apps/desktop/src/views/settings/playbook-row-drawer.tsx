@@ -8,7 +8,6 @@ import {
 import {
   Button,
   Checkbox,
-  Drawer,
   Group,
   SegmentedControl,
   Select,
@@ -16,6 +15,7 @@ import {
   Switch,
   Text,
 } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import type { ReactNode } from 'react';
 import { useSetPlaybook } from '../../daemon/playbook-queries';
 import {
@@ -121,13 +121,11 @@ export function PlaybookRowDrawer({
   const reviews = hasReviewingStep(steps);
   const hasPlan = steps.includes('plan');
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      closeButtonProps={{ 'aria-label': 'Close' }}
-      position="right"
-      size="md"
-      title={row === null ? '' : `${RIGOR_LABELS[row.rigor].label}: process`}
+      label={row === null ? 'Process' : `${RIGOR_LABELS[row.rigor].label}: process`}
+      title={row === null ? undefined : `${RIGOR_LABELS[row.rigor].label}: process`}
     >
       {row === null ? null : (
         <Stack gap="lg">
@@ -285,6 +283,6 @@ export function PlaybookRowDrawer({
           </Group>
         </Stack>
       )}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }
