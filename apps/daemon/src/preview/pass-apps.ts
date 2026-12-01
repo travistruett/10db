@@ -323,6 +323,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
 
   async function planOf(
     project: ProjectDto,
+    pageAreas: ProjectDto['areas'],
     startSha: string,
     files: readonly string[],
   ): Promise<Plan> {
@@ -331,7 +332,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
       return { kind: 'started', tried: "Ran the project's copy app command" };
     const packages = await readServePackages(deps.git, project.repoPath, startSha);
     const pageFiles = files.filter((file) =>
-      project.areas.some((area) => area.globs.some((glob) => areaMatches(file, glob))),
+      pageAreas.some((area) => area.globs.some((glob) => areaMatches(file, glob))),
     );
     const web = webPackageOf(packages, pageFiles, project.previewCommand);
     if (web !== null) {
@@ -567,7 +568,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         tail: '',
       };
     const files = await deps.git.filesAt(project.repoPath, pass.startSha).catch(() => []);
-    const plan = await planOf(project, pass.startSha, files);
+    const plan = await planOf(
+      project,
+      passAreas(passId, project).filter((area) => area.catchAll !== true),
+      pass.startSha,
+      files,
+    );
     if (signal.aborted) return STOPPED;
     if (plan.kind === 'none') {
       if (plan.why === 'cannot_tell') sayNoApp(project, passId);
