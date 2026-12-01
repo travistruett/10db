@@ -95,6 +95,8 @@ export class FakeCamera implements PageCamera {
       settled: !cameraFailed && outcome !== 'failed' && outcome !== 'no_answer',
       settleReason: null,
       motionCells: [],
+      fullPng: null,
+      ariaText: null,
     };
   }
   /** An element cropped: a small PNG. */
@@ -116,6 +118,8 @@ export class FakeCamera implements PageCamera {
       settled: true,
       settleReason: null,
       motionCells: [],
+      fullPng: null,
+      ariaText: null,
     });
   }
   signIn(input: { url: string }): Promise<never> {

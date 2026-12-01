@@ -28,8 +28,8 @@
   `decisions/2026-11-28-a-watchpoint-hold-is-derived-from-readings-and-answers-not-stored.md`): ship code reads both only
   through `ship.ts`'s `heldForBuilder`, which raises missing held cards; `turnOnAutoMerge` and `mergeNow` stay the only
   callers of `gh.prAutoMerge`/`gh.prMerge`; while held, `gh.prDisableAutoMerge` runs before every push.
-- A claim refused for a base conflict sends the run to its merge step, no gate (`sendToMergeForClaim`, `base-conflict-proposals.ts`): `decisions/2026-11-30-a-claim-refused-for-a-base-conflict-sends-the-run-to-its-merge-step.md`; a conflict markers can't show fails the run once as `base_not_merged`: `decisions/2026-12-01-a-base-no-merge-step-can-settle-stops-the-run-once-with-a-card.md`.
-- `kept-files.ts` saves a worktree's only copies, verified, removing nothing; `worktree-save.ts` saves before removal.
+- A claim refused for a base conflict sends the run to its merge step (`sendToMergeForClaim`): `decisions/2026-11-30-a-claim-refused-for-a-base-conflict-sends-the-run-to-its-merge-step.md`; an unseen conflict fails the run once as `base_not_merged`: `decisions/2026-12-01-a-base-no-merge-step-can-settle-stops-the-run-once-with-a-card.md`.
+- `kept-files.ts` and `worktree-save.ts` save a worktree's only copies, verified, before any removal.
 - Failed ship gate (`decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`): `gate-failure-action.ts` decides; `sendToFix` reopens the batch with one counted fix task (`gate-fix.ts`) and withdraws the card in one write; pass, copy and out-of-moves batches keep the card; SHIPPED and abandon run `clearGateFix`.
-- Pictures read the task's stored verdict through `pr-pictures.ts`, not its rows (`pictures/AGENTS.md`).
+- Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`).
 - `pass-copy.ts`: `passCheckout`, a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.
