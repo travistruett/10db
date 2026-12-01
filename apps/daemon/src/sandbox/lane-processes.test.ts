@@ -206,6 +206,35 @@ describe('a lane process watch', () => {
     expect(world.has(600)).toBe(false);
   });
 
+  it('forgets the root’s group once it is empty, so a group that reuses its id is never signalled', async () => {
+    world.add(200, DAEMON, 200);
+    let tick: (() => void) | undefined;
+    const watch = createLaneProcessWatch({
+      ...deps(),
+      ledger: null,
+      keepRootGroup: true,
+      timers: {
+        setTimeout(fn) {
+          tick = fn;
+          return { cancel: () => undefined };
+        },
+      },
+    });
+    await watch.track({ pid: 200, startedAt: null });
+    world.die(200);
+    tick?.();
+    await new Promise((r) => setImmediate(r));
+    // Another program's group leader takes the id, with a child of its own.
+    world.add(200, DAEMON, 200, 'Thu Oct 30 12:00:09 2026');
+    world.add(201, 200, 200, 'Thu Oct 30 12:00:09 2026');
+    tick?.();
+    await new Promise((r) => setImmediate(r));
+    expect(watch.members()).toEqual([]);
+    await watch.end();
+    expect(world.has(200)).toBe(true);
+    expect(world.has(201)).toBe(true);
+  });
+
   describe('when the session’s start time could not be read as it started', () => {
     /** Timers that only fire when the test says so. */
     function manualTimers(): {
@@ -426,6 +455,7 @@ describe('a lane process watch', () => {
       world.die(200);
       await reapLaneProcessLedgers(dir, deps({ ownPid: 9999 }));
       for (const pid of [600, 601, 610]) expect(world.has(pid)).toBe(false);
+      expect(world.has(700)).toBe(true);
     });
   });
 
@@ -702,6 +732,7 @@ describe('processes left by a daemon that died', () => {
     for (const ledger of [deadLedger, reusedLedger, ownLedger, staleLedger]) {
       expect.soft(existsSync(ledger), `${basename(ledger)} removed`).toBe(false);
     }
+    expect(world.has(700)).toBe(true);
     expect(world.has(500)).toBe(true);
     expect(existsSync(liveLedger)).toBe(true);
   });

@@ -386,10 +386,18 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   let since = Number.NaN;
   /** The root's process group and start, kept past the root's exit when `keepRootGroup` is set. */
   let rootGroup: { readonly pgid: number; readonly since: number } | null = null;
-  /** What runs in the root's group, started since the root: a reused group id is another process's. */
+  /**
+   * What runs in the root's group, started since the root. A group id can't be reused while the group has a
+   * member, so the first reading that finds the group empty forgets it: a later group with that id is
+   * another process's.
+   */
   function rootGroupMembers(rows: readonly ProcessRow[]): ProcessMember[] {
     if (rootGroup === null) return [];
     const { pgid, since: from } = rootGroup;
+    if (!rows.some((r) => r.pgid === pgid)) {
+      rootGroup = null;
+      return [];
+    }
     return rows
       .filter((r) => {
         const started = Date.parse(r.startedAt);
