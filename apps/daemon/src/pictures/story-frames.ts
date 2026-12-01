@@ -56,8 +56,10 @@ export function zoomWindow(target: Box | null, viewport: ScreenViewport): Box {
   let height = Math.max(GIF_HEIGHT, target.height + 2 * ZOOM_PAD);
   if (width / height > GIF_WIDTH / GIF_HEIGHT) height = (width * GIF_HEIGHT) / GIF_WIDTH;
   else width = (height * GIF_WIDTH) / GIF_HEIGHT;
-  width = Math.round(Math.min(width, viewport.width));
-  height = Math.round(Math.min(height, viewport.height));
+  // An oversized target gets the largest 16:10 window the viewport holds, never a clipped side.
+  const scale = Math.min(1, viewport.width / width, viewport.height / height);
+  width = Math.round(width * scale);
+  height = Math.round(height * scale);
   const centreX = target.x + target.width / 2;
   const centreY = target.y + target.height / 2;
   return {

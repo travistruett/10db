@@ -25,6 +25,7 @@ import { captionBarHtml, outlineHtml, zoomWindow, type Box } from './story-frame
 export const STORY_DEADLINE_MS = 20_000;
 /** One action's own bound. */
 export const STEP_TIMEOUT_MS = 5_000;
+const LOAD_TIMEOUT_MS = 30_000;
 /** How long a page gets to quiet down after a step; a page still busy is not a failure. */
 export const STEP_SETTLE_MS = 3_000;
 /** How long a target gets to appear before it counts as matching nothing. */
@@ -173,7 +174,8 @@ export async function runSteps(
         const kept = keptRoute(input.areaRoutes, step.route);
         const url = kept === null ? null : storyUrl(input, kept);
         if (kept === null || url === null) return stopped(n, StoryFailure.LandedOff);
-        const loaded = await host.load(url, timeout);
+        // A dev server compiling a route on its first visit takes longer than a step's budget.
+        const loaded = await host.load(url, Math.min(LOAD_TIMEOUT_MS, left));
         if (shotOutcome(input.appUrl, kept, loaded).outcome !== 'clean') {
           return stopped(
             n,

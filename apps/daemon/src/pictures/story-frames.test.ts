@@ -24,6 +24,12 @@ describe('zoomWindow', () => {
       { x: 76, y: 0, width: 1048, height: 655 },
     ],
     [
+      'a box wider than the viewport keeps 16:10 at the largest size that fits',
+      { x: 10, y: 400, width: 1900, height: 300 },
+      { width: 1920, height: 1080 },
+      { x: 96, y: 0, width: 1728, height: 1080 },
+    ],
+    [
       'a phone viewport is the whole window',
       { x: 10, y: 10, width: 40, height: 40 },
       { width: 375, height: 812 },

@@ -1481,8 +1481,11 @@ export function createToolHandlers(
           setTaskPageStory(ctx, { reportId: report.id, steps });
           return [{ route, reportId: report.id }];
         });
-        // A story the lane was told was refused must not replay from an earlier call.
-        for (const refusedStory of judgedStories.refused) {
+        // A story the lane was told was refused must not replay from an earlier call, unless the
+        // call itself could never set one (a read-only step, no open turn): it must not clear
+        // the implement step's story.
+        const couldSetStory = !readOnly && !(inPass && turnId === null);
+        for (const refusedStory of couldSetStory ? judgedStories.refused : []) {
           const route = keptRoute(areaRoutes, refusedStory.route);
           const report = reports.find((r) => r.route === route);
           if (report?.story != null && !byRoute.has(report.route))
