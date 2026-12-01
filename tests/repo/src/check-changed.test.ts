@@ -51,14 +51,14 @@ function planWith(flags: string[], files: string[]): Plan {
 }
 
 describe('scripts/check-changed.mjs', () => {
-  it('checks only the desktop for a desktop change: nothing depends on it', () => {
+  it('checks only the desktop for a desktop change: nothing depends on it, and its search index is drift-checked', () => {
     const plan = planFor('apps/desktop/src/views/settings/general-values.ts');
     expect(plan).toMatchObject({
       full: false,
       changed: ['apps/desktop'],
       affected: ['apps/desktop'],
       typecheck: ['@10db/desktop'],
-      drift: [],
+      drift: ['@10db/desktop'],
       rust: false,
     });
   });
