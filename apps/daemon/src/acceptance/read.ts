@@ -1,5 +1,6 @@
 import {
   AcceptanceVerdict,
+  deferredProof,
   NOT_MET_NOTE,
   UNCLEAR_NOTE,
   UNREAD_NOTE,
@@ -106,7 +107,8 @@ export type AcceptanceMove = (typeof AcceptanceMove)[keyof typeof AcceptanceMove
 /**
  * The results that are unproven: not met, or unclear where no Review follows to read it (a Review reads an
  * unclear criterion itself, unless only the builder can prove it). Unread never counts: the call that would have
- * read it gave no answer.
+ * read it gave no answer. A criterion left to the pull request's checks or to later (`deferredProof`) never counts
+ * either: no round and no builder can prove it before the merge.
  */
 export function unprovenResults(
   results: readonly AcceptanceCriterionResult[],
@@ -114,9 +116,10 @@ export function unprovenResults(
 ): AcceptanceCriterionResult[] {
   return results.filter(
     (r) =>
-      r.verdict === AcceptanceVerdict.NotMet ||
-      (r.verdict === AcceptanceVerdict.Unclear &&
-        (!reviewFollows || proofNeedsHands(r.criterion) !== null)),
+      deferredProof(r.criterion) === null &&
+      (r.verdict === AcceptanceVerdict.NotMet ||
+        (r.verdict === AcceptanceVerdict.Unclear &&
+          (!reviewFollows || proofNeedsHands(r.criterion) !== null))),
   );
 }
 

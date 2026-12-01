@@ -460,6 +460,7 @@ import {
   acceptedCriteria,
   checkAcceptance,
   noteFindingsFollowUp,
+  noteDeferredCriteria,
   raiseAcceptanceCard,
 } from '../acceptance';
 import {
@@ -6182,6 +6183,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       commitShas: [...commitShas],
       detail,
     });
+    noteDeferredCriteria(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      taskTitle: task.title,
+      results: criteria,
+    });
     if (move === AcceptanceMove.GoOnWithCard)
       raiseAcceptanceCard(ctx, {
         workstreamId: id,
@@ -6190,6 +6197,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         detail,
         reviewFollows: reviewFollows(plan, current.stepIndex),
         evalLines: coverageLinesOf(ctx.tx, id),
+        commits: commitShas.length,
       });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.

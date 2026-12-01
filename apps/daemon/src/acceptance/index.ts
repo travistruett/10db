@@ -3,6 +3,7 @@ export { AcceptanceMove, acceptanceMove } from './read';
 export {
   acceptedCriteria,
   applyAcceptanceAnswer,
+  noteDeferredCriteria,
   noteFindingsFollowUp,
   raiseAcceptanceCard,
 } from './card';
