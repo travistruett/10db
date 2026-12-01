@@ -2504,9 +2504,9 @@ describe('flows', () => {
     expect(ws(workstream.id)).toMatchObject({
       state: 'QUEUED',
       stepIndex: 1,
-      // Standard's review needs at least 32, which Sonnet at medium effort meets.
+      // Standard's review runs the Balanced tier at high effort.
       model: 'claude-sonnet-5-5',
-      effort: 'medium',
+      effort: 'high',
     });
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -2570,13 +2570,13 @@ describe('flows', () => {
       const sessions = listSessions(engine.store.db, workstream.id);
       expect(engine.adapter.prompts[2]?.resume).toBe(sessions[0]?.providerSessionId);
       expect(engine.adapter.prompts[3]?.resume).toBeNull();
-      // The build ran Sonnet at medium; one profile up is the same model at high effort.
-      expect(sessions[3]?.model).toBe('claude-sonnet-5-5');
-      expect(sessions[3]?.effort).toBe('high');
+      // The build ran Sonnet at high; the next rung of the default ladder is Opus at medium.
+      expect(sessions[3]?.model).toBe('claude-opus-5-5');
+      expect(sessions[3]?.effort).toBe('medium');
       expect(step(workstream.id, 0)).toMatchObject({
         fixFresh: 'done',
-        model: 'claude-sonnet-5-5',
-        effort: 'high',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
       });
     });
 
@@ -2599,8 +2599,8 @@ describe('flows', () => {
       expect(ws(workstream.id).state).toBe('DONE');
       const sessions = listSessions(engine.store.db, workstream.id);
       // The gate's own step-up is the only one: the fix after it is not a resume that fell back to fresh.
-      expect(sessions[3]?.model).toBe('claude-sonnet-5-5');
-      expect(sessions[3]?.effort).toBe('high');
+      expect(sessions[3]?.model).toBe('claude-opus-5-5');
+      expect(sessions[3]?.effort).toBe('medium');
       expect(step(workstream.id, 0)?.reason).not.toContain('acceptance check');
       expect(step(workstream.id, 0)?.reason.match(/escalated/g) ?? []).toHaveLength(1);
     });
@@ -2665,10 +2665,11 @@ describe('flows', () => {
       'The review step (Reviewer) rejected the work',
     );
     expect(step(workstream.id, 0)).toMatchObject({
-      model: 'claude-sonnet-5-5',
-      effort: 'high',
+      model: 'claude-opus-5-5',
+      effort: 'medium',
       attempts: 1,
-      reason: 'escalated from claude-sonnet-5-5@medium after the review step rejected it',
+      reason:
+        'escalated from claude-sonnet-5-5@high after the review step rejected it: the next rung of the default ladder, the top model of the capable tier at medium effort',
     });
     // A reviewer's send-back counts against the review rounds, not the attempts.
     expect(ws(workstream.id).attempt).toBe(0);

@@ -9,6 +9,7 @@ import {
   type StepRole,
   type TaskDto,
 } from '@10db/contracts';
+import { pickAtTier } from './ladder';
 import type { FallbackRung } from './playbook-defaults';
 import {
   atEffort,
@@ -35,6 +36,12 @@ export interface ChooseInput {
    * result wins, and an `automatic` one routes at the step's need.
    */
   readonly requirements: readonly ModelSetting[];
+  /**
+   * The tier of the playbook's default pick for the step, when no scope sets the cell's model: its top model
+   * runs at the step's effort, by tier and never by score, and competes with the requirements. A task's own
+   * setting or a refused model's tier replaces it as it replaces them.
+   */
+  readonly defaultTier?: ModelTier | null;
   /** The effort the playbook fixes for the step; null leaves it to the router. */
   readonly effort: Effort | null;
   /**
@@ -81,6 +88,8 @@ export interface ModelChoice {
   readonly reason: string;
   readonly overBudget: boolean;
   readonly pinned: boolean;
+  /** The playbook's default pick decided, so a retry climbs the default ladder. */
+  readonly ladder: boolean;
 }
 
 interface Made {
@@ -146,7 +155,10 @@ export function chooseModel(input: ChooseInput): ModelChoice {
       : input.task.modelSetting
         ? { settings: [input.task.modelSetting], source: "the task's own setting" }
         : {
-            settings: input.requirements.length > 0 ? input.requirements : [{ kind: 'automatic' }],
+            settings:
+              input.requirements.length > 0 || (input.defaultTier ?? null) !== null
+                ? input.requirements
+                : [{ kind: 'automatic' }],
             source: null,
           };
 
@@ -204,7 +216,8 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     }
   };
 
-  const choose = (setting: ModelSetting): ModelChoice => {
+  /** The choice for one setting; `asDefault` marks a tier setting that is the playbook's default pick. */
+  const choose = (setting: ModelSetting, asDefault = false): ModelChoice => {
     const source = asked.source === null ? '' : `${asked.source}: `;
     const finish = (made: Made | undefined, tier: ModelTier, note: string): ModelChoice => {
       if (!made)
@@ -217,6 +230,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
           reason: `${source}${note}no model offered for the ${tier} tier`,
           overBudget: false,
           pinned: false,
+          ladder: false,
         };
       return {
         profile: made.profile,
@@ -227,6 +241,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
         reason: `${source}${note}${made.reason}`,
         overBudget: made.overBudget,
         pinned: false,
+        ladder: false,
       };
     };
 
@@ -257,6 +272,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
         reason: `${source}${note}the account's ${tier} model ${name}`,
         overBudget: false,
         pinned: false,
+        ladder: false,
       };
     };
 
@@ -295,6 +311,25 @@ export function chooseModel(input: ChooseInput): ModelChoice {
       return rung.top && found.profile ? (overrideFor(found.tier, '') ?? found) : found;
     };
 
+    /**
+     * The playbook's default pick: the account's override for the tier it lands in, else that tier's top model at
+     * the step's effort, the next tier down where the account lacks it. Never by score.
+     */
+    const onLadder = (tier: ModelTier): ModelChoice => {
+      const note = "the playbook's default: ";
+      const picked = pickAtTier({ tier, effort }, input.profiles);
+      const landed = picked?.tier ?? tier;
+      const moved = landed === tier ? '' : `no ${tier} model is offered, so the ${landed} tier: `;
+      const choice =
+        overrideFor(landed, `${note}${moved}`) ??
+        finish(
+          picked && { profile: picked.profile, reason: picked.reason, overBudget: false },
+          landed,
+          note,
+        );
+      return { ...choice, ladder: true };
+    };
+
     switch (setting.kind) {
       case 'automatic':
         return automaticChoice();
@@ -305,7 +340,7 @@ export function chooseModel(input: ChooseInput): ModelChoice {
           ? inTier(automaticChoice().tier, true, '')
           : inTier(setting.tier, true, '', false);
       case 'tier':
-        return inTier(setting.tier, false, '');
+        return asDefault ? onLadder(setting.tier) : inTier(setting.tier, false, '');
       case 'model': {
         const model = setting.model;
         const named = input.profiles.filter((p) => p.model === model && isPickableModel(p.status));
@@ -321,9 +356,14 @@ export function chooseModel(input: ChooseInput): ModelChoice {
     }
   };
 
+  // The default pick comes first, so a requirement must be stronger to win over it.
+  const defaultTier = asked.source === null ? (input.defaultTier ?? null) : null;
   const [first, ...rest] = asked.settings;
-  let best = choose(first ?? { kind: 'automatic' });
-  for (const setting of rest) {
+  let best =
+    defaultTier === null
+      ? choose(first ?? { kind: 'automatic' })
+      : choose({ kind: 'tier', tier: defaultTier }, true);
+  for (const setting of defaultTier === null ? rest : asked.settings) {
     const next = choose(setting);
     if (stronger(next, best)) best = next;
   }
