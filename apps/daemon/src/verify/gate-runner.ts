@@ -12,6 +12,7 @@ import {
   SandboxTempDirError,
   withAppEnv,
   withCopyId,
+  type GateContainerWork,
   type GateRun,
   type GateSandbox,
 } from '../sandbox';
@@ -330,6 +331,28 @@ function runGroup(
   });
 }
 
+/** Says in the daemon log what the end of a gate stopped in the project's containers. */
+function logContainerWork(logger: Logger, work: GateContainerWork | null): void {
+  if (work === null) return;
+  const { runId } = work;
+  for (const container of work.stoppedContainers)
+    logger.info({ gateRun: runId, container }, 'stopped a container the gate ran');
+  for (const p of work.signalled)
+    logger.info(
+      { gateRun: runId, container: p.container, pid: p.pid, command: p.command, signal: p.signal },
+      'stopped a process the gate started in a container',
+    );
+  for (const failure of work.failures)
+    logger.warn(
+      {
+        gateRun: runId,
+        what: failure.what,
+        err: failure.error instanceof Error ? failure.error.message : String(failure.error),
+      },
+      'could not stop what the gate started in a container',
+    );
+}
+
 /** Runs the project's gate command itself, because "done" means the gate passed. */
 export function createGateRunner(options: GateRunnerOptions): GateRunner {
   return {
@@ -372,6 +395,8 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
         throw error;
       }
       const dispose = async (): Promise<void> => {
+        // Killing the group ends a `docker compose exec` client, never what it started in a container.
+        logContainerWork(options.logger, await sandboxed.stopContainerWork());
         try {
           await sandboxed.dispose();
         } catch (error) {

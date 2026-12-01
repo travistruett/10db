@@ -13,6 +13,7 @@ import {
 import type { PlaybookOverrides } from '@10db/db';
 import {
   DEFAULT_CELLS,
+  DEFAULT_PICKS,
   DEFAULT_PROCESS,
   DEFAULT_ROWS,
   FALLBACK_RUNG,
@@ -33,11 +34,19 @@ export interface ResolvedStep {
   readonly role: StepRole;
   /** The persona the playbook names, or null for the role's own. */
   readonly personaId: PersonaId | null;
-  /** The cell's model setting and each kind override's; the router takes the strongest result. */
+  /**
+   * The cell's model setting, when a builder set it, and each kind override's; the router takes the strongest
+   * result, the default pick's included.
+   */
   readonly requirements: readonly ModelSetting[];
+  /**
+   * The tier of the playbook's default pick when no scope sets the cell's model: it runs at the step's effort,
+   * by tier and never by score. Null when a builder's setting names the cell's model, or no cell describes it.
+   */
+  readonly defaultTier: ModelTier | null;
   /** The highest effort any of them fixes; null leaves it to the router. */
   readonly effort: Effort | null;
-  /** The Intelligence Index score an `automatic` requirement routes at. */
+  /** The Intelligence Index score an `automatic` requirement routes at: the highest minimum a setting asks, else 0. */
   readonly need: number;
   /** The rung to run on when no profile has a score; null for a step no cell describes. */
   readonly fallback: FallbackRung | null;
@@ -48,17 +57,12 @@ export interface ResolvedStep {
 }
 
 /**
- * The rung a step runs on when nothing is scored. A step that needs more than its default cell asks, a
- * builder's higher "at least" or a persona's minimum moved into the cell, takes the top of Capable and
- * Frontier one effort up, as a minimum above the step's need always did.
+ * The rung a step runs on when nothing is scored. A default asks no minimum, so a step a setting asks one of,
+ * a builder's "at least" or a persona's minimum moved into the cell, takes the top of Capable and Frontier one
+ * effort up.
  */
-function fallbackFor(
-  rung: FallbackRung | null,
-  role: StepRole,
-  need: number,
-  defaultMinimum: number | null,
-): FallbackRung | null {
-  if (rung === null || defaultMinimum === null || need <= defaultMinimum) return rung;
+function fallbackFor(rung: FallbackRung | null, role: StepRole, need: number): FallbackRung | null {
+  if (rung === null || need <= 0) return rung;
   const raised = effortAbove(ROLE_DEFAULT[role].effort);
   return {
     tier: ModelTier.Capable,
@@ -107,16 +111,25 @@ export function rowProcess(rigor: Rigor, playbook: PlaybookScopes): RowProcess {
   };
 }
 
-/** Each field of the cell, from the project's cell, else the global one, else the default. */
-function cellOf(rigor: Rigor, role: StepRole, playbook: PlaybookScopes): CellSetting {
+/**
+ * Each field of the cell, from the project's cell, else the global one, else the default, and the default
+ * pick's tier when no scope sets the model.
+ */
+function cellOf(
+  rigor: Rigor,
+  role: StepRole,
+  playbook: PlaybookScopes,
+): CellSetting & { readonly defaultTier: ModelTier | null } {
   const found = scopesOf(playbook).flatMap((scope) =>
     scope.cells.filter((c) => c.rigor === rigor && c.role === role),
   );
   const fallback = DEFAULT_CELLS[rigor][role];
+  const model = found.find((c) => c.model !== null)?.model ?? null;
   return {
     personaId: found.find((c) => c.personaId !== null)?.personaId ?? fallback?.personaId ?? null,
-    model: found.find((c) => c.model !== null)?.model ?? fallback?.model ?? null,
+    model,
     effort: found.find((c) => c.effort !== null)?.effort ?? fallback?.effort ?? null,
+    defaultTier: model === null ? (DEFAULT_PICKS[rigor][role]?.tier ?? null) : null,
   };
 }
 
@@ -176,17 +189,22 @@ export function resolveSteps(input: {
     const requirements = [cell.model, ...overrides.map((o) => o.model)].filter(
       (m): m is ModelSetting => m !== null,
     );
-    const defaultMinimum = minimumOf(DEFAULT_CELLS[cellRigor][role]?.model);
-    const ownMinimum = minimumOf(cell.model) ?? defaultMinimum ?? 0;
-    const need = Math.max(ownMinimum, ...overrides.map((o) => minimumOf(o.model) ?? 0));
+    const need = Math.max(
+      minimumOf(cell.model) ?? 0,
+      ...overrides.map((o) => minimumOf(o.model) ?? 0),
+    );
     return {
       role,
       personaId: overrides.find((o) => o.personaId !== null)?.personaId ?? cell.personaId,
-      requirements: requirements.length > 0 ? requirements : [{ kind: 'automatic' }],
+      requirements:
+        requirements.length > 0 || cell.defaultTier !== null
+          ? requirements
+          : [{ kind: 'automatic' }],
+      defaultTier: cell.defaultTier,
       effort: strongest([cell.effort, ...overrides.map((o) => o.effort)]),
       need,
       fallback: withEffort(
-        fallbackFor(FALLBACK_RUNG[cellRigor][role] ?? null, role, need, defaultMinimum),
+        fallbackFor(FALLBACK_RUNG[cellRigor][role] ?? null, role, need),
         cell.effort,
         overrides.map((o) => o.effort),
       ),

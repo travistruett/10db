@@ -223,7 +223,9 @@ export function createStallSweep(deps: {
       .filter(inLive)
       .map((run): ActiveRun => {
         const gate = liveGateOf(db, run.id, deps);
-        return gate === null ? run : { ...run, gate };
+        // A verifying run's wait for a gate slot or its batch's gate turn.
+        const wait = deps.waits.get(run.id) ?? null;
+        return gate === null ? { ...run, wait } : { ...run, wait, gate };
       });
     // A copy waiting for its turn is not being cut, however long it waits.
     const waiting = new Set(queuedCopyBatchIds(db));

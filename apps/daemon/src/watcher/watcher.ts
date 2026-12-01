@@ -62,6 +62,7 @@ import {
   ignoredBookkeepingWrite,
   isInsideClaudeCodeBookkeeping,
   isPlainHousekeepingFile,
+  nestedGitHousekeepingAt,
   type Git,
 } from '../git';
 import type { FlagInput, InboxService } from '../inbox';
@@ -445,12 +446,13 @@ export function createWatcher(deps: {
    * not what git writes and stays sensitive.
    */
   function noteHousekeeping(root: string, rel: string): boolean {
-    const entry = gitHousekeepingAt(rel);
+    const entry = gitHousekeepingAt(rel) ?? nestedGitHousekeepingAt(rel);
     if (entry === null) return true;
     if (notHousekeeping.get(root)?.has(rel) === true) return false;
-    // Only `info/refs`, a file, sits inside a sensitive directory. The other entries (objects/pack, logs,
-    // index and the rest) were never sensitive, so the carve-out changes nothing for them and a directory entry
-    // needs no link check.
+    // Only the file entries inside an `info` directory (`info/refs`, and in a nested git directory
+    // `objects/info/packs` and `objects/info/commit-graph` too) are carved out of a sensitive part. The others
+    // (objects/pack, logs, index and the rest) are not sensitive at the top level, so a directory entry needs no
+    // link check.
     if (entry.kind === 'file' && !isPlainHousekeepingFile(join(root, rel))) {
       notHousekeeping.set(root, (notHousekeeping.get(root) ?? new Set<string>()).add(rel));
       return false;
