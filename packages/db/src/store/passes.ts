@@ -67,6 +67,13 @@ const ON_THE_WAY: readonly PassCopyState[] = [
   PassCopyState.PuttingBack,
 ];
 
+/** The copy states that stop a start's clock: what follows is not a start's usual time. */
+const UNTIMED: readonly PassCopyState[] = [
+  PassCopyState.Failed,
+  PassCopyState.NeedsLocalhost,
+  PassCopyState.SettingUp,
+];
+
 /** How many of the project's latest copies the usual time is the median of. */
 const USUAL_READY_OF = 5;
 
@@ -265,6 +272,8 @@ export function insertPass(
       copyId: input.copyId,
       copyState: input.copyState,
       copyEverReady: false,
+      // A copy made from the open starts the clock its start-to-ready time is read from.
+      copyStartedAt: input.copyState === PassCopyState.Making ? ctx.now : null,
       teardownCommand: input.teardownCommand,
       teardownSha: input.teardownSha,
       openedAt: ctx.now,
@@ -956,11 +965,14 @@ export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPa
       .where(eq(schema.passes.id, passId))
       .get();
     set.copyState = patch.state;
-    // A making that begins, first or again, starts the clock the project's usual time is read from.
+    // A making that begins again starts the clock the project's usual time is read from. A start that
+    // waits on the builder (a failure, Allow Localhost) or runs the one-time setup stops it, so its time
+    // never enters the usual one.
     if (patch.state === PassCopyState.Making && was?.state !== PassCopyState.Making) {
       set.copyStartedAt = w.now;
       set.copyDependencies = null;
     }
+    if (UNTIMED.includes(patch.state)) set.copyStartedAt = null;
     if (patch.state === PassCopyState.Ready) {
       set.copyEverReady = true;
       if (was?.everReady === false && was.startedAt != null)
