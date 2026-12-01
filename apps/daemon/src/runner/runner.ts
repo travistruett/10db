@@ -3633,6 +3633,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     );
     const reviser = action.kind === 'revise' ? row.steps[action.reviewStep] : undefined;
     const readOnly = step.tools === ToolAccess.ReadOnly;
+    // A QA step is read-only but drives the app in its browser, which reaches only servers the lane
+    // started: it may run the project's copy app command, exactly, to start the app in its copy.
+    const qaAppCommand =
+      step.role === StepRole.Qa ? (getProject(db, row.projectId).copyAppCommand ?? null) : null;
     // Work with no batch commits on one branch for its whole life: the one HEAD names as its first
     // session starts. A lane that switches branches later can't move its commits elsewhere. A run
     // that commits on a lane branch of its own until it lands has it pinned here too.
@@ -4336,6 +4340,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       pictures:
         project.appUrl !== null && takesPictures(project, task, [], taskInLocalCopy(db, task.id)),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
+      ...(qaAppCommand === null ? {} : { qaAppCommand }),
       generators: devStackElsewhere({ checkout, builderFolder: project.repoPath, devAccess }),
       sandboxed: Boolean(opts.laneSandbox),
       instructionsLoaded: projectInstructionsLoaded(setupPlan.instructions),
@@ -4758,6 +4763,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         hazards: live.hazards,
         claims: claims(),
         readOnly,
+        ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
         delivery: project.delivery,
         protectedPaths: opts.protectedPaths,
         // Every page of the pass is a page here: another task's is never written.

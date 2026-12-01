@@ -1169,16 +1169,22 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   function askLateBefore(task: TaskDto): void {
     const project = getProject(db, task.projectId);
-    if (project.appUrl === null || !takesPictures(project, task, [], true)) return;
+    const reported = reportedFor(ScreenKind.Before, task, null, false, true);
+    if (project.appUrl === null || !takesPictures(project, task, reported, true)) return;
     if (task.passId != null) return;
-    if (pictureRoutes(project, task).length === 0 || lateBefores.has(task.id)) return;
+    if (pictureRoutes(project, task, reported).length === 0 || lateBefores.has(task.id)) return;
     const refusal = lateBeforeRefusal(task);
     if (refusal !== null) {
       log.info({ taskId: task.id, why: refusal }, 'no late before asked');
       return;
     }
-    if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.Before && r.settled))
-      return;
+    // A route a step reported after the launch's before (a QA step's flow) still needs a before of its own.
+    const befores = new Set(
+      listPairedScreenRows(db, task.id)
+        .filter((r) => r.kind === ScreenKind.Before && r.settled)
+        .map((r) => r.route),
+    );
+    if (pictureRoutes(project, task, reported).every((t) => befores.has(t.route))) return;
     lateBefores.add(task.id);
     ask({
       kind: ScreenKind.Before,
@@ -1224,20 +1230,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /**
    * The routes the task's agent reported for a picture of `kind`: a turn picture's are its turn's; a
-   * pass page's after takes its last turn's, any other task's after its run's. Each is matched again
-   * against the project's page areas as they are now, so a route whose page area went is not loaded.
+   * pass page's after takes its last turn's, any other task's after its run's. A copy task's late before
+   * takes its run's too, so a route its QA step drove has a before to pair with its after. Each is
+   * matched again against the project's page areas as they are now, so a route whose page area went is
+   * not loaded.
    */
   function reportedFor(
     kind: ScreenKind,
     task: TaskDto,
     turnId: PassTurnId | null,
     inPass: boolean,
+    late = false,
   ): string[] {
     const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
     const rows =
       kind === ScreenKind.Turn && turnId !== null
         ? listTaskPageReports(db, { taskId: task.id, turnId })
-        : kind !== ScreenKind.After
+        : kind !== ScreenKind.After && !(kind === ScreenKind.Before && late)
           ? []
           : lastTurn !== undefined
             ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
@@ -1528,7 +1537,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       !beforeAllowed({ inPass, ...taskStartFacts(db, task.id) })
     )
       return skip('the task has started its work');
-    const reportedRoutes = reportedFor(request.kind, task, request.turnId, request.passId !== null);
+    const reportedRoutes = reportedFor(
+      request.kind,
+      task,
+      request.turnId,
+      request.passId !== null,
+      request.late === true,
+    );
     // An after follows the change: the page areas a changed file falls in, and the routes reported.
     const readChanged = deps.changedFiles;
     const changed =

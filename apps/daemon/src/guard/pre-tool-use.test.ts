@@ -345,3 +345,16 @@ describe('judgePreToolUse in a pass', () => {
     if (verdict.decision === 'deny') expect(verdict.reason).toContain('page "settings"');
   });
 });
+
+describe("a QA step's app command", () => {
+  const START = 'make copy-app';
+  it('lets a read-only step run exactly the app command it was given, and nothing else that writes', () => {
+    const qa = { readOnly: true, appCommand: START };
+    expect(judge('Bash', { command: START }, AREA, qa).decision).toBe('allow');
+    expect(judge('Bash', { command: `  ${START}  ` }, AREA, qa).decision).toBe('allow');
+    for (const command of [`${START} && rm -rf src`, `${START}; touch x`, 'make other', 'pnpm dev'])
+      expect.soft(judge('Bash', { command }, AREA, qa).decision, command).toBe('deny');
+    expect(judge('Bash', { command: START }, AREA, { readOnly: true }).decision).toBe('deny');
+    expect(judge('Write', { file_path: 'a.ts', content: 'x' }, AREA, qa).decision).toBe('deny');
+  });
+});

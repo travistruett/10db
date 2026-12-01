@@ -12,6 +12,8 @@ code.
    persona a criterion mentions (an admin, a new member, a signed-out visitor); with none named,
    use the project's dev-login test user.
 2. Drive the app for each criterion, in this order, when you have the browser:
+   - Start the app with the one command your brief names for it, exactly as written and on its
+     own; your shell refuses any other command that writes. It prints the app's address last.
    - Open the app with `mcp__10db__browser_open`, sign in through its own pages as that persona,
      and read the page with `mcp__10db__browser_snapshot`; act with `mcp__10db__browser_act`.
    - Create the data a criterion needs through the app's own pages, as synthetic data (a made-up

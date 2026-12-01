@@ -19,10 +19,16 @@ and vagueness an agent raises.
   failure leaves the plan alone), and `withSafetyNet` inserts the step after the last review, or straight after
   the build, with one `steps-added` notice.
 - A change that is only Markdown still skips QA, including a QA step planned straight after the build.
-- The QA step is read-only. With the lane browser it signs in as the persona each criterion names (the
+- The QA step is read-only, with one exception: it may run the project's copy app command, exactly and alone
+  (`GuardInput.appCommand`), because the lane browser reaches only servers the lane started. Every other guard
+  rule and the judge still see that command. A project with no copy app command gets no exception; its QA step
+  checks by reading and lists what it could not drive. With the lane browser it signs in as the persona each criterion names (the
   project's dev-login test user when none), makes synthetic data through the app's pages, checks each
   criterion, keeps a screenshot per criterion on the task, and names each flow with `report_pages`, which a QA
-  step may now call, so the flow is replayed into a GIF. An unmet criterion rejects and sends the run back to
+  step may now call, so the flow is replayed into a GIF. The routes it reports are pictured after the change,
+  and a copy task's late before (taken at Done from the shared app, which still runs the old code) takes them
+  too, so they pair into a before/after composite. A Your-folder task has a before only of the page areas it
+  names, since the builder's folder changes as soon as the lane writes. An unmet criterion rejects and sends the run back to
   its build session within the rigor's review rounds; every criterion met ends the run Done with no card.
 
 ## Providers
@@ -33,10 +39,12 @@ and vagueness an agent raises.
 | Claude via Bedrock or key | The same: routing, persona, browser tools and evidence do not depend on the account.                     |
 | Codex (ChatGPT plan)      | The same. A tool result may drop a screenshot's image, so the brief points to `view_image` for its path. |
 
-A lane with no browser (no lane sandbox, or a project with no app address or dev login), or a read-only step that
-cannot start the app, still runs QA: it checks by reading, lists the criteria it could not exercise under "Not
-verified here", and does not reject for that. A follow-up task lets a QA step start the app. 10db never asks the
-builder to move a project to another provider.
+A lane with no browser (no lane sandbox), or a project with no copy app command, still runs QA: it checks by
+reading, lists the criteria it could not exercise under "Not verified here", and does not reject for that. The
+app-start exception is in the shared guard, so it holds the same on Claude and Codex lanes. A task in a separate
+copy of a pull-request project takes no pictures today (pictures cover pass pages, Your-folder tasks and local
+copies), so its QA evidence is the screenshots alone until a follow-up pictures those tasks too. 10db never asks
+the builder to move a project to another provider.
 
 ## Why
 

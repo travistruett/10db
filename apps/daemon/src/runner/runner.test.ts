@@ -7566,11 +7566,24 @@ describe("a Light task's review safety net", () => {
         [approve('op-qa-0002'), turn],
       ],
       Beta: [implement('op-qa-0003', 'src/ui/notes.md', '# notes')],
+      Gamma: [
+        implement('op-qa-0004', 'src/ui/Other.tsx', 'export {};'),
+        [approve('op-qa-0005'), turn],
+        [approve('op-qa-0006'), turn],
+      ],
     });
     const frontend = engine.addTask('Alpha', ['ui'], [], { flow: 'quick' }).workstream;
     const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick' }).workstream;
+    const standard = engine.addTask('Gamma', ['ui'], [], { flow: 'standard' }).workstream;
     await until(frontend.id, (s) => s === 'DONE');
     await until(docs.id, (s) => s === 'DONE');
+    await until(standard.id, (s) => s === 'DONE');
+    // A Standard task's QA runs after its review.
+    expect(ws(standard.id).steps.map((s) => [s.role, s.status])).toEqual([
+      ['implement', 'done'],
+      ['review', 'done'],
+      ['qa', 'done'],
+    ]);
     expect(ws(frontend.id).steps.map((s) => [s.role, s.status])).toEqual([
       ['implement', 'done'],
       ['qa', 'done'],
