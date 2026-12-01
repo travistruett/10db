@@ -9,6 +9,11 @@ export interface LiveSession {
   readonly observer: WaitObserver;
   /** A tool's answer told the session to hand off, so a handoff it writes is one 10db asked for. */
   askedToHandOff(): void;
+  /**
+   * A claim was refused because the run's branch conflicts with its base: when the session ends, the
+   * run is sent to its merge step in its own copy.
+   */
+  askedToMerge(): void;
   /** Why 10db asked the session to hand off, or null while it has not asked. */
   handoffCause(): HandoffCause | null;
   /**

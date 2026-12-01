@@ -30,7 +30,15 @@ export function Panel({
   return createPortal(
     <>
       <div className={classes['head']} data-tauri-drag-region>
-        <Text fz={14} fw={600} c="var(--mantine-color-bright)" className={classes['title']}>
+        {/* The title fills the head up to its controls, so it drags the window too: Tauri drags only from an
+            element that carries the attribute itself, not from its children. */}
+        <Text
+          fz={14}
+          fw={600}
+          c="var(--mantine-color-bright)"
+          className={classes['title']}
+          data-tauri-drag-region
+        >
           {title}
         </Text>
         {controls}

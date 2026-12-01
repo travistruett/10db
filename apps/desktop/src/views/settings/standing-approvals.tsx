@@ -171,7 +171,7 @@ export function StandingApprovals({ projectId }: { readonly projectId: ProjectId
       {patch.isError ? <Alert color="red">{patch.error.message}</Alert> : null}
       <SettingsCard title="Standing Approvals" description={STANDING_APPROVALS_DESCRIPTION}>
         {needsAccount ? (
-          <SettingRow label={STANDING_APPROVALS_NEEDS_ACCOUNT}>
+          <SettingRow label={STANDING_APPROVALS_NEEDS_ACCOUNT} searchTerms={[]}>
             <Group justify="flex-end">
               <Anchor
                 size="sm"
@@ -189,7 +189,7 @@ export function StandingApprovals({ projectId }: { readonly projectId: ProjectId
           </SettingRow>
         ) : null}
         {precedents.data !== undefined && standing.length === 0 && !needsAccount ? (
-          <SettingRow label={STANDING_APPROVALS_EMPTY}>
+          <SettingRow label={STANDING_APPROVALS_EMPTY} searchTerms={[]}>
             <></>
           </SettingRow>
         ) : null}

@@ -100,6 +100,7 @@ import {
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
+  baseConflictFilingRefusal,
   checkoutOf,
   laneBranchOf,
   MIGRATIONS_HAZARD,
@@ -186,6 +187,11 @@ export interface McpDeps {
   sessionSignal(sessionId: SessionId): AbortSignal | undefined;
   /** Tells the runner a tool's answer asked the session to hand off. */
   askedToHandOff(sessionId: SessionId): void;
+  /**
+   * Tells the runner a claim the session asked for was refused because its branch conflicts with the
+   * base: once the session ends, the run is sent to its merge step in its own copy. Absent, it isn't.
+   */
+  askedToMerge?(sessionId: SessionId): void;
   /**
    * Hands a tool's pictures to the session as a message, for an agent that drops the image blocks of a
    * tool result (Codex's code mode answers a script text only); absent, none does.
@@ -510,6 +516,16 @@ export function createToolHandlers(
   };
 
   /**
+   * Refuses a new task or follow-up that reads as work to reconcile the lane's copy with its base while
+   * the batch's conflict with that base stands: it would run in another checkout, which can't reach
+   * the copy, so the lane is told the route that does.
+   */
+  function refuseBaseReconciliation(text: string): void {
+    const refusal = baseConflictFilingRefusal(db, workstreamId, text);
+    if (refusal !== null) throw new InvalidError(refusal);
+  }
+
+  /**
    * Brings the base into the task's branch before the migrations hazard just granted counts, so a
    * migration the task generates is numbered after the base's latest. Null once it may have the hazard;
    * otherwise what the call answers, unrecorded, so a retry with the same opId asks again. A branch that
@@ -538,6 +554,11 @@ export function createToolHandlers(
       throw new InvalidError(
         'This session stopped before 10db brought the base into its branch, so it did not get the migrations hazard. End your turn.',
       );
+    // A conflict the session can settle: it ends its turn, and the runner sends it to its merge step.
+    if (taken.reason === 'conflict') {
+      deps.askedToMerge?.(sessionId);
+      deps.askedToHandOff(sessionId);
+    }
     return {
       granted: false,
       waiting: false,
@@ -686,6 +707,8 @@ export function createToolHandlers(
           'A watchpoint proposal needs the watchpoint field: the scope and the entry to add or replace.',
         );
       if (input.principle?.area !== undefined) requireArea(input.principle.area);
+      if (input.kind === ProposalKind.NewTask)
+        refuseBaseReconciliation(`${input.title}\n${input.body}`);
       let draft: PrincipleDraft | null = null;
       if (input.kind === ProposalKind.Principle) {
         // With no draft, the body is the statement when it is short enough to be one.
@@ -975,6 +998,7 @@ export function createToolHandlers(
     file_follow_up: (input) => {
       const done = prior(input.opId, McpToolName.FileFollowUp);
       if (done !== undefined) return Promise.resolve(McpToolOutputs.file_follow_up.parse(done));
+      refuseBaseReconciliation(`${input.title}\n${input.description}`);
       return Promise.resolve(
         deps.state.write((ctx) => {
           // A step can span sessions (handoff, re-launch, recovery), so count the whole step's filings.

@@ -1,3 +1,4 @@
+import { effectiveClaudeSettings, TENDB_CLAUDE_DEFAULT_SETTINGS } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import type { LaneSandboxSpec } from '../sandbox';
 import { claudeQueryOptions, type ClaudeProfile } from './claude-query-options';
@@ -92,5 +93,29 @@ describe("a lane with the builder's harness settings", () => {
     expect(settings['notAKey']).toBe(1);
     expect(settings.autoMemoryEnabled).toBe(true);
     expect(settings.includeGitInstructions).toBe(false);
+  });
+});
+
+describe('the settings Settings shows for a lane', () => {
+  const runsWith = (builderSettings: Record<string, unknown> | null) => {
+    const { settings } = claudeQueryOptions({ ...lane, builderSettings }, sandbox);
+    return typeof settings === 'object' ? settings : {};
+  };
+  const shown = (text: string) =>
+    Object.fromEntries(effectiveClaudeSettings(text).map((row) => [row.key, row]));
+
+  it("match what the lane runs with: 10db's defaults, then the builder's override", () => {
+    const defaults = runsWith(null);
+    for (const setting of TENDB_CLAUDE_DEFAULT_SETTINGS) {
+      const row = shown('')[setting.key];
+      expect(row?.source).toBe('tendb-default');
+      // A default 10db leaves to Claude Code is not in the settings it passes.
+      expect(row?.value).toBe(JSON.stringify(Reflect.get(defaults, setting.key) ?? setting.value));
+    }
+    const override = { promptCacheTtl: '1h', disableBundledSkills: true };
+    const changed = runsWith(override);
+    const row = shown(JSON.stringify(override))['promptCacheTtl'];
+    expect(changed.promptCacheTtl).toBe('1h');
+    expect(row).toMatchObject({ source: 'builder', value: '"1h"', tendbDefault: '"5m"' });
   });
 });

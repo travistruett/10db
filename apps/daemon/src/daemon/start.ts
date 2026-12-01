@@ -4359,6 +4359,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       sessionSignal: (id) => live.get(id)?.signal,
       dataDir: opts.dataDir,
       askedToHandOff: (id) => live.get(id)?.askedToHandOff(),
+      askedToMerge: (id) => live.get(id)?.askedToMerge(),
       showImages: (id, images) => {
         const lane = live.get(id);
         if (lane !== undefined) {

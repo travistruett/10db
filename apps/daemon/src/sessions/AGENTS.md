@@ -46,6 +46,12 @@
     `cachedInputTokens` is, so `turn_complete`'s `inputTokens` stays `input - cached` and `usage`'s uncached input is
     `input - cached - cacheWrite`, floored at 0. Neither the generated type nor the schema says so; a live thread
     confirms it.
+- A Claude lane on a plan (`AccountKind.ClaudeSubscription`) reads the plan's own usage meter (`readPlan` in
+  `claude-session.ts`, the SDK's experimental `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`, 5 s deadline)
+  just before its prompt goes in and again before each `turn_complete` is emitted, so the runner meters the reading
+  before it can stop the handle. `planUsageOf` (`claude-mapping.ts`) turns the answer into a `plan_usage` event, windows
+  from 0 to 1; a keyed or cloud account, an unavailable answer and a failed or late read emit nothing, and the session
+  goes on. Codex has no such event.
 - Both adapters check a session's account with `sessions/account-check.ts` before the prompt and at the first `init`; a refusal ends the session as `account_refused`, which pauses the account, and a model mismatch fails the workstream. Logs never carry an email or organization.
 - A managed session's MCP servers are 10db's own plus the repo's `.mcp.json` servers the builder approved
   for that exact config, resolved per session in `sessions/project-mcp.ts`. Claude Code never reads MCP
