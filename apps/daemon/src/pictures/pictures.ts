@@ -85,7 +85,13 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { beforeAllowed, wroteBefore, type TaskActivity } from './before-rule';
 import type { PageCamera, Shot } from './camera';
-import { CAPTURE_IDLE, captureStep, type CaptureEvent, type CaptureRequest } from './capture-queue';
+import {
+  CAPTURE_IDLE,
+  captureStep,
+  StoryRun,
+  type CaptureEvent,
+  type CaptureRequest,
+} from './capture-queue';
 import {
   keepScreen,
   picturePath,
@@ -475,12 +481,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
     pump();
   }
 
+  const isScreenRequest = (
+    r: CaptureRequest,
+  ): r is CaptureRequest & { readonly kind: ScreenKind } =>
+    r.kind !== StoryRun.Rehearsal && r.kind !== StoryRun.Replay;
+
   function pump(): void {
     if (current !== null) return;
     const s = captureStep(queue, { kind: 'start' });
     queue = s.queue;
     if (s.started === null) return;
     const request = s.started;
+    // Story requests end at once until the driver runs them.
+    if (!isScreenRequest(request)) {
+      apply({ kind: 'done' });
+      pump();
+      return;
+    }
     const abort = new AbortController();
     const run = { request, abort, done: Promise.resolve() };
     current = run;
@@ -908,7 +925,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /** Takes the request's pictures and keeps them; answers how many rows it kept. */
-  async function capture(request: CaptureRequest, signal: AbortSignal): Promise<number> {
+  async function capture(
+    asked: CaptureRequest & { readonly kind: ScreenKind },
+    signal: AbortSignal,
+  ): Promise<number> {
+    const request = asked;
     // Read as a call: an await may abort it between two reads.
     const stopped = (): boolean => signal.aborted;
     const project = getProject(db, request.projectId);

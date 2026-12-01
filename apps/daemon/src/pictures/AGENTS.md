@@ -22,7 +22,10 @@
   changed app address abort a load, and nothing of an aborted load is written; an abandoning pass's
   afters wait until it leaves that state; while the browser is fetched or checked, as start-up does when a live
   project has an app address, befores and afters wait and a turn picture is not asked; the first waiting before
-  starts ahead of every other request, since its task's launch waits on it only so long; an after dropped by a
+  starts ahead of every other request, since its task's launch waits on it only so long, then the first rehearsal;
+  a story request (a rehearsal on the live page, a replay on the finished one) is never deferred: the queue's
+  `CaptureStep.dropped` names every one it declines, replaces (a newer story of the same report or task) or
+  removes, and a before asked while a story loads aborts it and requeues it right behind the before; an after dropped by a
   refused browser or a stop is logged, and once a fetch works after a refusal the last hour's missed afters are
   asked again,
   `decisions/2026-11-26-an-after-picture-waits-for-the-browser-fetch.md`). It follows the bus:
