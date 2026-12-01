@@ -403,6 +403,7 @@ import {
 } from '../sandbox';
 import type { LaneBrowserSession } from '../lane-browser';
 import {
+  handoffLines,
   SessionEndReason,
   skippedServersNote,
   splitProjectMcp,
@@ -542,13 +543,6 @@ import { meteredItems, WorkKind } from '../slow-work';
  * the slow-work log leaves it out.
  */
 const EVENTS_THAT_AWAIT: ReadonlySet<string> = new Set(['started', 'turn_complete']);
-
-/**
- * A continuation session starts with the briefing already in context. If that baseline is near or over
- * `handoffPct`, it may hand off only after growing this many points past its first reading. A session
- * that resumes such a conversation keeps the same line.
- */
-const HANDOFF_BASELINE_MARGIN_PCT = 5;
 
 /** A hook call's input, as the agent sent it: read as a record where a skip keys it. */
 const ToolInputRecord = z.record(z.string(), z.unknown());
@@ -5274,22 +5268,13 @@ export function createRunner(opts: RunnerOptions): Runner {
                   data: { workstreamId: id, percentage: event.percentage },
                 });
               });
-            // Only a briefing can start past the line, so only a conversation that began from one
-            // gets the margin; a resumed session hands off where the conversation it continues would.
-            const handoffAt =
-              st.briefingBaselinePct === null
-                ? project.handoffPct
-                : Math.max(
-                    project.handoffPct,
-                    st.briefingBaselinePct + HANDOFF_BASELINE_MARGIN_PCT,
-                  );
+            // Only a briefing can start near the line, so only a conversation that began from one has
+            // its working room measured from the baseline; a resumed session hands off where the
+            // conversation it continues would.
+            const { handoffAt, nudgeAt } = handoffLines(project, st.briefingBaselinePct);
             if (!st.handoffRequested && event.percentage >= handoffAt) {
               requestHandoff('context', `context at ${String(event.percentage)}%`);
-            } else if (
-              st.handoffRequested &&
-              !st.firmSent &&
-              event.percentage >= project.nudgePct
-            ) {
+            } else if (st.handoffRequested && !st.firmSent && event.percentage >= nudgeAt) {
               st.firmSent = true;
               handle.send(NUDGES[st.handoffCause].firm);
             }
