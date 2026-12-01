@@ -2540,7 +2540,18 @@ export function createGit(opts: GitOptions = {}): Git {
     const base = sides.get(1);
     const ours = sides.get(2);
     const theirs = sides.get(3);
-    if (!base) return { reason: 'both sides added this file' };
+    if (!base) {
+      // Git writes a file both sides added into the merged tree with its markers, as it does a file both
+      // changed, so a session can resolve it when it is a text file of one kind on both sides.
+      const showable =
+        ours?.mode !== undefined &&
+        ours.mode === theirs?.mode &&
+        REGULAR_FILE_MODES.includes(ours.mode) &&
+        (await mergeableText(c, tree, path)) !== null;
+      return showable
+        ? { reason: 'both sides added this file', markers: true }
+        : { reason: 'both sides added this file' };
+    }
     if (!ours || !theirs) return { reason: 'one side deleted this file and the other changed it' };
     if (
       ours.mode !== theirs.mode ||

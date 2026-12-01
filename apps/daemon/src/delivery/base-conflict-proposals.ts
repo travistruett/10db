@@ -22,7 +22,7 @@ export function reconcilesBase(text: string, base: string): boolean {
  * What a lane is told when it files work to reconcile its copy with the base while the batch's
  * base-conflict notice stands, or null when the filing is fine. The conflict is settled in the lane's
  * own copy: a refused claim sends the run to its merge step, and a conflict git can't lay out as
- * markers is the builder's, shown on the batch's task cards.
+ * markers fails the run with a card, for the builder.
  */
 export function baseConflictFilingRefusal(
   db: DbReader,
@@ -35,5 +35,5 @@ export function baseConflictFilingRefusal(
   if (batch.worktreePath === null) return null;
   if (!batch.notices.some((n) => n.key === NOTICE_KEY.baseConflict)) return null;
   if (!reconcilesBase(text, batch.baseBranch)) return null;
-  return `This branch conflicts with origin/${batch.baseBranch}, and a task filed to reconcile it would run in another checkout, which can't reach this copy: it is not filed. 10db sends a run that needs a claim the conflict holds back to its merge step in this copy, after you end your turn with your work committed. A conflict git can't lay out as markers is shown on the batch's task cards; carry on with your other work, and if it is all that is left, ask the builder with ask_human.`;
+  return `This branch conflicts with origin/${batch.baseBranch}, and a task filed to reconcile it would run in another checkout, which can't reach this copy: it is not filed. 10db sends a run that needs a claim the conflict holds back to its merge step in this copy, after you end your turn with your work committed. A conflict git can't lay out as markers stops the run with a card that names the files, for the builder to settle.`;
 }

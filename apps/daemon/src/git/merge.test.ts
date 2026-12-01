@@ -602,6 +602,36 @@ describe('mergeIntoBranch', () => {
         expect(await git.conflictMarkers(repo.path, files, 'HEAD^')).toEqual(['src/type.ts']);
       });
 
+      it('lays out a file both sides added as markers, so such a batch is not left unmerged', async () => {
+        const own = commitFiles({ 'accounts/money.py': 'def cents():\n    return 1\n' }, 'own');
+        const base = onMain({ 'accounts/money.py': 'def cents():\n    return 2\n' }, 'theirs');
+        const merged = await merge(MARKING);
+        expect(merged).toMatchObject({
+          kind: 'merged',
+          from: base,
+          marked: ['accounts/money.py'],
+        });
+        expect(rawGit('log', '-1', '--format=%P')).toBe(`${own} ${base}`);
+        expect(read('accounts/money.py')).toContain('<<<<<<< ');
+        expect(read('accounts/money.py')).toContain('    return 1');
+        expect(read('accounts/money.py')).toContain('    return 2');
+        expect(await git.conflictMarkers(repo.path, ['accounts/money.py'])).toEqual([
+          'accounts/money.py',
+        ]);
+      });
+
+      it('leaves a file both sides added that markers cannot show as a conflict', async () => {
+        commitFiles({ 'a.bin': 'x\0own' }, 'own');
+        onMain({ 'a.bin': 'x\0theirs' }, 'theirs');
+        const before = snapshot();
+        expect(await merge(MARKING)).toMatchObject({
+          kind: 'conflict',
+          paths: ['a.bin'],
+          unresolved: [{ path: 'a.bin', reason: 'both sides added this file' }],
+        });
+        expect(snapshot()).toEqual(before);
+      });
+
       it('takes the base whole for a generated directory beside a marked file, leaving its regeneration to the caller', async () => {
         seed({
           'src/schema.ts': 'export const a = 1;\n',

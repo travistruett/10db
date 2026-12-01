@@ -100,7 +100,8 @@ export interface TaskPostText {
 /** A finished task's post: headline, why, how it went, and a line about its pictures when one is owed. */
 export function taskPostText(
   input: TaskPostText,
-  pictures: { readonly more: number } | { readonly skipped: string },
+  pictures:
+    { readonly more: number; readonly notes: readonly string[] } | { readonly skipped: string },
 ): string {
   const tail =
     'skipped' in pictures
@@ -113,6 +114,7 @@ export function taskPostText(
       headline(input.project, input.title, input.facts),
       whyLine(input.why),
       contextLine(input.facts),
+      ...('notes' in pictures ? pictures.notes.map(escapeSlack) : []),
       tail,
     ]
       .filter((line) => line !== null)
@@ -127,6 +129,8 @@ export function passPostText(input: {
   readonly url: string;
   readonly pages: readonly { readonly title: string; readonly link: PostLink | null }[];
   readonly more: number;
+  /** What is said of the pages not pictured (`noteLines`). */
+  readonly notes?: readonly string[];
 }): string {
   const count = input.pages.length;
   const hidden = count - MAX_LISTED_PAGES;
@@ -143,6 +147,7 @@ export function passPostText(input: {
             `${String(input.more)} more ${input.more === 1 ? 'picture is' : 'pictures are'} in the pull request.`,
           ]
         : []),
+      ...(input.notes ?? []).map(escapeSlack),
     ].join('\n'),
   );
 }

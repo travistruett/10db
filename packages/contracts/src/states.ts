@@ -464,6 +464,12 @@ export const WorkstreamFailure = {
    * nothing reached the base, and the work stays on the lane branch.
    */
   LandingRefused: 'landing_refused',
+  /**
+   * The batch's base conflicts with its branch in a way git can't lay out as markers for a session
+   * (a file one side deleted, a binary, a lockfile), and a claim the run needs waits on it: no step
+   * could settle it, so the run stops once with the files named instead of repeating its rounds.
+   */
+  BaseNotMerged: 'base_not_merged',
 } as const;
 export type WorkstreamFailure = ValueOf<typeof WorkstreamFailure>;
 

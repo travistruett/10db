@@ -14,7 +14,7 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 import { getTask } from './tasks';
@@ -38,6 +38,13 @@ export interface NewTaskScreen {
   readonly height: number;
   readonly storedPath: string;
   readonly keptSha: string | null;
+  /** The page was ready when it was taken; a picture left unsettled is kept but never paired or sent. */
+  readonly settled?: boolean;
+  readonly settleReason?: string | null;
+  /** The date the page read all through the shot. */
+  readonly pageTime?: string | null;
+  /** The grid cells that moved by themselves while it settled. */
+  readonly motionCells?: readonly number[];
   /** Set only for a `lane` picture, taken by a lane's own browser. */
   readonly lane?: {
     readonly url: string;
@@ -103,10 +110,14 @@ export function insertTaskScreen(ctx: WriteContext, input: NewTaskScreen): TaskS
       );
     if (last?.sha256 === input.sha256) return null;
   }
-  const { lane, ...stored } = input;
+  const { lane, settled, settleReason, pageTime, motionCells, ...stored } = input;
   const row: TaskScreenRow = {
     id: mintId('TaskScreen'),
     ...stored,
+    settled: settled ?? true,
+    settleReason: settleReason ?? null,
+    pageTime: pageTime ?? null,
+    motionCells: [...(motionCells ?? [])],
     url: lane?.url ?? null,
     title: lane?.title ?? null,
     note: lane?.note ?? null,
@@ -150,16 +161,47 @@ export function laneScreenBytesSentTo(db: DbReader, sessionIds: readonly Session
   );
 }
 
-/** A task's unpruned pictures, oldest first, each with its turn's number. */
+/**
+ * A before or after picture that was shot before its page settled: kept as a row, left out of every list of
+ * the task's pictures, and read only by the verdict.
+ */
+const settledOrNotPaired = or(
+  eq(schema.taskScreens.settled, true),
+  inArray(schema.taskScreens.kind, [ScreenKind.Turn, ScreenKind.Lane, ScreenKind.Review]),
+);
+
+/** A task's unpruned pictures, oldest first, each with its turn's number; a before or after that never settled is left out. */
 export function listTaskScreens(db: DbReader, taskId: TaskId): TaskScreenDto[] {
   return db
     .select(columns)
     .from(schema.taskScreens)
     .leftJoin(schema.passTurns, eq(schema.passTurns.id, schema.taskScreens.turnId))
-    .where(and(eq(schema.taskScreens.taskId, taskId), isNull(schema.taskScreens.prunedAt)))
+    .where(
+      and(
+        eq(schema.taskScreens.taskId, taskId),
+        isNull(schema.taskScreens.prunedAt),
+        settledOrNotPaired,
+      ),
+    )
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
     .all()
     .map((r) => toDto(r.row, r.turnSeq));
+}
+
+/** A task's unpruned before and after rows, settled or not, oldest first: what the verdict reads. */
+export function listPairedScreenRows(db: DbReader, taskId: TaskId): TaskScreenRow[] {
+  return db
+    .select()
+    .from(schema.taskScreens)
+    .where(
+      and(
+        eq(schema.taskScreens.taskId, taskId),
+        inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
+        isNull(schema.taskScreens.prunedAt),
+      ),
+    )
+    .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))
+    .all();
 }
 
 /** One picture's row, pruned or not, with where its file is. */
@@ -340,6 +382,7 @@ export function listGoalRouteScreens(db: DbReader, goalId: GoalId, route: string
         eq(schema.taskScreens.route, route),
         inArray(schema.taskScreens.kind, [ScreenKind.Before, ScreenKind.After]),
         isNull(schema.taskScreens.prunedAt),
+        eq(schema.taskScreens.settled, true),
       ),
     )
     .orderBy(asc(schema.taskScreens.createdAt), asc(schema.taskScreens.id))

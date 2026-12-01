@@ -377,6 +377,12 @@
         "null"
       ]
     },
+    "readySelector": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "previewCommand": {
       "type": [
         "string",
@@ -576,6 +582,7 @@
     "copyAppCommand",
     "appUrl",
     "devLoginCommand",
+    "readySelector",
     "previewCommand",
     "appStartCommand",
     "migrateCommand",

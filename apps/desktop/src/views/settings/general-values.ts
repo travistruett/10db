@@ -100,6 +100,8 @@ export interface GeneralValues {
   readonly appUrl: string;
   /** Prints the address that signs the browser for pictures in; '' means none. */
   readonly devLoginCommand: string;
+  /** A CSS selector that shows once a page has loaded; '' means none. */
+  readonly readySelector: string;
   /** Serves the app while a pass is open; '' means none. */
   readonly previewCommand: string;
   /** Brings the dev stack up when a picture or the dev login finds the app address down; '' means none. */
@@ -176,6 +178,7 @@ export function generalValues(project: ProjectDto): GeneralValues {
     copyAppCommand: project.copyAppCommand ?? '',
     appUrl: project.appUrl ?? '',
     devLoginCommand: project.devLoginCommand ?? '',
+    readySelector: project.readySelector ?? '',
     previewCommand: project.previewCommand ?? '',
     appStartCommand: project.appStartCommand ?? '',
     migrateCommand: project.migrateCommand ?? '',
@@ -369,11 +372,15 @@ export function checkGeneral(
   const copyApp = values.copyAppCommand.trim();
   const copyAppCommand = copyApp === '' ? null : copyApp;
   if (copyAppCommand !== project.copyAppCommand) patch.copyAppCommand = copyAppCommand;
+  const readySelectorText = values.readySelector.trim();
+  if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;
   if (address !== project.appUrl) patch.appUrl = address;
   const devLogin = values.devLoginCommand.trim();
   const devLoginCommand = devLogin === '' ? null : devLogin;
   if (devLoginCommand !== project.devLoginCommand) patch.devLoginCommand = devLoginCommand;
+  const readySelector = readySelectorText === '' ? null : readySelectorText;
+  if (readySelector !== project.readySelector) patch.readySelector = readySelector;
   const preview = values.previewCommand.trim();
   const previewCommand = preview === '' ? null : preview;
   if (previewCommand !== project.previewCommand) patch.previewCommand = previewCommand;
