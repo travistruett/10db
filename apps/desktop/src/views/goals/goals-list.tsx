@@ -102,13 +102,14 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
     {
       accessor: 'goal',
       title: 'Goal',
+      width: 340,
       resizable: true,
       render: (summary) => <GoalCell summary={summary} />,
     },
     {
       accessor: 'progress',
       title: 'Progress',
-      width: 190,
+      width: 150,
       resizable: true,
       toggleable: true,
       render: ({ digest }) => (
@@ -125,7 +126,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
     {
       accessor: 'status',
       title: 'Status',
-      width: 170,
+      width: 130,
       sortable: true,
       resizable: true,
       toggleable: true,
@@ -177,7 +178,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
     {
       accessor: 'updatedAt',
       title: 'Updated',
-      width: 110,
+      width: 90,
       noWrap: true,
       sortable: true,
       resizable: true,
@@ -191,7 +192,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
     {
       accessor: ACTIONS_COLUMN,
       title: '',
-      width: 170,
+      width: 160,
       textAlign: 'right',
       render: (summary) => {
         const action = nextStep(summary.digest, ready.get(summary.goal.id) ?? 0).action;
