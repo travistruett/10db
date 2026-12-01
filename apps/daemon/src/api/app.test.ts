@@ -118,6 +118,58 @@ describe('who answered a card', () => {
     expect((await put({ [ANSWERER_HEADER]: Answerer.Builder })).status).toBe(200);
     expect(reached).toBe(1);
   });
+
+  it("refuses the skill's token every builder-side route, and only those", async () => {
+    const calls = { approve: 0, lanes: 0, removeHost: 0, runSkips: 0 };
+    const services = stubServices({
+      approveYourMcpServer: () => {
+        calls.approve += 1;
+        throw new Error('reached approveYourMcpServer');
+      },
+      setLanePermissions: (autoMode) => {
+        calls.lanes += 1;
+        return { autoMode };
+      },
+      removeNetworkHost: () => {
+        calls.removeHost += 1;
+        throw new Error('reached removeNetworkHost');
+      },
+      runSkippedCalls: () => {
+        calls.runSkips += 1;
+        throw new Error('reached runSkippedCalls');
+      },
+    });
+    const api = app(services);
+    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    const send = (method: string, path: string, headers: Record<string, string>, body?: object) =>
+      api.request(path, {
+        method,
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const hostPath = `/projects/${mintId('Project')}/network-hosts/api.example.com`;
+    const refused: [string, string, object?][] = [
+      ['POST', '/devices/pairing-code'],
+      ['PUT', '/sharing', { enabled: true }],
+      ['DELETE', `/devices/${mintId('Device')}`],
+      ['POST', '/settings/trust/mcp-servers/approve', {}],
+      ['PUT', '/settings/lane-permissions', { autoMode: true }],
+      ['DELETE', hostPath],
+      ['POST', `/workstreams/${mintId('Workstream')}/skips/run?routine=true`],
+    ];
+    for (const [method, path, body] of refused)
+      expect((await send(method, path, skill, body)).status, `${method} ${path}`).toBe(403);
+    expect(calls).toEqual({ approve: 0, lanes: 0, removeHost: 0, runSkips: 0 });
+
+    expect((await send('POST', '/devices/pairing-code', auth.headers)).status).toBe(501);
+    const lanes = await send('PUT', '/settings/lane-permissions', auth.headers, { autoMode: true });
+    expect(lanes.status).toBe(200);
+    await send('DELETE', hostPath, auth.headers);
+    expect(calls).toEqual({ approve: 0, lanes: 1, removeHost: 1, runSkips: 0 });
+
+    expect((await send('GET', '/projects', skill)).status).toBe(200);
+    expect((await send('PATCH', `/tasks/${mintId('Task')}`, skill, {})).status).not.toBe(403);
+  });
 });
 
 describe('API', () => {

@@ -234,11 +234,13 @@ import {
   ResearchRunId,
   StartResearchRunBody,
 } from '@10db/contracts';
+import { agentSkillMay } from './agent-skill-access';
 import { serveApp } from './app-static';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
+import { matchedRoutes } from 'hono/route';
 import { validator } from 'hono/validator';
 import type { RadarRoutes } from './radar-routes';
 import type { UpgradeWebSocket } from 'hono/ws';
@@ -415,6 +417,11 @@ const deviceOnly = {
 const macOnly = {
   error: 'forbidden',
   message: 'Only the 10db app on this Mac can do this',
+} as const;
+/** What a builder-side route says to the 10db-task skill's token. */
+const skillRefused = {
+  error: 'forbidden',
+  message: "Only the builder's own 10db app can do this, not the 10db-task skill",
 } as const;
 const delegationBuilderOnly = {
   error: 'forbidden',
@@ -654,7 +661,7 @@ export function createApp(deps: ApiDeps) {
     }),
   );
   // A token held by code an agent may edit reads only what its allowance names.
-  base.use('*', async (c, next) => {
+  base.use('*', async (c: Context<ApiEnv>, next) => {
     const principal = c.var.principal;
     if (OPEN_PATHS.has(c.req.path)) return next();
     // The dev UI's token: the page is code a pass's agents may be editing, so it only reads.
@@ -672,6 +679,9 @@ export function createApp(deps: ApiDeps) {
         shapeOwnedOrNone(c.req.path)
         ? next()
         : c.json({ error: 'forbidden', message: 'A screen is drawn read-only' }, 403);
+    // The skill's token is refused the builder-side routes, judged by the routes Hono matched.
+    if (principal.kind === 'agent_skill' && !agentSkillMay(matchedRoutes(c)))
+      return c.json(skillRefused, 403);
     return next();
   });
   base.use('*', async (c, next) => {
@@ -1692,7 +1702,8 @@ export function createApp(deps: ApiDeps) {
           : c.json({ error: 'not_found', message: 'No screen is waiting for that answer' }, 404);
       },
     )
-    // Sharing this Mac and the devices paired to it. The credential middleware decides who may call them.
+    // Sharing this Mac and the devices paired to it. The auth matrix decides which listener and
+    // credential reach them, and `agent-skill-access.ts` refuses them to the skill's token.
     .get('/sharing', (c) =>
       deps.remote
         ? c.json(deps.remote.sharing.status())
