@@ -469,6 +469,27 @@ export function listGoals(db: DbReader, projectId: ProjectId): GoalDto[] {
   );
 }
 
+/**
+ * A project's goals that are being worked (running or waiting) as a title and an objective, oldest first: what a
+ * Radar run is told the builder is after, without building each goal's whole DTO.
+ */
+export function listActiveGoalLines(
+  db: DbReader,
+  projectId: ProjectId,
+): { readonly title: string; readonly objective: string }[] {
+  return db
+    .select({ title: schema.goals.title, objective: schema.goals.objective })
+    .from(schema.goals)
+    .where(
+      and(
+        eq(schema.goals.projectId, projectId),
+        inArray(schema.goals.state, [GoalState.Running, GoalState.Waiting]),
+      ),
+    )
+    .orderBy(asc(schema.goals.createdAt), asc(schema.goals.id))
+    .all();
+}
+
 /** When the person last opened each of the goals, read in one query; a goal never opened has no entry. */
 export function lastGoalViews(
   db: DbReader,

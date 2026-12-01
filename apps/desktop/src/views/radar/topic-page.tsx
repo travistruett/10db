@@ -20,7 +20,14 @@ import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { TopicBrief } from './topic-brief';
 import { TopicReports } from './topic-reports';
-import { actedOnWords, nextWords, rhythmWords, topicName, topicProject } from './topic-words';
+import {
+  actedOnWords,
+  nextWords,
+  releaseSeenWords,
+  rhythmWords,
+  topicName,
+  topicProject,
+} from './topic-words';
 import type { ResearchTopicId } from '@10db/contracts';
 
 function Gone() {
@@ -47,7 +54,7 @@ function bylineOf(detail: ResearchTopicDetailDto): string {
   const { topic } = detail;
   const next = topic.state === TopicState.Active ? `next ${nextWords(topic)}` : 'paused';
   const acted = topic.actedOn.shown === 0 ? null : `${actedOnWords(topic)} findings acted on`;
-  return [rhythmWords(topic.rhythm), next, acted]
+  return [rhythmWords(topic.rhythm), releaseSeenWords(topic, Date.now()), next, acted]
     .filter((p): p is string => p !== null)
     .join(' · ');
 }

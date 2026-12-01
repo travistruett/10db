@@ -41,6 +41,17 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100000
+    },
+    "starter": {
+      "type": "string",
+      "enum": [
+        "claude_code_releases",
+        "codex_releases",
+        "agentic_practices",
+        "dependency_watch",
+        "stack_practices",
+        "model_news"
+      ]
     }
   },
   "required": [

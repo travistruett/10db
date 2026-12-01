@@ -1,4 +1,7 @@
 import {
+  ReleaseCheck,
+  ReleaseLevel,
+  ReleaseSource,
   TellMe,
   TopicEvery,
   type AccountId,
@@ -66,17 +69,32 @@ export function patchBetween(before: BriefValues, after: BriefValues): ResearchT
   return patch;
 }
 
-/** The rhythm a pick of "every" starts from: mornings at 7:00, Monday, the first of the month. */
+/**
+ * The rhythm a pick of "every" starts from: mornings at 7:00, Monday, the first of the month. A release rhythm
+ * starts on GitHub with no name yet, counting any release, and keeps what it watches while it is picked again.
+ */
 export function rhythmFor(every: TopicEvery, from: TopicRhythm | null): TopicRhythm {
   const time = from?.time ?? '07:00';
+  const timed = from === null || from.every === TopicEvery.OnRelease ? null : from;
   switch (every) {
+    case TopicEvery.OnRelease:
+      return {
+        every,
+        release:
+          from?.every === TopicEvery.OnRelease
+            ? from.release
+            : { source: ReleaseSource.Github, name: '', level: ReleaseLevel.Any },
+        check: from?.every === TopicEvery.OnRelease ? from.check : ReleaseCheck.Weekly,
+        weekday: from?.weekday ?? 1,
+        time: from === null ? '09:00' : time,
+      };
     case TopicEvery.Daily:
       return { every, time };
     case TopicEvery.Weekly:
     case TopicEvery.TwoWeeks:
-      return { every, weekday: from?.weekday ?? 1, time };
+      return { every, weekday: timed?.weekday ?? 1, time };
     case TopicEvery.Monthly:
-      return { every, dayOfMonth: from?.dayOfMonth ?? 1, time };
+      return { every, dayOfMonth: timed?.dayOfMonth ?? 1, time };
   }
 }
 

@@ -70,6 +70,7 @@ function boot() {
     },
     ceiling: { reached: () => null },
     inbox: { notice: () => undefined },
+    releaseFeed: () => Promise.reject(new Error('no feed')),
   });
   const schedule = createRadarSchedule({
     state,

@@ -1,17 +1,36 @@
 import { Button, Group, Modal } from '@mantine/core';
 import { useBlocker } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { DirtyReporters } from './dirty-reporters';
 
 /** What a view with edits in progress tells the frame, and how anything that would discard them asks first. */
 export interface UnsavedGuard {
-  /** Says whether the view holds edits that leaving would lose. */
-  readonly setDirty: (dirty: boolean) => void;
+  /** Says whether the view under `token` holds edits that leaving would lose, and what to call them. */
+  readonly setDirty: (token: object, dirty: boolean, label?: string) => void;
+  /** The names of the views holding unsaved edits right now, for a button that must not go past them. */
+  readonly unsavedLabels: () => readonly string[];
+  /** For `useSyncExternalStore`: the unsaved names, and a way to hear when they change. */
+  readonly watchUnsaved: {
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly current: () => readonly string[];
+  };
   /** Runs `proceed` at once when nothing is unsaved; otherwise asks the builder first. */
   readonly attempt: (proceed: () => void) => void;
 }
 
+const NONE: readonly string[] = [];
+
 const NO_GUARD: UnsavedGuard = {
   setDirty: () => undefined,
+  unsavedLabels: () => [],
+  watchUnsaved: { subscribe: () => () => undefined, current: () => NONE },
   attempt: (proceed) => {
     proceed();
   },
@@ -24,15 +43,40 @@ export function useUnsavedGuard(): UnsavedGuard {
   return useContext(UnsavedGuardContext);
 }
 
-/** Reports a view's unsaved edits to the frame for as long as it is mounted. */
-export function useReportUnsaved(dirty: boolean): void {
+/** The names of the views with unsaved edits, redrawn as they change. */
+export function useUnsavedLabels(): readonly string[] {
+  const { watchUnsaved } = useUnsavedGuard();
+  return useSyncExternalStore(watchUnsaved.subscribe, watchUnsaved.current);
+}
+
+/**
+ * Reports a view's unsaved edits to the frame for as long as it is mounted. The returned function reports
+ * at once, for a view that must be accurate in the same event as its own save.
+ */
+export function useUnsavedReporter(label?: string): (dirty: boolean) => void {
   const { setDirty } = useUnsavedGuard();
+  const [token] = useState(() => ({}));
+  useEffect(
+    () => () => {
+      setDirty(token, false);
+    },
+    [setDirty, token],
+  );
+  return (dirty) => {
+    setDirty(token, dirty, label);
+  };
+}
+
+/** Reports a view's unsaved edits to the frame for as long as it is mounted. */
+export function useReportUnsaved(dirty: boolean, label?: string): void {
+  const { setDirty } = useUnsavedGuard();
+  const [token] = useState(() => ({}));
   useEffect(() => {
-    setDirty(dirty);
+    setDirty(token, dirty, label);
     return () => {
-      setDirty(false);
+      setDirty(token, false);
     };
-  }, [dirty, setDirty]);
+  }, [dirty, label, setDirty, token]);
 }
 
 /**
@@ -41,21 +85,23 @@ export function useReportUnsaved(dirty: boolean): void {
  * changes that stay on the same route (another card, another project).
  */
 export function UnsavedGuardProvider({ children }: { readonly children: ReactNode }) {
-  const dirty = useRef(false);
+  const [dirty] = useState(() => new DirtyReporters());
   // What waits on the answer: a route change held by the router, or a callback from `attempt`.
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [guard] = useState<UnsavedGuard>(() => ({
-    setDirty: (next) => {
-      dirty.current = next;
+    setDirty: (token, next, label) => {
+      dirty.set(token, next, label);
     },
+    unsavedLabels: () => dirty.labels(),
+    watchUnsaved: { subscribe: dirty.subscribe, current: dirty.current },
     attempt: (proceed) => {
-      if (dirty.current) setPending(() => proceed);
+      if (dirty.any()) setPending(() => proceed);
       else proceed();
     },
   }));
 
   const blocker = useBlocker({
-    shouldBlockFn: () => dirty.current,
+    shouldBlockFn: () => dirty.any(),
     enableBeforeUnload: false,
     withResolver: true,
   });
@@ -66,7 +112,7 @@ export function UnsavedGuardProvider({ children }: { readonly children: ReactNod
     if (blocker.status === 'blocked') blocker.reset();
   };
   const discard = (): void => {
-    dirty.current = false;
+    dirty.clear();
     if (blocker.status === 'blocked') blocker.proceed();
     pending?.();
     setPending(null);
