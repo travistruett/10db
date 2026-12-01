@@ -17,7 +17,8 @@
   exactly one repo-relative file (`resolveInRepoReadings`, a `.git` part), is in no hazard (`classifyPath`), is
   in the task's start-dirt record (dirty at start, left, or handed with a claim), has a hazard another
   workstream in the same checkout holds (`claimHolder` with `claimScopeOf` and `copyHazardNames`), is a secret
-  (`secretPaths`), or does not differ from its source (unchanged, ignored, or a folder). It refuses what it can tell
+  (`secretPaths`), or does not differ from its source (unchanged, ignored, or a folder). Only a path that passed all of these is hashed: `hashOnDisk` writes the
+  file's content into the object store, which a lane can read, so a secret is never hashed. It refuses what it can tell
   is not the run's own; it can't tell a hand edit or a stray write made after the task started by a writer
   holding no claim in a shared checkout. A read-only step and a Workbench pass page (its work is at its
   page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the

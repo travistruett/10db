@@ -147,19 +147,33 @@ export async function restoreCommitted(
   const changedFromHead = new Set(
     candidates.length === 0 ? [] : await git.changedPaths(checkout, candidates),
   );
-  const onDisk = new Map(
-    (candidates.length === 0 ? [] : await git.hashOnDisk(checkout, candidates)).map((e) => [
-      e.path,
-      e.blob,
-    ]),
-  );
-  const restorable: { readonly path: string; readonly from: string }[] = [];
+  const judged: {
+    readonly rel: string;
+    readonly own: Awaited<ReturnType<typeof laneCommitted>>;
+  }[] = [];
   for (const rel of candidates) {
     if (secret.has(rel)) {
       refused.push({ path: rel, reason: SECRET });
       continue;
     }
     const own = ownLane === null ? null : await laneCommitted(git, checkout, ownLane, rel);
+    if (own === null && !changedFromHead.has(rel)) {
+      refused.push({ path: rel, reason: NOT_CHANGED });
+      continue;
+    }
+    judged.push({ rel, own });
+  }
+  // Hashing a file writes its content into the object store, which a lane can read: a secret is never
+  // hashed, and neither is a file git ignores that the lane's commits never held.
+  const toHash = judged.map((e) => e.rel);
+  const onDisk = new Map(
+    (toHash.length === 0 ? [] : await git.hashOnDisk(checkout, toHash)).map((e) => [
+      e.path,
+      e.blob,
+    ]),
+  );
+  const restorable: { readonly path: string; readonly from: string }[] = [];
+  for (const { rel, own } of judged) {
     if (ownLane === null || own === null) {
       if (changedFromHead.has(rel)) restorable.push({ path: rel, from: head });
       else refused.push({ path: rel, reason: NOT_CHANGED });
