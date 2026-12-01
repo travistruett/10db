@@ -28,9 +28,9 @@ export interface CaptureQueue {
   readonly loading: CaptureRequest | null;
   /** The load in flight was aborted and is ending: it is no request any more. */
   readonly loadingAborted: boolean;
-  /** Afters asked while their pass closes or is abandoned, queued once it no longer is. */
+  /** Afters asked while their pass is abandoned, queued once it no longer is. */
   readonly deferred: readonly CaptureRequest[];
-  /** Passes CLOSING or ABANDONING. */
+  /** Passes ABANDONING. */
   readonly holding: readonly PassId[];
   readonly browser: BrowserState;
   /** The daemon is shutting down: nothing is asked or started again. */
@@ -53,9 +53,9 @@ export type CaptureEvent =
   | { readonly kind: 'turn_started'; readonly taskId: TaskId }
   | { readonly kind: 'signing_off'; readonly taskId: TaskId }
   | { readonly kind: 'taken_out'; readonly taskId: TaskId }
-  /** The pass entered CLOSING or ABANDONING. */
+  /** The pass entered ABANDONING. */
   | { readonly kind: 'pass_holding'; readonly passId: PassId }
-  /** The pass left CLOSING (closed, or open again after a failed gate), or was abandoned. */
+  /** The pass left ABANDONING. */
   | { readonly kind: 'pass_released'; readonly passId: PassId }
   /** The project's app address was cleared or changed. */
   | { readonly kind: 'app_changed'; readonly projectId: ProjectId }

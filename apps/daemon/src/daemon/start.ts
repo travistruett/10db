@@ -476,7 +476,13 @@ import { createPassApps, createWorktreePreviews, startPreview, type Preview } fr
 import { createProjectIcons } from '../projects';
 import { recoverOnStartup, systemProcesses, type ProcessTerminator } from '../recovery';
 import { offeredModels } from '../routing';
-import { createScreenBroker, createScreens, devUiMayRead, renderMayRead } from '../screens';
+import {
+  createScreenBroker,
+  createScreens,
+  devUiMayRead,
+  devUiOrigins,
+  renderMayRead,
+} from '../screens';
 import {
   createShapeJev,
   createShapeService,
@@ -4292,6 +4298,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sockets: deviceSockets,
     skillVersion: agentSkill.shippedVersion(),
     devUiOrigin: opts.devUiOrigin ?? null,
+    devUiOrigins: () => devUiOrigins(db, opts.devUiOrigin ?? null),
     // Only when a dev UI is opted in; it reads and nothing else, and outlives a restart.
     devUi: opts.devUiOrigin ? { token: devUiToken(opts.dataDir), mayRead: devUiMayRead } : null,
     selfUpdate: selfUpdateServices,
