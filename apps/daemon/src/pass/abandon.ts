@@ -30,7 +30,13 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PassCopyMissingError, passCheckout } from '../delivery';
+import {
+  jobKey,
+  JobQueue,
+  PassCopyMissingError,
+  passCheckout,
+  withdrawWaitCards,
+} from '../delivery';
 import { withdrawFolderCard } from './folder';
 import { passBranch, readKeptRef } from './kept-work';
 import { keepOrLetGo } from './shared-chain';
@@ -260,6 +266,8 @@ export async function abandonPassSteps(
   const pass = getPass(db, passId);
   // An abandoned pass waits for no folder: its card about one is over.
   withdrawFolderCard(deps, pass);
+  // So is a close's wait for Your folder: its cards go with it.
+  withdrawWaitCards(deps, pass.projectId, pass.batchId);
   const { git } = deps;
   const repo = getProject(db, pass.projectId).repoPath;
   const taken = takenOut(db, pass);
@@ -291,8 +299,14 @@ export async function abandonPassSteps(
             if (!row.left.includes(path)) written.add(path);
       await git.refreshIndex(repo, [...written]);
     }
-    // Last, so the reads above still see the copy: its app, its teardown and its worktree go.
-    await deps.retireCopy?.(passId);
+    // Last, so the reads above still see the copy: its app, its teardown and its worktree go. The pass is
+    // abandoned already: a retire that stops keeps the copy `retiring` with its card, never the Abandon.
+    await deps.retireCopy?.(passId).catch((error: unknown) => {
+      deps.logger.warn(
+        { passId, err: error instanceof Error ? error.message : String(error) },
+        'abandoned pass copy not retired',
+      );
+    });
     record(AbandonStep.IndexRefreshed);
   }
   return {
