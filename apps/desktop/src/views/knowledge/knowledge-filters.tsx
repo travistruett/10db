@@ -1,8 +1,7 @@
 import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH } from '@10db/contracts';
 import { Group, Pill, SegmentedControl, Stack, TextInput, TreeSelect } from '@mantine/core';
 import { IconFolder, IconLeaf, IconSearch } from '@tabler/icons-react';
-import { SCOPE_ALL_PROJECTS } from './knowledge-labels';
-import { scopeTree } from './knowledge-scope-tree';
+import { isParentNode, scopeTree } from './knowledge-scope-tree';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
 
 export interface FilterState {
@@ -89,7 +88,7 @@ export function ScopeFilter({ controls }: { readonly controls: ListControls }) {
       expandOnClick={false}
       clearable
       clearButtonProps={{ 'aria-label': 'Clear scope' }}
-      data={scopeTree(projectName, areas, SCOPE_ALL_PROJECTS)}
+      data={scopeTree(projectName, areas)}
       value={[...filters.picked]}
       onChange={(picked) => {
         onFilters({ ...filters, picked });
@@ -97,7 +96,7 @@ export function ScopeFilter({ controls }: { readonly controls: ListControls }) {
       renderPill={({ node, onRemove, disabled, readOnly }) => (
         <Pill withRemoveButton={!readOnly} onRemove={onRemove} disabled={disabled ?? false}>
           <Group gap={4} wrap="nowrap">
-            {node.children ? <IconFolder size={12} /> : <IconLeaf size={12} />}
+            {isParentNode(node.value) ? <IconFolder size={12} /> : <IconLeaf size={12} />}
             {node.label}
           </Group>
         </Pill>

@@ -1,3 +1,4 @@
+import { isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import {
   KNOWLEDGE_PAGE_SIZE,
   KnowledgeItemKind,
@@ -105,7 +106,7 @@ export function DecisionList({
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: controls.filters.picked.length > 0,
+      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
       filter: <ScopeFilter controls={controls} />,
       render: (d) => scopeText(d),
     },

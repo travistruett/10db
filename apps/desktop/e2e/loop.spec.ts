@@ -1022,17 +1022,16 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByText('Howdy')).toBeVisible();
   await expect(decisions.getByText('Hello', { exact: true })).toBeHidden();
 
-  // The Scope filter is a tree. The project has one area, so ticking it ticks every node above it and the
-  // filter reads All Projects; unticking it lists every scope again.
+  // The Scope filter is a tree with a leaf for each level: Every Project leaves out the project's own
+  // decision, Project-Wide brings it back, and unticking both lists every scope again.
   await page.getByRole('button', { name: 'Filter Scope' }).click();
   await page.getByRole('textbox', { name: 'Scope' }).click();
-  await page.getByRole('option', { name: 'greeting' }).click();
-  await expect(
-    page.getByRole('dialog', { name: 'Filter Scope' }).getByText('All Projects').first(),
-  ).toBeVisible();
+  await page.getByRole('option', { name: 'Every Project' }).click();
+  await expect(decisions.getByText('Howdy')).toBeHidden();
+  await page.getByRole('option', { name: 'Every Project' }).click();
+  await page.getByRole('option', { name: 'Project-Wide' }).click();
   await expect(decisions.getByText('Howdy')).toBeVisible();
-  await page.getByRole('option', { name: 'greeting' }).click();
-  await expect(decisions.getByText('Howdy')).toBeVisible();
+  await page.getByRole('option', { name: 'Project-Wide' }).click();
   await page.keyboard.press('Escape');
 
   // Reopening the window loses nothing: every record, its state and its history.

@@ -17,7 +17,7 @@ import {
   type FilterState,
   type ListControls,
 } from './knowledge-filters';
-import { inScope, scopeNarrowing } from './knowledge-scope-tree';
+import { inScope, isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import { dateText, scopeText, shortDateText } from './knowledge-labels';
 import { sortRows, type Comparators } from './knowledge-sort';
 import {
@@ -140,7 +140,7 @@ export function ProposalList({
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: controls.filters.picked.length > 0,
+      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
       filter: <ScopeFilter controls={controls} />,
       render: (row) => scopeText(row.principle),
     },

@@ -63,6 +63,12 @@ it('lists the records of every scope and area asked for together', () => {
     'area a',
     'project',
   ]);
+  // `area` among the scopes with no area named is every area's.
+  expect(list(project.id, { scopes: [KnowledgeScope.Project, KnowledgeScope.Area] })).toEqual([
+    'area a',
+    'area b',
+    'project',
+  ]);
   expect(list(project.id, { areas: ['a', 'b'] })).toEqual(['area a', 'area b']);
   expect(list(project.id, { scopes: [KnowledgeScope.You, KnowledgeScope.Area] })).toEqual([
     'area a',
