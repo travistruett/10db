@@ -43,7 +43,9 @@ export function withBrief<V>(
 }
 
 /** The brief a stored card carries, or null for a card raised without one. */
-export function briefOf(card: { readonly detail: Record<string, unknown> | null }): CardBrief | null {
+export function briefOf(card: {
+  readonly detail: Record<string, unknown> | null;
+}): CardBrief | null {
   const parsed = CardBrief.safeParse(card.detail?.[CARD_BRIEF]);
   return parsed.success ? parsed.data : null;
 }
