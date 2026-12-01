@@ -11,7 +11,7 @@ import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
 import { capOverlayText, OVERLAY_SELECTORS } from './overlay';
 import { EVIDENCE_SCRIPT, pageNotReady, SettleReason, type PageEvidence } from './page-ready';
-import { decodePicture, motionCells } from './picture-diff';
+import { decodePicture, GRID, motionCells } from './picture-diff';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { StorageState } from './storage-state';
 
@@ -183,37 +183,57 @@ interface Settled {
   readonly motionCells: readonly number[];
 }
 
+/** A grid cell is motion when it differed in this many of the diffs between a shot's looks at the page. */
+const MOTION_MIN_DIFFS = 2;
+/** More of the page than this share in motion is a page still changing, not one with a ticking corner. */
+const MOTION_MAX_SHARE = 0.25;
+
 /**
  * Waits, up to `budgetMs`, for the page to be ready (`pageNotReady`) and then for two shots in a row to
- * be equal, keeping the grid cells that differed between earlier shots as the page's motion. Answers the
- * last shot taken, and why the page did not settle when it ran out of time.
+ * be equal, keeping the grid cells that kept differing between earlier shots as the page's motion (a cell
+ * that changed once is a page that moved on, not one that moves). A mask over a quarter of the page is a
+ * page still changing. Answers the last shot taken, and why the page did not settle when it did not.
  */
 async function settle(
   page: Page,
   clock: Clock,
-  readySelector: string | null,
-  budgetMs: number,
+  input: {
+    readonly readySelector: string | null;
+    readonly budgetMs: number;
+    readonly viewport: { readonly width: number; readonly height: number };
+    readonly signal: AbortSignal;
+  },
 ): Promise<Settled> {
-  const until = clock.now().getTime() + budgetMs;
+  const until = clock.now().getTime() + input.budgetMs;
   const shoot = async (): Promise<Uint8Array> =>
     new Uint8Array(
       await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'css' }),
     );
-  const motion = new Set<number>();
+  const diffs = new Map<number, number>();
+  const motion = (): number[] =>
+    [...diffs].filter(([, n]) => n >= MOTION_MIN_DIFFS).map(([cell]) => cell);
+  const cells = Math.ceil(input.viewport.width / GRID) * Math.ceil(input.viewport.height / GRID);
+  /** The answer for a page that settled (or ran out of time): too much motion is never settled. */
+  const answer = (png: Uint8Array, reason: SettleReason | null): Settled => {
+    const moving = motion();
+    return moving.length > cells * MOTION_MAX_SHARE
+      ? { png, reason: SettleReason.StillChanging, motionCells: moving }
+      : { png, reason, motionCells: moving };
+  };
   let previous: Uint8Array | null = null;
   let last: Uint8Array | null = null;
   let reason: SettleReason;
   for (;;) {
-    const notReady = pageNotReady(await evidenceOf(page, readySelector));
+    input.signal.throwIfAborted();
+    const notReady = pageNotReady(await evidenceOf(page, input.readySelector));
     if (notReady === null) {
       const png = await shoot();
       last = png;
-      if (previous !== null && Buffer.compare(previous, png) === 0)
-        return { png, reason: null, motionCells: [...motion] };
+      if (previous !== null && Buffer.compare(previous, png) === 0) return answer(png, null);
       if (previous !== null) {
         try {
           for (const cell of motionCells(decodePicture(previous), decodePicture(png)))
-            motion.add(cell);
+            diffs.set(cell, (diffs.get(cell) ?? 0) + 1);
         } catch {
           // A shot that will not decode adds no motion; the shots still have to match.
         }
@@ -227,7 +247,7 @@ async function settle(
     if (clock.now().getTime() >= until) break;
     await page.waitForTimeout(READY_POLL_MS);
   }
-  return { png: last ?? (await shoot()), reason, motionCells: [...motion] };
+  return answer(last ?? (await shoot()), reason);
 }
 
 /** What one shot or sign-in runs with. */
@@ -379,7 +399,12 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             if (outcome !== ShotOutcome.Clean && outcome !== ShotOutcome.Overlay) {
               return { ...failed(reason ?? '', loaded.landedUrl), outcome };
             }
-            const settled = await settle(page, clock, readySelector, settleMs);
+            const settled = await settle(page, clock, {
+              readySelector,
+              budgetMs: settleMs,
+              viewport,
+              signal,
+            });
             return {
               outcome,
               png: settled.png,

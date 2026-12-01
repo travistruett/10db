@@ -179,6 +179,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     if (client === null) return;
     const tasks = signedOffTasks(deps.state.db, passId);
     const pages = tasks.map((task) => pageScreensOf(deps.state.db, task));
+    // A page whose after has no verdict yet posts nothing; the next push to the pull request tries again.
+    if (pages.some((page) => page.pending)) return;
     const plan = picturePlan(pages);
     const notes = noteLines(pictureNotes(pages));
     const planned = plan
@@ -323,6 +325,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     )
       return settle(project);
     const pages = [pageScreensOf(deps.state.db, task)];
+    // The verdict is made when the after capture ends, and that capture announces the task: wait for it.
+    if (pages.some((page) => page.pending)) return settle(project);
     const planned = picturePlan(pages)
       .flatMap((pair) => [pair.before, pair.after])
       .flatMap((picture) => (picture === null ? [] : [picture]));

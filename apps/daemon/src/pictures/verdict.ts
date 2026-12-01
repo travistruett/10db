@@ -27,22 +27,27 @@ const sameLook = (a: TaskScreenRow, b: TaskScreenRow): boolean =>
   a.theme === b.theme;
 
 /**
- * The verdicts of a task's before and after rows (oldest first, settled or not); null when it has no
- * after. A route whose pictures cannot be read or compared still gets one, saying why, so nothing waits
- * on it for good.
+ * The verdicts of a task's before and after rows (oldest first, settled or not), for the routes shot since
+ * `since` (the start of the capture, or of its first try, that just ended): a reopened task is not judged
+ * again for routes it did not shoot. Null when no route was shot since. A route whose pictures cannot be
+ * read or compared still gets a verdict, saying why, so nothing waits on it for good.
  */
 export function taskVerdicts(
   rows: readonly TaskScreenRow[],
   read: PictureReader,
+  since = '',
 ): TaskVerdicts | null {
-  const newestAfter = rows.findLast((r) => r.kind === ScreenKind.After);
+  const shot = rows.filter((r) => r.kind === ScreenKind.After && r.createdAt >= since);
+  const newestAfter = shot.at(-1);
   if (newestAfter === undefined) return null;
   const routes: RoutePictureVerdict[] = [];
-  for (const route of new Set(rows.map((r) => r.route))) {
+  for (const route of new Set(shot.map((r) => r.route))) {
     const first = rows.find((r) => r.route === route);
     if (first === undefined) continue;
     const same = rows.filter((r) => r.route === route && sameLook(r, first));
-    const after = same.findLast((r) => r.kind === ScreenKind.After);
+    // Within a capture and its retry, a settled after beats a newer one that was not.
+    const afters = same.filter((r) => r.kind === ScreenKind.After && r.createdAt >= since);
+    const after = afters.findLast((r) => r.settled) ?? afters.at(-1);
     if (after === undefined) continue;
     const verdict = (
       kind: PictureVerdict,
@@ -94,16 +99,16 @@ function compared(
   read: PictureReader,
 ): RoutePictureVerdict {
   if (before.sha256 === after.sha256) return verdict(PictureVerdict.Same, before.id, null);
-  let afterBytes: Uint8Array;
+  let decodedAfter;
   try {
-    afterBytes = read(after.storedPath);
+    decodedAfter = decodePicture(read(after.storedPath));
   } catch {
-    return verdict(PictureVerdict.Unsettled, null, 'its after picture is gone');
+    return verdict(PictureVerdict.Unsettled, null, 'its after picture could not be read');
   }
   try {
     const result = comparePictures(
       decodePicture(read(before.storedPath)),
-      decodePicture(afterBytes),
+      decodedAfter,
       new Set([...before.motionCells, ...after.motionCells]),
     );
     switch (result.kind) {

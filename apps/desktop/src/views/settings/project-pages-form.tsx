@@ -132,7 +132,7 @@ export function ProjectPagesForm({ project }: { readonly project: ProjectDto }) 
         <SettingRow
           label="Ready Selector"
           description="A page is ready when this shows."
-          help="A CSS selector that shows once a page of your app has finished loading, such as [data-ready] or main h1. When it is set, a picture waits for it, for up to 15 s, instead of looking for loading indicators and animations. Set it when a page never settles on its own (a live dot, a usage meter) and its posts say it was still loading."
+          help="A CSS selector that shows once a page of your app has finished loading, such as [data-ready] or main h1. When it is set, a picture waits for it, for up to 15 s, instead of looking for loading indicators and animations. Set it when a loader or animation never goes away and your posts say the page was still loading. The page must still look the same in two shots a moment apart, so something that keeps changing, such as a ticking meter, still leaves it unsettled."
         >
           <TextInput
             aria-label="Ready Selector"

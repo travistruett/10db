@@ -5,7 +5,7 @@ import {
   type TaskScreenDto,
   type TaskDto,
 } from '@10db/contracts';
-import { getPictureVerdict, listTaskScreens, type DbReader } from '@10db/db';
+import { getPictureVerdict, listPairedScreenRows, listTaskScreens, type DbReader } from '@10db/db';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
@@ -34,12 +34,20 @@ export interface PagePicturePair {
   readonly why: string | null;
 }
 
-/** A task's pictures and verdict as the plan reads them. */
+/**
+ * A task's pictures and verdict as the plan reads them. Its verdict counts only when it was made for the
+ * newest after; a task with a newer after and no verdict yet is `pending`, and nothing of it is posted until
+ * the verdict is made, except an after taken before verdicts existed (no `pageTime`), which pairs as it was.
+ */
 export function pageScreensOf(db: DbReader, task: Pick<TaskDto, 'id' | 'title'>): PageScreens {
+  const newest = listPairedScreenRows(db, task.id).findLast((r) => r.kind === ScreenKind.After);
+  const stored = getPictureVerdict(db, task.id);
+  const verdict = newest !== undefined && stored?.afterId === newest.id ? stored : null;
   return {
     title: task.title,
     screens: listTaskScreens(db, task.id),
-    verdict: getPictureVerdict(db, task.id),
+    verdict,
+    pending: newest !== undefined && verdict === null && newest.pageTime !== null,
   };
 }
 
@@ -47,8 +55,10 @@ export interface PageScreens {
   readonly title: string;
   /** The page's pictures, oldest first. */
   readonly screens: readonly TaskScreenDto[];
-  /** What its after pictures came to; null when none was made, or a newer after has come since. */
+  /** What its newest after came to; null when none was made for it. */
   readonly verdict: TaskPictureVerdict | null;
+  /** Its newest after has no verdict yet: nothing of the task is posted. */
+  readonly pending: boolean;
 }
 
 /** What is said of the routes that are not pictured as a pair. */
@@ -65,16 +75,6 @@ export interface PictureNotes {
     readonly route: string;
     readonly reason: string;
   }[];
-}
-
-/** The page's verdict when it still describes its newest after: no after was taken since it was made. */
-function freshVerdict(page: PageScreens): TaskPictureVerdict | null {
-  const { verdict } = page;
-  if (verdict === null) return null;
-  const newer = page.screens.some(
-    (s) => s.kind === ScreenKind.After && s.createdAt > verdict.computedAt,
-  );
-  return newer ? null : verdict;
 }
 
 /** A route as a file name's word: `/settings/[id]` is `settings-id`, `/` is `home`. */
@@ -98,7 +98,8 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
       `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
     const byId = (id: string | null): TaskScreenDto | undefined =>
       id === null ? undefined : page.screens.find((s) => s.id === id);
-    const verdict = freshVerdict(page);
+    const { verdict } = page;
+    if (page.pending) return [];
     if (verdict !== null)
       return verdict.routes.flatMap((r) => {
         if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
@@ -155,7 +156,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   const same: PictureNotes['same'][number][] = [];
   const loading: PictureNotes['loading'][number][] = [];
   for (const page of pages) {
-    const verdict = freshVerdict(page);
+    const { verdict } = page;
     if (verdict === null) continue;
     for (const r of verdict.routes) {
       if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
@@ -186,6 +187,7 @@ export function noteLines(notes: PictureNotes): string[] {
   const routes = (list: readonly { readonly route: string }[]): string =>
     [...new Set(list.map((n) => n.route))].map(code).join(', ');
   const loading = new Set(notes.loading.map((n) => n.route));
+  const loadingWhy = notes.loading.map((n) => `${code(n.route)} (${n.reason})`).join(', ');
   return [
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
     ...(notes.afterOnly.length > 0
@@ -193,7 +195,7 @@ export function noteLines(notes: PictureNotes): string[] {
       : []),
     ...(loading.size > 0
       ? [
-          `${routes(notes.loading)} ${loading.size === 1 ? 'was' : 'were'} still loading after ${String(SETTLE_SECONDS)} s (set a ready selector in Settings › App Preview)`,
+          `${loadingWhy} ${loading.size === 1 ? 'was' : 'were'} still loading after ${String(SETTLE_SECONDS)} s; set a ready selector in Settings › App Preview`,
         ]
       : []),
   ];

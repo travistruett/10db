@@ -19,6 +19,7 @@ const pageCount = (): number => Number(store.db.$client.pragma('page_count', { s
 
 describe('free space', () => {
   it('turns on incremental vacuum once, and the pages a prune frees are given back in batches', () => {
+    const empty = pageCount();
     store.write((ctx) => {
       for (let i = 0; i < 40; i += 1)
         insertJudgeCall(ctx, {
@@ -43,8 +44,8 @@ describe('free space', () => {
 
     store.write((ctx) => clearJudgeCallInputsBefore(ctx, '2026-12-01T00:00:00.000Z', 100));
     const freed = freePageCount(store.db);
-    // About half: the schema's own pages are in `full`, and each table or index adds one.
-    expect(freed).toBeGreaterThan(full / 2 - 2);
+    // Half of what the rows took: the schema's own pages are not theirs.
+    expect(freed).toBeGreaterThan((full - empty) / 2);
 
     let batches = 0;
     while (reclaimFreePages(store.db, 50) > 0) batches += 1;
