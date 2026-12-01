@@ -114,8 +114,8 @@
   `siteStands` all key on the request's `passId`, so a pass page never falls back to the shared app (`copyOfPass`:
   the copy `ready`, with its folder and `appUrl`); one whose copy is not ready takes none, and `siteStands`
   holds only while the copy stays ready at that address. A closing pass's afters are taken in its copy, which
-  stands until the close ends; the retire must wait for, or drop, any such capture still queued or running before
-  it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
+  stands until the close ends; the retire drops (`dropPass`, the queue's `pass_dropped`) any such capture still
+  queued and aborts the one running, waiting for it at most 15 s, before it removes the copy. The Preview window's sign-in (`signInForPreview`) signs
   in at the live pass's copy, under its own storage state. A shot at an origin `devUiOrigins`
   (`screens/dev-ui-origins.ts`) names, 10db's own UI in a pass copy included, is handed the daemon's connection
   and may read it; the daemon's CORS check and `/health` read the same set at each request, and a closed pass's

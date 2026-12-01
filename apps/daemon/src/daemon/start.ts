@@ -3127,7 +3127,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     logger: logger.child({ component: 'copy-setup' }),
   });
-  const passCopyDeps: PassCopyDeps = { apps: passApps, setup: copySetup };
+  const passCopyDeps: PassCopyDeps = {
+    apps: passApps,
+    setup: copySetup,
+    stopCaptures: (passId) => pictures?.dropPass(passId) ?? Promise.resolve(),
+  };
   const passAppsStopped = new AbortController();
   const passCopies = createPassCopyRuns(delivery, passCopyDeps);
   const passOpenDeps: PassOpenWithCopyDeps = {
