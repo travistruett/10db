@@ -1,0 +1,175 @@
+import {
+  FindingTriageDto,
+  ResearchRunDetailDto,
+  ResearchRunDto,
+  ResearchRunListDto,
+  TaskRadarFindingDto,
+  type FindingNotDoingBody,
+  type FindingPrincipleBody,
+  type ProjectId,
+  type ResearchFindingId,
+  type ResearchRunId,
+  type StartResearchRunBody,
+  type TaskId,
+} from '@10db/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { chatKeys } from './chat-queries';
+import { DaemonRequestError, readJson } from './client';
+import { useDaemon } from './provider';
+import { LIST_FRESH_MS } from './queries';
+
+export const radarKeys = {
+  all: ['radar'],
+  runs: ['radar', 'runs'],
+  run: (runId: ResearchRunId | null) => ['radar', 'run', runId] as const,
+  taskFinding: (taskId: TaskId | null) => ['radar', 'task-finding', taskId] as const,
+} as const;
+
+/** Every run, newest first, with its tally; the home page and the panel read it. */
+export function useResearchRuns() {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: radarKeys.runs,
+    queryFn: async () => readJson(await client.radar.runs.$get(), ResearchRunListDto),
+    staleTime: LIST_FRESH_MS,
+  });
+}
+
+/** One run and its findings; a run that is gone stays gone. */
+export function useResearchRun(runId: ResearchRunId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: radarKeys.run(runId),
+    retry: (count, error) =>
+      !(error instanceof DaemonRequestError && error.status === 404) && count < 3,
+    queryFn: async () =>
+      runId === null
+        ? null
+        : readJson(
+            await client.radar.runs[':id'].$get({ param: { id: runId } }),
+            ResearchRunDetailDto,
+          ),
+    enabled: runId !== null,
+  });
+}
+
+/** Research It: starts a run. A refusal carries the daemon's words. */
+export function useStartResearchRun() {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: StartResearchRunBody) =>
+      readJson(await client.radar.runs.$post({ json: body }), ResearchRunDto),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    },
+  });
+}
+
+/** The finding a task was made from and its report; null for a task that came from elsewhere. */
+export function useTaskRadarFinding(taskId: TaskId | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: radarKeys.taskFinding(taskId),
+    queryFn: async () =>
+      taskId === null
+        ? null
+        : readJson(
+            await client.tasks[':taskId']['radar-finding'].$get({ param: { taskId } }),
+            TaskRadarFindingDto,
+          ),
+    enabled: taskId !== null,
+  });
+}
+
+/** What every triage action leaves stale: the run's findings, the lists' counts, and what it made. */
+function useAfterTriage() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    void queryClient.invalidateQueries({ queryKey: ['knowledge'] });
+  };
+}
+
+/** Make a Task: one click, in the project the finding goes to; the server fills the task's words. */
+export function useMakeFindingTask() {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (input: { readonly id: ResearchFindingId; readonly projectId: ProjectId }) =>
+      readJson(
+        await client.radar.findings[':id'].task.$post({
+          param: { id: input.id },
+          json: { projectId: input.projectId },
+        }),
+        FindingTriageDto,
+      ),
+    onSuccess: after,
+  });
+}
+
+/** Not Doing This: a decision, with the reason the next run reads. */
+export function useFindingNotDoing(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: FindingNotDoingBody) =>
+      readJson(
+        await client.radar.findings[':id']['not-doing'].$post({ param: { id }, json: body }),
+        FindingTriageDto,
+      ),
+    onSuccess: after,
+  });
+}
+
+/** Keep as Principle. */
+export function useFindingPrinciple(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (body: FindingPrincipleBody) =>
+      readJson(
+        await client.radar.findings[':id'].principle.$post({ param: { id }, json: body }),
+        FindingTriageDto,
+      ),
+    onSuccess: after,
+  });
+}
+
+/** Discuss: a Plan session in the finding's project that starts from the finding; its id is on the finding. */
+export function useDiscussFinding(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(
+        await client.radar.findings[':id'].discuss.$post({ param: { id } }),
+        FindingTriageDto,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** Reopen Finding: back to open; the task or decision it made stays where it lives. */
+export function useReopenFinding(id: ResearchFindingId) {
+  const { client } = useDaemon();
+  const after = useAfterTriage();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(
+        await client.radar.findings[':id'].reopen.$post({ param: { id } }),
+        FindingTriageDto,
+      ),
+    onSuccess: after,
+  });
+}

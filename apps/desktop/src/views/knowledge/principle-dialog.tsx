@@ -46,6 +46,8 @@ export function PrincipleDialog({
   title,
   submitLabel,
   initial,
+  fixedTarget,
+  kinds = Object.values(PrincipleKind),
   pending,
   error,
   preview,
@@ -56,6 +58,10 @@ export function PrincipleDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: PrincipleFields;
+  /** Where the principle goes, said as a line in place of the scope choice, for a caller that decides it. */
+  readonly fixedTarget?: string;
+  /** The kinds offered; every kind when absent. */
+  readonly kinds?: readonly PrincipleKind[];
   readonly pending: boolean;
   readonly error: string | null;
   /** What saving these fields would replace; absent where saving replaces only what the form opened. */
@@ -134,6 +140,12 @@ export function PrincipleDialog({
             onChange={(e) => {
               setStatement(e.currentTarget.value);
             }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
           />
           <Radio.Group
             label="How Agents Use It"
@@ -143,7 +155,7 @@ export function PrincipleDialog({
             }}
           >
             <Stack gap="xs" mt={4}>
-              {Object.values(PrincipleKind).map((k) => (
+              {kinds.map((k) => (
                 <Radio.Card key={k} value={k} radius="md" p="sm">
                   <Group wrap="nowrap" align="flex-start" gap="sm">
                     <Radio.Indicator mt={2} />
@@ -160,7 +172,13 @@ export function PrincipleDialog({
               ))}
             </Stack>
           </Radio.Group>
-          <TargetSelect project={project} value={target} onChange={setTarget} />
+          {fixedTarget === undefined ? (
+            <TargetSelect project={project} value={target} onChange={setTarget} />
+          ) : (
+            <Text size="xs" c="dimmed">
+              {fixedTarget}
+            </Text>
+          )}
           {shownReplacing ? (
             <Alert color="yellow" variant="light" title="This replaces a current principle">
               “{shownReplacing.text}” has the same topic at this scope. Saving moves it to Past.

@@ -3,6 +3,7 @@ export const RailSection = {
   Inbox: 'inbox',
   Factory: 'factory',
   Sessions: 'sessions',
+  Radar: 'radar',
   Goals: 'goals',
   Board: 'board',
   Workbench: 'workbench',
@@ -24,6 +25,7 @@ export const RAIL_ITEMS: Readonly<Record<RailSection, RailItem>> = {
   inbox: { section: 'inbox', label: 'Inbox', route: '/inbox' },
   factory: { section: 'factory', label: 'Factory', route: '/factory' },
   sessions: { section: 'sessions', label: 'Sessions', route: '/sessions' },
+  radar: { section: 'radar', label: 'Radar', route: '/radar' },
   goals: { section: 'goals', label: 'Goals', route: '/goals' },
   board: { section: 'board', label: 'Board', route: '/board' },
   workbench: {
@@ -55,6 +57,7 @@ export const RAIL_ORDER: readonly RailEntry[] = [
   item(RailSection.Inbox),
   item(RailSection.Factory),
   item(RailSection.Sessions),
+  item(RailSection.Radar),
   { kind: 'divider' },
   { kind: 'project-tile' },
   item(RailSection.Goals),
