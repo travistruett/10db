@@ -1233,6 +1233,10 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   ).toBeVisible({
     timeout: 60_000,
   });
+  // Discuss Report opens a Plan session about the whole report.
+  await page.getByRole('button', { name: 'Discuss Report' }).click();
+  await expect(page).toHaveURL(/\/sessions\?.*chat=/);
+  await page.goto('/radar');
   await page
     .getByRole('navigation', { name: 'Radar panel' })
     .locator('a[href^="/radar/topics/rtp_"]', { hasText: 'Short lane prompts' })
@@ -1250,6 +1254,25 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(topics.getByText('Short lane prompts')).toBeVisible();
   await expect(topics.getByText('Paused')).toBeVisible();
   await scan(page, [1280, 480], 'Home with a topic');
+
+  // A starter opens New Topic with its brief already filled; the draft is discarded so nothing is scheduled.
+  await page.getByRole('button', { name: 'Start from a starter topic' }).click();
+  await page.getByRole('menuitem', { name: 'Claude Code releases' }).click();
+  await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
+  await page.getByRole('button', { name: 'Show Brief' }).click();
+  const starterBrief = page
+    .getByRole('complementary', { name: 'Topic brief' })
+    .or(page.getByRole('dialog', { name: 'Topic brief' }));
+  await expect(starterBrief.getByText('Claude Code releases', { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    starterBrief.getByText('Mondays at 9:00 if claude-code has a new release'),
+  ).toBeVisible();
+  await starterBrief.getByRole('button', { name: 'Brief menu' }).click();
+  await page.getByRole('menuitem', { name: 'Discard Draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
+  await expect(page).toHaveURL(/\/radar$/);
 
   // Settings › Radar lists the web each account has.
   await page.goto('/settings/radar');

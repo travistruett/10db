@@ -1,1 +1,0 @@
-ALTER TABLE `task_screens` ADD `live_boxes` text DEFAULT '[]' NOT NULL;

@@ -303,6 +303,14 @@ export type FindingNotDoingBody = z.infer<typeof FindingNotDoingBody>;
 export const FindingDiscussBody = z.strictObject({ projectId: ProjectId.optional() });
 export type FindingDiscussBody = z.infer<typeof FindingDiscussBody>;
 
+/** `POST /radar/runs/:id/discuss`: the project to discuss the whole report in; one of the run's, else its first. */
+export const ReportDiscussBody = z.strictObject({ projectId: ProjectId.optional() });
+export type ReportDiscussBody = z.infer<typeof ReportDiscussBody>;
+
+/** The Plan chat a report's discussion opened. */
+export const ReportDiscussDto = z.strictObject({ chatId: ChatId });
+export type ReportDiscussDto = z.infer<typeof ReportDiscussDto>;
+
 /** `POST /radar/findings/:id/principle`. */
 export const FindingPrincipleBody = z.strictObject({
   kind: z.enum(['belief', 'heuristic']),

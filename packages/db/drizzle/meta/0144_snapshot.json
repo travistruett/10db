@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9596f32b-561a-43fc-9464-adc69d34c898",
+  "id": "187be568-9919-4cda-affe-53c54cdc5ce3",
   "prevId": "ab7b0722-cb63-4b76-b012-8dc4e6f0f10a",
   "tables": {
     "aa_models": {
@@ -7846,6 +7846,34 @@
           "notNull": false,
           "autoincrement": false
         },
+        "release_seen": {
+          "name": "release_seen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_from": {
+          "name": "release_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_checked_at": {
+          "name": "release_checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_error": {
+          "name": "release_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "chat_id": {
           "name": "chat_id",
           "type": "text",
@@ -12396,14 +12424,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "live_boxes": {
-          "name": "live_boxes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
         },
         "url": {
           "name": "url",

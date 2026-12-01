@@ -25,6 +25,7 @@ import { fromNow, useNow } from '../../shell/relative';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
+import { DiscussReport } from './discuss-report';
 import { ReportBody } from './report-body';
 import { ReportFailed } from './report-failed';
 import { ReportRunning } from './report-running';
@@ -213,6 +214,7 @@ function LoadedReport({
                   Run Again
                 </Button>
               )}
+              {filed ? <DiscussReport run={run} projects={projects} /> : null}
               {filed && run.topicId === null ? (
                 <Button
                   variant="default"
