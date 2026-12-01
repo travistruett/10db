@@ -9,6 +9,7 @@ import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_TOKEN } from './paths';
+import { resizePage } from './resize-page';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
 
@@ -236,7 +237,7 @@ async function threadScrollsInside(page: Page, region: Locator, label: string, w
 }
 
 async function scan(page: Page, width: number, scheme: 'dark' | 'light', what: string) {
-  await page.setViewportSize({ width, height: 900 });
+  await resizePage(page, width, 900);
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', scheme);
   await expectAccessible(page, `${what}, ${String(width)} ${scheme}`);
 }
