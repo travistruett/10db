@@ -616,6 +616,8 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await page.goto(inboxUrl(''));
   const row = rowsOf(page).filter({ hasText: `Out of moves: ${title} stalled again` });
   await row.click();
+  // The card opens with its brief; what 10db found folds under Details.
+  await page.getByRole('button', { name: 'Details' }).click();
   // The card body is one block of paragraphs, so each line is a substring of it, not an element of its own.
   await expect(
     page.getByText('10db restarted it once from its handoff, and it stalled again.'),
