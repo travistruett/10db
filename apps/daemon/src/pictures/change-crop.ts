@@ -22,12 +22,26 @@ const SHIFTED_SHARE = 0.5;
 /** A crop holding more of the page than this share is no crop: the page is shown whole. */
 const WHOLE_SHARE = 0.5;
 
+/** A change to mark on the shown part: a box round it, or, when it covers much of that part, a bracket beside it. */
+export interface Outline extends Box {
+  readonly bracket: boolean;
+}
+
+/** An outline lying this share inside another is covered by it. */
+const COVERED_SHARE = 0.8;
+/** Outlines this close (px) are one. */
+const MERGE_GAP = 32;
+/** More outlines than this are drawn as their union. */
+const MAX_OUTLINES = 6;
+/** An outline covering more than this share of the shown part is a bracket in its margin. */
+const BRACKET_SHARE = 0.35;
+
 /** What the image shows: a `crop` of the clusters, the `viewport` where the change starts, or the `page` whole. */
 export interface CropPlan {
   readonly kind: 'crop' | 'viewport' | 'page';
   readonly box: Box;
-  /** The clusters to outline, in page coordinates and cut to the box. */
-  readonly outlines: readonly Box[];
+  /** The changes to mark, in page coordinates and cut to the box, tidied (`tidyOutlines`). */
+  readonly outlines: readonly Outline[];
 }
 
 const area = (b: Box): number => b.width * b.height;
@@ -38,6 +52,57 @@ function intersect(a: Box, b: Box): Box | null {
   const right = Math.min(a.x + a.width, b.x + b.width);
   const bottom = Math.min(a.y + a.height, b.y + b.height);
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+}
+
+const union = (a: Box, b: Box): Box => {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+};
+
+/** Whether two boxes lie within `gap` pixels of each other on both axes. */
+const near = (a: Box, b: Box, gap: number): boolean =>
+  a.x - gap < b.x + b.width &&
+  b.x - gap < a.x + a.width &&
+  a.y - gap < b.y + b.height &&
+  b.y - gap < a.y + a.height;
+
+/**
+ * Makes the changed boxes readable: one lying 80% inside another is dropped, those within 32 px of each other are
+ * merged until none are, more than six become their union, and one covering over 35% of the shown part is a bracket
+ * in the margin instead of a box over what it marks.
+ */
+export function tidyOutlines(outlines: readonly Box[], shown: Box): Outline[] {
+  let boxes = outlines.filter(
+    (o, i) =>
+      !outlines.some((other, j) => {
+        if (i === j) return false;
+        const inside = intersect(o, other);
+        if (inside === null || area(inside) / area(o) < COVERED_SHARE) return false;
+        // Two alike are one: the later is the one dropped.
+        return area(other) > area(o) || (area(other) === area(o) && j < i);
+      }),
+  );
+  for (let merged = true; merged;) {
+    merged = false;
+    for (let i = 0; i < boxes.length && !merged; i += 1)
+      for (let j = i + 1; j < boxes.length && !merged; j += 1) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a === undefined || b === undefined || !near(a, b, MERGE_GAP / 2)) continue;
+        boxes = [...boxes.filter((_, k) => k !== i && k !== j), union(a, b)];
+        merged = true;
+      }
+  }
+  const first = boxes[0];
+  if (boxes.length > MAX_OUTLINES && first !== undefined)
+    boxes = [boxes.reduce((all, b) => union(all, b), first)];
+  return boxes.map((b) => ({ ...b, bracket: area(b) / area(shown) > BRACKET_SHARE }));
 }
 
 /** `box` grown to at least `width` by `height` about its centre, then moved to lie inside the canvas. */
@@ -66,11 +131,14 @@ export function planCrop(
     width: Math.min(canvas.width, viewport.width),
     height: Math.min(canvas.height, viewport.height),
   });
-  const outlinesIn = (box: Box): Box[] =>
-    clusters.flatMap((c) => {
-      const inside = intersect(c, box);
-      return inside === null ? [] : [inside];
-    });
+  const outlinesIn = (box: Box): Outline[] =>
+    tidyOutlines(
+      clusters.flatMap((c) => {
+        const inside = intersect(c, box);
+        return inside === null ? [] : [inside];
+      }),
+      box,
+    );
   if (clusters.length === 0) {
     const box = window(0);
     return { kind: 'viewport', box, outlines: [] };

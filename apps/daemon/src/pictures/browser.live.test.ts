@@ -805,7 +805,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       before: side,
       after: side,
       box: { x: 0, y: 0, width: 1440, height: 2000 },
-      outlines: [{ x: 100, y: 100, width: 300, height: 80 }],
+      outlines: [{ x: 100, y: 100, width: 300, height: 80, bracket: false }],
       caption: 'Button New is now Create Invoice',
     });
     const started = Date.now();

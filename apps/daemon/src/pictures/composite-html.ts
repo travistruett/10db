@@ -1,4 +1,4 @@
-import type { Box } from './change-crop';
+import type { Box, Outline } from './change-crop';
 
 // The page the pictures browser draws a changed route's one image from (`PageCamera.drawHtml`: no script,
 // no reach, `data:` images only): the before over the after (side by side when the part shown is tall), a
@@ -29,7 +29,7 @@ export interface CompositeInput {
   readonly after: CompositeSide;
   /** The part of the page shown, and the changed boxes in it, in page pixels. */
   readonly box: Box;
-  readonly outlines: readonly Box[];
+  readonly outlines: readonly Outline[];
   readonly caption: string | null;
 }
 
@@ -42,25 +42,43 @@ export interface CompositeDraw {
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** One labelled panel at (`left`, `top`): the strip, then the part of the page's picture, clipped, with its outlines. */
+/** The bracket's width, and how far it stands from the panel. */
+const BRACKET_WIDTH = 6;
+const BRACKET_OFFSET = 9;
+
+/**
+ * One labelled panel at (`left`, `top`): the strip, then the part of the page's picture, clipped, with its
+ * outlines: solid on the after, dashed and faint on the before. An outline that covers much of the panel is a
+ * bracket in the margin to its left, over its height.
+ */
 function panel(
   label: string,
   side: CompositeSide,
   { box, outlines }: Pick<CompositeInput, 'box' | 'outlines'>,
   left: number,
   top: number,
+  solid: boolean,
 ): string {
+  const colour = solid ? '#e11d48' : 'rgba(225,29,72,0.4)';
   const rects = outlines
+    .filter((o) => !o.bracket)
     .map(
       (o) =>
-        `<div style="position:absolute;left:${String(o.x - box.x - OUTLINE_GROW)}px;top:${String(o.y - box.y - OUTLINE_GROW)}px;width:${String(o.width + 2 * OUTLINE_GROW)}px;height:${String(o.height + 2 * OUTLINE_GROW)}px;box-sizing:border-box;border:3px solid #e11d48;box-shadow:0 0 0 1px #fff"></div>`,
+        `<div style="position:absolute;left:${String(o.x - box.x - OUTLINE_GROW)}px;top:${String(o.y - box.y - OUTLINE_GROW)}px;width:${String(o.width + 2 * OUTLINE_GROW)}px;height:${String(o.height + 2 * OUTLINE_GROW)}px;box-sizing:border-box;border:3px ${solid ? 'solid' : 'dashed'} ${colour}${solid ? ';box-shadow:0 0 0 1px #fff' : ''}"></div>`,
+    )
+    .join('');
+  const brackets = outlines
+    .filter((o) => o.bracket)
+    .map(
+      (o) =>
+        `<div style="position:absolute;left:${String(left - BRACKET_OFFSET)}px;top:${String(top + LABEL_HEIGHT + o.y - box.y)}px;width:${String(BRACKET_WIDTH)}px;height:${String(o.height)}px;background:${colour}"></div>`,
     )
     .join('');
   return (
     `<div style="position:absolute;left:${String(left)}px;top:${String(top)}px;width:${String(box.width)}px;height:${String(LABEL_HEIGHT)}px;line-height:${String(LABEL_HEIGHT)}px;background:#1f2937;color:#fff;font:600 15px system-ui,sans-serif;text-indent:10px">${escapeHtml(label)}</div>` +
     `<div style="position:absolute;left:${String(left)}px;top:${String(top + LABEL_HEIGHT)}px;width:${String(box.width)}px;height:${String(box.height)}px;overflow:hidden;background:repeating-linear-gradient(45deg,#e5e7eb,#e5e7eb 8px,#f3f4f6 8px,#f3f4f6 16px)">` +
     `<img src="${side.dataUrl}" width="${String(side.width)}" height="${String(side.height)}" style="position:absolute;left:${String(-box.x)}px;top:${String(-box.y)}px;max-width:none;display:block" alt="">` +
-    `${rects}</div>`
+    `${rects}</div>${brackets}`
   );
 }
 
@@ -79,10 +97,10 @@ export function compositeHtml(input: CompositeInput): CompositeDraw {
   const scale = Math.min(1, MAX_DRAW_WIDTH / width, MAX_DRAW_HEIGHT / height);
   const top = MARGIN + captionHeight;
   const panels = side
-    ? panel('Before', input.before, input, MARGIN, top) +
-      panel('After', input.after, input, MARGIN + box.width + GAP, top)
-    : panel('Before', input.before, input, MARGIN, top) +
-      panel('After', input.after, input, MARGIN, top + LABEL_HEIGHT + box.height + GAP);
+    ? panel('Before', input.before, input, MARGIN, top, false) +
+      panel('After', input.after, input, MARGIN + box.width + GAP, top, true)
+    : panel('Before', input.before, input, MARGIN, top, false) +
+      panel('After', input.after, input, MARGIN, top + LABEL_HEIGHT + box.height + GAP, true);
   const captionHtml =
     caption === null
       ? ''
