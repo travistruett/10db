@@ -216,6 +216,7 @@ import { DeviceDto, PairingCodeDto, PairRequest, PairResponse } from './devices'
 import { PowerFactsDto, PutSharingBody, SharingStatusDto, StayReachableBody } from './sharing';
 import {
   FileReportInput,
+  FindingDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -453,6 +454,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'research-run-list-dto': ResearchRunListDto,
   'finding-task-body': FindingTaskBody,
   'finding-not-doing-body': FindingNotDoingBody,
+  'finding-discuss-body': FindingDiscussBody,
   'finding-principle-body': FindingPrincipleBody,
   'finding-triage-dto': FindingTriageDto,
   'task-radar-finding-dto': TaskRadarFindingDto,

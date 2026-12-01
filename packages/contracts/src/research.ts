@@ -290,6 +290,10 @@ export const FindingNotDoingBody = z.strictObject({
 });
 export type FindingNotDoingBody = z.infer<typeof FindingNotDoingBody>;
 
+/** `POST /radar/findings/:id/discuss`: the project to discuss it in; one of the run's, else the finding's own. */
+export const FindingDiscussBody = z.strictObject({ projectId: ProjectId.optional() });
+export type FindingDiscussBody = z.infer<typeof FindingDiscussBody>;
+
 /** `POST /radar/findings/:id/principle`. */
 export const FindingPrincipleBody = z.strictObject({
   kind: z.enum(['belief', 'heuristic']),

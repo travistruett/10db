@@ -215,6 +215,7 @@ import {
   StayReachableBody,
   type PowerFactsDto,
   DeviceId,
+  FindingDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -787,11 +788,15 @@ export function createApp(deps: ApiDeps) {
             })
           : c.json({ error: 'not_implemented' }, 501),
     )
-    .post('/radar/findings/:id/discuss', (c) =>
-      deps.radar
-        ? c.json({ finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id'))) })
-        : c.json({ error: 'not_implemented' }, 501),
-    )
+    .post('/radar/findings/:id/discuss', async (c) => {
+      // The body is optional: a press with no project names none.
+      const body = FindingDiscussBody.parse(await c.req.json().catch(() => ({})));
+      return deps.radar
+        ? c.json({
+            finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
+          })
+        : c.json({ error: 'not_implemented' }, 501);
+    })
     .post('/radar/findings/:id/reopen', (c) =>
       deps.radar
         ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })

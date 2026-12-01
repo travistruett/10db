@@ -9,6 +9,7 @@ import {
   InvalidError,
   KnowledgeScope,
   RADAR_VIA,
+  type FindingDiscussBody,
   type FindingNotDoingBody,
   type FindingPrincipleBody,
   type FindingTaskBody,
@@ -56,7 +57,7 @@ export interface RadarTriage {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
-  discuss(id: ResearchFindingId): ResearchFindingDto;
+  discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
@@ -194,10 +195,12 @@ export function createRadarTriage(
       return settle(id, { state: FindingState.Principled, principleId: written.id });
     },
 
-    discuss(id) {
+    discuss(id, body) {
       const { finding, run } = actionable(id);
+      if (body.projectId !== undefined && !run.projectIds.includes(body.projectId))
+        throw new InvalidError('Discuss it in one of the projects this report read.');
       const chat = deps.chat.create({
-        projectId: finding.projectId ?? firstProject(run),
+        projectId: body.projectId ?? finding.projectId ?? firstProject(run),
         model: null,
         tabPosition: deps.chat.open().length,
         plan: true,

@@ -1,4 +1,5 @@
 import type {
+  FindingDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -23,7 +24,7 @@ export interface RadarRoutes {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
-  discuss(id: ResearchFindingId): ResearchFindingDto;
+  discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
 }
