@@ -31,9 +31,9 @@
   when the write was seen (so `couldBeOwned` still sees them) and says "Left by the failed run of …". The handoff's
   objective is not read: it names the files the run was asked to touch, not the ones it left. A raise of more than
   `LEFT_BY_MAX_PATHS` paths matches none. Any other stray names the lanes running when the write was seen.
-- Writes under Your folder's root while a pass holds it are classified by `passAreasOf`, not `project.areas`
+- Writes in the checkout a pass works in (its copy) are classified by `passAreasOf`, not `project.areas`
   (`forCheckout` in `watcher.ts`), so a pass of one's writes are claimed by its whole-project page and raise no
-  stray-write cards. A write outside every claim, such as a hazard file with no claim, is still carded. A copy's
+  stray-write cards. A write outside every claim, such as a hazard file with no claim, is still carded. Any other
   root keeps `project.areas`.
 - **Git's own upkeep is not a stray** (`git/git-housekeeping.ts`, decision
   `2026-11-30-git-housekeeping-is-not-a-stray-write.md`): `isSensitivePath` carves `isGitHousekeeping` paths out of the

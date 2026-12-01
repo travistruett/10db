@@ -883,7 +883,7 @@ export function createWatcher(deps: {
   }
 
   /**
-   * `paths` without each that still holds what the project's pass accounts for in Your folder `root`
+   * `paths` without each that still holds what the project's pass accounts for in the checkout `root`
    * (`accountedAt`): a shared change its turn kept and whose hold let the area go is no write made in it. The content must be the one the database recorded,
    * and the mode the one its commit holds. An entry counts as
    * held only when its mode and content both match, so an executable bit or a link holding the same
