@@ -45,13 +45,6 @@ const linesOf = (snapshot: string): string[] =>
     .map((l) => l.trim())
     .filter((l) => l !== '');
 
-/** Whether the two snapshots differ in any line (indent and blank lines do not count). */
-export function ariaChanged(before: string, after: string): boolean {
-  const a = linesOf(before);
-  const b = linesOf(after);
-  return a.length !== b.length || a.some((line, i) => line !== b[i]);
-}
-
 /** A run of removed lines and the added lines that replace them. */
 interface Hunk {
   readonly removed: Item[];
@@ -135,16 +128,17 @@ function wordsOf(hunk: Hunk): string[] {
   return words;
 }
 
+/** The worded changes between two aria snapshots, first to last; empty when only structure or nothing changed. */
+export function ariaWords(before: string, after: string): string[] {
+  return hunksOf(linesOf(before), linesOf(after)).flatMap(wordsOf);
+}
+
 /**
  * The caption for what changed between two aria snapshots: the first one or two changes, at most
- * `MAX_CAPTION_CHARS` characters. Null when the text did not change, when only structure did, or when
- * the outbound scan flags the words.
+ * `MAX_CAPTION_CHARS` characters. Null when no change can be worded, or when the outbound scan flags the words.
  */
 export function ariaCaption(before: string, after: string): string | null {
-  const words = hunksOf(linesOf(before), linesOf(after))
-    .flatMap(wordsOf)
-    .slice(0, MAX_CHANGES)
-    .join('; ');
+  const words = ariaWords(before, after).slice(0, MAX_CHANGES).join('; ');
   if (words === '') return null;
   // Scanned whole, before any cut: a secret split by the cut would no longer match its pattern.
   if (scanOutbound(words).length > 0) return null;

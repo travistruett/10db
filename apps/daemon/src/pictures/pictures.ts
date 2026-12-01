@@ -607,7 +607,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // What was not asked again and still owes its verdict (a restart lost its retry) is judged as it is.
     for (const project of listProjects(db))
       for (const task of listTasks(db, project.id))
-        if (verdictPending(task.id) && !afterQueued(task.id)) finalVerdict(task.id);
+        if (verdictPending(task.id) && !afterQueued(task.id) && !composing.has(task.id))
+          finalVerdict(task.id);
   }
 
   /** Asks an after for each task a shipped local copy finished that has none. */
@@ -1157,8 +1158,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
       keepVerdict(taskId, verdicts, []);
       return;
     }
-    const done = composeAndKeep(taskId, verdicts, since).finally(() => {
-      composing.delete(taskId);
+    const done: Promise<void> = composeAndKeep(taskId, verdicts, since).finally(() => {
+      // Only this compose's own entry: a newer one for the task stays.
+      if (composing.get(taskId) === done) composing.delete(taskId);
     });
     composing.set(taskId, done);
   }
@@ -1188,30 +1190,36 @@ export function startPictures(deps: PicturesDeps): Pictures {
     composed: readonly ComposedRoute[],
   ): void {
     const files = composed.map((c) => ({ composite: c, ...writePicture(deps.dataDir, c.png) }));
-    const replaced = deps.state.write((ctx) => {
-      savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
-      return replacePictureComposites(
-        ctx,
-        taskId,
-        files.map(({ composite: c, sha256, storedPath }) => {
-          const size = pngSize(c.png) ?? { width: 0, height: 0 };
-          return {
-            afterId: c.afterId,
-            beforeId: c.beforeId,
-            route: c.route,
-            viewport: c.viewport,
-            theme: c.theme,
-            sha256,
-            storedPath,
-            size: c.png.length,
-            width: size.width,
-            height: size.height,
-            caption: c.caption,
-            alsoIn: c.alsoIn,
-          };
-        }),
-      );
-    });
+    let replaced: string[];
+    try {
+      replaced = deps.state.write((ctx) => {
+        savePictureVerdict(ctx, { taskId, afterId: verdicts.afterId, routes: verdicts.routes });
+        return replacePictureComposites(
+          ctx,
+          taskId,
+          files.map(({ composite: c, sha256, storedPath }) => {
+            const size = pngSize(c.png) ?? { width: 0, height: 0 };
+            return {
+              afterId: c.afterId,
+              beforeId: c.beforeId,
+              route: c.route,
+              viewport: c.viewport,
+              theme: c.theme,
+              sha256,
+              storedPath,
+              size: c.png.length,
+              width: size.width,
+              height: size.height,
+              caption: c.caption,
+              alsoIn: c.alsoIn,
+            };
+          }),
+        );
+      });
+    } catch (error) {
+      for (const file of files) removeUnnamed(deps.state.db, deps.dataDir, file.sha256);
+      throw error;
+    }
     for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
   }
 
@@ -1258,6 +1266,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     } finally {
       nowRuns.delete(abort);
     }
+    // A stop keeps nothing: start-up's catch-up draws it again.
+    if (abort.signal.aborted) return;
     try {
       keepVerdict(taskId, verdicts, composed);
       log.info(
@@ -1270,7 +1280,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
         'composed the changed pictures',
       );
     } catch (error) {
-      log.warn({ taskId, err: errorText(error) }, 'the verdict was not kept');
+      log.warn({ taskId, err: errorText(error) }, 'the verdict was not kept with its composites');
+      // The verdict still ends: without composites, else as unsettled.
+      try {
+        keepVerdict(taskId, verdicts, []);
+      } catch (inner) {
+        log.warn({ taskId, err: errorText(inner) }, 'the verdict was not kept');
+        keepUnsettled(taskId);
+      }
     }
   }
 
@@ -1286,17 +1303,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * read that throws, nothing shot since the window) its newest after is `unsettled`, so no destination waits.
    */
   function finalVerdict(taskId: TaskId): void {
+    // A verdict being kept with its composites ends by itself.
+    if (composing.has(taskId)) return;
     try {
       judgeAfter(taskId, true);
-      if (!verdictPending(taskId)) return;
+      if (composing.has(taskId) || !verdictPending(taskId)) return;
     } catch (error) {
       log.warn({ taskId, err: errorText(error) }, 'no verdict was made');
     }
+    keepUnsettled(taskId);
+    afterTried.delete(taskId);
+    afterWindow.delete(taskId);
+  }
+
+  /** Keeps the task's newest after as `unsettled`, with no composites, so no destination waits. */
+  function keepUnsettled(taskId: TaskId): void {
     try {
       const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
       if (newest === undefined) return;
-      deps.state.write((ctx) => {
-        replacePictureComposites(ctx, taskId, []);
+      const replaced = deps.state.write((ctx) => {
         savePictureVerdict(ctx, {
           taskId,
           afterId: newest.id,
@@ -1314,12 +1339,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
             },
           ],
         });
+        return replacePictureComposites(ctx, taskId, []);
       });
+      for (const sha of replaced) removeUnnamed(deps.state.db, deps.dataDir, sha);
     } catch (error) {
       log.warn({ taskId, err: errorText(error) }, 'no unsettled verdict could be kept');
     }
-    afterTried.delete(taskId);
-    afterWindow.delete(taskId);
   }
 
   /** Whether the task's newest after (taken since verdicts) has no verdict yet. */

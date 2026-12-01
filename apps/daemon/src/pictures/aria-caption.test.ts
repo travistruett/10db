@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ariaCaption, ariaChanged, MAX_CAPTION_CHARS } from './aria-caption';
+import { ariaCaption, ariaWords, MAX_CAPTION_CHARS } from './aria-caption';
 
 const page = (...lines: string[]): string => lines.join('\n');
 
@@ -64,7 +64,7 @@ describe('the caption of a text change', () => {
     expect(ariaCaption(before, after)).toBe(caption);
   });
 
-  it('is cut at its limit, and the text changes whether or not it can be worded', () => {
+  it('is cut at its limit, and structure alone is no text change', () => {
     const long = 'x'.repeat(300);
     const caption = ariaCaption(page('- button "a"'), page(`- button "${long}"`));
     expect(caption?.length).toBe(MAX_CAPTION_CHARS);
@@ -74,6 +74,7 @@ describe('the caption of a text change', () => {
       page(`- button "${'x'.repeat(95)} AKIAIOSFODNN7EXAMPLE"`),
     );
     expect(straddling).toBeNull();
-    expect(ariaChanged(page('- list:'), page('- generic:'))).toBe(true);
+    // A change that words nothing (structure only) is no text change.
+    expect(ariaWords(page('- list:'), page('- generic:'))).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import {
   type TaskScreenId,
 } from '@10db/contracts';
 import type { TaskScreenRow } from '@10db/db';
-import { ariaChanged } from './aria-caption';
+import { ariaWords } from './aria-caption';
 import { comparePictures, decodePicture } from './picture-diff';
 
 // What a task's pictures came to, route by route, made once when its after capture ends (spec
@@ -49,11 +49,11 @@ export function lookPair(
   return before === undefined || after === undefined ? null : { before, after };
 }
 
-/** Whether the text of a settled before and after differs; false when either was kept without its text. */
+/** Whether the words of a settled before and after differ (a change that words nothing is none); false when either was kept without its text. */
 export const textChanged = (before: TaskScreenRow, after: TaskScreenRow): boolean =>
   before.ariaText !== null &&
   after.ariaText !== null &&
-  ariaChanged(before.ariaText, after.ariaText);
+  ariaWords(before.ariaText, after.ariaText).length > 0;
 
 /**
  * The verdicts of a task's before and after rows (oldest first, settled or not), for the routes shot since
