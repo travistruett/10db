@@ -10,7 +10,7 @@ export { claudeQueryOptions } from './claude-query-options';
 export { laneToolSearchEnv } from './lane-tool-search';
 export { ClaudeAutoModeSettings } from './claude-auto-mode';
 export { codexTakeoverNotes } from './codex-takeover';
-export { capabilitiesOf, claudeCapabilities, codexCapabilities } from './capabilities';
+export { capabilitiesOf, claudeCapabilities, codexCapabilities, webReach } from './capabilities';
 export { createCodexAdapter } from './codex-adapter';
 export { completeWithCodex, type CodexCompleteOptions } from './codex-complete';
 export { McpAuthState } from './codex-mcp-auth';

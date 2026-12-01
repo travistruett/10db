@@ -3,6 +3,15 @@ import type {
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
+  RadarSearchDto,
+  RadarSearchStatusDto,
+  RadarSettingsDto,
+  ResearchTopicDetailDto,
+  ResearchTopicDto,
+  ResearchTopicId,
+  ResearchTopicListDto,
+  ResearchTopicPatch,
+  StartTopicDraftBody,
   ResearchFindingDto,
   ResearchFindingId,
   ResearchRunDetailDto,
@@ -27,4 +36,18 @@ export interface RadarRoutes {
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
   reopen(id: ResearchFindingId): ResearchFindingDto;
   forTask(taskId: TaskId): TaskRadarFindingDto;
+  topics(): ResearchTopicListDto;
+  topic(id: ResearchTopicId): ResearchTopicDetailDto;
+  draftTopic(body: StartTopicDraftBody): ResearchTopicDto;
+  patchTopic(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
+  saveTopic(id: ResearchTopicId): ResearchTopicDto;
+  pauseTopic(id: ResearchTopicId): ResearchTopicDto;
+  resumeTopic(id: ResearchTopicId): ResearchTopicDto;
+  deleteTopic(id: ResearchTopicId): Promise<void>;
+  /** Run Now; on a draft, Run Once Now. */
+  runTopic(id: ResearchTopicId): ResearchRunDto;
+  settings(): RadarSettingsDto;
+  putSettings(body: RadarSettingsDto): RadarSettingsDto;
+  searchStatus(): RadarSearchStatusDto;
+  search(query: string): RadarSearchDto;
 }

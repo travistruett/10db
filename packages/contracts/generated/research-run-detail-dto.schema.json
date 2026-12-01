@@ -12,7 +12,9 @@
         "trigger": {
           "type": "string",
           "enum": [
-            "research_it"
+            "research_it",
+            "scheduled",
+            "run_now"
           ]
         },
         "input": {
@@ -87,6 +89,17 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "topicId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^rtp_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "state": {
@@ -287,6 +300,7 @@
         "allProjects",
         "target",
         "accountId",
+        "topicId",
         "state",
         "startedAt",
         "endedAt",

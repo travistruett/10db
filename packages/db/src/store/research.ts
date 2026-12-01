@@ -21,6 +21,7 @@ import {
   type ResearchRunDto,
   type ResearchRunId,
   type ResearchSearchMode,
+  type ResearchTopicId,
   type ResearchTrigger,
   type TaskId,
 } from '@10db/contracts';
@@ -105,6 +106,7 @@ export function toResearchRunDto(
     allProjects: row.allProjects,
     target: targetOf(row),
     accountId: row.accountId,
+    topicId: row.topicId,
     state: row.state,
     startedAt: row.startedAt,
     endedAt: row.endedAt,
@@ -136,6 +138,8 @@ export interface NewResearchRun {
   readonly allProjects: boolean;
   readonly target: KnowledgeTarget;
   readonly searchMode: ResearchSearchMode;
+  /** The topic that made the run, when one did. */
+  readonly topicId?: ResearchTopicId;
 }
 
 /** A run, Queued. */
@@ -152,6 +156,7 @@ export function insertResearchRun(w: WriteContext, input: NewResearchRun): Resea
       targetProjectId:
         input.target.scope === KnowledgeScope.Project ? input.target.projectId : null,
       accountId: null,
+      topicId: input.topicId ?? null,
       state: ResearchRunState.Queued,
       startedAt: w.now,
       searchMode: input.searchMode,
@@ -363,6 +368,8 @@ export function addResearchRunTokens(w: WriteContext, id: ResearchRunId, tokens:
     .set({ tokens: (run.tokens ?? 0) + tokens, updatedAt: w.now })
     .where(eq(schema.researchRuns.id, id))
     .run();
+  // The report's byline shows the count, so a screen reads it again; the caller throttles how often.
+  emitRun(w, id);
 }
 
 /** What a triage action records on the finding. */

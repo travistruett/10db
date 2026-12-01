@@ -159,7 +159,14 @@ import {
   subscribeLinearEvents,
   type LinearReporter,
 } from '../linear';
-import { createRadar, createRadarLaunch, createRadarRuns, radarHooks } from '../radar';
+import {
+  createRadar,
+  createRadarLaunch,
+  createRadarRuns,
+  createRadarSchedule,
+  createRadarTopics,
+  radarHooks,
+} from '../radar';
 import { createServiceConnector } from './connect-service';
 import { createLinearSignIns } from './linear-sign-ins';
 import { createFigmaSignIns } from './figma-sign-ins';
@@ -583,6 +590,7 @@ import {
   connectorProbeRoot,
   markOnboarded,
   sweepConnectorProbeRoot,
+  webReach,
   type AgentAdapter,
 } from '../sessions';
 import {
@@ -2459,10 +2467,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     now: () => clock.now(),
     modelsOf: conversationModels,
     webSearchOf: (projectId) =>
-      adapter.capabilities(
-        accountAgentOf(getAccountRow(db, getProject(db, projectId).accountId)),
-        null,
-      ).webSearch,
+      webReach(
+        adapter.capabilities(
+          accountAgentOf(getAccountRow(db, getProject(db, projectId).accountId)),
+          null,
+        ),
+      ),
     takeover: () => takeoverService,
     planHeard: (conversationId, itemId) => {
       shape.heard(conversationId, itemId);
@@ -2491,7 +2501,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         model: launch.model,
         effort: run.effort,
         launch,
-        web: adapter.capabilities(agent, run.model).webSearch,
+        web: webReach(adapter.capabilities(agent, run.model)),
       };
     } catch (error) {
       if (error instanceof AccountLaunchError || error instanceof ModelNotLaunchableError)
@@ -2631,7 +2641,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       plan: shape.planParts,
       limitsFor: pictureLimitsFor,
       judgeOf: (account, model) => adapter.capabilities(account, model).judge,
-      webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
+      webSearchOf: (account, model) => webReach(adapter.capabilities(account, model)),
+      fetchOnlyOf: (account, model) => {
+        const caps = adapter.capabilities(account, model);
+        return caps.webFetch && !caps.webSearch;
+      },
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
       judge,
@@ -4345,12 +4359,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       lagLog.warn(summary, 'event loop lag');
     },
   });
+  const radarTopics = createRadarTopics({
+    state,
+    clock,
+    log: logger.child({ component: 'radar' }),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    runs: radarRuns,
+    chat,
+    ceiling: autoCeiling,
+    inbox,
+  });
+  const radarSchedule = createRadarSchedule({
+    state,
+    clock,
+    log: logger.child({ component: 'radar' }),
+    topics: radarTopics,
+    subscribe: (listener) => bus.subscribe(listener),
+  });
   const radar = createRadar({
     state,
     runs: radarRuns,
     inbox,
     services,
     chat,
+    topics: radarTopics,
+    schedule: radarSchedule,
   });
   const app = createApp({
     requestMeter: {
@@ -4499,6 +4532,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   linearReconciler.start();
   // A run the daemon lost mid-session never files: it fails with a reason.
   radarRuns.recover();
+  // After recovery, so a topic missed while the daemon was down runs once; each next time moves on from now.
+  radarSchedule.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
   await finishSeals({
@@ -4758,6 +4793,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // Its rows stay as they are; a run the engine's close cuts is picked up again at the next start.
       linearReconciler.stop();
       await linearReporter.stop();
+      radarSchedule.stop();
       radarRuns.stop();
       await exploreEngine.close();
       await createdRunner.stopAll('shutdown');

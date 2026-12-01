@@ -6,11 +6,14 @@ import {
   RadarToolName,
   ResearchSearchMode,
   ResearchRunId,
+  ResearchTrigger,
   TrustSurface,
+  type AccountId,
   type ProjectId,
 } from '@10db/contracts';
 import {
   getProject,
+  getResearchTopic,
   listPrecedents,
   markResearchRunRunning,
   requireResearchRun,
@@ -24,12 +27,14 @@ import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
 import { capabilitiesOf } from '../sessions';
 import type { ShapeAccess, ShapeLaunch, ShapePrepared, ShapePrepareInput } from '../shape';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
+import { radarAccountOf } from './account';
 import { collectBaseline, renderBaselines } from './baseline';
 import { radarMessage } from './first-message';
 import { judgeRadarCall } from './judge-call';
 import { radarKnowledge } from './knowledge-text';
 import type { RadarRuns } from './runs';
 import { searchModeOf } from './search-mode';
+import { topicBriefText, topicHistoryText } from './topic-message';
 
 // A Radar run as an owner of the explore engine: a session of its own on the first chosen project's account
 // and checkout, read-only, that reads the project and the web and calls file_report once.
@@ -51,9 +56,9 @@ export interface RadarHooksDeps {
   readonly log: Logger;
   readonly git: Pick<Git, 'fileAt' | 'folderAt'>;
   readonly mcp: { readonly url: string };
-  readonly runs: Pick<RadarRuns, 'startFailed' | 'turnEnded' | 'stateChanged'>;
-  /** The project's launch at a capable tier. */
-  launch(projectId: ProjectId): ShapeLaunch;
+  readonly runs: Pick<RadarRuns, 'startFailed' | 'turnEnded' | 'stateChanged' | 'usage'>;
+  /** The launch at a capable tier on the account named, else the project's. */
+  launch(projectId: ProjectId, accountId: AccountId | null): ShapeLaunch;
   /** A folder a run's files belong in; never read by a session, only named. */
   filesDir(runId: ResearchRunId): string;
   /** The read-only sandbox a session runs commands in; absent, a Codex run reads nothing. */
@@ -64,7 +69,8 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
   const { state } = deps;
 
   const describe = (conv: ConversationRow) => {
-    const launch = deps.launch(conv.projectId);
+    const run = requireResearchRun(state.db, ResearchRunId.parse(conv.ownerId));
+    const launch = deps.launch(conv.projectId, radarAccountOf(state.db, run));
     return {
       launch,
       view: {
@@ -110,7 +116,10 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
       return released;
     };
     try {
-      const baselines = await Promise.all(projects.map((p) => collectBaseline(deps.git, p)));
+      const topic = run.topicId === null ? null : getResearchTopic(state.db, run.topicId);
+      const baselines = await Promise.all(
+        projects.map((p) => collectBaseline(deps.git, p, topic?.reads ?? [])),
+      );
       state.write((ctx) => {
         markResearchRunRunning(ctx, run.id, {
           conversationId: conv.id,
@@ -161,6 +170,15 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
           knowledge: radarKnowledge(state.db, projects),
           searchMode: mode,
           workingIn: first.name,
+          readsByName: codexShell,
+          ...(topic === null
+            ? {}
+            : {
+                topic: {
+                  brief: topicBriefText(topic),
+                  history: topicHistoryText(state.db, topic),
+                },
+              }),
         }),
       ].join('\n\n');
       return {
@@ -220,6 +238,9 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
         track: (pid) => {
           prepared?.trackProcesses(pid);
         },
+        usage: (usage) => {
+          deps.runs.usage(conv.id, usage);
+        },
       };
     } catch (error) {
       await release();
@@ -247,6 +268,14 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
         throw error;
       }
     },
+
+    account: (conv) =>
+      radarAccountOf(state.db, requireResearchRun(state.db, ResearchRunId.parse(conv.ownerId))),
+
+    // A scheduled run is 10db's own work, which the account's daily ceiling holds and counts.
+    selfStarted: (conv) =>
+      requireResearchRun(state.db, ResearchRunId.parse(conv.ownerId)).trigger ===
+      ResearchTrigger.Scheduled,
 
     // A run is told what it reads in its first message, so there is nothing to carry over.
     digest: () => '',

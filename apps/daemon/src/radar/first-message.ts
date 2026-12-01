@@ -24,6 +24,10 @@ export interface RadarMessageParts {
   readonly searchMode: ResearchSearchMode;
   /** The name of the project whose folder the run reads. */
   readonly workingIn: string;
+  /** A Codex run reads files through a shell by name, with no code search. */
+  readonly readsByName?: boolean;
+  /** A topic's run: the topic's brief and what its earlier reports found; absent for Research It. */
+  readonly topic?: { readonly brief: string; readonly history: string };
 }
 
 const WEB_LINES: Readonly<Record<ResearchSearchMode, string>> = {
@@ -55,9 +59,14 @@ export const REPORT_RULES = [
 export function radarMessage(parts: RadarMessageParts): string {
   const sections = [
     "You are a research analyst for one builder's software projects. You were asked to check the input below against the projects below and to report what the builder should do about it, if anything. You read; you change nothing.",
-    `You work in the folder of ${parts.workingIn}. You can read its files with Read, Grep and Glob; the other projects are known only by the baselines below.`,
+    `You work in the folder of ${parts.workingIn}. ${
+      parts.readsByName === true
+        ? "You read its files by name through the shell: one plain command at a time (cat, head -n N, tail -n N, ls, wc), with relative paths. You cannot search code by pattern, so the baselines below carry each project's key files; name the files you need and read them."
+        : 'You can read its files with Read, Grep and Glob.'
+    } The other projects are known only by the baselines below.`,
     WEB_LINES[parts.searchMode],
     `## The input\n\nThe input may be a link, a pasted research report or a question. Work out which, and read what it points at.\n\n<input>\n${parts.input}\n</input>`,
+    ...(parts.topic === undefined ? [] : [parts.topic.brief, parts.topic.history]),
     `## The projects\n\n${parts.baselines.join('\n\n')}`,
     ...(parts.knowledge === ''
       ? []

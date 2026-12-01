@@ -17,7 +17,7 @@ export function runsNamed(runs: readonly ResearchRunDto[], query: string) {
 export interface RunGroups {
   /** Reports with an open Act or Try finding. */
   readonly ready: readonly ResearchRunDto[];
-  /** Every other run. */
+  /** Every other one-off run. */
   readonly rest: readonly ResearchRunDto[];
 }
 
@@ -25,6 +25,7 @@ export interface RunGroups {
 export function groupRuns(runs: readonly ResearchRunDto[]): RunGroups {
   return {
     ready: runs.filter(isReadyToRead),
-    rest: runs.filter((run) => !isReadyToRead(run)),
+    // A topic's reports are listed on the topic's page, so a quiet one is not a one-off check.
+    rest: runs.filter((run) => !isReadyToRead(run) && run.topicId === null),
   };
 }

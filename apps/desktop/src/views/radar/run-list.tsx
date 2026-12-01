@@ -6,7 +6,9 @@ import { RaisedPanel } from '../../shell/raised-panel';
 import { fromNow, useNow } from '../../shell/relative';
 import { scopeWords } from './run-scope';
 import classes from './run-list.module.css';
-import { firstSentence, openWords, runName, stateWords } from './run-words';
+import { useTopicNames } from '../../daemon/radar-topic-queries';
+import { runLabel } from './run-label';
+import { firstSentence, openWords, stateWords } from './run-words';
 
 function RunRow({
   run,
@@ -23,7 +25,7 @@ function RunRow({
   readonly showState: boolean;
 }) {
   const now = useNow();
-  const name = runName(run.input);
+  const name = runLabel(run, useTopicNames());
   const brief = run.brief === null ? '' : firstSentence(run.brief);
   const endWords = showState ? stateWords(run, now) : openWords(run);
   return (
