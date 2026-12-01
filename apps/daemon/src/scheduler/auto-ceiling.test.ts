@@ -69,7 +69,7 @@ describe('the daily ceiling of 10db’s own work', () => {
           finish('fix3'),
         ],
         Mine: [finish('mine')],
-        // Crashes once, is re-run by 10db (counted), then hands off at the ceiling and its next session runs.
+        // A builder's run: crashes once, is re-run by 10db (not counted, not held), then hands off.
         Rerun: [
           [crash],
           [
@@ -134,11 +134,20 @@ describe('the daily ceiling of 10db’s own work', () => {
       return launched;
     };
 
-    // The builder's run crashes once (its session is not counted); 10db's re-run of it is, which reaches
-    // the ceiling. The run's next session starts anyway: only the re-run itself was checked.
+    // 10db's own first run reaches the ceiling.
+    const first = fileFix('Fix1');
+    expect(await tick()).toBe(1);
+    expect(ws(first.id).state).toBe('DONE');
+    expect(engine.autoCeiling.today(engine.project.id)).toMatchObject({
+      unmeasured: 1,
+      reached: 'sessions',
+    });
+
+    // The builder's run is never held, and 10db's re-run of it after a crash is not counted.
     const rerun = engine.addTask('Rerun').workstream;
     expect(await tick()).toBe(1);
     expect(ws(rerun.id)).toMatchObject({ state: 'QUEUED' });
+    expect(waits.get(rerun.id)).toBeUndefined();
     expect(await tick()).toBe(1);
     expect(ws(rerun.id)).toMatchObject({ state: 'DONE' });
     expect(listSessions(engine.store.db, rerun.id)).toHaveLength(3);
@@ -146,6 +155,7 @@ describe('the daily ceiling of 10db’s own work', () => {
       unmeasured: 1,
       reached: 'sessions',
     });
+    expect(openCards()).toHaveLength(0);
 
     // At the ceiling 10db's own run waits and the builder's launches.
     const held = fileFix('Fix2');
@@ -157,7 +167,7 @@ describe('the daily ceiling of 10db’s own work', () => {
     expect(openCards()).toHaveLength(1);
     expect(openCards()[0]).toMatchObject({
       kind: 'flag',
-      title: `${engine.project.name}'s own work reached today's ceiling`,
+      title: `10db reached its daily limit in ${engine.project.name}`,
     });
     expect(openCards()[0]?.options.map((o) => o.label)).toEqual([
       AutoCeilingChoice.Carry,

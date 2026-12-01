@@ -1,5 +1,6 @@
-import type { WorkstreamId } from '@10db/contracts';
-import { getBatch, getTask, getWorkstreamRow } from '@10db/db';
+import { McpToolName, type HazardDef, type WorkstreamId } from '@10db/contracts';
+import { getBatch, getProject, getTask, getWorkstreamRow } from '@10db/db';
+import { classifyPath } from '../guard';
 import type { BaseHeld, BaseUpdates } from './base-update';
 import type { DeliveryContext } from './context';
 
@@ -46,9 +47,17 @@ export const MERGE_ROUTE =
   "Commit what you have with the commit tool and end your turn (no handoff is needed): 10db then merges the base into this copy and starts a session in it that resolves the conflict, and you call request_claim for the hazard again once that is committed. Don't propose a task or file a follow-up to reconcile this branch with its base: it would run in another checkout and can't reach this copy. If git can't lay the conflict out as markers, no session could settle it: 10db stops this run with a card that names the files and the builder's options, and what you committed stays on the branch.";
 
 /** What a session held back from the migrations hazard is told: why, and what to do next. */
-function instructionFor(held: BaseHeld, base: string): string {
+function instructionFor(held: BaseHeld, base: string, hazards: readonly HazardDef[]): string {
   const origin = `origin/${base}`;
   const files = held.paths.join(', ');
+  // A hazard file can be undone without its claim; any other file is the lane's to edit back.
+  const hazardFiles = held.paths.filter(
+    (path) => classifyPath(path, [], hazards).hazards.length > 0,
+  );
+  const undo =
+    hazardFiles.length === 0
+      ? 'undo your change to them'
+      : `put back the hazard files you didn't mean to change with ${McpToolName.RestoreCommitted} (paths: ${hazardFiles.join(', ')}) and undo your change to any other`;
   const notGiven = `and has not given you the migrations hazard: a migration generated now would be numbered before ${base}'s latest. Don't generate or write a migration.`;
   switch (held.reason) {
     case 'conflict':
@@ -56,7 +65,7 @@ function instructionFor(held: BaseHeld, base: string): string {
     case 'untracked':
       return `Files git doesn't track (${files}) are in the way of ${origin}'s newer commits, so 10db couldn't bring them in ${notGiven} Leave those files alone: the batch's task cards show them. Carry on with your other work, and call request_claim again with the same opId once they are out of the way; if the migration is all that is left, ask the builder with ask_human to move them.`;
     case 'uncommitted':
-      return `Uncommitted changes in ${files} are in the way of ${origin}'s newer commits, so 10db couldn't bring them in ${notGiven} Commit those files with the commit tool, or undo your change to them, then call request_claim again with the same opId.`;
+      return `Uncommitted changes in ${files} are in the way of ${origin}'s newer commits, so 10db couldn't bring them in ${notGiven} Commit those files with the commit tool, or ${undo}, then call ${McpToolName.RequestClaim} again with the same opId.`;
   }
 }
 
@@ -84,7 +93,7 @@ export function createMigrationsBase(
     return {
       kind: 'held',
       reason: held.reason,
-      instruction: instructionFor(held, batch.baseBranch),
+      instruction: instructionFor(held, batch.baseBranch, getProject(db, row.projectId).hazards),
     };
   }
 

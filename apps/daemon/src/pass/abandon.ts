@@ -37,8 +37,10 @@ import {
   passCheckout,
   withdrawWaitCards,
 } from '../delivery';
-import { withdrawFolderCard } from './folder';
-import { passBranch, readKeptRef } from './kept-work';
+import type { Git } from '../git';
+import { CardTier, postNotice } from '../inbox';
+import { switchRefusal, withdrawFolderCard } from './folder';
+import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
 import { keepOrLetGo } from './shared-chain';
 import { dropShared } from './shared-drop';
 import { sharedRef } from './shared-hold';
@@ -138,6 +140,66 @@ async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
 }
 
 /**
+ * Where every commit of the pass's `branch` is found besides it: the return branch, or origin's copy
+ * of it. `sha` is the local return branch's tip, where the folder goes. Null when the branch holds a
+ * commit neither has, or the return branch is gone.
+ */
+async function heldByReturnBranch(
+  git: Git,
+  repo: string,
+  pass: PassDto,
+  branch: string,
+): Promise<{ readonly heldBy: string; readonly sha: string } | null> {
+  const tip = await git.branchTip(repo, branch);
+  const sha = await git.branchTip(repo, pass.returnBranch);
+  if (tip === null || sha === null) return null;
+  if (await git.isAncestor(repo, tip, sha)) return { heldBy: pass.returnBranch, sha };
+  const remote = await git.remoteTrackingCommit(repo, pass.returnBranch);
+  if (remote !== null && (await git.isAncestor(repo, tip, remote)))
+    return { heldBy: `origin/${pass.returnBranch}`, sha };
+  return null;
+}
+
+/**
+ * A pass whose work lived in Your folder, on its branch: when every commit on that branch is already
+ * on the return branch or origin's copy of it there is nothing to merge, so the folder goes back to
+ * the return branch, keeping uncommitted changes, and one Activity line says why. A move git refuses
+ * leaves the folder where it is and the line says what stopped it. Nothing asks the builder.
+ */
+export async function moveBackWhenHeld(
+  deps: Pick<PassWorkDeps, 'git' | 'state'>,
+  pass: PassDto,
+): Promise<void> {
+  const db = deps.state.db;
+  const repo = getProject(db, pass.projectId).repoPath;
+  const branch = passBranch(db, pass);
+  if ((await deps.git.currentBranch(repo)) !== branch) return;
+  const held = await heldByReturnBranch(deps.git, repo, pass, branch);
+  if (held === null) return;
+  const outcome = await deps.git.switchBack(
+    repo,
+    branch,
+    { branch: pass.returnBranch, sha: held.sha },
+    { keepChanges: true },
+  );
+  const body =
+    outcome.kind === 'switched'
+      ? `Your folder is back on ${pass.returnBranch}: every commit on ${branch} is already on ${held.heldBy}, so there was nothing to merge.`
+      : `Your folder stays on ${branch}: every commit on it is already on ${held.heldBy}, so there is nothing to merge, but 10db could not move it: ${switchRefusal(outcome)}`;
+  deps.state.write((ctx) => {
+    postNotice(ctx, {
+      tier: CardTier.Notice,
+      projectId: pass.projectId,
+      taskId: null,
+      key: `pass-abandon:${pass.id}`,
+      tone: 'info',
+      line: `UI Workbench pass "${pass.name}" was abandoned`,
+      body,
+    });
+  });
+}
+
+/**
  * Step 1 of an Abandon, in the caller's write: the pass is ABANDONING, and no sign-off is taken from
  * here on, so one waiting for a hold ends with it.
  */
@@ -156,7 +218,8 @@ function beginAbandon(ctx: WriteContext, passId: PassId): void {
  * deleted and a task the pass made for it is retired; 6 signed-off pages
  * stay as landed; 7 the pass and its batch are ABANDONED in one write; 8 where nothing landed, HEAD is
  * pointed back at the branch the pass came from, and the folder's own index is refreshed for the files
- * the take-outs wrote. A card says where the folder is when it stays, and names each file left.
+ * the take-outs wrote, and a branch whose every commit is on the return branch or its remote moves
+ * the folder back with an Activity line (`moveBackWhenHeld`). A pass with a copy leaves Your folder alone.
  */
 export async function abandonPassSteps(
   deps: AbandonDeps,
@@ -298,6 +361,7 @@ export async function abandonPassSteps(
           for (const path of await git.filesChangedBetween(repo, row.keptBaseSha, row.keptSha))
             if (!row.left.includes(path)) written.add(path);
       await git.refreshIndex(repo, [...written]);
+      await moveBackWhenHeld(deps, pass);
     }
     // Last, so the reads above still see the copy: its app, its teardown and its worktree go. The pass is
     // abandoned already: a retire that stops keeps the copy `retiring` with its card, never the Abandon.

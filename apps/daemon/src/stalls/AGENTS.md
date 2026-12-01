@@ -47,6 +47,10 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   When `stallMove` says `fileDefect` (a `StallFault`: never started, no lane, gate past its limit, stop hung) and the
   record has no `defectTaskId`, `fileDefect` files `stall:<fault>:<state>` first and `markDefect` records it; the card
   names that task, or says the report could not be filed (no 10db project, or an open task already has the signature).
+  A run that stalled again (the `Again` case) is a status first (`decidedByRule`, one Activity notice, no push) whose
+  escalation (`outOfMovesEscalation`, `STALL.againEscalatesMs`, 15 minutes) makes it this ask in place if the same
+  stall is still there; the sweep's `stall_cleared` closes it first when the run moves. The other two cases are asks
+  at once.
   The case (stop hung, stalled again, no attempts left) is read from the record; "what it holds" is fixed text, and
   both are in the fingerprint, so the sweep rewrites the card only when it changes. A fault of `StopHung` wins over
   the others once the record has `stopHungAt`. The card's answers: Spend More Attempts and Change the Task (a note is

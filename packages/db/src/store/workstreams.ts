@@ -74,8 +74,6 @@ export interface WorkstreamPatch {
   readonly nextAction?: NextAction;
   readonly attempt?: number;
   readonly recoveryAttempts?: number;
-  /** True when 10db re-runs the builder's run (crash retry, stall restart, recovery); the builder's own start or Retry writes false. */
-  readonly autoRerun?: boolean;
   readonly currentSessionId?: SessionId | null;
   readonly contextPct?: number | null;
   readonly pausedUntil?: string | null;

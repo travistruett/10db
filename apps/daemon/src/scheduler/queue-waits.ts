@@ -242,10 +242,10 @@ export const queueWait = {
     endless: input.holderEnded,
     on: input.holder,
   }),
-  /** 10db's own work for the project reached today's ceiling; it starts tomorrow or on Carry On Today. */
+  /** 10db reached its daily limit in the project; this run it started itself starts tomorrow or on Carry On Today. */
   ceiling: (): FoundWait => ({
     kind: QueueWaitKind.Ceiling,
-    line: "for tomorrow: this project's own work reached today's ceiling",
+    line: 'for tomorrow: 10db reached its daily limit in this project',
     endless: false,
     on: null,
   }),

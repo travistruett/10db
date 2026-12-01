@@ -162,6 +162,7 @@ import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes } from './report-pages';
+import { restoreCommitted } from './restore-committed';
 import type { LinearReporter } from '../linear';
 import type { RadarSessionTools } from '../radar';
 import type { ChatToolsFor } from './chat-tools';
@@ -385,6 +386,8 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     "Install the dependency change you made in your copy's package.json files. Edit the manifests first, with each new or changed dependency pinned to an exact version (no ^, ~ or range), then call this: 10db resolves them, writes pnpm-lock.yaml and installs, outside your sandbox, so every workspace package still resolves its dependencies. Never run pnpm add or pnpm install yourself: your sandbox cannot, and it can leave the copy's node_modules broken. Commit the changed package.json files and pnpm-lock.yaml with the commit tool afterwards. If it answers installed: false, follow its instruction and call again with a new opId.",
   commit:
     'Commit the named paths (and only those) under the repository lock. Returns the commit SHA. Retry with the same opId if unsure it completed.',
+  restore_committed:
+    'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
     "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it. 10db only takes pictures for the builder; nothing is sent back to you.",
@@ -1384,6 +1387,15 @@ export function createToolHandlers(
         });
         return { ...result, watchpointNotes };
       });
+    },
+
+    restore_committed: async (input) => {
+      const done = prior(input.opId, McpToolName.RestoreCommitted);
+      if (done !== undefined) return McpToolOutputs.restore_committed.parse(done);
+      if (currentStep(getWorkstreamRow(db, workstreamId)).tools === ToolAccess.ReadOnly)
+        throw new InvalidError('This step is read-only; only an implement step puts files back.');
+      const result = await restoreCommitted({ db, git: deps.git }, workstreamId, input.paths);
+      return deps.state.write((ctx) => record('restore_committed', input.opId, result, ctx));
     },
 
     record_evidence: (input) => {

@@ -100,6 +100,7 @@ import type { StateStore } from '../events';
 import { applyPrincipleCard, proposeStandingRules, recordAnswerDecision } from '../knowledge';
 import type { Logger } from '../log';
 import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
+import { readCardsBeneath } from './read-card-fold';
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
 import {
@@ -900,6 +901,49 @@ export function createInboxService(deps: {
   }
 
   /**
+   * Allowing a folder for the project, or for the task, covers the open Read cards of paths beneath it: each
+   * closes as answered by the rule, which hands its waiting Claude lane the yes (and wakes a Codex session's
+   * parked lane as any answer does). It stores no rule or decision of its own. A project-wide allow covers
+   * every such card; a task's covers only the cards raised by the tasks' lanes it was given for. A card
+   * answered meanwhile is left as it is.
+   */
+  function closeCoveredReadCards(answered: InboxItemDto, choice: string): void {
+    const toolName = answered.detail?.['toolName'];
+    const summary = answered.detail?.['summary'];
+    if (typeof toolName !== 'string' || typeof summary !== 'string') return;
+    const rule = storableRule(toolName, summary);
+    if (rule?.toolName !== 'Read' || rule.pattern === null) return;
+    const folder = rule.pattern;
+    const lanes = new Set(answered.targets.map((t) => t.workstreamId));
+    try {
+      for (const { id } of readCardsBeneath(deps.state.db, answered.projectId, folder)) {
+        const card = getInboxItem(deps.state.db, id);
+        if (
+          card.kind !== InboxKind.Permission ||
+          (choice === PermissionChoice.AllowWorkstream &&
+            !card.targets.every((t) => lanes.has(t.workstreamId)))
+        )
+          continue;
+        const closed = deps.state.write((ctx) => {
+          if (getInboxItem(ctx.tx, id).state !== InboxState.Open) return undefined;
+          return updateInboxItem(ctx, id, {
+            state: InboxState.Answered,
+            answer: {
+              choice: PermissionChoice.AllowOnce,
+              note: `Covered by ${folder}, which was just allowed`,
+              answerer: Answerer.Rule,
+            },
+          });
+        });
+        if (closed !== undefined) deliver(closed);
+      }
+    } catch (error) {
+      // The builder's answer is stored and delivered; a covered card that stays open is asked again.
+      deps.log?.warn({ err: error, cardId: answered.id }, 'could not close the covered Read cards');
+    }
+  }
+
+  /**
    * Raises a card for the builder when `card` was answered but its delivery did not finish, so the
    * lane's wait does not outlast the failure unseen. A card still open needs none.
    */
@@ -1169,6 +1213,13 @@ export function createInboxService(deps: {
         answer.choice === PermissionChoice.AllowProject
       ) {
         releaseCoveredEditCards(answered);
+      }
+      if (
+        answered.kind === InboxKind.Permission &&
+        (answer.choice === PermissionChoice.AllowProject ||
+          answer.choice === PermissionChoice.AllowWorkstream)
+      ) {
+        closeCoveredReadCards(answered, answer.choice);
       }
       return delivered;
     },

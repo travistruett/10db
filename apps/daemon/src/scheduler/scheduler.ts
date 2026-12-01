@@ -168,7 +168,7 @@ export interface SchedulerOptions {
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
   /**
-   * The daily ceiling of 10db's own work: a checked run of a project that has reached it is passed over
+   * The daily ceiling of the runs 10db started by itself: one of a project that has reached it is passed over
    * and named on the project's one card. Without it nothing is held.
    */
   readonly ceiling?: Pick<AutoCeiling, 'reached'> &
@@ -756,12 +756,12 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         opts.accounts.readList?.(account.id);
         open.add(account.id);
       }
-      // 10db's own work for a project at today's ceiling waits for tomorrow or a Carry On Today; the
-      // builder's own runs, and every check above, are not touched by it.
+      // A run 10db started by itself, in a project at today's ceiling, waits for tomorrow or a Carry On
+      // Today; runs the builder or their agent started, and every check above, are not touched by it.
       if (opts.ceiling) {
         if (isChecked(ws) && ceilingReached(project.id)) {
           const waiting = ceilingHeld.get(project.id) ?? [];
-          waiting.push({ title: task.title, rerun: !ws.selfStarted });
+          waiting.push({ title: task.title });
           ceilingHeld.set(project.id, waiting);
           found(ws.id, queueWait.ceiling());
           continue;

@@ -3,6 +3,7 @@ export {
   applyWatchpointAnswer,
   mergeApproval,
   raiseLookCard,
+  raiseWarnedLookCard,
   watchpointReviewReason,
   WatchpointHoldAction,
   type HeldLanding,
@@ -19,7 +20,15 @@ export {
   watchpointHitsAfter,
   type WatchpointChangeReader,
 } from './hits-after';
-export { agentNotesOf, newestWatchpointRow, reviewerNotesOf, withNotes } from './notes';
+export {
+  agentNotesOf,
+  newestWatchpointRow,
+  reviewerNotesOf,
+  warningsIn,
+  warningsOnHits,
+  withNotes,
+  withWarningFindings,
+} from './notes';
 export { askWatchpointQuestions, questionDiff } from './question';
 export { holdingHits, readWatchpointHits } from './read';
 export { projectReadActs, watchpointReadRow } from './read-agreement';

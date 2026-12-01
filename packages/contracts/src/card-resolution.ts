@@ -96,6 +96,12 @@ export const CardResolution = z.object({
 export type CardResolution = z.infer<typeof CardResolution>;
 
 /**
+ * The `detail` key of a failed-run card: the calls 10db skipped in the run (an array of strings), which the
+ * card folds behind a link instead of listing in its body.
+ */
+export const SKIPPED_CALLS_DETAIL = 'skippedCalls';
+
+/**
  * The `detail` key of a card that shows a guardrail file's change: the text of its diff, cut to a line cap
  * (`cut` says it was), or why there is none to show.
  */

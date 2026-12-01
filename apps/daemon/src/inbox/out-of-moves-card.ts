@@ -1,5 +1,6 @@
 import {
   BatchId,
+  BuilderOwns,
   InboxAnswerRefused,
   isTerminal,
   WorkstreamId,
@@ -11,6 +12,7 @@ import {
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { Logger } from '../log';
+import type { StatusEscalation } from './status-escalation';
 
 /** The `detail` key of an out-of-moves card: what stopped, which its answers act on. */
 export const OUT_OF_MOVES_DETAIL = 'outOfMoves';
@@ -140,6 +142,17 @@ export function outOfMovesFields(input: {
   return { options: options(input), detail: { [OUT_OF_MOVES_DETAIL]: detail } };
 }
 
+/**
+ * An out-of-moves card that first shows as a status: if its cause still stands after `afterMs` it becomes the
+ * builder's ask in place, with these answers and the detail they read.
+ */
+export function outOfMovesEscalation(
+  input: Parameters<typeof outOfMovesFields>[0] & { readonly afterMs: number },
+): StatusEscalation {
+  const { options, detail } = outOfMovesFields(input);
+  return { afterMs: input.afterMs, owns: BuilderOwns.OutOfMoves, options, detail };
+}
+
 /** What the answers do; the daemon passes the shipper's and the runner's moves. */
 export interface OutOfMovesMoves {
   readonly db: DbReader;
@@ -157,7 +170,7 @@ export interface OutOfMovesMoves {
    */
   restartStalled(
     id: WorkstreamId,
-    opts?: { note?: string; byBuilder?: boolean },
+    opts?: { note?: string },
   ): Promise<'restarted' | 'stop_hung' | 'not_active'>;
   /** A stop that did not finish: the run keeps its record and the card comes back. */
   stopHung(id: WorkstreamId): void;
@@ -183,8 +196,7 @@ export function createOutOfMovesAnswers(
    */
   const restart = (id: WorkstreamId, note?: string): void => {
     deps
-      // The builder's answer, so the restart is theirs and its session is not 10db's own work.
-      .restartStalled(id, { byBuilder: true, ...(note === undefined ? {} : { note }) })
+      .restartStalled(id, note === undefined ? {} : { note })
       .then((result) => {
         if (result === 'stop_hung') deps.stopHung(id);
       })

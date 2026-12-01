@@ -9,7 +9,7 @@ import { findPass, getPass } from '@10db/db';
 import { z } from 'zod';
 import { jobKey, JobQueue, passCheckout, reserveGitNaming } from '../delivery';
 import { FolderWaitCancelledError, type FolderHold } from '../folder-hold';
-import { GitError, type SwitchBack } from '../git';
+import { GitError } from '../git';
 import {
   PASS_CARD_DETAIL,
   PASS_CARD_KIND,
@@ -17,6 +17,7 @@ import {
   passFolderOn,
   raiseFolderCard,
   switchBackLabel,
+  switchRefusal,
   withdrawFolderCard,
 } from './folder';
 import { passBranch, type PassWorkDeps } from './kept-work';
@@ -27,22 +28,6 @@ export type PassCardDeps = PassWorkDeps & { readonly folderHold: FolderHold };
 const PassCardKindSchema = z.enum(PassCardKind);
 
 // Workbench spec §5.1, §5.4: the answers to a pass's cards.
-
-/** Why a switch back left the folder as it was, in words. */
-function refusal(outcome: Exclude<SwitchBack, { kind: 'switched' }>): string {
-  switch (outcome.kind) {
-    case 'moved':
-      return `the folder moved to ${outcome.found ?? 'a detached HEAD'} meanwhile`;
-    case 'dirty':
-      return `uncommitted changes lie where the switch writes: ${outcome.paths.join(', ')}`;
-    case 'gone':
-      return "the pass's branch is gone";
-    case 'checked_out':
-      return `the branch is checked out in ${outcome.path}`;
-    case 'ignored':
-      return `ignored files lie where the switch writes: ${outcome.paths.join(', ')}`;
-  }
-}
 
 /** The folder card's answer: the built switch back to the pass's branch. */
 async function switchToPass(
@@ -66,7 +51,15 @@ async function switchToPass(
     return;
   }
   if (on !== branch) {
-    const why = await switchFolder(deps, pass, repo, on, branch, refusal({ kind: 'gone' }), signal);
+    const why = await switchFolder(
+      deps,
+      pass,
+      repo,
+      on,
+      branch,
+      switchRefusal({ kind: 'gone' }),
+      signal,
+    );
     if (why !== null) {
       raiseFolderCard(deps, pass, on, why);
       return;
@@ -109,7 +102,7 @@ async function switchFolder(
   }
   try {
     const outcome = await deps.git.switchBack(repo, from, { branch, sha }, { keepChanges: true });
-    return outcome.kind === 'switched' ? null : refusal(outcome);
+    return outcome.kind === 'switched' ? null : switchRefusal(outcome);
   } finally {
     deps.folderHold.releaseGit(token);
   }
