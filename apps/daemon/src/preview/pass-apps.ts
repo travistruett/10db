@@ -276,9 +276,11 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     clearTimeout(timer);
     // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
     if (!exited || served.kept === true) await served.ledger?.end();
-    await served.release?.().catch((error: unknown) => {
-      log.warn({ err: error }, 'a pass app run could not remove its temp dir');
-    });
+    // The run's temp dir goes only once nothing it started is left running.
+    if (served.ledger?.pending() !== true)
+      await served.release?.().catch((error: unknown) => {
+        log.warn({ err: error }, 'a pass app run could not remove its temp dir');
+      });
   }
 
   async function drop(passId: PassId): Promise<void> {
@@ -644,12 +646,17 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         {
           port,
           envFiles: entry.envFiles,
-          onSpawn: (pid) => {
-            void ledger?.track(pid);
-          },
+          // Kept only when a ledger can end it.
+          ...(ledger === null
+            ? {}
+            : {
+                onSpawn: (pid: number) => {
+                  void ledger.track(pid);
+                },
+              }),
         },
       );
-      if (ran.ok && ran.release !== undefined) kept.release = ran.release;
+      if (ran.release !== undefined) kept.release = ran.release;
       if (!ran.ok) {
         // Read before the drop, which aborts this start's own signal too.
         const ended = stopped.aborted;

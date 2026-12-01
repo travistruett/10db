@@ -24,6 +24,8 @@ export interface PreviewLedger {
   track(pid: number): Promise<void>;
   /** Stops whatever of the preview still runs and lets the ledger go. */
   end(): Promise<void>;
+  /** True while it remembers processes it could not stop. */
+  pending(): boolean;
 }
 
 /** Creates the ledger and holds it in the sweep at once, before the preview starts. */
@@ -33,13 +35,20 @@ export function openPreviewLedger(
 ): PreviewLedger {
   const file = createProcessLedger(deps.root, deps.processes.ownPid ?? process.pid);
   deps.sweep.hold(file);
-  const watch = createLaneProcessWatch({ ...deps.processes, ledger: file, onError });
+  const watch = createLaneProcessWatch({
+    ...deps.processes,
+    ledger: file,
+    onError,
+    // A started app's command returns and leaves the app in its group.
+    keepRootGroup: true,
+  });
   let ended = false;
   return {
     async track(pid) {
       // With no start time the watch reads the process itself.
       await watch.track({ pid, startedAt: null });
     },
+    pending: () => watch.pending(),
     async end() {
       if (ended) return;
       ended = true;

@@ -1,6 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
+  EventType,
   TaskStatus,
   StepRole,
   WorkstreamState,
@@ -29,9 +30,8 @@ import type { Git } from '../git';
 import { isSecretFileName } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
-import { openPreviewLedger, type PreviewLedgers } from '../preview';
 import { firstRoutedPage, runCopyApp, type SignInDeps } from '../pictures';
-import { appStatusAt, freePort } from '../preview';
+import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, SETUP_BUDGET_MS } from './brief';
@@ -332,6 +332,14 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const task = copySetupTask({ project, port, failure: start.failure });
     if (task === null) return cannot(`${project.name} has no area for a setup session to work in`);
     const made = deps.state.write((w) => {
+      // The failure is in the session's brief now; the pass stops showing it as the copy's state.
+      const changed = patchPassCopy(w, passId, { problem: null, tail: null });
+      w.emit({
+        type: EventType.PassChanged,
+        entityType: 'pass',
+        entityId: passId,
+        data: { projectId: changed.projectId, copyState: changed.copy.state },
+      });
       const row = insertCopySetupTask(w, project.id, passId, task);
       const plan = planForStart(w.tx, row.id);
       // One implement step: no reviewer or plan session runs in the copy beside it.
@@ -386,11 +394,6 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     ];
   }
 
-  const stoppedAfter = async (end: () => Promise<void>): Promise<CopySetupOutcome> => {
-    await end();
-    return { kind: 'stopped' };
-  };
-
   /** 10db's own run of the handed app command in the fresh copy; saves the commands only when it answers. */
   async function check(
     passId: PassId,
@@ -420,7 +423,12 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     let release: (() => Promise<void>) | undefined;
     const endApp = async (): Promise<void> => {
       await ledger?.end();
-      await release?.().catch(() => undefined);
+      // Only once nothing is left running that still uses the run's temp dir.
+      if (ledger?.pending() !== true) {
+        const done = release;
+        release = undefined;
+        await done?.().catch(() => undefined);
+      }
     };
     const unhealthy = async (why: string, tail: string): Promise<CopySetupOutcome> => {
       await endApp();
@@ -434,30 +442,37 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         tail,
       };
     };
-    const ran = await runCopyApp(
-      deps.signIn,
-      { ...project, copyAppCommand: handed.appCommand },
-      { copyId: facts.copyId, folder, appUrl: null },
-      deps.daemonPort(),
-      signal,
-      {
-        port: facts.appPort,
-        envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
-        onSpawn: (pid) => {
-          void ledger?.track(pid);
+    try {
+      const ran = await runCopyApp(
+        deps.signIn,
+        { ...project, copyAppCommand: handed.appCommand },
+        { copyId: facts.copyId, folder, appUrl: null },
+        deps.daemonPort(),
+        signal,
+        {
+          port: facts.appPort,
+          envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
+          // Kept only when a ledger can end it.
+          ...(ledger === null
+            ? {}
+            : {
+                onSpawn: (pid: number) => {
+                  void ledger.track(pid);
+                },
+              }),
         },
-      },
-    );
-    if (ran.ok) release = ran.release;
-    if (isStopped(signal)) {
+      );
+      release = ran.release;
+      if (isStopped(signal)) return { kind: 'stopped' };
+      if (!ran.ok) return await unhealthy(ran.problem, ran.output);
+      const up = await answers(ran.appUrl, firstRoutedPage(project), signal);
+      if (!up)
+        return isStopped(signal)
+          ? { kind: 'stopped' }
+          : await unhealthy("the app didn't answer", '');
+    } finally {
       await endApp();
-      return { kind: 'stopped' };
     }
-    if (!ran.ok) return unhealthy(ran.problem, ran.output);
-    const up = await answers(ran.appUrl, firstRoutedPage(project), signal);
-    if (!up)
-      return isStopped(signal) ? stoppedAfter(endApp) : unhealthy("the app didn't answer", '');
-    await endApp();
 
     const keepsTeardown = project.copyTeardownCommand !== null;
     deps.state.write((w) => {

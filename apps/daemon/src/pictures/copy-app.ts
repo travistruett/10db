@@ -27,7 +27,13 @@ export type CopyAppResult =
        */
       readonly release?: () => Promise<void>;
     }
-  | { readonly ok: false; readonly problem: string; readonly output: string };
+  | {
+      readonly ok: false;
+      readonly problem: string;
+      readonly output: string;
+      /** As on success: set when the run left processes up that the caller must end first. */
+      readonly release?: () => Promise<void>;
+    };
 
 /**
  * The copy's app address: the command's last non-empty line when it is a loopback origin off the
@@ -112,28 +118,36 @@ export async function runCopyApp(
         problem: `The copy app command failed (exit ${String(result.exitCode)})`,
         output: loginOutputTail(result.tail),
       };
-    printed = readFileSync(logPath, 'utf8');
+    try {
+      printed = readFileSync(logPath, 'utf8');
+    } catch {
+      return {
+        ok: false,
+        problem: "The copy app command's output could not be read",
+        output: '',
+        ...(release === undefined ? {} : { release }),
+      };
+    }
   } finally {
     rmSync(logPath, { force: true });
   }
   const appUrl = copyAppAddress(printed, daemonPort);
-  // An answer 10db refuses is a failed start: the caller ends the group it tracked, and the temp dir goes here.
-  if (appUrl === null) {
-    await release?.();
+  // An answer 10db refuses is a failed start: the caller ends the group it tracked, then releases the temp dir.
+  const kept = release === undefined ? {} : { release };
+  if (appUrl === null)
     return {
       ok: false,
       problem: "The copy app command's last line is no app address on this Mac",
       output: loginOutputTail(printed),
+      ...kept,
     };
-  }
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
-  if (appUrl === project.appUrl) {
-    await release?.();
+  if (appUrl === project.appUrl)
     return {
       ok: false,
       problem: "The copy app command printed the project's own app address",
       output: '',
+      ...kept,
     };
-  }
-  return { ok: true, appUrl, ...(release === undefined ? {} : { release }) };
+  return { ok: true, appUrl, ...kept };
 }

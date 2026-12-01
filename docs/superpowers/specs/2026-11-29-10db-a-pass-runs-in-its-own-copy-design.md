@@ -339,8 +339,9 @@ copy app is stopped at `retiring` (§6.5), when the pass's copy is retried, and 
 app that won't come back after the budget is the same notice; the copy stays `ready`. After a lane's
 `install_dependencies` in the copy, a served app is restarted.
 
-A started-shape app keeps running past a daemon stop; at start 10db runs its command again (it must be safe to
-repeat) and reads the address.
+A started-shape app outlives its command, in the sandbox the command ran in, and its process group is in the
+ledger: it is stopped at shutdown like any copy app, and a daemon that died leaves it for the next start to end. At
+start 10db runs the command again (it must be safe to repeat) and reads the address.
 
 ### 5.5 Pictures, sign-in, the Preview window, Open in Browser
 
