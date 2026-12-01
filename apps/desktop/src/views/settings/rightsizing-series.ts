@@ -125,7 +125,8 @@ function measuredPoints(rows: readonly ModelRowDto[]): { points: ChartPoint[]; o
 function needLines(picks: readonly RolePickDto[], role: StepRole | null): NeedLine[] {
   const byNeed = new Map<number, StepRole[]>();
   for (const pick of picks) {
-    if (role !== null && pick.role !== role) continue;
+    // A role that asks no score, as a default pick of a tier, has no line to draw.
+    if ((role !== null && pick.role !== role) || pick.need <= 0) continue;
     byNeed.set(pick.need, [...(byNeed.get(pick.need) ?? []), pick.role]);
   }
   const needs = [...byNeed.keys()].sort((a, b) => a - b);

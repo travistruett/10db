@@ -56,6 +56,7 @@ export function rolePicks(input: RolePicksInput, rigor: Rigor = Rigor.Standard):
     const choice = chooseModel({
       def: { role, need },
       requirements: step?.requirements ?? [{ kind: 'automatic' }],
+      defaultTier: step?.defaultTier ?? null,
       effort: step?.effort ?? null,
       fallback: step?.fallback ?? null,
       pinned: false,
