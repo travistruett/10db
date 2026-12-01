@@ -155,6 +155,10 @@ interface Served {
   /** Settles once the command exited and its ledger let go. */
   readonly done: Promise<void>;
   readonly ledger: PreviewLedger | null;
+  /** True for a started app: its command returned and what it left running is the ledger's to end. */
+  readonly kept?: true;
+  /** Removes what the started app's run still used, once its processes are ended. */
+  release?: () => Promise<void>;
   /** How an exit nobody asked for ended; undefined while it runs. */
   exit?: { readonly result: GateResult | null };
 }
@@ -271,7 +275,12 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     ]);
     clearTimeout(timer);
     // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
-    if (!exited) await served.ledger?.end();
+    if (!exited || served.kept === true) await served.ledger?.end();
+    // The run's temp dir goes only once nothing it started is left running.
+    if (served.ledger?.pending() !== true)
+      await served.release?.().catch((error: unknown) => {
+        log.warn({ err: error }, 'a pass app run could not remove its temp dir');
+      });
   }
 
   async function drop(passId: PassId): Promise<void> {
@@ -281,6 +290,14 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     entry.abort.abort();
     await end(entry.served);
     log.info({ passId }, 'a pass app was stopped');
+  }
+
+  function openLedger(passId: PassId): PreviewLedger | null {
+    return deps.ledgers
+      ? openPreviewLedger(deps.ledgers, (failure, error) => {
+          log.warn({ passId, failure, err: error }, 'a pass app ledger failed');
+        })
+      : null;
   }
 
   // What to run.
@@ -396,11 +413,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     // Read now, so a relaunch runs under the switches as they stand.
     const project = getProject(db, entry.projectId);
     const abort = new AbortController();
-    const ledger = deps.ledgers
-      ? openPreviewLedger(deps.ledgers, (failure, error) => {
-          log.warn({ passId: entry.passId, failure, err: error }, 'a pass app ledger failed');
-        })
-      : null;
+    const ledger = openLedger(entry.passId);
     let settle: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
       settle = resolve;
@@ -614,14 +627,36 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const stopped = AbortSignal.any([signal, entry.abort.signal]);
     let appUrl: AppUrl;
     if (plan.kind === 'started') {
+      // What the command leaves running is this pass's: its group is in a ledger from the spawn, so a
+      // stop, a retry, the retire and shutdown end it, and a daemon that dies leaves it for the next start.
+      const ledger = openLedger(passId);
+      const kept: Served = {
+        abort: new AbortController(),
+        done: Promise.resolve(),
+        ledger,
+        kept: true,
+      };
+      entry.served = kept;
       const ran = await runCopyApp(
         deps.signIn,
         project,
         { copyId: entry.copyId, folder, appUrl: null },
         deps.daemonPort(),
         stopped,
-        { port, envFiles: entry.envFiles },
+        {
+          port,
+          envFiles: entry.envFiles,
+          // Kept only when a ledger can end it.
+          ...(ledger === null
+            ? {}
+            : {
+                onSpawn: (pid: number) => {
+                  void ledger.track(pid);
+                },
+              }),
+        },
       );
+      if (ran.release !== undefined) kept.release = ran.release;
       if (!ran.ok) {
         // Read before the drop, which aborts this start's own signal too.
         const ended = stopped.aborted;

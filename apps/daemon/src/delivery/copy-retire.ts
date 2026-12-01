@@ -123,6 +123,8 @@ export interface PinnedTeardown {
   readonly teardownSha: string | null;
   readonly teardownCommand: string;
   readonly copyId: CopyId;
+  /** The port the copy's app was given, so a teardown naming `PORT` has it as the app did. */
+  readonly appPort?: number | null;
 }
 
 async function tearDown(
@@ -163,6 +165,7 @@ export async function runPinnedTeardown(
       batchId: batch.id,
       copyId: copy.copyId,
       command: copy.teardownCommand,
+      appPort: copy.appPort ?? null,
       signal,
     });
     if (result.aborted) return false;

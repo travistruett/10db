@@ -1,6 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
+  EventType,
   TaskStatus,
   StepRole,
   WorkstreamState,
@@ -30,7 +31,7 @@ import { isSecretFileName } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
 import { firstRoutedPage, runCopyApp, type SignInDeps } from '../pictures';
-import { appStatusAt, freePort } from '../preview';
+import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { copySetupTask, SETUP_BUDGET_MS } from './brief';
@@ -77,6 +78,8 @@ export interface CopySetupDeps {
   /** The status a page answers with, null for none; a real look by default. */
   readonly statusAt?: (appUrl: string, route: string) => Promise<number | null>;
   readonly freePort?: (preferred: number | null) => Promise<number>;
+  /** Where the app a check starts is remembered, so it is ended and a dead daemon's is reaped; null keeps none. */
+  readonly ledgers?: PreviewLedgers | null;
   /** Waits `ms` unless `signal` aborts first; a timer by default. */
   readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly timing?: Partial<CopySetupTiming>;
@@ -242,6 +245,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         batchId: pass.batchId,
         copyId,
         command,
+        appPort: passCopyFacts(db, passId).appPort,
         signal,
       })
       .catch((error: unknown) => {
@@ -328,6 +332,14 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const task = copySetupTask({ project, port, failure: start.failure });
     if (task === null) return cannot(`${project.name} has no area for a setup session to work in`);
     const made = deps.state.write((w) => {
+      // The failure is in the session's brief now; the pass stops showing it as the copy's state.
+      const changed = patchPassCopy(w, passId, { problem: null, tail: null });
+      w.emit({
+        type: EventType.PassChanged,
+        entityType: 'pass',
+        entityId: passId,
+        data: { projectId: changed.projectId, copyState: changed.copy.state },
+      });
       const row = insertCopySetupTask(w, project.id, passId, task);
       const plan = planForStart(w.tx, row.id);
       // One implement step: no reviewer or plan session runs in the copy beside it.
@@ -399,7 +411,27 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         problem: `${project.name}'s copy has no folder to check`,
         tried: [],
       };
+    // The app the check starts is the check's: it is ended before the copy is taken down or the pass starts it.
+    const ledger = deps.ledgers
+      ? openPreviewLedger(deps.ledgers, (failure, error) => {
+          deps.logger.warn(
+            { passId, failure, err: errorText(error) },
+            'a setup check ledger failed',
+          );
+        })
+      : null;
+    let release: (() => Promise<void>) | undefined;
+    const endApp = async (): Promise<void> => {
+      await ledger?.end();
+      // Only once nothing is left running that still uses the run's temp dir.
+      if (ledger?.pending() !== true) {
+        const done = release;
+        release = undefined;
+        await done?.().catch(() => undefined);
+      }
+    };
     const unhealthy = async (why: string, tail: string): Promise<CopySetupOutcome> => {
+      await endApp();
       await runTeardown(passId, handed.teardownCommand, signal);
       if (isStopped(signal)) return { kind: 'stopped' };
       await restore();
@@ -410,18 +442,37 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         tail,
       };
     };
-    const ran = await runCopyApp(
-      deps.signIn,
-      { ...project, copyAppCommand: handed.appCommand },
-      { copyId: facts.copyId, folder, appUrl: null },
-      deps.daemonPort(),
-      signal,
-      { port: facts.appPort, envFiles: await envFilesOf(project.repoPath, pass.startSha, folder) },
-    );
-    if (isStopped(signal)) return { kind: 'stopped' };
-    if (!ran.ok) return unhealthy(ran.problem, ran.output);
-    if (!(await answers(ran.appUrl, firstRoutedPage(project), signal)))
-      return isStopped(signal) ? { kind: 'stopped' } : unhealthy("the app didn't answer", '');
+    try {
+      const ran = await runCopyApp(
+        deps.signIn,
+        { ...project, copyAppCommand: handed.appCommand },
+        { copyId: facts.copyId, folder, appUrl: null },
+        deps.daemonPort(),
+        signal,
+        {
+          port: facts.appPort,
+          envFiles: await envFilesOf(project.repoPath, pass.startSha, folder),
+          // Kept only when a ledger can end it.
+          ...(ledger === null
+            ? {}
+            : {
+                onSpawn: (pid: number) => {
+                  void ledger.track(pid);
+                },
+              }),
+        },
+      );
+      release = ran.release;
+      if (isStopped(signal)) return { kind: 'stopped' };
+      if (!ran.ok) return await unhealthy(ran.problem, ran.output);
+      const up = await answers(ran.appUrl, firstRoutedPage(project), signal);
+      if (!up)
+        return isStopped(signal)
+          ? { kind: 'stopped' }
+          : await unhealthy("the app didn't answer", '');
+    } finally {
+      await endApp();
+    }
 
     const keepsTeardown = project.copyTeardownCommand !== null;
     deps.state.write((w) => {
