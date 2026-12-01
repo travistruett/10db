@@ -69,8 +69,8 @@ export function ActionsCell({ children }: { readonly children: ReactNode }) {
  * A Knowledge list as a table. Columns resize and sort, the first column's and Scope's filters narrow it
  * (`withColumnHeader` draws the headers that sort or filter),
  * the Columns menu in the corner hides and shows columns, and the layout is kept per list in the window's
- * storage under `storeKey`. Clicking a row opens it. The daemon sorts and pages it: `records` is one page
- * and the pager below asks for another. An empty list still draws its header, so its filters stay in
+ * storage under `storeKey`. Clicking a row opens it. The list sorts and pages it, in the daemon or in the view: `records` is one
+ * page and the pager below asks for another. An empty list still draws its header, so its filters stay in
  * reach, and says `empty` in its body.
  */
 export function KnowledgeTable<T>({
@@ -94,7 +94,7 @@ export function KnowledgeTable<T>({
   readonly onOpen?: (record: T) => void;
   readonly sort: DataTableSortStatus<T>;
   readonly onSort: (next: DataTableSortStatus<T>) => void;
-  /** The daemon's page; without one the table lists every record it is given. */
+  /** The page shown, the daemon's or the list's own; without one the table lists every record it is given. */
   readonly paging?: TablePage;
   readonly empty: ReactNode;
   /** The record open in the drawer, whose row stays marked. */
