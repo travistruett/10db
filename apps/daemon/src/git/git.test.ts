@@ -760,6 +760,14 @@ describe('changedPaths', () => {
         expected: [],
       },
       {
+        name: "nothing for a copy app's untracked run-state folder",
+        arrange: () => {
+          mkdirSync(join(repo.path, '.tendb-run-cpy_1'));
+          write('.tendb-run-cpy_1/alive', 'x');
+        },
+        expected: [],
+      },
+      {
         name: 'nothing for a file only touched',
         arrange: () => {
           const later = new Date(Date.now() + 60_000);

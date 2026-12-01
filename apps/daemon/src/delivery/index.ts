@@ -141,6 +141,7 @@ export { createCopyTeardown, type CopyTeardown } from './copy-teardown-run';
 export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
+export { readPnpmPin } from './pnpm-pin';
 export {
   applySkippedChoice,
   closeFinishedSkippedCards,
