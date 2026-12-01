@@ -70,7 +70,8 @@ export function watchpointReadAgreement(
   let doubtsSentBack = 0;
   const sentBack: { workstreamId: WorkstreamId; label: string }[] = [];
   for (const card of answeredLookRows(db, projectId)) {
-    // An answer stored before answers named who gave them has no answerer, and was the builder's.
+    // An answer stored before answers named who gave them has no answerer, and was the builder's. The judge is
+    // scored on the builder's own answers only, so an agent's, delegated or not, is left out.
     if (card.answer.answerer !== undefined && card.answer.answerer !== Answerer.Builder) continue;
     const choice = card.answer.choice;
     if (choice !== WatchpointChoice.LooksRight && choice !== WatchpointChoice.SendBack) continue;

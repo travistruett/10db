@@ -54,8 +54,10 @@ import {
   ESCALATED_KEY,
   EXACT_WRITE_KEY,
   foundHostFile,
+  isReadTool,
   matchPermissionRule,
   mcpToolGrant,
+  SECRET_READ_KEY,
   storableRule,
 } from '../permissions';
 import { takeFoundHostsReading } from '../registries';
@@ -93,7 +95,7 @@ import {
   limitOptions,
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
-import { readCardFoldKeyFor } from './read-card-fold';
+import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { AnsweredAwayError, ParkedError, type InboxService } from './service';
 
 export interface WaitObserver {
@@ -298,7 +300,6 @@ const OUTSIDE_NOT_AVAILABLE =
   'A command outside the sandbox is not available in this session. Run it inside the sandbox.';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
-const READ_FAMILY: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']);
 /** The Monitor input keys a card-free call may carry; any other (`ws`, or one added later) cards. */
 const MONITOR_INPUT_KEYS: ReadonlySet<string> = new Set(['command', 'description', 'timeout_ms']);
 
@@ -376,6 +377,8 @@ interface Ask {
    * project grant does. The one yes that is remembered is this exact call, for this session.
    */
   readonly chatOnce?: boolean;
+  /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
+  readonly secret?: boolean;
 }
 
 /** Why an unattended lane skipped what would have been a card, by kind; null where the kind says it. */
@@ -674,7 +677,19 @@ export function createPermissionBroker(
       if (refusal !== null) return { behavior: 'deny', message: refusal, by: DeniedBy.TenDb };
       if (remembered) return { behavior: 'allow' };
     }
-    const rules = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
+    const stored = listPermissionRules(deps.state.db, ctx.projectId, ctx.workstreamId);
+    // A Read of the checkout's secret is answered only by a rule for the secret itself, which only an answer on
+    // the secret's own card stores: a folder's rule above it never opens it.
+    const fileAccess = ctx.sandbox?.fileAccess;
+    const rules =
+      ask?.secret === true
+        ? stored.filter(
+            (rule) =>
+              rule.pattern !== null &&
+              fileAccess !== undefined &&
+              isSecretOnCard(rule.pattern, fileAccess),
+          )
+        : stored;
     const paths = ask?.realPaths === undefined ? undefined : { realPaths: ask.realPaths };
     const onceOnly = ask?.onceOnly === true;
     // A call a judge handed to a person (an escalation, or a limit 10db's judge noted) is answered by a
@@ -733,15 +748,16 @@ export function createPermissionBroker(
           : optionsFor(storable);
     // A sandboxed lane's Read card is folded by path: a path under a folder with an open card joins it, and the
     // builder's Allow on the folder covers it (`readCardFoldKeyFor`), as for a Codex session's request_read.
+    // A Read of the checkout's secret keeps a card of its own, which no folder's card joins or covers.
+    const [secretPath] = ask?.secret === true ? (ask.realPaths ?? []) : [];
     const readFold =
-      !judged &&
-      !onceOnly &&
-      storable &&
-      ctx.workstreamId !== null &&
-      READ_FAMILY.has(req.toolName) &&
-      ask?.realPaths !== undefined
-        ? readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths)
-        : null;
+      judged || onceOnly || !storable || !isReadTool(req.toolName) || ask?.realPaths === undefined
+        ? null
+        : secretPath !== undefined
+          ? secretReadCardFoldKey(secretPath)
+          : ctx.workstreamId === null
+            ? null
+            : readCardFoldKeyFor(deps.state.db, ctx.projectId, ask.realPaths);
     const { item, answer } = deps.inbox.ask({
       projectId: ctx.projectId,
       ...owner,
@@ -769,6 +785,7 @@ export function createPermissionBroker(
         ...editDetail(req, ask),
         ...(chatOnce ? { [UNSANDBOXED_DETAIL]: true } : {}),
         ...(req.escalated ? { [ESCALATED_KEY]: true } : {}),
+        ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
         ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
         ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
       },
@@ -1013,11 +1030,14 @@ export function createPermissionBroker(
     const [first] = asking;
     if (first === undefined && !req.escalated) return { behavior: 'allow' };
     const body = asking.length > 1 ? asking.join('\n') : undefined;
+    const secret =
+      req.toolName === 'Read' && asking.some((path) => isSecretOnCard(path, sandbox.fileAccess));
     return {
       summary: first ?? summarize(req),
       ...(body === undefined ? {} : { body }),
       realPaths: asking,
       kind: SkipKind.ReadOutside,
+      ...(secret ? { secret } : {}),
     };
   }
 
@@ -1126,7 +1146,7 @@ export function createPermissionBroker(
     let verdict: ToolDecision | Ask | null = null;
     if (req.toolName === 'Bash') verdict = judgeBash(req, sandbox);
     else if (req.toolName === 'Monitor') verdict = judgeMonitor(req, sandbox);
-    else if (READ_FAMILY.has(req.toolName)) verdict = judgeRead(req, sandbox);
+    else if (isReadTool(req.toolName)) verdict = judgeRead(req, sandbox);
     else if (isEditTool(req.toolName)) verdict = judgeEdit(req, sandbox);
     if (verdict === null) return askPermission(req, null, noted);
     if (isDecision(verdict)) {

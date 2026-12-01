@@ -57,7 +57,9 @@ function slackAnswer(item: InboxItemDto, people: readonly PersonDto[]): string[]
 }
 
 /** Who gave an answer, in words; an answer stored before this was recorded says so. */
-function answererWords(answerer: Answerer | undefined): string {
+function answererWords(answerer: Answerer | undefined, onBehalfOf: Answerer | undefined): string {
+  if (answerer === Answerer.Agent && onBehalfOf === Answerer.Builder)
+    return 'by an agent on your behalf';
   switch (answerer) {
     case Answerer.Builder:
       return 'by you';
@@ -78,7 +80,7 @@ function resolvedHow(item: InboxItemDto): string {
   const resolution = CardResolution.safeParse(item.detail?.[CARD_RESOLUTION]);
   if (resolution.success) return `Resolved by 10db: ${resolution.data.reason}`;
   if (item.answer)
-    return `Answered ${answererWords(item.answer.answerer)}: ${answerWords(item, item.answer.choice)}`;
+    return `Answered ${answererWords(item.answer.answerer, item.answer.onBehalfOf)}: ${answerWords(item, item.answer.choice)}`;
   return 'Resolved';
 }
 

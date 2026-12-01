@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "delegation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kinds": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "acceptance",
+                  "try_it",
+                  "read_permission"
+                ]
+              }
+            },
+            "projectId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "hours": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "enum": [
+                    1,
+                    4,
+                    12
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kinds",
+            "projectId",
+            "hours"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "delegation"
+  ],
+  "additionalProperties": false
+}

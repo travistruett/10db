@@ -227,6 +227,7 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/agent-skill': 'No screen draws a setting.',
   '/agent-skill': 'No screen draws a setting.',
   '/settings/lane-permissions': 'No screen draws a setting.',
+  '/settings/inbox-delegation': 'No screen draws a setting.',
   '/settings/trust': 'No screen draws a setting.',
   '/settings/trust/mcp-sign-ins': 'No screen draws a setting.',
   '/projects/:projectId/trust': 'No screen draws a setting.',

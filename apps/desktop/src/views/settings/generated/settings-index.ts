@@ -71,6 +71,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"keep-awake","kind":"row","label":"Keep the Mac Awake"},
   {"section":"lane-permissions","kind":"card","label":"Still Asks You","description":"Even with this on, these come to your Inbox."},
   {"section":"lane-permissions","kind":"row","label":"Approve Routine Calls Automatically"},
+  {"section":"lane-permissions","kind":"row","label":"Let an Agent Answer for You"},
   {"section":"linear","kind":"card","label":"Issue Updates"},
   {"section":"linear","kind":"card","label":"Status Convention"},
   {"section":"linear","kind":"row","label":"Keep Issues Updated","description":"A task made from a Linear issue comments on it and moves its status."},
