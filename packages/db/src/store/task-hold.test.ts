@@ -1,4 +1,5 @@
 import {
+  BatchState,
   BoardStatus,
   ConflictError,
   EventType,
@@ -7,13 +8,17 @@ import {
   TaskStatus,
   WorkstreamState as S,
   NotFoundError,
+  PullRequestState,
   mintId,
+  type BatchId,
   type TaskId,
   type WorkstreamId,
   type WorkstreamState,
 } from '@10db/contracts';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '../schema';
+import { insertBatch } from './batches';
 import { insertBoardColumn } from './board-columns';
 import { countLanes, getWorkstream, insertWorkstream, transitionWorkstream } from './workstreams';
 import { holdTask, resumeTask } from './holds';
@@ -223,19 +228,45 @@ describe('removeTaskFromBoard', () => {
     expect(getWorkstream(store.db, later.id).state).toBe(S.Cancelled);
   });
 
-  it('retires a task whose run finished and whose later runs were cancelled', () => {
-    const { task, ws: finished } = seedQueued('Inbox: UI work');
-    walk(finished.id, [S.Starting, S.Running, S.Verifying, S.Done]);
-    for (let n = 0; n < 2; n += 1) {
-      const later = store.write((ctx) =>
-        insertWorkstream(ctx, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
+  it('marks done a task whose finished run merged and whose later runs were cancelled', () => {
+    const projectId = seedProject(store).id;
+    const task = store.write((ctx) =>
+      insertTask(ctx, projectId, {
+        title: 'Inbox: UI work',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+        dependsOn: [],
+      }),
+    ).value;
+    const batch = (state: BatchState, pr: { url: string; state: PullRequestState } | null) =>
+      store.write((ctx) => {
+        const { id } = insertBatch(ctx, { projectId, title: 'pass', baseBranch: 'main' });
+        ctx.tx
+          .update(schema.batches)
+          .set({ state, prUrl: pr?.url ?? null, prState: pr?.state ?? null })
+          .where(eq(schema.batches.id, id))
+          .run();
+        return id;
+      }).value;
+    const run = (batchId: BatchId, states: WorkstreamState[]) => {
+      const ws = store.write((ctx) =>
+        insertWorkstream(ctx, task.id, {
+          batchId,
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
       ).value;
-      walk(later.id, [S.Cancelled]);
-    }
+      walk(ws.id, states);
+    };
+    const shipped = batch(BatchState.Shipped, {
+      url: 'https://github.com/o/r/pull/644',
+      state: PullRequestState.Merged,
+    });
+    run(shipped, [S.Starting, S.Running, S.Verifying, S.Done]);
+    run(shipped, [S.Cancelled]);
+    run(batch(BatchState.Abandoned, null), [S.Cancelled]);
 
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
-    expect(value.status).toBe(TaskStatus.Cancelled);
-    expect(getWorkstream(store.db, finished.id).state).toBe(S.Done);
+    expect(value.status).toBe(TaskStatus.Done);
   });
 });
