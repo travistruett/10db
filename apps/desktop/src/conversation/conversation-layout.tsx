@@ -20,6 +20,8 @@ export interface ConversationLayoutProps {
   readonly after?: ReactNode;
   /** A parent that is not a flex column gives its height this way. */
   readonly h?: string;
+  /** The bar's hairline: only while the list is scrolled under it, or always, as the Workbench's page bar. */
+  readonly edge?: 'scrolled' | 'always';
 }
 
 /**
@@ -35,6 +37,7 @@ export function ConversationLayout({
   footer,
   after,
   h,
+  edge = 'scrolled',
 }: ConversationLayoutProps) {
   const [scrolled, setScrolled] = useState(false);
   return (
@@ -45,7 +48,10 @@ export function ConversationLayout({
       style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
     >
       {header === undefined ? null : (
-        <Box className={classes['header']} data-scrolled={scrolled || undefined}>
+        <Box
+          className={classes['header']}
+          data-scrolled={scrolled || edge === 'always' || undefined}
+        >
           {header}
         </Box>
       )}

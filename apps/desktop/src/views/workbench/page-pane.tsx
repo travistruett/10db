@@ -8,7 +8,7 @@ import {
 import { Anchor, Group, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { toolDoing, WorkingLine } from '../../conversation';
-import { ConversationLayout } from '../../conversation/conversation-layout';
+import { CONVERSATION_WIDTH, ConversationLayout } from '../../conversation/conversation-layout';
 import type { Draft, DraftChange } from '../../conversation/drafts';
 import { streamingOf } from '../../conversation/live-items';
 import { useConversationItems, useConversationLive } from '../../daemon/conversation-queries';
@@ -167,16 +167,21 @@ export function PagePane(props: PagePaneProps) {
       ) : null}
       <ConversationLayout
         label={page.label}
+        // A steady edge: the bar reads the same scrolled or not.
+        edge="always"
         // The page's actions are the pane's own bar, under the title row, which holds only the title and
         // its state, as every view's does; with no panel the bar names the page and its route too.
         header={
           header ?? (
             <Group
               px="md"
-              py={6}
+              py="sm"
               gap="xs"
               justify={panelShown ? 'flex-end' : 'space-between'}
               wrap="wrap"
+              // In line with the thread's column, not the pane's far edge.
+              maw={CONVERSATION_WIDTH}
+              mx="auto"
             >
               {panelShown ? null : (
                 <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
@@ -254,12 +259,10 @@ export function PagePane(props: PagePaneProps) {
                 waiting={passOpen && status === PageStatus.Waiting}
               />
             ) : null}
-            {passOpen && status === PageStatus.SignedOff && pullRequest !== undefined ? (
-              // The next step sits where the builder signed off, not only in the header above the thread.
-              <Group px="md" py="xs" gap="sm" justify="space-between" wrap="wrap">
-                {pullRequest}
-              </Group>
-            ) : null}
+            {passOpen && status === PageStatus.SignedOff && pullRequest !== undefined
+              ? // The next step sits where the builder committed, as the page's steps to its pull request.
+                pullRequest
+              : null}
             {open.refusal === null ? null : (
               <Group px="md" pb="xs">
                 <OpenPageRefusal refusal={open.refusal} />
