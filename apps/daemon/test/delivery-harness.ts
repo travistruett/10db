@@ -179,6 +179,7 @@ const installSandbox: GateSandbox = {
       commandEnv: {},
       commandLines: 1,
       dockerRefused: () => false,
+      stopContainerWork: () => Promise.resolve(null),
       dispose: () => Promise.resolve(),
     }),
 };

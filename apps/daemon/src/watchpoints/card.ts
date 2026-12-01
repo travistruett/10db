@@ -83,6 +83,7 @@ const NO_PULL_REQUEST_YET =
   'The pull request is not open yet. The ship opens it held, and this card comes back with its link; Send Back now only files the task, and answering again files another.';
 const UNREADABLE_DIFF =
   "10db could not read this whole diff, so it can't approve it. Merge the pull request on GitHub, or send it back.";
+const ONLY_BUILDER_MERGES = 'Only the builder can release the hold on this pull request';
 
 /**
  * Tells the builder what a run's reading hit, inside the write that records it. Ask hits raise the workstream's one
@@ -134,9 +135,9 @@ function lookedAt(db: DbReader, workstreamId: WorkstreamId): Set<string> {
 }
 
 /**
- * Whether a hit that holds a pull request was released by the builder: an answered Look card of the workstream with
- * Merge whose entry for the watchpoint carries the hit's hash. A hit with no hash (its diff could not be read in
- * full) is released by nothing here.
+ * Whether a hit that holds a pull request was released by the builder: a Look card of the workstream answered by the
+ * builder with Merge, whose entry for the watchpoint carries the hit's hash. A hit with no hash (its diff could not be
+ * read in full) is released by nothing here.
  */
 export function mergeApproval(
   db: DbReader,
@@ -145,6 +146,8 @@ export function mergeApproval(
   const approved = new Set<string>();
   for (const card of answeredItemsForWorkstream(db, workstreamId, InboxKind.Watchpoint)) {
     if (card.answer?.choice !== WatchpointChoice.Merge) continue;
+    // An answer stored before answers named who gave them has no answerer, and was the builder's.
+    if (card.answer.answerer !== undefined && card.answer.answerer !== Answerer.Builder) continue;
     const detail = WatchpointCardDetail.safeParse(card.detail);
     if (!detail.success) continue;
     for (const w of detail.data.watchpoints)
@@ -393,10 +396,10 @@ export type WatchpointHoldEffect =
  * project decision, with the card as its source and their note as its rationale, so later briefs know the change was
  * looked at and why it was fine. Send back files one Ready follow-up task for the watchpoints the card named, holding
  * the builder's note. On a card that holds a pull request, Merge is the release itself (the answered card is what the
- * hold reads), and is refused for a diff 10db could not read in full; Send Back also names the pull request in the
- * task. `answerer` names who answered: a Looks Right from an agent is recorded as the agent's decision, not the
- * builder's. What the shipper does once the write commits is returned: arm the pull request after Merge, close it after
- * Send Back.
+ * hold reads), and is the builder's alone: it is refused from any other answerer, and for a diff 10db could not read
+ * in full; Send Back also names the pull request in the task. `answerer` names who answered: a Looks Right from an
+ * agent is recorded as the agent's decision, not the builder's. What the shipper does once the write commits is
+ * returned: arm the pull request after Merge, close it after Send Back.
  */
 export function applyWatchpointAnswer(
   ctx: WriteContext,
@@ -413,6 +416,7 @@ export function applyWatchpointAnswer(
   const note = (answer.note ?? '').trim();
   if (answer.choice === WatchpointChoice.Merge) {
     if (held === undefined || !detail.success) return undefined;
+    if (answerer !== Answerer.Builder) throw new InboxAnswerRefused(ONLY_BUILDER_MERGES);
     const unreadable = detail.data.watchpoints.some(
       (w) => w.verdict !== undefined && holdsMerge(w.verdict) && w.hash === undefined,
     );

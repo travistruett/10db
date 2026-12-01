@@ -19,6 +19,7 @@ export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 export {
   claimSandboxRoots,
   claimSandboxTempRoot,
+  processAlive,
   sweepSystemTempDirs,
   sweepSystemTempFiles,
   type SweepReport,
@@ -76,6 +77,7 @@ export {
   type GateSandbox,
   type GateSandboxDeps,
 } from './gate-sandbox';
+export type { GateContainerWork } from './gate-container-work';
 export { SandboxedMcpServer, type StdioMcpServer } from './mcp-sandbox';
 export type { SandboxRuntime } from './srt-launch';
 export {

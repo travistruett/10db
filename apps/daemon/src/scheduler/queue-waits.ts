@@ -25,6 +25,15 @@ export interface QueueWaits {
   get(id: WorkstreamId): QueueWait | undefined;
   /** Forgets every run but these: the ones still queued and not launched. */
   retain(ids: Iterable<WorkstreamId>): void;
+  /**
+   * A verifying run's gate waits for `ahead` other gates to finish with the gate slots. Kept apart from
+   * the queued runs' waits, so `retain` never forgets it; `endGate` does, once the wait is over.
+   */
+  gateSlot(id: WorkstreamId, ahead: number): void;
+  /** A verifying run's gate waits for its batch's gate turn, kept as `gateSlot`'s wait is. */
+  gateTurn(id: WorkstreamId): void;
+  /** The run's gate wait is over: its gate holds its turn and slot, or stopped waiting. */
+  endGate(id: WorkstreamId): void;
   /** Emits one `workstream.wait_changed` per run whose wait said something new since the last flush. */
   flush(): void;
 }
@@ -35,37 +44,71 @@ export function createQueueWaits(deps: {
 }): QueueWaits {
   const waits = new Map<WorkstreamId, QueueWait>();
   const changed = new Set<WorkstreamId>();
+  const gates = new Map<WorkstreamId, QueueWait>();
+  const gateChanged = new Set<WorkstreamId>();
+  // The runs whose gate wait the last flush emitted: a wait that begins and ends between two flushes
+  // emits nothing.
+  const gateShown = new Set<WorkstreamId>();
+
+  /** `found` as stored over `before`, and whether it says something new. */
+  function next(
+    before: QueueWait | undefined,
+    found: FoundWait,
+  ): { readonly wait: QueueWait; readonly changed: boolean } {
+    const wait = { ...found, line: fit(found.line) };
+    const same =
+      before?.kind === wait.kind &&
+      before.endless === wait.endless &&
+      before.on?.taskId === wait.on?.taskId &&
+      before.on?.workstreamId === wait.on?.workstreamId;
+    const since = same ? before.since : deps.clock.now().toISOString();
+    return { wait: { ...wait, since }, changed: !same || before.line !== wait.line };
+  }
+
+  function recordGate(id: WorkstreamId, found: FoundWait): void {
+    const { wait, changed: isNew } = next(gates.get(id), found);
+    if (isNew) gateChanged.add(id);
+    gates.set(id, wait);
+  }
 
   return {
     record(id, found) {
-      const wait = { ...found, line: fit(found.line) };
-      const before = waits.get(id);
-      const same =
-        before?.kind === wait.kind &&
-        before.endless === wait.endless &&
-        before.on?.taskId === wait.on?.taskId &&
-        before.on?.workstreamId === wait.on?.workstreamId;
-      const since = same ? before.since : deps.clock.now().toISOString();
-      if (before?.kind !== wait.kind || before.line !== wait.line || !same) changed.add(id);
-      waits.set(id, { ...wait, since });
+      const { wait, changed: isNew } = next(waits.get(id), found);
+      if (isNew) changed.add(id);
+      waits.set(id, wait);
     },
-    get: (id) => waits.get(id),
+    get: (id) => waits.get(id) ?? gates.get(id),
     retain(ids) {
       const keep = new Set(ids);
       for (const id of waits.keys()) if (!keep.has(id)) waits.delete(id);
       for (const id of changed) if (!keep.has(id)) changed.delete(id);
     },
+    gateSlot(id, ahead) {
+      recordGate(id, queueWait.gateSlot(ahead));
+    },
+    gateTurn(id) {
+      recordGate(id, queueWait.gateTurn());
+    },
+    endGate(id) {
+      if (!gates.delete(id)) return;
+      if (gateShown.has(id)) gateChanged.add(id);
+      else gateChanged.delete(id);
+    },
     flush() {
-      if (changed.size === 0) return;
-      const ids = [...changed];
+      if (changed.size === 0 && gateChanged.size === 0) return;
+      const ids = new Set([...changed, ...gateChanged]);
+      for (const id of gateChanged)
+        if (gates.has(id)) gateShown.add(id);
+        else gateShown.delete(id);
       changed.clear();
+      gateChanged.clear();
       deps.state.write((ctx) => {
         for (const id of ids)
           ctx.emit({
             type: EventType.WorkstreamWaitChanged,
             entityType: 'workstream',
             entityId: id,
-            data: { wait: waits.get(id) ?? null },
+            data: { wait: waits.get(id) ?? gates.get(id) ?? null },
           });
       });
     },
@@ -203,6 +246,23 @@ export const queueWait = {
   ceiling: (): FoundWait => ({
     kind: QueueWaitKind.Ceiling,
     line: "for tomorrow: this project's own work reached today's ceiling",
+    endless: false,
+    on: null,
+  }),
+  /** Verifying, its gate waits for `ahead` other gates to finish with the Mac's gate slots. */
+  gateSlot: (ahead: number): FoundWait => ({
+    kind: QueueWaitKind.Gate,
+    line:
+      ahead <= 1
+        ? 'for another gate to finish before its own runs'
+        : `for ${String(ahead)} other gates to finish before its own runs`,
+    endless: false,
+    on: null,
+  }),
+  /** Verifying, its gate waits for another gate of its batch: a batch's gates share one checkout. */
+  gateTurn: (): FoundWait => ({
+    kind: QueueWaitKind.Gate,
+    line: "for its batch's other gate to finish before its own runs",
     endless: false,
     on: null,
   }),

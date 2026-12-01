@@ -809,6 +809,10 @@
                 "type": "boolean",
                 "const": true
               },
+              "ladder": {
+                "type": "boolean",
+                "const": true
+              },
               "providerSessionId": {
                 "type": "string",
                 "minLength": 1
@@ -1008,7 +1012,8 @@
                     "parked",
                     "kept_work",
                     "turn",
-                    "ceiling"
+                    "ceiling",
+                    "gate"
                   ]
                 },
                 "line": {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -18,6 +19,12 @@ import {
 } from '@10db/contracts';
 import { prepareCommandEnv, withAppEnv, withCopyId } from './command-env';
 import { dockerAccess, dockerEnvNames } from './docker-access';
+import {
+  socketGateEngine,
+  stopGateContainerWork,
+  writeMarkingShims,
+  type GateContainerWork,
+} from './gate-container-work';
 import { shellAssignments } from './env-file';
 import { singleQuoted } from './posix-quote';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
@@ -61,6 +68,8 @@ const SETTINGS_FILE: SealedFileKind = {
   what: 'the gate sandbox settings file',
 };
 const DOCKER_MARKER = 'docker-refused';
+/** Made by the marking `docker` once the gate starts a command in a container. */
+const CONTAINER_WORK_MARKER = 'container-work';
 
 export interface GateRunInput {
   /** A project that leaves `sandboxDocker` out gets no Docker, as one with it off does. */
@@ -272,6 +281,12 @@ export interface GateRun {
   /** True once the command has run `docker`, which no sandboxed gate can use. */
   dockerRefused(): boolean;
   /**
+   * Stops what the gate started inside containers (`gate-container-work.ts`): null when it started
+   * nothing there, or ran with Docker off. Run it once the gate's process group is gone and before
+   * `dispose()`. Never rejects.
+   */
+  stopContainerWork(): Promise<GateContainerWork | null>;
+  /**
    * Removes the temp dir and the settings file, off the event loop. Run it once the gate's process
    * group is gone.
    */
@@ -374,8 +389,17 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
         const marker = join(tmpDir, DOCKER_MARKER);
         // With the project's Docker switch on the CLI is the real one; off, it refuses.
         const docker = input.project.sandboxDocker ? dockerAccess(deps.home, input.env) : null;
+        const runId = randomUUID();
+        const containerWork = join(tmpDir, CONTAINER_WORK_MARKER);
         if (docker === null) writeDockerShim(binDir, marker);
-        else mkdirSync(binDir, { mode: 0o700 });
+        else {
+          mkdirSync(binDir, { mode: 0o700 });
+          writeMarkingShims(binDir, {
+            runId,
+            marker: containerWork,
+            searchPath: input.env['PATH'] ?? '',
+          });
+        }
         const inherited = {
           ...allowlisted(
             input.env,
@@ -495,6 +519,7 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
           JSON.stringify(srtSettings(profile, secrets.statVisible), null, 2),
         );
         let disposed: Promise<void> | null = null;
+        let swept: Promise<GateContainerWork | null> | null = null;
         return {
           file: deps.runtime.node,
           args: [deps.runtime.cli, '--settings', settingsFile, '-c', inner],
@@ -522,6 +547,19 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
             } catch {
               return false;
             }
+          },
+          stopContainerWork() {
+            swept ??= (() => {
+              if (docker === null) return Promise.resolve(null);
+              try {
+                // The gate can write its temp dir, so the marker is only looked at, never followed.
+                if (!lstatSync(containerWork).isFile()) return Promise.resolve(null);
+              } catch {
+                return Promise.resolve(null);
+              }
+              return stopGateContainerWork(socketGateEngine(docker.sockets), runId);
+            })();
+            return swept;
           },
           dispose() {
             disposed ??= remove();

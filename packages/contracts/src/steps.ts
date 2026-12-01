@@ -127,6 +127,11 @@ export const WorkstreamStep = z.object({
    */
   plansFirst: z.literal(true).optional(),
   /**
+   * Set on a step that runs the playbook's default pick for its cell, a tier at an effort: a retry climbs the
+   * default ladder of tiers and efforts, never by score. Absent otherwise.
+   */
+  ladder: z.literal(true).optional(),
+  /**
    * The provider session that last ran this step, so a send-back can resume it. Absent until a session of
    * the step has started.
    */

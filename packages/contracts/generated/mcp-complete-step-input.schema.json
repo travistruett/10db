@@ -11,7 +11,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 8000,
-      "description": "Your plan, or your findings as numbered notes."
+      "description": "Your plan, or your findings as numbered notes: at most 8000 characters (about 1,000 words), or the call is refused. Name files and steps; don't quote code or restate the task."
     },
     "verdict": {
       "default": null,

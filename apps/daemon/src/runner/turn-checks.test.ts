@@ -282,6 +282,7 @@ describe('the check after each turn', () => {
             commandEnv: {},
             commandLines: 1,
             dockerRefused: () => true,
+            stopContainerWork: () => Promise.resolve(null),
             dispose: () => Promise.resolve(),
           }),
       }),

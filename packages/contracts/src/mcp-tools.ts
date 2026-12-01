@@ -344,7 +344,9 @@ export const McpToolInputs = {
       .string()
       .min(1)
       .max(MAX_STEP_SUMMARY)
-      .describe('Your plan, or your findings as numbered notes.'),
+      .describe(
+        `Your plan, or your findings as numbered notes: at most ${String(MAX_STEP_SUMMARY)} characters (about 1,000 words), or the call is refused. Name files and steps; don't quote code or restate the task.`,
+      ),
     verdict: z
       .enum(Verdict)
       .nullable()

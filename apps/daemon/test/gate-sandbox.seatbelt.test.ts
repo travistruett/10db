@@ -878,7 +878,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const dockerEnv = { ...env(), DOCKER_HOST: `unix://${engine}` };
     const probes = {
       'engine-socket': connect(`'${engine}'`),
-      'no-shim': 'test ! -e "$TMPDIR/bin/docker"',
+      'no-shim': 'test -x "$TMPDIR/bin/docker" && ! grep -q docker-refused "$TMPDIR/bin/docker"',
       'docker-host': `test "$DOCKER_HOST" = 'unix://${engine}'`,
     };
     expect(
