@@ -125,6 +125,10 @@ export const ReportClaim = z.strictObject({
 });
 export type ReportClaim = z.infer<typeof ReportClaim>;
 
+/** A claim as stored, with the time the run saw it. */
+export const StoredClaim = ReportClaim.extend({ seenAt: z.iso.datetime() });
+export type StoredClaim = z.infer<typeof StoredClaim>;
+
 export const ReportSetAside = z.strictObject({
   title: Text(200),
   reason: z.enum(SetAsideReason),
@@ -202,7 +206,7 @@ export const ResearchRunDto = z.strictObject({
   conversationId: ConversationId.nullable(),
   /** The filed report's one paragraph; null until filed. */
   brief: z.string().nullable(),
-  claims: z.array(ReportClaim.required({ seenAt: true })),
+  claims: z.array(StoredClaim),
   setAside: z.array(ReportSetAside),
   tokens: z.int().nonnegative().nullable(),
   /** What the report header says about the run's reach; null when it had full web search. */
@@ -304,3 +308,17 @@ export type ResearchFindingChangedData = z.infer<typeof ResearchFindingChangedDa
 
 /** The `via` a Knowledge record made from a finding carries, so its provenance can name the finding. */
 export const RADAR_VIA = 'radar';
+
+/** What a report's header says about the run's reach; null when it had full, judged web search. */
+export function searchNote(mode: ResearchSearchMode): string | null {
+  switch (mode) {
+    case ResearchSearchMode.Web:
+      return null;
+    case ResearchSearchMode.CodexLive:
+      return "Searches ran on OpenAI's servers and were not judged";
+    case ResearchSearchMode.FetchOnly:
+      return 'No open web search on this account: the run read pages it was given and your files';
+    case ResearchSearchMode.None:
+      return 'No web access on this account: the run read the text it was given and your files';
+  }
+}
