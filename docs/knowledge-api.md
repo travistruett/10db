@@ -18,12 +18,13 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 - `daemon.json`: `{ "pid", "port", "protocolVersion", "startedAt" }`. The daemon listens on `http://127.0.0.1:<port>`.
 - `agent-skill-token`: your token, as plain text. Both change whenever 10db restarts, so read them on every run.
 
-The daemon holds a call with this token as an agent's, never the builder's: whatever headers it sends, it never
-answers an Inbox card as the builder, and the builder-side routes (sharing and paired devices, trust and agent
-settings; `apps/daemon/src/api/agent-skill-access.ts` lists them) answer 403. Every route on this page takes it, and
-its writes still record the builder (`me`) as author, as the window's do. The `ui-token` beside it is the 10db
-window's own; a script or skill never reads it. An app too old to write `agent-skill-token` has none: update or
-restart 10db.
+The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
+answer as an agent's whatever headers it sends, and the builder-side routes (sharing and paired devices, trust and
+agent settings; `apps/daemon/src/api/agent-skill-access.ts` lists them) answer 403. Every route on this page takes
+it, and its writes still record the builder (`me`) as author, as the window's do. That includes accepting or
+rejecting a proposal, which closes the proposal's Inbox card as the builder's verdict. The `ui-token` beside it is
+the 10db window's own; a script or skill never reads it. An app too old to write `agent-skill-token` has none: update
+or restart 10db.
 
 A development daemon keeps its data in its own directory (`.dev/data` for `pnpm dev`).
 
