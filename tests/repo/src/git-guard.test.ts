@@ -23,8 +23,9 @@ type Outcome = 'allow' | 'deny' | 'ask' | 'warn';
 type Row = readonly [name: string, command: string, expected: Outcome];
 
 // Each test runs the hook once per row, a new node process each time: a table of 50 rows takes
-// about 6 s on an idle machine and three times that under the full gate's load.
-const TABLE = { timeout: 120_000 };
+// about 6 s on an idle machine and three times that under the full gate's load. A starved Mac has
+// stretched a table past two minutes, so the cap is a ceiling for a hang, not a speed check.
+const TABLE = { timeout: 600_000 };
 
 // Two throwaway repos on a feature branch: one with an empty index, one where another session has
 // already staged other.ts. The hook reads the index of the cwd it is given.
@@ -632,7 +633,7 @@ describe('git guard with a wrapper option before the command', TABLE, () => {
   });
 });
 
-describe("git guard with another session's work already staged", () => {
+describe("git guard with another session's work already staged", TABLE, () => {
   it('denies a commit that would sweep in the staged file, and names it', () => {
     expectOutcomes(
       [
@@ -1480,7 +1481,8 @@ describe('git guard deleting a branch whose pull request merged', TABLE, () => {
           FAKE_GH_OUT: JSON.stringify([pr('merged', tip), pr('other-merged', tip)]),
           TENDB_GIT_GUARD_GH_BUDGET_MS: budget,
         }).outcome;
-      expect.soft(slowOutcome('20000'), 'every branch confirmed inside the budget').toBe('allow');
+      // A budget far past the 2 s the lookups need, so a loaded machine cannot spend it.
+      expect.soft(slowOutcome('600000'), 'every branch confirmed inside the budget').toBe('allow');
       // The first lookup takes 1 s and confirms; the second gets the 0.5 s left, is cut off and asks.
       expect.soft(slowOutcome('1500'), 'a branch not yet confirmed is unconfirmed').toBe('ask');
     } finally {
@@ -1581,7 +1583,7 @@ describe('git guard while the builder is away', TABLE, () => {
   });
 });
 
-describe('git guard fails open', () => {
+describe('git guard fails open', TABLE, () => {
   it('allows silently what it cannot judge, and everything when switched off', () => {
     const outsideRepo = JSON.stringify({
       tool_name: 'Bash',
@@ -1603,7 +1605,7 @@ describe('git guard fails open', () => {
   });
 });
 
-describe('git guard when git state is unavailable', () => {
+describe('git guard when git state is unavailable', TABLE, () => {
   // cwd is outside any repo, so the staged-path lookup fails. Only the rule that needs it is
   // skipped; every other rule still applies.
   it('still applies every rule that needs no staged paths', () => {
