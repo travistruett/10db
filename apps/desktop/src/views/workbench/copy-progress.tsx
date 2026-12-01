@@ -3,7 +3,7 @@ import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { withoutTerminalCodes } from '../../conversation';
 import { useNow } from '../../shell/relative';
-import { COPY_STEPS, elapsedWords, stepIndexOf } from './copy-state';
+import { COPY_STEPS, elapsedWords, stepIndexOf, usualWords } from './copy-state';
 import { StepState, StepsBar, type Step } from './steps-bar';
 
 export interface CopyProgressProps {
@@ -131,6 +131,7 @@ export function CopyProgress(props: CopyProgressProps) {
   }
   const current = stepIndexOf(copy.state);
   const elapsed = elapsedWords(now - since);
+  const usual = usualWords(copy, project.name, now);
   // A copy shows the setup and the put-back only when it reaches them; the rest always, then Ready.
   const shown = COPY_STEPS.filter(
     (step, n) =>
@@ -153,8 +154,13 @@ export function CopyProgress(props: CopyProgressProps) {
       <Stack gap="sm">
         <StepsBar steps={steps} label="Starting the pass" />
         <Text size="sm" role="status">
-          {COPY_STEPS[current]?.words(project.name)}
+          {COPY_STEPS[current]?.words(project.name, copy.dependencies)}
         </Text>
+        {usual === null ? null : (
+          <Text size="xs" c="dimmed">
+            {usual}
+          </Text>
+        )}
         <Group gap="sm">{discard}</Group>
       </Stack>
     </Paper>

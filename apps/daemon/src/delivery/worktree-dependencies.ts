@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from 'node:path';
 import {
   BatchId,
+  PassCopyDependencies,
   type CopyId,
   type PermissionRuleDto,
   type ProjectDto,
@@ -179,6 +180,8 @@ export interface WorktreeDependencies {
      * root, or a folder below it that holds its own, such as `amps/frontend`.
      */
     readonly packageDir?: string;
+    /** Told how the dependencies come as the work begins: a template's clone, or pnpm's install. */
+    readonly onWay?: (way: PassCopyDependencies) => void;
   }): Promise<DependencyRefresh>;
 }
 
@@ -244,6 +247,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       startOver: asked,
       makeTemplate,
       packageDir = ROOT_PACKAGE,
+      onWay,
     }) {
       // The package's own folder: everything below reads and writes there, while the install's sandbox
       // is the whole worktree, which holds what the package's lockfile may name beside it.
@@ -337,6 +341,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       if (templates !== undefined && key !== null && mode === 'frozen' && asked !== true) {
         const hadNodeModules = existsSync(join(path, 'node_modules'));
         const started = deps.clock.now().getTime();
+        onWay?.(PassCopyDependencies.Copying);
         const cloned = await templates.cloneInto({ key, path, signal });
         if (cloned === 'aborted') return { kind: 'aborted' };
         if (cloned === 'cloned') {
@@ -365,6 +370,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           reasons.push("10db's template for its lockfile was damaged, and was removed");
         }
       }
+      onWay?.(PassCopyDependencies.Installing);
       const store = env['pnpm_config_store_dir'];
       const health = checkInstall(path);
       const why = ((): string | null => {

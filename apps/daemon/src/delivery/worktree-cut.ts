@@ -4,6 +4,7 @@ import {
   CiStopped,
   InvalidError,
   type BatchId,
+  type PassCopyDependencies,
   type ProjectDto,
   type StepPlanDto,
   type TaskId,
@@ -91,6 +92,8 @@ export interface WorktreeStepsInput {
   readonly made: WorktreeMade;
   /** Runs once the worktree exists and before its seed. */
   readonly afterAdd?: () => void;
+  /** Told how the dependencies come as their work begins (`seedAndInstall`). */
+  readonly onWay?: (way: PassCopyDependencies) => void;
 }
 
 /**
@@ -134,6 +137,7 @@ export async function makeWorktree(
     main,
     path,
     signal,
+    ...(input.onWay === undefined ? {} : { onWay: input.onWay }),
   });
   if ('failed' in prepared) return { kind: 'seed_failed', error: prepared.error };
   const { seeded: seed, installMakes, dirs, installed } = prepared;

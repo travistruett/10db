@@ -93,6 +93,13 @@ export type PassCopyState = (typeof PassCopyState)[keyof typeof PassCopyState];
 export const PassCopyStep = { Cut: 'cut', Install: 'install', Setup: 'setup', App: 'app' } as const;
 export type PassCopyStep = (typeof PassCopyStep)[keyof typeof PassCopyStep];
 
+/**
+ * How a copy's dependencies come while it is made: `copying` clones the daemon's template for its lockfile,
+ * `installing` runs pnpm's install, the first time for that lockfile or to repair one that doesn't match.
+ */
+export const PassCopyDependencies = { Copying: 'copying', Installing: 'installing' } as const;
+export type PassCopyDependencies = (typeof PassCopyDependencies)[keyof typeof PassCopyDependencies];
+
 export const PassCopyDto = z.object({
   state: z.enum(PassCopyState),
   /** The step that failed; null unless `state` is `failed`. */
@@ -107,6 +114,15 @@ export const PassCopyDto = z.object({
   folder: z.string().nullable(),
   /** Where the copy's app answers; null before `ready` or with no app. */
   appUrl: AppUrl.nullable(),
+  /** When this copy's making began (an ISO time); null for a copy made before it was recorded. */
+  startedAt: z.string().nullable(),
+  /** How its dependencies come while it is made; null before the install begins or with no pnpm lockfile. */
+  dependencies: z.enum(PassCopyDependencies).nullable(),
+  /**
+   * How long the project's recent copies took from their making to ready, in ms (the median of the last five);
+   * read only while this copy is on its way to ready, and null otherwise or when fewer than two have a time.
+   */
+  usualReadyMs: z.int().nonnegative().nullable(),
 });
 export type PassCopyDto = z.infer<typeof PassCopyDto>;
 

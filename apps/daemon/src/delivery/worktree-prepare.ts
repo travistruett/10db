@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { ProjectDto } from '@10db/contracts';
+import type { PassCopyDependencies, ProjectDto } from '@10db/contracts';
 import { findUnfinishedBatch, sharedLaneRan } from '@10db/db';
 import { existsAsEntry, type WorktreeOwner } from '../git';
 import type { DeliveryContext } from './context';
@@ -26,6 +26,8 @@ export async function seedAndInstall(
     readonly main: string;
     readonly path: string;
     readonly signal: AbortSignal;
+    /** Told how each package's dependencies come as its work begins (`WorktreeDependencies.refresh`). */
+    readonly onWay?: (way: PassCopyDependencies) => void;
   },
 ): Promise<
   | { seeded: boolean; installMakes: boolean; dirs: string[]; installed: DependencyRefresh }
@@ -109,6 +111,7 @@ export async function seedAndInstall(
       seeded: seeded && !makingPackages.includes(packageDir),
       makeTemplate: true,
       packageDir,
+      ...(input.onWay === undefined ? {} : { onWay: input.onWay }),
     });
     results.push(result);
     ctx.logger.info(

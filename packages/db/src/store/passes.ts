@@ -24,6 +24,7 @@ import {
   type PassId,
   type AppUrl,
   type CopyId,
+  type PassCopyDependencies,
   type PassCopyStep,
   PassLandStep,
   type PassLandWait,
@@ -35,7 +36,7 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { and, asc, eq, inArray, isNotNull, lt, ne, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { getBatchRow, insertBatch, transitionBatch } from './batches';
@@ -50,6 +51,55 @@ type PassRow = typeof schema.passes.$inferSelect;
 export interface PassJoin {
   readonly pass: PassRow;
   readonly folder: string | null;
+  /**
+   * The project's last five start-to-ready times as a JSON array (`RECENT_READY_MS`), read only while this
+   * copy is on its way to ready; absent from a select that does not ask for them.
+   */
+  readonly recentReadyMs?: unknown;
+}
+
+/** The copy states on the way to `ready`, in which the copy's progress shows the project's usual time. */
+const ON_THE_WAY: readonly PassCopyState[] = [
+  PassCopyState.Making,
+  PassCopyState.NeedsLocalhost,
+  PassCopyState.SettingUp,
+  PassCopyState.Starting,
+  PassCopyState.PuttingBack,
+];
+
+/** The copy states that stop a start's clock: what follows is not a start's usual time. */
+const UNTIMED: readonly PassCopyState[] = [
+  PassCopyState.Failed,
+  PassCopyState.NeedsLocalhost,
+  PassCopyState.SettingUp,
+];
+
+/** How many of the project's latest copies the usual time is the median of. */
+const USUAL_READY_OF = 5;
+
+/** The project's latest start-to-ready times, for a pass whose copy is on its way to ready, else null. */
+const RECENT_READY_MS = sql<unknown>`case when ${schema.passes.copyState} in (${sql.join(
+  ON_THE_WAY.map((state) => sql`${state}`),
+  sql`, `,
+)}) then (select json_group_array(ms) from (select recent.copy_ready_ms as ms from passes recent where recent.project_id = ${schema.passes.projectId} and recent.copy_ready_ms is not null order by recent.opened_at desc limit ${USUAL_READY_OF})) end`;
+
+const ReadyTimes = z.array(z.number().int().nonnegative());
+
+/** The median of the times read (a JSON array from SQL, a boundary); null with fewer than two. */
+function usualReadyMs(recent: unknown): number | null {
+  if (typeof recent !== 'string') return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(recent);
+  } catch {
+    return null;
+  }
+  const parsed = ReadyTimes.safeParse(json);
+  if (!parsed.success || parsed.data.length < 2) return null;
+  const sorted = [...parsed.data].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const upper = sorted[mid] ?? 0;
+  return sorted.length % 2 === 1 ? upper : Math.round(((sorted[mid - 1] ?? upper) + upper) / 2);
 }
 
 /** Thrown when a pass row's stored landing facts are unreadable or half-written. */
@@ -76,12 +126,16 @@ function readTried(row: PassRow): string[] {
 /** Selects passes joined to their batch's folder; add `where` and `orderBy`, then map `toPassDto`. */
 function selectPasses(db: DbReader) {
   return db
-    .select({ pass: schema.passes, folder: schema.batches.worktreePath })
+    .select({
+      pass: schema.passes,
+      folder: schema.batches.worktreePath,
+      recentReadyMs: RECENT_READY_MS,
+    })
     .from(schema.passes)
     .leftJoin(schema.batches, eq(schema.batches.id, schema.passes.batchId));
 }
 
-export function toPassDto({ pass: row, folder }: PassJoin): PassDto {
+export function toPassDto({ pass: row, folder, recentReadyMs }: PassJoin): PassDto {
   // The batch is written in the pass's own insert, so a committed row always names one.
   if (row.batchId === null) throw new NotFoundError('batch of pass', row.id);
   return {
@@ -101,6 +155,9 @@ export function toPassDto({ pass: row, folder }: PassJoin): PassDto {
       tail: row.copyTail,
       folder,
       appUrl: row.appUrl,
+      startedAt: row.copyStartedAt,
+      dependencies: row.copyDependencies,
+      usualReadyMs: usualReadyMs(recentReadyMs),
     },
     openedAt: row.openedAt,
     createdAt: row.createdAt,
@@ -215,6 +272,8 @@ export function insertPass(
       copyId: input.copyId,
       copyState: input.copyState,
       copyEverReady: false,
+      // A copy made from the open starts the clock its start-to-ready time is read from.
+      copyStartedAt: input.copyState === PassCopyState.Making ? ctx.now : null,
       teardownCommand: input.teardownCommand,
       teardownSha: input.teardownSha,
       openedAt: ctx.now,
@@ -886,6 +945,7 @@ export interface PassCopyPatch {
   readonly appUrl?: AppUrl | null;
   readonly teardownCommand?: string | null;
   readonly teardownSha?: string | null;
+  readonly dependencies?: PassCopyDependencies | null;
 }
 
 /**
@@ -895,9 +955,31 @@ export interface PassCopyPatch {
 export function patchPassCopy(w: WriteContext, passId: PassId, patch: PassCopyPatch): PassDto {
   const set: Partial<typeof schema.passes.$inferInsert> = { updatedAt: w.now };
   if (patch.state !== undefined) {
+    const was = w.tx
+      .select({
+        state: schema.passes.copyState,
+        everReady: schema.passes.copyEverReady,
+        startedAt: schema.passes.copyStartedAt,
+      })
+      .from(schema.passes)
+      .where(eq(schema.passes.id, passId))
+      .get();
     set.copyState = patch.state;
-    if (patch.state === PassCopyState.Ready) set.copyEverReady = true;
+    // A making that begins again starts the clock the project's usual time is read from. A start that
+    // waits on the builder (a failure, Allow Localhost) or runs the one-time setup stops it, so its time
+    // never enters the usual one.
+    if (patch.state === PassCopyState.Making && was?.state !== PassCopyState.Making) {
+      set.copyStartedAt = w.now;
+      set.copyDependencies = null;
+    }
+    if (UNTIMED.includes(patch.state)) set.copyStartedAt = null;
+    if (patch.state === PassCopyState.Ready) {
+      set.copyEverReady = true;
+      if (was?.everReady === false && was.startedAt != null)
+        set.copyReadyMs = Math.max(0, Date.parse(w.now) - Date.parse(was.startedAt));
+    }
   }
+  if (patch.dependencies !== undefined) set.copyDependencies = patch.dependencies;
   if (patch.failedStep !== undefined) set.copyFailedStep = patch.failedStep;
   if (patch.problem !== undefined) set.copyProblem = patch.problem;
   if (patch.tried !== undefined) set.copyTried = [...patch.tried];
