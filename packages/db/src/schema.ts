@@ -2812,6 +2812,12 @@ export const taskScreens = sqliteTable(
       .$type<number[]>()
       .notNull()
       .default(sql`'[]'`),
+    /**
+     * The hash of the page's full-page PNG (at most 8,000 px high) taken beside this viewport shot, and the page's
+     * aria snapshot text; null for a picture taken without them, one of a taller page, and every other kind.
+     */
+    fullSha256: text('full_sha256'),
+    ariaText: text('aria_text'),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),
@@ -2824,6 +2830,47 @@ export const taskScreens = sqliteTable(
   (t) => [
     index('task_screens_task_idx').on(t.taskId, t.createdAt),
     index('task_screens_sha_idx').on(t.sha256),
+    index('task_screens_full_sha_idx').on(t.fullSha256),
+  ],
+);
+
+/**
+ * The one image a changed route is posted as (`pictures/composite.ts`): its before over its after, the change
+ * outlined, one row per route and look it leads, keyed to the after it was made for. Made with the task's
+ * verdict and replaced with it; its file lies under `screens/` by hash.
+ */
+export const taskPictureComposites = sqliteTable(
+  'task_picture_composites',
+  {
+    afterId: text('after_id')
+      .$type<TaskScreenId>()
+      .primaryKey()
+      .references(() => taskScreens.id),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .notNull()
+      .references(() => tasks.id),
+    beforeId: text('before_id')
+      .$type<TaskScreenId>()
+      .notNull()
+      .references(() => taskScreens.id),
+    route: text('route').notNull(),
+    viewport: text('viewport', { mode: 'json' }).$type<ScreenViewport>().notNull(),
+    theme: text('theme').$type<ScreenTheme>().notNull(),
+    sha256: text('sha256').notNull(),
+    storedPath: text('stored_path').notNull(),
+    size: integer('size').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    /** What changed, in words (from the two aria snapshots); null when the text did not change. */
+    caption: text('caption'),
+    /** The other looks of the route that changed the same way, in words ("same in dark and at 768"); null for none. */
+    alsoIn: text('also_in'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('task_picture_composites_task_idx').on(t.taskId),
+    index('task_picture_composites_sha_idx').on(t.sha256),
   ],
 );
 
