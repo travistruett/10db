@@ -10,6 +10,7 @@ import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { E2E_DIR } from './paths';
 import { sendLine } from './new-plan-session';
+import { resizePage } from './resize-page';
 import { auth, createProject } from './shape-project';
 
 // Runs after see-screen.spec.ts and before stakeholder-questions.spec.ts (files run in name order with one worker). It
@@ -51,7 +52,7 @@ async function scan(
   exclude: readonly string[] = [],
 ): Promise<void> {
   for (const width of widths) {
-    await page.setViewportSize({ width, height: 900 });
+    await resizePage(page, width, 900);
     for (const scheme of ['dark', 'light'] as const) {
       await setScheme(page, scheme);
       await expectAccessible(page, `${what}, ${String(width)} ${scheme}`, exclude);

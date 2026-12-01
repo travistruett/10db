@@ -503,7 +503,10 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         const { stderr } = runInner(run);
         expect(stderr).not.toContain(DOCKER_REFUSAL);
         expect(run.dockerRefused()).toBe(false);
-        expect(existsSync(join(run.tmpDir, 'bin', 'docker'))).toBe(false);
+        // The docker first on the PATH marks what it starts in a container, then runs the real one.
+        expect(readFileSync(join(run.tmpDir, 'bin', 'docker'), 'utf8')).toContain(
+          'TENDB_GATE_RUN=',
+        );
       });
     });
 

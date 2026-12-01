@@ -76,6 +76,7 @@ export {
   type GateSandbox,
   type GateSandboxDeps,
 } from './gate-sandbox';
+export type { GateContainerWork } from './gate-container-work';
 export { SandboxedMcpServer, type StdioMcpServer } from './mcp-sandbox';
 export type { SandboxRuntime } from './srt-launch';
 export {
