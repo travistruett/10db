@@ -31,6 +31,7 @@ import {
   REVERT_COMMIT_LINE,
   ToolAccess,
   TRUST_DEFAULTS,
+  Urgency,
   WatchpointChoice,
   WatchpointFileStatus,
   WatchpointLoudness,
@@ -113,7 +114,13 @@ import { createQueueWaits, createScheduler } from '../scheduler';
 import { startTaskWithPlan } from '../team';
 import { setProjectLiveSystems } from '../trust';
 import { createInboxService } from '../inbox';
-import { announceWatchpointReading, applyReadAllowedAnswer, projectReadActs } from '../watchpoints';
+import {
+  announceWatchpointReading,
+  applyReadAllowedAnswer,
+  newestWatchpointRow,
+  projectReadActs,
+  raiseLookCard,
+} from '../watchpoints';
 import { recoverOnStartup, systemProcesses } from '../recovery';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
@@ -2771,9 +2778,23 @@ describe('flows', () => {
       expect(ws(workstream.id).state).toBe('DONE');
       const [card, ...rest] = lookCards();
       expect(rest).toEqual([]);
-      expect(card?.body).toMatch(
-        new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`),
-      );
+      const lead = new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`);
+      expect(card?.body).toMatch(lead);
+      // The shipper refreshes the card once the pull request is open (`ensureHeldCards`): it keeps the lead.
+      engine.state.write((ctx) => {
+        const task = getTask(ctx.tx, workstream.taskId);
+        raiseLookCard(ctx, {
+          workstreamId: workstream.id,
+          projectId: task.projectId,
+          taskTitle: task.title,
+          detail: newestWatchpointRow(listEvidence(ctx.tx, workstream.id))?.detail ?? null,
+          landing: null,
+        });
+      });
+      const [refreshed, ...others] = lookCards();
+      expect(others).toEqual([]);
+      expect(refreshed?.body).toMatch(lead);
+      expect(refreshed?.urgency).toBe(Urgency.High);
     });
   });
 

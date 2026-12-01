@@ -4,6 +4,7 @@ import {
   McpToolName,
   McpToolOutputs,
   StepRole,
+  StepStatus,
   type EvidenceDto,
   type WatchpointDetail,
   type WatchpointFileView,
@@ -49,14 +50,31 @@ export function reviewerNotesOf(steps: readonly WorkstreamStep[]): Map<string, s
 
 /** A reviewer's note marks a problem with this, and a check that passed with `✓`. */
 const WARNING_MARK = '⚠';
+/** The emoji variation selector some writers put after the mark; spelled by code point so it stays visible. */
+const VARIATION_SELECTOR = new RegExp(`^${String.fromCodePoint(0xfe0f)}`);
 
 /** What a reviewer found wrong with each file, the newest note per path, the mark taken off. */
 export function warningsIn(notes: readonly WatchpointNote[]): Map<string, string> {
   const warnings = new Map<string, string>();
   for (const [path, note] of newestPerPath(notes))
     if (note.startsWith(WARNING_MARK))
-      warnings.set(path, note.slice(WARNING_MARK.length).replace(/^️/, '').trim());
+      warnings.set(path, note.slice(WARNING_MARK.length).replace(VARIATION_SELECTOR, '').trim());
   return warnings;
+}
+
+/**
+ * The warnings the steps that finished left on files: only each Review or QA step's own latest result counts, never a
+ * round that sent the work back, so a warning a fix has cleared leads nothing. Used for a card refreshed after the work
+ * shipped, which keeps the lead the step at the round limit gave it.
+ */
+export function finishedWarnings(steps: readonly WorkstreamStep[]): Map<string, string> {
+  return warningsIn(
+    steps.flatMap((s) =>
+      CHECKING_ROLES.includes(s.role) && s.status === StepStatus.Done
+        ? (s.result?.watchpointNotes ?? [])
+        : [],
+    ),
+  );
 }
 
 /** The warnings on files a reading hit: a warning on a file no watchpoint covers is not about a watched file. */

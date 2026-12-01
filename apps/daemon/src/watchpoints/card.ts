@@ -40,7 +40,7 @@ import {
 } from '@10db/db';
 import { CardTier, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
-import { newestWatchpointRow, warningsOnHits } from './notes';
+import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
 import { holdingHits, holdsMerge } from './read';
 import { raiseReadDisagreement } from './read-disagreement-card';
 
@@ -104,7 +104,7 @@ export function announceWatchpointReading(
 ): void {
   // A reading comes while review rounds may remain, so a reviewer's warning is sent back to the lane instead
   // (`raiseWarnedLookCard` is the card for one the rounds could not send back).
-  raiseLookCard(ctx, input);
+  raiseLookCard(ctx, { ...input, warnings: new Map() });
   if (hitsAt(input.detail, WatchpointLoudness.Ask).length > 0)
     raiseReadDisagreement(ctx, input.projectId);
   // A clean read of an Ask hit is told as a Show hit is, with no card: the judge read it and found nothing.
@@ -245,12 +245,17 @@ export function raiseLookCard(
     taskTitle: string;
     detail: WatchpointDetail | null;
     landing: HeldLanding | null;
-    /** The reviewer's warnings the card leads with, per file; none while review rounds can still send the work back. */
+    /**
+     * The reviewer's warnings the card leads with, per file. A reading made while review rounds can still send the
+     * work back gives none; left out, they are what the workstream's finished Review and QA steps found, so a card
+     * refreshed after the work shipped keeps its lead.
+     */
     warnings?: ReadonlyMap<string, string>;
   },
 ): void {
   const { detail, landing } = input;
-  const warnings = input.warnings ?? new Map<string, string>();
+  const warnings =
+    input.warnings ?? finishedWarnings(getWorkstreamRow(ctx.tx, input.workstreamId).steps);
   const looked = lookedAt(ctx.tx, input.workstreamId);
   const merged = mergeApproval(ctx.tx, input.workstreamId);
   const holding = new Map(
