@@ -239,15 +239,12 @@ these stores. Add a line here when a migration adds or changes a store.
   `setProjectIcon` (`store/projects.ts`) sets or clears the column with `updated_at` and emits `project.changed` in
   the same write; `countProjectsWithIcon` says how many projects still use a sha, so the daemon removes a file only
   once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.
+- A pass's own copy, migration 0135 (spec `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §3, §6.4): `passes.copy_id` (null while the pass has no copy), `copy_state` (default `gone`), `copy_ever_ready`, `copy_failed_step`, `copy_problem`, `copy_tried` (json strings; a damaged list reads as empty), `copy_tail`, `app_port`, `app_url`, `teardown_command` and `teardown_sha` (pinned at the start commit), and a local close's landing as `land_step`, `land_base`, `land_candidate`, `land_attempt`, `land_wait`, `land_wait_detail` (json) and `land_retry_at`; `tasks.copy_setup_pass_id` names the pass whose copy a setup task prepares. `toPassDto` fills `copy` and takes the folder from the pass's batch (`worktree_path`). `store/passes.ts`: `patchPassCopy` writes only the fields given, sets `copy_ever_ready` when it writes `ready` and emits nothing (the caller emits `pass.changed`); `passOfBatch`, `passCopyFacts`, `getPassLanding` and `setPassLanding` read and write the rest; a damaged or half-written landing throws `PassCopyRowError` naming the pass.
+- A pass no longer records the folder's dirt, migration 0135: `pass_dirt` is dropped, since a pass runs in its own copy and never reads Your folder.
 
 ## Task attachments
 
-- Task links, migration 0140 (generated, additive: a new table and its unique index): `task_links` holds a file
-  or folder in the builder's home linked to a task (`path`, `created_at`), unique on (`task_id`, `path`). Only the
-  path is kept, never a copy: each session reads what is there when it starts (`attachments/links.ts`).
-  `countTaskAttachments` counts a project's files and links per task in two grouped reads, for the card's
-  paperclip; every write of either table emits `task.attachments_changed`.
-- Task attachments, migration 0139 (generated, additive: a new table and its two unique indexes, nothing on an
+- Task attachments, migration 0141 (generated, additive: a new table and its two unique indexes, nothing on an
   existing table): `task_attachments` holds a file attached to a task (`name`, `media_type` a
   `TaskAttachmentKind`, `size`, `sha256`, `stored_path`, a one-line `description`, `created_at`). Unique on
   (`task_id`, `sha256`) and (`task_id`, `name`). The bytes are not in the database: they are
@@ -255,8 +252,11 @@ these stores. Add a line here when a migration adds or changes a store.
   (`store/task-attachments.ts`) answers the row the task already holds for the same hash, else writes one under a
   name none of its files holds (`stem-2.ext`); `listTaskAttachments` reads a task's rows oldest first. The daemon
   side is `apps/daemon/src/attachments`.
-- A pass's own copy, migration 0135 (spec `docs/superpowers/specs/2026-11-29-10db-a-pass-runs-in-its-own-copy-design.md` §3, §6.4): `passes.copy_id` (null while the pass has no copy), `copy_state` (default `gone`), `copy_ever_ready`, `copy_failed_step`, `copy_problem`, `copy_tried` (json strings; a damaged list reads as empty), `copy_tail`, `app_port`, `app_url`, `teardown_command` and `teardown_sha` (pinned at the start commit), and a local close's landing as `land_step`, `land_base`, `land_candidate`, `land_attempt`, `land_wait`, `land_wait_detail` (json) and `land_retry_at`; `tasks.copy_setup_pass_id` names the pass whose copy a setup task prepares. `toPassDto` fills `copy` and takes the folder from the pass's batch (`worktree_path`). `store/passes.ts`: `patchPassCopy` writes only the fields given, sets `copy_ever_ready` when it writes `ready` and emits nothing (the caller emits `pass.changed`); `passOfBatch`, `passCopyFacts`, `getPassLanding` and `setPassLanding` read and write the rest; a damaged or half-written landing throws `PassCopyRowError` naming the pass.
-- A pass no longer records the folder's dirt, migration 0135: `pass_dirt` is dropped, since a pass runs in its own copy and never reads Your folder.
+- Task links, migration 0142 (generated, additive: a new table and its unique index): `task_links` holds a file
+  or folder in the builder's home linked to a task (`path`, `created_at`), unique on (`task_id`, `path`). Only the
+  path is kept, never a copy: each session reads what is there when it starts (`attachments/links.ts`).
+  `countTaskAttachments` counts a project's files and links per task in two grouped reads, for the card's
+  paperclip; every write of either table emits `task.attachments_changed`.
 
 ## Radar
 
