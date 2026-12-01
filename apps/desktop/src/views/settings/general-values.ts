@@ -5,6 +5,7 @@ import {
   AllowedCommands,
   AppUrl,
   BranchName,
+  claudeHarnessNotes,
   GuestBrowserHost,
   Delivery,
   NAME_COPY_TEARDOWN,
@@ -119,6 +120,10 @@ export interface GeneralValues {
   readonly guestBrowserHosts: readonly string[];
   /** The viewports, an emptied number being '', and the themes each page's pictures are taken in. */
   readonly screens: ScreensValues;
+  /** The Claude harness settings JSON as typed; '' means none. */
+  readonly claudeHarnessSettings: string;
+  /** The Codex features switched away from Codex's own state, by name; empty means none. */
+  readonly codexFeatures: Readonly<Record<string, boolean>>;
 }
 
 /** A viewport as the form holds it; an emptied number field is ''. */
@@ -181,6 +186,8 @@ export function generalValues(project: ProjectDto): GeneralValues {
     guestDocker: project.guestDocker,
     guestBrowserHosts: project.guestBrowserHosts,
     screens: project.screens,
+    claudeHarnessSettings: project.claudeHarnessSettings ?? '',
+    codexFeatures: project.codexHarnessSettings?.features ?? {},
   };
 }
 
@@ -301,6 +308,9 @@ export function checkGeneral(
   const badHost = hosts.findIndex((host) => !host.success);
   if (badHost >= 0)
     errors.guestBrowserHosts = `${values.guestBrowserHosts[badHost] ?? ''} isn't a host: use a name such as api.example.com, with no scheme or path`;
+  const harnessText = values.claudeHarnessSettings.trim();
+  const harnessProblem = harnessText === '' ? null : claudeHarnessNotes(harnessText).invalid;
+  if (harnessProblem !== null) errors.claudeHarnessSettings = harnessProblem;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const patch: { -readonly [K in keyof ProjectPatch]: ProjectPatch[K] } = {};
@@ -389,7 +399,22 @@ export function checkGeneral(
   if (!sameCommands(guestHosts, project.guestBrowserHosts)) patch.guestBrowserHosts = guestHosts;
   if ('matrix' in screens && !sameMatrix(screens.matrix, project.screens))
     patch.screens = screens.matrix;
+  // Kept as typed, so the editor shows the builder's own layout back.
+  const harness = harnessText === '' ? null : harnessText;
+  if (harness !== project.claudeHarnessSettings) patch.claudeHarnessSettings = harness;
+  if (!sameSwitches(values.codexFeatures, project.codexHarnessSettings?.features ?? {}))
+    patch.codexHarnessSettings =
+      Object.keys(values.codexFeatures).length === 0 ? null : { features: values.codexFeatures };
   return { ok: true, patch: Object.keys(patch).length > 0 ? patch : null };
+}
+
+/** Whether two sets of feature switches name the same features with the same states, in any order. */
+export function sameSwitches(
+  a: Readonly<Record<string, boolean>>,
+  b: Readonly<Record<string, boolean>>,
+): boolean {
+  const names = Object.keys(a);
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
 }
 
 function sameCommands(a: readonly string[], b: readonly string[]): boolean {

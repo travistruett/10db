@@ -150,4 +150,51 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   await preview.fill('');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(unsaved).toHaveCount(0);
+
+  // Harness Settings holds the builder's own Claude settings for the project's lanes. Text that isn't
+  // a JSON object is never saved; keys Claude Code doesn't list, and keys 10db keeps, are named.
+  await page.getByRole('link', { name: 'Harness Settings' }).click();
+  await expect(page).toHaveURL(/\/settings\/harness-settings$/);
+  const claude = page.getByRole('textbox', { name: 'Claude Settings' });
+  await expect(claude).toHaveValue('');
+  await claude.fill('{ "env": ');
+  await expect(page.getByText(/^Not valid JSON/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Fix the fields marked in red.')).toBeVisible();
+  // The error takes the place of "Unsaved changes"; Discard shows the edit is still unsaved.
+  await expect(page.getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
+  const harness = { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' }, sandbox: {}, notAKey: 1 };
+  await claude.fill(JSON.stringify(harness));
+  await expect(
+    page.getByRole('alert').filter({ hasText: "Not in Claude Code's settings" }),
+  ).toContainText('notAKey');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Set by 10db, so its value is used' }),
+  ).toContainText('sandbox');
+  // Code Mode's REPL tool is one the guard has no rule for, and the editor says what a lane does with it.
+  await expect(
+    page.getByRole('alert').filter({ hasText: "10db can't judge Code Mode's REPL tool yet" }),
+  ).toContainText('skips each REPL call');
+  // The Codex card lists the installed Codex's features with their stage and state. A feature 10db sets
+  // for its guard can't be switched; one the builder switches is saved with the page.
+  const codeMode = page.getByRole('switch', { name: 'code_mode', exact: true });
+  await expect(codeMode).not.toBeChecked();
+  await expect(page.getByText('under development')).toBeVisible();
+  const hooks = page.getByRole('switch', { name: 'hooks', exact: true });
+  await expect(hooks).toBeChecked();
+  await expect(hooks).toBeDisabled();
+  await codeMode.check({ force: true });
+  await expect(page.getByText("1 switched for this project's Codex lanes.")).toBeVisible();
+  await expectAccessible(page, 'harness settings');
+  const savedHarness = await recordSaved(page);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await savedHarness();
+  await page.reload();
+  // The editor formats the text when it loses focus, and the text is kept as it was saved.
+  await expect(claude).toHaveValue(JSON.stringify(harness, null, 2));
+  await expect(codeMode).toBeChecked();
+  await codeMode.uncheck({ force: true });
+  await claude.fill('');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(unsaved).toHaveCount(0);
 });

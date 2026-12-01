@@ -9,6 +9,7 @@ import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { testPolicy } from '../../test/fixtures';
 import { silentLogger } from '../log';
+import type { LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
 import type { QueryFn } from './claude-session';
 import { initMessage } from './claude-test-support';
@@ -58,6 +59,8 @@ function fakeQuery(
   account: AccountInfo,
   /** The server names the builder's sign-ins are filed under; any other remote server needs a sign-in. */
   signedIn: readonly string[] = [],
+  /** What Claude Code answers when asked which settings it loaded. */
+  loadedSettings?: unknown,
 ): { query: QueryFn; inputs: SDKUserMessage[]; registered: string[] } {
   const inputs: SDKUserMessage[] = [];
   const registered: string[] = [];
@@ -103,6 +106,7 @@ function fakeQuery(
         ),
       getContextUsage: () =>
         Promise.resolve({ totalTokens: 30_000, maxTokens: 200_000, percentage: 15 }),
+      getSettings: () => Promise.resolve(loadedSettings),
     }) as unknown as Query;
   };
   return { query, inputs, registered };
@@ -132,6 +136,101 @@ describe('the account check', () => {
       refusal: { problem: 'wrong_credentials' },
     });
     expect(fake.inputs).toEqual([]);
+  });
+});
+
+describe("a sandboxed lane with the builder's harness settings", () => {
+  const sandbox: LaneSandboxSpec = {
+    settings: {
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      allowAppleEvents: false,
+      autoAllowBashIfSandboxed: false,
+      filesystem: { denyRead: ['/'], allowRead: [], allowWrite: [], denyWrite: [] },
+      network: { allowedDomains: [], allowMachLookup: [], allowUnixSockets: [] },
+      credentials: { envVars: [] },
+    },
+    checkout: '/repo',
+    env: {},
+    shellEnv: {},
+    disallowedTools: [],
+    secretPatterns: [],
+    askRules: ['Read(//secret/**)'],
+  };
+  const spec: LaneSessionSpec = {
+    ...keyedSpec(),
+    account: { ...keyedSpec().account, kind: 'claude_subscription', label: 'Claude plan' },
+    sandbox,
+    harnessSettings: { includeCoAuthoredBy: 'no' },
+  };
+  const plan = {
+    apiProvider: 'firstParty',
+    subscriptionType: 'Claude Max',
+    email: 'builder@example.com',
+  } as const;
+  const open = (query: QueryFn) =>
+    createClaudeAdapter({
+      claudePath: '/usr/local/bin/claude',
+      pluginDir: '/harness',
+      logger: silentLogger,
+      query,
+      stopGraceMs: 1_000,
+      signInCheck: () => Promise.resolve('signed_in'),
+    }).open(spec);
+
+  /** Runs the lane until its prompt went in or it ended, then stops it. */
+  async function run(
+    loadedSettings: unknown,
+  ): Promise<{ prompts: number; last: SessionEvent | undefined }> {
+    const fake = fakeQuery([initMessage()], plan, [], loadedSettings);
+    const session = open(fake.query);
+    const events: SessionEvent[] = [];
+    const drained = (async () => {
+      for await (const event of session.events) events.push(event);
+    })();
+    const deadline = Date.now() + 5_000;
+    while (fake.inputs.length === 0 && events.at(-1)?.type !== 'ended' && Date.now() < deadline)
+      await new Promise((resolve) => setImmediate(resolve));
+    await session.stop();
+    await drained;
+    return { prompts: fake.inputs.length, last: events.at(-1) };
+  }
+
+  it('sends the prompt only when Claude Code reports the sandbox and ask rules in force', async () => {
+    const skipped = await run({
+      effective: {},
+      errors: [
+        {
+          file: 'SDK inline settings',
+          path: 'includeCoAuthoredBy',
+          message: 'Expected boolean, but received string',
+        },
+      ],
+    });
+    expect(skipped.prompts).toBe(0);
+    expect(skipped.last).toMatchObject({ reason: 'sandbox_refused', noPrompt: true });
+    expect(skipped.last).toHaveProperty(
+      'message',
+      expect.stringMatching(/includeCoAuthoredBy.*Settings › Agents › Harness Settings/s),
+    );
+
+    const askRuleLost = await run({ effective: { sandbox: { enabled: true }, permissions: {} } });
+    expect(askRuleLost.prompts).toBe(0);
+    expect(askRuleLost.last).toMatchObject({ reason: 'sandbox_refused' });
+
+    const unanswered = await run(undefined);
+    expect(unanswered.prompts).toBe(0);
+    expect(unanswered.last).toMatchObject({ reason: 'sandbox_refused' });
+
+    const loaded = await run({
+      effective: {
+        includeCoAuthoredBy: false,
+        sandbox: { enabled: true },
+        permissions: { ask: ['Bash(sudo *)', 'Read(//secret/**)'] },
+      },
+    });
+    expect(loaded.prompts).toBe(1);
   });
 });
 

@@ -77,6 +77,7 @@ import {
   PassTurnId,
   JudgeKind,
   Provider,
+  parseClaudeHarnessSettings,
   WatchpointLoudness,
   WatchpointReadVerdict,
   TakeOutStep,
@@ -1239,6 +1240,23 @@ function describeEnding(
       ? ''
       : `, with ${String(Math.round(st.contextPct))}% of its context used`;
   return `${how}${context}.`;
+}
+
+/** The project's harness settings for a session on `provider`, as its adapter reads them; null for none. */
+function harnessSettingsOf(
+  project: Pick<ProjectDto, 'claudeHarnessSettings' | 'codexHarnessSettings'>,
+  provider: Provider,
+): Readonly<Record<string, unknown>> | null {
+  switch (provider) {
+    case Provider.Claude:
+      return project.claudeHarnessSettings === null
+        ? null
+        : parseClaudeHarnessSettings(project.claudeHarnessSettings);
+    case Provider.Codex: {
+      const settings = project.codexHarnessSettings;
+      return settings === null || Object.keys(settings.features).length === 0 ? null : settings;
+    }
+  }
 }
 
 /**
@@ -3574,6 +3592,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     const account = getAccountRow(db, ctl.accountId);
     const agent = accountAgentOf(account);
     const provider = agent.harness;
+    // The project's harness settings for this session's agent, recorded on its row: Claude's settings
+    // JSON, or the Codex features it switched.
+    const harnessSettings = harnessSettingsOf(project, provider);
     // The persona's craft skills, then those of the task's kinds, so every step of such a task loads them.
     const plansFirst = step.plansFirst === true;
     const skills = stepSkills(persona, kindsOfTask(task.kinds, listKinds(db)), { plansFirst });
@@ -4193,6 +4214,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
           selfStarted: checked.selfStarted || checked.autoRerun,
+          harnessSettings: harnessSettings === null ? null : JSON.stringify(harnessSettings),
         });
         patchWorkstream(ctx, id, ctl.fence, {
           currentSessionId: s.id,
@@ -4628,6 +4650,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // Codex searches the web live, as Claude Code does, while the Web switch is on.
         webSearch: switches.web ? 'live' : 'disabled',
         sandbox: laneSession?.spec ?? null,
+        harnessSettings,
         instructions: setupPlan.instructions.text,
         ...(laneSession
           ? {
