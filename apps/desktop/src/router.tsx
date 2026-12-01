@@ -1,4 +1,4 @@
-import { GoalId, PrincipleId, ProjectId, ShapeId, TaskId } from '@10db/contracts';
+import { GoalId, PrincipleId, ProjectId, ResearchRunId, ShapeId, TaskId } from '@10db/contracts';
 import {
   createRootRoute,
   createRoute,
@@ -17,6 +17,7 @@ import { InboxView } from './views/inbox/inbox-view';
 import { KnowledgeView } from './views/knowledge/knowledge-view';
 import { EvalsView } from './views/evals/evals-view';
 import { GoalsView } from './views/goals/goals-view';
+import { RadarView } from './views/radar/radar-view';
 import { recordSearch } from './views/sessions/plan/record/record-tabs';
 import { useRenderMode } from './screens/render-context';
 import { PlanScreen } from './views/sessions/plan/plan-screen';
@@ -61,6 +62,26 @@ function EvalsPage() {
   return (
     <ViewBoundary name="Evals">
       <EvalsView />
+    </ViewBoundary>
+  );
+}
+
+function RadarPage() {
+  const search = radarRoute.useSearch();
+  return (
+    <ViewBoundary name="Radar">
+      <RadarView {...search} runId={undefined} />
+    </ViewBoundary>
+  );
+}
+
+function RadarRunPage() {
+  const { runId } = radarRunRoute.useParams();
+  const search = radarRunRoute.useSearch();
+  const id = ResearchRunId.safeParse(runId);
+  return (
+    <ViewBoundary name="Radar">
+      {id.success ? <RadarView {...search} runId={id.data} /> : <Navigate to="/radar" />}
     </ViewBoundary>
   );
 }
@@ -241,6 +262,23 @@ const goalsRoute = createRoute({
   },
   component: GoalsPage,
 });
+/** Radar's search: the page's project filter, and the task whose drawer is open over the report. */
+function radarSearch(search: Record<string, unknown>): { project?: ProjectId; task?: TaskId } {
+  const task = TaskId.safeParse(search['task']);
+  return { ...projectFilter(search), ...(task.success ? { task: task.data } : {}) };
+}
+const radarRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar',
+  validateSearch: radarSearch,
+  component: RadarPage,
+});
+const radarRunRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/radar/runs/$runId',
+  validateSearch: radarSearch,
+  component: RadarRunPage,
+});
 const evalsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/evals',
@@ -317,6 +355,8 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   workbenchRoute,
   sessionsRoute,
+  radarRoute,
+  radarRunRoute,
   knowledgeRoute,
   evalsRoute,
   tasksRoute,

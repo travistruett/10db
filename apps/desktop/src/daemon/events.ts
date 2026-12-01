@@ -46,6 +46,7 @@ import {
   SLACK_KEY,
   TIMERS_KEY,
 } from './people';
+import { radarKeys } from './radar-queries';
 import { reviewLinkKeys } from './review-link-queries';
 import { passKeys, writePassActivity } from './pass-queries';
 import { folderKeys } from './project-folder-queries';
@@ -207,6 +208,9 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   person: [PEOPLE_KEY, ROUTING_RULES_KEY, QUESTION_ROUTES_KEY],
   // A link's row, generation or note changed: the links list, the dialog and its address follow.
   review_link: [reviewLinkKeys.all],
+  // A Radar run filed, failed or moved, or a finding was triaged: the lists, the report and a task's why follow.
+  research_run: [radarKeys.all],
+  research_finding: [radarKeys.all],
   // Placement follows the live connection: a sent card is Waiting's while Slack is connected, so every list
   // and every count is read again.
   slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],

@@ -30,7 +30,8 @@
                 "chat",
                 "task",
                 "reporter",
-                "reviewer"
+                "reviewer",
+                "radar"
               ]
             },
             "id": {

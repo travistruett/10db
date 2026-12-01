@@ -136,6 +136,10 @@ export const EventType = {
   OwnershipShadow: 'ownership.shadow',
   /** A review link, one of its generations or one of its notes changed (`ReviewLinkChangedData`); never carries the address. */
   ReviewLinkChanged: 'review_link.changed',
+  /** A Radar run changed: started, filed, failed (`ResearchRunChangedData`). */
+  ResearchRunChanged: 'research.run_changed',
+  /** A Radar finding was triaged (`ResearchFindingChangedData`). */
+  ResearchFindingChanged: 'research.finding_changed',
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
