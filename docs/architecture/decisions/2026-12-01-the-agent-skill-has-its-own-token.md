@@ -16,12 +16,15 @@ The 10db-task skill calls the daemon with a token of its own, never the window's
   pairing and the served app answer 404, and the builder MCP, screen claims and stream tickets refuse it. On the
   share listener the token is never compared. On the API it reaches, `apps/daemon/src/api/agent-skill-access.ts`
   answers 403 to it on every builder-side route the table names: sharing and paired devices (the sharing state, turning
-  sharing on or off, the pairing code, the device list and revoking a device), the dev UI's connection, the trust and
-  agent settings (trust, MCP approvals and sign-ins, lane permissions, the skill's own setting, the judge, project
-  trust, standing grants and precedents, network hosts, and Run These Now), and a window's screen results. It decides
-  by the route Hono matched, never by the path asked for, so no parameter opens a gap. Certificate, connect and
-  stay-reachable refuse anything but the window (`this_mac`). `fromBuilder` is false for the skill's token, so review
-  links, the review router and delegation refuse it as they refuse any agent.
+  sharing on or off, whether this Mac stays awake for its devices, the pairing code, the device list and revoking a
+  device), the dev UI's connection, the trust and agent settings (trust, MCP approvals and sign-ins, Connect for
+  Linear and Figma, lane permissions, the skill's own setting, the judge, project trust and its Production list,
+  standing grants and precedents, network hosts, and Run These Now), a chat's settings (Full access among them), and
+  a window's screen results. It decides by the route Hono matched, never by the path asked for, so no parameter opens
+  a gap. Sharing's certificate, connect and stay-reachable, and the review router's connect, test and disconnect,
+  refuse anything but the window (`this_mac`); the review router's status holds no credential, and the skill may
+  read it. `fromBuilder` is false for the skill's token, so review links and delegation refuse it as they refuse any
+  agent.
 - **Who answers.** `answererOfRequest` decides by credential alone: a call is the builder's only when it sends
   `x-10db-answerer: builder` with the window's token or a paired device's. The skill's token is an agent's whatever
   headers it sends. `x-10db-skill-version` no longer bears on who answered; the daemon still compares it with the
