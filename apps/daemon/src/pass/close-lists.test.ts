@@ -27,12 +27,8 @@ const noShip: CloseShip = {
 };
 
 describe('closePreview', () => {
-  it('lists working pages and their shared changes, unowned files with their dirt marked, and hand commits', async () => {
-    w = await openPassWorld({
-      before: ({ write }) => {
-        write('notes.md', 'dirt from before the pass\n');
-      },
-    });
+  it('lists working pages and their shared changes, unowned files, and hand commits', async () => {
+    w = await openPassWorld();
     // Settings keeps a shared change and a page edit; People's turn is still working.
     const turn = w.startTurn(w.settings);
     const granted = await grantSharedHold(w.deps, {
@@ -49,7 +45,7 @@ describe('closePreview', () => {
     await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: turn.id });
     const working = w.startTurn(w.people);
     w.write('docs/new.md', 'one\ntwo\n');
-    const hand = w.h.commit('docs/hand.md', 'typed by hand\n');
+    const hand = w.commit('docs/hand.md', 'typed by hand\n');
 
     const shown = await closePreview(lists(), w.opened.pass.id);
 
@@ -62,13 +58,10 @@ describe('closePreview', () => {
       },
       { taskId: w.people.id, title: 'People: UI work', working: true, sharedUnlanded: [] },
     ]);
-    expect(shown.unowned).toEqual([
-      { path: 'docs/new.md', added: 2, removed: 0, fromBeforePass: false },
-      { path: 'notes.md', added: 1, removed: 0, fromBeforePass: true },
-    ]);
+    expect(shown.unowned).toEqual([{ path: 'docs/new.md', added: 2, removed: 0 }]);
     expect(shown.foreignCommits).toEqual([{ sha: hand, subject: 'Add docs/hand.md' }]);
     expect(shown.summary).toBe(
-      'Lands 0 pages and 1 shared change on `main`; opens a pull request for review.',
+      "Lands 0 pages and 1 shared change on the pass's branch; opens a pull request for review.",
     );
 
     // People's turn ends without touching the lists: the token is the same.

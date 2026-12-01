@@ -78,3 +78,5 @@ only process that writes the database.
   `listPairedScreenRows` returns every before and after row for the verdict. `task_picture_verdicts` (one row a
   task, `store/picture-verdicts.ts`) holds a task's per-route verdicts, keyed to its newest after and replaced by
   a later one; `projects.ready_selector` is the plain-CSS selector a picture waits for.
+- A pass's copy (`passes.copy_*`, `app_*`, `teardown_*`, `land_*`; `store/passes.ts`): `copy_state` defaults to `gone` and `copy_id` is null, so a pass with no copy reads `gone`. `toPassDto` joins the batch for the copy's folder (`worktree_path`), so every pass reader goes through `selectPasses` or makes the same join (`store/queued-runs.ts`). `patchPassCopy` and `setPassLanding` emit nothing; the caller emits `pass.changed` in its own write.
+- A pass copy's setup session is a task with `tasks.copy_setup_pass_id` set (`store/copy-setup-task.ts`: `insertCopySetupTask`, `copySetupPassOf`, `openCopySetupTasks`); `listTasks` leaves it out, so it is never on the Board, and the runner and MCP read the column to run and tool its lane (`apps/daemon/src/copy-setup/AGENTS.md`).

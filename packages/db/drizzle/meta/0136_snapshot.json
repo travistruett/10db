@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "233d3787-921c-4e17-88c6-e91d597e4fe1",
+  "id": "4892b194-8979-43f7-8a55-a6848bfd21cf",
   "prevId": "60f85235-efa1-4676-9044-2e1653306945",
   "tables": {
     "aa_models": {
@@ -4430,66 +4430,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "pass_dirt": {
-      "name": "pass_dirt",
-      "columns": {
-        "pass_id": {
-          "name": "pass_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "blob": {
-          "name": "blob",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "pass_dirt_pass_id_passes_id_fk": {
-          "name": "pass_dirt_pass_id_passes_id_fk",
-          "tableFrom": "pass_dirt",
-          "tableTo": "passes",
-          "columnsFrom": [
-            "pass_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "pass_dirt_pass_id_path_pk": {
-          "columns": [
-            "pass_id",
-            "path"
-          ],
-          "name": "pass_dirt_pass_id_path_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "pass_hold_paths": {
       "name": "pass_hold_paths",
       "columns": {
@@ -5581,6 +5521,135 @@
         },
         "preview": {
           "name": "preview",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_id": {
+          "name": "copy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_state": {
+          "name": "copy_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'gone'"
+        },
+        "copy_ever_ready": {
+          "name": "copy_ever_ready",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "copy_failed_step": {
+          "name": "copy_failed_step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_problem": {
+          "name": "copy_problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copy_tried": {
+          "name": "copy_tried",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "copy_tail": {
+          "name": "copy_tail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "app_port": {
+          "name": "app_port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "app_url": {
+          "name": "app_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "teardown_command": {
+          "name": "teardown_command",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "teardown_sha": {
+          "name": "teardown_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_step": {
+          "name": "land_step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_base": {
+          "name": "land_base",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_candidate": {
+          "name": "land_candidate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_attempt": {
+          "name": "land_attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_wait": {
+          "name": "land_wait",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_wait_detail": {
+          "name": "land_wait_detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "land_retry_at": {
+          "name": "land_retry_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -6836,13 +6905,6 @@
         },
         "dev_login_command": {
           "name": "dev_login_command",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "ready_selector": {
-          "name": "ready_selector",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -11209,58 +11271,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "task_picture_verdicts": {
-      "name": "task_picture_verdicts",
-      "columns": {
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "after_id": {
-          "name": "after_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "routes": {
-          "name": "routes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "computed_at": {
-          "name": "computed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "task_picture_verdicts_task_id_tasks_id_fk": {
-          "name": "task_picture_verdicts_task_id_tasks_id_fk",
-          "tableFrom": "task_picture_verdicts",
-          "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "task_screens": {
       "name": "task_screens",
       "columns": {
@@ -11354,36 +11364,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "settled": {
-          "name": "settled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "settle_reason": {
-          "name": "settle_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "page_time": {
-          "name": "page_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "motion_cells": {
-          "name": "motion_cells",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
         },
         "url": {
           "name": "url",
@@ -11747,6 +11727,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "copy_setup_pass_id": {
+          "name": "copy_setup_pass_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "external_kind": {
           "name": "external_kind",
           "type": "text",
@@ -11915,6 +11902,19 @@
           "tableTo": "passes",
           "columnsFrom": [
             "made_by_pass_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tasks_copy_setup_pass_id_passes_id_fk": {
+          "name": "tasks_copy_setup_pass_id_passes_id_fk",
+          "tableFrom": "tasks",
+          "tableTo": "passes",
+          "columnsFrom": [
+            "copy_setup_pass_id"
           ],
           "columnsTo": [
             "id"

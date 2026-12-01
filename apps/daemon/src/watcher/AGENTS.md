@@ -31,9 +31,9 @@
   when the write was seen (so `couldBeOwned` still sees them) and says "Left by the failed run of …". The handoff's
   objective is not read: it names the files the run was asked to touch, not the ones it left. A raise of more than
   `LEFT_BY_MAX_PATHS` paths matches none. Any other stray names the lanes running when the write was seen.
-- Writes under Your folder's root while a pass holds it are classified by `passAreasOf`, not `project.areas`
+- Writes in the checkout a pass works in (its copy) are classified by `passAreasOf`, not `project.areas`
   (`forCheckout` in `watcher.ts`), so a pass of one's writes are claimed by its whole-project page and raise no
-  stray-write cards. A write outside every claim, such as a hazard file with no claim, is still carded. A copy's
+  stray-write cards. A write outside every claim, such as a hazard file with no claim, is still carded. Any other
   root keeps `project.areas`.
 - **Git's own upkeep is not a stray** (`git/git-housekeeping.ts`, decision
   `2026-11-30-git-housekeeping-is-not-a-stray-write.md`): `isSensitivePath` carves `isGitHousekeeping` paths out of the
@@ -94,3 +94,4 @@
   repo path), `listRetryableFailedRuns`, `activeClaimsOf` and `listLanePermissionRules` each answer for every run in
   one query, so a file batch and a run event make the same number of queries however many runs there are. It does
   not call `listWorkstreams`, whose DTO costs several queries per list, or read claims or rules one run at a time.
+- A pass's writes are read in the checkout the pass works in (`isPassCheckout`): its batch's copy once it has one, else Your folder. `forCheckout` and `passLanes` give the pass's areas and lanes only there, so a Board lane in Your folder is judged as any lane while a pass works in a copy.

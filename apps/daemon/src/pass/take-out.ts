@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passDirtRef } from '../delivery';
+import { jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -53,7 +53,6 @@ import {
   passBranch,
   passKeptRef,
   passTaskPlace,
-  readKeptRef,
   type KeptWork,
   type PassTaskPlace,
   type PassWorkDeps,
@@ -98,6 +97,50 @@ const count = (n: number): string => `${String(n)} file${n === 1 ? '' : 's'}`;
 const listed = (paths: readonly string[]): string => paths.map((p) => `- ${p}`).join('\n');
 
 /**
+ * Ends the task's run for leaving a pass: cancelled with its claims and lease let go, no turn left for a
+ * later run to finish, and no sign-off waiting for it.
+ */
+function endPageRun(ctx: WriteContext, taskId: TaskId, passName: string): void {
+  const run = getTask(ctx.tx, taskId).workstreamId;
+  if (run !== null) {
+    if (!isTerminal(getWorkstreamRow(ctx.tx, run).state))
+      transitionWorkstream(ctx, run, {
+        to: WorkstreamState.Cancelled,
+        fence: null,
+        patch: { currentSessionId: null },
+        reason: `taken out of pass "${passName}"`,
+      });
+    releaseClaims(ctx, run);
+    clearLease(ctx, run);
+  }
+  settleTurnsLeaving(ctx, taskId);
+  deleteSignOffWait(ctx, taskId);
+}
+
+/**
+ * A page leaves a pass whose copy never reached `ready`, in the caller's write: nothing was done in the
+ * copy, so there is nothing to take out and nothing to delete. Its run is cancelled and the saved work it
+ * joined with stays recorded on the task and at its refs, for a later pass. A task the pass made for its
+ * page is retired; any other goes back to the Board open.
+ */
+export function leaveUnstartedPass(
+  ctx: WriteContext,
+  input: { readonly taskId: TaskId; readonly passId: PassId },
+): void {
+  const task = getTask(ctx.tx, input.taskId);
+  const pass = getPass(ctx.tx, input.passId);
+  endPageRun(ctx, input.taskId, pass.name);
+  leavePass(ctx, input.taskId);
+  if (madeByPass(ctx.tx, input.passId, input.taskId)) retireTaskUnconditionally(ctx, input.taskId);
+  else if (task.status !== TaskStatus.Open) setTaskStatus(ctx, input.taskId, TaskStatus.Open);
+  insertSystemNotice(
+    ctx,
+    input.taskId,
+    `Left ${pass.name}, which was discarded before its copy was ready; nothing of the page was lost.`,
+  );
+}
+
+/**
  * Step 5 of a take-out, in the caller's write: the task's run is cancelled from whatever state it is
  * in (a queued one would start an ordinary session in the folder the moment the pass let go of it),
  * its claims released, every turn of it ended and settled with nothing Ready, the task leaves the
@@ -120,21 +163,7 @@ export function leavePassForBoard(
 ): void {
   const task = getTask(ctx.tx, input.taskId);
   const pass = getPass(ctx.tx, input.passId);
-  const run = task.workstreamId;
-  if (run !== null) {
-    if (!isTerminal(getWorkstreamRow(ctx.tx, run).state))
-      transitionWorkstream(ctx, run, {
-        to: WorkstreamState.Cancelled,
-        fence: null,
-        patch: { currentSessionId: null },
-        reason: `taken out of pass "${pass.name}"`,
-      });
-    releaseClaims(ctx, run);
-    clearLease(ctx, run);
-  }
-  // No turn of the task is left for a later run of it to finish, nor a sign-off waiting for it.
-  settleTurnsLeaving(ctx, input.taskId);
-  deleteSignOffWait(ctx, input.taskId);
+  endPageRun(ctx, input.taskId, pass.name);
   if (input.abandoned === true) {
     leaveAbandonedPass(ctx, input);
     advanceTakeOut(ctx, input, { step: TakeOutStep.Done, discarded: true });
@@ -266,6 +295,7 @@ export async function takeOutSteps(
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: a page is taken out only while it is open`,
         );
+      if (input.within === TakeOutWithin.Alone) refuseBeforeReady(ctx.tx, pass);
       // A committed page stays: its commit is on the pass's branch and ships in its pull request.
       if (
         input.discard === true &&
@@ -369,7 +399,7 @@ export async function takeOutSteps(
   const keptBaseSha = row.keptBaseSha;
   if (keptBaseSha === null) throw new ConflictError(`The take-out of ${task.title} kept nothing`);
   const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   if (row.step < TakeOutStep.PutBack) {
     const keptSha = row.keptSha;
     // Read only before the put-back: inside an Abandon a restart past it may find the kept commit
@@ -387,7 +417,7 @@ export async function takeOutSteps(
     if (!offBranch && keptSha !== null) {
       const leftAlready = new Set(row.left);
       const touched = new Set(await git.filesChangedBetween(repo, pass.startSha, keptBaseSha));
-      const before = (await readKeptRef(git, repo, passDirtRef(pass.id))) ?? pass.startSha;
+      const before = pass.startSha;
       const putBack = files.filter((path) => !leftAlready.has(path));
       const expect = await Promise.all(
         putBack.map(async (path) => ({ path, blob: await git.blobAt(repo, keptSha, path) })),

@@ -18,7 +18,6 @@ import {
   getTask,
   getTaskKeptWork,
   getWorkstream,
-  insertPass,
   listTaskThread,
   setTaskKeptWork,
   transitionBatch,
@@ -195,28 +194,6 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
         const run = getTask(h.store.db, task.id).workstreamId;
         if (run === null) throw new Error('the task has no run');
         h.state.write((ctx) => transitionWorkstream(ctx, run, { to: 'CANCELLED', fence: null }));
-      },
-    },
-    {
-      name: 'a pass took Your folder',
-      local: true,
-      act: () => {
-        const other = h.addTask('Home page', { areas: ['ui'] });
-        h.state.write((ctx) =>
-          insertPass(ctx, {
-            id: mintId('Pass'),
-            projectId: h.project.id,
-            name: 'Polish',
-            pageCap: 4,
-            returnBranch: 'main',
-            startSha: h.git$('rev-parse', 'HEAD'),
-            branch: '10db/polish-abc123',
-            baseBranch: 'main',
-            repo: null,
-            taskIds: [other.id],
-            dirt: [],
-          }),
-        );
       },
     },
     {

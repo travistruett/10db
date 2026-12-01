@@ -84,6 +84,11 @@ export interface LaneProcessDeps {
 export interface LaneProcessWatchDeps extends LaneProcessDeps {
   /** Where the watch writes what it has seen; null keeps it in memory only. */
   readonly ledger: string | null;
+  /**
+   * True for a session whose own process may return and leave its work running (a started app): what
+   * stays in the root's process group, started since the root, is the session's after the root is gone.
+   */
+  readonly keepRootGroup?: boolean;
   /** Reads processes' open paths; without it, launchd's children are never named. */
   readonly openPaths?: OpenPathReader;
   /**
@@ -379,6 +384,27 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   const places = deps.places ?? [];
   /** The session's own process's start, in ms; NaN when unknown, and then the time doesn't narrow. */
   let since = Number.NaN;
+  /** The root's process group and start, kept past the root's exit when `keepRootGroup` is set. */
+  let rootGroup: { readonly pgid: number; readonly since: number } | null = null;
+  /**
+   * What runs in the root's group, started since the root. A group id can't be reused while the group has a
+   * member, so the first reading that finds the group empty forgets it: a later group with that id is
+   * another process's.
+   */
+  function rootGroupMembers(rows: readonly ProcessRow[]): ProcessMember[] {
+    if (rootGroup === null) return [];
+    const { pgid, since: from } = rootGroup;
+    if (!rows.some((r) => r.pgid === pgid)) {
+      rootGroup = null;
+      return [];
+    }
+    return rows
+      .filter((r) => {
+        const started = Date.parse(r.startedAt);
+        return r.pgid === pgid && (Number.isNaN(started) || Number.isNaN(from) || started >= from);
+      })
+      .map((r) => ({ pid: r.pid, startedAt: r.startedAt, pgid: r.pgid }));
+  }
   /** Children of launchd whose open paths were read and found not to be the session's. */
   let judged = new Set<string>();
   const rowKeyOf = (row: { readonly pid: number; readonly startedAt: string }): string =>
@@ -433,6 +459,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
     unread = null;
     since = Date.parse(row.startedAt);
     known = [{ pid: row.pid, startedAt: row.startedAt, pgid: row.pgid }];
+    if (deps.keepRootGroup === true && row.pid === row.pgid) rootGroup = { pgid: row.pgid, since };
     return true;
   }
 
@@ -455,7 +482,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   /** Who the session's processes are in `rows`: the known ones and theirs, and launchd's orphans. */
   async function membersIn(rows: readonly ProcessRow[]): Promise<ProcessMember[]> {
     // The daemon's own group is protected by its row; no other is spared while the session runs.
-    const members = findMembers(rows, known, ownPid, []);
+    const members = findMembers(rows, [...known, ...rootGroupMembers(rows)], ownPid, []);
     const orphans = await orphansOrNone(rows, members);
     return orphans.length === 0 ? members : findMembers(rows, [...members, ...orphans], ownPid, []);
   }
@@ -579,9 +606,11 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       }
       if (rows !== null) {
         noteDaemonGroup(rows);
-        const orphans = await orphansOrNone(rows, findMembers(rows, known, ownPid, []));
-        if (orphans.length > 0) {
-          known = [...known, ...orphans];
+        const mine = findMembers(rows, [...known, ...rootGroupMembers(rows)], ownPid, []);
+        const orphans = await orphansOrNone(rows, mine);
+        const found = [...mine, ...orphans].filter((m) => !known.some((k) => k.pid === m.pid));
+        if (found.length > 0) {
+          known = [...known, ...found];
           persist();
         }
       }

@@ -41,7 +41,7 @@ async function turn(task: TaskDto, edit: () => void, shared = false): Promise<vo
 
 const review = (task: TaskDto, generation: number) =>
   makeReviewCommit(w.deps, { linkId: LINK, generation, taskId: task.id });
-const treeOf = (rev: string) => w.h.git$('rev-parse', `${rev}^{tree}`);
+const treeOf = (rev: string) => w.git$('rev-parse', `${rev}^{tree}`);
 const commitOf = (made: ReviewCommit) => {
   if (made.kind !== 'commit') throw new Error(`no commit: ${JSON.stringify(made)}`);
   return made;
@@ -68,7 +68,7 @@ describe('makeReviewCommit', () => {
     await turn(w.people, () => {
       w.write('src/people/page.tsx', 'people page\n');
     });
-    w.h.commit('README.md', 'landed meanwhile\n');
+    w.commit('README.md', 'landed meanwhile\n');
     // Mid-turn, the commit tool keeps a shared change and leaves its hold open.
     const second = w.startTurn(w.settings);
     const granted = await grantSharedHold(w.deps, {
@@ -86,8 +86,8 @@ describe('makeReviewCommit', () => {
     });
     const open = commitOf(await review(w.settings, 2));
     expect(open.keptSha).not.toBeNull();
-    expect(w.h.git$('show', `${open.sha}:src/shared.ts`)).toBe('shared\nsettings\nagain');
-    expect(w.h.git$('show', `${open.sha}:src/people/page.tsx`)).toBe('people');
+    expect(w.git$('show', `${open.sha}:src/shared.ts`)).toBe('shared\nsettings\nagain');
+    expect(w.git$('show', `${open.sha}:src/people/page.tsx`)).toBe('people');
     w.endTurn(second);
     await keepTurnWork(w.deps, { workstreamId: w.runOf(w.settings), turnId: second.id });
     w.ready(w.settings);

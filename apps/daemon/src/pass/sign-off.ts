@@ -43,7 +43,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue } from '../delivery';
+import { jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
 import { withdrawFailedCard } from '../inbox';
 import type { EventBus } from '../events';
 import { foldHandEdits } from './hand-edits';
@@ -284,6 +284,7 @@ export function askSignOff(deps: SignOffDeps, passId: PassId, taskId: TaskId): P
   // A page already waiting answers its wait: its Ready item is closed by the Sign Off that waits.
   if (listSignOffWaits(deps.state.db, passId).some((w) => w.taskId === taskId))
     return startSignOff(deps, taskId);
+  refuseBeforeReady(deps.state.db, getPass(deps.state.db, passId));
   const refused = signOffRefusal(deps.state.db, passId, taskId);
   if (refused !== null) throw new ConflictError(refused);
   return startSignOff(deps, taskId);
@@ -491,7 +492,7 @@ export async function signOffSteps(
     passId: pass.id,
     upTo: sharedNeeded(db, pass.id, task.id).upTo,
   });
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const kept = await readKeptRef(deps.git, repo, passKeptRef(pass.id, task.id));
   let landedSha: string | null = null;

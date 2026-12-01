@@ -19,6 +19,15 @@ export { uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { retireWorktree } from './worktree-cleanup';
+export {
+  createPassCopyRuns,
+  PassCopyMissingError,
+  passCheckout,
+  refuseBeforeReady,
+  retryPassCopy,
+  type PassCopyDeps,
+  type PassCopyRuns,
+} from './pass-copy';
 export { keptRoot } from './kept-files';
 export { chatWorktreeLosses } from './chat-worktree-losses';
 export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
@@ -34,15 +43,13 @@ export {
   newPageTasks,
   openPass,
   passBranchName,
-  passDirtRef,
   refusePassTask,
-  returnBranchProblem,
-  checkPassOpen,
   startPassTasks,
   writePageTasks,
   type NewPageTask,
   passPlan,
   type PassOpenDeps,
+  type PassOpenWithCopyDeps,
   type PassOpened,
   type PassOpenInput,
   type PassPageWait,
@@ -58,7 +65,13 @@ export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-p
 export { taskChangedFiles } from './task-changed-files';
 export { noteLines, pageScreensOf, pictureNotes, picturePlan } from './pr-pictures';
 export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
-export { answerPassMoveCard, resumePassSettles, subscribePassSettles } from './pass-settle';
+export {
+  answerPassRetargetCard,
+  queuePassSettle,
+  resumePassSettles,
+  settleClosedPass,
+  subscribePassSettles,
+} from './pass-settle';
 export { createFailedRestarts } from './restart';
 export { CopyJournalMissingError, copyIdForBatch } from './copy-id';
 export { finalCheck, stepCheck } from './local-check';
@@ -71,7 +84,11 @@ export {
   heldLandingOf,
 } from './watchpoint-hold';
 export { createShipper, type Shipper } from './ship';
-export { hasOpenWaitCard, raiseWaitCard } from './copy-landing-cards';
+export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landing-cards';
+export { attributeFolderEdits } from './folder-edits';
+export { afterPassLanding } from './pass-landed';
+export { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from './pass-follow-on';
+export { generatedIn } from './worktree-generated';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';
@@ -116,15 +133,16 @@ export {
   checkoutOf,
   claimScopeOf,
   claimScopeOfBatch,
-  lanesInProjectCheckout,
   projectAtCheckout,
 } from './checkout';
 export { createWorktreeDependencies } from './worktree-dependencies';
 export { createNodeModulesTemplates, templatesRoot } from './node-modules-template';
 export { createWorktreeGenerators } from './worktree-generated';
-export { createCopyTeardown } from './copy-teardown-run';
+export { createCopyTeardown, type CopyTeardown } from './copy-teardown-run';
+export { seedDirs } from './worktree-seed';
 export { createDevMigrate, DEV_MIGRATE_TIMEOUT_MS } from './dev-migrate';
 export { readPnpmVersion, resolvePnpm } from './pnpm-binary';
+export { readPnpmPin } from './pnpm-pin';
 export {
   applySkippedChoice,
   closeFinishedSkippedCards,
