@@ -174,7 +174,7 @@ export function NewTaskForm({
                 <Text size="sm">
                   The parts of the project this task may change. 10db keeps the agent's edits inside
                   them, and runs tasks in different areas at the same time. Left empty, 10db picks
-                  them from what you write.
+                  the area from what you write.
                 </Text>
               </LabelWithHelp>
               <MultiSelect
