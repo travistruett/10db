@@ -16,6 +16,7 @@ const PUBLIC_RESEARCH = [
   '2026-11-18-runner-and-delivery-test-merges.md',
   '2026-11-29-lane-calls-per-task.md',
   '2026-11-29-lane-starting-context.md',
+  '2026-11-30-lane-prompt-cache-ttl.md',
   'delivery-test-timings.md',
   'external-research.md',
   'external-research-recheck.md',
