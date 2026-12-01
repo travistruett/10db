@@ -17,3 +17,6 @@ API.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
 - The CLI never prints the app's `ui-token`.
+- `httpApi` sends `x-10db-answerer: agent` with the skill's version on every call. It holds the window's token,
+  so the daemon reads a call carrying the skill's version as an agent's whatever else it says
+  (`apps/daemon/src/api/answerer.ts`).

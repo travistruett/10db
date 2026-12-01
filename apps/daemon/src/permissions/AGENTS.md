@@ -1,3 +1,5 @@
 # apps/daemon/src/permissions
 
+- `isReadTool` (Read, Grep, Glob, LS) is the one list of read tools: the broker and the Inbox's delegation read it.
+  `SECRET_READ_KEY` marks a Read card for the checkout's secret, which only the builder answers.
 - `permissions/network-hosts.ts` is the builder's way to allow a project's hosts ahead of a card: the same project-wide `SandboxNetworkAccess` rules, checked through `storableRule`, and refusing loopback and over-broad patterns (`decisions/2026-10-29-project-network-hosts.md`).
