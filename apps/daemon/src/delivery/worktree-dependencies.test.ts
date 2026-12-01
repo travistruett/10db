@@ -895,13 +895,13 @@ describe('the lockfile a frozen install is given', () => {
     expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
   });
 
-  it('restores a lockfile the install replaced with a link, and writes nothing through it', () => {
+  it('restores a lockfile the install replaced with a link, and writes nothing through it', async () => {
     const dir = join(tmp.path, 'linked');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
     const outside = join(tmp.path, 'outside.txt');
     writeFileSync(outside, 'not the daemon to write\n');
-    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), async () => {
+    await withoutPnpmfileChecksum(dir, join(tmp.path, 'linked-backup'), () => {
       rmSync(join(dir, 'pnpm-lock.yaml'));
       symlinkSync(outside, join(dir, 'pnpm-lock.yaml'));
       return Promise.resolve();
