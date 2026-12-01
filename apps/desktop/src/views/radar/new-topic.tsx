@@ -77,11 +77,6 @@ function Loaded({
   const blank = values.objective.trim() === '' && values.sources.length === 0;
   const name = values.name.trim();
 
-  /** What is typed but not yet sent goes first, so a button never acts on an older draft. */
-  const settle = async (): Promise<void> => {
-    await form.settled();
-    await form.saveAll();
-  };
   return (
     <PinnedBarPage
       bar={
@@ -97,7 +92,8 @@ function Loaded({
             setConfirming(true);
           }}
           onRun={() => {
-            void settle().then(() => {
+            void form.flush().then((ok) => {
+              if (!ok) return;
               run.mutate(undefined, {
                 onSuccess: (started) => {
                   setRunId(started.id);
@@ -107,8 +103,8 @@ function Loaded({
             });
           }}
           onSave={() => {
-            void settle().then(() => {
-              if (!form.check()) return;
+            void form.flush().then((ok) => {
+              if (!ok || !form.check()) return;
               save.mutate(undefined, {
                 onSuccess: (saved) => {
                   void navigate({

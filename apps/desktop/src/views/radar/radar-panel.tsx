@@ -266,8 +266,24 @@ export function RadarPanel({
     );
   };
 
-  const acrossTopics = shownTopics.filter((t) => onlyProjectOf(t.projects) === null);
-  const acrossRuns = oneOffs.filter((run) => runProject(run) === null);
+  // Work whose projects are all archived has no folder of its own, so it can still be paused or deleted.
+  const known = new Set<ProjectId>(projects.map((p) => p.id));
+  const archivedTopic = (t: ResearchTopicDto): boolean =>
+    projects.length > 0 &&
+    !('all' in t.projects) &&
+    t.projects.ids.length > 0 &&
+    t.projects.ids.every((id) => !known.has(id));
+  const archivedRun = (run: ResearchRunDto): boolean =>
+    projects.length > 0 &&
+    !run.allProjects &&
+    run.projectIds.length > 0 &&
+    run.projectIds.every((id) => !known.has(id));
+  const acrossTopics = shownTopics.filter(
+    (t) => onlyProjectOf(t.projects) === null && !archivedTopic(t),
+  );
+  const acrossRuns = oneOffs.filter((run) => runProject(run) === null && !archivedRun(run));
+  const archivedTopics = shownTopics.filter(archivedTopic);
+  const archivedRuns = oneOffs.filter(archivedRun);
   const folders = projects.map((project) =>
     folder(
       project.id,
@@ -335,6 +351,9 @@ export function RadarPanel({
           ? null
           : folder(ACROSS, 'Across projects', acrossTopics, acrossRuns, undefined)}
         {folders}
+        {archivedTopics.length === 0 && archivedRuns.length === 0
+          ? null
+          : folder('archived', 'Archived projects', archivedTopics, archivedRuns, undefined)}
         {matches.length === 0 ? null : (
           <>
             <div className={classes['group']}>In reports</div>

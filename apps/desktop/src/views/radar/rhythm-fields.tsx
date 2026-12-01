@@ -39,7 +39,6 @@ interface FieldProps {
   /** The rhythm changed; `commit` says the change is whole (a pick) and a draft may save it now. */
   readonly onChange: (next: TopicRhythm, commit: boolean) => void;
   readonly onLeave: () => void;
-  readonly error: string | undefined;
 }
 
 function TimeField({
@@ -70,7 +69,7 @@ function ScheduleFields({
   rhythm,
   onChange,
   onLeave,
-}: Omit<FieldProps, 'rhythm' | 'error'> & {
+}: Omit<FieldProps, 'rhythm'> & {
   readonly rhythm: Exclude<TopicRhythm, ReleaseRhythm>;
 }) {
   const weekly = rhythm.every === TopicEvery.Weekly || rhythm.every === TopicEvery.TwoWeeks;
@@ -137,7 +136,7 @@ function ReleaseFields({
   rhythm,
   onChange,
   onLeave,
-}: Omit<FieldProps, 'rhythm' | 'error'> & { readonly rhythm: ReleaseRhythm }) {
+}: Omit<FieldProps, 'rhythm'> & { readonly rhythm: ReleaseRhythm }) {
   const watched = rhythm.release;
   return (
     <Stack gap="md">
@@ -251,7 +250,7 @@ function ReleaseFields({
 }
 
 /** When a topic runs: on a schedule, or when a release ships. */
-export function RhythmFields({ rhythm, onChange, onLeave, error }: FieldProps) {
+export function RhythmFields({ rhythm, onChange, onLeave }: FieldProps) {
   const current = rhythm ?? rhythmFor(TopicEvery.Weekly, null);
   return (
     <Stack gap="md">
@@ -276,11 +275,6 @@ export function RhythmFields({ rhythm, onChange, onLeave, error }: FieldProps) {
         <ReleaseFields rhythm={current} onChange={onChange} onLeave={onLeave} />
       ) : (
         <ScheduleFields rhythm={current} onChange={onChange} onLeave={onLeave} />
-      )}
-      {error === undefined ? null : (
-        <Text size="xs" c="red" role="alert">
-          {error}
-        </Text>
       )}
     </Stack>
   );

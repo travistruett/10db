@@ -52,6 +52,8 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
       />
       {topicId !== undefined ? (
         <TopicRoute
+          // A topic's form state and conversation start belong to it, so another topic mounts afresh.
+          key={topicId}
           topicId={topicId}
           projects={list}
           project={project ?? railProject?.id ?? null}

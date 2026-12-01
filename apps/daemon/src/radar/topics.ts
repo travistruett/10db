@@ -87,7 +87,7 @@ export interface RadarTopicsDeps {
   readonly log: Logger;
   readonly timeZone: string;
   readonly runs: Pick<RadarRuns, 'begin'>;
-  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'archive'>;
+  readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'archive' | 'get'>;
   readonly ceiling: Pick<AutoCeiling, 'reached'>;
   readonly inbox: Pick<InboxService, 'notice'>;
   /** The latest version of what an on-release topic watches. */
@@ -270,29 +270,34 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       const row = requireResearchTopic(state.db, id);
       if (row.state !== TopicState.Draft)
         throw new ConflictError('Only a draft has a conversation to start.');
-      if (row.chatId !== null) return dtoOf(id);
-      const first = projectIdsOf(row)[0];
-      if (first === undefined) throw new InvalidError('Add a project before setting up a topic.');
-      const chat = deps.chat.create({
-        projectId: first,
-        model: null,
-        tabPosition: deps.chat.open().length,
-        plan: true,
-      });
-      state.write((ctx) => {
-        setTopicChat(ctx, row.id, chat.id);
-        setChatTitle(
-          ctx,
-          chat.id,
-          row.name === '' ? 'New Topic' : `New Topic: ${row.name}`,
-          ChatTitleSource.Builder,
-        );
-      });
-      deps.chat.send(chat.conversationId, {
-        text: topicDraftFirstMessage(row.id),
-        mentions: [],
-        pictures: [],
-      });
+      let chat = row.chatId === null ? null : deps.chat.get(row.chatId);
+      if (chat === null) {
+        const first = projectIdsOf(row)[0];
+        if (first === undefined) throw new InvalidError('Add a project before setting up a topic.');
+        const created = deps.chat.create({
+          projectId: first,
+          model: null,
+          tabPosition: deps.chat.open().length,
+          plan: true,
+        });
+        state.write((ctx) => {
+          setTopicChat(ctx, row.id, created.id);
+          setChatTitle(
+            ctx,
+            created.id,
+            row.name === '' ? 'New Topic' : `New Topic: ${row.name}`,
+            ChatTitleSource.Builder,
+          );
+        });
+        chat = created;
+      }
+      // A chat that has never had a message (the first send threw) gets its setup message on the retry.
+      if (chat.lastActivityAt === null)
+        deps.chat.send(chat.conversationId, {
+          text: topicDraftFirstMessage(row.id),
+          mentions: [],
+          pictures: [],
+        });
       return dtoOf(id);
     },
 

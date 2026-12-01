@@ -44,7 +44,7 @@ export function valuesOf(topic: ResearchTopicDto): BriefValues {
   };
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * What a patch must send to turn `before` into `after`: only the fields that differ. A field the daemon

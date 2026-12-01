@@ -4,6 +4,10 @@ import { ActionIcon, Group, Input, Select, Stack, TagsInput, TextInput } from '@
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { Button } from '@mantine/core';
 
+/** The most the daemon keeps of each list. */
+const SOURCES_MAX = 30;
+const MEASURES_MAX = 20;
+
 const KINDS = [
   { value: TopicSourceKind.Primary, label: 'Primary' },
   { value: TopicSourceKind.Lead, label: 'Lead' },
@@ -89,6 +93,7 @@ export function SourcesField({
           variant="subtle"
           size="compact-sm"
           style={{ alignSelf: 'flex-start' }}
+          disabled={sources.length >= SOURCES_MAX}
           leftSection={<IconPlus size={14} stroke={1.5} />}
           onClick={() => {
             onChange([...sources, { url: '', kind: TopicSourceKind.Lead }], false);
@@ -106,12 +111,15 @@ export function TagsField({
   label,
   placeholder,
   maxLength,
+  maxTags,
   value,
   onChange,
 }: {
   readonly label: string;
   readonly placeholder: string;
   readonly maxLength: number;
+  /** The most entries the topic holds. */
+  readonly maxTags: number;
   readonly value: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
 }) {
@@ -121,6 +129,7 @@ export function TagsField({
       size="sm"
       placeholder={placeholder}
       maxLength={maxLength}
+      maxTags={maxTags}
       splitChars={[]}
       acceptValueOnBlur
       value={[...value]}
@@ -183,6 +192,7 @@ export function MeasuresField({
           variant="subtle"
           size="compact-sm"
           style={{ alignSelf: 'flex-start' }}
+          disabled={measures.length >= MEASURES_MAX}
           leftSection={<IconPlus size={14} stroke={1.5} />}
           onClick={() => {
             onChange([...measures, ''], false);

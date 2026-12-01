@@ -7,6 +7,7 @@ import {
   NumberInput,
   SegmentedControl,
   Stack,
+  Text,
   Textarea,
   TextInput,
 } from '@mantine/core';
@@ -39,6 +40,11 @@ function Field({
   return (
     <Box className={classes['field']} data-changed={form.changed.has(name) ? '' : undefined}>
       {children}
+      {form.problems[name] === undefined ? null : (
+        <Text size="xs" c="red" mt={4} role="alert">
+          {form.problems[name]}
+        </Text>
+      )}
     </Box>
   );
 }
@@ -68,7 +74,6 @@ export function TopicFormFields({
             placeholder="Short lane prompts"
             maxLength={80}
             value={values.name}
-            error={form.problems.name}
             onChange={(event) => {
               form.update('name', event.currentTarget.value);
             }}
@@ -90,7 +95,6 @@ export function TopicFormFields({
             maxLength={2000}
             placeholder={OBJECTIVE_PLACEHOLDER}
             value={values.objective}
-            error={form.problems.objective}
             onChange={(event) => {
               form.update('objective', event.currentTarget.value);
             }}
@@ -103,7 +107,6 @@ export function TopicFormFields({
           <Input.Wrapper
             label="Projects"
             description="Each run reads these projects’ code, instructions, goals and open tasks."
-            error={form.problems.projects}
           >
             <Box mt={4}>
               <ProjectsField
@@ -123,7 +126,6 @@ export function TopicFormFields({
         <Field form={form} name="rhythm">
           <RhythmFields
             rhythm={values.rhythm}
-            error={form.problems.rhythm}
             onChange={(next, commit) => {
               form.update('rhythm', next, commit);
             }}
@@ -151,6 +153,7 @@ export function TopicFormFields({
             label="Read first"
             placeholder="A file or folder in the project"
             maxLength={500}
+            maxTags={30}
             value={values.reads}
             onChange={(next) => {
               form.update('reads', next, true);
@@ -162,6 +165,7 @@ export function TopicFormFields({
             label="Leave alone"
             placeholder="Anything the run should not report on"
             maxLength={300}
+            maxTags={20}
             value={values.exclusions}
             onChange={(next) => {
               form.update('exclusions', next, true);

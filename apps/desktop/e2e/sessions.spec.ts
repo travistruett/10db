@@ -1222,8 +1222,12 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page
     .getByRole('textbox', { name: 'What do you want to stay on top of?' })
     .fill('Lane prompts stay short and cheap');
+  // A saved edit shows the time the draft was saved; the status holds a value that only a patch could set.
   await name.focus();
-  await expect(page.getByText(/^Draft saved · /)).toBeVisible();
+  await expect
+    .poll(async () => (await request.get(`${daemonUrl}/radar/topics`, { headers: auth })).text())
+    .toContain('Lane prompts stay short and cheap');
+  await expect(page.getByText(/^Draft saved · \d/)).toBeVisible();
   await scan(page, [1280, 480], 'New Topic');
 
   // Save Topic checks what is needed and saves; the page becomes the topic's, with its status and facts.
