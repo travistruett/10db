@@ -1,7 +1,7 @@
 # apps/daemon/src/pictures
 
 - `pictures/`'s browser (`decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md`): only
-  `pictures/playwright.ts`, `pictures/playwright-camera.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
+  `pictures/playwright.ts`, `pictures/playwright-camera.ts`, `pictures/story-player.ts` and `lane-browser/playwright-driver.ts` touch `playwright-core`, and only `playwright.ts`
   loads it at runtime (a dynamic import). The browser is Chrome for Testing's headless shell at `BROWSER_PIN`
   (`browser-pin.ts`), which must be the build the pinned `playwright-core`'s `browsers.json` names (a test fails
   when they part); it is fetched, checked and locked down by `environment/pinned-install.ts` (`PinnedRelease`,
@@ -58,6 +58,14 @@
   with `prPictures`), a finished task's pair in its Linear `ended` comment (`linear/reporter-pictures.ts`) and a `lane` screen taken by a lane's own browser, which goes to that
   session's model as an image block when it fits the account's limits
   (`decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`).
+- The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
+  storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
+  again) and run by `runSteps` under 20 s for the steps and 5 s an action. Each step finds one element by role, label, text or
+  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on a `keptRoute` page area
+  (`landedRoute`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text; else `Flagged`).
+  A replay then draws a zoomed frame per step with `showOverlay` (outline, caption bar as escaped text) and the result frame
+  first; a step's `why` is a `StoryFailure` key, never an error message, target or page text (the message is logged, masked).
+  Four files may touch `playwright-core`: this is the fourth.
 - The sign-in check (`sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
   Settings › App Preview's Check Sign-In): the dev login is a contract (it creates its fictional user if missing, runs
   only against the dev database, is safe to repeat and prints one sign-in URL or path), so it is checked and not trusted.

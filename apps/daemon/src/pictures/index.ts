@@ -1,4 +1,13 @@
-export type { BrowserStatus, DrawInput, PageCamera, ShootInput, Shot } from './camera';
+export type {
+  BrowserStatus,
+  DrawInput,
+  PageCamera,
+  ShootInput,
+  Shot,
+  StoryFrame,
+  StoryInput,
+  StoryPlay,
+} from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
 export type { Pictures, PicturesOutlook } from './pictures';
 export { MISSED_AFTER_MS, startPictures } from './pictures';
