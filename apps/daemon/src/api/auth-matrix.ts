@@ -20,6 +20,8 @@ export const Credential = {
   Render: 'render',
   Device: 'device',
   Ticket: 'ticket',
+  /** The 10db-task skill's own token: the API on the main listener, as an agent. */
+  AgentSkill: 'agent_skill',
   /** A bearer that is none of 10db's: an MCP session token, a stale or foreign token. */
   Unknown: 'unknown',
 } as const;
@@ -58,6 +60,7 @@ const every = (verdict: AuthVerdict): Row => ({
   [Credential.Render]: verdict,
   [Credential.Device]: verdict,
   [Credential.Ticket]: verdict,
+  [Credential.AgentSkill]: verdict,
   [Credential.Unknown]: verdict,
 });
 const pass = (...credentials: Credential[]): Row =>
@@ -73,7 +76,12 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
     [RouteClass.Ticket]: pass(Credential.Ui, Credential.DevUi),
     [RouteClass.Pair]: every(AuthVerdict.NotFound),
     [RouteClass.AppStatic]: every(AuthVerdict.NotFound),
-    [RouteClass.Api]: pass(Credential.Ui, Credential.DevUi, Credential.Render),
+    [RouteClass.Api]: pass(
+      Credential.Ui,
+      Credential.DevUi,
+      Credential.Render,
+      Credential.AgentSkill,
+    ),
   },
   [Listener.Share]: {
     [RouteClass.Health]: every(AuthVerdict.Pass),

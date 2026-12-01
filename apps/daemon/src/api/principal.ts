@@ -7,6 +7,8 @@ export type Principal =
   | { readonly kind: 'dev_ui' }
   | { readonly kind: 'render' }
   | { readonly kind: 'device'; readonly deviceId: DeviceId }
+  /** The 10db-task skill, run by an agent: never the builder. */
+  | { readonly kind: 'agent_skill' }
   | { readonly kind: 'none' };
 
 /** The builder's own clients: the 10db window on this Mac, or a paired device. */
@@ -22,6 +24,7 @@ export function ticketScopeOf(p: Principal): TicketScope | null {
     case 'dev_ui':
       return TicketScope.DevUi;
     case 'render':
+    case 'agent_skill':
     case 'none':
       return null;
   }

@@ -11,6 +11,7 @@ import { devUiMayRead } from '../screens';
 import { createApp, MAX_BODY_BYTES } from './app';
 
 const TOKEN = 'ui-token-for-tests';
+const SKILL_TOKEN = 'agent-skill-token-for-tests';
 const startedAt = new Date('2026-10-13T12:00:00.000Z');
 
 import type { Tickets } from '../devices';
@@ -34,6 +35,7 @@ function app(
     startedAt,
     allowedOrigins: ['http://localhost:1420'],
     token: TOKEN,
+    agentSkillToken: SKILL_TOKEN,
     services,
     upgradeWebSocket: noUpgrade,
     mcp: () => Promise.resolve(new Response('mcp')),
@@ -73,9 +75,19 @@ describe('who answered a card', () => {
     expect(await answeredAs({})).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Rule })).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder })).toBe(Answerer.Builder);
-    // The skill reads the window's token: its call is an agent's whatever header it sends.
+  });
+
+  it("records the skill's token as an agent whatever headers it sends", async () => {
+    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    expect(await answeredAs({ ...skill, [ANSWERER_HEADER]: Answerer.Builder })).toBe(
+      Answerer.Agent,
+    );
     expect(
-      await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' }),
+      await answeredAs({
+        ...skill,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        [SKILL_VERSION_HEADER]: 'any',
+      }),
     ).toBe(Answerer.Agent);
   });
 
@@ -95,7 +107,12 @@ describe('who answered a card', () => {
       });
     expect((await put({})).status).toBe(403);
     expect(
-      (await put({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' })).status,
+      (
+        await put({
+          Authorization: `Bearer ${SKILL_TOKEN}`,
+          [ANSWERER_HEADER]: Answerer.Builder,
+        })
+      ).status,
     ).toBe(403);
     expect(reached).toBe(0);
     expect((await put({ [ANSWERER_HEADER]: Answerer.Builder })).status).toBe(200);

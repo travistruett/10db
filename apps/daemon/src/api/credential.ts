@@ -9,6 +9,8 @@ import type { ApiEnv } from './request-context';
 
 export interface CredentialDeps {
   readonly uiToken: string;
+  /** The 10db-task skill's token; absent, no bearer is the skill's. */
+  readonly agentSkillToken?: string;
   readonly devUi?: { readonly token: string };
   readonly screens?: { tokenValid(token: string): boolean };
   readonly devices: {
@@ -87,6 +89,12 @@ export function credentialMiddleware(deps: CredentialDeps): MiddlewareHandler<Ap
     }
     if (sameToken(bearer, deps.uiToken))
       return { credential: Credential.Ui, principal: { kind: 'this_mac' }, ticketOwner: null };
+    if (deps.agentSkillToken !== undefined && sameToken(bearer, deps.agentSkillToken))
+      return {
+        credential: Credential.AgentSkill,
+        principal: { kind: 'agent_skill' },
+        ticketOwner: null,
+      };
     if (deps.devUi !== undefined && sameToken(bearer, deps.devUi.token))
       return { credential: Credential.DevUi, principal: { kind: 'dev_ui' }, ticketOwner: null };
     if (deps.screens?.tokenValid(bearer) === true)
