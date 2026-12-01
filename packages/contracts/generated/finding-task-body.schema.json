@@ -28,10 +28,7 @@
     }
   },
   "required": [
-    "projectId",
-    "title",
-    "criteria",
-    "area"
+    "projectId"
   ],
   "additionalProperties": false
 }

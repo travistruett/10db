@@ -116,6 +116,9 @@ export function toResearchRunDto(
       watch: count(FindingVerdict.Watch),
       open: findings.filter((f) => f.state === FindingState.Open).length,
     },
+    openActTry: findings.filter(
+      (f) => f.state === FindingState.Open && f.verdict !== FindingVerdict.Watch,
+    ).length,
     sourcesRead: new Set(findings.flatMap((f) => f.sources.map((s) => s.url))).size,
   };
 }
@@ -364,20 +367,40 @@ export function triageResearchFinding(
   triage: FindingTriage,
 ): ResearchFindingRow {
   const finding = requireResearchFinding(w.tx, id);
-  if (finding.state !== FindingState.Open)
+  if (finding.state !== FindingState.Open && finding.state !== FindingState.Discussing)
     throw new ConflictError('This finding has already been acted on');
   const row = w.tx
     .update(schema.researchFindings)
     .set({
       state: triage.state,
-      taskId: 'taskId' in triage ? triage.taskId : null,
-      decisionId: 'decisionId' in triage ? triage.decisionId : null,
-      principleId: 'principleId' in triage ? triage.principleId : null,
-      chatId: 'chatId' in triage ? triage.chatId : null,
-      reopenWhen: 'reopenWhen' in triage ? triage.reopenWhen : null,
+      // Only what this action made is written; links from an earlier action stay for history.
+      ...('taskId' in triage ? { taskId: triage.taskId } : {}),
+      ...('decisionId' in triage
+        ? { decisionId: triage.decisionId, reopenWhen: triage.reopenWhen }
+        : {}),
+      ...('principleId' in triage ? { principleId: triage.principleId } : {}),
+      ...('chatId' in triage ? { chatId: triage.chatId } : {}),
       actedAt: w.now,
       updatedAt: w.now,
     })
+    .where(eq(schema.researchFindings.id, id))
+    .returning()
+    .get();
+  emitFinding(w, row);
+  emitRun(w, row.runId);
+  return row;
+}
+
+/**
+ * Moves a triaged finding back to open. The task, decision or principle it made stays, and the finding keeps
+ * its links for history; only its state changes.
+ */
+export function reopenResearchFinding(w: WriteContext, id: ResearchFindingId): ResearchFindingRow {
+  const finding = requireResearchFinding(w.tx, id);
+  if (finding.state === FindingState.Open) throw new ConflictError('This finding is already open');
+  const row = w.tx
+    .update(schema.researchFindings)
+    .set({ state: FindingState.Open, updatedAt: w.now })
     .where(eq(schema.researchFindings.id, id))
     .returning()
     .get();

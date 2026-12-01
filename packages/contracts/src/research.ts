@@ -212,6 +212,8 @@ export const ResearchRunDto = z.strictObject({
   /** What the report header says about the run's reach; null when it had full web search. */
   searchNote: z.string().nullable(),
   tally: ReportTally,
+  /** Act and Try findings not yet triaged: what Ready to Read counts. */
+  openActTry: z.int().nonnegative(),
   /** How many distinct sources the findings cite. */
   sourcesRead: z.int().nonnegative(),
 });
@@ -258,20 +260,12 @@ export type ResearchRunListDto = z.infer<typeof ResearchRunListDto>;
 /** `POST /radar/findings/:id/task`. */
 export const FindingTaskBody = z.strictObject({
   projectId: ProjectId,
-  title: Text(200),
-  criteria: z.array(Text(500)).min(1).max(20),
-  area: Text(100),
+  /** Each defaults from the finding (`findingTaskDefaults`) when left out. */
+  title: Text(200).optional(),
+  criteria: z.array(Text(500)).min(1).max(20).optional(),
+  area: Text(100).optional(),
 });
 export type FindingTaskBody = z.infer<typeof FindingTaskBody>;
-
-/** `GET /radar/findings/:id/task-defaults?projectId=`: what the Make a Task dialog starts with. */
-export const FindingTaskDefaultsDto = z.strictObject({
-  projectId: ProjectId,
-  title: z.string(),
-  criteria: z.array(z.string()),
-  area: z.string(),
-});
-export type FindingTaskDefaultsDto = z.infer<typeof FindingTaskDefaultsDto>;
 
 /** `POST /radar/findings/:id/not-doing`. */
 export const FindingNotDoingBody = z.strictObject({

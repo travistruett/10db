@@ -261,6 +261,11 @@
             ],
             "additionalProperties": false
           },
+          "openActTry": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "sourcesRead": {
             "type": "integer",
             "minimum": 0,
@@ -287,6 +292,7 @@
           "tokens",
           "searchNote",
           "tally",
+          "openActTry",
           "sourcesRead"
         ],
         "additionalProperties": false
