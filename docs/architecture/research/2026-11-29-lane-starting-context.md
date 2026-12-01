@@ -439,6 +439,25 @@ What the test can't show is a card the builder approved: a Workflow, SendMessage
 web call with Web off, that ran last week because the builder said yes to that one call. An unattended lane
 has nobody to say yes, so there it never ran.
 
+### Every tool a lane called is still offered to its role
+
+Each role's starting list is every built-in minus `laneRefusedTools` for that step. Below is what each role
+loses, why no lane of that role could have used it unasked, and what the counts show. The one-day counts are
+from the "Built-in calls by role" table above. An approved card would show there as a call, and none does.
+
+| Role (step)        | Left out                                                                         | The guard's answer on that step, so the lane could not use it unasked | Calls in one day | Every tool the role called is still offered                           |
+| ------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------: | --------------------------------------------------------------------- |
+| implement (edit)   | Workflow, SendMessage, ListAgents; WebSearch, WebFetch with Web off              | a card for each                                                       |                0 | yes: it called Agent, Bash, Edit, Glob, Grep, Read, ToolSearch, Write |
+| plan (read-only)   | the above, and Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode, ExitPlanMode | refused (writes and plan mode), a card (the rest)                     |                0 | yes: it called Agent, Bash, Glob, Grep, Read, Skill, ToolSearch       |
+| review (read-only) | the same as plan                                                                 | the same as plan                                                      |                0 | yes: it called Bash, Glob, Grep, Read, Skill                          |
+
+Two mechanisms hold this past the one day the counts cover. The guard test (`guard/pre-tool-use.test.ts`,
+"never allows, on its own word, a tool the lane starts without") fails if a listed name is one the guard
+would let a role run unasked. `rules.test.ts` pins the read-only list (every role but implement is read-only, `routing/plan-steps.ts`)
+and keeps ToolSearch and Skill on every step. A name a role uses can only be
+added to its list if both tests are changed. The seven-day count below is the last check: if it names a
+refused tool some role called, that name comes off that role's list in `laneRefusedTools`.
+
 ### What is measured, and what a seven-day run still owes
 
 The script measures each name and setting on its own against the sandboxed lane, then the read-only
