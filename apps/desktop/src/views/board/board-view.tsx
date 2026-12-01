@@ -249,7 +249,7 @@ function BoardColumns({
     setChoice({ id });
     // The builder has already answered Discard, but the drawer reports its edits until it unmounts: clear them
     // so the URL change below is not held by the router a second time.
-    guard.setDirty(false);
+    guard.clear();
     // A drawer the link opened keeps the link in step, so a reload does not reopen a task the builder closed.
     if (linkedId !== null)
       void navigate({
