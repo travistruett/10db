@@ -606,21 +606,56 @@ describe('runner', () => {
     expect(check).toMatchObject({ kind: 'gate', command: 'true', exitCode: 0 });
   });
 
-  it('runs the full gate once after the last implement step of a Commit Directly task, before its review or Done, and a failing gate sends it back as a fix', async () => {
+  const verdict = (opId: string, given: 'approve' | 'reject') => ({
+    do: 'mcp' as const,
+    tool: 'complete_step',
+    args: {
+      opId,
+      summary: given === 'approve' ? 'Looks right.' : '1. The empty state has no test.',
+      verdict: given,
+    },
+  });
+
+  it('runs the full gate of a Commit Directly task once, after the review that passes, never before a review that sends the work back', async () => {
+    const gate = 'echo FULL-GATE-RAN';
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), commit('op-once-1', ['src/api/a.txt']), turn],
+          [verdict('op-once-2', 'reject'), turn],
+          [write('src/api/b.txt'), commit('op-once-3', ['src/api/b.txt']), turn],
+          [verdict('op-once-4', 'approve'), turn],
+        ],
+      },
+      { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    // The rejection's rework runs in the review's launch, and its check queues the review again.
+    for (let round = 0; round < 2; round += 1) {
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
+    }
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).state).toBe('DONE');
+    const checks = listEvidence(engine.store.db, workstream.id).filter((e) => e.kind === 'gate');
+    expect(checks.map((check) => [check.command, check.exitCode])).toEqual([
+      ['true', 0],
+      ['true', 0],
+      [gate, 0],
+    ]);
+  });
+
+  it('sends a Commit Directly task whose full gate fails after its review back to implement with the output, and it is Done only once the full gate passes', async () => {
     const gate = 'test -f src/api/fixed.txt || { echo FULL-GATE-MISSING; exit 2; }';
     engine = await createTestEngine(
       {
         Alpha: [
           [write('src/api/a.txt'), commit('op-full-1', ['src/api/a.txt']), turn],
-          [write('src/api/fixed.txt'), commit('op-full-2', ['src/api/fixed.txt']), turn],
-          [
-            {
-              do: 'mcp' as const,
-              tool: 'complete_step',
-              args: { opId: 'op-full-3', summary: 'Looks right.', verdict: 'approve' },
-            },
-            turn,
-          ],
+          [verdict('op-full-2', 'approve'), turn],
+          [write('src/api/fixed.txt'), commit('op-full-3', ['src/api/fixed.txt']), turn],
+          [verdict('op-full-4', 'approve'), turn],
         ],
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
@@ -628,16 +663,22 @@ describe('runner', () => {
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
-    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'fix' } });
-
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     engine.launch(workstream.id);
     await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      stepIndex: 0,
+      nextAction: { kind: 'fix' },
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(engine.adapter.prompts[2]?.prompt).toContain('FULL-GATE-MISSING');
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('DONE');
-    expect(engine.adapter.prompts[1]?.prompt).toContain('FULL-GATE-MISSING');
-    const checks = listEvidence(engine.store.db, workstream.id);
+    const checks = listEvidence(engine.store.db, workstream.id).filter((e) => e.kind === 'gate');
     expect(checks.map((check) => [check.command, check.exitCode])).toEqual([
       ['true', 0],
       [gate, 2],
