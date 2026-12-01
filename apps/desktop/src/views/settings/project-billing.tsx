@@ -234,9 +234,10 @@ function AutoCeilingToday({ projectId }: { readonly projectId: ProjectId }) {
           : ''}
       </Text>
       <Text size="xs" c="dimmed">
-        On a plan the share is the account&apos;s whole rise while a session ran, so other use of
-        the plan then (other sessions, your own, use outside 10db) counts as 10db&apos;s: 10db stops
-        early, never late.
+        On a Claude plan the share is each session&apos;s portion of the plan&apos;s rise while it
+        ran, split among the sessions running then by the tokens they used; on a Codex plan it is
+        the whole rise. Your own use outside 10db at the same time still counts as 10db&apos;s: 10db
+        stops early, never late.
       </Text>
     </Stack>
   );

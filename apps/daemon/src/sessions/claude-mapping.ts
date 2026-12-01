@@ -3,6 +3,7 @@ import type {
   McpServerConfig,
   PermissionResult,
   SDKAssistantMessage,
+  SDKControlGetUsageResponse,
   SDKMessage,
   SDKUserMessage,
   SlashCommand,
@@ -56,6 +57,36 @@ export function modelRefusalOf(
 export function resetsAtToDate(value: number | undefined): Date | null {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return null;
   return new Date(value < MILLISECONDS_FLOOR ? value * 1_000 : value);
+}
+
+/** The plan windows Claude Code's usage answer names, in the order they are reported. */
+const PLAN_WINDOWS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'] as const;
+const PERCENT = 100;
+
+/**
+ * The plan's own meter as a `plan_usage` event, from Claude Code's usage answer; null when the plan has
+ * no limits to read (a keyed or cloud account) or no window carries a utilization from 0 to 100.
+ */
+export function planUsageOf(
+  response: Pick<SDKControlGetUsageResponse, 'rate_limits_available' | 'rate_limits'>,
+): Extract<SessionEvent, { type: 'plan_usage' }> | null {
+  const limits = response.rate_limits_available ? response.rate_limits : null;
+  if (limits === null) return null;
+  const windows = PLAN_WINDOWS.flatMap((limitType) => {
+    const read = limits[limitType];
+    const percent = read?.utilization;
+    if (read == null || percent == null || !Number.isFinite(percent)) return [];
+    if (percent < 0 || percent > PERCENT) return [];
+    const resets = read.resets_at === null ? null : new Date(read.resets_at);
+    return [
+      {
+        limitType,
+        utilization: percent / PERCENT,
+        resetsAt: resets !== null && !Number.isNaN(resets.getTime()) ? resets : null,
+      },
+    ];
+  });
+  return windows.length === 0 ? null : { type: 'plan_usage', windows };
 }
 
 /**
