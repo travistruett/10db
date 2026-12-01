@@ -950,8 +950,15 @@
     {
       "idx": 135,
       "version": "6",
-      "when": 1796102934045,
-      "tag": "0135_picture_verdicts",
+      "when": 1796101060957,
+      "tag": "0135_task_follow_up_of",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "6",
+      "when": 1796104068866,
+      "tag": "0136_picture_verdicts",
       "breakpoints": true
     }
   ]

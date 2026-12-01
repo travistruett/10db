@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9c8a7c83-b7e5-46d8-9231-d3b38ca632cf",
+  "id": "60f85235-efa1-4676-9044-2e1653306945",
   "prevId": "6b2d9bde-dd01-4bdb-be22-9e85d93f2283",
   "tables": {
     "aa_models": {
@@ -6841,13 +6841,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "ready_selector": {
-          "name": "ready_selector",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "preview_command": {
           "name": "preview_command",
           "type": "text",
@@ -11209,58 +11202,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "task_picture_verdicts": {
-      "name": "task_picture_verdicts",
-      "columns": {
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "after_id": {
-          "name": "after_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "routes": {
-          "name": "routes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "computed_at": {
-          "name": "computed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "task_picture_verdicts_task_id_tasks_id_fk": {
-          "name": "task_picture_verdicts_task_id_tasks_id_fk",
-          "tableFrom": "task_picture_verdicts",
-          "tableTo": "tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "task_screens": {
       "name": "task_screens",
       "columns": {
@@ -11354,36 +11295,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "settled": {
-          "name": "settled",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "settle_reason": {
-          "name": "settle_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "page_time": {
-          "name": "page_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "motion_cells": {
-          "name": "motion_cells",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
         },
         "url": {
           "name": "url",
@@ -11775,6 +11686,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "follow_up_of_task_id": {
+          "name": "follow_up_of_task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -11908,6 +11826,19 @@
           "tableTo": "passes",
           "columnsFrom": [
             "made_by_pass_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tasks_follow_up_of_task_id_tasks_id_fk": {
+          "name": "tasks_follow_up_of_task_id_tasks_id_fk",
+          "tableFrom": "tasks",
+          "tableTo": "tasks",
+          "columnsFrom": [
+            "follow_up_of_task_id"
           ],
           "columnsTo": [
             "id"

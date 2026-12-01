@@ -297,7 +297,7 @@ export function reporterBrief(facts: ReporterFacts): string {
           data(
             'follow-up-of',
             [
-              `This task is the follow-up 10db started to run the calls an earlier run of "${facts.followUpOf.title}" skipped, which the builder approved. The issue is that task's. Report this follow-up's outcome as the outcome of that task's work, and say which of its criteria it settled.`,
+              `This task is a follow-up of "${facts.followUpOf.title}", filed to finish that task's work: to run calls an earlier run skipped, to resolve findings left open when it shipped at its retry limit, or to meet criteria the builder sent back. The issue is that task's. Name this follow-up by its title (above) in each comment, report its outcome as the outcome of that task's work, and say which of that task's criteria it settled.`,
               facts.followUpOf.acceptanceCriteria.length === 0
                 ? null
                 : `Its acceptance criteria:\n${facts.followUpOf.acceptanceCriteria.map((c) => `- ${c}`).join('\n')}`,

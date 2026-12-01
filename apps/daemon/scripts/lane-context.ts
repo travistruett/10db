@@ -308,11 +308,16 @@ function stillLoaded(m: Measured, name: string): boolean {
 /** Read-only roles: every one but implement, which is the default team's only edit step. */
 const EDIT_ROLES: ReadonlySet<string> = new Set([StepRole.Implement]);
 
+/** A lane nobody watches, with no skipped call approved: the start these numbers measure. */
+const LANE = { attended: false, approvedTools: [] } as const;
+
 /** When a built-in is refused, in the words of the usage table; null when it never is. */
 function refusedWhen(name: string): string | null {
-  if (laneRefusedTools({ readOnly: false, webOn: true }).includes(name)) return 'every step';
-  if (laneRefusedTools({ readOnly: false, webOn: false }).includes(name)) return 'Web off';
-  if (laneRefusedTools({ readOnly: true, webOn: true }).includes(name)) return 'read-only steps';
+  if (laneRefusedTools({ readOnly: false, webOn: true, ...LANE }).includes(name))
+    return 'every step';
+  if (laneRefusedTools({ readOnly: false, webOn: false, ...LANE }).includes(name)) return 'Web off';
+  if (laneRefusedTools({ readOnly: true, webOn: true, ...LANE }).includes(name))
+    return 'read-only steps';
   return null;
 }
 
@@ -322,7 +327,7 @@ function usageRows(usage: Usage): { rows: string[]; conflicts: string[] } {
   const names = [
     ...new Set(roles.flatMap((r) => [...(usage.builtinsByRole.get(r)?.keys() ?? [])])),
   ];
-  for (const name of laneRefusedTools({ readOnly: true, webOn: false }))
+  for (const name of laneRefusedTools({ readOnly: true, webOn: false, ...LANE }))
     if (!names.includes(name)) names.push(name);
   names.sort();
   const conflicts: string[] = [];
@@ -571,7 +576,7 @@ async function main(): Promise<void> {
     );
 
     // Each refused tool and each trimmed setting on its own, then the read-only set with both.
-    const refusedSet = laneRefusedTools({ readOnly: true, webOn: false });
+    const refusedSet = laneRefusedTools({ readOnly: true, webOn: false, ...LANE });
     const variants: {
       readonly what: string;
       readonly name: string | null;
@@ -718,6 +723,8 @@ function sessionListings(home: string): Record<string, SkillListing> {
   return { ...listings, ...setupSkillOverrides(home) };
 }
 
+const MCP_TOOL_PREFIX = 'mcp__';
+
 /**
  * What turning each builder MCP server or connector off saves a call: the setup run against one with that
  * server's tools disallowed, so its deferred tool names and instructions drop out as they do in a lane.
@@ -728,10 +735,36 @@ async function serverSavings(
 ): Promise<ReadonlyMap<string, number>> {
   const savings = new Map<string, number>();
   for (const name of new Set(setup.usage.mcpTools.map((t) => t.serverName))) {
-    const without = await measure({ ...options, disallowedTools: [`mcp__${name}`] });
+    const without = await measure({ ...options, disallowedTools: [`${MCP_TOOL_PREFIX}${name}`] });
     savings.set(name, setup.input - without.input);
   }
   return savings;
+}
+
+/** A rough token count for text the token-count API doesn't see on its own; labelled "est." wherever shown. */
+const CHARS_PER_TOKEN = 4;
+
+/**
+ * What listing a server's deferred tool names costs a call, by character count. The listing spells each name
+ * in full (`mcp__<server>__<tool>`), so a bare name from the usage report is counted with its prefix.
+ */
+function nameListEstimate(m: Measured, serverName: string): number {
+  return m.usage.mcpTools
+    .filter((t) => t.serverName === serverName && t.isLoaded === false)
+    .map((t) =>
+      t.name.startsWith(MCP_TOOL_PREFIX) ? t.name : `${MCP_TOOL_PREFIX}${serverName}__${t.name}`,
+    )
+    .reduce((sum, name) => sum + Math.ceil(name.length / CHARS_PER_TOKEN), 0);
+}
+
+/**
+ * A server's saving is the measured delta when it is positive. A run that reads 0 or less saw no difference
+ * (Claude Code lists connector and deferred names after the first response, and the disallow rule has a fixed
+ * cost of its own), so it is not a saving; the name-list estimate stands beside it either way.
+ */
+function serverSavingText(m: Measured, serverName: string, delta: number | undefined): string {
+  const measured = delta !== undefined && delta > 0 ? String(delta) : 'below noise';
+  return `${measured} (name list est. ${String(nameListEstimate(m, serverName))})`;
 }
 
 function setupItems(
@@ -754,7 +787,7 @@ function setupItems(
   return [
     ...[...servers].map(
       ([name, s]) =>
-        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${String(savings.get(name) ?? 0)} | ${used(usage?.byServer, name)} |`,
+        `| MCP server ${name} | ${String(s.loaded)} loaded, ${String(s.deferred)} deferred | ${String(instructions.get(name) ?? 0)} | ${serverSavingText(m, name, savings.get(name))} | ${used(usage?.byServer, name)} |`,
     ),
     // A skill's listing is all it costs a call until it is called, so turning it off saves that.
     ...(m.usage.skills?.skillFrontmatter ?? []).map(
