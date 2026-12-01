@@ -6,7 +6,8 @@ import { ReleaseLevel, ReleaseSource, type TopicRelease } from '@10db/contracts'
 export const ReleaseAction = { Seed: 'seed', Run: 'run', None: 'none' } as const;
 export type ReleaseAction = (typeof ReleaseAction)[keyof typeof ReleaseAction];
 
-const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)/;
+/** The first major.minor.patch in a tag, so `v1.2.3` and `rust-v0.46.0` both parse. */
+const SEMVER = /(\d+)\.(\d+)\.(\d+)/;
 
 /** The biggest part of the version that differs from the last seen one; null when either is not semver. */
 function stepOf(seen: string, latest: string): ReleaseLevel | null {

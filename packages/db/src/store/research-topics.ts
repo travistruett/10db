@@ -73,6 +73,7 @@ export function toResearchTopicDto(
     nextDueAt: row.state === TopicState.Active ? row.nextDueAt : null,
     releaseSeen: row.releaseSeen,
     releaseCheckedAt: row.releaseCheckedAt,
+    releaseError: row.releaseError,
     actedOn: {
       acted: findings.filter(
         (f) => f.state !== FindingState.Open && f.state !== FindingState.Discussing,
@@ -231,7 +232,9 @@ export function patchResearchTopic(
   const row = w.tx
     .update(schema.researchTopics)
     .set({
-      ...(watchChanged ? { releaseSeen: null, releaseFrom: null, releaseCheckedAt: null } : {}),
+      ...(watchChanged
+        ? { releaseSeen: null, releaseFrom: null, releaseCheckedAt: null, releaseError: null }
+        : {}),
       ...(patch.name === undefined ? {} : { name: patch.name }),
       ...(patch.objective === undefined ? {} : { objective: patch.objective }),
       ...(patch.projects === undefined ? {} : { projects: patch.projects }),
@@ -333,18 +336,21 @@ export function advanceResearchTopic(
 }
 
 /**
- * Records an on-release check: when the feed was read and, when given, the version now seen. A topic whose
+ * Records an on-release check: when it ran, why the feed could not be read (null when it could) and, when
+ * given, the version now seen. A topic whose
  * state has changed since the check began is left alone.
  */
 export function recordReleaseCheck(
   w: WriteContext,
   id: ResearchTopicId,
-  check: { readonly seen?: string; readonly from?: string },
+  check: { readonly seen?: string; readonly from?: string; readonly error?: string },
 ): void {
   w.tx
     .update(schema.researchTopics)
     .set({
       releaseCheckedAt: w.now,
+      // A check that reads the feed clears the last failure.
+      releaseError: check.error ?? null,
       ...(check.seen === undefined ? {} : { releaseSeen: check.seen }),
       ...(check.from === undefined ? {} : { releaseFrom: check.from }),
       updatedAt: w.now,

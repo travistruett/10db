@@ -62,14 +62,20 @@ export function rhythmWords(rhythm: TopicRhythm | null): string {
   }
 }
 
-/** An on-release topic's last version seen and when its feed was read: "Last seen v1.2.3, checked 10 min ago". */
+/**
+ * An on-release topic's last check: "Last seen v1.2.3, checked 10 min ago", or why the feed could not be read:
+ * "Couldn't read the feed: <reason>, checked 10 min ago".
+ */
 export function releaseSeenWords(
-  topic: Pick<ResearchTopicDto, 'releaseSeen' | 'releaseCheckedAt'>,
+  topic: Pick<ResearchTopicDto, 'releaseSeen' | 'releaseCheckedAt' | 'releaseError'>,
   now: number,
 ): string | null {
   if (topic.releaseCheckedAt === null) return null;
+  const when = `checked ${fromNow(topic.releaseCheckedAt, now)}`;
+  if (topic.releaseError !== null)
+    return `Couldn't read the feed: ${topic.releaseError.replace(/\.$/, '')}, ${when}`;
   const seen = topic.releaseSeen === null ? 'Nothing seen yet' : `Last seen ${topic.releaseSeen}`;
-  return `${seen}, checked ${fromNow(topic.releaseCheckedAt, now)}`;
+  return `${seen}, ${when}`;
 }
 
 /** When the topic last ran, or "Never". */

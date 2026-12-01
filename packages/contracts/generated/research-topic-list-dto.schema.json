@@ -276,6 +276,12 @@
               "null"
             ]
           },
+          "releaseError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "releaseCheckedAt": {
             "anyOf": [
               {
@@ -342,6 +348,7 @@
           "lastRunAt",
           "nextDueAt",
           "releaseSeen",
+          "releaseError",
           "releaseCheckedAt",
           "actedOn",
           "chatId",

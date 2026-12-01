@@ -20,7 +20,7 @@ import {
   useSaveTopic,
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { useUnsavedGuard } from '../../shell/unsaved-guard';
+import { useUnsavedGuard, useUnsavedLabels } from '../../shell/unsaved-guard';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { FirstRunLine } from './first-run';
@@ -94,7 +94,10 @@ function Loaded({
   const [runId, setRunId] = useState<ResearchRunId | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const guard = useUnsavedGuard();
-  const [blockedBy, setBlockedBy] = useState<string | null>(null);
+  // Save Topic was pressed past an unsaved field; the reason shows only while that field is still unsaved.
+  const [pressed, setPressed] = useState(false);
+  const unsavedNow = useUnsavedLabels();
+  const blockedBy = pressed && unsavedNow.length > 0 ? unsavedNow.join(' and ') : null;
   const patch = usePatchTopic(topic.id);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
@@ -206,7 +209,7 @@ function Loaded({
               afterEdits(() => {
                 // A field left with a refused save, or one still being typed in, holds the topic back.
                 const unsaved = guard.unsavedLabels();
-                setBlockedBy(unsaved.length === 0 ? null : unsaved.join(' and '));
+                setPressed(unsaved.length > 0);
                 if (unsaved.length > 0) return;
                 save.mutate(undefined, {
                   onSuccess: (saved) => {

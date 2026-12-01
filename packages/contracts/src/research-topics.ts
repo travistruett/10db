@@ -209,7 +209,9 @@ export const ResearchTopicDto = z.strictObject({
   nextDueAt: z.iso.datetime().nullable(),
   /** An on-release topic's last version seen (run on, or recorded as the starting point); null until checked. */
   releaseSeen: z.string().nullable(),
-  /** When an on-release topic's feed was last read; null until then. */
+  /** Why the last check could not read the feed; null when it could. */
+  releaseError: z.string().nullable(),
+  /** When an on-release topic's feed was last checked, read or not; null until then. */
   releaseCheckedAt: z.iso.datetime().nullable(),
   /** Findings acted on over findings shown, across the topic's reports. */
   actedOn: TopicActedOn,

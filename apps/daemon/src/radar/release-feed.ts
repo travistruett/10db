@@ -20,14 +20,20 @@ const NpmLatest = z.object({ version: Version });
 /** The version of a GitHub `releases/latest` body. */
 export function parseGithubLatest(body: unknown): string {
   const parsed = GithubLatest.safeParse(body);
-  if (!parsed.success) throw new ReleaseFeedError('GitHub did not name a usable release tag.');
+  if (!parsed.success)
+    throw new ReleaseFeedError(
+      'GitHub’s latest release tag is not a plain version (letters, digits and . + _ -).',
+    );
   return parsed.data.tag_name;
 }
 
 /** The version of an npm registry `/latest` body. */
 export function parseNpmLatest(body: unknown): string {
   const parsed = NpmLatest.safeParse(body);
-  if (!parsed.success) throw new ReleaseFeedError('npm did not name a usable version.');
+  if (!parsed.success)
+    throw new ReleaseFeedError(
+      'npm’s latest version is not a plain version (letters, digits and . + _ -).',
+    );
   return parsed.data.version;
 }
 
@@ -51,6 +57,12 @@ export function createReleaseFeed(fetchImpl: typeof fetch = outboundFetch): Rele
         cause: error,
       });
     }
+    if (response.status === 404)
+      throw new ReleaseFeedError(
+        github
+          ? `${release.name} has no latest release on GitHub (404): check the name, and that it publishes releases, not only tags.`
+          : `${release.name} was not found on npm (404): check the name.`,
+      );
     if (!response.ok)
       throw new ReleaseFeedError(`The ${release.source} feed answered ${String(response.status)}.`);
     // zod checks the shape of the untrusted body just below.

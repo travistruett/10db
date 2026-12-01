@@ -1,6 +1,13 @@
 import { Button, Group, Modal } from '@mantine/core';
 import { useBlocker } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { DirtyReporters } from './dirty-reporters';
 
 /** What a view with edits in progress tells the frame, and how anything that would discard them asks first. */
@@ -9,13 +16,21 @@ export interface UnsavedGuard {
   readonly setDirty: (token: object, dirty: boolean, label?: string) => void;
   /** The names of the views holding unsaved edits right now, for a button that must not go past them. */
   readonly unsavedLabels: () => readonly string[];
+  /** For `useSyncExternalStore`: the unsaved names, and a way to hear when they change. */
+  readonly watchUnsaved: {
+    readonly subscribe: (listener: () => void) => () => void;
+    readonly current: () => readonly string[];
+  };
   /** Runs `proceed` at once when nothing is unsaved; otherwise asks the builder first. */
   readonly attempt: (proceed: () => void) => void;
 }
 
+const NONE: readonly string[] = [];
+
 const NO_GUARD: UnsavedGuard = {
   setDirty: () => undefined,
   unsavedLabels: () => [],
+  watchUnsaved: { subscribe: () => () => undefined, current: () => NONE },
   attempt: (proceed) => {
     proceed();
   },
@@ -26,6 +41,12 @@ const UnsavedGuardContext = createContext<UnsavedGuard>(NO_GUARD);
 /** The frame's guard; outside a frame there is nothing to ask, so every attempt goes ahead. */
 export function useUnsavedGuard(): UnsavedGuard {
   return useContext(UnsavedGuardContext);
+}
+
+/** The names of the views with unsaved edits, redrawn as they change. */
+export function useUnsavedLabels(): readonly string[] {
+  const { watchUnsaved } = useUnsavedGuard();
+  return useSyncExternalStore(watchUnsaved.subscribe, watchUnsaved.current);
 }
 
 /**
@@ -72,6 +93,7 @@ export function UnsavedGuardProvider({ children }: { readonly children: ReactNod
       dirty.set(token, next, label);
     },
     unsavedLabels: () => dirty.labels(),
+    watchUnsaved: { subscribe: dirty.subscribe, current: dirty.current },
     attempt: (proceed) => {
       if (dirty.any()) setPending(() => proceed);
       else proceed();

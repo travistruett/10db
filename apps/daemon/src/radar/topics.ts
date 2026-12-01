@@ -46,7 +46,7 @@ import { checkReads } from './read-paths';
 import { nextDue, nextDueAfterRun } from './rhythm';
 import type { RadarRuns } from './runs';
 import { ReleaseAction, releaseAction } from './release-check';
-import type { ReleaseFeed } from './release-feed';
+import { ReleaseFeedError, type ReleaseFeed } from './release-feed';
 import { STARTERS } from './starters';
 import { checkProjects, topicDraftFirstMessage } from './topic-draft';
 
@@ -93,11 +93,11 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
 
   const dtoOf = (id: ResearchTopicId): ResearchTopicDto => researchTopicDetail(state.db, id).topic;
   /**
-   * Where a topic first runs from: its next time, except an on-release topic, whose first check is at once so
-   * it records the current release without waiting a day.
+   * Where a topic runs from: its next time, except an on-release topic that has seen nothing yet (new, or
+   * pointed at something else), whose first check is at once so it records the current release without waiting.
    */
-  const after = (rhythm: TopicRhythm): string =>
-    rhythm.every === TopicEvery.OnRelease
+  const after = (rhythm: TopicRhythm, seen: string | null = null): string =>
+    rhythm.every === TopicEvery.OnRelease && seen === null
       ? clock.now().toISOString()
       : nextDue(rhythm, clock.now(), timeZone).toISOString();
   // On-release topics whose feed is being read, so one topic is never checked twice at once.
@@ -105,6 +105,13 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
 
   const projectIdsOf = (row: ResearchTopicRow) =>
     'all' in row.projects ? listActiveProjects(state.db).map((p) => p.id) : row.projects.ids;
+
+  /** Whether two rhythms watch the same thing: its count, check and time are settings, not another watch. */
+  const sameWatch = (next: TopicRhythm, before: TopicRhythm | null): boolean =>
+    next.every === TopicEvery.OnRelease &&
+    before?.every === TopicEvery.OnRelease &&
+    next.release.source === before.release.source &&
+    next.release.name === before.release.name;
 
   /** The same time of day on the next day: where a held topic tries again. */
   const tomorrow = (rhythm: TopicRhythm): string =>
@@ -136,7 +143,7 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
    * Reads an on-release topic's feed and acts on it. The first check records the version without running. A
    * release that counts starts one run over everything since the last version seen, and the version is recorded
    * once the run has started, so a run that was held, was already going or failed to start is tried again at the
-   * next daily check.
+   * next check.
    */
   const checkRelease = async (id: ResearchTopicId, release: TopicRelease): Promise<void> => {
     if (checking.has(id)) return;
@@ -180,7 +187,7 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       if (first !== undefined && deps.ceiling.reached(first) !== null) {
         hold(
           row,
-          'The project’s daily ceiling for 10db’s own work is reached. It checks again tomorrow.',
+          'The project’s daily ceiling for 10db’s own work is reached. It checks again at its next check.',
         );
         checked();
         return;
@@ -201,6 +208,13 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       checked(latest.version, row.releaseSeen);
     } catch (error) {
       log.warn({ err: error, topicId: id }, 'a release feed could not be checked');
+      // The failure is kept on the topic, so a feed that never works is seen on the topic's page.
+      const reason = (
+        error instanceof ReleaseFeedError ? error.message : 'The feed could not be checked.'
+      ).slice(0, 300);
+      state.write((ctx) => {
+        recordReleaseCheck(ctx, id, { error: reason });
+      });
     } finally {
       checking.delete(id);
     }
@@ -249,7 +263,7 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       // A new rhythm moves an active topic's next time; nothing else a patch changes touches the schedule.
       const nextDueAt =
         patch.rhythm !== undefined && row.state === TopicState.Active
-          ? after(patch.rhythm)
+          ? after(patch.rhythm, sameWatch(patch.rhythm, row.rhythm) ? row.releaseSeen : null)
           : undefined;
       state.write((ctx) => patchResearchTopic(ctx, id, patch, nextDueAt));
       return dtoOf(id);
@@ -275,9 +289,10 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
     },
 
     resume(id) {
-      const rhythm = requireResearchTopic(state.db, id).rhythm;
+      const row = requireResearchTopic(state.db, id);
+      const { rhythm } = row;
       if (rhythm === null) throw new InvalidError('This topic has no rhythm to resume on.');
-      state.write((ctx) => setResearchTopicPaused(ctx, id, false, after(rhythm)));
+      state.write((ctx) => setResearchTopicPaused(ctx, id, false, after(rhythm, row.releaseSeen)));
       return dtoOf(id);
     },
 

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a625cdca-5113-4d43-b1cb-0645e41e0e8b",
+  "id": "187be568-9919-4cda-affe-53c54cdc5ce3",
   "prevId": "ab7b0722-cb63-4b76-b012-8dc4e6f0f10a",
   "tables": {
     "aa_models": {
@@ -7862,6 +7862,13 @@
         },
         "release_checked_at": {
           "name": "release_checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_error": {
+          "name": "release_error",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

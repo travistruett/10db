@@ -3534,8 +3534,10 @@ export const researchTopics = sqliteTable(
     releaseSeen: text('release_seen'),
     /** The version the last release run started from, so its message can name the range it covers. */
     releaseFrom: text('release_from'),
-    /** When an on-release topic's feed was last read. */
+    /** When an on-release topic's feed was last checked, whether or not it could be read. */
     releaseCheckedAt: text('release_checked_at'),
+    /** Why the last check could not read the feed; null when it could. */
+    releaseError: text('release_error'),
     /** The conversation that fills a draft. */
     chatId: text('chat_id').$type<ChatId>(),
     createdAt: createdAt(),
