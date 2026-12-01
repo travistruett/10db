@@ -34,13 +34,14 @@ import {
   insertWorkstream,
   listPairedScreenRows,
   patchWorkstream,
+  replacePictureComposites,
   savePictureVerdict,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
-import { taskVerdicts } from '../pictures';
+import { taskVerdicts, writePicture } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -856,7 +857,7 @@ describe('Pictures to Slack', () => {
 
 describe('a task whose page looks the same', () => {
   // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
-  it('is named in a line, and only the page that changed is pictured in Slack', async () => {
+  it('is named in a line, and only the page that changed is pictured in Slack, as one image', async () => {
     const slack = fakeSlack();
     const client = createSlackClient({
       fetch: slack.fetch,
@@ -878,8 +879,32 @@ describe('a task whose page looks the same', () => {
       readFileSync(path),
     );
     if (verdicts === null) throw new Error('no verdicts');
+    // The changed page's before and after are drawn into one image, which is what Slack gets of it.
+    const rows = listPairedScreenRows(h.store.db, task.id).filter((r) => r.route === '/people');
+    const [before, after] = [
+      rows.find((r) => r.kind === 'before'),
+      rows.find((r) => r.kind === 'after'),
+    ];
+    if (before === undefined || after === undefined) throw new Error('no people pictures');
+    const composite = Buffer.from(pngImage(96, 64, 3));
+    const file = writePicture(h.dataDir, composite);
     h.state.write((w) => {
       savePictureVerdict(w, { taskId: task.id, ...verdicts });
+      replacePictureComposites(w, task.id, [
+        {
+          afterId: after.id,
+          beforeId: before.id,
+          route: '/people',
+          viewport: after.viewport,
+          theme: after.theme,
+          ...file,
+          size: composite.length,
+          width: 96,
+          height: 64,
+          caption: 'Button New is now Create Invoice',
+          alsoIn: null,
+        },
+      ]);
       setTaskStatus(w, task.id, 'done');
     });
 
@@ -887,7 +912,7 @@ describe('a task whose page looks the same', () => {
     await waitFor(() => slack.uploads.length > 0 || undefined);
 
     expect(slack.uploads).toHaveLength(1);
-    expect(slack.uploads[0]?.files).toBe(2);
+    expect(slack.uploads[0]?.files).toBe(1);
     expect(slack.uploads[0]?.comment).toContain('Looked the same: `/settings`');
   });
 });

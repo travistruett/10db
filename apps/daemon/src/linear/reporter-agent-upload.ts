@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
-import { getTaskScreenRow, type DbReader } from '@10db/db';
+import type { DbReader } from '@10db/db';
 import { z } from 'zod';
 import type { Clock } from '../clock';
+import { imagePath } from '../delivery';
 import type { NamedUpload } from './reporter-guard';
 import {
   LinearUploadError,
@@ -85,7 +86,7 @@ export async function nameNextPicture(
   for (let picture = upload.queue.shift(); picture !== undefined; picture = upload.queue.shift()) {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(getTaskScreenRow(db, picture.id).storedPath);
+      bytes = await readFile(imagePath(db, picture));
     } catch {
       upload.failed.push(`${picture.label} is no longer kept`);
       continue;

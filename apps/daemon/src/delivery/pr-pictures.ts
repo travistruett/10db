@@ -3,9 +3,18 @@ import {
   ScreenKind,
   type TaskPictureVerdict,
   type TaskScreenDto,
+  type TaskScreenId,
   type TaskDto,
 } from '@10db/contracts';
-import { getPictureVerdict, listPairedScreenRows, listTaskScreens, type DbReader } from '@10db/db';
+import {
+  getPictureVerdict,
+  getTaskScreenRow,
+  listPairedScreenRows,
+  listPictureComposites,
+  listTaskScreens,
+  type DbReader,
+  type PictureCompositeRow,
+} from '@10db/db';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
@@ -13,12 +22,23 @@ import { getPictureVerdict, listPairedScreenRows, listTaskScreens, type DbReader
 // and with what, is the task's stored verdict (decision
 // decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md): a changed page shows its before and
 // after, a page with no before its after alone, and a page that looks the same or never finished loading
-// is named in a line, not pictured.
+// is named in a line, not pictured. A changed route is one composite image (`pictures/composite.ts`) with its
+// caption, the same change in several looks of the route named in it; the raw pair is its fallback.
 
 /** One picture on the pictures branch: its file name there and the row it comes from. */
 export interface PlannedPicture {
   readonly name: string;
   readonly screen: TaskScreenDto;
+}
+
+/** A changed route's composite image, as the destinations post it. */
+export interface PlannedComposite {
+  readonly name: string;
+  readonly storedPath: string;
+  /** What changed, in words; null when only pixels did. */
+  readonly caption: string | null;
+  /** The other looks of the route that changed the same way; null for none. */
+  readonly alsoIn: string | null;
 }
 
 /** One route of a page, with its before and after. */
@@ -32,6 +52,8 @@ export interface PagePicturePair {
   readonly verdict: typeof PictureVerdict.Changed | typeof PictureVerdict.AfterOnly;
   /** Why a route has no before; null for a changed one. */
   readonly why: string | null;
+  /** The one image of a changed route; null for a route without one, whose before and after are posted. */
+  readonly composite: PlannedComposite | null;
 }
 
 /**
@@ -46,6 +68,7 @@ export function pageScreensOf(db: DbReader, task: Pick<TaskDto, 'id' | 'title'>)
   return {
     title: task.title,
     screens: listTaskScreens(db, task.id),
+    composites: verdict === null ? [] : listPictureComposites(db, task.id),
     verdict,
     pending: newest !== undefined && verdict === null && newest.pageTime !== null,
   };
@@ -55,6 +78,8 @@ export interface PageScreens {
   readonly title: string;
   /** The page's pictures, oldest first. */
   readonly screens: readonly TaskScreenDto[];
+  /** The composites made with its verdict. */
+  readonly composites: readonly PictureCompositeRow[];
   /** What its newest after came to; null when none was made for it. */
   readonly verdict: TaskPictureVerdict | null;
   /** Its newest after has no verdict yet: nothing of the task is posted. */
@@ -101,25 +126,40 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
     const { verdict } = page;
     if (page.pending) return [];
     if (verdict !== null)
-      return verdict.routes.flatMap((r) => {
+      return verdict.routes.flatMap((r): PagePicturePair[] => {
         if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
           return [];
         const after = byId(r.afterId);
         const before = byId(r.beforeId);
         if (after === undefined) return [];
-        return [
-          {
-            title: page.title,
-            route: r.route,
-            before:
-              r.verdict === PictureVerdict.Changed && before !== undefined
-                ? { name: name(r.route, 'before'), screen: before }
-                : null,
-            after: { name: name(r.route, 'after'), screen: after },
-            verdict: r.verdict,
-            why: r.reason,
-          },
-        ];
+        const pair = {
+          title: page.title,
+          route: r.route,
+          before:
+            r.verdict === PictureVerdict.Changed && before !== undefined
+              ? { name: name(r.route, 'before'), screen: before }
+              : null,
+          after: { name: name(r.route, 'after'), screen: after },
+          verdict: r.verdict,
+          why: r.reason,
+          composite: null,
+        };
+        // A changed route with composites is posted as one image for each change, never as its raw pair.
+        const made =
+          r.verdict === PictureVerdict.Changed
+            ? page.composites.filter((c) => c.route === r.route)
+            : [];
+        return made.length === 0
+          ? [pair]
+          : made.map((c, at) => ({
+              ...pair,
+              composite: {
+                name: name(r.route, at === 0 ? 'change' : `change-${String(at + 1)}`),
+                storedPath: c.storedPath,
+                caption: c.caption,
+                alsoIn: c.alsoIn,
+              },
+            }));
       });
     const routes = [...new Set(page.screens.map((s) => s.route))];
     return routes.flatMap((route) => {
@@ -145,10 +185,68 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
           after: after === undefined ? null : { name: name(route, 'after'), screen: after },
           verdict: before === undefined ? PictureVerdict.AfterOnly : PictureVerdict.Changed,
           why: before === undefined ? 'no before was taken' : null,
+          composite: null,
         },
       ];
     });
   });
+}
+
+/** One image a destination posts, and what it says of itself. */
+export interface PostedImage {
+  /** The file name it is posted under. */
+  readonly name: string;
+  /** What it is, in a few words: the route, and what changed. */
+  readonly label: string;
+  /** A title for destinations that show one: the page and its route. */
+  readonly title: string;
+  /** What a screen reader says: what it shows and what changed. */
+  readonly alt: string;
+  /** Its file: a picture row's, or a composite's own path. */
+  readonly file: { readonly screen: TaskScreenId } | { readonly path: string };
+}
+
+/** The most images one post carries; the rest are counted. */
+export const MAX_POSTED_IMAGES = 4;
+
+/**
+ * The images a plan posts, in order: a changed route's composite, else its before and after, and a route with no
+ * before its after.
+ */
+export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
+  return plan.flatMap((pair): PostedImage[] => {
+    const title = `${pair.title}: ${pair.route}`;
+    const { composite } = pair;
+    if (composite !== null) {
+      const said = [composite.caption, composite.alsoIn].filter((w) => w !== null);
+      return [
+        {
+          name: composite.name,
+          label: said.length === 0 ? pair.route : `${pair.route}: ${said.join(', ')}`,
+          title,
+          alt: `Before and after of ${pair.route}${said.length === 0 ? '' : `: ${said.join(', ')}`}`,
+          file: { path: composite.storedPath },
+        },
+      ];
+    }
+    return [
+      ...(pair.before === null ? [] : [{ kind: 'Before', picture: pair.before }]),
+      ...(pair.after === null ? [] : [{ kind: 'After', picture: pair.after }]),
+    ].map(({ kind, picture }) => ({
+      name: picture.name,
+      label: `${kind}, ${pair.route}`,
+      title,
+      alt: `${kind} of ${pair.route}`,
+      file: { screen: picture.screen.id },
+    }));
+  });
+}
+
+/** Where an image's file is: the composite's own path, or the picture row's. */
+export function imagePath(db: DbReader, image: Pick<PostedImage, 'file'>): string {
+  return 'path' in image.file
+    ? image.file.path
+    : getTaskScreenRow(db, image.file.screen).storedPath;
 }
 
 /** The routes the plan does not picture as a pair: those that look the same, have no before, or never loaded. */
@@ -227,15 +325,24 @@ export function picturesSection(
     picture === null
       ? `No ${kind.toLowerCase()} picture`
       : `![${kind}](https://github.com/${repo}/blob/${sha}/${picture.name}?raw=true)`;
-  const pages = plan.map((pair) =>
-    [
-      `**${pair.title}** \`${pair.route}\``,
+  const pages = plan.map((pair) => {
+    const heading = `**${pair.title}** \`${pair.route}\``;
+    if (pair.composite === null)
+      return [
+        heading,
+        '',
+        '| Before | After |',
+        '| --- | --- |',
+        `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
+      ].join('\n');
+    const said = [pair.composite.caption, pair.composite.alsoIn].filter((w) => w !== null);
+    return [
+      heading,
+      ...(said.length === 0 ? [] : ['', said.join(', ')]),
       '',
-      '| Before | After |',
-      '| --- | --- |',
-      `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
-    ].join('\n'),
-  );
+      `![Before and after](https://github.com/${repo}/blob/${sha}/${pair.composite.name}?raw=true)`,
+    ].join('\n');
+  });
   const blocks = [
     ...(pages.length > 0 ? [pages.join('\n\n')] : []),
     ...(lines.length > 0 ? [lines.join('\n\n')] : []),

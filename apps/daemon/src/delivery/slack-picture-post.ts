@@ -18,7 +18,6 @@ import {
   getPass,
   getProject,
   getTask,
-  getTaskScreenRow,
   listOpenByFoldKeyPrefix,
   listPairedScreenRows,
   listProjects,
@@ -27,10 +26,19 @@ import {
   type Json,
 } from '@10db/db';
 import { CardTier, decidedByBuilder } from '../inbox';
-import { SlackError, SlackFailure, type SlackClient } from '../slack';
+import { SlackError, SlackFailure, type SlackClient, type SlackUploadFile } from '../slack';
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
-import { noteLines, pageScreensOf, pictureNotes, picturePlan } from './pr-pictures';
+import {
+  MAX_POSTED_IMAGES,
+  imagePath,
+  noteLines,
+  pageScreensOf,
+  pictureNotes,
+  picturePlan,
+  postedImages,
+  type PostedImage,
+} from './pr-pictures';
 import { passPostText, taskPostText } from './slack-picture-text';
 import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-task-facts';
 
@@ -40,8 +48,8 @@ import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-
 // never delays or fails what it reports: it runs detached and, when it fails, leaves one Inbox item.
 // Its words are `slack-picture-text.ts`'s (decisions/2026-11-26-a-slack-pictures-post-links-its-issue-and-says-how-it-went.md).
 
-/** The most files one message carries; the rest are in the pull request. */
-const MAX_SLACK_PICTURES = 10;
+/** The most files one message carries; the rest are counted, and are in the pull request. */
+const MAX_SLACK_PICTURES = MAX_POSTED_IMAGES;
 
 /** Where a project's pictures go, when its setting is on and its workspace is still the one the channel was picked in. */
 interface PictureChannel {
@@ -116,7 +124,7 @@ async function uploadToChannel(
   client: SlackClient,
   channelId: string,
   comment: string,
-  files: readonly { name: string; bytes: Uint8Array }[],
+  files: readonly SlackUploadFile[],
 ): Promise<void> {
   const channel = (await client.listChannels()).find((c) => c.id === channelId);
   if (channel === undefined)
@@ -133,7 +141,7 @@ async function sendToChannel(
   client: SlackClient,
   channelId: string,
   comment: string,
-  files: readonly { name: string; bytes: Uint8Array }[],
+  files: readonly SlackUploadFile[],
 ): Promise<void> {
   if (files.length > 0) {
     await uploadToChannel(client, channelId, comment, files);
@@ -152,16 +160,16 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
   /** Tasks with a post under way. */
   const postingTasks = new Set<TaskId>();
 
-  /** The files of the first `MAX_SLACK_PICTURES` pictures; one gone from the store is left out. */
-  async function readFiles(
-    planned: readonly { name: string; screen: { id: Parameters<typeof getTaskScreenRow>[1] } }[],
-  ): Promise<{ name: string; bytes: Uint8Array }[]> {
-    const files: { name: string; bytes: Uint8Array }[] = [];
+  /** The files of the first `MAX_SLACK_PICTURES` images, each with its title and alt text; one gone from the store is left out. */
+  async function readFiles(planned: readonly PostedImage[]): Promise<SlackUploadFile[]> {
+    const files: SlackUploadFile[] = [];
     for (const picture of planned.slice(0, MAX_SLACK_PICTURES)) {
       try {
         files.push({
           name: picture.name,
-          bytes: await readFile(getTaskScreenRow(deps.state.db, picture.screen.id).storedPath),
+          title: picture.title,
+          altText: picture.alt,
+          bytes: await readFile(imagePath(deps.state.db, picture)),
         });
       } catch {
         // A picture gone from the store is left out of the message.
@@ -183,9 +191,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     if (pages.some((page) => page.pending)) return;
     const plan = picturePlan(pages);
     const notes = noteLines(pictureNotes(pages));
-    const planned = plan
-      .flatMap((pair) => [pair.before, pair.after])
-      .flatMap((picture) => (picture === null ? [] : [picture]));
+    const planned = postedImages(plan);
     if (planned.length === 0 && notes.length === 0) return;
     const files = await readFiles(planned);
     if (files.length === 0 && notes.length === 0) return;
@@ -327,9 +333,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const pages = [pageScreensOf(deps.state.db, task)];
     // The verdict is made when the after capture ends, and that capture announces the task: wait for it.
     if (pages.some((page) => page.pending)) return settle(project);
-    const planned = picturePlan(pages)
-      .flatMap((pair) => [pair.before, pair.after])
-      .flatMap((picture) => (picture === null ? [] : [picture]));
+    const planned = postedImages(picturePlan(pages));
     const notes = noteLines(pictureNotes(pages));
     const files = await readFiles(planned);
     // A task with nothing to show says so in words; one with nothing to say either posts nothing.
