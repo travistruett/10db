@@ -2,8 +2,6 @@ import { z } from 'zod';
 import { ContainerEngineError, distinctSockets, engineCall, isNoEngine } from './engine-call';
 import { isEqualOrUnder } from './protected-reads';
 
-export { ContainerEngineError } from './engine-call';
-
 /**
  * The containers a session's commands started with the project's Docker switch on. They run in the
  * engine, outside every process tree, so the process watch never sees them. At a turn's or the
