@@ -17,6 +17,7 @@ export {
   realPathOf,
   realPathReadings,
   resolveInRepo,
+  resolveInRepoReadings,
 } from './paths';
 export {
   commandName,
