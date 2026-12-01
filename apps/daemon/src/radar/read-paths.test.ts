@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { refusedRead, targetRefused } from './read-paths';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { linkRefusal, refusedRead, targetRefused } from './read-paths';
 import { refusedShell } from './shell-reads';
 
 // Value: protects=secrets stay out of a research run's prompt; fails_when=a topic read names .env, a path outside
@@ -80,6 +83,29 @@ describe('refusedRead', () => {
       ['cat src/../../x', true],
     ];
     for (const [command, refused] of commands)
-      expect.soft(refusedShell(command) !== null, command).toBe(refused);
+      expect.soft(refusedShell(command, '/nonexistent') !== null, command).toBe(refused);
+  });
+
+  it('refuses a link that leads outside the checkout or to a secret, and allows one inside', () => {
+    const root = mkdtempSync(join(tmpdir(), 'radar-links-'));
+    try {
+      const checkout = join(root, 'repo');
+      mkdirSync(join(checkout, 'src'), { recursive: true });
+      mkdirSync(join(checkout, 'docs'));
+      mkdirSync(join(root, 'home'));
+      writeFileSync(join(root, 'home', 'id_rsa'), 'key');
+      writeFileSync(join(checkout, 'src', 'a.ts'), 'x');
+      symlinkSync(join(root, 'home', 'id_rsa'), join(checkout, 'docs', 'notes.txt'));
+      symlinkSync(join(checkout, 'src', 'a.ts'), join(checkout, 'docs', 'a.txt'));
+      symlinkSync(join(root, 'home'), join(checkout, 'docs', 'dir'));
+      expect(linkRefusal('docs/notes.txt', checkout)).not.toBeNull();
+      expect(linkRefusal('docs/dir/id_rsa', checkout)).not.toBeNull();
+      expect(refusedShell('cat docs/notes.txt', checkout)).not.toBeNull();
+      expect(linkRefusal('docs/a.txt', checkout)).toBeNull();
+      expect(linkRefusal('src/missing.ts', checkout)).toBeNull();
+      expect(refusedShell('cat docs/a.txt', checkout)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

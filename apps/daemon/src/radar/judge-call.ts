@@ -1,7 +1,7 @@
 import { JudgeKind, RadarToolName, ResearchSearchMode } from '@10db/contracts';
 import { stringField } from '../guard';
 import { judgeShapeCall, type ShapeAccess } from '../shape';
-import { targetRefused } from './read-paths';
+import { linkRefusal, targetRefused } from './read-paths';
 import { refusedShell } from './shell-reads';
 
 type Call = Parameters<typeof judgeShapeCall>[0];
@@ -39,8 +39,13 @@ export function judgeRadarCall(call: Call, access: ShapeAccess, mode: ResearchSe
       stringField(call.toolInput, 'glob'),
       call.toolName === 'Glob' ? stringField(call.toolInput, 'pattern') : null,
     ].find((value) => value !== null && targetRefused(value));
+    // A tracked link with an innocent name may lead to a secret or out of the checkout.
+    const link = [stringField(call.toolInput, 'file_path'), stringField(call.toolInput, 'path')]
+      .map((value) => (value === null ? null : linkRefusal(value, access.checkout)))
+      .find((value) => value !== null);
+    if (link != null) return deny(`${call.toolName}: ${link}.`);
     if (call.toolName === 'Bash') {
-      const refused = refusedShell(stringField(call.toolInput, 'command') ?? '');
+      const refused = refusedShell(stringField(call.toolInput, 'command') ?? '', access.checkout);
       if (refused !== null) return deny(`A Radar run reads files only plainly: ${refused}.`);
     }
     if (target != null)

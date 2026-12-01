@@ -1,5 +1,6 @@
 import { InvalidError } from '@10db/contracts';
-import { matchesGlob } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, matchesGlob, relative, resolve } from 'node:path';
 import { hasGitPart, isSecretFileName } from '../guard';
 
 // The paths a topic asks its run to start from reach a session that has the web, so a path that names a secret or
@@ -105,4 +106,30 @@ export function targetRefused(target: string): boolean {
   // `matchesGlob` lets no wildcard match a leading dot, so both sides swap dots for a private-use character.
   const swap = (text: string): string => text.replaceAll('.', '\uE000');
   return SENSITIVE_SAMPLES.some((sample) => matchesGlob(swap(sample), swap(glob)));
+}
+
+/**
+ * Why a path inside the checkout may not be read because a link on the way leads somewhere it may not: the real
+ * target is outside the checkout's real path, or its place in the checkout fails `refusedRead`. A path that does
+ * not exist, or lies outside the checkout, is not judged here (the command just fails, or the sandbox's own rules
+ * apply).
+ */
+export function linkRefusal(path: string, checkout: string): string | null {
+  if (path === '' || /[*?[\]{}]/.test(path)) return null;
+  const lexical = resolve(checkout, path);
+  const inside = relative(checkout, lexical);
+  if (inside.startsWith('..') || isAbsolute(inside)) return null;
+  let real: string;
+  let root: string;
+  try {
+    real = realpathSync(lexical);
+    root = realpathSync(checkout);
+  } catch {
+    return null;
+  }
+  const within = relative(root, real);
+  if (within.startsWith('..') || isAbsolute(within))
+    return `${path} is a link that leads outside the project`;
+  const refused = within === '' ? null : refusedRead(within);
+  return refused === null ? null : `${path} is a link to ${within}: ${refused}`;
 }

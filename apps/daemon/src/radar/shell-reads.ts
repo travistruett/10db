@@ -1,5 +1,5 @@
 import { parseShell, redirectionSpan } from '../guard';
-import { refusedRead } from './read-paths';
+import { linkRefusal, refusedRead } from './read-paths';
 
 // A Codex run reads files through a shell, by name only: one simple command from a fixed list, each with a fixed
 // list of flags, over relative paths. A denylist of shell arguments cannot be made safe (a flag, a glob or a
@@ -44,7 +44,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const EXPANDING = /[*?[\]{}()@+!~$`]/;
 
 /** Why a shell command may not run in a Radar run, or null when it may. */
-export function refusedShell(command: string): string | null {
+export function refusedShell(command: string, checkout: string): string | null {
   const parsed = parseShell(command);
   if (!parsed.certain) return 'the command could not be read with certainty';
   const [segment, ...more] = parsed.segments.filter((s) => s.words.length > 0);
@@ -74,6 +74,8 @@ export function refusedShell(command: string): string | null {
     }
     const refused = refusedRead(word);
     if (refused !== null) return `${word}: ${refused}`;
+    const link = linkRefusal(word, checkout);
+    if (link !== null) return link;
     at += 1;
   }
   return null;
