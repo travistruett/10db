@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -32,11 +32,15 @@ import {
   insertSession,
   insertTaskScreen,
   insertWorkstream,
+  listPairedScreenRows,
   patchWorkstream,
+  savePictureVerdict,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { noisePng, pngImage } from '../../test/png';
+import { taskVerdicts } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -150,8 +154,8 @@ function signOff(task: TaskDto, path: string, content: string): string {
 }
 
 /** A picture of the page's route, its file written as the pictures service writes one. */
-function picture(task: TaskDto, kind: ScreenKind, route: string, content: string): void {
-  const storedPath = join(h.dataDir, `${task.id}-${kind}.png`);
+function picture(task: TaskDto, kind: ScreenKind, route: string, content: string | Buffer): void {
+  const storedPath = join(h.dataDir, `${task.id}-${kind}-${route.replace(/\W/g, '')}.png`);
   writeFileSync(storedPath, content);
   h.state.write((w) =>
     insertTaskScreen(w, {
@@ -842,6 +846,44 @@ describe('Pictures to Slack', () => {
   });
 });
 
+describe('a task whose page looks the same', () => {
+  // The bug that escaped: a before and an after that looked alike were posted as if the page had changed.
+  it('is named in a line, and only the page that changed is pictured in Slack', async () => {
+    const slack = fakeSlack();
+    const client = createSlackClient({
+      fetch: slack.fetch,
+      token: () => Promise.resolve('xoxb-test'),
+      clock: new ManualClock(),
+      timeoutMs: 5_000,
+    });
+    const channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
+    setup({ delivery: 'local' }, { slack: { channelOf: () => channel, clientFor: () => client } });
+    const post = poster;
+    if (post === null) throw new Error('no poster');
+    const task = h.addTask('Billing page', { areas: ['settings', 'people'] });
+    // /settings: the same pixels in two files (different bytes). /people: another picture.
+    picture(task, 'before', '/settings', pngImage(64, 64));
+    picture(task, 'after', '/settings', pngImage(64, 64, 9));
+    picture(task, 'before', '/people', pngImage(64, 64));
+    picture(task, 'after', '/people', noisePng(64, 64));
+    const verdicts = taskVerdicts(listPairedScreenRows(h.store.db, task.id), (path) =>
+      readFileSync(path),
+    );
+    if (verdicts === null) throw new Error('no verdicts');
+    h.state.write((w) => {
+      savePictureVerdict(w, { taskId: task.id, ...verdicts });
+      setTaskStatus(w, task.id, 'done');
+    });
+
+    post.announceTask(task.id);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+
+    expect(slack.uploads).toHaveLength(1);
+    expect(slack.uploads[0]?.files).toBe(2);
+    expect(slack.uploads[0]?.comment).toContain('Looked the same: `/settings`');
+  });
+});
+
 /** A daemon killed mid-gate on the pass's batch, `abandoned` or not, and start-up's recovery after it. */
 async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
   setup();
@@ -906,6 +948,7 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
 function fakeSlack() {
   const state = {
     uploads: [] as { channel_id: string; comment: string; files: number }[],
+    posts: [] as { channel: string; text: string }[],
     joins: [] as string[],
     joinError: null as string | null,
     fetch: ((input: URL | string, init?: RequestInit) => {
@@ -920,6 +963,14 @@ function fakeSlack() {
               { id: 'C1', name: 'ui', is_private: false, is_member: state.joins.length > 0 },
             ],
           });
+        case 'chat.postMessage': {
+          const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+            channel: string;
+            text: string;
+          };
+          state.posts.push({ channel: body.channel, text: body.text });
+          return json({ ok: true });
+        }
         case 'conversations.join': {
           if (state.joinError !== null) return json({ ok: false, error: state.joinError });
           state.joins.push('C1');
