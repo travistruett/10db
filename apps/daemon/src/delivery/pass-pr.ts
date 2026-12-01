@@ -25,7 +25,6 @@ import {
   getTaskScreenRow,
   getWorkstream,
   listPassTasks,
-  listTaskScreens,
   setPassNotice,
   setPassPullRequest,
   type DbReader,
@@ -42,7 +41,7 @@ import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-re
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
 import { reviewHasUnread } from './review-left';
 import { readPrTemplate } from './pr-template';
-import { picturePlan, picturesSection } from './pr-pictures';
+import { pageScreensOf, picturePlan, pictureNotes, picturesSection } from './pr-pictures';
 import { signedOffTasks } from './pass-signed-off';
 import { passPrBody, prTitle, titlePrefix, type PassPrCheck } from './pr-text';
 import { gateInScratch, type ScratchGateDeps } from './scratch-gate';
@@ -308,13 +307,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
   async function picturesFor(passId: PassId, repo: string, signal: AbortSignal): Promise<string> {
     const { pass, project } = placeOf(passId);
     if (!project.prPictures) return '';
-    const plan = picturePlan(
-      signedOffTasks(db, passId).map((task) => ({
-        title: task.title,
-        screens: listTaskScreens(db, task.id),
-      })),
-    );
-    if (plan.length === 0) return '';
+    const pages = signedOffTasks(db, passId).map((task) => pageScreensOf(db, task));
+    const plan = picturePlan(pages);
+    const notes = pictureNotes(pages);
+    if (plan.length === 0) return picturesSection(repo, '', plan, notes);
     try {
       const email = await deps.gh.noreplyEmail(ghCall(deps, signal));
       const files = plan
@@ -335,7 +331,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         `10db-pictures/${pass.id}`,
         pushCall(deps, signal),
       );
-      return picturesSection(repo, sha, plan);
+      return picturesSection(repo, sha, plan, notes);
     } catch (error) {
       deps.logger.warn(
         { passId, error: message(error) },

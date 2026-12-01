@@ -727,6 +727,17 @@ export const ProjectCommand = z
   .max(PROJECT_COMMAND_MAX_CHARS)
   .transform((c) => (c.trim() === '' ? null : c));
 
+/**
+ * A CSS selector that is showing once a page of the app has loaded (Settings › App Preview's ready
+ * selector); a blank one is none. `>>` chains another selector engine's parts, so it is refused: it
+ * reaches the browser only as plain CSS.
+ */
+const ReadySelector = z
+  .string()
+  .max(500)
+  .refine((s) => !s.includes('>>'), 'a ready selector is plain CSS')
+  .transform((s) => (s.trim() === '' ? null : s.trim()));
+
 export const ProjectDto = z.object({
   id: ProjectId,
   name: z.string(),
@@ -811,6 +822,11 @@ export const ProjectDto = z.object({
   appUrl: AppUrl.nullable(),
   /** Prints a URL or path on the app's address that signs a browser in; null when the app needs none. */
   devLoginCommand: z.string().nullable(),
+  /**
+   * A CSS selector that shows once a page of the app has loaded. When set, a picture waits for it
+   * instead of looking for loaders and animations; null when the project has not said.
+   */
+  readySelector: z.string().nullable(),
   /**
    * Serves the app at its address while a UI Workbench pass is open, run by 10db under the gate's
    * sandbox in the project's folder; null when the builder runs the dev server.
@@ -913,6 +929,8 @@ export const ProjectPatch = z
     appUrl: AppUrl.nullable(),
     /** Run under the gate's sandbox before pictures; blank or null forgets it. */
     devLoginCommand: ProjectCommand.nullable(),
+    /** What shows once a page has loaded, as plain CSS; blank or null forgets it. */
+    readySelector: ReadySelector.nullable(),
     /** Run under the gate's sandbox while a pass is open; blank or null forgets it. */
     previewCommand: ProjectCommand.nullable(),
     /** Run once, under the gate's sandbox with Docker allowed, when the app address is down; blank or null forgets it. */

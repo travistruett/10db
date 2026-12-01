@@ -69,6 +69,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     devLoginCommand: null,
     previewCommand: null,
     appStartCommand: null,
+    readySelector: null,
     migrateCommand: null,
     guestBuildCommand: null,
     guestStartCommand: null,

@@ -94,6 +94,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   {"section":"pages-and-pictures","kind":"row","label":"Docker","description":"Lets these commands use Docker. Containers can reach any host."},
   {"section":"pages-and-pictures","kind":"row","label":"Migrate Command","description":"Applies new migrations to your dev database after a landing."},
   {"section":"pages-and-pictures","kind":"row","label":"Preview Command","description":"Starts your dev server while pages are open."},
+  {"section":"pages-and-pictures","kind":"row","label":"Ready Selector","description":"A page is ready when this shows."},
   {"section":"pages-and-pictures","kind":"row","label":"Screenshot Matrix","description":"Each page is pictured in each viewport and theme."},
   {"section":"pages-and-pictures","kind":"row","label":"Sign-In Command","description":"Optional. Prints a URL or path that signs the reviewer in."},
   {"section":"pages-and-pictures","kind":"row","label":"Start Command","description":"Serves the build at $TENDB_APP_URL, with no internet."},
