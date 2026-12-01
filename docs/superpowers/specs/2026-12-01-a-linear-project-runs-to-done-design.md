@@ -1,7 +1,8 @@
 # A Linear project runs to Done: agents build, verify and close every issue, and humans QA afterwards
 
 **Size.** Core: M1 changes how a task finishes and when an issue is called Done. M2-M4 are Feature.
-**Status.** Designed; plan review round 1 answered. Nothing below is built unless it says BUILT, with a citation.
+**Status.** Designed and cut by the builder (2026-12-01); plan review round 1 answered. Nothing below is built unless
+it says BUILT, with a citation.
 **Prerequisite, not designed here.** Per-task agent browser QA is running as `tsk_01a2336f-37dd` ("Every task that
 touches the frontend gets an agent browser QA step with before and after pictures"). This spec relies on it and
 does not redesign it.
@@ -42,12 +43,14 @@ product once per milestone instead of every task one at a time.
 4. **A person cancelling an issue in Linear stops its running task.** The branch is kept.
 5. **A Linear milestone is a 10db goal**, so Factory shows progress per milestone.
 
-**Needed from you.** First, is Done in Linear "merged to main" or "deployed"? This spec assumes merged. Then your cut
-of the table below.
+**Builder's ruling (2026-12-01).** Done in Linear means merged to main. Deploying is the project's own pipeline, and
+no status waits on it. The cut below is the builder's, and call 2 stands.
+
+**Needed from you.** Nothing. The M1 plan starts once `tsk_01a2336f` merges.
 
 ## Builder's cut
 
-| Milestone | Size | What it delivers | Cut |
+| Milestone | Size | What it delivers | Builder's cut |
 |---|---|---|---|
 | Prerequisite: per-task browser QA (`tsk_01a2336f`) | Core | A QA step on every frontend task | running |
 | M1 Finish with no human gate | Core | The loop's finish policy, fix rounds per issue, and Linear Done on landing (§3) | needed |
