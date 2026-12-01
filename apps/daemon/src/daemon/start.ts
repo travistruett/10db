@@ -159,6 +159,7 @@ import {
   subscribeLinearEvents,
   type LinearReporter,
 } from '../linear';
+import { createRadar, createRadarLaunch, createRadarRuns, radarHooks } from '../radar';
 import { createServiceConnector } from './connect-service';
 import { createLinearSignIns } from './linear-sign-ins';
 import { createFigmaSignIns } from './figma-sign-ins';
@@ -3662,6 +3663,40 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
   );
+  // Radar: a run is a session of its own on the explore engine that files one report.
+  const radarRuns = createRadarRuns({
+    state,
+    clock,
+    log: logger.child({ component: 'radar' }),
+    engine: exploreEngine,
+    inbox,
+  });
+  exploreEngine.register(
+    ConversationOwnerKind.Radar,
+    radarHooks({
+      state,
+      log: logger.child({ component: 'radar' }),
+      git,
+      mcp: {
+        get url() {
+          return mcpUrl;
+        },
+      },
+      runs: radarRuns,
+      launch: createRadarLaunch({
+        db,
+        launcher,
+        access: (projectId) => ({
+          checkout: getProject(db, projectId).repoPath,
+          home: homedir(),
+          protectedReads: guarded.map((p) => p.path),
+          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
+        }),
+      }),
+      filesDir: (runId) => join(opts.dataDir, 'radar', runId),
+      ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
+    }),
+  );
   exploreEngine.register(
     ConversationOwnerKind.Reporter,
     reporterHooks({
@@ -4310,6 +4345,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       lagLog.warn(summary, 'event loop lag');
     },
   });
+  const radar = createRadar({
+    state,
+    runs: radarRuns,
+    inbox,
+    services,
+    chat,
+  });
   const app = createApp({
     requestMeter: {
       measure: (unit, run) => workMeter.measure(WorkKind.Http, unit, run),
@@ -4319,6 +4361,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
     ...(reviewRoad ? { reviewRouter: reviewRoad.connection, reviewLinks: reviewRoad.links } : {}),
+    radar: radar.routes,
     appDir: opts.appDir ?? null,
     push: pushService,
     devices,
@@ -4411,6 +4454,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         ? {}
         : { laneBrowser: { browsers: laneBrowsers, sessionOf: (id) => live.get(id)?.browser } }),
       reporter: linearReporter,
+      radar: radar.tools,
       reviewer: shape.reviewerRuns,
       chatTools: createChatTools({
         state,
@@ -4453,6 +4497,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // After recovery, which cools a reporter conversation a crash cut off: its rows are due, and run.
   linearReporter.start();
   linearReconciler.start();
+  // A run the daemon lost mid-session never files: it fails with a reason.
+  radarRuns.recover();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
   await finishSeals({
@@ -4712,6 +4758,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // Its rows stay as they are; a run the engine's close cuts is picked up again at the next start.
       linearReconciler.stop();
       await linearReporter.stop();
+      radarRuns.stop();
       await exploreEngine.close();
       await createdRunner.stopAll('shutdown');
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.

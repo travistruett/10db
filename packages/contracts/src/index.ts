@@ -53,6 +53,8 @@ export { DevUiConnectionDto, HealthPublicResponse, HealthResponse } from './heal
 export * from './devices';
 export * from './sharing';
 export * from './offsite-backup';
+export * from './radar-tools';
+export * from './research';
 export * from './review';
 export * from './pick-fence';
 export * from './stream-ticket';

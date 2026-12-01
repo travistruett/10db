@@ -159,6 +159,7 @@ import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
 import { judgeReportedRoutes } from './report-pages';
 import type { LinearReporter } from '../linear';
+import type { RadarSessionTools } from '../radar';
 import type { ChatToolsFor } from './chat-tools';
 import type { LaneBrowsers, LaneBrowserSession } from '../lane-browser';
 import type { ShapeToolsFor } from './shape-tools';
@@ -237,6 +238,8 @@ export interface McpDeps {
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
   readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  /** A Radar run's tool, offered only to a session of its own. */
+  readonly radar?: RadarSessionTools;
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
   readonly reviewer?: Pick<ReviewerRuns, 'report'>;
   /** Draws a mock-up and shoots the app for `check_design`; absent, a lane is not offered it. */
