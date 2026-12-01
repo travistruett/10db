@@ -48,9 +48,10 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * Brings a seeded `node_modules` in line with the worktree's own lockfile, with a pnpm the daemon
- * resolved (`pnpm`, an absolute path outside every checkout). The scripts and the pnpmfile are off: a
- * worktree install runs no code from the repository, so no install script can write into the main
- * checkout's git directory, which every worktree shares. The repository does not choose the program (`packageManager` and corepack are
+ * resolved (`pnpm`, an absolute path outside every checkout). Install scripts are off. The project's
+ * pnpmfile runs only when the install is under the kernel sandbox (`sandboxed`), which is the containment
+ * for repository code (`decisions/2026-11-30-a-sandboxed-install-runs-the-projects-pnpmfile.md`); without
+ * it the pnpmfile is ignored. The repository does not choose the program (`packageManager` and corepack are
  * switched off) or where pnpm writes (`.npmrc` and workspace settings can name a store, a modules
  * directory and a virtual store, so all three are given on the command line).
  */
@@ -58,6 +59,7 @@ export function installCommand(
   pnpm: string,
   mode: InstallMode = 'frozen',
   packageDir: string = ROOT_PACKAGE,
+  sandboxed = false,
 ): string {
   // A package below the root installs from its own folder, where its lockfile is.
   const enter = packageDir === ROOT_PACKAGE ? [] : [`cd ${quoted(packageDir)} &&`];
@@ -68,7 +70,7 @@ export function installCommand(
     'pnpm_config_fetch_retries=1 pnpm_config_fetch_retry_mintimeout=1000 pnpm_config_fetch_retry_maxtimeout=5000',
     'pnpm_config_manage_package_manager_versions=false COREPACK_ENABLE_STRICT=0 COREPACK_ENABLE_AUTO_PIN=0',
     quoted(pnpm),
-    `install ${mode === 'update' ? '--no-frozen-lockfile' : '--frozen-lockfile'} --ignore-scripts --ignore-pnpmfile`,
+    `install ${mode === 'update' ? '--no-frozen-lockfile' : '--frozen-lockfile'} --ignore-scripts${sandboxed ? '' : ' --ignore-pnpmfile'}`,
     '--store-dir "$pnpm_config_store_dir" --modules-dir node_modules --virtual-store-dir node_modules/.pnpm',
   ].join(' ');
 }
@@ -370,7 +372,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           attempt === 1 ? logPath : logPath.replace(/\.log$/, `-retry${String(attempt - 1)}.log`);
         const result = await deps.gate.run({
           project: { repoPath: worktree, sandboxLoopback: project.sandboxLoopback },
-          command: installCommand(pnpm, mode, packageDir),
+          command: installCommand(pnpm, mode, packageDir, deps.gate.sandboxed === true),
           copyId: owner.kind === 'batch' ? deps.copyIdOf(BatchId.parse(owner.id)) : null,
           logPath: attemptLog,
           timeoutMs: deps.timeoutMs,
