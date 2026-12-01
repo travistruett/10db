@@ -85,13 +85,18 @@ export function ResearchBox({
         </Text>
       ) : null}
       <Group justify="space-between" align="center" wrap="wrap" gap="sm" mt="xs">
-        <ProjectsField
-          projects={projects}
-          value={checked}
-          onChange={onChecked}
-          lead="Check against"
-          ariaLabel="Check against"
-        />
+        <Group gap="xs" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ flex: 'none' }}>
+            Check against
+          </Text>
+          <ProjectsField
+            projects={projects}
+            value={checked}
+            onChange={onChecked}
+            onCard
+            ariaLabel="Check against"
+          />
+        </Group>
         <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
           {start.isError ? (
             <Text size="xs" c="red" role="alert" maw={320}>

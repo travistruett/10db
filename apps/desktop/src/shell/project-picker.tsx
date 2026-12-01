@@ -120,8 +120,8 @@ export function ProjectPickerBody({
 }
 
 /**
- * A form's project field: what is checked as a button the height of an input (an optional dim lead, the tiles of
- * the picked projects, then "10db", "2 projects" or "All projects"), over a multi-select dropdown with All
+ * A form's project field: what is checked as a button the height of an input (the tiles of the picked projects,
+ * then "10db", "2 projects" or "All projects"), over a multi-select dropdown with All
  * projects first. The rules are `check-against.ts`'s, and the field never goes empty: unticking the last one
  * keeps it.
  */
@@ -129,14 +129,15 @@ export function ProjectsField({
   projects,
   value,
   onChange,
-  lead,
+  onCard = false,
   ariaLabel = 'Projects',
   onBlur,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly value: CheckedAgainst;
   readonly onChange: (next: CheckedAgainst) => void;
-  readonly lead?: string;
+  /** On a card of the input's own colour, the button takes the page's colour so its edge still shows. */
+  readonly onCard?: boolean;
   readonly ariaLabel?: string;
   readonly onBlur?: () => void;
 }) {
@@ -179,6 +180,7 @@ export function ProjectsField({
           component="button"
           type="button"
           size="sm"
+          {...(onCard ? { styles: { input: { background: 'var(--mantine-color-body)' } } } : {})}
           pointer
           aria-label={ariaLabel}
           rightSection={<IconChevronDown size={12} stroke={1.8} aria-hidden />}
@@ -188,15 +190,10 @@ export function ProjectsField({
           }}
         >
           <Group gap={6} wrap="nowrap">
-            {lead === undefined ? null : (
-              <Text size="sm" c="dimmed">
-                {lead}
-              </Text>
-            )}
             {picked.slice(0, 3).map((p) => (
-              <ProjectTile key={p.id} name={p.name} projectId={p.id} size={18} />
+              <ProjectTile key={p.id} name={p.name} projectId={p.id} size={20} />
             ))}
-            <Text size="sm" truncate>
+            <Text size="sm" fw={500} truncate>
               {label}
             </Text>
           </Group>
