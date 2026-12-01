@@ -237,3 +237,17 @@ these stores. Add a line here when a migration adds or changes a store.
   `setProjectIcon` (`store/projects.ts`) sets or clears the column with `updated_at` and emits `project.changed` in
   the same write; `countProjectsWithIcon` says how many projects still use a sha, so the daemon removes a file only
   once none does. `toProjectDto` reads a value that fails the schema as null, so a damaged row shows the initials.
+
+## Radar
+
+- Radar runs and findings (`store/research.ts`, spec `docs/superpowers/specs/2026-11-30-10db-radar-design.md`):
+  `research_runs` holds one execution: its trigger, the input text (a link, a pasted report or a question), the
+  project ids it read (resolved at start; `all_projects` says the builder chose All), its Knowledge target
+  (`target_scope`, `target_project_id`), the account, its state (`queued`, `running`, `filed`, `failed`,
+  `cut_short`), start and end, the failure reason, the search mode, the conversation that ran it, and, once filed,
+  the report's `brief`, `claims` and `set_aside` as JSON. `research_findings` has one row per finding, with the
+  verdict, lenses, size, confidence, the four cause-and-effect texts, the next step, evidence paths, sources and
+  the triage state, and the links the triage made (`task_id`, `decision_id`, `principle_id`, `chat_id`,
+  `reopen_when`, `acted_at`). Links stay when a finding is reopened. `fileResearchReport` stores the report, its
+  findings and the `filed` state in one write; `triageResearchFinding` moves an open or discussing finding once
+  and a second action is a `ConflictError`; both emit `research.run_changed` and `research.finding_changed`.
