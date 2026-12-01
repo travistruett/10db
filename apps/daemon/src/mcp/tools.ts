@@ -36,9 +36,11 @@ import {
   SkipKind,
   Urgency,
   WorkspaceMode,
+  withBrief,
   withKindsNamed,
   type BatchId,
   type HandoffCause,
+  type InboxOption,
   type McpToolInputs,
   type ProjectId,
   type SessionId,
@@ -133,9 +135,11 @@ import {
   planReviewRoute,
   postNotice,
   ProposalChoice,
+  proposalBrief,
   proposalCardBody,
   NEEDS_FILES_REASON,
   proposalFiling,
+  proposalOptions,
   proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
@@ -828,59 +832,61 @@ export function createToolHandlers(
           // Attach Files, which hands them to the asking lane's task.
           const raiseCard = (reason: string, sentUp?: DecisionRule, attach = false) => {
             if (sentUp !== undefined) recordRuleMark(ctx, project.id, sentUp, RuleMark.SentUp);
+            const options: InboxOption[] =
+              input.kind === ProposalKind.NewTask
+                ? [
+                    ...(attach
+                      ? [
+                          {
+                            label: PROPOSAL_ATTACH_FILES,
+                            description: 'Hand the files to the task that asked',
+                          },
+                        ]
+                      : []),
+                    {
+                      label: ProposalChoice.CreateTask,
+                      description: 'Add it to the Board as a task',
+                    },
+                    { label: ProposalChoice.NotNow, description: 'Leave it out' },
+                  ]
+                : proposalOptions(input.kind);
             insertInboxItem(ctx, {
               projectId: project.id,
               kind: 'proposal',
               title: input.title,
               body: proposalCardBody(input.body, reason, input.costs),
-              options:
-                input.kind === ProposalKind.NewTask
-                  ? [
-                      ...(attach
-                        ? [
-                            {
-                              label: PROPOSAL_ATTACH_FILES,
-                              description: 'Hand the files to the task that asked',
-                            },
-                          ]
-                        : []),
-                      {
-                        label: ProposalChoice.CreateTask,
-                        description: 'Add it to the Board as a task',
-                      },
-                      { label: ProposalChoice.NotNow, description: 'Leave it out' },
-                    ]
-                  : [
-                      { label: 'accept', description: 'Accept the proposal' },
-                      { label: 'reject', description: 'Reject it' },
-                    ],
+              options,
               recommendation: null,
               category: QuestionCategory.Product,
               urgency: Urgency.Low,
               // The declared kinds ride on the card, so accepting it files a task that has them.
               // Its proposal kind too, so the card can say what accepting does.
-              detail: {
-                proposalId,
-                proposalKind: input.kind,
-                kinds: taskKinds.map((k) => k.key),
-                // Accepting a plan review marks this lane's Plan step, so the card names the lane.
-                ...(input.kind === ProposalKind.PlanReview
-                  ? { [PLAN_REVIEW_WORKSTREAM_DETAIL]: workstreamId }
-                  : {}),
-                ...(attach ? { [PROPOSAL_ATTACH_TASK_DETAIL]: ws.taskId } : {}),
-                ...decisionDetail({
-                  decider: CardDecider.Builder,
-                  // Handing a lane a file is a call on what to build with, whatever words name the file.
-                  owns: attach
-                    ? BuilderOwns.ProductAndTaste
-                    : proposalOwns({
-                        title: input.title,
-                        body: input.body,
-                        kinds: declared,
-                        known,
-                      }),
-                }),
-              },
+              detail: withBrief(
+                {
+                  proposalId,
+                  proposalKind: input.kind,
+                  kinds: taskKinds.map((k) => k.key),
+                  // Accepting a plan review marks this lane's Plan step, so the card names the lane.
+                  ...(input.kind === ProposalKind.PlanReview
+                    ? { [PLAN_REVIEW_WORKSTREAM_DETAIL]: workstreamId }
+                    : {}),
+                  ...(attach ? { [PROPOSAL_ATTACH_TASK_DETAIL]: ws.taskId } : {}),
+                  ...decisionDetail({
+                    decider: CardDecider.Builder,
+                    // Handing a lane a file is a call on what to build with, whatever words name the file.
+                    owns: attach
+                      ? BuilderOwns.ProductAndTaste
+                      : proposalOwns({
+                          title: input.title,
+                          body: input.body,
+                          kinds: declared,
+                          known,
+                        }),
+                  }),
+                },
+                proposalBrief({ title: input.title, reason }),
+                options,
+              ),
               foldKey: null,
               targets: [],
             });

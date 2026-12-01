@@ -8,10 +8,13 @@ import {
   AcceptanceVerdict,
   DeferredProof,
   deferredProof,
+  clipText,
   foundNote,
   isBuildersAnswer,
   InboxKind,
   InboxState,
+  withBrief,
+  type CardBrief,
   type InboxAnswer,
   type InboxItemDto,
   type AcceptanceCriterionResult,
@@ -89,12 +92,34 @@ const OPTIONS: readonly InboxOption[] = [
   {
     label: AcceptanceChoice.Drop,
     description: 'This is not needed: the task stops asking for it',
+    undo: 'no',
   },
   {
     label: AcceptanceChoice.SendBack,
     description: 'It needs work: files a follow-up task with your note',
+    needsNote: true,
   },
 ];
+
+/** What the card opens with: how much 10db could not prove, why that is the builder's call, and what a leftover does. */
+function acceptanceBrief(input: {
+  readonly taskTitle: string;
+  readonly unproven: number;
+  readonly total: number;
+  readonly reviewFollows: boolean;
+}): CardBrief {
+  const where = input.reviewFollows ? 'The work went on to review' : 'The work shipped';
+  return {
+    happened: clipText(
+      `10db could not prove ${String(input.unproven)} of ${String(input.total)} criteria for "${input.taskTitle}".`,
+      200,
+    ),
+    yours:
+      'Only you can say whether work with unproven criteria is good enough, or whether a criterion is still wanted.',
+    did: ['Sent the work back for fixes as often as its limits allow.', `${where}.`],
+    ifLeft: 'Stays here. Nothing waits on it, and the unproven criteria stay unproven.',
+  };
+}
 
 /** What the card offers: with the findings already filed as a task, Needs Work would file a second one. */
 const optionsFor = (followUp: FindingsFollowUp | null): InboxOption[] =>
@@ -209,15 +234,24 @@ export function raiseAcceptanceCard(
   const body = bodyOf(asked, input.reviewFollows, input.evalLines, followUp);
   const title = `10db couldn't confirm this is done: ${input.taskTitle}`;
   // The stored detail lists only what the card asks, so Looks Done never accepts a criterion it left off.
-  const detail = { ...asked, reviewFollows: input.reviewFollows };
-  if (live)
-    return updateInboxItem(ctx, live.id, { title, body, options: optionsFor(followUp), detail });
+  const options = optionsFor(followUp);
+  const detail = withBrief(
+    { ...asked, reviewFollows: input.reviewFollows },
+    acceptanceBrief({
+      taskTitle: input.taskTitle,
+      unproven: unprovenResults(asked.criteria, input.reviewFollows).length,
+      total: asked.criteria.length,
+      reviewFollows: input.reviewFollows,
+    }),
+    options,
+  );
+  if (live) return updateInboxItem(ctx, live.id, { title, body, options, detail });
   return insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Acceptance,
     title,
     body,
-    options: optionsFor(followUp),
+    options,
     // Never Accept: a rule that recommended accepting unproven work would lower the builder's bar.
     recommendation: null,
     category: 'product',

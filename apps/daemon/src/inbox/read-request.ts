@@ -5,7 +5,10 @@ import {
   Provider,
   QuestionCategory,
   Urgency,
+  clipText,
   visibleLine,
+  withBrief,
+  type CardBrief,
   type ConversationId,
   type InboxOption,
   type ProjectId,
@@ -66,10 +69,28 @@ const AGENT_NAME: Readonly<Record<Provider, string>> = {
 const READ_OPTIONS: readonly InboxOption[] = [
   {
     label: PermissionChoice.AllowProject,
-    description: 'Always allow in this project (records a decision)',
+    description: 'Every later session of this project may read the folder; this one carries on.',
   },
-  { label: PermissionChoice.Deny, description: 'Deny' },
+  {
+    label: PermissionChoice.Deny,
+    description: 'Keeps the folder closed. The session carries on without it; no rule is saved.',
+  },
 ];
+
+/** What the card opens with: a session wants a folder outside its copy, and only the builder opens it. */
+function readBrief(agent: string, path: string): CardBrief {
+  return {
+    happened: clipText(`${agent} asked to read ${visibleLine(path)}, outside its copy.`, 200),
+    yours:
+      "Allowing it opens that folder to every later session of this project, so only you can decide. It holds your files, not the project's.",
+    did: [
+      'Checked it is no protected path and that the sandbox can open it.',
+      'Answered the session at once, so it carried on without waiting.',
+    ],
+    ifLeft:
+      'Stays here. The session does not wait, and later sessions cannot read the folder until you allow it.',
+  };
+}
 
 const CARD_NOTE =
   "Allow for project lets every later session of this project read everything under it; a session already running doesn't gain it.";
@@ -139,7 +160,11 @@ export function createReadRequest(
       category: QuestionCategory.Access,
       urgency: Urgency.Normal,
       // The Read card's detail, so the answer stores the Read rule a Claude lane's card stores.
-      detail: { toolName: 'Read', summary: real },
+      detail: withBrief(
+        { toolName: 'Read', summary: real },
+        readBrief(AGENT_NAME[ctx.agent], real),
+        READ_OPTIONS,
+      ),
       // One card per folder, whatever each session says it needs it for; a path under a folder with an open
       // card joins it, as a Claude lane's Read card does.
       foldKey: readCardFoldKeyFor(deps.state.db, ctx.projectId, [real]) ?? readCardFoldKey(real),
