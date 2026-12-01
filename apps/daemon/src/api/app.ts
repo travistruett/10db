@@ -215,6 +215,12 @@ import {
   StayReachableBody,
   type PowerFactsDto,
   DeviceId,
+  FindingNotDoingBody,
+  FindingPrincipleBody,
+  FindingTaskBody,
+  ResearchFindingId,
+  ResearchRunId,
+  StartResearchRunBody,
 } from '@10db/contracts';
 import { serveApp } from './app-static';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -222,6 +228,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
+import type { RadarRoutes } from '../radar';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
@@ -340,6 +347,8 @@ export interface ApiDeps {
   readonly reviewRouter?: ReviewRouterRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
   readonly reviewLinks?: ReviewLinkRoutes;
+  /** Radar's runs and findings; the routes answer 501 without it. */
+  readonly radar?: RadarRoutes;
   readonly services: ApiServices;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
@@ -712,6 +721,76 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/tasks/:taskId', (c) =>
       c.json(deps.services.getTask(TaskId.parse(c.req.param('taskId')))),
+    )
+    .get('/tasks/:taskId/radar-finding', (c) =>
+      deps.radar
+        ? c.json(deps.radar.forTask(TaskId.parse(c.req.param('taskId'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/runs',
+      validator('json', (value): StartResearchRunBody => StartResearchRunBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json(deps.radar.start(c.req.valid('json')), 201)
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/runs', (c) =>
+      deps.radar ? c.json({ runs: deps.radar.list() }) : c.json({ error: 'not_implemented' }, 501),
+    )
+    .get('/radar/runs/:id', (c) =>
+      deps.radar
+        ? c.json(deps.radar.detail(ResearchRunId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/task',
+      validator('json', (value): FindingTaskBody => FindingTaskBody.parse(value)),
+      async (c) =>
+        deps.radar
+          ? c.json({
+              finding: await deps.radar.task(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/not-doing',
+      validator('json', (value): FindingNotDoingBody => FindingNotDoingBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.notDoing(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post(
+      '/radar/findings/:id/principle',
+      validator('json', (value): FindingPrincipleBody => FindingPrincipleBody.parse(value)),
+      (c) =>
+        deps.radar
+          ? c.json({
+              finding: deps.radar.principle(
+                ResearchFindingId.parse(c.req.param('id')),
+                c.req.valid('json'),
+              ),
+            })
+          : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/findings/:id/discuss', (c) =>
+      deps.radar
+        ? c.json({ finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id'))) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/findings/:id/reopen', (c) =>
+      deps.radar
+        ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
+        : c.json({ error: 'not_implemented' }, 501),
     )
     .post(
       '/projects/:projectId/tasks',

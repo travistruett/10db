@@ -206,6 +206,16 @@ export function listResearchFindings(db: DbReader, runId: ResearchRunId): Resear
     .all();
 }
 
+/** The ids of runs that have not settled: Queued or Running. */
+export function listUnsettledResearchRuns(db: DbReader): ResearchRunId[] {
+  return db
+    .select({ id: schema.researchRuns.id })
+    .from(schema.researchRuns)
+    .where(inArray(schema.researchRuns.state, [ResearchRunState.Queued, ResearchRunState.Running]))
+    .all()
+    .map((r) => r.id);
+}
+
 export function getResearchFinding(db: DbReader, id: ResearchFindingId): ResearchFindingRow | null {
   return (
     db.select().from(schema.researchFindings).where(eq(schema.researchFindings.id, id)).get() ??
