@@ -178,6 +178,14 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
 /** How long a page gets to settle, as the words say it. */
 export const SETTLE_SECONDS = 15;
 
+/** What a settle reason says in words; a reason that is already a sentence is said as it is. */
+const REASON_WORDS: Readonly<Record<string, string>> = {
+  'busy marker': 'a loading indicator was still showing',
+  animation: 'an animation never stopped',
+  'ready selector missing': 'its ready selector never showed',
+  'still changing': 'the page kept changing',
+};
+
 /**
  * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
  * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
@@ -187,7 +195,9 @@ export function noteLines(notes: PictureNotes): string[] {
   const routes = (list: readonly { readonly route: string }[]): string =>
     [...new Set(list.map((n) => n.route))].map(code).join(', ');
   const loading = new Set(notes.loading.map((n) => n.route));
-  const loadingWhy = notes.loading.map((n) => `${code(n.route)} (${n.reason})`).join(', ');
+  const words = (reason: string): string => REASON_WORDS[reason] ?? reason;
+  const loadingWhy = notes.loading.map((n) => `${code(n.route)} (${words(n.reason)})`).join(', ');
+  const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
   return [
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
     ...(notes.afterOnly.length > 0
@@ -195,7 +205,7 @@ export function noteLines(notes: PictureNotes): string[] {
       : []),
     ...(loading.size > 0
       ? [
-          `${loadingWhy} ${loading.size === 1 ? 'was' : 'were'} still loading after ${String(SETTLE_SECONDS)} s; set a ready selector in Settings › App Preview`,
+          `Not pictured, ${loading.size === 1 ? 'it' : 'they'} did not settle within ${String(SETTLE_SECONDS)} s: ${loadingWhy}${fixable ? '; set a ready selector in Settings › App Preview' : ''}`,
         ]
       : []),
   ];

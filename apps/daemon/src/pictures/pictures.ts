@@ -475,20 +475,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
         );
         current = null;
         apply({ kind: 'done' });
-        if (
-          request.kind === ScreenKind.After &&
-          !abort.signal.aborted &&
-          !afterRetries.has(request.taskId)
-        ) {
-          // A retry that took no picture (none loaded, an error, the app down) still ends the wait.
-          if (afterTried.has(request.taskId)) {
-            try {
-              judgeAfter(request.taskId, true);
-            } catch (error) {
-              log.warn({ taskId: request.taskId, err: errorText(error) }, 'no verdict was made');
-            }
+        if (request.kind === ScreenKind.After) {
+          const retrying = !abort.signal.aborted && afterRetries.has(request.taskId);
+          if (abort.signal.aborted) {
+            afterWindow.delete(request.taskId);
+            afterRetries.delete(request.taskId);
           }
-          afterWindow.delete(request.taskId);
+          // However a capture ended (kept, kept nothing, threw, was stopped), a task left owing its
+          // verdict with no capture of its after still to come is judged now: its wait always ends.
+          if (!retrying) {
+            if (verdictPending(request.taskId) && !afterQueued(request.taskId))
+              finalVerdict(request.taskId);
+            afterWindow.delete(request.taskId);
+          }
         }
         if (
           request.kind === ScreenKind.After &&
@@ -569,6 +568,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     for (const batch of listBatches(db, { states: [BatchState.Shipped] }))
       if (Date.parse(batch.updatedAt) >= since && isLocalCopy(db, batch.id))
         askCopyAfters(batch.id);
+    // What was not asked again and still owes its verdict (a restart lost its retry) is judged as it is.
+    for (const project of listProjects(db))
+      for (const task of listTasks(db, project.id))
+        if (verdictPending(task.id) && !afterQueued(task.id)) finalVerdict(task.id);
   }
 
   /** Asks an after for each task a shipped local copy finished that has none. */
@@ -586,10 +589,25 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * task has written, but not to the shared app). A copy task whose own app serves the after may hold its own
    * data, so that pair can show data drift the change did not make; a local copy's pair is from one app.
    */
+  function lateBeforeRefusal(task: TaskDto): string | null {
+    const batchId = latestWorkstreamOf(db, task.id)?.batchId ?? null;
+    if (batchId !== null && getBatch(db, batchId).state === BatchState.Shipped)
+      return 'its copy has landed, so the shared app runs the change';
+    if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.After))
+      return 'the task has its after';
+    return null;
+  }
+
   function askLateBefore(task: TaskDto): void {
     const project = getProject(db, task.projectId);
     if (project.appUrl === null || !takesPictures(project, task, [], true)) return;
+    if (task.passId != null) return;
     if (pictureRoutes(project, task).length === 0 || lateBefores.has(task.id)) return;
+    const refusal = lateBeforeRefusal(task);
+    if (refusal !== null) {
+      log.info({ taskId: task.id, why: refusal }, 'no late before asked');
+      return;
+    }
     if (listPairedScreenRows(db, task.id).some((r) => r.kind === ScreenKind.Before && r.settled))
       return;
     lateBefores.add(task.id);
@@ -861,6 +879,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (request.kind === ScreenKind.After && inLocalCopy(task) && !afterOwed(task.id))
       return skip('the task has its after already');
     const inPass = request.passId !== null;
+    if (request.kind === ScreenKind.Before && request.late === true) {
+      const refusal = lateBeforeRefusal(task);
+      if (refusal !== null) return skip(`no late before: ${refusal}`);
+    }
     if (
       request.kind === ScreenKind.Before &&
       request.late !== true &&
@@ -1071,6 +1093,53 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
         'judged a picture',
       );
+  }
+
+  /** Whether a capture of the task's after waits or loads. */
+  function afterQueued(taskId: TaskId): boolean {
+    const asked = (r: CaptureRequest | null): boolean =>
+      r !== null && r.kind === ScreenKind.After && r.taskId === taskId;
+    return queue.waiting.some(asked) || queue.deferred.some(asked) || asked(queue.loading);
+  }
+
+  /**
+   * Ends a pending verdict: the task's pictures are judged as they are, and when that can't be done (a
+   * read that throws, nothing shot since the window) its newest after is `unsettled`, so no destination waits.
+   */
+  function finalVerdict(taskId: TaskId): void {
+    try {
+      judgeAfter(taskId, true);
+      if (!verdictPending(taskId)) return;
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'no verdict was made');
+    }
+    try {
+      const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+      if (newest === undefined) return;
+      deps.state.write((ctx) => {
+        savePictureVerdict(ctx, {
+          taskId,
+          afterId: newest.id,
+          routes: [
+            {
+              route: newest.route,
+              viewport: newest.viewport,
+              theme: newest.theme,
+              verdict: PictureVerdict.Unsettled,
+              beforeId: null,
+              afterId: newest.id,
+              reason: 'the verdict could not be made',
+              pixels: 0,
+              clusters: 0,
+            },
+          ],
+        });
+      });
+    } catch (error) {
+      log.warn({ taskId, err: errorText(error) }, 'no unsettled verdict could be kept');
+    }
+    afterTried.delete(taskId);
+    afterWindow.delete(taskId);
   }
 
   /** Whether the task's newest after (taken since verdicts) has no verdict yet. */
