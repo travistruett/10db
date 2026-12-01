@@ -173,12 +173,12 @@ export const TOPIC_STARTER_NAMES: Readonly<Record<TopicStarterId, string>> = {
   [TopicStarterId.ModelNews]: 'Model news',
 };
 
-/** `POST /radar/topics/draft`: a draft and the conversation that fills it. */
+/** `POST /radar/topics/draft`: a draft the builder fills in; it starts no conversation. */
 export const StartTopicDraftBody = z.strictObject({
   projects: ResearchProjects,
-  /** Track This passes the one-off run's input, so the conversation starts from it. */
+  /** Track This passes the one-off run's input; the draft's objective starts as its first 2,000 characters. */
   seedText: z.string().trim().min(1).max(100_000).optional(),
-  /** A starter fills the draft's brief; the conversation then confirms it instead of asking from scratch. */
+  /** A starter fills the draft's brief. */
   starter: z.enum(TopicStarterId).optional(),
 });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;
