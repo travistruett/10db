@@ -1,0 +1,188 @@
+import { PassCopyState, PassCopyStep, type PassDto, type ProjectViewDto } from '@10db/contracts';
+import { Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { IconCheck } from '@tabler/icons-react';
+import { useState } from 'react';
+import { withoutTerminalCodes } from '../../conversation';
+import { useNow } from '../../shell/relative';
+import { COPY_STEPS, elapsedWords, stepIndexOf } from './copy-state';
+
+export interface CopyProgressProps {
+  readonly project: ProjectViewDto;
+  readonly pass: PassDto;
+  /** Try Again, and the start after Allow Localhost is on: the copy goes on from where it stopped. */
+  readonly onRetry: () => Promise<unknown>;
+  /** Allow Localhost on for the project (`PATCH /projects/:id`). */
+  readonly onAllowLocalhost: () => Promise<unknown>;
+  /** Discards the pass. */
+  readonly onDiscard: () => void;
+}
+
+/** A failure before the app is started: its own sentence says all there is to say. */
+const isOwnSentence = (step: PassCopyStep | null): boolean =>
+  step === PassCopyStep.Cut || step === PassCopyStep.Install;
+
+/** When each state of the copy was first drawn, so the running one can say how long it has run. */
+function useStateSince(state: PassCopyState, now: number) {
+  const [seen, setSeen] = useState<{
+    state: PassCopyState;
+    at: number;
+    went: ReadonlySet<PassCopyState>;
+  }>({ state, at: now, went: new Set([state]) });
+  if (seen.state !== state) setSeen({ state, at: now, went: new Set(seen.went).add(state) });
+  return seen;
+}
+
+/**
+ * The start page's card while a pass's copy is made ready (spec §8): a line for each state reached with the
+ * running one's elapsed time, the one-click ask for Allow Localhost, or why the copy failed and Try Again.
+ * Never a command.
+ */
+export function CopyProgress(props: CopyProgressProps) {
+  const { project, pass, onRetry, onAllowLocalhost, onDiscard } = props;
+  const { copy } = pass;
+  const now = useNow(1000);
+  const { at: since, went } = useStateSince(copy.state, now);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (job: () => Promise<unknown>) => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      await job();
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : 'The daemon refused.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const discard = (
+    <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+      Discard
+    </Button>
+  );
+  if (copy.state === PassCopyState.Failed) {
+    const headline = `10db couldn't start ${project.name}'s app in a copy.`;
+    return (
+      <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
+        <Stack gap="sm">
+          <Text fw={600}>
+            {isOwnSentence(copy.failedStep) ? (copy.problem ?? headline) : headline}
+          </Text>
+          {!isOwnSentence(copy.failedStep) && copy.problem !== null ? (
+            <Text size="sm">{copy.problem}</Text>
+          ) : null}
+          {copy.tried.map((line) => (
+            <Text key={line} size="xs" c="dimmed">
+              {line}
+            </Text>
+          ))}
+          <FailureTail tail={copy.tail} />
+          {refusal === null ? null : (
+            <Text size="sm" c="red" role="alert">
+              {refusal}
+            </Text>
+          )}
+          <Group gap="sm">
+            <Button
+              size="xs"
+              loading={busy}
+              onClick={() => {
+                void run(onRetry);
+              }}
+            >
+              Try Again
+            </Button>
+            {discard}
+          </Group>
+        </Stack>
+      </Paper>
+    );
+  }
+  if (copy.state === PassCopyState.NeedsLocalhost) {
+    return (
+      <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
+        <Stack gap="sm">
+          <Text size="sm">{`${project.name}'s app needs Allow Localhost to show its pages.`}</Text>
+          {refusal === null ? null : (
+            <Text size="sm" c="red" role="alert">
+              {refusal}
+            </Text>
+          )}
+          <Group gap="sm">
+            <Button
+              size="xs"
+              loading={busy}
+              onClick={() => {
+                void run(async () => {
+                  await onAllowLocalhost();
+                  await onRetry();
+                });
+              }}
+            >
+              Allow Localhost
+            </Button>
+            <Button variant="default" size="xs" onClick={onDiscard} disabled={busy}>
+              Cancel
+            </Button>
+          </Group>
+        </Stack>
+      </Paper>
+    );
+  }
+  const current = stepIndexOf(copy.state);
+  const elapsed = elapsedWords(now - since);
+  return (
+    <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
+      <Stack gap="sm">
+        <Stack gap={4} role="status">
+          {COPY_STEPS.slice(0, current + 1)
+            // A copy with no stack to set up never went through that step.
+            .filter((step) => step.state !== PassCopyState.SettingUp || went.has(step.state))
+            .map((step, n, shown) => (
+              <Group key={step.state} gap="xs" wrap="nowrap">
+                {n < shown.length - 1 ? <IconCheck size={14} stroke={1.5} aria-hidden /> : null}
+                <Text size="sm" {...(n < shown.length - 1 ? { c: 'dimmed' } : {})}>
+                  {step.words(project.name)}
+                  {n === shown.length - 1 && elapsed !== null ? ` ${elapsed}` : ''}
+                </Text>
+              </Group>
+            ))}
+        </Stack>
+        <Group gap="sm">{discard}</Group>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** The last lines of the failed step's output, behind Show More, as plain wrapped text. */
+function FailureTail({ tail }: { readonly tail: string | null }) {
+  const [shown, setShown] = useState(false);
+  if (tail === null || tail.trim() === '') return null;
+  return (
+    <Stack gap={4}>
+      <Group>
+        <Button
+          variant="subtle"
+          size="xs"
+          aria-expanded={shown}
+          onClick={() => {
+            setShown((open) => !open);
+          }}
+        >
+          {shown ? 'Show Less' : 'Show More'}
+        </Button>
+      </Group>
+      {shown ? (
+        <Text
+          size="xs"
+          ff="monospace"
+          tabIndex={0}
+          aria-label="The failed step's output"
+          style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}
+        >
+          {withoutTerminalCodes(tail)}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}

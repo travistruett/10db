@@ -104,6 +104,7 @@ import {
   type StoredTier,
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
+import { applyPassLocalhostChoice } from './pass-localhost-card';
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
 import { postNotice, type NoticeInput } from './notice';
 import {
@@ -1113,6 +1114,7 @@ export function createInboxService(deps: {
           applyMcpApproval(ctx, updated, answer);
           applyGateHostChoice(ctx, updated, answer);
           applyDockerChoice(ctx, updated, answer);
+          applyPassLocalhostChoice(ctx, updated, answer);
           applyHazardChoice(ctx, updated, answer);
           // A file that changed under a Trust answer trusts nothing: its card comes back with the new stamp.
           const again = applyTrustChoice(ctx, updated, answer);

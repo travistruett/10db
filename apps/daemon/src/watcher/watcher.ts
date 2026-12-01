@@ -17,6 +17,7 @@ import {
   CardDecider,
   DecisionRule,
   type InboxItemDto,
+  type PassDto,
   type ProjectDto,
   ProjectId,
   Urgency,
@@ -38,7 +39,6 @@ import {
   listInbox,
   listOpenFlagRows,
   latestPassTurn,
-  listPassDirt,
   listSharedChanges,
   listPassTasks,
   listLanePermissionRules,
@@ -52,7 +52,7 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { checkoutOf, passDirtRef } from '../delivery';
+import { checkoutOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import {
   bookkeepingAt,
@@ -820,18 +820,31 @@ export function createWatcher(deps: {
   }
 
   /**
-   * The project as a checkout's writes are classified: while a pass holds Your folder, the pass's own areas
-   * (the whole-project page for a pass of one); a batch's worktree and every other time, the project's.
+   * Whether the checkout a batch id names (null: Your folder) is the one the pass works in: its
+   * batch's copy once it has one, else Your folder.
+   */
+  function isPassCheckout(pass: PassDto, batchId: BatchId | null): boolean {
+    return getBatch(db, pass.batchId).worktreePath !== null
+      ? batchId === pass.batchId
+      : batchId === null;
+  }
+
+  /**
+   * The project as a checkout's writes are classified: in the checkout a pass works in, the pass's own
+   * areas (the whole-project page for a pass of one); any other batch's worktree and every other time,
+   * the project's.
    */
   function forCheckout(project: ProjectDto, batchId: BatchId | null): ProjectDto {
-    if (batchId !== null) return project;
     const pass = findOpenPass(db, project.id);
-    return pass ? { ...project, areas: [...passAreasOf(db, pass.id)] } : project;
+    return pass && isPassCheckout(pass, batchId)
+      ? { ...project, areas: [...passAreasOf(db, pass.id)] }
+      : project;
   }
 
   /**
    * The lanes of the project's pass, while one holds its tasks (open, closing or abandoning), when
-   * `batchId` is Your folder's (null): the pass works there alone. Null otherwise. A lane counts as
+   * `batchId` names the checkout the pass works in (its copy, or null for Your folder while it has
+   * none): the pass works there alone. Null otherwise. A lane counts as
    * working while it runs, when it is `ending` (its session's end is being read) with its turn still
    * open, and when its last turn ended so recently that a write it made may have waited out the
    * batch window since. A warm session that closes between turns made no write: its agent was not
@@ -842,9 +855,9 @@ export function createWatcher(deps: {
     batchId: BatchId | null,
     ending: WorkstreamId | null = null,
   ): PassLane[] | null {
-    if (batchId !== null) return null;
     const pass = findOpenPass(db, project.id);
     if (!pass) return null;
+    if (!isPassCheckout(pass, batchId)) return null;
     const recent = new Date(deps.state.now()).getTime() - batchMs - TURN_END_SLACK_MS;
     const tasks = listPassTasks(db, pass.id);
     const held = activeClaimsOf(
@@ -872,9 +885,8 @@ export function createWatcher(deps: {
   }
 
   /**
-   * `paths` without each that still holds what the project's pass accounts for in Your folder `root`
-   * (`accountedAt`): the folder's dirt from before the pass, and a shared change its turn kept and whose
-   * hold let the area go, are no write made in it. The content must be the one the database recorded,
+   * `paths` without each that still holds what the project's pass accounts for in the checkout `root`
+   * (`accountedAt`): a shared change its turn kept and whose hold let the area go is no write made in it. The content must be the one the database recorded,
    * and the mode the one its commit holds. An entry counts as
    * held only when its mode and content both match, so an executable bit or a link holding the same
    * bytes is a write. A sensitive path is kept, as is every path when git can't read either side.
@@ -890,8 +902,6 @@ export function createWatcher(deps: {
     const pass = findOpenPass(db, project.id);
     if (!pass) return [...paths];
     const accounted = accountedAt({
-      dirtRef: passDirtRef(pass.id),
-      dirt: listPassDirt(db, pass.id),
       shared: listSharedChanges(db, pass.id),
     });
     const named = paths.filter((rel) => accounted.has(rel) && !isSensitivePath(rel));

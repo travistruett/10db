@@ -1,5 +1,5 @@
 export { startPreview, type Preview } from './preview';
-export { answers as appAnswers } from './probe';
+export { answers as appAnswers, statusAt as appStatusAt } from './probe';
 export { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
 export { restartsLeft } from './restart-budget';
 export {
@@ -7,3 +7,5 @@ export {
   type WorktreeServed,
   type WorktreeServeInput,
 } from './worktree-preview';
+export { createPassApps, type PassApps } from './pass-apps';
+export { freePort } from './free-port';

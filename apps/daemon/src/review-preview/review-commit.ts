@@ -20,7 +20,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import { z } from 'zod';
-import { jobKey, JobQueue } from '../delivery';
+import { jobKey, JobQueue, passCheckout } from '../delivery';
 import { PassFolderOffBranchError, type KeepReviewInput } from '../git';
 import {
   foldHandEdits,
@@ -115,7 +115,7 @@ async function reviewCommitSteps(
   const ws = task.workstreamId;
   if (pass?.state !== PassState.Open || ws === null)
     return { kind: 'none', reason: 'the page is no longer in a pass' };
-  const repo = getProject(db, pass.projectId).repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   // A ref made before a restart is answered as it is: its facts are read back from its trailers.
   const keep = async (layers: readonly Layer[], keptSha: string | null): Promise<ReviewCommit> => {

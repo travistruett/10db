@@ -23,13 +23,17 @@ import {
   listSignOffWaits,
   listTaskThread,
   openHolds,
+  patchBatch,
   setAbandonStep,
   setClosePlan,
   transitionWorkstream,
   updateInboxItem,
   type WriteContext,
 } from '@10db/db';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { queueUntaken } from '../runner';
 import { GitTrustError, GitTrustFailure, type Git } from '../git';
@@ -89,7 +93,7 @@ const landed = () =>
     .split('\n')
     .filter(Boolean);
 
-const onBranch = (path: string) => w.h.git$('show', `${w.branch}:${path}`);
+const onBranch = (path: string) => w.git$('show', `${w.branch}:${path}`);
 
 describe('signOffSteps', () => {
   afterEach(() => {
@@ -131,7 +135,7 @@ describe('signOffSteps', () => {
     expect(onBranch('src/settings/page.tsx')).toBe('tidied');
     expect(onBranch('src/settings/old.tsx')).toBe('edited by hand');
     expect(onBranch('src/people/page.tsx')).toBe('people');
-    expect(w.h.git$('log', '-1', '--format=%(trailers:key=10db-task,valueonly)', w.branch)).toBe(
+    expect(w.git$('log', '-1', '--format=%(trailers:key=10db-task,valueonly)', w.branch)).toBe(
       w.settings.id,
     );
     const ws = w.runOf(w.settings);
@@ -144,12 +148,12 @@ describe('signOffSteps', () => {
       state: 'RESOLVED',
       answer: { choice: PASS_SIGN_OFF_CHOICE },
     });
-    const sha = w.h.git$('rev-parse', '--short=7', w.branch);
+    const sha = w.git$('rev-parse', '--short=7', w.branch);
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toBe(
       `Signed off · landed as \`${sha}\` · 3 files`,
     );
     // The neighbour's edit and the dirt no page owns are still in the folder, uncommitted.
-    expect(w.h.git$('status', '--porcelain', '--', 'src/people', 'src/notes.md')).toBe(
+    expect(w.git$('status', '--porcelain', '--', 'src/people', 'src/notes.md')).toBe(
       'M src/people/page.tsx\n?? src/notes.md',
     );
   });
@@ -359,7 +363,7 @@ describe('signOffSteps', () => {
         if (raced) return w.deps.git.landPaths(input);
         raced = true;
         // The branch moves between the landing's read of its tip and its compare-and-swap.
-        w.h.commit('docs/by-hand.md');
+        w.commit('docs/by-hand.md');
         return Promise.reject(
           new GitTrustError(w.h.repo, {
             kind: GitTrustFailure.Ref,
@@ -512,6 +516,47 @@ describe('signOffSteps', () => {
   });
 });
 
+describe("a sign-off from the pass's copy", () => {
+  const scratch = tempDir('pass-copy');
+  afterEach(() => {
+    w.close();
+    scratch.cleanup();
+  });
+
+  // Value: protects=a sign-off lands from the pass's copy; fails_when=a pass git call runs in Your
+  // folder; why_new=git merges/worktrees; no_claim=take-out and hand edits
+  it("lands one commit on the pass's branch from the copy and leaves Your folder as it was", async () => {
+    w = await openPassWorld();
+    // Your folder moves to another branch with one uncommitted edit; the pass's branch is then free
+    // for a worktree, which the batch records as the cut of its copy does.
+    w.git$('switch', '-c', 'elsewhere');
+    w.write('src/people/page.tsx', "the builder's edit\n");
+    const copy = join(scratch.path, 'copy');
+    w.git$('worktree', 'add', copy, w.branch);
+    w.h.state.write((c) => patchBatch(c, w.opened.pass.batchId, { worktreePath: copy }));
+    const folder = () => ({
+      head: w.git$('rev-parse', 'HEAD'),
+      status: w.git$('status', '--porcelain'),
+      edit: readFileSync(join(w.copy, 'src/people/page.tsx'), 'utf8'),
+      page: readFileSync(join(w.copy, 'src/settings/page.tsx'), 'utf8'),
+    });
+    const before = folder();
+
+    await turn(w.settings, () => {
+      mkdirSync(join(copy, 'src/settings'), { recursive: true });
+      writeFileSync(join(copy, 'src/settings/page.tsx'), 'tidied in the copy\n');
+    });
+    w.ready(w.settings);
+    const done = await signOff(w.settings);
+
+    expect(done).toMatchObject({ kind: 'signed_off' });
+    expect(landed()).toEqual(['Settings: UI work']);
+    expect(onBranch('src/settings/page.tsx')).toBe('tidied in the copy');
+    expect(readFileSync(join(copy, 'src/settings/page.tsx'), 'utf8')).toBe('tidied in the copy\n');
+    expect(folder()).toEqual(before);
+  });
+});
+
 describe('a waiting sign-off', () => {
   afterEach(() => {
     w.close();
@@ -602,15 +647,15 @@ describe('a Sign Off from the Ready card that does not land', () => {
     w.ready(w.settings);
     const card = answerCard(w.settings);
 
-    w.h.git$('switch', '-q', 'main');
+    w.git$('switch', '-q', '-c', 'elsewhere');
     startSignOff({ ...w.deps, stopLane: stopped }, w.settings.id);
     await w.h.jobs.idle();
-    w.h.git$('switch', '-q', w.branch);
+    w.git$('switch', '-q', w.branch);
 
     expect(landed()).toEqual([]);
     expect(getInboxItem(w.h.store.db, card).state).toBe('OPEN');
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toMatch(
-      /^Not signed off: .*main/,
+      /^Not signed off: .*elsewhere/,
     );
     // The builder can sign the page off again.
     expect(signOffRefusal(w.h.store.db, w.opened.pass.id, w.settings.id)).toBeNull();

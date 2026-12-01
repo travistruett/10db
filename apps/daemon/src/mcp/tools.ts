@@ -113,6 +113,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
@@ -136,15 +137,7 @@ import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
-import {
-  askMoveToCopy,
-  askShared,
-  grantSharedHold,
-  keepCommitToolPaths,
-  moveToCopyInstruction,
-  passHazardAsk,
-  slowPageLine,
-} from '../pass';
+import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { pageAreaRoutes } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
@@ -252,6 +245,8 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
+  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
+  readonly copySetup?: SetupHandOver;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
   /** Each lane session's browser; absent, a lane is not offered the browser tools. */
@@ -491,16 +486,11 @@ export function createToolHandlers(
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
-  const recordClaim = (
-    opId: string,
-    settled: ClaimResult,
-    line: string | null = null,
-  ): Out<'request_claim'> => {
+  const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
       const recorded = findToolOp(ctx.tx, workstreamId, opId);
       if (recorded) return McpToolOutputs.request_claim.parse(recorded.result);
-      if (line !== null) insertSystemNotice(ctx, getWorkstream(ctx.tx, workstreamId).taskId, line);
       return record(
         'request_claim',
         opId,
@@ -1067,7 +1057,7 @@ export function createToolHandlers(
     request_claim: async (input) => {
       const done = prior(input.opId, McpToolName.RequestClaim);
       if (done !== undefined) return McpToolOutputs.request_claim.parse(done);
-      const { project, task } = context();
+      const { project } = context();
       // A name that is a project hazard is a hazard claim whatever kind the agent sent; claims are keyed on (kind, name).
       const hazardNames = project.hazards.map((h) => h.name);
       const areaNames = project.areas.map((a) => a.name);
@@ -1093,34 +1083,6 @@ export function createToolHandlers(
           queuedRefusal(db, workstreamId, behind, { kind, name: input.name }),
         );
       }
-      // A pass page asking for migrations or deps leaves Your folder for a copy where the project
-      // allows copies: the builder is asked to move it, and the claim is refused meanwhile. A page
-      // never holds one: its launch claims only its pass's areas.
-      const passAsk =
-        kind === ClaimKind.Hazard
-          ? passHazardAsk(db, project, task, input.name)
-          : ({ kind: 'none' } as const);
-      if (passAsk.kind === 'move')
-        return deps.state.write((ctx) => {
-          const asked = askMoveToCopy(ctx, {
-            pass: passAsk.pass,
-            taskId: task.id,
-            workstreamId,
-            cause: { hazard: input.name },
-          });
-          return record(
-            'request_claim',
-            input.opId,
-            {
-              granted: false,
-              heldBy: null,
-              inboxId: asked.inboxId,
-              waiting: false,
-              instruction: moveToCopyInstruction(input.name, asked.notNow),
-            },
-            ctx,
-          );
-        });
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
       const shared = sharedGrantOf(kind, input.name, input.reason, signal);
       // A claim another task holds is waited for, not given up on. Every call for the claim joins the
@@ -1226,13 +1188,7 @@ export function createToolHandlers(
           };
         }
         if (!settled.granted && settled.queued) deps.askedToHandOff(sessionId);
-        return recordClaim(
-          input.opId,
-          settled,
-          settled.granted && passAsk.kind === 'slow'
-            ? slowPageLine(input.name, passAsk.wholeProject)
-            : null,
-        );
+        return recordClaim(input.opId, settled);
       } finally {
         clearTimeout(timer);
       }

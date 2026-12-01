@@ -532,6 +532,9 @@ export const PRECHECK_NEEDS_GATE = 'A pre-check needs a gate command: set a gate
 export const NAME_COPY_TEARDOWN =
   "Separate copies need a teardown command: set one that drops a copy's databases";
 
+/** The longest command a project setting holds: a copy's app command may carry a proxy and a dev server. */
+export const PROJECT_COMMAND_MAX_CHARS = 6000;
+
 export const ProjectInput = z
   .object({
     name: z.string().min(1),
@@ -623,9 +626,9 @@ export const ProjectInput = z
     /** Allows a separate copy for a task of a local-delivery project. */
     localCopies: z.boolean().default(false),
     /** Run when a copy is retired; required while `localCopies` is on. */
-    copyTeardownCommand: z.string().min(1).max(2000).nullable().default(null),
+    copyTeardownCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     /** Prints a separate copy's own app address; null when copies serve no app of their own. */
-    copyAppCommand: z.string().min(1).max(2000).nullable().default(null),
+    copyAppCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
   })
   .refine((p) => p.nudgePct > p.handoffPct, {
     message: 'nudgePct must be above handoffPct',
@@ -719,9 +722,9 @@ export const GuestBrowserHost = z
   );
 
 /** A command the builder types for the project, such as its dev login; a blank one is no command. */
-const ProjectCommand = z
+export const ProjectCommand = z
   .string()
-  .max(2000)
+  .max(PROJECT_COMMAND_MAX_CHARS)
   .transform((c) => (c.trim() === '' ? null : c));
 
 export const ProjectDto = z.object({

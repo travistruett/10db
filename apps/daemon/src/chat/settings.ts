@@ -1,4 +1,9 @@
-import { SessionsSettingsDto, TerminalApp, type SessionsSettingsPatch } from '@10db/contracts';
+import {
+  EditorApp,
+  SessionsSettingsDto,
+  TerminalApp,
+  type SessionsSettingsPatch,
+} from '@10db/contracts';
 import { getAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import type { StateStore } from '../events';
 
@@ -6,7 +11,11 @@ import type { StateStore } from '../events';
 // the defaults: a reply notifies, and Open in Terminal opens Terminal.
 
 const KEY = 'sessions';
-const DEFAULTS: SessionsSettingsDto = { notifyReplies: true, terminalApp: TerminalApp.Terminal };
+const DEFAULTS: SessionsSettingsDto = {
+  notifyReplies: true,
+  terminalApp: TerminalApp.Terminal,
+  editorApp: EditorApp.Default,
+};
 
 export function sessionsSettings(db: DbReader): SessionsSettingsDto {
   const parsed = SessionsSettingsDto.safeParse(getAppSetting(db, KEY));
@@ -33,6 +42,7 @@ export function patchSessionsSettings(
     setAppSetting(ctx, KEY, {
       notifyReplies: patch.notifyReplies ?? now.notifyReplies,
       terminalApp: patch.terminalApp ?? now.terminalApp,
+      editorApp: patch.editorApp ?? now.editorApp,
     });
   });
   return sessionsSettings(state.db);

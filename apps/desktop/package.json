@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json",
-    "e2e": "tsx e2e/prepare.ts && playwright test -c e2e/playwright.config.ts",
+    "e2e": "tsx e2e/prepare.ts && tsx e2e/run-playwright.ts",
     "dev": "vite",
     "build": "vite build",
     "build:app": "vite build --config vite.app.config.ts",

@@ -21,6 +21,7 @@ import {
   type BatchId,
   ConflictError,
   COPY_NEEDS_REVIEW,
+  PassCopyState,
   Delivery,
   TaskStatus,
   InvalidError,
@@ -77,6 +78,7 @@ import {
   getGoal,
   updateGoal,
   getMcpApproval,
+  findOpenPass,
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
@@ -234,7 +236,6 @@ import {
   livePassViews,
   openTurn,
   openFailure,
-  openWhenBusy,
   postFirstMessages,
   passStartPreview,
   passView,
@@ -242,7 +243,6 @@ import {
   TakeOutWithin,
   taskTurns,
   turnLog,
-  type OpenWhenBusyDeps,
   type PassCloses,
   type PassJoined,
   type TakeOutInput,
@@ -275,7 +275,7 @@ import {
   startTaskWithPlan,
 } from '../team';
 import type { Pictures } from '../pictures';
-import type { Preview } from '../preview';
+import type { PassApps, Preview } from '../preview';
 import { refuseArchived, refuseArchiveWhileRunning, type ProjectIcons } from '../projects';
 import type { TaskThread } from '../conversation';
 import type { GithubApiServices } from './github-services';
@@ -433,6 +433,8 @@ export function createServices(deps: {
   readonly pictures: Pictures;
   /** The dev server 10db runs for a project while a pass is open. */
   readonly preview: Preview;
+  /** Each pass's app in its copy, which Restart Preview starts again. */
+  readonly passApps: PassApps;
   /** The port the API listens on; null until it does. */
   readonly daemonPort: () => number | null;
   readonly starter: BatchStarter;
@@ -442,16 +444,15 @@ export function createServices(deps: {
   readonly sizing: Pick<SizingService, 'settled'>;
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
-  /** What `openPass` with `whenBusy` needs: who holds the folder, the open that waits, and a chat's stop. */
-  readonly openWhenBusy: OpenWhenBusyDeps;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
   readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
-  /** What the database alone refuses an open of these pages, thrown before a pass is answered as waiting. */
-  readonly checkPassOpen: (input: PassOpenInput) => void;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
   readonly abandonPass: (passId: PassId) => Promise<PassAbandonedDto>;
+  readonly openPassInEditor: (passId: PassId, signal: AbortSignal) => Promise<void>;
+  /** Try Again on a pass whose copy failed: queues the copy again from the step that failed. */
+  readonly retryPassCopy: (passId: PassId) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
   readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
@@ -695,8 +696,6 @@ export function createServices(deps: {
     listArchivedProjects: () => listArchivedProjects(db),
     archiveProject(projectId) {
       refuseArchiveWhileRunning(db, projectId);
-      // A pass waiting to open holds no work yet, so it is cancelled rather than refused.
-      deps.openWhenBusy.pendingOpens.cancel(projectId);
       // The preview and the hazard look stop on the change this write announces.
       deps.state.write((ctx) => {
         archiveProject(ctx, projectId);
@@ -846,45 +845,25 @@ export function createServices(deps: {
         reach,
       );
     },
-    openPass(projectId, input) {
+    async openPass(projectId, input) {
       refuseArchived(db, projectId);
-      return openWhenBusy(deps.openWhenBusy, {
-        projectId,
-        name: input.name,
-        chatId: null,
-        whenBusy: input.whenBusy,
-        check: () => {
-          deps.checkPassOpen({
-            projectId,
-            name: input.name,
-            taskIds: input.taskIds,
-            ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
-            ...(input.pages === undefined ? {} : { pages: input.pages }),
-            ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
-          });
-        },
-        open: async (wait) => {
-          let opened: PassOpened;
-          try {
-            opened = await deps.openPass({
-              projectId,
-              name: input.name,
-              taskIds: input.taskIds,
-              ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
-              ...(input.pages === undefined ? {} : { pages: input.pages }),
-              ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
-              ...(wait === undefined ? {} : { wait }),
-            });
-          } catch (error) {
-            throw openFailure(error);
-          }
-          postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
-          deps.scheduler.requestTick();
-          return { ...opened, dirt: [...opened.dirt], waiting: [...opened.waiting] };
-        },
-      });
+      let opened: PassOpened;
+      try {
+        opened = await deps.openPass({
+          projectId,
+          name: input.name,
+          taskIds: input.taskIds,
+          ...(input.pageCap === undefined ? {} : { pageCap: input.pageCap }),
+          ...(input.pages === undefined ? {} : { pages: input.pages }),
+          ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
+        });
+      } catch (error) {
+        throw openFailure(error);
+      }
+      postFirstMessages(deps.state, opened.pass.id, input.firstMessage);
+      deps.scheduler.requestTick();
+      return { ...opened, waiting: [...opened.waiting] };
     },
-    cancelPendingOpen: (projectId) => deps.openWhenBusy.pendingOpens.cancel(projectId),
     passView: (passId) => passView(db, passId),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
@@ -937,6 +916,10 @@ export function createServices(deps: {
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
         );
       return deps.abandonPass(passId);
+    },
+    openPassInEditor: (passId, signal) => deps.openPassInEditor(passId, signal),
+    retryPassCopy: (passId) => {
+      deps.retryPassCopy(passId);
     },
     livePasses: () => livePassViews(db),
     passStart: (projectId) =>
@@ -1392,6 +1375,11 @@ export function createServices(deps: {
     },
     restartPreview: async (projectId) => {
       getProject(db, projectId);
+      const open = findOpenPass(db, projectId);
+      // Only a ready copy has an app to restart; the restart's health wait is not the request's.
+      if (open?.copy.state === PassCopyState.Ready)
+        // A start that fails is the pass header's notice, so nothing here waits on or reports it.
+        void deps.passApps.restart(open.id).catch(() => undefined);
       await deps.preview.restart(projectId);
     },
     ...deps.benchmarkApi,

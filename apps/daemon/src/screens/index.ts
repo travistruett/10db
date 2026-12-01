@@ -3,5 +3,6 @@
 
 export { createScreenBroker } from './broker';
 export { DEV_UI_READS, DEV_UI_REFUSED_READS, devUiMayRead } from './dev-ui-access';
+export { devUiOrigins } from './dev-ui-origins';
 export { RENDER_READS, RENDER_REFUSED_READS, renderMayRead } from './render-access';
 export { createScreens, type ScreenService } from './screens';

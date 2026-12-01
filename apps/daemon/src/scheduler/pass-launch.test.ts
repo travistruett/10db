@@ -1,3 +1,4 @@
+import { PassCopyState } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { passLaunch, PassLaunch, type PassLaunchFacts } from './pass-launch';
 
@@ -11,6 +12,7 @@ const quiet: PassLaunchFacts = {
   stopped: false,
   writtenSinceStop: false,
   turnUnsettled: false,
+  copyState: PassCopyState.Ready,
   folderOn: true,
 };
 

@@ -31,3 +31,8 @@ export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export { loginOutputTail, maskedProse } from './sign-in-output';
 export { parseLoginUrl } from './sign-in';
+export type { PictureSite, SignInDeps } from './sign-in';
+export { createSignedInLoad } from './copy-signed-in-load';
+export { runCopyApp } from './copy-app';
+export { firstRoutedPage } from './sign-in-check';
+export { forgetCopyStorageState } from './storage-state';

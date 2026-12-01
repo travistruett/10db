@@ -2,11 +2,11 @@ import { WorkstreamState, type PassDto, type TaskDto } from '@10db/contracts';
 import {
   getProject,
   getWorkstreamRow,
-  listPassDirt,
   listPassTasks,
   listSharedChanges,
   type DbReader,
 } from '@10db/db';
+import { passCheckout } from '../delivery';
 import type { Git } from '../git';
 import { pageMatcher, passBranch, type PassWorkDeps } from './kept-work';
 
@@ -19,8 +19,6 @@ export interface UnownedFile {
   readonly path: string;
   readonly added: number;
   readonly removed: number;
-  /** The file is exactly as it was dirty when the pass opened. */
-  readonly fromBeforePass: boolean;
 }
 
 /** The pass's pages that are not signed off: their runs have not reached DONE. */
@@ -44,7 +42,7 @@ export async function unownedFiles(
 ): Promise<UnownedFile[]> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   const tip = await deps.git.commitAt(repo, passBranch(db, pass));
   const owners = unfinishedPages(db, pass.id).map((task) =>
     pageMatcher(db, project, task, pass.id),
@@ -58,14 +56,11 @@ export async function unownedFiles(
     (path) => !shared.has(path) && !owners.some((owns) => owns(path)),
   );
   if (changed.length === 0) return [];
-  const dirt = new Map(listPassDirt(db, pass.id).map((d) => [d.path, d.blob]));
-  const onDisk = new Map((await deps.git.hashOnDisk(repo, changed)).map((f) => [f.path, f.blob]));
   const lines = new Map((await deps.git.pageChanges(repo, tip, changed)).map((l) => [l.path, l]));
   return changed.map((path) => ({
     path,
     added: lines.get(path)?.added ?? 0,
     removed: lines.get(path)?.removed ?? 0,
-    fromBeforePass: dirt.has(path) && dirt.get(path) === (onDisk.get(path) ?? null),
   }));
 }
 
