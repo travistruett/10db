@@ -471,6 +471,10 @@ import {
   askWatchpointQuestions,
   newestWatchpointRow,
   announceWatchpointReading,
+  raiseWarnedLookCard,
+  warningsIn,
+  warningsOnHits,
+  withWarningFindings,
   watchpointReviewReason,
   watchpointBuildBrief,
   WATCHPOINT_HIT_SOURCES,
@@ -2525,6 +2529,17 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
+      // A warning on a watched file reaches here only when no round was left to send the work back with it.
+      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
+        const task = getTask(ctx.tx, started.taskId);
+        raiseWarnedLookCard(ctx, {
+          workstreamId: id,
+          projectId: task.projectId,
+          taskTitle: task.title,
+          landing: heldLandingOf(ctx.tx, id),
+          warnings: warningsIn(step.result?.watchpointNotes ?? []),
+        });
+      }
       const plan = currentPlan(ctx.tx, id, ctl.accountId);
       const current = plan.row;
       const qaAt = current.stepIndex + 1;
@@ -2622,12 +2637,35 @@ export function createRunner(opts: RunnerOptions): Runner {
     const floorSession = (sessionId: SessionId) =>
       (listSessions(db, id).find((x) => x.id === sessionId)?.sequence ?? 0) > step.sessionFloor;
     const recorded = step.result !== null && floorSession(step.result.sessionId);
-    const move = recorded
+    const earlierMove = recorded
       ? moveAfter(row.steps, row.stepIndex)
       : moveAfter(
           row.steps.map((s, i) => (i === row.stepIndex ? { ...s, result: null } : s)),
           row.stepIndex,
         );
+    // A Review that approved while warning of a watched file sends the work back with the warning while its
+    // rounds last: the file is what the builder would otherwise be asked about, and the lane can fix it first.
+    // At the limit it approves as it said, and the card the work ships with leads with the warning.
+    const warned =
+      recorded && step.role === StepRole.Review && step.result?.verdict === Verdict.Approve
+        ? warningsOnHits(
+            warningsIn(step.result.watchpointNotes ?? []),
+            newestWatchpointRow(listEvidence(db, id))?.detail ?? null,
+          )
+        : new Map<string, string>();
+    const warnedBack =
+      warned.size > 0 &&
+      earlierMove.kind !== 'no_result' &&
+      !atRoundLimit(
+        step.sentBack,
+        rowProcess(
+          getTask(db, row.taskId).effectiveRigor,
+          playbookInputs(db, row.projectId).playbook,
+        ).reviewRounds,
+      );
+    const move: ReturnType<typeof moveAfter> = warnedBack
+      ? { kind: 'send_back', to: sendBackTarget(row.steps, row.stepIndex) }
+      : earlierMove;
     switch (move.kind) {
       case 'no_result': {
         // Sessions of this step since it started, or since the builder last retried it, that ended
@@ -2766,9 +2804,22 @@ export function createRunner(opts: RunnerOptions): Runner {
           // The steps still to come are planned again for the rigor as it is now; the rejecting step and
           // every step before it stay, so the target and the pending fix's reviewer keep their places.
           const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
+          // The approval becomes the rejection it is: the warnings lead its notes, which the fix is briefed with.
+          const rejecting = current.steps.map((s, i) =>
+            warnedBack && i === current.stepIndex && s.result
+              ? {
+                  ...s,
+                  result: {
+                    ...s.result,
+                    verdict: Verdict.Reject,
+                    summary: withWarningFindings(s.result.summary, warned, MAX_STEP_SUMMARY),
+                  },
+                }
+              : s,
+          );
           patchWorkstream(ctx, id, ctl.fence, {
             steps: countSendBack(
-              sendBackSteps(current.steps, current.stepIndex, move.to, up.step, entryFor(ctx, id)),
+              sendBackSteps(rejecting, current.stepIndex, move.to, up.step, entryFor(ctx, id)),
               current.stepIndex,
               rounds,
             ),

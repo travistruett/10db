@@ -2719,6 +2719,64 @@ describe('flows', () => {
     expect(ws(workstream.id).state).toBe('DONE');
   });
 
+  describe('when a review warns of a watched file', () => {
+    const PROMPT = 'src/api/prompts/a.txt';
+    const warnedApproval = (opId: string) => ({
+      do: 'mcp' as const,
+      tool: 'complete_step',
+      args: {
+        opId,
+        summary: 'Looks right.',
+        verdict: 'approve',
+        watchpointNotes: [{ path: PROMPT, note: '⚠ the prompt now contradicts the rule above it' }],
+      },
+    });
+    const prompting = (opId: string, content: string) => [
+      write(PROMPT, content),
+      commit(opId, [PROMPT]),
+      turn,
+    ];
+    const lookCards = () =>
+      listInbox(engine.store.db, { states: ['OPEN'] }).filter(
+        (item) => item.kind === InboxKind.Watchpoint,
+      );
+
+    it('sends the work back with the warning while its rounds last, with no Look card, then raises one that leads with it at the limit', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          prompting('op-flow-0601', 'one'),
+          [warnedApproval('op-flow-0602'), turn],
+          prompting('op-flow-0603', 'two'),
+          [warnedApproval('op-flow-0604'), turn],
+        ],
+      });
+      engine.state.write((ctx) =>
+        setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 1 }] }),
+      );
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      engine.launch(workstream.id); // the review approves with a warning: a round is left, so it is sent back
+      await engine.runner.idle();
+      const [first] = step(workstream.id, 1)?.earlier ?? [];
+      expect(step(workstream.id, 1)?.sentBack).toBe(1);
+      expect(first).toMatchObject({ verdict: 'reject' });
+      expect(first?.summary).toContain(
+        `1. WARNING ${PROMPT}: the prompt now contradicts the rule above it`,
+      );
+      expect(engine.adapter.prompts[2]?.prompt).toContain('the prompt now contradicts the rule');
+      expect(lookCards()).toEqual([]);
+      await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
+      // The second review warns again with no round left: the work ships, and its one card leads with the warning.
+      expect(ws(workstream.id).state).toBe('DONE');
+      const [card, ...rest] = lookCards();
+      expect(rest).toEqual([]);
+      expect(card?.body).toMatch(
+        new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`),
+      );
+    });
+  });
+
   const noVerdict = [turn, { do: 'await_message' as const, contains: RESULT_NUDGE }, turn];
 
   describe('a review session that ends without a verdict', () => {
