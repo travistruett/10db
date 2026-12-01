@@ -431,7 +431,9 @@ import {
 } from '../test-value';
 import {
   BlockedRun,
+  gateLogDir,
   gateTimeoutFor,
+  nextGateRun,
   type GateRequest,
   type GateResult,
   type GateRunner,
@@ -6167,7 +6169,11 @@ export function createRunner(opts: RunnerOptions): Runner {
       await finishWithoutGate(id, ctl, row, checkout);
       return;
     }
-    const run = listEvidence(db, id).filter((e) => e.kind === 'gate').length + 1;
+    const run = nextGateRun(
+      gateLogDir(opts.dataDir),
+      id,
+      listEvidence(db, id).filter((e) => e.kind === 'gate').length,
+    );
     const gateAbort = new AbortController();
     ctl.gateAbort = gateAbort;
     if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) gateAbort.abort();
@@ -6195,7 +6201,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       heldAgain = opts.hold?.holding() ?? false;
       return !heldAgain;
     };
-    const logPath = join(opts.dataDir, 'logs', 'gate', `${id}-${String(run)}.log`);
+    const logPath = join(gateLogDir(opts.dataDir), `${id}-${String(run)}.log`);
     opts.logger.info({ workstreamId: id, command: gateCommand, logPath }, 'gate started');
     const request: GateRequest = {
       beforeStart: async () => {
@@ -6310,7 +6316,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           const again: GateRequest = {
             ...request,
             command,
-            logPath: join(opts.dataDir, 'logs', 'gate', `${id}-${String(run)}-rerun.log`),
+            logPath: join(gateLogDir(opts.dataDir), `${id}-${String(run)}-rerun.log`),
             // The tree is the one the first run tested: no base update, no second gate-started event.
             beforeStart: () => {
               opts.gateWaits?.endGate(id);
