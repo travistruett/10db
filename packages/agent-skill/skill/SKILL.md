@@ -95,6 +95,10 @@ Several tasks from one conversation: create each, then report them together.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.
   The daemon can still refuse after answering (a dirty checkout, a git trust card); that refusal lands
   in the Inbox, so check it if the task doesn't move to In progress.
+- **Inbox cards** you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
+  criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
+  "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
+  you leave the card to them. Never claim to be the builder.
 
 ## Import a planning effort
 
