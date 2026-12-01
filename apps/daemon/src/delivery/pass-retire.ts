@@ -57,6 +57,7 @@ export async function retirePassCopy(
       teardownSha: facts.teardownSha,
       teardownCommand: facts.teardownCommand ?? '',
       copyId: facts.copyId,
+      appPort: facts.appPort,
     },
     signal,
   );
