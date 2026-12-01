@@ -63,15 +63,32 @@ export function openFreshTab(
   return { tabs: [...tabs, opened], opened };
 }
 
-/** The tab's project changed; its model and effort are the new project's own to choose. */
+/**
+ * The tab's project changed; its model and effort are the new project's own to choose. A project keeps one
+ * fresh tab, so the one the new project already had gives way to the tab the builder is on.
+ */
 export function setFreshProject(
   tabs: readonly FreshTab[],
   id: string,
   projectId: ProjectId,
 ): readonly FreshTab[] {
-  return tabs.map((tab) =>
-    tab.id === id ? { ...tab, projectId, model: null, effort: null } : tab,
+  return tabs.flatMap((tab) =>
+    tab.id === id
+      ? [{ ...tab, projectId, model: null, effort: null }]
+      : tab.projectId === projectId
+        ? []
+        : [tab],
   );
+}
+
+/** A project's first fresh tab stays and any later one goes, so the panel never lists two New Session rows. */
+function onePerProject(tabs: readonly FreshTab[]): readonly FreshTab[] {
+  const held = new Set<ProjectId>();
+  return tabs.filter((tab) => {
+    if (held.has(tab.projectId)) return false;
+    held.add(tab.projectId);
+    return true;
+  });
 }
 
 export function setFreshModel(
@@ -97,13 +114,16 @@ export function removeFreshTab(tabs: readonly FreshTab[], id: string): readonly 
   return tabs.filter((tab) => tab.id !== id);
 }
 
-/** The tabs kept in this window; a missing, corrupt or unreadable value reads as none. */
+/**
+ * The tabs kept in this window, one per project; a missing, corrupt or unreadable value reads as none. A window
+ * that kept two for a project, as one could before New Session reopened the project's tab, reads one.
+ */
 export function readFreshTabs(): readonly FreshTab[] {
   try {
     const raw = localStorage.getItem(FRESH_TABS_KEY);
     if (raw === null) return [];
     const parsed = StoredTabs.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : [];
+    return parsed.success ? onePerProject(parsed.data) : [];
   } catch {
     return [];
   }

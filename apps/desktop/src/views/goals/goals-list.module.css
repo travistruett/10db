@@ -27,10 +27,12 @@
   background: none;
 }
 
+/* A group's heading centres on its own height, so Done, the last line and a button, sits level in the card. */
 .group {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 14px 16px 6px;
+  min-height: 40px;
+  padding: 8px 16px;
   border-top: 1px solid var(--mantine-color-default-border);
 }
