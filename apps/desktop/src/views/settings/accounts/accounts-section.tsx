@@ -328,7 +328,7 @@ export function AccountsSection() {
           if (named !== undefined) setDismissed(named.id);
         }}
         onArchived={() => {
-          // The row that opened the drawer moves to Archived, so Mantine has nothing to return focus to.
+          // The row that opened the drawer moves to Archived, so the drawer has nothing to return focus to.
           returnToAdd.current = true;
         }}
         onClosed={() => {
