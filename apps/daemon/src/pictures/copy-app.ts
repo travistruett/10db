@@ -18,7 +18,15 @@ const COPY_APP_TIMEOUT_MS = 120_000;
 export type CopyAppProject = SignInProject & Pick<ProjectDto, 'copyAppCommand'>;
 
 export type CopyAppResult =
-  | { readonly ok: true; readonly appUrl: AppUrl }
+  | {
+      readonly ok: true;
+      readonly appUrl: AppUrl;
+      /**
+       * Only for a run given `app.onSpawn`: removes the run's sandbox temp dir, which the app it left
+       * running still uses. Call it once those processes are ended.
+       */
+      readonly release?: () => Promise<void>;
+    }
   | { readonly ok: false; readonly problem: string; readonly output: string };
 
 /**
@@ -41,6 +49,11 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
 export interface CopyAppServing {
   readonly port: number;
   readonly envFiles: readonly string[];
+  /**
+   * Given, the command's processes stay up after it exits 0 (a started app outlives its command), and this
+   * is told their process group's leader so the caller can end them; the caller then owns them.
+   */
+  readonly onSpawn?: (pid: number) => void;
 }
 
 /**
@@ -64,6 +77,7 @@ export async function runCopyApp(
   // Made before the command runs, so the runner's write keeps this mode.
   closeSync(openSync(logPath, 'wx', 0o600));
   let printed: string;
+  let release: (() => Promise<void>) | undefined;
   try {
     const result = await deps.gate.run({
       project: {
@@ -80,8 +94,10 @@ export async function runCopyApp(
       copyId: copy.copyId,
       // A pass's copy app is asked to serve on the port 10db picked, with its tracked env files readable.
       ...(app === undefined ? {} : { appPort: app.port, dotEnvReadable: app.envFiles }),
+      ...(app?.onSpawn === undefined ? {} : { onSpawn: app.onSpawn, keepProcesses: true }),
       signal,
     });
+    release = result.release;
     if (result.timedOut)
       return {
         ok: false,
@@ -101,18 +117,23 @@ export async function runCopyApp(
     rmSync(logPath, { force: true });
   }
   const appUrl = copyAppAddress(printed, daemonPort);
-  if (appUrl === null)
+  // An answer 10db refuses is a failed start: the caller ends the group it tracked, and the temp dir goes here.
+  if (appUrl === null) {
+    await release?.();
     return {
       ok: false,
       problem: "The copy app command's last line is no app address on this Mac",
       output: loginOutputTail(printed),
     };
+  }
   // The shared app is not the copy's: its pictures would show the builder's folder, not the copy.
-  if (appUrl === project.appUrl)
+  if (appUrl === project.appUrl) {
+    await release?.();
     return {
       ok: false,
       problem: "The copy app command printed the project's own app address",
       output: '',
     };
-  return { ok: true, appUrl };
+  }
+  return { ok: true, appUrl, ...(release === undefined ? {} : { release }) };
 }
