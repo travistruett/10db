@@ -92,7 +92,11 @@ export function toResearchRunDto(
 ): ResearchRunDto {
   const count = (verdict: FindingVerdict) => findings.filter((f) => f.verdict === verdict).length;
   const open = (verdict: FindingVerdict) =>
-    findings.filter((f) => f.verdict === verdict && f.state === FindingState.Open).length;
+    findings.filter(
+      (f) =>
+        f.verdict === verdict &&
+        (f.state === FindingState.Open || f.state === FindingState.Discussing),
+    ).length;
   return {
     id: row.id,
     trigger: row.trigger,
