@@ -91,6 +91,8 @@ export function toResearchRunDto(
   findings: ResearchFindingRow[],
 ): ResearchRunDto {
   const count = (verdict: FindingVerdict) => findings.filter((f) => f.verdict === verdict).length;
+  const open = (verdict: FindingVerdict) =>
+    findings.filter((f) => f.verdict === verdict && f.state === FindingState.Open).length;
   return {
     id: row.id,
     trigger: row.trigger,
@@ -116,9 +118,9 @@ export function toResearchRunDto(
       watch: count(FindingVerdict.Watch),
       open: findings.filter((f) => f.state === FindingState.Open).length,
     },
-    openActTry: findings.filter(
-      (f) => f.state === FindingState.Open && f.verdict !== FindingVerdict.Watch,
-    ).length,
+    openActTry: open(FindingVerdict.Act) + open(FindingVerdict.Try),
+    openAct: open(FindingVerdict.Act),
+    openTry: open(FindingVerdict.Try),
     sourcesRead: new Set(findings.flatMap((f) => f.sources.map((s) => s.url))).size,
   };
 }

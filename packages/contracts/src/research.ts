@@ -227,6 +227,9 @@ export const ResearchRunDto = z.strictObject({
   tally: ReportTally,
   /** Act and Try findings not yet triaged: what Ready to Read counts. */
   openActTry: z.int().nonnegative(),
+  /** Act and Try findings not yet triaged, apart. */
+  openAct: z.int().nonnegative(),
+  openTry: z.int().nonnegative(),
   /** How many distinct sources the findings cite. */
   sourcesRead: z.int().nonnegative(),
 });

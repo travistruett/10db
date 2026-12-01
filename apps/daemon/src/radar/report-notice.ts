@@ -61,11 +61,19 @@ export function postRunNotice(
     urgency: Urgency.Low,
     closesWhen: { by: 'withdrawn', when: 'the builder has acted on every finding of the report' },
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: `Radar: ${String(run.tally.act)} to act on`,
+    title: reportTitle(run),
     body: run.brief ?? '',
     detail: { [CARD_OPENS]: opens },
     foldKey: foldKeyOf(run),
   });
+}
+
+/** The card's title: what the report holds to act on and to try, counting only what is still open. */
+function reportTitle(run: Pick<ResearchRunDto, 'openAct' | 'openTry'>): string {
+  const act = `${String(run.openAct)} to act on`;
+  const tryOut = `${String(run.openTry)} to try`;
+  if (run.openAct === 0) return `Radar: ${tryOut}`;
+  return run.openTry === 0 ? `Radar: ${act}` : `Radar: ${act}, ${tryOut}`;
 }
 
 /** Closes a run's card once nothing in its report is left open. */
