@@ -1236,8 +1236,8 @@ describe('runner', () => {
   });
 
   // A resumed session carries its whole conversation, so it hands off where that conversation would:
-  // at handoffPct, or past its briefing's baseline plus the margin when the conversation began from a
-  // handoff. Only a briefing earns the margin, so a fresh session with no handoff gets none.
+  // at handoffPct, or past its briefing's baseline plus the working room when the conversation began
+  // from a handoff. Only a briefing earns the room, so a fresh session with no handoff gets none.
   describe('hands off at the threshold of the conversation a session belongs to', () => {
     const ctx = (percentage: number) => ({ do: 'context' as const, percentage });
     const crash = { do: 'crash' as const, message: 'boom' };
@@ -1297,49 +1297,49 @@ describe('runner', () => {
         baselines: [null, null, null],
       },
       {
-        // The continuation starts at 30%, so its line is 35%; resumed at 33%, it keeps that line.
-        name: 'a continuation resumed after a crash keeps its briefing margin',
+        // The continuation starts at 30%, so its line is 63%; resumed at 40%, it keeps that line.
+        name: 'a continuation resumed after a crash keeps its working room',
         sessions: [
           [ctx(20), ...handOff('op-conv-001')],
-          [ctx(30), ctx(33), crash],
-          [ctx(33), ctx(34), ctx(36), ...handOff('op-conv-002')],
+          [ctx(30), ctx(40), crash],
+          [ctx(40), ctx(55), ctx(62), ctx(64), ...handOff('op-conv-002')],
           finish,
         ],
         drive: relaunch,
-        reasons: ['context at 20%', 'context at 36%'],
+        reasons: ['context at 20%', 'context at 64%'],
         resumedSession: 2,
         baselines: [null, 30, 30, null],
       },
       {
         // The continuation dies before its first reading, so the resumed session's first reading is
-        // the briefing's baseline: 30% + 5 = 35%.
-        name: 'a continuation that crashed before its first reading keeps its margin when resumed',
+        // the briefing's baseline, 30%, so its line is 63%.
+        name: 'a continuation that crashed before its first reading keeps its working room when resumed',
         sessions: [
           [ctx(20), ...handOff('op-conv-001')],
           [crash],
-          [ctx(30), ctx(33), ctx(36), ...handOff('op-conv-002')],
+          [ctx(30), ctx(45), ctx(62), ctx(64), ...handOff('op-conv-002')],
           finish,
         ],
         drive: relaunch,
-        reasons: ['context at 20%', 'context at 36%'],
+        reasons: ['context at 20%', 'context at 64%'],
         resumedSession: 2,
         baselines: [null, null, 30, null],
       },
       {
         // Resumed after a crash, the continuation parks on a question and is resumed again with the answer.
-        name: 'a resume of a resumed continuation keeps its margin',
+        name: 'a resume of a resumed continuation keeps its working room',
         sessions: [
           [ctx(20), ...handOff('op-conv-001')],
           [ctx(30), crash],
           [ctx(31), askShip, turn],
-          [ctx(33), ctx(36), ...handOff('op-conv-002')],
+          [ctx(50), ctx(64), ...handOff('op-conv-002')],
           finish,
         ],
         drive: async (id) => {
           await relaunch(id);
           await answerParked(id);
         },
-        reasons: ['context at 20%', 'context at 36%'],
+        reasons: ['context at 20%', 'context at 64%'],
         resumedSession: 3,
         baselines: [null, 30, 30, 30, null],
       },
@@ -1377,7 +1377,7 @@ describe('runner', () => {
       },
     ];
 
-    it('hands off at handoffPct, or past the briefing baseline plus the margin only for a conversation that began from a handoff', async () => {
+    it('hands off at handoffPct, or past the briefing baseline plus the working room only for a conversation that began from a handoff', async () => {
       // Each row scripts its own sessions, so each boots its own lane.
       for (const [i, row] of ROWS.entries()) {
         if (i > 0) await engine.close();
