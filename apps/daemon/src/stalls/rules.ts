@@ -32,12 +32,10 @@ export interface QueuedRun {
   readonly wait: QueueWait;
 }
 
-/** A run's gate process that is running now, as the sweep saw it. */
+/** A run's gate process that is alive now, as the sweep saw it. */
 export interface LiveGate {
   /** When the gate's process started. */
   readonly startedAt: string;
-  /** When its log last grew. */
-  readonly lastOutputAt: string;
   /** How long the gate may run before 10db stops it. */
   readonly timeoutMs: number;
 }
@@ -46,8 +44,10 @@ export type ActiveRun = Pick<
   WorkstreamDto,
   'id' | 'projectId' | 'taskTitle' | 'state' | 'lastActivityAt' | 'updatedAt'
 > & {
-  /** Set while the run has a gate process running: its output counts as the run's activity. */
+  /** Set while the run has a gate process alive: within its limit, the run is not idle. */
   readonly gate?: LiveGate;
+  /** Set while the run waits for a gate slot or its batch's gate turn. */
+  readonly wait?: QueueWait | null;
 };
 
 export interface BatchMembers {
@@ -110,17 +110,11 @@ function minutes(ms: number): string {
   return `${String(n)} ${n === 1 ? 'minute' : 'minutes'}`;
 }
 
-/**
- * What a Stuck card says of a run's live gate. Both sentences hold whenever the card is read: they name
- * the span the gate wrote for, or its fixed limit, never the time since.
- */
-function gateNote(gate: LiveGate | undefined, counts: boolean): string {
-  if (gate === undefined) return '';
-  if (!counts) return ` Its gate has run past its limit of ${minutes(gate.timeoutMs)}.`;
-  const wrote = Date.parse(gate.lastOutputAt) - Date.parse(gate.startedAt);
-  return wrote < STALL_MINUTE_MS
-    ? ' Its gate has printed nothing since it started.'
-    : ` Its gate ran for ${minutes(wrote)} and then printed nothing.`;
+/** What a Stuck card says of a run's gate that outlived its limit: the fixed limit, never the time since. */
+function gateNote(gate: LiveGate | undefined): string {
+  return gate === undefined
+    ? ''
+    : ` Its gate has run past its limit of ${minutes(gate.timeoutMs)}.`;
 }
 
 /** Every stall in `input`, one per stuck run or batch. Pure: it reads nothing and writes nothing. */
@@ -231,14 +225,14 @@ export function findStalls(input: StallInput): Stall[] {
 
   for (const run of input.active) {
     if (!ACTIVE.has(run.state)) continue;
-    const { gate } = run;
-    // A gate still inside its own limit is the run's activity: the gate's output moves the clock.
-    const gateCounts = gate !== undefined && now - Date.parse(gate.startedAt) <= gate.timeoutMs;
-    const own = counted(run.lastActivityAt ?? run.updatedAt);
-    const at =
-      gate !== undefined && gateCounts && Date.parse(gate.lastOutputAt) > Date.parse(own)
-        ? counted(gate.lastOutputAt)
-        : own;
+    const { gate, wait } = run;
+    // Waiting its turn for a gate is not idle, however long the gate ahead runs.
+    if (wait !== undefined && wait !== null && !wait.endless && UNCOUNTED_WAITS.has(wait.kind))
+      continue;
+    // A gate process alive inside its own limit is the run's activity, whether or not it prints:
+    // the limit ends a gate that hangs.
+    if (gate !== undefined && now - Date.parse(gate.startedAt) <= gate.timeoutMs) continue;
+    const at = counted(run.lastActivityAt ?? run.updatedAt);
     if (!older(at, STALL.activeIdleMs)) continue;
     stalls.push(
       stall({
@@ -248,7 +242,7 @@ export function findStalls(input: StallInput): Stall[] {
         workstreamId: run.id,
         batchId: null,
         title: run.taskTitle,
-        reason: `It is ${run.state.toLowerCase()} but has shown no activity.${gateNote(gate, gateCounts)}`,
+        reason: `It is ${run.state.toLowerCase()} but has shown no activity.${gateNote(gate)}`,
         since: at,
         actions: [StallAction.CancelRun],
         dependencyRunId: null,
