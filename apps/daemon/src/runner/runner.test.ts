@@ -6602,11 +6602,115 @@ describe('the base before a task that holds the migrations hazard from its start
   it("gives the hazard back when the branch can't take its base, and the session starts without it", async () => {
     const { asked, migrationsBase } = recordingMigrationsBase({
       kind: 'held',
-      instruction: 'origin/main conflicts with this branch in README.md',
+      reason: 'uncommitted',
+      instruction: 'Uncommitted changes in README.md are in the way of origin/main',
     });
     const workstream = await run(migrationsBase, ['api', 'migrations']);
     expect(asked).toEqual([{ id: workstream.id, sessions: 0 }]);
     expect(engine.adapter.prompts[0]?.prompt).toContain('Your claims: area api.');
+  });
+});
+
+describe("a lane whose batch's base conflicts with its branch and who needs the migrations hazard", () => {
+  const conflicted: BaseUpdate = {
+    kind: 'conflicted',
+    base: 'abc',
+    paths: ['README.md'],
+    note: 'markers are left in README.md',
+  };
+  const held: MigrationsBaseTake = {
+    kind: 'held',
+    reason: 'conflict',
+    instruction: 'origin/main conflicts with this branch in README.md',
+  };
+
+  /**
+   * A batch task that needs the hazard. The branch conflicts with its base until `markers` have been
+   * resolved, which is when the lane's merge session has run; `beforeGate` leaves them, as it does for a
+   * session that can resolve them, and the hazard's own base merge only holds the claim back.
+   */
+  async function conflicting(areas: string[], script: FakeScriptBook['Alpha']) {
+    let resolved = false;
+    const asks: string[] = [];
+    const takes: string[] = [];
+    const migrationsBase: MigrationsBase = {
+      take: () => {
+        takes.push(resolved ? 'ready' : 'held');
+        return Promise.resolve(resolved ? { kind: 'ready' } : held);
+      },
+    };
+    const baseUpdates: BaseUpdates = {
+      beforeGate: (_batchId, _signal, given) => {
+        asks.push(JSON.stringify(given ?? {}));
+        if (resolved) return Promise.resolve({ kind: 'up_to_date', note: null });
+        // The merge session that follows resolves the markers.
+        resolved = given?.inSession === true;
+        return Promise.resolve(conflicted);
+      },
+      gate: (_batchId, _signal, go) => go(),
+      atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
+    };
+    engine = await createTestEngine({ Alpha: script }, {}, { migrationsBase, baseUpdates });
+    const batch = engine.state.write((ctx) =>
+      insertBatch(ctx, { projectId: engine.project.id, title: 'Greetings', baseBranch: 'main' }),
+    );
+    const { workstream } = engine.addTask('Alpha', areas, [], undefined, batch.id);
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    return { workstream, asks, takes };
+  }
+
+  it('is sent to its merge step before any session starts when it holds the hazard from its start, and its merge session is not sent again', async () => {
+    const { workstream, asks } = await conflicting(['api', 'migrations'], [[turn]]);
+    expect(engine.adapter.prompts).toHaveLength(0);
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      nextAction: { kind: 'merge', base: 'origin/main', paths: ['README.md'] },
+    });
+    expect(asks).toEqual(['{"inSession":true}']);
+    expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(engine.adapter.prompts).toHaveLength(1);
+    expect(engine.adapter.prompts[0]?.prompt).toContain('10db merged origin/main into your branch');
+    expect(ws(workstream.id).state).toBe('DONE');
+  });
+
+  it('is sent to its merge step when a claim for the hazard is refused mid-session, once its session ends, and can take the claim after the merge', async () => {
+    const claim = {
+      do: 'mcp' as const,
+      tool: 'request_claim',
+      args: { opId: 'op-claim-mig', kind: 'hazard', name: 'migrations', reason: 'a migration' },
+    };
+    const { workstream, asks, takes } = await conflicting(
+      ['api'],
+      [
+        // The refusal asks the session to hand off: a handoff would otherwise start another session.
+        [
+          claim,
+          { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-claim-handoff', 'Migration') },
+          turn,
+        ],
+        [claim, turn],
+      ],
+    );
+    expect(engine.adapter.prompts).toHaveLength(1);
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      nextAction: { kind: 'merge', base: 'origin/main', paths: ['README.md'] },
+    });
+    // No gate ran: the base was asked for once, as a session that can resolve markers.
+    expect(asks).toEqual(['{"inSession":true}']);
+    expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
+    expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
+
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(engine.adapter.prompts[1]?.prompt).toContain('- README.md');
+    expect(ws(workstream.id).state).toBe('DONE');
+    // The claim was refused once, then the merge session's own request_claim found the base in.
+    expect(takes).toEqual(['held', 'ready']);
   });
 });
 
