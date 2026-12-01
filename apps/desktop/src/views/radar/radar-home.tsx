@@ -15,6 +15,7 @@ import { RADAR_GUIDE, RadarGuide } from './radar-guide';
 import { ResearchBox } from './research-box';
 import { groupRuns, runsFor } from './run-groups';
 import { RunList } from './run-list';
+import { NewTopicButton, StarterCards } from './starter-topics';
 import { TopicsTable } from './topics-table';
 import { topicsFor } from './topic-words';
 import { useSeenReports } from './seen-reports';
@@ -98,17 +99,7 @@ export function RadarHome({
                 </Tooltip>
               )}
               <ProjectFilter projects={projects} value={filter} onChange={onFilter} />
-              <Button
-                variant="default"
-                onClick={() => {
-                  void navigate({
-                    to: '/radar/topics/new',
-                    search: filter === null ? {} : { project: filter },
-                  });
-                }}
-              >
-                New Topic
-              </Button>
+              <NewTopicButton filter={filter} />
             </Group>
           }
         />
@@ -177,12 +168,16 @@ export function RadarHome({
                   },
                 }}
                 extra={
-                  <Button variant="default" onClick={guide.opener.onOpen}>
-                    How Radar Works
-                  </Button>
+                  <Stack gap="sm" align="center">
+                    <StarterCards filter={filter} />
+                    <Button variant="default" onClick={guide.opener.onOpen}>
+                      How Radar Works
+                    </Button>
+                  </Stack>
                 }
               >
-                A topic runs on a schedule and tells you only what changed.
+                A topic runs on a schedule and tells you only what changed. Start from one of these,
+                or make your own.
               </EmptyState>
             )}
             <Stack gap="xs">

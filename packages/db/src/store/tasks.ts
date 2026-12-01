@@ -52,6 +52,7 @@ import {
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gt,
@@ -1248,6 +1249,32 @@ export function getTasks(db: DbReader, ids: readonly TaskId[]): TaskDto[] {
     inputs.set(row.projectId, known);
     return readTask(db, row, known);
   });
+}
+
+/**
+ * The titles of a project's tasks that are not done or removed, newest first, and how many there are in all: what
+ * a Radar run is told is on the builder's Board, without building each task's whole DTO.
+ */
+export function listOpenTaskTitles(
+  db: DbReader,
+  projectId: ProjectId,
+  limit: number,
+): { readonly titles: string[]; readonly total: number } {
+  const open = and(
+    eq(schema.tasks.projectId, projectId),
+    eq(schema.tasks.status, TaskStatus.Open),
+    isNull(schema.tasks.copySetupPassId),
+  );
+  const titles = db
+    .select({ title: schema.tasks.title })
+    .from(schema.tasks)
+    .where(open)
+    .orderBy(desc(schema.tasks.createdAt), desc(schema.tasks.id))
+    .limit(limit)
+    .all()
+    .map((row) => row.title);
+  const total = db.select({ n: count() }).from(schema.tasks).where(open).get()?.n ?? 0;
+  return { titles, total };
 }
 
 /**

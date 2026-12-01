@@ -221,6 +221,7 @@ import {
   type PowerFactsDto,
   DeviceId,
   FindingDiscussBody,
+  ReportDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -817,6 +818,12 @@ export function createApp(deps: ApiDeps) {
         ? c.json({
             finding: deps.radar.discuss(ResearchFindingId.parse(c.req.param('id')), body),
           })
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/radar/runs/:id/discuss', async (c) => {
+      const body = ReportDiscussBody.parse(await c.req.json().catch(() => ({})));
+      return deps.radar
+        ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
     })
     .post('/radar/findings/:id/reopen', (c) =>

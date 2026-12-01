@@ -1,5 +1,8 @@
 import {
   HttpsUrl,
+  ReleaseCheck,
+  ReleaseLevel,
+  ReleaseSource,
   TellMe,
   TopicEvery,
   TopicSourceKind,
@@ -20,10 +23,11 @@ import {
   Stack,
   TagsInput,
   TextInput,
+  Text,
   Textarea,
 } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CreateButton } from '../../shell/create-button';
 import { AccountSelect } from '../settings/account-select';
 import { rhythmFor, TELL_ME_LABEL } from './brief-values';
@@ -250,10 +254,144 @@ const EVERY_OPTIONS: readonly { readonly value: TopicEvery; readonly label: stri
   { value: TopicEvery.Weekly, label: 'Weekly' },
   { value: TopicEvery.TwoWeeks, label: 'Every Two Weeks' },
   { value: TopicEvery.Monthly, label: 'Monthly' },
+  { value: TopicEvery.OnRelease, label: 'When a new release appears' },
+];
+
+const RELEASE_SOURCE_OPTIONS = [
+  { value: ReleaseSource.Github, label: 'GitHub' },
+  { value: ReleaseSource.Npm, label: 'npm' },
+];
+
+const RELEASE_CHECK_OPTIONS = [
+  { value: ReleaseCheck.Daily, label: 'Daily' },
+  { value: ReleaseCheck.Weekly, label: 'Weekly' },
+];
+
+const RELEASE_LEVEL_OPTIONS = [
+  { value: ReleaseLevel.Any, label: 'Any release' },
+  { value: ReleaseLevel.Minor, label: 'Minor or bigger' },
+  { value: ReleaseLevel.Major, label: 'Major only' },
 ];
 
 function isEvery(value: string | null): value is TopicEvery {
   return EVERY_OPTIONS.some((option) => option.value === value);
+}
+
+const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+type ReleaseRhythm = Extract<TopicRhythm, { readonly every: typeof TopicEvery.OnRelease }>;
+
+/** A row of the release editor: a dim name, then its controls. */
+function EditorRow({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+  return (
+    <Group gap="xs" wrap="wrap" align="center">
+      <Text size="sm" c="dimmed" w={52}>
+        {name}
+      </Text>
+      {children}
+    </Group>
+  );
+}
+
+/** What a release rhythm watches, how big a step counts, and how often and when it is checked. */
+function ReleaseRhythmEditor({
+  release,
+  onChange,
+  onEnter,
+}: {
+  readonly release: ReleaseRhythm;
+  readonly onChange: (next: TopicRhythm) => void;
+  readonly onEnter: (() => void) | undefined;
+}) {
+  const watched = release.release;
+  const enter = (event: KeyboardEvent): void => {
+    if (event.key === 'Enter') onEnter?.();
+  };
+  return (
+    <Stack gap="xs">
+      <EditorRow name="Watch">
+        <Select
+          aria-label="Release source"
+          w={110}
+          allowDeselect={false}
+          data={RELEASE_SOURCE_OPTIONS}
+          value={watched.source}
+          onChange={(next) => {
+            if (next === ReleaseSource.Github || next === ReleaseSource.Npm)
+              onChange({ ...release, release: { ...watched, source: next } });
+          }}
+        />
+        <TextInput
+          aria-label="Release name"
+          w={240}
+          placeholder={
+            watched.source === ReleaseSource.Github ? 'owner/repo' : 'package or @scope/name'
+          }
+          value={watched.name}
+          onChange={(event) => {
+            onChange({ ...release, release: { ...watched, name: event.currentTarget.value } });
+          }}
+          onKeyDown={enter}
+        />
+      </EditorRow>
+      <EditorRow name="Count">
+        <Select
+          aria-label="Count"
+          w={190}
+          allowDeselect={false}
+          data={RELEASE_LEVEL_OPTIONS}
+          value={watched.level}
+          onChange={(next) => {
+            if (
+              next === ReleaseLevel.Any ||
+              next === ReleaseLevel.Minor ||
+              next === ReleaseLevel.Major
+            )
+              onChange({ ...release, release: { ...watched, level: next } });
+          }}
+        />
+      </EditorRow>
+      <EditorRow name="Check">
+        <Select
+          aria-label="Check"
+          w={110}
+          allowDeselect={false}
+          data={RELEASE_CHECK_OPTIONS}
+          value={release.check}
+          onChange={(next) => {
+            if (next === ReleaseCheck.Daily || next === ReleaseCheck.Weekly)
+              onChange({ ...release, check: next, weekday: release.weekday ?? 1 });
+          }}
+        />
+        {release.check === ReleaseCheck.Weekly ? (
+          <Select
+            aria-label="Day of the week"
+            w={140}
+            allowDeselect={false}
+            data={WEEKDAY_OPTIONS}
+            value={String(release.weekday ?? 1)}
+            onChange={(next) => {
+              if (next !== null) onChange({ ...release, weekday: Number(next) });
+            }}
+          />
+        ) : null}
+        <Text size="sm" c="dimmed">
+          at
+        </Text>
+        <TextInput
+          aria-label="Time of day"
+          type="time"
+          w={110}
+          value={release.time}
+          onChange={(event) => {
+            const time = event.currentTarget.value;
+            if (TIME_OF_DAY.test(time)) onChange({ ...release, time });
+          }}
+          onKeyDown={enter}
+        />
+      </EditorRow>
+    </Stack>
+  );
 }
 
 /** Rhythm: how often, then the day and the time of day on this Mac's clock. */
@@ -266,19 +404,29 @@ export function RhythmEditor({
 }: EditorProps<TopicRhythm | null>) {
   const current = value ?? rhythmFor(TopicEvery.Weekly, null);
   const weekly = current.every === TopicEvery.Weekly || current.every === TopicEvery.TwoWeeks;
+  const kind = (
+    <Select
+      aria-label="How often"
+      w={current.every === TopicEvery.OnRelease ? '100%' : 160}
+      allowDeselect={false}
+      data-autofocus={autoFocus === true ? true : undefined}
+      data={EVERY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+      value={current.every}
+      onChange={(next) => {
+        if (isEvery(next)) onChange(rhythmFor(next, current));
+      }}
+    />
+  );
+  if (current.every === TopicEvery.OnRelease)
+    return (
+      <Stack gap="xs" role="group" aria-label={label}>
+        {kind}
+        <ReleaseRhythmEditor release={current} onChange={onChange} onEnter={onEnter} />
+      </Stack>
+    );
   return (
     <Group gap="xs" wrap="wrap" role="group" aria-label={label} align="flex-end">
-      <Select
-        aria-label="How often"
-        w={160}
-        allowDeselect={false}
-        data-autofocus={autoFocus === true ? true : undefined}
-        data={EVERY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-        value={current.every}
-        onChange={(next) => {
-          if (isEvery(next)) onChange(rhythmFor(next, current));
-        }}
-      />
+      {kind}
       {weekly ? (
         <Select
           aria-label="Day of the week"
@@ -312,7 +460,7 @@ export function RhythmEditor({
         value={current.time}
         onChange={(event) => {
           const time = event.currentTarget.value;
-          if (/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) onChange({ ...current, time });
+          if (TIME_OF_DAY.test(time)) onChange({ ...current, time });
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') onEnter?.();

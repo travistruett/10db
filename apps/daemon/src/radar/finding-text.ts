@@ -21,6 +21,20 @@ export function untrustedFindingBlock(finding: ResearchFindingDto, input: string
   return untrustedBlock(findingMarkdown(finding, { input }));
 }
 
+/** A whole report, its brief and each finding, inside one fenced block under the untrusted label. */
+export function untrustedReportBlock(
+  run: Pick<ResearchRunDto, 'input' | 'brief'>,
+  findings: readonly ResearchFindingDto[],
+): string {
+  return untrustedBlock(
+    [
+      `Checking: ${run.input.replace(/\s+/g, ' ').trim().slice(0, 500)}`,
+      `## Brief\n${run.brief ?? 'The run filed no brief.'}`,
+      ...findings.map((f) => `## ${f.title} (${f.state})\n\n${findingMarkdown(f, run)}`),
+    ].join('\n\n'),
+  );
+}
+
 /** A finding as Markdown: the four boxes, the next step and its sources. */
 export function findingMarkdown(
   finding: ResearchFindingDto,

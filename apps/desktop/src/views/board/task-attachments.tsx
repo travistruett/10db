@@ -5,8 +5,8 @@ import {
   type TaskId,
   type TaskLinkDto,
 } from '@10db/contracts';
-import { Button, Group, Stack, Text, TextInput } from '@mantine/core';
-import { IconLink, IconPaperclip } from '@tabler/icons-react';
+import { Button, Group, Menu, Stack, Text, TextInput } from '@mantine/core';
+import { IconChevronDown, IconPlus } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import {
   AttachChip,
@@ -15,6 +15,7 @@ import {
   AttachRefusals,
   AttachTarget,
   FileChip,
+  sizeText,
   useAttach,
 } from '../../attach';
 import {
@@ -31,7 +32,7 @@ import { useTaskAttachAdapter } from './task-attach';
 
 // The task drawer's Attachments: the files the builder handed the task (copies every session reads at
 // `.10db/attachments/`) and the files and folders linked to it (read in place, never copied). While the
-// drawer is open the whole window takes a drop or a paste; Attach Files opens the picker.
+// drawer is open the whole window takes a drop or a paste; Add offers a copy or a link.
 
 function AttachedChip({
   taskId,
@@ -50,7 +51,7 @@ function AttachedChip({
       listItem
       name={file.name}
       kind={attachKind(file.mediaType, file.name)}
-      size={file.size}
+      note={`Copy · ${sizeText(file.size)}`}
       thumbnail={thumbnail.data ?? null}
       onOpen={onOpen}
       onRemove={onRemove}
@@ -81,97 +82,88 @@ function LinkedChip({
       listItem
       name={name}
       kind={link.kind === TaskLinkKind.File ? attachKind('', name) : LINK_KIND[link.kind]}
-      note={gone ? `Nothing readable at ${link.path}` : `Linked · ${link.path}`}
+      note={gone ? `Nothing readable at ${link.path}` : `Link · ${link.path}`}
       problem={gone}
       onRemove={onRemove}
     />
   );
 }
 
-/** Link File or Folder: the native panels in the app on This Mac, and a path field everywhere. */
-function LinkField({ taskId }: { readonly taskId: TaskId }) {
-  const add = useAddTaskLink(taskId);
-  const [path, setPath] = useState('');
-  const [opened, setOpened] = useState(false);
-  const link = (chosen: string): void => {
-    add.mutate(chosen, {
-      onSuccess: () => {
-        setPath('');
-        setOpened(false);
-      },
-    });
-  };
-  const choose = (pick: () => Promise<string | null>) => () => {
-    void pick().then((chosen) => {
-      if (chosen !== null) link(chosen);
-    });
-  };
-  const submit = (event: SyntheticEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    if (path.trim() !== '') link(path.trim());
-  };
-  if (!opened)
-    return (
-      <Button
-        variant="default"
-        size="compact-sm"
-        leftSection={<IconLink size={14} stroke={1.5} />}
-        onClick={() => {
-          setOpened(true);
-        }}
-      >
-        Link File or Folder
-      </Button>
-    );
+/** A path with its `//`, `.` and `..` parts collapsed, as the daemon reads it (it normalizes before checking). */
+function collapsed(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') parts.pop();
+    else parts.push(part);
+  }
+  return `${path.startsWith('/') ? '/' : ''}${parts.join('/')}`;
+}
+
+const PROTECTED_PATH = /^(~|\/Users\/[^/]+)\/(Downloads|Desktop|Documents)(\/|$)/i;
+
+/**
+ * Whether a refusal was for a path under a folder macOS keeps from the daemon, so a copy can be offered. The
+ * path is read as the builder spelled it (`~/Downloads/spec.md`), and the daemon's refusal must be that one,
+ * not a glob or another home's, which it words differently.
+ */
+function refusedAsProtected(path: string, refusal: string): boolean {
+  return PROTECTED_PATH.test(collapsed(path)) && refusal.includes('macOS keeps');
+}
+
+/** The path field Type a Path reveals. A refusal is shown by the section, which also offers a copy instead. */
+function LinkPathField({
+  path,
+  onPath,
+  onLink,
+  onClose,
+  pending,
+  failed,
+}: {
+  readonly path: string;
+  readonly onPath: (path: string) => void;
+  readonly onLink: (path: string) => void;
+  readonly onClose: () => void;
+  readonly pending: boolean;
+  readonly failed: boolean;
+}) {
   return (
-    <Stack gap="xs" w="100%">
-      <Text size="xs" c="dimmed">
-        A linked file or folder stays where it is. Every session on the task reads what is there
-        then, read-only, so link what you keep editing. Not Downloads, Desktop or Documents: macOS
-        keeps those from 10db.
-      </Text>
-      <form onSubmit={submit}>
-        {/* Top-aligned, so a refusal under the field doesn't push Link down beside it. */}
-        <Group gap="xs" align="flex-start" wrap="nowrap">
-          <TextInput
-            aria-label="Path to link"
-            placeholder="~/specs/build-spec.md"
-            size="xs"
-            style={{ flex: 1 }}
-            value={path}
-            error={add.error?.message}
-            // Opened by the builder's press, so the field is what they came for.
-            // eslint-disable-next-line jsx-a11y/no-autofocus
-            autoFocus
-            onChange={(event) => {
-              add.reset();
-              setPath(event.currentTarget.value);
-            }}
-          />
-          <Button type="submit" size="compact-sm" loading={add.isPending}>
-            Link
-          </Button>
-        </Group>
-      </form>
-      {canChooseFolder() ? (
-        <Group gap="xs">
-          <Button
-            variant="default"
-            size="compact-xs"
-            onClick={choose(() => chooseFile('Choose a file to link'))}
-          >
-            Choose File…
-          </Button>
-          <Button
-            variant="default"
-            size="compact-xs"
-            onClick={choose(() => chooseFolder('Choose a folder to link'))}
-          >
-            Choose Folder…
-          </Button>
-        </Group>
-      ) : null}
-    </Stack>
+    <form
+      onSubmit={(event: SyntheticEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (path.trim() !== '') onLink(path.trim());
+      }}
+    >
+      <Group gap="xs" wrap="nowrap">
+        <TextInput
+          aria-label="Path to link"
+          placeholder="~/specs/build-spec.md"
+          size="xs"
+          style={{ flex: 1 }}
+          value={path}
+          error={failed}
+          // Opened by the builder's press, so the field is what they came for.
+          // eslint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          onChange={(event) => {
+            onPath(event.currentTarget.value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+            }
+          }}
+        />
+        <Button type="submit" size="compact-sm" loading={pending}>
+          Link
+        </Button>
+        <Button variant="default" size="compact-sm" onClick={onClose}>
+          Cancel
+        </Button>
+      </Group>
+    </form>
   );
 }
 
@@ -192,10 +184,37 @@ export function TaskAttachments({
   const remove = useRemoveTaskAttachment(taskId);
   const open = useOpenTaskAttachment(taskId);
   const unlink = useRemoveTaskLink(taskId);
+  const addLink = useAddTaskLink(taskId);
+  const [path, setPath] = useState('');
+  const [typing, setTyping] = useState(false);
+  // The path the last link was tried with, so a refusal for a protected folder can offer a copy instead.
+  const [tried, setTried] = useState('');
+  const link = (chosen: string): void => {
+    setTried(chosen);
+    addLink.mutate(chosen, {
+      onSuccess: () => {
+        setPath('');
+        setTyping(false);
+      },
+    });
+  };
+  const choose = (pick: () => Promise<string | null>) => () => {
+    void pick().then((chosen) => {
+      if (chosen !== null) link(chosen);
+    });
+  };
+  const native = canChooseFolder();
+  const closePath = (): void => {
+    addLink.reset();
+    setPath('');
+    setTried('');
+    setTyping(false);
+  };
   const openPicker = useRef<() => void>(null);
   const attached = files.data ?? [];
   const linked = links.data ?? [];
-  const failure = remove.error ?? open.error ?? unlink.error ?? files.error ?? links.error;
+  const failure =
+    addLink.error ?? remove.error ?? open.error ?? unlink.error ?? files.error ?? links.error;
   const empty = attached.length === 0 && linked.length === 0 && attach.items.length === 0;
   return (
     <AttachTarget
@@ -208,12 +227,11 @@ export function TaskAttachments({
     >
       <Stack gap="xs" data-testid="task-attachments">
         {label}
-        {empty ? (
-          <Text size="sm" c="dimmed">
-            Drop files anywhere, paste a screenshot, or attach them. Every session on this task
-            reads them read-only at .10db/attachments/; they are never committed.
-          </Text>
-        ) : (
+        <Text size="sm" c="dimmed">
+          {empty ? 'Drop files anywhere, paste a screenshot, or add one. ' : ''}A copy is uploaded;
+          a link is read where it is, read-only, and never committed.
+        </Text>
+        {empty ? null : (
           <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
             {attached.map((file) => (
               <AttachedChip
@@ -252,22 +270,76 @@ export function TaskAttachments({
         )}
         <AttachRefusals reasons={attach.refused} onDismiss={attach.dismissRefused} />
         {failure ? (
-          <Text size="xs" c="red" role="alert">
-            {failure.message}
-          </Text>
+          <Group gap="xs" align="center">
+            <Text size="xs" c="red" role="alert">
+              {failure.message}
+            </Text>
+            {failure === addLink.error && refusedAsProtected(tried, failure.message) ? (
+              <Button
+                variant="default"
+                size="compact-xs"
+                onClick={() => {
+                  closePath();
+                  openPicker.current?.();
+                }}
+              >
+                Attach a Copy Instead
+              </Button>
+            ) : null}
+          </Group>
         ) : null}
-        <Group gap="xs" align="flex-start">
-          <Button
-            variant="default"
-            size="compact-sm"
-            leftSection={<IconPaperclip size={14} stroke={1.5} />}
-            onClick={() => {
-              openPicker.current?.();
+        {typing ? (
+          <LinkPathField
+            path={path}
+            onPath={(next) => {
+              addLink.reset();
+              setPath(next);
             }}
-          >
-            Attach Files
-          </Button>
-          <LinkField taskId={taskId} />
+            onLink={link}
+            onClose={closePath}
+            pending={addLink.isPending}
+            failed={addLink.isError}
+          />
+        ) : null}
+        <Group gap="xs">
+          <Menu position="bottom-start" withinPortal>
+            <Menu.Target>
+              <Button
+                variant="default"
+                size="compact-sm"
+                leftSection={<IconPlus size={14} stroke={1.5} />}
+                rightSection={<IconChevronDown size={14} stroke={1.5} />}
+              >
+                Add
+              </Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                onClick={() => {
+                  openPicker.current?.();
+                }}
+              >
+                Attach a Copy…
+              </Menu.Item>
+              {native ? (
+                <>
+                  <Menu.Item onClick={choose(() => chooseFile('Choose a file to link'))}>
+                    Link a File…
+                  </Menu.Item>
+                  <Menu.Item onClick={choose(() => chooseFolder('Choose a folder to link'))}>
+                    Link a Folder…
+                  </Menu.Item>
+                </>
+              ) : null}
+              <Menu.Item
+                onClick={() => {
+                  setTyping(true);
+                }}
+              >
+                Type a Path…
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         </Group>
       </Stack>
     </AttachTarget>

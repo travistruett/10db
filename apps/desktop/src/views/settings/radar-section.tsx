@@ -14,6 +14,8 @@ import {
   Switch,
   Text,
 } from '@mantine/core';
+import { usePageGuide } from '../../shell/page-guide';
+import { RADAR_GUIDE, RadarWorksGuide } from '../radar/radar-guide';
 import { useAccounts } from '../../daemon/account-queries';
 import {
   usePutRadarSettings,
@@ -24,6 +26,8 @@ import { AccountSelect } from './account-select';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 import { useDraft } from './settings-drafts';
 import { SettingRow, SettingsCard } from './setting-row';
+import { SettingsSectionKey } from './sections';
+import { SettingsPageHeader } from './settings-page';
 
 const TELL_ME_LABEL = {
   [TellMe.Actionable]: 'Something to Act On',
@@ -94,86 +98,102 @@ export function RadarSection() {
     save: (value) => put.mutateAsync(value),
   });
   const value = draft.value;
+  const guide = usePageGuide(RADAR_GUIDE);
+  const header = <SettingsPageHeader sectionKey={SettingsSectionKey.Radar} guide={guide.opener} />;
   if (saved.isError)
     return (
-      <Alert color="red" title="Couldn't load Radar's settings">
-        {saved.error.message}
-      </Alert>
+      <>
+        {header}
+        <Alert color="red" title="Couldn't load Radar's settings">
+          {saved.error.message}
+        </Alert>
+      </>
     );
-  if (value === undefined) return <Skeleton height={160} />;
+  if (value === undefined)
+    return (
+      <>
+        {header}
+        <Skeleton height={160} />
+      </>
+    );
   const set = (next: Partial<RadarSettingsDto>): void => {
     draft.set({ ...value, ...next });
   };
   return (
-    <Stack gap="lg">
-      <SettingsCard>
-        <SettingRow
-          label="Pause Radar"
-          description="Stops every scheduled topic. Research It still runs."
-        >
-          <Group justify="flex-end">
-            <Switch
-              aria-label="Pause Radar"
-              checked={value.paused}
-              onChange={(event) => {
-                set({ paused: event.currentTarget.checked });
-              }}
-            />
-          </Group>
-        </SettingRow>
-        <SettingRow
-          label="Account for Topics Across Projects"
-          description="Used by a topic that reads several projects; one that reads a single project uses that project's account."
-        >
-          <AccountSelect
-            aria-label="Account for topics across projects"
-            accounts={accounts}
-            clearable
-            placeholder="Unset: the topic's first project's account."
-            value={value.everywhereAccountId}
-            onChange={(next) => {
-              set({ everywhereAccountId: accounts.find((a) => a.id === next)?.id ?? null });
-            }}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Cap per Run"
-          description="A run stops at this many tokens and is marked failed."
-        >
-          <NumberInput
-            aria-label="Cap per run"
-            min={1}
-            max={5000}
-            allowDecimal={false}
-            allowNegative={false}
-            clampBehavior="strict"
-            suffix="k tokens"
-            value={Math.round(value.capTokens / 1000)}
-            onChange={(next) => {
-              if (typeof next === 'number') set({ capTokens: next * 1000 });
-            }}
-          />
-        </SettingRow>
-        <SettingRow
-          label="Tell Me"
-          description="A report with nothing to act on is still listed in Radar."
-        >
-          <Group justify="flex-end">
-            <SegmentedControl
-              aria-label="Tell me"
-              value={value.tellMe}
-              data={Object.values(TellMe).map((tell) => ({
-                value: tell,
-                label: TELL_ME_LABEL[tell],
-              }))}
+    <>
+      {header}
+      <RadarWorksGuide guide={guide} />
+      <Stack gap="lg">
+        <SettingsCard>
+          <SettingRow
+            label="Pause Radar"
+            description="Stops every scheduled topic. Research It still runs."
+          >
+            <Group justify="flex-end">
+              <Switch
+                aria-label="Pause Radar"
+                checked={value.paused}
+                onChange={(event) => {
+                  set({ paused: event.currentTarget.checked });
+                }}
+              />
+            </Group>
+          </SettingRow>
+          <SettingRow
+            label="Account for Topics Across Projects"
+            description="Used by a topic that reads several projects; one that reads a single project uses that project's account."
+          >
+            <AccountSelect
+              aria-label="Account for topics across projects"
+              accounts={accounts}
+              clearable
+              placeholder="Unset: the topic's first project's account."
+              value={value.everywhereAccountId}
               onChange={(next) => {
-                set({ tellMe: next === TellMe.Every ? TellMe.Every : TellMe.Actionable });
+                set({ everywhereAccountId: accounts.find((a) => a.id === next)?.id ?? null });
               }}
             />
-          </Group>
-        </SettingRow>
-      </SettingsCard>
-      <SearchByAccount status={status.data} />
-    </Stack>
+          </SettingRow>
+          <SettingRow
+            label="Cap per Run"
+            description="A run stops at this many tokens and is marked failed."
+          >
+            <NumberInput
+              aria-label="Cap per run"
+              min={1}
+              max={5000}
+              allowDecimal={false}
+              allowNegative={false}
+              clampBehavior="strict"
+              suffix="k tokens"
+              value={Math.round(value.capTokens / 1000)}
+              onChange={(next) => {
+                if (typeof next === 'number') set({ capTokens: next * 1000 });
+              }}
+            />
+          </SettingRow>
+          <SettingRow
+            label="Tell Me"
+            description="A report with nothing to act on is still listed in Radar."
+          >
+            <Group justify="flex-end">
+              <SegmentedControl
+                size="xs"
+                aria-label="Tell me"
+                value={value.tellMe}
+                data={Object.values(TellMe).map((tell) => ({
+                  value: tell,
+                  label: TELL_ME_LABEL[tell],
+                }))}
+                onChange={(next) => {
+                  set({ tellMe: next === TellMe.Every ? TellMe.Every : TellMe.Actionable });
+                }}
+              />
+            </Group>
+          </SettingRow>
+        </SettingsCard>
+        <SearchByAccount status={status.data} />
+      </Stack>
+    </>
   );
 }

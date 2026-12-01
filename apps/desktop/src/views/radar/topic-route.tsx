@@ -5,6 +5,7 @@ import {
   type ResearchProjects,
   type ResearchRunId,
   type ResearchTopicId,
+  type TopicStarterId,
 } from '@10db/contracts';
 import { Alert, Button, Container } from '@mantine/core';
 import { IconRadar2 } from '@tabler/icons-react';
@@ -29,10 +30,12 @@ function StartDraft({
   projects,
   filter,
   from,
+  starter,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly filter: ProjectId | null;
   readonly from: ResearchRunId | undefined;
+  readonly starter: TopicStarterId | undefined;
 }) {
   const navigate = useNavigate();
   const loadingProjects = useSelectedProject().projects.isPending;
@@ -56,7 +59,11 @@ function StartDraft({
             : { ids: [first.id] };
     const text = seed.data?.run.input;
     start.mutate(
-      { projects: chosen, ...(text === undefined ? {} : { seedText: text }) },
+      {
+        projects: chosen,
+        ...(text === undefined ? {} : { seedText: text }),
+        ...(starter === undefined ? {} : { starter }),
+      },
       {
         onSuccess: (draft) => {
           void navigate({
@@ -125,14 +132,16 @@ export function TopicRoute({
   projects,
   filter,
   from,
+  starter,
 }: {
   readonly topicId: ResearchTopicId | 'new';
   readonly projects: readonly ProjectViewDto[];
   readonly filter: ProjectId | null;
   readonly from: ResearchRunId | undefined;
+  readonly starter: TopicStarterId | undefined;
 }) {
   return topicId === 'new' ? (
-    <StartDraft projects={projects} filter={filter} from={from} />
+    <StartDraft projects={projects} filter={filter} from={from} starter={starter} />
   ) : (
     <Existing topicId={topicId} projects={projects} />
   );

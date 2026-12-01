@@ -6,6 +6,7 @@ import {
   ResearchTopicId,
   ShapeId,
   TaskId,
+  TopicStarterId,
 } from '@10db/contracts';
 import {
   createRootRoute,
@@ -311,15 +312,21 @@ const radarRunRoute = createRoute({
   validateSearch: radarSearch,
   component: RadarRunPage,
 });
-// New Topic starts from a one-off report's input and projects when `from` names it (Track This).
+// New Topic starts from a one-off report's input and projects when `from` names it (Track This), or from a
+// starter's brief when `starter` names one.
 const radarNewTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/new',
   validateSearch: (
     search: Record<string, unknown>,
-  ): { project?: ProjectId; from?: ResearchRunId } => {
+  ): { project?: ProjectId; from?: ResearchRunId; starter?: TopicStarterId } => {
     const from = ResearchRunId.safeParse(search['from']);
-    return { ...projectFilter(search), ...(from.success ? { from: from.data } : {}) };
+    const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
+    return {
+      ...projectFilter(search),
+      ...(from.success ? { from: from.data } : {}),
+      ...(starter === undefined ? {} : { starter }),
+    };
   },
   component: RadarNewTopicPage,
 });
