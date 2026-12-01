@@ -31,7 +31,8 @@ export interface FileAccessContext {
   /**
    * The checkout's secret files a Read may open once the builder allows it on a card, where a person
    * is in the session (a pass), as in Claude Code. Each is also in `secretFiles`, so a search over one
-   * and every other tool stay refused.
+   * and every other tool stay refused. A Grep, Glob or LS of a folder outside the checkout that holds
+   * one asks the builder on the same card, read list or not (`reachesSecretOnCard`).
    */
   readonly secretsOnCard?: readonly string[];
   readonly readList: readonly string[];
@@ -312,6 +313,23 @@ export function isSecretOnCard(real: string, ctx: FileAccessContext): boolean {
   );
 }
 
+/**
+ * Whether a read tool at `real` reaches one of the checkout's secrets a card may open (`secretsOnCard`):
+ * `real` is the secret, under it, or a folder that holds it.
+ */
+export function reachesSecretOnCard(real: string, ctx: FileAccessContext): boolean {
+  return (ctx.secretsOnCard ?? []).some(
+    (file) =>
+      (isEqualOrUnder(real, file) || isEqualOrUnder(file, real)) &&
+      spellings(ctx.checkout).some((root) => isEqualOrUnder(file, root)),
+  );
+}
+
+/** Whether `real` is at or under a folder on the context's read list. */
+export function isOnReadList(real: string, ctx: FileAccessContext): boolean {
+  return ctx.readList.flatMap(spellings).some((root) => isEqualOrUnder(real, root));
+}
+
 function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAccess {
   if (isOwnToolResult(real, ctx)) return 'allowed';
   if (!tree && ctx.filesDir !== undefined && isUnderOwnFiles(real, ctx.filesDir)) return 'allowed';
@@ -336,7 +354,10 @@ function judgeRead(real: string, ctx: FileAccessContext, tree: boolean): ReadAcc
   if (spellings(ctx.checkout).some((root) => isEqualOrUnder(real, root))) return 'inside';
   if (isOwnTaskOutput(real, ctx)) return 'allowed';
   if (isOutsideCopy(real, ctx)) return 'outside-copy';
-  if (ctx.readList.flatMap(spellings).some((root) => isEqualOrUnder(real, root))) return 'allowed';
+  // A folder above the checkout that holds its secret is asked about each time, on the secret's card:
+  // no folder on the read list, and so no rule the builder stored for it, opens it to a search.
+  if (reachesSecretOnCard(real, ctx)) return 'ask';
+  if (isOnReadList(real, ctx)) return 'allowed';
   if ((ctx.systemDocRoots ?? []).some((root) => isUnderDocRoot(real, root))) return 'allowed';
   return 'ask';
 }
@@ -497,7 +518,7 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
         for (const path of readPathsOf(toolName, input)) {
           const { access, realPath } = readAccess(path, ctx, toolName !== 'Read', cwd);
           if (access === 'ask') {
-            return isSecretOnCard(realPath, ctx)
+            return reachesSecretOnCard(realPath, ctx)
               ? `${path} holds the project's secrets, so the builder is asked before it is read.`
               : `${path} is outside the paths a lane may read without asking.`;
           }
