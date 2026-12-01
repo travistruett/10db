@@ -8,12 +8,15 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   either, as Factory does; closing drops `task` with `replace`. A goal that is gone (removed, or its project
   removed) shows "This goal is gone" with All Goals, not an error. Opening a goal's page reads its digest once
   (`useOpenGoal`), which moves its "since you last looked" mark.
-- `goals-list.tsx` is one raised table, a line per goal on `goals-list.module.css`'s shared columns (dot, title,
-  bar and merged/total, status word, the next step's short words, one action, last change) under Needs you
-  (failed, waiting on you), In progress, Not started and a folded Done. The title is the link; a click
-  anywhere else on the line opens the page too. The title's `HoverCard` holds the objective and the session it
-  was planned in (`useShapeOf`). The action is Start Ready Tasks (the goal's `BatchSheet`), Answer (Inbox),
-  Open Board (`/board?goal=`) or Retry (the goal's page, where Needs you has each failed run's Retry).
+- `goals-list.tsx` is the list on the shared data table (`KnowledgeTable`, as Knowledge's lists): Open and Done
+  tabs in `PageIntro` (Done's goals are not in Open), then the columns Goal (dot and title, the link), Progress
+  (bar and merged/total), Status (the word; sorts and filters), Next step (the few words), Updated (sorts) and
+  an actions column whose header holds the Columns menu. The goals come whole from the client, so the list
+  sorts, filters and pages them itself (`usePaging`, 25 a page); the default sort is the status order
+  (Failed and Waiting on You first, then moving, then Not Started), the newest first within a status. A row
+  click opens the page. The title's `HoverCard` holds the objective and the session it was planned in
+  (`useShapeOf`). The action is Start Ready Tasks (the goal's `BatchSheet`), Answer (Inbox), Open Board
+  (`/board?goal=`) or Retry (the goal's page, where Needs you has each failed run's Retry).
 - `goal-next-step.ts` (`nextStep`) is the one rule for what a goal's next step is, by status and ready count:
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.

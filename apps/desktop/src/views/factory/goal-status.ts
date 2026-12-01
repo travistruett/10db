@@ -95,6 +95,11 @@ export interface GoalGroups {
   readonly done: readonly GoalSummaryDto[];
 }
 
+/** Where a status sits in the list's order: lower needs the builder sooner. */
+export function goalStatusRank(status: Status): number {
+  return ORDER.indexOf(status);
+}
+
 /** Splits the list into the open goals, in the spec's order, and the done ones. */
 export function groupGoals(goals: readonly GoalSummaryDto[]): GoalGroups {
   const byRecent = (a: GoalSummaryDto, b: GoalSummaryDto): number =>
