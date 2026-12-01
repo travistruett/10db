@@ -285,21 +285,30 @@ const REASON_WORDS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * A route as a Markdown code span. A backtick is dropped, as `branchCode` drops one, so a route can never close
+ * the span and write Markdown of its own into a pull request, a Slack post or a Linear comment.
+ */
+export function routeCode(route: string): string {
+  return `\`${route.replace(/`/g, '')}\``;
+}
+
+/**
  * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
  * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
  */
 export function noteLines(notes: PictureNotes): string[] {
-  const code = (route: string): string => `\`${route}\``;
   const routes = (list: readonly { readonly route: string }[]): string =>
-    [...new Set(list.map((n) => n.route))].map(code).join(', ');
+    [...new Set(list.map((n) => n.route))].map(routeCode).join(', ');
   const loading = new Set(notes.loading.map((n) => n.route));
   const words = (reason: string): string => REASON_WORDS[reason] ?? reason;
-  const loadingWhy = notes.loading.map((n) => `${code(n.route)} (${words(n.reason)})`).join(', ');
+  const loadingWhy = notes.loading
+    .map((n) => `${routeCode(n.route)} (${words(n.reason)})`)
+    .join(', ');
   const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
   return [
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
     ...(notes.afterOnly.length > 0
-      ? [`After only: ${notes.afterOnly.map((n) => `${code(n.route)} (${n.why})`).join(', ')}`]
+      ? [`After only: ${notes.afterOnly.map((n) => `${routeCode(n.route)} (${n.why})`).join(', ')}`]
       : []),
     ...(loading.size > 0
       ? [
@@ -326,7 +335,7 @@ export function picturesSection(
       ? `No ${kind.toLowerCase()} picture`
       : `![${kind}](https://github.com/${repo}/blob/${sha}/${picture.name}?raw=true)`;
   const pages = plan.map((pair) => {
-    const heading = `**${pair.title}** \`${pair.route}\``;
+    const heading = `**${pair.title}** ${routeCode(pair.route)}`;
     if (pair.composite === null)
       return [
         heading,

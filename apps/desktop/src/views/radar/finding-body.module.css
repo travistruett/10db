@@ -1,0 +1,50 @@
+/* The cause and effect grid: cause on top, effect below, split by hairlines and flat inside the card. */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+}
+
+.grid[data-narrow] {
+  grid-template-columns: 1fr;
+}
+
+.cell {
+  min-width: 0;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.grid:not([data-narrow]) .cell:nth-child(odd) {
+  border-right: 1px solid var(--mantine-color-default-border);
+}
+
+.grid:not([data-narrow]) .cell:nth-child(-n + 2) {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.grid[data-narrow] .cell:not(:last-child) {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+}
+
+/* Agent text is Markdown: keep its first and last blocks from adding space the cell already has. */
+.text {
+  font-size: 13px;
+}
+
+.text > :first-child {
+  margin-top: 0;
+}
+
+.text > :last-child {
+  margin-bottom: 0;
+}

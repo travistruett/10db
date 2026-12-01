@@ -203,6 +203,19 @@ import type {
   ReviewNoteStatus,
   ReviewPick,
   ReviewSendId,
+  FindingConfidence,
+  FindingLens,
+  FindingSize,
+  FindingSource,
+  FindingState,
+  FindingVerdict,
+  StoredClaim,
+  ReportSetAside,
+  ResearchFindingId,
+  ResearchRunId,
+  ResearchRunState,
+  ResearchSearchMode,
+  ResearchTrigger,
 } from '@10db/contracts';
 import { EventType, USAGE_HANDOFF_AT } from '@10db/contracts';
 import { sql } from 'drizzle-orm';
@@ -3387,4 +3400,89 @@ export const reviewNotes = sqliteTable(
     updatedAt: updatedAt(),
   },
   (t) => [index('review_notes_link_received_idx').on(t.linkId, t.receivedAt)],
+);
+
+/**
+ * A Radar run: one execution of 10db's research session over the projects it was pointed at. The report it
+ * files is stored here (`brief`, `claims`, `set_aside`) and its findings in `research_findings`.
+ */
+export const researchRuns = sqliteTable(
+  'research_runs',
+  {
+    id: text('id').$type<ResearchRunId>().primaryKey(),
+    trigger: text('trigger').$type<ResearchTrigger>().notNull(),
+    /** The Research It text: a link, a pasted report or a question. */
+    input: text('input').notNull(),
+    /** The projects the run read, as the builder chose them; empty when `all_projects`. */
+    projectIds: text('project_ids', { mode: 'json' }).$type<ProjectId[]>().notNull(),
+    allProjects: integer('all_projects', { mode: 'boolean' }).notNull(),
+    /** Where findings' Knowledge goes: the builder-wide `you` scope or one project's. */
+    targetScope: text('target_scope').$type<KnowledgeScope>().notNull(),
+    targetProjectId: text('target_project_id')
+      .$type<ProjectId>()
+      .references(() => projects.id),
+    accountId: text('account_id').$type<AccountId>(),
+    state: text('state').$type<ResearchRunState>().notNull(),
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at'),
+    /** Why a run failed or was cut short. */
+    error: text('error'),
+    searchMode: text('search_mode').$type<ResearchSearchMode>().notNull(),
+    conversationId: text('conversation_id').$type<ConversationId>(),
+    brief: text('brief'),
+    claims: text('claims', { mode: 'json' }).$type<StoredClaim[]>().notNull(),
+    setAside: text('set_aside', { mode: 'json' }).$type<ReportSetAside[]>().notNull(),
+    tokens: integer('tokens'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('research_runs_started_idx').on(t.startedAt),
+    index('research_runs_conversation_idx').on(t.conversationId),
+  ],
+);
+
+/** One finding of a filed report; its triage state and the record it made live on the row. */
+export const researchFindings = sqliteTable(
+  'research_findings',
+  {
+    id: text('id').$type<ResearchFindingId>().primaryKey(),
+    runId: text('run_id')
+      .$type<ResearchRunId>()
+      .notNull()
+      .references(() => researchRuns.id),
+    /** The finding's place in the report. */
+    position: integer('position').notNull(),
+    verdict: text('verdict').$type<FindingVerdict>().notNull(),
+    title: text('title').notNull(),
+    lenses: text('lenses', { mode: 'json' }).$type<FindingLens[]>().notNull(),
+    size: text('size').$type<FindingSize>().notNull(),
+    confidence: text('confidence').$type<FindingConfidence>().notNull(),
+    whatChanged: text('what_changed').notNull(),
+    whereItTouches: text('where_it_touches').notNull(),
+    ifYouDo: text('if_you_do').notNull(),
+    ifYouDont: text('if_you_dont').notNull(),
+    nextStep: text('next_step').notNull(),
+    evidencePaths: text('evidence_paths', { mode: 'json' }).$type<string[]>().notNull(),
+    /** The project the finding suggests work in; null when it names none. */
+    projectId: text('project_id')
+      .$type<ProjectId>()
+      .references(() => projects.id),
+    sources: text('sources', { mode: 'json' }).$type<FindingSource[]>().notNull(),
+    state: text('state').$type<FindingState>().notNull(),
+    taskId: text('task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
+    decisionId: text('decision_id').$type<DecisionId>(),
+    principleId: text('principle_id').$type<PrincipleId>(),
+    chatId: text('chat_id').$type<ChatId>(),
+    reopenWhen: text('reopen_when'),
+    actedAt: text('acted_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('research_findings_run_idx').on(t.runId, t.position),
+    index('research_findings_task_idx').on(t.taskId),
+  ],
 );
