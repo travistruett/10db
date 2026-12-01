@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { mintId, type ProjectDto } from '@10db/contracts';
@@ -28,6 +28,7 @@ import { createInboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { listNetworkHosts } from '../permissions';
 import { createGateRunner, type GateRequest, type GateRunner } from '../verify';
+import { repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
 import { createNodeModulesTemplates, templateKey, templatesRoot } from './node-modules-template';
 import { readPnpmVersion, resolvePnpm } from './pnpm-binary';
 import {
@@ -838,10 +839,52 @@ describe('raiseInstallHostCards', () => {
 });
 
 describe('the lockfile a frozen install is given', () => {
-  it('leaves the pnpmfile checksum out for the run and puts the lockfile back, only when frozen', () => {
-    const frozen = installCommand('/p/pnpm', 'frozen', 'app');
-    expect(frozen).toContain("grep -v '^pnpmfileChecksum:'");
-    expect(frozen).toContain(`trap 'cp "$lock" pnpm-lock.yaml; rm -f "$lock"' EXIT`);
-    expect(installCommand('/p/pnpm', 'update')).not.toContain('pnpmfileChecksum');
+  const COMMITTED = "lockfileVersion: '9.0'\n\npnpmfileChecksum: sha256-abc\n";
+
+  /** Runs `installCommand` in a folder holding the committed lockfile, with a fake pnpm that ends as `ending`. */
+  async function installEndingIn(ending: 'exit 0' | 'exit 1' | 'kill -9 0'): Promise<{
+    dir: string;
+    seen: string;
+  }> {
+    const dir = join(tmp.path, `folder-${ending.replaceAll(/\W/g, '')}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), COMMITTED);
+    const pnpm = join(tmp.path, `pnpm-${ending.replaceAll(/\W/g, '')}`);
+    writeFileSync(pnpm, `#!/bin/sh\ncp pnpm-lock.yaml seen.txt\n${ending}\n`);
+    chmodSync(pnpm, 0o755);
+    await withoutPnpmfileChecksum(dir, async () => {
+      // Its own process group, so the fake pnpm's `kill -9 0` takes the shell with it, as a timeout does.
+      const child = spawn('/bin/sh', ['-c', installCommand(pnpm, 'frozen')], {
+        cwd: dir,
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, pnpm_config_store_dir: join(dir, 'store') },
+      });
+      await new Promise((done) => child.once('exit', done));
+    });
+    return { dir, seen: readFileSync(join(dir, 'seen.txt'), 'utf8') };
+  }
+
+  it.each(['exit 0', 'exit 1', 'kill -9 0'] as const)(
+    'gives pnpm no checksum line and puts the committed bytes back when it ends in `%s`',
+    async (ending) => {
+      const { dir, seen } = await installEndingIn(ending);
+      expect(seen).not.toContain('pnpmfileChecksum');
+      expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
+      expect(existsSync(join(dir, 'node_modules', '.10db-lockfile'))).toBe(false);
+    },
+  );
+
+  it('repairs what a killed daemon left, but never a lockfile changed since', () => {
+    const dir = join(tmp.path, 'left');
+    mkdirSync(join(dir, 'node_modules'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', '.10db-lockfile'), COMMITTED);
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n\n");
+    repairLockfile(dir);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe(COMMITTED);
+    writeFileSync(join(dir, 'node_modules', '.10db-lockfile'), COMMITTED);
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), 'a lane edited this\n');
+    repairLockfile(dir);
+    expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('a lane edited this\n');
   });
 });
