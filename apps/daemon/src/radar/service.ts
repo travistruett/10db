@@ -1,39 +1,12 @@
-import type {
-  ConversationId,
-  FileReportInput,
-  FindingNotDoingBody,
-  FindingPrincipleBody,
-  FindingTaskBody,
-  ResearchFindingDto,
-  ResearchFindingId,
-  ResearchRunDetailDto,
-  ResearchRunDto,
-  ResearchRunId,
-  StartResearchRunBody,
-  TaskId,
-  TaskRadarFindingDto,
-} from '@10db/contracts';
+import type { ConversationId, FileReportInput } from '@10db/contracts';
 import { findOpenByFoldKey, getProject, listResearchRuns, requireResearchRun } from '@10db/db';
-import type { ApiServices } from '../api';
+import type { ApiServices, RadarRoutes } from '../api';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { clearRunCard } from './report-notice';
 import type { RadarRuns } from './runs';
 import { createRadarTriage } from './triage';
-
-/** What the HTTP routes call. */
-export interface RadarRoutes {
-  start(body: StartResearchRunBody): ResearchRunDto;
-  list(): ResearchRunDto[];
-  detail(id: ResearchRunId): ResearchRunDetailDto;
-  task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
-  notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
-  principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
-  discuss(id: ResearchFindingId): ResearchFindingDto;
-  reopen(id: ResearchFindingId): ResearchFindingDto;
-  forTask(taskId: TaskId): TaskRadarFindingDto;
-}
 
 /** What 10db's own server calls for a Radar run's session. */
 export interface RadarSessionTools {
