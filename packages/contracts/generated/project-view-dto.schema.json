@@ -70,6 +70,18 @@
         "null"
       ]
     },
+    "generatedPaths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "regenerateCommand": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "areas": {
       "type": "array",
       "items": {
@@ -1484,6 +1496,8 @@
     "gateCommand",
     "changedCheckCommand",
     "precheckCommand",
+    "generatedPaths",
+    "regenerateCommand",
     "areas",
     "hazards",
     "maxLanes",
