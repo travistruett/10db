@@ -101,6 +101,38 @@
             "string",
             "null"
           ]
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependencies": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "copying",
+                "installing"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "usualReadyMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -110,7 +142,10 @@
         "tried",
         "tail",
         "folder",
-        "appUrl"
+        "appUrl",
+        "startedAt",
+        "dependencies",
+        "usualReadyMs"
       ]
     },
     "openedAt": {

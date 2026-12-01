@@ -193,6 +193,11 @@ export async function cutPassCopy(
       keepTeardownRef: pinned,
       signal,
       made,
+      onWay: (way) => {
+        ctx.state.write((w) => {
+          writeCopy(w, passId, { dependencies: way });
+        });
+      },
     });
     switch (steps.kind) {
       case 'stopped':
