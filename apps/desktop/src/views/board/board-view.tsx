@@ -317,7 +317,7 @@ function BoardColumns({
       <AttachTarget
         boxless
         disabled={openTask !== undefined}
-        inputLabel="Choose files to attach"
+        inputLabel="Choose files for a card"
         onFiles={(files, over) => {
           const task = [...allTasks.values()].find((t) => t.id === over);
           if (task === undefined) {

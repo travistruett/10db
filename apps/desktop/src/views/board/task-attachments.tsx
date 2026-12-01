@@ -131,7 +131,8 @@ function LinkField({ taskId }: { readonly taskId: TaskId }) {
         keeps those from 10db.
       </Text>
       <form onSubmit={submit}>
-        <Group gap="xs" align="flex-end" wrap="nowrap">
+        {/* Top-aligned, so a refusal under the field doesn't push Link down beside it. */}
+        <Group gap="xs" align="flex-start" wrap="nowrap">
           <TextInput
             aria-label="Path to link"
             placeholder="~/specs/build-spec.md"

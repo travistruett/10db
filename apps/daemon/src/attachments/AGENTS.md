@@ -24,4 +24,18 @@ it reads read-only at `.10db/attachments/<name>` in its copy.
   shares) is never touched or deleted, and this one takes the next free name. A failure is logged and said in the
   brief (`briefing/attachments-text.ts`, which takes each file's path and imports nothing from here), and the
   session still starts. One prompt and one path serve Claude and Codex: the copy is readable in both sandboxes
-  with no grant. A task in Your folder places them in the builder's own checkout, ignored the same way.
+  with no grant. A task in Your folder places them in the builder's own checkout, ignored the same way. Files reach
+  a lane when a session starts; one attached while a session runs waits for the next.
+- Links (`links.ts`): a file or folder in the builder's home that 10db never copies; only its path is kept
+  (`task_links`). `addTaskLink` refuses, saying why, a path outside the home or the home itself, one under
+  Downloads, Desktop or Documents (macOS keeps them from the daemon), one that is gone, and one that is or holds a
+  protected read. `linksForSession` gives the runner the links for the brief and a Read rule per path, as written
+  and resolved, which go into the lane's sandbox rules for Claude and Codex alike; a link that is gone, or can no
+  longer be linked, opens nothing and the brief names it.
+- Remove (`remove.ts`) takes the row off the task; Open (`openTaskAttachment`) runs `/usr/bin/open` on the kept
+  file. A thumbnail (`thumbnail.ts`) is a 96 px PNG of a picture or a PDF's first page, made once by `/usr/bin/sips`
+  on the first ask and kept by the file's hash in `files/thumbnails/`; when none can be made the route answers 404
+  and the chip shows the kind's icon. `sips` writes to the user's real temp folder, so it fails inside a lane's
+  sandbox: a thumbnail can't be checked from a lane.
+- The task list's rows carry `attachmentCount` from one SQL count, so a card shows its paperclip without reading
+  the files. `task.attachments_changed` tells the window to read a task's files again.
