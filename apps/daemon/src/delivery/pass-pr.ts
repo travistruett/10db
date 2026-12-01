@@ -36,7 +36,12 @@ import { createPassChecks } from './pass-checks';
 import { projectAtCheckout } from './checkout';
 import { passCheckout } from './pass-copy';
 import type { PassSlackPost } from './slack-picture-post';
-import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-review';
+import {
+  passHasReview,
+  REVIEW_CUT_NOTICE,
+  reviewPassTip,
+  type PassReviewDeps,
+} from './pass-review';
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
 import { reviewHasUnread } from './review-left';
 import { readPrTemplate } from './pr-template';
@@ -157,6 +162,8 @@ function signedOff(db: DbReader, passId: PassId): string[] {
 export const PASS_GATE_NOTICE = 'gate';
 /** The header notice that says a push to the pull request, or its opening, did not finish. */
 const PR_OPEN_NOTICE = 'pr-open';
+/** The header notice that says the review before the pull request found something, so it waits. */
+export const PR_HELD_NOTICE = 'pr-held';
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -687,6 +694,30 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         // An Abandon or a close that took the pass while the branch was pushed: no pull request,
         // and no gate or review, is started for it.
         if (sha === null || !stillOpen()) return;
+        // The first pull request waits for the review (the builder's flow: review, then open): with
+        // findings it is not opened, and the header says so; Open PR again at the same tip, which is
+        // then reviewed, opens it anyway, and a fix committed since is reviewed in turn.
+        deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
+        if (reviews && !unchanged(sha) && getPassPullRequest(db, passId) === null && deps.review) {
+          const did = await reviewPassTip(
+            { ...deps, ...deps.review },
+            { passId, sha, baseRef: `refs/remotes/origin/${shown.base}`, signal },
+          );
+          if (!stillOpen()) return;
+          if (did === 'found') {
+            deps.state.write((w) => {
+              setPassNotice(w, passId, {
+                id: PR_HELD_NOTICE,
+                kind: PassNoticeKind.Finding,
+                text: 'The review found things to look at before the pull request opens: ask the agent to fix them, or Open PR Anyway.',
+                sendable: false,
+                cardId: null,
+                at: w.now,
+              });
+            });
+            return;
+          }
+        }
         // The gate starts once the pull request is there: its body says the gate is running.
         if (gates) {
           marked = { sha, run: null };

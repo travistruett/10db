@@ -105,7 +105,7 @@ export function createPassChecks(deps: PassChecksDeps): PassChecks {
           ).then(
             async (did) => {
               deps.state.write((w) => clearPassNotice(w, input.passId, REVIEW_NOTICE));
-              if (did !== 'reviewed') return;
+              if (did !== 'reviewed' && did !== 'found') return;
               // The review is recorded; only the body's line about it is lost.
               await deps.reviewed(input.passId, input.sha, signal).catch((error: unknown) => {
                 deps.logger.warn(
