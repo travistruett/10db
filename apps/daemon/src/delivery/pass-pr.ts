@@ -22,7 +22,6 @@ import {
   getPassProgress,
   getPassPullRequest,
   getProject,
-  getTaskScreenRow,
   getWorkstream,
   listPassTasks,
   setPassNotice,
@@ -41,7 +40,14 @@ import { passHasReview, REVIEW_CUT_NOTICE, type PassReviewDeps } from './pass-re
 import { PASS_PR_CLOSED_NOTICE } from './pass-watch';
 import { reviewHasUnread } from './review-left';
 import { readPrTemplate } from './pr-template';
-import { pageScreensOf, picturePlan, pictureNotes, picturesSection } from './pr-pictures';
+import {
+  imagePath,
+  pageScreensOf,
+  picturePlan,
+  pictureNotes,
+  picturesSection,
+  postedImages,
+} from './pr-pictures';
 import { signedOffTasks } from './pass-signed-off';
 import { passPrBody, prTitle, titlePrefix, type PassPrCheck } from './pr-text';
 import { gateInScratch, type ScratchGateDeps } from './scratch-gate';
@@ -313,13 +319,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (plan.length === 0) return picturesSection(repo, '', plan, notes);
     try {
       const email = await deps.gh.noreplyEmail(ghCall(deps, signal));
-      const files = plan
-        .flatMap((pair) => [pair.before, pair.after])
-        .flatMap((picture) =>
-          picture === null
-            ? []
-            : [{ name: picture.name, path: getTaskScreenRow(db, picture.screen.id).storedPath }],
-        );
+      const files = postedImages(plan).map((image) => ({
+        name: image.name,
+        path: imagePath(db, image),
+      }));
       const sha = await deps.git.picturesCommit(project.repoPath, {
         files,
         author: { name: '10db', email },
