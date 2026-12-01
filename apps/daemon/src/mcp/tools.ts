@@ -100,6 +100,7 @@ import {
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
+  baseConflictFilingRefusal,
   checkoutOf,
   laneBranchOf,
   MIGRATIONS_HAZARD,
@@ -112,6 +113,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
@@ -135,15 +137,7 @@ import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
-import {
-  askMoveToCopy,
-  askShared,
-  grantSharedHold,
-  keepCommitToolPaths,
-  moveToCopyInstruction,
-  passHazardAsk,
-  slowPageLine,
-} from '../pass';
+import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
 import { pageAreaRoutes } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
@@ -194,6 +188,11 @@ export interface McpDeps {
   sessionSignal(sessionId: SessionId): AbortSignal | undefined;
   /** Tells the runner a tool's answer asked the session to hand off. */
   askedToHandOff(sessionId: SessionId): void;
+  /**
+   * Tells the runner a claim the session asked for was refused because its branch conflicts with the
+   * base: once the session ends, the run is sent to its merge step in its own copy. Absent, it isn't.
+   */
+  askedToMerge?(sessionId: SessionId): void;
   /**
    * Hands a tool's pictures to the session as a message, for an agent that drops the image blocks of a
    * tool result (Codex's code mode answers a script text only); absent, none does.
@@ -249,6 +248,8 @@ export interface McpDeps {
   readonly serveWorktree?: DesignCheckDeps['serveWorktree'];
   /** Checks and saves a dev login for `save_dev_login`; absent, no lane is offered it. */
   readonly signInSetup?: SignInSetup;
+  /** What `save_copy_setup` and `cannot_set_up_copy` hand to the copy setup; absent, no lane is offered them. */
+  readonly copySetup?: SetupHandOver;
   /** The data directory, where the lane browser keeps its screenshots; absent, no browser tools are offered. */
   readonly dataDir?: string;
   /** Each lane session's browser; absent, a lane is not offered the browser tools. */
@@ -488,16 +489,11 @@ export function createToolHandlers(
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
-  const recordClaim = (
-    opId: string,
-    settled: ClaimResult,
-    line: string | null = null,
-  ): Out<'request_claim'> => {
+  const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
       const recorded = findToolOp(ctx.tx, workstreamId, opId);
       if (recorded) return McpToolOutputs.request_claim.parse(recorded.result);
-      if (line !== null) insertSystemNotice(ctx, getWorkstream(ctx.tx, workstreamId).taskId, line);
       return record(
         'request_claim',
         opId,
@@ -521,6 +517,16 @@ export function createToolHandlers(
     if (!settled.granted && settled.yielded) claimWaits.yieldDelivered(workstreamId);
     return out;
   };
+
+  /**
+   * Refuses a new task or follow-up that reads as work to reconcile the lane's copy with its base while
+   * the batch's conflict with that base stands: it would run in another checkout, which can't reach
+   * the copy, so the lane is told the route that does.
+   */
+  function refuseBaseReconciliation(text: string): void {
+    const refusal = baseConflictFilingRefusal(db, workstreamId, text);
+    if (refusal !== null) throw new InvalidError(refusal);
+  }
 
   /**
    * Brings the base into the task's branch before the migrations hazard just granted counts, so a
@@ -551,6 +557,11 @@ export function createToolHandlers(
       throw new InvalidError(
         'This session stopped before 10db brought the base into its branch, so it did not get the migrations hazard. End your turn.',
       );
+    // A conflict the session can settle: it ends its turn, and the runner sends it to its merge step.
+    if (taken.reason === 'conflict') {
+      deps.askedToMerge?.(sessionId);
+      deps.askedToHandOff(sessionId);
+    }
     return {
       granted: false,
       waiting: false,
@@ -699,6 +710,8 @@ export function createToolHandlers(
           'A watchpoint proposal needs the watchpoint field: the scope and the entry to add or replace.',
         );
       if (input.principle?.area !== undefined) requireArea(input.principle.area);
+      if (input.kind === ProposalKind.NewTask)
+        refuseBaseReconciliation(`${input.title}\n${input.body}`);
       let draft: PrincipleDraft | null = null;
       if (input.kind === ProposalKind.Principle) {
         // With no draft, the body is the statement when it is short enough to be one.
@@ -988,6 +1001,7 @@ export function createToolHandlers(
     file_follow_up: (input) => {
       const done = prior(input.opId, McpToolName.FileFollowUp);
       if (done !== undefined) return Promise.resolve(McpToolOutputs.file_follow_up.parse(done));
+      refuseBaseReconciliation(`${input.title}\n${input.description}`);
       return Promise.resolve(
         deps.state.write((ctx) => {
           // A step can span sessions (handoff, re-launch, recovery), so count the whole step's filings.
@@ -1046,7 +1060,7 @@ export function createToolHandlers(
     request_claim: async (input) => {
       const done = prior(input.opId, McpToolName.RequestClaim);
       if (done !== undefined) return McpToolOutputs.request_claim.parse(done);
-      const { project, task } = context();
+      const { project } = context();
       // A name that is a project hazard is a hazard claim whatever kind the agent sent; claims are keyed on (kind, name).
       const hazardNames = project.hazards.map((h) => h.name);
       const areaNames = project.areas.map((a) => a.name);
@@ -1072,34 +1086,6 @@ export function createToolHandlers(
           queuedRefusal(db, workstreamId, behind, { kind, name: input.name }),
         );
       }
-      // A pass page asking for migrations or deps leaves Your folder for a copy where the project
-      // allows copies: the builder is asked to move it, and the claim is refused meanwhile. A page
-      // never holds one: its launch claims only its pass's areas.
-      const passAsk =
-        kind === ClaimKind.Hazard
-          ? passHazardAsk(db, project, task, input.name)
-          : ({ kind: 'none' } as const);
-      if (passAsk.kind === 'move')
-        return deps.state.write((ctx) => {
-          const asked = askMoveToCopy(ctx, {
-            pass: passAsk.pass,
-            taskId: task.id,
-            workstreamId,
-            cause: { hazard: input.name },
-          });
-          return record(
-            'request_claim',
-            input.opId,
-            {
-              granted: false,
-              heldBy: null,
-              inboxId: asked.inboxId,
-              waiting: false,
-              instruction: moveToCopyInstruction(input.name, asked.notNow),
-            },
-            ctx,
-          );
-        });
       const signal = deps.sessionSignal(sessionId) ?? new AbortController().signal;
       const shared = sharedGrantOf(kind, input.name, input.reason, signal);
       // A claim another task holds is waited for, not given up on. Every call for the claim joins the
@@ -1205,13 +1191,7 @@ export function createToolHandlers(
           };
         }
         if (!settled.granted && settled.queued) deps.askedToHandOff(sessionId);
-        return recordClaim(
-          input.opId,
-          settled,
-          settled.granted && passAsk.kind === 'slow'
-            ? slowPageLine(input.name, passAsk.wholeProject)
-            : null,
-        );
+        return recordClaim(input.opId, settled);
       } finally {
         clearTimeout(timer);
       }

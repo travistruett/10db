@@ -190,7 +190,7 @@ import type {
   WorkbenchSetupDto,
   PassDto,
   PassId,
-  PassOpenResponse,
+  PassOpenedDto,
   PassAbandonedDto,
   PassCloseAnswerDto,
   PassCloseContinueDto,
@@ -495,9 +495,7 @@ export interface ApiServices extends PlanRecordServices {
    * given, else the task's description when it has one. Refused (409) for whatever the open itself
    * refuses. A pass runs on the project's own account, Claude or Codex.
    */
-  openPass(projectId: ProjectId, input: PassOpenRequest): Promise<PassOpenResponse>;
-  /** Cancels the open that waits for chats' turns; whether there was one. */
-  cancelPendingOpen(projectId: ProjectId): boolean;
+  openPass(projectId: ProjectId, input: PassOpenRequest): Promise<PassOpenedDto>;
   /** The pass as the Workbench reads it: its pages and every turn's timing. */
   passView(passId: PassId): PassViewDto;
   /**
@@ -520,6 +518,10 @@ export interface ApiServices extends PlanRecordServices {
    * none of open, closing below that step, or already abandoning.
    */
   abandonPass(passId: PassId): Promise<PassAbandonedDto>;
+  /** Opens the pass's copy in the builder's editor; refused (409) while no copy stands, 502 when the app fails. */
+  openPassInEditor(passId: PassId, signal: AbortSignal): Promise<void>;
+  /** Try Again: makes the pass's copy again from the step that failed; refused (409) unless the copy failed. */
+  retryPassCopy(passId: PassId): void;
   /** Every live pass as the Workbench reads it: open, closing, abandoning, or closed and not settled. */
   livePasses(): PassViewDto[];
   /** What Start Pass shows before a pass opens on the project; reads the folder with git. */

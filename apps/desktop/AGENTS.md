@@ -24,7 +24,7 @@ tokens; the app still uses the main listener.
   again. Where a page reads the saved entity right after the save, write the returned entity into the cache
   first. ESLint enforces this in `queries.ts`, `people.ts` and `use-start-work.ts`.
 - `pnpm dev:preview` serves the UI with no token for 10db to run as 10db's own preview command, under the gate's
-  sandbox; Open Page hands a tab at the daemon's dev UI origin (`/health`'s `devUiOrigin`) the daemon's address and
+  sandbox; Open Page hands a tab at the daemon's dev UI origin (`/health`'s `devUiOrigins`: the configured origin and each live pass copy of that project) the daemon's address and
   its read-only dev UI token (`GET /dev-ui/connection`; never the app's own token) in the URL's fragment (`daemon/dev-ui-handoff.ts`), which `resolveConnection` keeps in the tab's session storage and
   drops from the address. A copied link never carries it
   (`decisions/2026-11-11-10db-runs-the-preview-while-a-pass-is-open.md`).

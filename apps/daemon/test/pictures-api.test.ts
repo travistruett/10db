@@ -1,5 +1,9 @@
+import type { PassId, ProjectId } from '@10db/contracts';
 import {
+  AppUrl,
+  EventType,
   InboxItemDto,
+  PassCopyState,
   PassOpenedDto,
   PicturesStatusDto,
   ProjectDto,
@@ -9,7 +13,7 @@ import {
   TaskDto,
   TaskScreensDto,
 } from '@10db/contracts';
-import { getProject, latestEventSeq } from '@10db/db';
+import { getProject, latestEventSeq, patchPassCopy } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -124,6 +128,21 @@ async function project(more: Record<string, unknown> = {}): Promise<ProjectDto> 
   return api().patch(`/projects/${made.id}`, ProjectDto, { appUrl: APP });
 }
 
+const COPY_APP = 'http://127.0.0.1:8801';
+
+/** A pass page is shot only at its own copy's app, so the copy comes up with one. */
+function copyReady(passId: PassId, projectId: ProjectId): void {
+  daemon.state.write((ctx) => {
+    patchPassCopy(ctx, passId, { state: PassCopyState.Ready, appUrl: AppUrl.parse(COPY_APP) });
+    ctx.emit({
+      type: EventType.PassChanged,
+      entityType: 'pass',
+      entityId: passId,
+      data: { projectId },
+    });
+  });
+}
+
 describe("a task's pictures over HTTP", () => {
   it('lists them, serves one as a private PNG, and answers 404 once it is pruned', async () => {
     const p = await project();
@@ -132,10 +151,11 @@ describe("a task's pictures over HTTP", () => {
       acceptanceCriteria: ['x'],
       areas: ['people'],
     });
-    await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
+    const opened = await api().post(`/projects/${p.id}/passes`, PassOpenedDto, {
       name: 'Polish',
       taskIds: [task.id],
     });
+    copyReady(opened.pass.id, p.id);
     const listed = await waitForAsync(async () => {
       const screens = await api().get(`/tasks/${task.id}/screens`, TaskScreensDto);
       return screens.screens.length > 0 ? screens : undefined;

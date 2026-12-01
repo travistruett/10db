@@ -61,6 +61,7 @@ export * from './pass-shared';
 export * from './pass-sign-offs';
 export * from './pass-take-outs';
 export * from './pass-turns';
+export * from './copy-setup-task';
 export * from './passes';
 export * from './pass-previews';
 export * from './permission-rules';

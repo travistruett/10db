@@ -133,11 +133,14 @@ async function openPage(
       pageCap: 4,
       returnBranch: 'main',
       startSha,
+      copyId: null,
+      copyState: 'gone',
+      teardownCommand: null,
+      teardownSha: null,
       branch,
       baseBranch: 'main',
       repo: null,
       taskIds: [t.id],
-      dirt: [],
     });
     const w = insertWorkstream(ctx, t.id, {
       batchId: opened.batch.id,
@@ -993,11 +996,14 @@ describe('the guard of a pass lane', () => {
         pageCap: 4,
         returnBranch: 'main',
         startSha,
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
         branch,
         baseBranch: 'main',
         repo: null,
         taskIds: [settings.id, people.id],
-        dirt: [],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const mine = insertWorkstream(ctx, settings.id, { batchId: opened.batch.id, first });
@@ -1159,11 +1165,14 @@ describe("a pass turn's question about a shared area", () => {
         pageCap: 4,
         returnBranch: 'main',
         startSha,
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
         branch,
         baseBranch: 'main',
         repo: null,
         taskIds: [s.id, p.id],
-        dirt: [],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const sw = insertWorkstream(ctx, s.id, { batchId: opened.batch.id, first });
@@ -1657,11 +1666,19 @@ describe('a take-out or Abandon across a restart', () => {
       maxRecoveryAttempts: 3,
       cleanShutdown: false,
     });
-    await resumePassWork({
-      ...work,
-      stopLane: (id) => engine.runner.stopPassLane(id),
-      wrote: () => Promise.resolve(),
-    });
+    await resumePassWork(
+      {
+        ...work,
+        stopLane: (id) => engine.runner.stopPassLane(id),
+        wrote: () => Promise.resolve(),
+      },
+      // These passes have no copy to run again.
+      {
+        start: (): void => undefined,
+        stop: (): Promise<void> => Promise.resolve(),
+        retire: (): Promise<void> => Promise.resolve(),
+      },
+    );
     await work.jobs.idle();
   }
 
@@ -1725,11 +1742,14 @@ describe('a take-out or Abandon across a restart', () => {
           pageCap: 4,
           returnBranch: 'main',
           startSha: git('rev-parse', 'HEAD'),
+          copyId: null,
+          copyState: 'gone',
+          teardownCommand: null,
+          teardownSha: null,
           branch: '10db/again-def456',
           baseBranch: 'main',
           repo: null,
           taskIds: [task.id],
-          dirt: [],
         });
         const ws = insertWorkstream(ctx, task.id, {
           batchId: opened.batch.id,

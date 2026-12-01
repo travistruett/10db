@@ -137,16 +137,17 @@ export function knowledgeList(
   search: KnowledgeSearchState,
 ): KnowledgeListDto {
   const project = getProject(db, projectId);
-  if (q.area !== undefined && !project.areas.some((a) => a.name === q.area))
-    throw new InvalidError(`area: ${project.name} has no area named ${q.area}`);
+  for (const area of q.area)
+    if (!project.areas.some((a) => a.name === area))
+      throw new InvalidError(`area: ${project.name} has no area named ${area}`);
   const text = q.q ?? '';
   const searching = isSearch(text);
   if (searching && !search.available)
     return { items: [], total: 0, page: 1, pageSize: q.pageSize, search };
   const found = pageKnowledge(db, {
     projectId,
-    scope: q.scope,
-    area: q.area,
+    scopes: q.scope,
+    areas: q.area,
     ...listedKinds(q.kind),
     shelf: q.shelf,
     search: searching ? { text, match: q.match ?? SearchMatch.AllPrefixes } : null,

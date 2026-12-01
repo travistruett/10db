@@ -27,6 +27,7 @@ import {
   markTurnsChecked,
   offerToAgent,
   openPassTurn,
+  passCopyFacts,
   setPassCheckPid,
   setPassNotice,
   takeOffer,
@@ -35,7 +36,7 @@ import {
   passAreasOf,
 } from '@10db/db';
 import type { Clock } from '../clock';
-import { allCheckouts } from '../delivery';
+import { allCheckouts, PassCopyMissingError, passCheckout, projectAtCheckout } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
@@ -136,7 +137,14 @@ function createTurnChecks(
     const pass = findPass(db, passId);
     if (pass?.state !== PassState.Open) return null;
     const project = getProject(db, pass.projectId);
-    return project.changedCheckCommand === null ? null : project;
+    if (project.changedCheckCommand === null) return null;
+    // The check runs in the pass's copy, where its pages are written; one with no copy yet runs none.
+    try {
+      return projectAtCheckout(project, passCheckout(db, pass));
+    } catch (error) {
+      if (error instanceof PassCopyMissingError) return null;
+      throw error;
+    }
   }
 
   /** Writes in one write, only while the pass is open: a stopped or late run writes nothing. */
@@ -220,6 +228,8 @@ function createTurnChecks(
         // With its id, as a step's check: the project's Docker rules apply.
         project,
         command,
+        // The copy's id, so a copy-aware check tests against the copy's own databases.
+        copyId: passCopyFacts(db, passId).copyId,
         logPath,
         timeoutMs: deps.timeoutMs,
         env: deps.sessionEnv(project),

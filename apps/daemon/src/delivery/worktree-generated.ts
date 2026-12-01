@@ -150,7 +150,8 @@ export function createWorktreeGenerators(deps: WorktreeDependenciesDeps): Worktr
       );
       const env = deps.sessionEnv(project);
       const checkouts = [...new Set([...deps.checkouts(), path])];
-      const pnpm = await deps.resolvePnpm(env, checkouts);
+      const pin = (await deps.pnpmPin?.(project, '.')) ?? null;
+      const pnpm = await deps.resolvePnpm(env, checkouts, pin);
       if (pnpm === null) {
         const tail =
           "No trustworthy pnpm was found on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.";

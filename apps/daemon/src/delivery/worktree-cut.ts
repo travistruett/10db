@@ -4,6 +4,7 @@ import {
   CiStopped,
   InvalidError,
   type BatchId,
+  type ProjectDto,
   type StepPlanDto,
   type TaskId,
 } from '@10db/contracts';
@@ -31,7 +32,7 @@ import { landingWarnings, missingLandingBranch, type SameStart } from './landing
 import { seedNotices } from './notices';
 import { forgetStartSiblings } from './start-siblings';
 import { resolveStartCards } from './stale-cards';
-import { raiseInstallHostCards } from './worktree-dependencies';
+import { raiseInstallHostCards, type DependencyRefresh } from './worktree-dependencies';
 import { madeWorktreeRoot } from './worktree-path';
 import { seedAndInstall } from './worktree-prepare';
 
@@ -43,6 +44,116 @@ export type CutTasks = ReadonlyMap<TaskId, unknown>;
 
 /** The lock reason on a batch's worktree: the marker the startup sweep looks for. */
 export const worktreeLockReason = (id: BatchId): string => `${WORKTREE_LOCK_PREFIX}${id}`;
+
+/** What a worktree's steps have made so far, so a refusal can take it back. */
+export interface WorktreeMade {
+  worktree: boolean;
+  branch: boolean;
+  teardownRef: boolean;
+  base: string | null;
+}
+
+/** How the worktree steps ended: the worktree is made and installed, or why they stopped. */
+export type WorktreeSteps =
+  | {
+      readonly kind: 'made';
+      readonly baseSha: string;
+      readonly seed: boolean;
+      readonly installMakes: boolean;
+      readonly dirs: readonly string[];
+      readonly installed: Exclude<DependencyRefresh, { kind: 'failed' } | { kind: 'aborted' }>;
+    }
+  /** `addWorktree` refused; it leaves nothing behind. */
+  | { readonly kind: 'not_started'; readonly error: unknown }
+  | { readonly kind: 'seed_failed'; readonly error: unknown }
+  | {
+      readonly kind: 'install_failed';
+      readonly installed: Extract<DependencyRefresh, { kind: 'failed' }>;
+    }
+  /** The teardown ref could not be kept. */
+  | { readonly kind: 'ref_failed'; readonly error: unknown }
+  | { readonly kind: 'stopped' };
+
+export interface WorktreeStepsInput {
+  readonly batchId: BatchId;
+  readonly project: ProjectDto;
+  readonly main: string;
+  readonly path: string;
+  readonly branch: string;
+  /** What the branch is made at; null when the branch exists already. */
+  readonly startPoint: string | null;
+  /** Whether the branch is this try's to delete when the steps are taken back. */
+  readonly ownsBranch: boolean;
+  /** A local copy's teardown commit is kept reachable until the copy is retired. */
+  readonly keepTeardownRef: boolean;
+  readonly signal: AbortSignal;
+  /** Set as each part is made; the caller's refusal reads it. */
+  readonly made: WorktreeMade;
+  /** Runs once the worktree exists and before its seed. */
+  readonly afterAdd?: () => void;
+}
+
+/**
+ * The steps that make a copy, shared by a batch's cut and a pass's: the branch and a locked worktree on
+ * it, the seed of ignored directories, and the install that brings the seed in line with the worktree's
+ * lockfile. What each made is set on `input.made`, so a refusal can remove it. Cards, notices and the batch's state stay with the
+ * caller.
+ */
+export async function makeWorktree(
+  ctx: DeliveryContext,
+  input: WorktreeStepsInput,
+): Promise<WorktreeSteps> {
+  const { batchId, project, main, path, branch, made, signal } = input;
+  let baseSha: string;
+  try {
+    baseSha = await ctx.git.addWorktree({
+      repo: main,
+      path,
+      branch,
+      startPoint: input.startPoint,
+      lockReason: worktreeLockReason(batchId),
+    });
+  } catch (error) {
+    return { kind: 'not_started', error };
+  }
+  made.worktree = true;
+  made.branch = input.ownsBranch;
+  made.base = baseSha;
+  if (input.keepTeardownRef) {
+    try {
+      await ctx.git.keepRef(main, teardownRef(batchId), baseSha);
+      made.teardownRef = true;
+    } catch (error) {
+      return { kind: 'ref_failed', error };
+    }
+  }
+  input.afterAdd?.();
+  const prepared = await seedAndInstall(ctx, {
+    owner: { kind: 'batch', id: batchId },
+    project,
+    main,
+    path,
+    signal,
+  });
+  if ('failed' in prepared) return { kind: 'seed_failed', error: prepared.error };
+  const { seeded: seed, installMakes, dirs, installed } = prepared;
+  await recordInstall(ctx, batchId, path, installed);
+  switch (installed.kind) {
+    case 'aborted':
+      return { kind: 'stopped' };
+    case 'failed':
+      return { kind: 'install_failed', installed };
+    case 'installed':
+      ctx.logger.info(
+        { batchId, path, logPath: installed.logPath, durationMs: installed.durationMs },
+        'worktree dependencies installed',
+      );
+      break;
+    case 'skipped':
+      break;
+  }
+  return { kind: 'made', baseSha, seed, installMakes, dirs, installed };
+}
 
 /**
  * Cutting a worktree (worktree mode spec §5): the checks in order, then the branch and a locked
@@ -213,77 +324,54 @@ export async function cutWorktree(
       }
       if (stopped()) return;
     }
-    let baseSha: string;
-    try {
-      baseSha = await ctx.git.addWorktree({
-        repo: main,
-        path,
-        branch,
-        // The fix batch's branch exists: the batch it fixes made it, or the fast-forward above did.
-        startPoint: fix ? null : base,
-        lockReason: worktreeLockReason(batchId),
-      });
-    } catch (error) {
-      // addWorktree leaves nothing behind when it throws.
-      if (!stopped()) await refuse(startCards.notStarted(error));
-      return;
-    }
-    made.worktree = true;
-    // Never a fix batch's: its branch is the pull request's and outlives a refused cut.
-    made.branch = fix === null;
-    made.base = baseSha;
-    if (local) {
-      // Keeps the commit the copy's databases are made by reachable until the copy is retired; a
-      // cut made again overwrites it.
-      try {
-        await ctx.git.keepRef(main, teardownRef(batchId), baseSha);
-        made.teardownRef = true;
-      } catch (error) {
-        if (!stopped()) await refuse(startCards.notStarted(error));
-        return;
-      }
-    }
-    if (fix) {
-      // The fix's failing logs go in the copy before the session can start. Without them the brief's
-      // excerpt still stands, so a copy that can't take them is not a refusal.
-      try {
-        carryCiLogs(stagedCiLogsDir(madeWorktreeRoot(ctx.worktreeRoot), batchId), path);
-      } catch (error) {
-        ctx.logger.warn(
-          { batchId, err: error instanceof Error ? error.message : String(error) },
-          'could not put the failing CI logs in the fix batch worktree',
-        );
-      }
-    }
-    const prepared = await seedAndInstall(ctx, {
-      owner: { kind: 'batch', id: batchId },
+    const steps = await makeWorktree(ctx, {
+      batchId,
       project,
       main,
       path,
+      branch,
+      // The fix batch's branch exists: the batch it fixes made it, or the fast-forward above did.
+      startPoint: fix ? null : base,
+      // Never a fix batch's: its branch is the pull request's and outlives a refused cut.
+      ownsBranch: fix === null,
+      // Keeps the commit the copy's databases are made by reachable until the copy is retired; a
+      // cut made again overwrites it.
+      keepTeardownRef: local,
       signal,
+      made,
+      afterAdd: () => {
+        if (!fix) return;
+        // The fix's failing logs go in the copy before the session can start. Without them the brief's
+        // excerpt still stands, so a copy that can't take them is not a refusal.
+        try {
+          carryCiLogs(stagedCiLogsDir(madeWorktreeRoot(ctx.worktreeRoot), batchId), path);
+        } catch (error) {
+          ctx.logger.warn(
+            { batchId, err: error instanceof Error ? error.message : String(error) },
+            'could not put the failing CI logs in the fix batch worktree',
+          );
+        }
+      },
     });
-    if ('failed' in prepared) {
-      if (!stopped()) await refuse(worktreeCards.seedFailed(batch, prepared.error));
-      return;
-    }
-    const { seeded: seed, installMakes, dirs, installed } = prepared;
-    await recordInstall(ctx, batchId, path, installed);
-    switch (installed.kind) {
-      case 'aborted':
+    switch (steps.kind) {
+      case 'not_started':
+      case 'ref_failed':
+        // addWorktree leaves nothing behind when it throws.
+        if (!stopped()) await refuse(startCards.notStarted(steps.error));
         return;
-      case 'failed':
-        await refuse(worktreeCards.installFailed(batch, installed));
-        await raiseInstallHostCards(ctx, project.id, installed);
+      case 'seed_failed':
+        if (!stopped()) await refuse(worktreeCards.seedFailed(batch, steps.error));
         return;
-      case 'installed':
-        ctx.logger.info(
-          { batchId, path, logPath: installed.logPath, durationMs: installed.durationMs },
-          'worktree dependencies installed',
-        );
-        break;
-      case 'skipped':
+      case 'install_failed':
+        await refuse(worktreeCards.installFailed(batch, steps.installed));
+        await raiseInstallHostCards(ctx, project.id, steps.installed);
+        return;
+      case 'stopped':
+        return;
+      case 'made':
         break;
     }
+    const { baseSha, seed, installMakes, dirs, installed } = steps;
     if (stopped()) return;
     if (!seed) {
       // The install makes every `node_modules` (a workspace's nested ones too), and nothing else.

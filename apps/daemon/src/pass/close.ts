@@ -6,7 +6,9 @@ import {
   Delivery,
   DomainError,
   PassClosePageChoice,
+  PassLandStep,
   PassNoticeKind,
+  PassCopyState,
   PassState,
   SharedChoiceKind,
   WorkstreamState,
@@ -26,6 +28,8 @@ import {
   dropAllowThisOffers,
   getBatch,
   getPass,
+  passCopyFacts,
+  getPassLanding,
   getPassProgress,
   getProject,
   getTask,
@@ -35,16 +39,15 @@ import {
   listSharedChanges,
   maxGrantedSeq,
   openHolds,
-  reopenClosingPass,
-  rewindSharedLanded,
   setClosePlan,
   setCloseStep,
+  setPassLanding,
   setPassNotice,
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE } from '../delivery';
-import { GitNetworkError, GitTrustError, PassFolderOffBranchError, shellWord } from '../git';
+import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
+import { GitNetworkError, GitTrustError, PassFolderOffBranchError } from '../git';
 import { CardTier, postNotice } from '../inbox';
 import {
   checkCloseRequest,
@@ -53,7 +56,13 @@ import {
   closePreview,
   type CloseGateWhere,
 } from './close-lists';
-import { fastForwardReturn } from './fast-forward';
+import {
+  CLOSE_NOTICE,
+  landLocally,
+  mergeBaseIn,
+  reopenClosing,
+  type LandingDeps,
+} from './close-landing';
 import { passFolderOn } from './folder';
 import { pageMatcher, passBranch, passKeptRef } from './kept-work';
 import {
@@ -82,7 +91,7 @@ export interface CloseShip {
   gatePassTip(i: {
     passId: PassId;
     sha: string;
-    where: 'scratch' | 'folder';
+    where: 'scratch' | 'copy';
     signal: AbortSignal;
   }): Promise<{
     passed: boolean;
@@ -104,7 +113,15 @@ export interface CloseShip {
 /** What a close needs: a take-out's, the ship's seam, and where the project gates a pass. */
 export type CloseDeps = TakeOutDeps & {
   readonly ship: CloseShip;
+  /** After a local close landed in Your folder: its migrations and the dependency change it brought. */
+  readonly afterLanding?: LandingDeps['afterLanding'];
+  /** Takes the pass's copy away once the pass has closed (`PassCopyRuns.retire`). */
+  readonly retireCopy?: (passId: PassId) => Promise<void>;
   readonly gateWhere: (pass: PassDto) => CloseGateWhere;
+  /** Told once a merged pass's carry-over has run, so the pass settles without waiting for a restart. */
+  readonly carriedOver?: (passId: PassId) => void;
+  /** True while an update drains the gates: a waiting landing is not looked at again until it ends. */
+  readonly holdShips?: () => boolean;
   /** How often a close whose folder is off the pass's branch looks again; `CLOSE_FOLDER_POLL_MS`. */
   readonly folderPollMs?: number;
   /** Opens the pass a merged pass's unfinished pages carry over to, as Start Pass does. */
@@ -132,29 +149,15 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Waits while Your folder is off the pass's branch (spec §5.1, §12): the pass's folder card says so,
- * and is withdrawn once the folder is back, when the close goes on. Nothing is landed or moved while
- * the folder holds another branch's files. With `orReturned`, a folder already on the return branch
- * at the pass's tip counts, as a fast-forward cut short between its steps leaves it. Answers whether
- * it waited.
+ * Waits while the pass's checkout (its copy; Your folder for a pass opened before copies) is off the
+ * pass's branch (spec §5.1, §12): the pass's folder card says so, and is withdrawn once it is back,
+ * when the close goes on. Nothing is landed or moved while it holds another branch's files. Answers
+ * whether it waited.
  */
-async function folderBack(
-  deps: CloseDeps,
-  passId: PassId,
-  signal: AbortSignal,
-  orReturned = false,
-): Promise<boolean> {
+async function folderBack(deps: CloseDeps, passId: PassId, signal: AbortSignal): Promise<boolean> {
   for (let waited = false; ; waited = true) {
     const pass = getPass(deps.state.db, passId);
     if (pass.state !== PassState.Closing || signal.aborted) throw new CloseStoppedError(passId);
-    const repo = getProject(deps.state.db, pass.projectId).repoPath;
-    if (
-      orReturned &&
-      (await deps.git.currentBranch(repo)) === pass.returnBranch &&
-      (await deps.git.commitAt(repo, pass.returnBranch)) ===
-        (await deps.git.commitAt(repo, passBranch(deps.state.db, pass)))
-    )
-      return waited;
     if (await passFolderOn(deps, passId)) return waited;
     await pause(deps.folderPollMs ?? CLOSE_FOLDER_POLL_MS, signal);
   }
@@ -181,9 +184,6 @@ class CloseGateStoppedError extends DomainError {
 
 /** The fold key of the card a close's failed gate raises. */
 export const gateFailedKey = (passId: PassId): string => `pass-gate:${passId}`;
-
-/** The header notice that says why a close is stuck, cleared once it goes on. */
-const CLOSE_NOTICE = 'close';
 
 /**
  * The header notice that the close pushed but could not make its pull request ready: the close goes
@@ -215,20 +215,20 @@ async function namedInLog(
 
 /**
  * A close's gate failed (spec §5.4, call 17): in one write the batch goes `SHIPPING → FAILED → OPEN`
- * and the pass back to `OPEN` with no close step, its landed mark before any shared change still to
- * land, and a card names the pages the failure names. It offers no Retry: the next Close Pass runs
- * the gate again. Nothing below the gate has happened.
+ * and the pass back to `OPEN` with no close step and no landing, its landed mark before any shared
+ * change still to land, and a card names the pages the failure names. It offers no Retry: the next
+ * Close Pass runs the gate again. Nothing below the gate has happened.
  */
 async function failGate(
   deps: CloseDeps,
   pass: PassDto,
-  where: 'scratch' | 'folder',
+  where: 'scratch' | 'copy',
   ran: { readonly logPath: string; readonly tail: string },
 ): Promise<void> {
   const tasks = await namedInLog(deps, pass, ran.logPath);
-  // The pages this close took out before a gate in the folder: those its plan set to Take Out.
+  // The pages this close took out before a gate in the copy: those its plan set to Take Out.
   const takenOut =
-    where === 'folder'
+    where === 'copy'
       ? (getPassProgress(deps.state.db, pass.id).closePlan?.pages ?? [])
           .filter((page) => page.choice === PassClosePageChoice.TakeOut)
           .map((page) => getTask(deps.state.db, page.taskId).title)
@@ -236,49 +236,41 @@ async function failGate(
   const named =
     tasks.length === 0 ? '' : ` It names files of ${tasks.map((t) => t.title).join(', ')}.`;
   const one = takenOut.length === 1;
-  const inFolder =
+  const inCopy =
     takenOut.length === 0
-      ? 'in Your folder, so the pass is open again'
-      : `in Your folder, after ${takenOut.join(', ')} ${one ? 'was' : 'were'} taken out, so the pass is open again without ${one ? 'it' : 'them'}`;
+      ? "in the pass's copy, so the pass is open again"
+      : `in the pass's copy, after ${takenOut.join(', ')} ${one ? 'was' : 'were'} taken out, so the pass is open again without ${one ? 'it' : 'them'}`;
   const place =
     where === 'scratch'
       ? 'in a scratch worktree of the tip, before any page was taken out, so the pass is open again as it was'
-      : `${inFolder}${takenOut.length === 0 ? '' : `; ${one ? 'its' : 'their'} work is kept with ${one ? 'its task' : 'their tasks'}`}`;
+      : `${inCopy}${takenOut.length === 0 ? '' : `; ${one ? 'its' : 'their'} work is kept with ${one ? 'its task' : 'their tasks'}`}`;
   deps.state.write((ctx) => {
-    if (!reopenClosingPass(ctx, pass.id)) return;
-    // A change chosen Drop was passed over at step 2 and its take-out has not dropped it: it lands
-    // with the next sign-off or close that needs it.
-    rewindSharedLanded(ctx, pass.id);
-    const batch = getBatch(ctx.tx, pass.batchId);
-    if (batch.state === BatchState.Shipping)
-      transitionBatch(ctx, batch.id, { to: BatchState.Failed, reason: 'the close gate failed' });
-    if (getBatch(ctx.tx, batch.id).state === BatchState.Failed)
-      transitionBatch(ctx, batch.id, { to: BatchState.Open, reason: 'the pass is open again' });
-    clearPassNotice(ctx, pass.id, CLOSE_NOTICE);
-    // A scratch gate's notice is its own; one in the folder is said here, once the pass is open.
-    if (where === 'folder')
-      setPassNotice(ctx, pass.id, {
-        id: PASS_GATE_NOTICE,
-        kind: PassNoticeKind.GateFailed,
-        text: `The gate failed ${inFolder}:\n${ran.tail}`,
-        sendable: true,
-        cardId: null,
-        at: ctx.now,
+    reopenClosing(ctx, pass, () => {
+      // A scratch gate's notice is its own; one in the copy is said here, once the pass is open.
+      if (where === 'copy')
+        setPassNotice(ctx, pass.id, {
+          id: PASS_GATE_NOTICE,
+          kind: PassNoticeKind.GateFailed,
+          text: `The gate failed ${inCopy}:\n${ran.tail}`,
+          sendable: true,
+          cardId: null,
+          at: ctx.now,
+        });
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: pass.projectId,
+        taskId: null,
+        key: gateFailedKey(pass.id),
+        tone: 'warning',
+        line: `The gate failed as UI Workbench pass "${pass.name}" closed`,
+        body: `The gate ran ${place}.${named} Its log: ${ran.logPath}. Finish runs it again.`,
       });
-    postNotice(ctx, {
-      tier: CardTier.Notice,
-      projectId: pass.projectId,
-      taskId: null,
-      key: gateFailedKey(pass.id),
-      tone: 'warning',
-      line: `The gate failed as UI Workbench pass "${pass.name}" closed`,
-      body: `The gate ran ${place}.${named} Its log: ${ran.logPath}. Finish runs it again.`,
     });
   });
 }
 
-/** Whether nothing waits after the close: the fast-forward is the landing (W8, call 19). */
-async function settlesAtClose(deps: CloseDeps, pass: PassDto): Promise<boolean> {
+/** Whether nothing can merge for the pass: the close lands it itself, by fast-forward in Your folder. */
+async function landsAtClose(deps: CloseDeps, pass: PassDto): Promise<boolean> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
   return (
@@ -289,22 +281,23 @@ async function settlesAtClose(deps: CloseDeps, pass: PassDto): Promise<boolean> 
 }
 
 /**
- * The close's steps 2 to 8 (spec §5.4) for a caller holding the project's delivery key, from the
- * step its row records: 2 the pass's checks stop, every session stops again, the pages set to Sign
- * Off Now are signed off in the plan's order, then the placements and the shared changes kept land
- * (commits only); 3 the batch ships and, where copies are allowed, the gate runs in a scratch
- * worktree on the tip; 4 once Your folder is on the pass's branch, the other unfinished pages are
- * taken out, inside the close, so files that keep changing are left and named; 5 where the gate runs
- * in the folder, it runs now; 6 the branch is pushed and its pull request made ready, never set to
- * merge itself; 7 D8's fast-forward, its step recorded before the move; 8 one write ships the batch
- * and closes the pass, settled where nothing waits for a merge, after the signed-off pages' kept
- * refs go. A gate that fails or is aborted ends the job.
+ * The close's steps 2 to 8 (spec §5.4, §6.3, §6.4) for a caller holding the project's delivery key,
+ * from the step its row records: 2 the pass's checks stop, every session stops again, the pages set to
+ * Sign Off Now are signed off in the plan's order, then the placements and the shared changes kept
+ * land (commits only); 3 the batch ships; where a pull request project allows copies the gate runs in
+ * a scratch worktree on the tip, and where nothing can merge the base is merged into the pass branch in
+ * the copy; 4 the other unfinished pages are taken out, inside the close, so files that keep changing are
+ * left and named; 5 where nothing can merge the gate runs in the copy; 6 the branch is pushed and its
+ * pull request made ready, never set to merge itself; 7 where nothing can merge, the landing into Your
+ * folder by fast-forward only (`close-landing.ts`), otherwise nothing; 8 one write ships the batch and
+ * closes the pass, settled where nothing waits for a merge, after the signed-off pages' kept refs go.
+ * A gate that fails or is aborted ends the job; a landing that waits ends it with `waiting`.
  */
 export async function closeSteps(
   deps: CloseDeps,
   passId: PassId,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<'ended' | 'waiting'> {
   const db = deps.state.db;
   const closing = (): PassDto => {
     const pass = getPass(db, passId);
@@ -319,13 +312,30 @@ export async function closeSteps(
   let pass = closing();
   const plan = getPassProgress(db, passId).closePlan;
   if (plan === null) throw new ConflictError(`Pass "${pass.name}" is closing with no plan`);
-  const project = getProject(db, pass.projectId);
-  const repo = project.repoPath;
+  const repo = passCheckout(db, pass);
   const branch = passBranch(db, pass);
   const tip = (): Promise<string> => deps.git.commitAt(repo, branch);
   const where = deps.gateWhere(pass);
   // A close for a pull request that merged while the pass was open gates and pushes nothing.
   const merged = isMergedClose(plan);
+  // Where nothing can merge the close lands the pass in Your folder itself; a pull request project
+  // moves nothing there.
+  const lands = await landsAtClose(deps, pass);
+  if (lands && passCopyFacts(db, passId).copyId === null)
+    throw new ConflictError(
+      `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here: Discard it (its committed pages stay on its branch) and start a new pass`,
+    );
+  const landing: LandingDeps = deps;
+  const gateOnTip = async (): Promise<'passed' | 'reopened'> => {
+    const ran = await deps.ship.gatePassTip({ passId, sha: await tip(), where: 'copy', signal });
+    if (ran.aborted) {
+      closing();
+      throw new CloseGateStoppedError();
+    }
+    if (ran.passed) return 'passed';
+    await failGate(deps, closing(), 'copy', ran);
+    return 'reopened';
+  };
 
   if (step() < CloseStep.Landed) {
     await folderBack(deps, passId, signal);
@@ -382,9 +392,12 @@ export async function closeSteps(
       }
       if (!ran.passed) {
         await failGate(deps, closing(), 'scratch', ran);
-        return;
+        return 'ended';
       }
     }
+    // The base comes in before the take-outs, so every page is still in the pass.
+    if (lands && !merged && (await mergeBaseIn(landing, { closing }, signal)) === 'reopened')
+      return 'ended';
     record(CloseStep.ScratchGated);
   }
 
@@ -409,17 +422,9 @@ export async function closeSteps(
   }
 
   if (step() < CloseStep.FolderGated) {
-    if (where === 'folder' && !merged) {
+    if (where === 'copy' && !merged) {
       await folderBack(deps, passId, signal);
-      const ran = await deps.ship.gatePassTip({ passId, sha: await tip(), where, signal });
-      if (ran.aborted) {
-        closing();
-        throw new CloseGateStoppedError();
-      }
-      if (!ran.passed) {
-        await failGate(deps, closing(), 'folder', ran);
-        return;
-      }
+      if ((await gateOnTip()) === 'reopened') return 'ended';
     }
     record(CloseStep.FolderGated);
   }
@@ -453,16 +458,37 @@ export async function closeSteps(
   }
 
   if (step() < CloseStep.FastForwarded) {
-    await folderBack(deps, passId, signal, true);
-    closing();
-    // Recorded before the move: from here an Abandon is refused, so none takes over a pass whose
-    // return branch has moved. A rerun moves it again, done where it finds it done.
-    record(CloseStep.FastForwarded);
-  }
-  if (step() < CloseStep.Closed) {
-    await folderBack(deps, passId, signal, true);
-    pass = closing();
-    await fastForwardReturn(deps, pass);
+    let result: 'landed' | 'waiting' | 'reopened' = 'landed';
+    if (lands && !merged) {
+      await folderBack(deps, passId, signal);
+      // The landing runs in the project's ship queue with the local copies' landings, since both
+      // promote into Your folder; a wait ends its job, and the minute timer queues the close again.
+      result = await inShipQueue(deps, pass, signal, (jobSignal) =>
+        landLocally(
+          landing,
+          passId,
+          {
+            closing,
+            gates: where !== 'none',
+            gatedAtClose: where === 'copy',
+            gate: () => gateOnTip(),
+          },
+          AbortSignal.any([signal, jobSignal]),
+        ),
+      );
+    }
+    if (result === 'waiting') return 'waiting';
+    if (result === 'reopened') return 'ended';
+    // Recorded with the landing's end, in one write: from here no Abandon is refused for landing.
+    if (
+      !deps.state.write((ctx) => {
+        if (getPass(ctx.tx, passId).state !== PassState.Closing) return false;
+        setCloseStep(ctx, passId, CloseStep.FastForwarded);
+        setPassLanding(ctx, passId, null);
+        return true;
+      })
+    )
+      throw new CloseStoppedError(passId);
   }
 
   pass = closing();
@@ -472,7 +498,7 @@ export async function closeSteps(
       getWorkstreamRow(db, task.workstreamId).state === WorkstreamState.Done
     )
       await deps.git.deleteKeptRef(repo, passKeptRef(passId, task.id));
-  const settled = await settlesAtClose(deps, pass);
+  const settled = lands;
   deps.state.write((ctx) => {
     if (!closePass(ctx, passId, { settled })) return;
     // The pass's pages take no go-ahead any more.
@@ -483,6 +509,40 @@ export async function closeSteps(
     const batch = getBatch(ctx.tx, pass.batchId);
     if (batch.state === BatchState.Shipping)
       transitionBatch(ctx, batch.id, { to: BatchState.Shipped, reason: 'the pass closed' });
+  });
+  return 'ended';
+}
+
+/**
+ * Runs `work` as a job in the pass's batch's ship queue and answers what it did. An abort ends the wait
+ * for the queue at once, so a close that is stopped never hangs behind a job queued after it.
+ */
+function inShipQueue<T>(
+  deps: CloseDeps,
+  pass: PassDto,
+  signal: AbortSignal,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const batch = getBatch(deps.state.db, pass.batchId);
+  return new Promise<T>((resolve, reject) => {
+    const stopped = (): void => {
+      reject(new CloseStoppedError(pass.id));
+    };
+    if (signal.aborted) {
+      stopped();
+      return;
+    }
+    signal.addEventListener('abort', stopped, { once: true });
+    deps.jobs.run(jobKey(batch, JobQueue.Ship), async (jobSignal) => {
+      try {
+        if (signal.aborted) return;
+        resolve(await work(AbortSignal.any([signal, jobSignal])));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        signal.removeEventListener('abort', stopped);
+      }
+    });
   });
 }
 
@@ -511,6 +571,11 @@ export interface PassCloses {
    * its unfinished pages over to a follow-on pass. Does nothing for any other pass.
    */
   closeMerged(passId: PassId): void;
+  /**
+   * Queues the close of each closing pass whose landing waits and is due again; the minute timer calls
+   * it. A wait looked at before it is due changes nothing.
+   */
+  recheck(): void;
   /**
    * Start-up: each closing pass goes on from its last step, an open one whose pull request merged
    * closes, and a merged one whose pages were not yet carried over carries them.
@@ -544,17 +609,22 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
         async (jobSignal) => {
           const signal = AbortSignal.any([jobSignal, abort.signal]);
           // The close is going on: the notice that said it stopped comes down until it stops again.
+          // A landing that waits keeps the notice that says what for until it goes on.
           deps.state.write((ctx) => {
-            if (getPass(ctx.tx, passId).state === PassState.Closing)
+            if (
+              getPass(ctx.tx, passId).state === PassState.Closing &&
+              getPassLanding(ctx.tx, passId)?.wait == null
+            )
               clearPassNotice(ctx, passId, CLOSE_NOTICE);
           });
           try {
             // Your folder that left the pass's branch in the middle of a step is waited for, with
             // the folder card, and the close goes on from its recorded step. A refusal with the
             // folder already back is taken once more, then it stops the close.
+            let ended: 'ended' | 'waiting' = 'ended';
             for (let again = false; ;) {
               try {
-                await closeSteps(deps, passId, signal);
+                ended = await closeSteps(deps, passId, signal);
                 break;
               } catch (error) {
                 if (!(error instanceof PassFolderOffBranchError)) throw error;
@@ -563,13 +633,22 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
                 again = !waited;
               }
             }
+            if (ended === 'waiting') return;
             deps.state.write((ctx) => {
               clearPassNotice(ctx, passId, CLOSE_NOTICE);
             });
+            // The pass has closed: its copy goes, outside this job, so a teardown holds no queue.
+            const closed = getPass(db, passId).state;
+            if (closed === PassState.Closed || closed === PassState.Settled)
+              void deps.retireCopy?.(passId).catch((error: unknown) => {
+                deps.logger.warn({ passId, err: errorText(error) }, 'pass copy not retired');
+              });
             // Outside this job: the follow-on pass opens in the same delivery queue.
-            void carryOver(deps, passId).catch((error: unknown) => {
-              deps.logger.warn({ passId, err: errorText(error) }, 'merged pass not carried over');
-            });
+            void carryOver(deps, passId)
+              .catch((error: unknown) => {
+                deps.logger.warn({ passId, err: errorText(error) }, 'merged pass not carried over');
+              })
+              .finally(() => deps.carriedOver?.(passId));
           } catch (error) {
             if (!(error instanceof CloseStoppedError)) {
               deps.logger.warn({ passId, err: errorText(error) }, 'close did not finish');
@@ -614,17 +693,28 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open pass is closed`,
         );
+      // A pass opened before passes had a copy lives in Your folder; where its close would land in that same
+      // folder it has no place to land from, so only Discard is offered, before any job is queued.
+      if (passCopyFacts(db, passId).copyId === null && (await landsAtClose(deps, pass)))
+        throw new ConflictError(
+          `Pass "${pass.name}" was opened before passes had their own copy, so it cannot close here. Discard it (its committed pages stay on its branch) and start a new pass`,
+        );
+      // A copy that never reached `ready` holds no commit and no pull request: only Discard is offered.
+      if (pass.copy.state !== PassCopyState.Gone && !passCopyFacts(db, passId).everReady)
+        throw new ConflictError(
+          `Pass "${pass.name}" has nothing to close yet: its copy is not ready. Discard it instead`,
+        );
       if (mergedWhileOpen(db, passId)) {
         closeMerged(passId);
         throw new ConflictError(
           `The pull request of pass "${pass.name}" has merged: 10db closes the pass by itself, carrying its unfinished pages over`,
         );
       }
-      const repo = getProject(db, pass.projectId).repoPath;
-      const on = await deps.git.currentBranch(repo);
+      const copy = passCheckout(db, pass);
+      const on = await deps.git.currentBranch(copy);
       if (on !== passBranch(db, pass))
         throw new ConflictError(
-          `Your folder is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
+          `${copy === getProject(db, pass.projectId).repoPath ? 'Your folder' : "The pass's copy"} is on ${on ?? 'a detached HEAD'}, not the pass's branch: switch back before closing`,
         );
       checkCloseRequest(await closePreview(deps, passId), request, closePages(db, passId));
       // D25: the agents stop only now, and the close goes on only on the lists they leave.
@@ -659,18 +749,25 @@ export function createPassCloses(deps: CloseDeps): PassCloses {
       await job.done;
     },
     closeMerged,
+    recheck() {
+      if (deps.holdShips?.() === true) return;
+      for (const pass of listPassesIn(db, PassState.Closing))
+        if (getPassLanding(db, pass.id)?.wait != null) run(pass.id);
+    },
     resume() {
       for (const pass of listPassesIn(db, PassState.Closing)) run(pass.id);
       for (const pass of listPassesIn(db, PassState.Open)) closeMerged(pass.id);
       for (const state of [PassState.Closed, PassState.Settled])
         for (const pass of listPassesIn(db, state))
           if (carryOverDue(db, pass.id))
-            void carryOver(deps, pass.id).catch((error: unknown) => {
-              deps.logger.warn(
-                { passId: pass.id, err: errorText(error) },
-                'merged pass not carried over',
-              );
-            });
+            void carryOver(deps, pass.id)
+              .catch((error: unknown) => {
+                deps.logger.warn(
+                  { passId: pass.id, err: errorText(error) },
+                  'merged pass not carried over',
+                );
+              })
+              .finally(() => deps.carriedOver?.(pass.id));
     },
   };
 }
@@ -684,20 +781,19 @@ function stoppedWhile(step: number, where: CloseGateWhere): string {
   if (step < CloseStep.ScratchGated && where === 'scratch')
     return 'running the gate in a separate copy';
   if (step < CloseStep.TakenOut) return 'taking out pages';
-  if (step < CloseStep.FolderGated && where === 'folder') return 'running the gate in your folder';
+  if (step < CloseStep.FolderGated && where === 'copy')
+    return "running the gate in the pass's copy";
   if (step < CloseStep.Pushed) return "pushing the pass's branch";
-  if (step < CloseStep.Closed) return "moving your folder's branch";
+  if (step < CloseStep.FastForwarded) return "landing the pass's work in Your folder";
   return 'closing the pass';
 }
 
 /**
  * Why the close stopped, in 10db's own words: a domain error's message and a typed git error's, the
- * folder off the pass's branch with how to switch it back; null for any other error (SQLite's text, a
- * library's), whose detail stays in the log.
+ * copy off the pass's branch; null for any other error (SQLite's text, a library's), whose detail stays
+ * in the log. No command is offered: the builder's side of a landing is Your folder, which a notice names.
  */
 function stoppedBecause(error: unknown): string | null {
-  if (error instanceof PassFolderOffBranchError)
-    return `${error.message}; switch it back (git switch ${shellWord(error.branch)})`;
   if (
     error instanceof DomainError ||
     error instanceof GitNetworkError ||
@@ -710,8 +806,7 @@ function stoppedBecause(error: unknown): string | null {
 /**
  * The header notice of a close that stopped on an error: a plain sentence naming what it was doing,
  * with why when 10db's own words say it, else pointing at the log. Continue Close or the next start
- * goes on, or, before its fast-forward, Abandon ends it. From step 7 the return branch may have moved,
- * and an Abandon is refused.
+ * goes on, and Abandon ends it, but not while the landing is writing Your folder.
  */
 function noticeStuck(
   ctx: WriteContext,
@@ -720,9 +815,10 @@ function noticeStuck(
   where: CloseGateWhere,
 ): void {
   const step = getPassProgress(ctx.tx, passId).closeStep ?? 0;
+  const landing = getPassLanding(ctx.tx, passId);
   const end =
-    step >= CloseStep.FastForwarded
-      ? `its fast-forward may have moved ${getPass(ctx.tx, passId).returnBranch}, so it can no longer be abandoned`
+    landing?.step === PassLandStep.Promoting && landing.wait === null
+      ? 'its landing may have written Your folder, so it can not be abandoned until Continue Close has read it'
       : 'Abandon ends it';
   const because = stoppedBecause(error);
   const doing = stoppedWhile(step, where);

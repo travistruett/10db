@@ -69,22 +69,22 @@ says what it is doing when it takes more than a couple of seconds.
 
 ## 1. What is built that this rests on
 
-| Piece | Built |
-|---|---|
-| A pass's batch | One batch per pass with no worktree, OPEN from the start (`decisions/2026-11-09-a-pass-has-a-batch-of-its-own-kind.md`); the pass branch is made at Your folder's HEAD with the folder's dirt recorded (`apps/daemon/src/delivery/pass-open.ts:350-360`, `Git.openPassBranch`, `apps/daemon/src/git/git.ts:2749`). |
-| Where a run works | `checkoutOf` is the batch's worktree when it has one, else the project's checkout (`apps/daemon/src/delivery/checkout.ts:20-29`); claims of a batch with a worktree are scoped to it (`:52-65`); every live worktree is in every sandbox's deny list (`:73-80`). |
-| A worktree cut | `cutWorktree` (`apps/daemon/src/delivery/worktree-cut.ts:54-60`) makes a locked worktree at `worktreePathFor` (`worktree-path.ts:26-37`), then `seedAndInstall` (`worktree-prepare.ts:21-130`) clones `node_modules` from the lockfile's template (`decisions/2026-11-17-a-copys-node-modules-is-cloned-from-a-template-made-once-per-lockfile.md`). A CUTTING row is recut at start-up. |
-| Retiring a worktree | `retireWorktree` removes a finished batch's worktree, saving leftovers first (`worktree-cleanup.ts:70-76`); `retireCopy` runs a pinned teardown in a scratch worktree before it (`copy-retire.ts:52-67`, `copy-teardown-run.ts:9-22`). |
-| The copy id | `TENDB_COPY_ID` comes only from a local copy's journal (`delivery/copy-id.ts`, `copyIdOf` at `packages/db/src/store/local-copies.ts:18`) and is applied last by `withCopyId` (`apps/daemon/src/sandbox/command-env.ts:13-21`). |
-| The preview | `startPreview`'s `launch` runs `previewCommand` in the project's folder (`apps/daemon/src/preview/preview.ts:286-336`, `repoPath` at `:317`) at `project.appUrl`, only with Allow localhost (`:391`); its notices name the command (`:252`). |
-| A copy's pictures | `copyAppCommand` runs in a local copy's folder, at most 120 s, and its last line is the address (`apps/daemon/src/pictures/copy-app.ts:15`, `:28-38`, `:41-106`); `resolveSite` uses it for every picture but a before (`pictures/pictures.ts:713-740`); `copyOfTask` reads local copies only (`pictures/copy-task.ts:26-33`). |
-| A free port | `freePort` in the guest preview (`apps/daemon/src/review-preview/guest-preview.ts:230-254`); the guest server always runs with loopback (`review-preview/guest-run.ts:162-175`). |
-| Env in a sandbox | Only allowlisted names pass (`packages/contracts/src/sandbox-env-names.ts:10-50`; `PORT` is not one); the gate builds its env at `apps/daemon/src/sandbox/gate-sandbox.ts:356-366`; a `.env*` file is closed to every sandboxed command unless `dotEnvReadable` opens it (`:377-387`, `apps/daemon/src/sandbox/AGENTS.md`). |
-| W9 | `passHoldsFolder` (`packages/contracts/src/passes.ts:66-68`) drives placement (`apps/daemon/src/placement/propose.ts:62`, `delivery/start.ts:662`), the scheduler's wait notice (`scheduler/scheduler.ts:224-231`) and the folder hold's pass holders (`folder-hold/hold.ts:185-195`). |
-| The dirt | `pass_dirt` (`packages/db/src/schema.ts:2442-2455`), `refs/10db/passes/<pass>/dirt`, and the watcher's `accountedAt` (`apps/daemon/src/watcher/watcher.ts:776-778`). |
-| The close | Steps 2-8 (`apps/daemon/src/pass/close.ts:291-301`; `CloseStep`, `packages/contracts/src/passes.ts:318-327`), step 7 being D8's fast-forward of the return branch (`pass/fast-forward.ts:7-9`). |
-| Landing into Your folder | `Git.promoteFastForward` and its outcomes (`apps/daemon/src/git/git.ts:211-233`, `:3817`). |
-| Opening a Mac app | `/usr/bin/open -a` with a plain failure (`apps/daemon/src/takeover/opener.ts:30-44`). |
+| Piece                    | Built                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A pass's batch           | One batch per pass with no worktree, OPEN from the start (`decisions/2026-11-09-a-pass-has-a-batch-of-its-own-kind.md`); the pass branch is made at Your folder's HEAD with the folder's dirt recorded (`apps/daemon/src/delivery/pass-open.ts:350-360`, `Git.openPassBranch`, `apps/daemon/src/git/git.ts:2749`).                                                                       |
+| Where a run works        | `checkoutOf` is the batch's worktree when it has one, else the project's checkout (`apps/daemon/src/delivery/checkout.ts:20-29`); claims of a batch with a worktree are scoped to it (`:52-65`); every live worktree is in every sandbox's deny list (`:73-80`).                                                                                                                         |
+| A worktree cut           | `cutWorktree` (`apps/daemon/src/delivery/worktree-cut.ts:54-60`) makes a locked worktree at `worktreePathFor` (`worktree-path.ts:26-37`), then `seedAndInstall` (`worktree-prepare.ts:21-130`) clones `node_modules` from the lockfile's template (`decisions/2026-11-17-a-copys-node-modules-is-cloned-from-a-template-made-once-per-lockfile.md`). A CUTTING row is recut at start-up. |
+| Retiring a worktree      | `retireWorktree` removes a finished batch's worktree, saving leftovers first (`worktree-cleanup.ts:70-76`); `retireCopy` runs a pinned teardown in a scratch worktree before it (`copy-retire.ts:52-67`, `copy-teardown-run.ts:9-22`).                                                                                                                                                   |
+| The copy id              | `TENDB_COPY_ID` comes only from a local copy's journal (`delivery/copy-id.ts`, `copyIdOf` at `packages/db/src/store/local-copies.ts:18`) and is applied last by `withCopyId` (`apps/daemon/src/sandbox/command-env.ts:13-21`).                                                                                                                                                           |
+| The preview              | `startPreview`'s `launch` runs `previewCommand` in the project's folder (`apps/daemon/src/preview/preview.ts:286-336`, `repoPath` at `:317`) at `project.appUrl`, only with Allow localhost (`:391`); its notices name the command (`:252`).                                                                                                                                             |
+| A copy's pictures        | `copyAppCommand` runs in a local copy's folder, at most 120 s, and its last line is the address (`apps/daemon/src/pictures/copy-app.ts:15`, `:28-38`, `:41-106`); `resolveSite` uses it for every picture but a before (`pictures/pictures.ts:713-740`); `copyOfTask` reads local copies only (`pictures/copy-task.ts:26-33`).                                                           |
+| A free port              | `freePort` in the guest preview (`apps/daemon/src/review-preview/guest-preview.ts:230-254`); the guest server always runs with loopback (`review-preview/guest-run.ts:162-175`).                                                                                                                                                                                                         |
+| Env in a sandbox         | Only allowlisted names pass (`packages/contracts/src/sandbox-env-names.ts:10-50`; `PORT` is not one); the gate builds its env at `apps/daemon/src/sandbox/gate-sandbox.ts:356-366`; a `.env*` file is closed to every sandboxed command unless `dotEnvReadable` opens it (`:377-387`, `apps/daemon/src/sandbox/AGENTS.md`).                                                              |
+| W9                       | `passHoldsFolder` (`packages/contracts/src/passes.ts:66-68`) drives placement (`apps/daemon/src/placement/propose.ts:62`, `delivery/start.ts:662`), the scheduler's wait notice (`scheduler/scheduler.ts:224-231`) and the folder hold's pass holders (`folder-hold/hold.ts:185-195`).                                                                                                   |
+| The dirt                 | `pass_dirt` (`packages/db/src/schema.ts:2442-2455`), `refs/10db/passes/<pass>/dirt`, and the watcher's `accountedAt` (`apps/daemon/src/watcher/watcher.ts:776-778`).                                                                                                                                                                                                                     |
+| The close                | Steps 2-8 (`apps/daemon/src/pass/close.ts:291-301`; `CloseStep`, `packages/contracts/src/passes.ts:318-327`), step 7 being D8's fast-forward of the return branch (`pass/fast-forward.ts:7-9`).                                                                                                                                                                                          |
+| Landing into Your folder | `Git.promoteFastForward` and its outcomes (`apps/daemon/src/git/git.ts:211-233`, `:3817`).                                                                                                                                                                                                                                                                                               |
+| Opening a Mac app        | `/usr/bin/open -a` with a plain failure (`apps/daemon/src/takeover/opener.ts:30-44`).                                                                                                                                                                                                                                                                                                    |
 
 ## 2. What this amends in the Workbench spec
 
@@ -119,17 +119,17 @@ every command run for it (its lanes, gate, app, dev login, setup checks and tear
 `PassCopyState`, on the pass (`passes.copy_state`, with `copy_problem` and `copy_tried` in plain words and
 `copy_tail`, the failed step's masked last lines):
 
-| State | Means | Pages take messages |
-|---|---|---|
-| `making` | the worktree is being cut, seeded and installed | no: "Making the pass's copy…" |
-| `setting_up` | the copy setup session runs (§5.3) | no: "Setting up copies for <project>…" |
-| `needs_localhost` | the app or the setup needs Allow localhost, which is off (§7.1) | no: the one-line ask |
-| `starting` | the copy's app is starting (§5) | no: "Starting <project>'s app…" |
-| `putting_back` | joining tasks' saved work is put back, after any setup's restore | no |
-| `ready` | the app answers at `passes.app_url`, or the project shows no app (§5.1) | yes |
-| `failed` | a step failed; `copy_problem` says what, `copy_tried` what 10db tried | no |
-| `retiring` | the pass closed or was discarded; teardown and removal run | no |
-| `gone` | the worktree is removed | no |
+| State             | Means                                                                   | Pages take messages                    |
+| ----------------- | ----------------------------------------------------------------------- | -------------------------------------- |
+| `making`          | the worktree is being cut, seeded and installed                         | no: "Making the pass's copy…"          |
+| `setting_up`      | the copy setup session runs (§5.3)                                      | no: "Setting up copies for <project>…" |
+| `needs_localhost` | the app or the setup needs Allow localhost, which is off (§7.1)         | no: the one-line ask                   |
+| `starting`        | the copy's app is starting (§5)                                         | no: "Starting <project>'s app…"        |
+| `putting_back`    | joining tasks' saved work is put back, after any setup's restore        | no                                     |
+| `ready`           | the app answers at `passes.app_url`, or the project shows no app (§5.1) | yes                                    |
+| `failed`          | a step failed; `copy_problem` says what, `copy_tried` what 10db tried   | no                                     |
+| `retiring`        | the pass closed or was discarded; teardown and removal run              | no                                     |
+| `gone`            | the worktree is removed                                                 | no                                     |
 
 A pass that is `OPEN` and has never reached `ready` shows on the Workbench's start page (§8), not the workspace;
 only Discard is offered there. **Once a copy reaches `ready` it never leaves it while the pass is open**: an app
@@ -186,7 +186,7 @@ runs from the failed step: a recut removes what the last try made first, as a re
 ### 5.1 What 10db runs, in order
 
 1. **The project's Copy App Command** (`copyAppCommand`, `packages/contracts/src/entities.ts:792`), when set: the
-   *started* shape. 10db runs it in the copy with `TENDB_COPY_ID`, `PORT` and `TENDB_APP_URL`; it starts the app
+   _started_ shape. 10db runs it in the copy with `TENDB_COPY_ID`, `PORT` and `TENDB_APP_URL`; it starts the app
    if it is not running, returns, and prints the address last (`pictures/copy-app.ts:28-38`). 10db asks it to
    serve on `PORT` and accepts any loopback address it prints that is not the daemon's or the project's own.
 2. **Else the served shape:** a command that keeps running and serves on `PORT`, which 10db owns as the preview
@@ -238,19 +238,24 @@ never the copy's working tree, which lanes write:
    script, else none (no app).
 3. **The framework** is the script's command when the script is one command (no `&&`, `;`, `|`, `concurrently`,
    `run-p`, `turbo`), and the command runs as `<pm> <in package> exec <command> <its own args> <port args>`,
-   any port or host args of its own dropped. `<in package>` is `--dir <package>` for pnpm, `--prefix <package>`
-   for npm, and `--cwd <package>` for yarn and bun:
-
+   any port or host args of its own dropped. The forms below each start in the package's folder (run on pnpm
+   12, npm 11 and bun 1.3; yarn is the documented yarn 1 `--cwd`, not run): pnpm `pnpm --dir <package> exec
+<command>`; npm `cd <package> && npm exec -- <command>` (`npm --prefix` leaves `exec` in the root); yarn
+   `yarn --cwd <package> exec <command>`; bun `bun run --cwd <package> <command>`. A chained script runs as
+   `pnpm --dir <package> run <script>`, `npm --prefix <package> run <script>`, `yarn --cwd <package> run
+   <script>` or `bun run --cwd <package> <script>`:
+   
    | The script runs | Port args 10db adds |
    |---|---|
    | `vite`, `vite dev`, `vite serve`, `react-router dev`, `remix vite:dev` | `--port $PORT --strictPort --host 127.0.0.1` |
    | `next dev` | `-p $PORT -H 127.0.0.1` |
    | `astro dev`, `nuxt dev`, `nuxi dev` | `--port $PORT --host 127.0.0.1` |
    | `webpack serve`, `webpack-dev-server` | `--port $PORT --host 127.0.0.1` |
-   | `react-scripts start` | none; `PORT` and `HOST=127.0.0.1` are set |
+   | `react-scripts start` | none; `PORT` is set and `HOST=127.0.0.1` goes in front of the command |
    | anything else | none; `PORT` is set |
-
+   
    A chained script runs as `<pm> --dir <package> run <script>` with `PORT` set.
+
 4. **What it found, for each repository**, read on 2026-11-29 (paths from each repo root):
    - 10db: `apps/desktop/package.json` `"dev:preview": "vite --no-cors"`, the port pinned in
      `apps/desktop/vite.config.ts:48` (`port: 1420, strictPort: true`); the CLI's `--port` overrides it, as
@@ -334,8 +339,9 @@ copy app is stopped at `retiring` (§6.5), when the pass's copy is retried, and 
 app that won't come back after the budget is the same notice; the copy stays `ready`. After a lane's
 `install_dependencies` in the copy, a served app is restarted.
 
-A started-shape app keeps running past a daemon stop; at start 10db runs its command again (it must be safe to
-repeat) and reads the address.
+A started-shape app outlives its command, in the sandbox the command ran in, and its process group is in the
+ledger: it is stopped at shutdown like any copy app, and a daemon that died leaves it for the next start to end. At
+start 10db runs the command again (it must be safe to repeat) and reads the address.
 
 ### 5.5 Pictures, sign-in, the Preview window, Open in Browser
 
@@ -416,6 +422,7 @@ step is never recorded below the last (`setCloseStep`, `packages/db/src/store/pa
     first (that spec §8).
 
   The notice names the files or the branch, never a command.
+
 - **Waits hold no queue.** Step 7 runs in the project's ship queue (`jobKey(batch, JobQueue.Ship)`), with local
   copies' landings, since both promote into Your folder; a wait ends the job and its recheck queues it again.
 - **Abandon** is refused only while `land_step` is `promoting`, as a local copy's is; in a wait, Discard ends the
@@ -453,14 +460,13 @@ branch, no `pass-abandon` card for a folder off the branch. `PassAbandonedDto.fo
 Serving needs loopback, so before the app step or the setup (§4.1 step 4) a pass whose project has Allow
 localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
 
-- **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs to
-  listen on this Mac's localhost to show its pages, and Allow Localhost is off for <project>.", with the primary
-  **Turn On Allow Localhost and Start** and **Cancel**. Turn On sends the existing `PATCH /projects/:id` with
+- **Started by the builder at the start page:** the progress card shows one plain line, "<Project>'s app needs Allow
+  Localhost to show its pages.", with the primary **Allow Localhost** and **Cancel**. Allow Localhost sends the existing `PATCH /projects/:id` with
   `sandboxLoopback: true`, then `POST /passes/:passId/copy/retry`, and the start goes on from the step it waited
   at. Cancel is Discard. The builder never goes to Settings and types nothing.
 - **Unattended** (a pass the builder did not start at the start page: a follow-on pass a merged pull request
   opens, `merged-open.ts`): the pass waits at `needs_localhost` and one Inbox item per project (fold key
-  `pass-localhost:<project>`) says the same line, with the same one-click Turn On Allow Localhost and Start, whose
+  `pass-localhost:<project>`) says the same line, with the same one-click Allow Localhost, whose
   answer the daemon applies through `patchProject` and then continues the waiting pass. Discard closes the item.
 - The ask names what the switch opens: lanes and the app of every pass of the project may then connect to local
   services. A project with the switch on is never asked.
@@ -468,7 +474,7 @@ localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
   now worded without a command.
 - **Env files.** The copy has no git-ignored file but the seeded directories, so no `.env*` the builder made in
   Your folder reaches it, and 10db never copies one (reading secrets is a hard limit). The copy app run opens the
-  copy's `.env*` files that are *tracked at the start commit* and count as secret names (`checkoutSecrets`), and
+  copy's `.env*` files that are _tracked at the start commit_ and count as secret names (`checkoutSecrets`), and
   no others, for reading (`dotEnvReadable`). That amends two built rules: `dotEnvReadable` is no longer only a
   live eval's, and its refusal without Docker (`apps/daemon/src/sandbox/gate-sandbox.ts:378-382`) is lifted for
   the copy app run, whose own process (a Next or Vite server) reads the file, not a container. The reason: a file
@@ -489,7 +495,7 @@ localhost off stops at `needs_localhost`. Nothing is turned on by 10db.
 ## 8. What the builder sees
 
 - **Start Pass** sends the open and the start page shows the pass's progress card in place of the lists: one line
-  per state of §3 ("Making the pass's copy…", "Installing packages…", "Setting up copies for Ampsio…",
+  per state of §3 ("Making the pass's copy…", "Setting up copies for Ampsio…",
   "Starting Ampsio's app…"), each with its elapsed time once past two seconds, and Discard. At `ready` the
   workspace opens.
 - **Failed:** "10db couldn't start Ampsio's app in a copy." then what it tried, one line each ("Ran the
@@ -527,48 +533,48 @@ take-out, the pull request, review links, the pass of one.
 
 ## 10. Recovery
 
-| The daemon dies | On restart |
-|---|---|
-| after the open's write, before the cut ends | the pass's batch is `CUTTING`: the pass's own recovery (`resumePassWork`) cuts it again from scratch, as a refused cut's undo then a cut; the batch recovery still leaves pass batches alone |
-| while `setting_up` | the setup lane is not resumed: the copy is restored to its start (§5.3) and the setup starts again from the last failure; no put-back has run yet, since start-up's put-back (`pass/resume.ts`) runs only for a `ready` copy |
-| while `putting_back` | only the put-back runs again (it is safe to repeat), then `ready`; the app step, the setup and the restore are not re-entered |
-| while `starting` or `ready` (served) | the ledger reaps the old server; the app starts again on `app_port` when free, else a new port, and `app_url` changes (`pass.changed`; pictures in flight are aborted as for a changed address) |
-| while `starting` or `ready` (started) | its command runs again and its printed address is read |
-| while `failed` | nothing runs; the start page shows the failure; Try Again is the builder's |
-| during close step 3's merge or step 5's gate | the step runs again from the copy's head; a merge half made is aborted first (`git merge --abort` in the copy, the daemon's own) |
-| during close step 7 | at `promoting`, `Git.classifyFolder` reads Your folder with the pass's `land_base` and `land_candidate` first and acts on its row (the copy landing spec §8), so a move cut short between `read-tree` and `update-ref` is never read as the builder's edits; at `merging` or `gating`, that sub-step runs again from the copy's head; a wait waits again |
-| while `retiring` | the teardown and `retireWorktree` run again; both are safe to repeat |
-| with a worktree on disk for a `gone` copy | the worktree sweep removes it, as for any finished batch |
+| The daemon dies                              | On restart                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| after the open's write, before the cut ends  | the pass's batch is `CUTTING`: the pass's own recovery (`resumePassWork`) cuts it again from scratch, as a refused cut's undo then a cut; the batch recovery still leaves pass batches alone                                                                                                                                                             |
+| while `setting_up`                           | the setup lane is not resumed: the copy is restored to its start (§5.3) and the setup starts again from the last failure; no put-back has run yet, since start-up's put-back (`pass/resume.ts`) runs only for a `ready` copy                                                                                                                             |
+| while `putting_back`                         | only the put-back runs again (it is safe to repeat), then `ready`; the app step, the setup and the restore are not re-entered                                                                                                                                                                                                                            |
+| while `starting` or `ready` (served)         | the ledger reaps the old server; the app starts again on `app_port` when free, else a new port, and `app_url` changes (`pass.changed`; pictures in flight are aborted as for a changed address)                                                                                                                                                          |
+| while `starting` or `ready` (started)        | its command runs again and its printed address is read                                                                                                                                                                                                                                                                                                   |
+| while `failed`                               | nothing runs; the start page shows the failure; Try Again is the builder's                                                                                                                                                                                                                                                                               |
+| during close step 3's merge or step 5's gate | the step runs again from the copy's head; a merge half made is aborted first (`git merge --abort` in the copy, the daemon's own)                                                                                                                                                                                                                         |
+| during close step 7                          | at `promoting`, `Git.classifyFolder` reads Your folder with the pass's `land_base` and `land_candidate` first and acts on its row (the copy landing spec §8), so a move cut short between `read-tree` and `update-ref` is never read as the builder's edits; at `merging` or `gating`, that sub-step runs again from the copy's head; a wait waits again |
+| while `retiring`                             | the teardown and `retireWorktree` run again; both are safe to repeat                                                                                                                                                                                                                                                                                     |
+| with a worktree on disk for a `gone` copy    | the worktree sweep removes it, as for any finished batch                                                                                                                                                                                                                                                                                                 |
 
 ## 11. State table
 
 Design, not a test list. Rows the plan's cards cite by letter. "Before ready" means the copy has never been
 `ready`.
 
-| | Pass | Copy | Event | Next |
-|---|---|---|---|---|
-| A | OPEN | making | cut and install pass | starting; or setting_up when the compose rule sees a stack and there is no copy app command; or put-back and ready with no app |
-| B | OPEN | making | cut or install fails | failed (`cut` / `install`) |
-| C | OPEN | starting | healthy (§5.1) | put-back; ready |
-| D | OPEN | starting | not healthy, a stack seen, no copy app command | setting_up |
-| E | OPEN | setting_up | `save_copy_setup`; copy restored; 10db's run of the handed command in the fresh copy is healthy | settings saved; put-back; ready |
-| F | OPEN | setting_up | `cannot`, budget spent, or 10db's run of the handed command not healthy | copy restored, nothing saved, failed (`setup`); only Try Again re-enters |
-| G | OPEN | starting | no stack seen; no answer in 3 minutes or the process exits | failed (`app`) |
-| H | OPEN | failed | Try Again | the failed step's state (409 while a setup runs) |
-| H2 | OPEN | making, before the app step or the setup | the app or the setup would run and Allow localhost is off | needs_localhost; the start page's ask, or for unattended work one Inbox item |
-| H3 | OPEN | needs_localhost | Turn On Allow Localhost and Start (the start page or the Inbox item) | `sandboxLoopback` patched on; the step it waited at runs |
-| H4 | OPEN | needs_localhost | Cancel | Discard (row K) |
-| I | OPEN | ready | the app exits or stops answering | restarts within the budget, else the header's "The preview stopped" with Restart Preview; stays ready; pages, Close and Discard go on |
-| J | OPEN | starting, at a later pass's open | the saved copy app command fails | setting_up, from that failure |
-| K | OPEN, before ready | making, starting, setting_up or failed | Discard | the job or the setup lane stops; ABANDONED; copy retiring (the pinned teardown) → gone |
-| L | OPEN, after ready | ready | Discard | ABANDONING, then ABANDONED; copy retiring → gone |
-| M | CLOSING (PR) | ready | step 8 | CLOSED; copy retiring → gone |
-| N | CLOSING (local) | ready | step 3's or step 7's merge conflicts | OPEN, red notice, Ask Agent to Fix |
-| O | CLOSING (local) | ready | step 7 `off_base` / `in_the_way` / `index_locked` / `base_moving` | CLOSING, waits, one notice; Discard ends the landing |
-| P | CLOSING (local) | ready | step 7 `promoted` | SETTLED; copy retiring → gone |
-| Q | CLOSED | gone | pull request merges | SETTLED |
-| R | OPEN | ready | pull request merges while open | close and carry-over as built; the follow-on pass gets its own copy |
-| S | any | retiring | teardown fails | stays retiring, teardown card, Retry |
+|     | Pass               | Copy                                     | Event                                                                                           | Next                                                                                                                                  |
+| --- | ------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | OPEN               | making                                   | cut and install pass                                                                            | starting; or setting_up when the compose rule sees a stack and there is no copy app command; or put-back and ready with no app        |
+| B   | OPEN               | making                                   | cut or install fails                                                                            | failed (`cut` / `install`)                                                                                                            |
+| C   | OPEN               | starting                                 | healthy (§5.1)                                                                                  | put-back; ready                                                                                                                       |
+| D   | OPEN               | starting                                 | not healthy, a stack seen, no copy app command                                                  | setting_up                                                                                                                            |
+| E   | OPEN               | setting_up                               | `save_copy_setup`; copy restored; 10db's run of the handed command in the fresh copy is healthy | settings saved; put-back; ready                                                                                                       |
+| F   | OPEN               | setting_up                               | `cannot`, budget spent, or 10db's run of the handed command not healthy                         | copy restored, nothing saved, failed (`setup`); only Try Again re-enters                                                              |
+| G   | OPEN               | starting                                 | no stack seen; no answer in 3 minutes or the process exits                                      | failed (`app`)                                                                                                                        |
+| H   | OPEN               | failed                                   | Try Again                                                                                       | the failed step's state (409 while a setup runs)                                                                                      |
+| H2  | OPEN               | making, before the app step or the setup | the app or the setup would run and Allow localhost is off                                       | needs_localhost; the start page's ask, or for unattended work one Inbox item                                                          |
+| H3  | OPEN               | needs_localhost                          | Allow Localhost (the start page or the Inbox item)                            | `sandboxLoopback` patched on; the step it waited at runs                                                                              |
+| H4  | OPEN               | needs_localhost                          | Cancel                                                                                          | Discard (row K)                                                                                                                       |
+| I   | OPEN               | ready                                    | the app exits or stops answering                                                                | restarts within the budget, else the header's "The preview stopped" with Restart Preview; stays ready; pages, Close and Discard go on |
+| J   | OPEN               | starting, at a later pass's open         | the saved copy app command fails                                                                | setting_up, from that failure                                                                                                         |
+| K   | OPEN, before ready | making, starting, setting_up or failed   | Discard                                                                                         | the job or the setup lane stops; ABANDONED; copy retiring (the pinned teardown) → gone                                                |
+| L   | OPEN, after ready  | ready                                    | Discard                                                                                         | ABANDONING, then ABANDONED; copy retiring → gone                                                                                      |
+| M   | CLOSING (PR)       | ready                                    | step 8                                                                                          | CLOSED; copy retiring → gone                                                                                                          |
+| N   | CLOSING (local)    | ready                                    | step 3's or step 7's merge conflicts                                                            | OPEN, red notice, Ask Agent to Fix                                                                                                    |
+| O   | CLOSING (local)    | ready                                    | step 7 `off_base` / `in_the_way` / `index_locked` / `base_moving`                               | CLOSING, waits, one notice; Discard ends the landing                                                                                  |
+| P   | CLOSING (local)    | ready                                    | step 7 `promoted`                                                                               | SETTLED; copy retiring → gone                                                                                                         |
+| Q   | CLOSED             | gone                                     | pull request merges                                                                             | SETTLED                                                                                                                               |
+| R   | OPEN               | ready                                    | pull request merges while open                                                                  | close and carry-over as built; the follow-on pass gets its own copy                                                                   |
+| S   | any                | retiring                                 | teardown fails                                                                                  | stays retiring, teardown card, Retry                                                                                                  |
 
 | T | OPEN, before ready | any but ready | a message to a page (a first message included) | kept on the thread; the page's lane launches only once the copy is `ready` (the scheduler's launch facts hold it) |
 | U | OPEN, before ready | any but ready | Close Pass | refused (409): nothing to close; Discard is offered |
@@ -581,7 +587,7 @@ Per `.claude/rules/testing.md`: core here is worktrees, recovery, git landings a
 real-git-repo rung or the real pipeline. The pure serve-command table gets one table test. One e2e extension
 of `apps/desktop/e2e/workbench.spec.ts`: a fixture repository whose dev script serves on `PORT` opens a pass
 through the progress card, Open in Browser opens the copy's port, Open in Editor answers, and a broken dev script
-shows the failure and Try Again, and a project with Allow localhost off shows the ask and starts after Turn On.
+shows the failure and Try Again, and a project with Allow localhost off shows the ask and starts after Allow Localhost.
 The e2e runs fake sessions with an unsandboxed gate, so the env-file grant of §7 and the absence of any loopback
 grant get their own case on the Seatbelt rung (`test/gate-sandbox.seatbelt.test.ts`, the macOS
 job). The plan's cards name each test and its value card. Existing

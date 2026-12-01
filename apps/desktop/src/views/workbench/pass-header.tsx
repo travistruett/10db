@@ -2,6 +2,7 @@ import { MenuAction } from './menu-action';
 import {
   InboxKind,
   InboxState,
+  PassCopyState,
   PassNoticeKind,
   PassSignOff,
   PassState,
@@ -10,8 +11,11 @@ import {
   type ProjectViewDto,
 } from '@10db/contracts';
 import { ActionIcon, Menu, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { IconDots } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { useOpenInEditor } from '../../daemon/pass-queries';
+import { useRemoteHost } from '../../hosts/remote-host';
 import { CloseProgress } from './close-progress';
 import { useMergeTo } from './pr-button';
 import { PageStatus, pageStatus } from './page-status';
@@ -94,14 +98,59 @@ export function PassMenu({
   // Discard (the daemon's Abandon) goes on from a close, and from an Abandon that stalled, which the daemon picks up where it
   // stopped.
   const abandonable = open || state === PassState.Closing || state === PassState.Abandoning;
+  const editor = useOpenInEditor();
+  // A window showing another Mac has no editor to open on it, as it has no Open in Browser.
+  const remote = useRemoteHost() !== null;
+  const [opened, setOpened] = useState(false);
+  const { copy } = view.pass;
+  const standing =
+    copy.folder !== null &&
+    copy.state !== PassCopyState.Making &&
+    copy.state !== PassCopyState.Retiring &&
+    copy.state !== PassCopyState.Gone;
   return (
-    <Menu position="bottom-end" withinPortal>
+    <Menu
+      position="bottom-end"
+      withinPortal
+      opened={opened}
+      onChange={(next) => {
+        setOpened(next);
+        if (next) editor.reset();
+      }}
+    >
       <Menu.Target>
         <ActionIcon variant="subtle" color="gray" aria-label="More actions">
           <IconDots size={16} stroke={1.5} />
         </ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
+        {remote ? null : (
+          <>
+            <MenuAction
+              label="Open in Editor"
+              byline={
+                standing
+                  ? "Open the pass's copy in your editor."
+                  : 'The pass has no copy on this Mac to open.'
+              }
+              disabled={!standing || editor.isPending}
+              // Held open so a refusal's words show here, where the builder chose it.
+              closeMenuOnClick={false}
+              onClick={() => {
+                editor.mutate(view.pass.id, {
+                  onSuccess: () => {
+                    setOpened(false);
+                  },
+                });
+              }}
+            />
+            {editor.error === null ? null : (
+              <Text size="xs" c="red" role="alert" px="sm" py={4} maw={300}>
+                {editor.error.message}
+              </Text>
+            )}
+          </>
+        )}
         {onClose && mergeTo !== null ? (
           <MenuAction
             label={`Merge to ${mergeTo}`}

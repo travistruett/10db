@@ -312,7 +312,10 @@ describe('review links', () => {
     await mac?.stop();
     mac = null;
     const deps = w.restart();
-    return boot({ ...deps, git: createGit({ worktreeRoot: w.h.worktreeRoot }) }, createEventBus());
+    return boot(
+      { ...deps, git: createGit({ worktreeRoot: w.h.worktreeRoot, pins: w.h.pins }) },
+      createEventBus(),
+    );
   }
 
   /** Waits for `ok`, stepping the clock a second at a time while the road runs, as the road check waits. */

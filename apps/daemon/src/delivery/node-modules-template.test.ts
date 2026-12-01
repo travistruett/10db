@@ -91,7 +91,7 @@ describe('templateKey', () => {
 
   it('is the same for the same inputs, and 32 hex characters', () => {
     const key = keyOf(base);
-    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    expect(key).toMatch(/^p10-[0-9a-f]{32}$/);
     expect(keyOf(base)).toBe(key);
   });
 
@@ -168,10 +168,12 @@ describe('a node_modules template', () => {
     ['a kept template stays', 'kept', ['kept'], true],
     ['a template no copy uses goes', 'stale', [], false],
     ['a staging directory a crash left goes', '.staging-1234', [], false],
-  ])('sweeps: %s', async (_name, entry, keep, stays) => {
+    ["another pnpm major's template stays", 'p12-abc', [], true, 'p10'],
+    ["this pnpm major's unused template goes", 'p10-abc', [], false, 'p10'],
+  ] as const)('sweeps: %s', async (_name, entry, keep, stays, scope?: string) => {
     mkdirSync(join(root, entry, 'tree'), { recursive: true });
     const templates = createNodeModulesTemplates({ root, logger: silentLogger });
-    await templates.sweep(new Set(keep));
+    await templates.sweep(new Set(keep), scope);
     expect(existsSync(join(root, entry))).toBe(stays);
   });
 

@@ -82,6 +82,10 @@ import type {
   PassCloseRequest,
   PassId,
   PassNotice,
+  PassCopyState,
+  PassCopyStep,
+  PassLandStep,
+  PassLandWait,
   PassPreview,
   PassPreviewMarkId,
   PassState,
@@ -626,6 +630,13 @@ export const tasks = sqliteTable(
     madeByPassId: text('made_by_pass_id')
       .$type<PassId>()
       .references((): AnySQLiteColumn => passes.id),
+    /**
+     * The pass whose copy this task sets up an app for (spec §5.3): a task 10db makes and runs itself, in
+     * that pass's copy, never listed on the Board. Null for every other task.
+     */
+    copySetupPassId: text('copy_setup_pass_id')
+      .$type<PassId>()
+      .references((): AnySQLiteColumn => passes.id),
     /** The tracker the task's issue is in (`ExternalKind`); null for a task made by hand. */
     externalKind: text('external_kind').$type<ExternalKind>(),
     /** The issue's readable id (AMP-119). */
@@ -633,6 +644,14 @@ export const tasks = sqliteTable(
     /** The tracker's own id for the issue, which an API call names it by. */
     externalIssueId: text('external_issue_id'),
     externalUrl: text('external_url'),
+    /**
+     * The task this one was filed to finish: set when a task ships at its retry limit, or an acceptance or Look
+     * card is sent back. A task that reports to a tracker through its parent reads the parent here; null for any
+     * other task, and for one made before this was recorded (its retry-limit parent is then found from the run).
+     */
+    followUpOfTaskId: text('follow_up_of_task_id')
+      .$type<TaskId>()
+      .references((): AnySQLiteColumn => tasks.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2506,6 +2525,40 @@ export const passes = sqliteTable(
     checkPidStart: text('check_pid_start'),
     /** How the pass's last judged page load went (spec §8.2); null before any. */
     preview: text('preview').$type<PassPreview>(),
+    /**
+     * The pass's own copy of the repository (spec §3). Null while the pass has no copy; the copy's
+     * folder is the batch's `worktree_path`.
+     */
+    copyId: text('copy_id').$type<CopyId>(),
+    /** Where the copy stands; `gone` while the pass has none. */
+    copyState: text('copy_state').$type<PassCopyState>().notNull().default('gone'),
+    /** Whether the copy has ever been `ready`; it never leaves `ready` while the pass is open after that. */
+    copyEverReady: integer('copy_ever_ready', { mode: 'boolean' }).notNull().default(false),
+    /** The step that failed; null unless the copy is `failed`. */
+    copyFailedStep: text('copy_failed_step').$type<PassCopyStep>(),
+    /** One plain sentence about why the copy failed. */
+    copyProblem: text('copy_problem'),
+    /** What 10db tried, one plain line each; a JSON array of strings. */
+    copyTried: text('copy_tried', { mode: 'json' })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    /** The last lines of the failed step's output, masked. */
+    copyTail: text('copy_tail'),
+    /** The port the copy's app answers on, once picked. */
+    appPort: integer('app_port'),
+    appUrl: text('app_url').$type<AppUrl>(),
+    /** The teardown command pinned at the start commit, and the commit it was read at. */
+    teardownCommand: text('teardown_command'),
+    teardownSha: text('teardown_sha'),
+    /** A local close's landing (spec §6.4); all null while the pass is not landing. */
+    landStep: text('land_step').$type<PassLandStep>(),
+    landBase: text('land_base'),
+    landCandidate: text('land_candidate'),
+    landAttempt: integer('land_attempt'),
+    landWait: text('land_wait').$type<PassLandWait>(),
+    landWaitDetail: text('land_wait_detail', { mode: 'json' }).$type<string[]>(),
+    landRetryAt: text('land_retry_at'),
     openedAt: text('opened_at').notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -2516,25 +2569,6 @@ export const passes = sqliteTable(
       .on(t.projectId)
       .where(sql`state IN ('OPEN', 'CLOSING', 'ABANDONING')`),
   ],
-);
-
-/**
- * The folder's dirt when a pass opened: each path that differed from its start, with the hash of its
- * content on disk, or null for a file deleted from the folder. The content itself is held by an
- * unsigned commit at `refs/10db/passes/<pass id>/dirt`. A record, written once.
- */
-export const passDirt = sqliteTable(
-  'pass_dirt',
-  {
-    passId: text('pass_id')
-      .$type<PassId>()
-      .notNull()
-      .references(() => passes.id),
-    path: text('path').notNull(),
-    blob: text('blob'),
-    createdAt: createdAt(),
-  },
-  (t) => [primaryKey({ columns: [t.passId, t.path] })],
 );
 
 /**

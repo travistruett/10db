@@ -21,14 +21,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   useAbandonPass,
   useAddPages,
+  useRetryPassCopy,
   useGoalPassPages,
   useLivePass,
   useOpenPass,
   usePassStart,
   useWorkbenchSetup,
 } from '../../daemon/pass-queries';
-import { useProjectFolder } from '../../daemon/project-folder-queries';
-import { useInbox, useTasks } from '../../daemon/queries';
+import { useInbox, usePatchProject, useTasks } from '../../daemon/queries';
 import { PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
@@ -40,6 +40,8 @@ import { AbandonModal } from './abandon-modal';
 import { AddPageModal } from './add-page-modal';
 import { ClosePassModal } from './close-pass-modal';
 import { ClosedPassLine } from './closed-pass-line';
+import { CopyProgress } from './copy-progress';
+import { copyBeforeReady } from './copy-state';
 import { HeaderNotices } from './header-notices';
 import { PassHeader } from './pass-header';
 import { PassWorkspace } from './pass-workspace';
@@ -100,6 +102,10 @@ export interface WorkbenchActions {
   readonly addPages: (request: PassJoinRequest) => Promise<unknown>;
   /** Abandons the open pass. */
   readonly abandon: () => Promise<unknown>;
+  /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
+  readonly retryCopy: () => Promise<unknown>;
+  /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
+  readonly allowLocalhost: () => Promise<unknown>;
 }
 
 export interface WorkbenchScreenProps {
@@ -161,7 +167,6 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
   const closeDialog = () => {
     setDialog(null);
   };
-  const folder = useProjectFolder(project.id);
   const opening = useMutation({
     mutationFn: (request: PassOpenRequest) => actions.start(request),
   });
@@ -178,6 +183,31 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         {loading}
       </Stack>
     );
+  // A pass whose copy is not ready yet is the start page's progress card, in place of the lists.
+  if (holding && live.pass.state === PassState.Open && copyBeforeReady(live.pass.copy))
+    return (
+      <Stack gap="md">
+        <StartPageHeader project={project.name} />
+        <CopyProgress
+          project={project}
+          pass={live.pass}
+          onRetry={actions.retryCopy}
+          onAllowLocalhost={actions.allowLocalhost}
+          onDiscard={() => {
+            setDialog('abandon');
+          }}
+        />
+        {dialog === 'abandon' ? (
+          <AbandonModal
+            view={live}
+            inbox={inbox}
+            now={now}
+            onClose={closeDialog}
+            abandon={actions.abandon}
+          />
+        ) : null}
+      </Stack>
+    );
   // A pass that has closed and not settled is one line above the picker: the next pass may stack on it.
   if (live === null || !passHoldsTasks(live.pass.state))
     return (
@@ -191,7 +221,7 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         )}
         {live === null ? null : (
           <>
-            <ClosedPassLine view={live} inbox={inbox} />
+            <ClosedPassLine view={live} />
             <HeaderNotices view={live} inbox={inbox} />
           </>
         )}
@@ -206,7 +236,6 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
             tasks={tasks}
             initial={{ pages: goalPages, taskIds: search.tasks ?? [] }}
             goalId={search.goal ?? null}
-            folder={folder}
             now={now}
             onStart={(request) => {
               opening.mutate(request);
@@ -310,6 +339,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   const setup = useWorkbenchSetup(project.id, hasPages && noPassOpen);
   const adding = useAddPages();
   const abandoning = useAbandonPass();
+  const retrying = useRetryPassCopy();
+  const patching = usePatchProject(project.id);
   const passId = (): PassViewDto['pass']['id'] => {
     const view = live.data;
     if (view === null || view === undefined)
@@ -324,7 +355,11 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   // The queue ranks a page by its Inbox items too, so the pin waits while the Inbox is first read; a
   // failed read pins with none, rather than leave the page to follow the queue.
   const pin =
-    view == null || !passHoldsTasks(view.pass.state) || named || inboxRead.isPending
+    view == null ||
+    !passHoldsTasks(view.pass.state) ||
+    copyBeforeReady(view.pass.copy) ||
+    named ||
+    inboxRead.isPending
       ? null
       : (queueRows(view, inbox, now)[0]?.page.taskId ?? null);
   useEffect(() => {
@@ -334,6 +369,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     start: (request) => opening.mutateAsync(request),
     addPages: (request) => adding.mutateAsync({ passId: passId(), request }),
     abandon: () => abandoning.mutateAsync(passId()),
+    retryCopy: () => retrying.mutateAsync(passId()),
+    allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
   };
   // A read that failed with nothing read before says why; a refetch that fails keeps what was read, so
   // a daemon blip never takes the pass, and its drafts, off the screen. The picker needs what Start Pass

@@ -81,11 +81,14 @@ beforeEach(() => {
       pageCap: 4,
       returnBranch: 'main',
       startSha: 'a'.repeat(40),
+      copyId: null,
+      copyState: 'gone',
+      teardownCommand: null,
+      teardownSha: null,
       branch: '10db/polish-abc123',
       baseBranch: 'main',
       repo: null,
       taskIds: [settingsTask, peopleTask],
-      dirt: [],
     }),
   ).value;
   pass = opened.pass;

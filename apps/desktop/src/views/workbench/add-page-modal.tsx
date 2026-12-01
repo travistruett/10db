@@ -101,7 +101,7 @@ export function AddPageModal({
               setMessage(event.currentTarget.value);
             }}
           />
-          <StartLines ticks={ticks} start={start} project={project} />
+          <StartLines start={start} />
         </Stack>
       )}
     </FormModal>

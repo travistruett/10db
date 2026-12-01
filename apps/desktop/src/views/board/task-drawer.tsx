@@ -3,7 +3,6 @@ import {
   isTerminal,
   NEW_TASK_NO_AREAS,
   NEW_TASK_NO_CRITERIA,
-  PASS_FOLDER_WAIT_NOTICE_KEY,
   reviewRounds,
   BoardStatus,
   SYSTEM_COLUMN_LABEL,
@@ -23,7 +22,6 @@ import {
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Button,
   Group,
@@ -368,7 +366,6 @@ export function TaskDrawer({
         <TaskNotices
           taskId={task.id}
           notices={[...taskNotices(workstream, batch), ...taskHistory(workstream, batch)]}
-          {...(onOpenWorkbench ? { onOpenWorkbench } : {})}
         />
         {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
         {batch && task.status === TaskStatus.Done && pullRequestClosed(batch) ? (
@@ -730,11 +727,9 @@ function SectionLabel({ children }: { readonly children: string }) {
 function TaskNotices({
   taskId,
   notices: standing,
-  onOpenWorkbench,
 }: {
   readonly taskId: TaskId;
   readonly notices: readonly Notice[];
-  readonly onOpenWorkbench?: () => void;
 }) {
   // What the daemon posted about the task follows the notices its batch and run stand on.
   const posted = useTaskNotices(taskId);
@@ -752,11 +747,6 @@ function TaskNotices({
           <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
             {notice.body}
           </Text>
-          {notice.key === PASS_FOLDER_WAIT_NOTICE_KEY && onOpenWorkbench ? (
-            <Anchor component="button" type="button" size="sm" mt="xs" onClick={onOpenWorkbench}>
-              Open UI Workbench
-            </Anchor>
-          ) : null}
         </Alert>
       ))}
     </Stack>

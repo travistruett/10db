@@ -33,7 +33,14 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   Your MCP Servers and Your claude.ai Connectors. Set an item to Off and that project's lanes, chats and
   Plan sessions leave it out, on every account kind; the brief's note names it on one line, "turned off in
   Settings › Trust". Connectors exist only on Claude plan accounts, and their list shows once a Claude plan
-  session has read it. The "Saving per call" column below is what each item costs a call while it is on.
+  session has read it. The "Saving per call" column below is what each item costs a call while it is on. For a
+  skill it is the listing's size. For a server it is a measured delta (the setup run against one with that
+  server's tools disallowed); it reads "below noise" where the delta was 0 or less, because a saving can't be
+  that, and "name list est." beside it is the deferred tool names' size by character count. The plan login's
+  run read every server as below noise, so the table after the markers gives each server's saving by that
+  estimate: 2,313 tokens a call for all ten, Linear (693) and Figma (566) the largest. The skill call
+  counts are real: apart from one call to typesafe-ai, the 25 Skill-tool calls were the harness's own planning
+  and review skills, which the setup listing doesn't hold.
 - **Update: lanes start without the built-ins they can't use.** Every lane now leaves out Workflow,
   SendMessage and ListAgents, plus WebSearch and WebFetch while the Web switch is off, and a read-only step
   also leaves out Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode and ExitPlanMode. Lanes also drop
@@ -41,10 +48,24 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
   cited was the skill listing's size, and `measure:lane-context` measured `disableBundledSkills: true` at
   -4,005 and then -4,010, so turning them off adds about 4k a call
   (`decisions/2026-11-30-lanes-keep-claude-codes-bundled-skills.md`; both runs had the Bedrock variables
-  set, and a plan-login run is still owed). Saving: by character count about 1.8k for Workflow and ListAgents, about 0.4k
-  more on a read-only step for Edit and Write, and about 0.1k for the git guidance, not the 1-2k first
-  guessed. Not yet measured: the token count of each tool and last week's calls by role, which need your
-  login (see "Built-in tools a lane starts without").
+  set, and a plan-login run is still owed).
+  - **Measured saving a call, per tool** (plan login, one day of transcripts; each is "schema removed" from
+    the start): Workflow 1,982, WebFetch 601, ListAgents 409, WebSearch 141, SendMessage 73, Edit 354, Write
+    239, NotebookEdit 7, EnterPlanMode 14, ExitPlanMode 14, and 357 for the git guidance. A read-only step
+    with Web off saves 6,537 in all. The earlier character-count estimates (about 1.8k, 0.4k and 0.1k) are
+    the before-run's and are kept below only for comparison.
+  - **Calls by role, one day:** no lane called a refused tool (the "Refused but used" line says none), so
+    none had to come back. The count is for one day, not the seven the task names.
+  - **No tool a lane could run is left out.** A lane keeps the tool of any skipped call you approved with
+    Run these now, so that call runs on its next start, and a Workbench pass, where you answer cards, keeps
+    Workflow, SendMessage, ListAgents and the web tools. A test holds it: every name left out is one the
+    session can't run (`decisions/2026-11-30-a-session-keeps-a-tool-a-card-or-an-approved-call-can-run.md`).
+  - **Still owed:** the same run with `--days 7` (the command under "Needed from you"), which only the
+    builder's login can make. Until it runs, the edit steps keep EnterPlanMode, ExitPlanMode and
+    NotebookEdit (see "Built-in tools a lane starts without").
+  - **Codex lanes are unchanged:** Codex ignores `disallowedTools`, so a Codex lane keeps its full tool set,
+    gets none of this saving and has no per-step tool limit. The guard, the sandbox and the broker refuse
+    what they refused before. The follow-up that gives Codex a smaller tool set already covers it.
 - **Measured after #1088, #1091 and #1096** (plan login, claude-opus-5-5, 2026-11-30; the tables below).
   - **A lane's first response's input is 36,524 tokens**, by Claude Code's own count. The goal's 35k is about 1.5k
     away.
@@ -59,10 +80,12 @@ false` in the lane's settings). Your `~/.claude/CLAUDE.md` `@` line stays unexpa
     5,053), because each run measures the newest brief in the transcripts.
   - **Real lanes' median first call** over the last day was 55,753, mostly from lanes that started before these
     cuts installed at about 00:40Z. A rerun with `--days 7` after a week of lanes gives the real after.
-- **Needed from you.** One measuring run per account, because a lane's sandbox can't read 10db's pinned
-  Claude Code, the Claude login or `~/.claude/projects`. It fills the "Saving per call" column, the real
-  skill call counts and the lane-start tables further down. Run this once on each login (the plan; Bedrock
-  or an API key):
+- **Needed from you.** One measuring run per remaining account, because a lane's sandbox can't read 10db's
+  pinned Claude Code, the Claude login or `~/.claude/projects`, so the tables between the markers are
+  rewritten only by your run. The plan login's run is in. It is still owed on Bedrock or an API key, and
+  again on the plan login to fill the per-server savings that read "below noise" and the sandbox row's
+  tokens after the read-pattern grants (allowRead 40). Each run is billed to the
+  account it runs on, about one query per server plus the base runs. Run it once on each login:
 
   ```sh
   TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write
@@ -238,6 +261,31 @@ Built-in calls by role, last 1 day(s); a refused call is not counted. Refused bu
 
 <!-- lane-context:end -->
 
+**Saving per call for each server or connector turned off.** The run above measured each server's delta as 0 or
+-90, which can't be a saving: every one of their tools is deferred, so a call pays only for the list of tool names,
+and a one-turn run doesn't see that list change. Until a rerun reads them, this is what turning each one off saves
+a call, by character count (each full `mcp__<server>__<tool>` name / 4, the "name list est." the script now prints
+beside its delta). The tool names are the ones the plan login's lanes listed on 2026-11-30. The schemas' size is
+what a call pays only once a lane loads one of the server's tools, which none did in the last 24 hours.
+
+| Server or connector       | Tools | Saving per call (est.) | Schemas if loaded | Lane calls (24 h) |
+| ------------------------- | ----: | ---------------------: | ----------------: | ----------------: |
+| claude_ai_Linear          |    70 |                    693 |            39,120 |                 0 |
+| plugin_figma_figma        |    51 |                    566 |            49,526 |                 0 |
+| claude_ai_Zoom_for_Claude |    24 |                    327 |            49,531 |                 0 |
+| claude_ai_Gmail           |    30 |                    282 |            28,578 |                 0 |
+| claude_ai_Google_Drive    |    15 |                    172 |            10,662 |                 0 |
+| claude_ai_Google_Calendar |     9 |                    102 |            10,222 |                 0 |
+| claude_ai_Claude_Docs     |     8 |                     71 |             2,183 |                 0 |
+| claude_ai_Orgtools        |     7 |                     68 |             5,160 |                 0 |
+| plugin_context7_context7  |     2 |                     24 |             2,062 |                 0 |
+| claude_ai_Ampsio          |     1 |                      8 |                73 |                 0 |
+| All ten                   |   217 |                  2,313 |           197,117 |                 0 |
+
+A skill's saving is its listing, measured (the "Saving per call" column above), and its call count is real: the
+script compares bare names, and of the 25 Skill-tool calls in the last day the only one to a listed skill was
+typesafe-ai's. The rest were the harness's own planning and review skills, which the listing doesn't hold.
+
 How to read the tables:
 
 - **The pieces add up, but not to a real lane's first call.** Each row of the first table is the
@@ -277,22 +325,22 @@ How to read the tables:
 Tokens are measured unless marked. Per day is at 5,051 lane calls, counted by `--usage` from the last
 24 hours of lane transcripts.
 
-| Piece (transcript name)     | Source in the code                                                                                                                                                                                                                                      | Whose                                  | Cut here                                                                                    | Tokens, before → after                                                           | Saving per call / per day |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------- |
-| Claude Code's system prompt | the SDK's custom prompt: empty for a lane with no setup (`laneOptions`)                                                                                                                                                                                 | Claude Code                            | none                                                                                        | 787 → 787                                                                        | none                      |
-| Built-in tool schemas       | Claude Code; a lane sets no `tools` option, so every built-in loads                                                                                                                                                                                     | Claude Code                            | none                                                                                        | 15,783 → 15,783                                                                  | none                      |
-| Sandbox `disallowedTools`   | `LANE_DISALLOWED_TOOLS` and the `Read(...)` rules `createLaneSandbox` adds (`sandbox/lane-sandbox.ts`); a disallowed tool's schema is left out. Measured with the sandbox text before; the script now reports it as its own row                         | Claude Code, from 10db's profile       | none                                                                                        | in the 3,582 row                                                                 | none                      |
-| Auto memory                 | Claude Code loads it whatever `settingSources` says; a lane's settings set `autoMemoryEnabled: false` (`laneOptions`). The script measures it by leaving it on in one variant                                                                           | builder's setup                        | off for lanes                                                                               | measured next run → 0                                                            | the whole row             |
-| `sandbox_instructions`      | Claude Code prints `buildLaneProfile`'s settings: the first 50 entries of each list, then "… and N more". Most of the text is `versionsAccess` in `sandbox/toolchain-reads.ts` (every file of every mise version under each alias) and the npmrc denies | Claude Code, from 10db's profile       | each version once by real path, aliases as single entries, denies only where a read reaches | 3,582 (measured, includes auto mode) → after: pending the builder's measured run | pending                   |
-| Harness plugin              | `packages/harness/plugin`: 5 skills, 5 personas, loaded by `resolveHarnessDir()`                                                                                                                                                                        | 10db                                   | none (small, and every lane uses it)                                                        | 196 → 196                                                                        | none                      |
-| 10db's MCP tools            | `mcp/server.ts` `laneTools`, `TOOL_DESCRIPTIONS` (`mcp/tools.ts`), `PLAN_TOOL_DESCRIPTIONS`, `McpToolInputs` (`packages/contracts/src/mcp-tools.ts`); `buildMcpServers` in `sessions/claude-session.ts` no longer loads the whole server                | 10db                                   | 6 load; the rest wait behind tool search                                                    | 11,565 → 4,435                                                                   | 7,130 / 36.0M             |
-| Brief (first user prompt)   | `buildSessionPrompt` in `briefing/prompts.ts`; its loaded line `session-setup/loaded-line.ts` and its note `session-setup/left-out.ts`, called from `runner.ts` and `shape-session-tools.ts`                                                            | 10db                                   | left-out paths named once, expected ones folded                                             | 11,088 → 10,558                                                                  | 530 / 2.7M                |
-| `prompt_snapshot`           | `setupPromptText` (`sessions/setup-prompt.ts`) over `readInstructions` (`session-setup/instructions.ts`): the repo's `AGENTS.md`, `.claude/rules`, the builder's `~/.claude/CLAUDE.md`, and `SKILL_NAMES_LINE`                                          | builder's setup (the repo's and yours) | none                                                                                        | 8,238 → 8,238                                                                    | none                      |
-| `skill_listing`             | the builder's skills (`session-setup/builder-skills.ts`), plugins (`installed-plugins.ts`) and project skills (`project-definitions.ts`), plus the harness's                                                                                            | builder's setup                        | none (yours to turn off)                                                                    | part of 10,766                                                                   | none                      |
-| `deferred_tools_delta`      | Claude Code lists every deferred MCP tool by name: the builder's servers (`your-mcp-*.ts`, `plugin-mcp.ts`) and connectors (`sessions/claude-connectors.ts`). 10db's deferred names are counted in its own row                                          | builder's setup                        | none (yours to turn off)                                                                    | part of 10,766                                                                   | none                      |
-| `mcp_instructions_delta`    | each MCP server's instructions: the builder's servers and claude.ai connectors. 10db's server sends none                                                                                                                                                | builder's setup                        | none (yours to turn off)                                                                    | 2,800 (est., char/4)                                                             | none                      |
-| `agent_listing_delta`       | the repo's `.claude/agents` and plugin agents                                                                                                                                                                                                           | builder's setup                        | none                                                                                        | 1,100 (est., char/4)                                                             | none                      |
-| **All measured pieces**     |                                                                                                                                                                                                                                                         |                                        |                                                                                             | **62,005 → 54,345**                                                              | **7,660 / 38.7M**         |
+| Piece (transcript name)     | Source in the code                                                                                                                                                                                                                                                                                | Whose                                  | Cut here                                                                                    | Tokens, before → after                                                                                                                                                                                                                                                                                    | Saving per call / per day |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Claude Code's system prompt | the SDK's custom prompt: empty for a lane with no setup (`laneOptions`)                                                                                                                                                                                                                           | Claude Code                            | none                                                                                        | 787 → 787                                                                                                                                                                                                                                                                                                 | none                      |
+| Built-in tool schemas       | Claude Code; a lane sets no `tools` option, so every built-in loads                                                                                                                                                                                                                               | Claude Code                            | none                                                                                        | 15,783 → 15,783                                                                                                                                                                                                                                                                                           | none                      |
+| Sandbox `disallowedTools`   | `LANE_DISALLOWED_TOOLS` and the `Read(...)` rules `createLaneSandbox` adds (`sandbox/lane-sandbox.ts`); a disallowed tool's schema is left out. Measured with the sandbox text before; the script now reports it as its own row                                                                   | Claude Code, from 10db's profile       | none                                                                                        | −1,742, measured in its own row                                                                                                                                                                                                                                                                           | none                      |
+| Auto memory                 | Claude Code loads it whatever `settingSources` says; a lane's settings set `autoMemoryEnabled: false` (`laneOptions`). The script measures it by leaving it on in one variant                                                                                                                     | builder's setup                        | off for lanes                                                                               | measured next run → 0                                                                                                                                                                                                                                                                                     | the whole row             |
+| `sandbox_instructions`      | Claude Code prints `buildLaneProfile`'s settings: the first 50 entries of each list, then "… and N more". Most of the text was `versionsAccess` in `sandbox/toolchain-reads.ts`: it now opens mise's versions by read pattern, each alias as one entry, and keeps only the denies a grant reaches | Claude Code, from 10db's profile       | each version once by real path, aliases as single entries, denies only where a read reaches | 5,220 → 4,742, both measured by `measure:lane-context` on the plan login (with auto mode), on #1088's merge and on #1091's. The read-pattern grants that followed cut the lists again (allowRead 157 → 40, denyRead 31 → 37, denyWrite 18, as the script printed them); their tokens are not measured yet | 478 / 2.4M                |
+| Harness plugin              | `packages/harness/plugin`: 5 skills, 5 personas, loaded by `resolveHarnessDir()`                                                                                                                                                                                                                  | 10db                                   | none (small, and every lane uses it)                                                        | 196 → 196                                                                                                                                                                                                                                                                                                 | none                      |
+| 10db's MCP tools            | `mcp/server.ts` `laneTools`, `TOOL_DESCRIPTIONS` (`mcp/tools.ts`), `PLAN_TOOL_DESCRIPTIONS`, `McpToolInputs` (`packages/contracts/src/mcp-tools.ts`); `buildMcpServers` in `sessions/claude-session.ts` no longer loads the whole server                                                          | 10db                                   | 6 load; the rest wait behind tool search                                                    | 11,565 → 4,435                                                                                                                                                                                                                                                                                            | 7,130 / 36.0M             |
+| Brief (first user prompt)   | `buildSessionPrompt` in `briefing/prompts.ts`; its loaded line `session-setup/loaded-line.ts` and its note `session-setup/left-out.ts`, called from `runner.ts` and `shape-session-tools.ts`                                                                                                      | 10db                                   | left-out paths named once, expected ones folded                                             | 11,088 → 10,558                                                                                                                                                                                                                                                                                           | 530 / 2.7M                |
+| `prompt_snapshot`           | `setupPromptText` (`sessions/setup-prompt.ts`) over `readInstructions` (`session-setup/instructions.ts`): the repo's `AGENTS.md`, `.claude/rules`, the builder's `~/.claude/CLAUDE.md`, and `SKILL_NAMES_LINE`                                                                                    | builder's setup (the repo's and yours) | none                                                                                        | 8,238 → 8,238                                                                                                                                                                                                                                                                                             | none                      |
+| `skill_listing`             | the builder's skills (`session-setup/builder-skills.ts`), plugins (`installed-plugins.ts`) and project skills (`project-definitions.ts`), plus the harness's                                                                                                                                      | builder's setup                        | none (yours to turn off)                                                                    | part of 10,766                                                                                                                                                                                                                                                                                            | none                      |
+| `deferred_tools_delta`      | Claude Code lists every deferred MCP tool by name: the builder's servers (`your-mcp-*.ts`, `plugin-mcp.ts`) and connectors (`sessions/claude-connectors.ts`). 10db's deferred names are counted in its own row                                                                                    | builder's setup                        | none (yours to turn off)                                                                    | part of 10,766                                                                                                                                                                                                                                                                                            | none                      |
+| `mcp_instructions_delta`    | each MCP server's instructions: the builder's servers and claude.ai connectors. 10db's server sends none                                                                                                                                                                                          | builder's setup                        | none (yours to turn off)                                                                    | 2,800 (est., char/4)                                                                                                                                                                                                                                                                                      | none                      |
+| `agent_listing_delta`       | the repo's `.claude/agents` and plugin agents                                                                                                                                                                                                                                                     | builder's setup                        | none                                                                                        | 1,100 (est., char/4)                                                                                                                                                                                                                                                                                      | none                      |
+| **All measured pieces**     |                                                                                                                                                                                                                                                                                                   |                                        |                                                                                             | **62,005 → 54,345**                                                                                                                                                                                                                                                                                       | **7,660 / 38.7M**         |
 
 The last two builder rows were not measured on their own: the one-turn run reported no server
 instructions and no agents, so they keep the task's character counts and stay out of the total.
@@ -336,17 +384,22 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
   keeps only the secrets a grant reaches; on macOS a granted link (`/tmp`, an alias) reaches only
   itself. On the builder's Mac (2026-11-29, `buildLaneProfile` over the real home and the 10db checkout,
   no setup) denyRead went from 130 entries to 31 and allowRead from 343 to 157. The script prints each
-  list's length, and the "after" token figure waits for a measured run outside a lane.
+  list's length. Its tokens, measured: 5,220 before and 4,742 after.
 - **Toolchain grants by read pattern** (`decisions/2026-11-30-mise-versions-open-by-a-wildcard.md`).
   Of the 157 allowRead entries, about 22 were the base profile, 2 the installs listings, about 97 mise's
   (8 backend records, 31 alias links, 58 version entries over 15 versions) and about 36 PATH-entry
   files. mise's versions now open by `<installs>/*/*/[S]**`, a few `<start>**` patterns and
   `<installs>/*/*`, with `lib` granted by name per real version; each PATH entry's files by one
-  `<entry>/[S]*`. Before: allowRead 157, denyRead 31. After, **computed** from that makeup, not measured
-  (the lane that made the change can't read the real home's versions): allowRead about 40-45, denyRead
-  unchanged at 31 or fewer, since no pattern reaches a secret and `lib`'s npmrc denies were already
-  there. The measured check is `test/gate-toolchains.seatbelt.test.ts`'s real-home case, which builds the
-  lane profile over the builder's home in `make gate` on the Mac and fails past 50 in either list.
+  `<entry>/[S]*`. Before: allowRead 157, denyRead 31. After, as `measure:lane-context` printed them on the
+  builder's Mac (the decision's live run): allowRead 40, denyRead 37 and denyWrite 18, all under 50.
+  denyRead rose by 6 because each real version's `lib` is granted by name and its npmrc denied. The
+  token figure after the wildcard is not measured: a lane can't read 10db's pinned Claude Code or the
+  login, so a run on the builder's login owes it. Codex prints no 50-entry list, so
+  the saving is Claude's alone. A lane with plugin and skill reads prints about 46 allowRead entries, so
+  the headroom is about 4; past 50 the cost is tokens, not access. The check is
+  `test/gate-toolchains.seatbelt.test.ts`: its list-ceiling cases cover allowRead, denyRead, denyWrite and
+  allowWrite on a fake home and, over the builder's home, `forSession` with every worktree. It runs on
+  the Mac, outside `make gate`.
 - **The index-mode brief** (`TENDB_LANE_BRIEF=index`) stays off. Its decision says it waits for the
   Careful eval to hold, and that eval needs a real model run. A follow-up runs it.
 - **The builder's setup.** AGENTS.md says the builder's setup comes along by default and the builder
@@ -362,23 +415,30 @@ The `prompt_snapshot` row: `readInstructions` over this repo with the default sw
 model's context", together with the sandbox's own list (`LANE_DISALLOWED_TOOLS`). It is a denylist, so a
 tool a later Claude Code adds still reaches lanes; `guard/reviewed-tools.ts` makes each bump review it.
 
-| Left out                                       | When                  | Why                                                                   |
-| ---------------------------------------------- | --------------------- | --------------------------------------------------------------------- |
-| Workflow, SendMessage, ListAgents              | every step            | the guard always asks about them (`guard/reviewed-tools.ts`)          |
-| WebSearch, WebFetch                            | the Web switch is off | the guard sends every web call to the broker then (`pre-tool-use.ts`) |
-| Edit, Write, MultiEdit, NotebookEdit           | read-only steps       | the step changes no file, and the guard refuses each (`judge.ts`)     |
-| EnterPlanMode, ExitPlanMode                    | read-only steps       | the guard refuses both there; a plan goes through `complete_step`     |
-| git guidance (`includeGitInstructions: false`) | every step            | lanes commit only through 10db's `commit` tool                        |
+| Left out                                       | When                                                         | Why                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Workflow, SendMessage, ListAgents              | every lane step, unless the builder approved a skipped call  | the guard always asks about them (`guard/reviewed-tools.ts`)          |
+| WebSearch, WebFetch                            | in a lane while Web is off, unless a skipped call's approved | the guard sends every web call to the broker then (`pre-tool-use.ts`) |
+| Edit, Write, MultiEdit, NotebookEdit           | read-only steps                                              | the step changes no file, and the guard refuses each (`judge.ts`)     |
+| EnterPlanMode, ExitPlanMode                    | read-only steps                                              | the guard refuses both there; a plan goes through `complete_step`     |
+| git guidance (`includeGitInstructions: false`) | every step                                                   | lanes commit only through 10db's `commit` tool                        |
+
+A Workbench pass, where the builder answers cards, keeps the first two rows' tools
+(`decisions/2026-11-30-a-session-keeps-a-tool-a-card-or-an-approved-call-can-run.md`).
 
 Never left out: ToolSearch (without it every MCP tool loads up front, far more than this saves), Skill,
 Agent, Bash, Read, Grep, Glob, Monitor and the Task tools. No harness skill names a left-out tool, and the
 repository tracks no notebooks.
 
+The measured saving per tool is in the "Left out of a lane" table between the `lane-context` markers above
+(token counts from `getContextUsage`, one day of calls by role). The table below is the before-run's
+estimate and stays for comparison.
+
 ### What a lane shows from inside (before)
 
 The lane that made this change ran on the installed daemon, so it is a "before" lane: sandboxed, Claude
 Code 2.1.302, tool search on. Its own tool list is the request it was sent. Tokens here are characters
-divided by four, an estimate, except the bundled skills.
+divided by four, an estimate, except the bundled skills. The measured figures replace these in the brief.
 
 | Built-in or setting                                               | In the lane's request before        | Saving a call when left out |
 | ----------------------------------------------------------------- | ----------------------------------- | --------------------------: |
@@ -403,33 +463,65 @@ of deferred names, while built-ins nothing disallowed (Monitor, the Task tools, 
 deferred list. That is one lane's own request on the pinned Claude Code, with tool search on, and it
 matches the SDK's doc. It is not yet the script's count on the new names.
 
-### No lane loses a tool it could use unasked
+### No session loses a tool a call to it could run in
 
-A name is on a step's list only where the guard (`judgePreToolUse`) never answers `allow` for it: on a
-read-only step it refuses the write tools, the plan-mode tools, Workflow, SendMessage and ListAgents; on
-an edit step it sends Workflow, SendMessage and ListAgents to a card; with Web off it sends the web tools
-to a card. A test in `guard/pre-tool-use.test.ts` holds this for every step, Web setting and judge, so the
-list can't grow past what the guard already stops.
+A name is on a session's list only where no call to it could run there. The guard (`judgePreToolUse`)
+refuses the write and plan-mode tools on a read-only step. It sends Workflow, SendMessage and ListAgents,
+and the web tools while Web is off, to a card. A card runs a call in two ways only: someone answers it
+(a Workbench pass, where the builder is present), or the builder approves the skipped call with Run these
+now and the lane, started again, runs it by its exact key. So a pass keeps the card tools, and a lane
+keeps the tool of each skipped call approved for its task (`approvedSkipsForTask`). A lane is never
+attended, so it skips any other card call before the broker sees it, and the broker's stored "always
+allow" rules can't let it run either. A test in `guard/pre-tool-use.test.ts` holds this for every step, Web
+setting, judge, and attended or not: for each listed name the session's answer is a refusal.
 
 That test moved EnterPlanMode and ExitPlanMode: the guard leaves them to the classifier on an edit step, so
 an implementer could have called them, and they stay there. They are deferred, so they cost only their
 names.
 
-What the test can't show is a card the builder approved: a Workflow, SendMessage or ListAgents call, or a
-web call with Web off, that ran last week because the builder said yes to that one call. An unattended lane
-has nobody to say yes, so there it never ran.
+**The call on edit steps.** EnterPlanMode, ExitPlanMode and NotebookEdit stay offered on an edit step
+(about 14, 14 and 7 tokens). The one-day count shows no implementer calling them, but dropping them saves
+about 35 tokens a call and is a hard stop for any call an implementer did make. They come off an edit step's
+list, in `laneRefusedTools` (the one source) with `rules.test.ts` changed in the same commit, only once a
+`--days 7` run shows no implementer used them.
 
-### Still to measure, on the builder's login
+### Every tool a lane called is still offered to its role
+
+A call that ran is one of three kinds, and each keeps its tool. A call the guard allows names a tool that is
+never listed for that step. A call that ran on a card the builder answered ran in a pass, which keeps every
+card tool. A call that ran by an approved skip keeps its tool on that task's next start. So no tool a role
+called, last week or any week, is left off that role's start. The one-day counts in the "Built-in calls by
+role" table agree: no role called a refused tool.
+
+| Role (step)        | Left out in a lane                                                               | The guard's answer there, so the lane runs no call to it | Calls in one day | Every tool the role called is still offered                           |
+| ------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------: | --------------------------------------------------------------------- |
+| implement (edit)   | Workflow, SendMessage, ListAgents; WebSearch, WebFetch with Web off              | a card, which a lane skips                               |                0 | yes: it called Agent, Bash, Edit, Glob, Grep, Read, ToolSearch, Write |
+| plan (read-only)   | the above, and Edit, Write, MultiEdit, NotebookEdit, EnterPlanMode, ExitPlanMode | refused (writes and plan mode), a skipped card (rest)    |                0 | yes: it called Agent, Bash, Glob, Grep, Read, Skill, ToolSearch       |
+| review (read-only) | the same as plan                                                                 | the same as plan                                         |                0 | yes: it called Bash, Glob, Grep, Read, Skill                          |
+
+A card tool comes back for a task when the builder approves a skipped call of it. The guard test
+(`guard/pre-tool-use.test.ts`, "starts a session without a tool only where no call to it could run") fails
+if a listed name is one a session could run. `rules.test.ts` pins the read-only list (every role but
+implement is read-only, `routing/plan-steps.ts`), the pass and approved-call cases, and keeps ToolSearch and
+Skill on every step. The seven-day count below checks the same thing from the transcripts.
+
+### What is measured, and what a seven-day run still owes
 
 The script measures each name and setting on its own against the sandboxed lane, then the read-only
 refused set with both settings ("refused set (after)"). For each refused name it checks Claude Code's own
 listing (`systemTools` and `deferredBuiltinTools` from `getContextUsage`) and writes "schema removed" or
-"still loaded". With `--usage --days 7` it counts each built-in a lane called, by the role in its brief,
-not counting calls the guard refused, and names any refused tool a role still used. The lane's sandbox
-refused the run (it can't read 10db's pinned Claude Code, the login or `~/.claude/projects`), so the
-exact token counts and the calls-by-role table are not in this note yet. If a name shows "still loaded",
-the fallback is the SDK's `tools` option built from a pinned built-in list beside `CLAUDE_TOOLS_REVIEWED`,
-minus the refused names. If a role used a refused tool, it comes off that role's list.
+"still loaded". With `--usage --days n` it counts each built-in a lane called, by the role in its brief,
+not counting calls the guard refused, and names any refused tool a role still used.
+
+- **Measured (plan login, one day of transcripts):** every refused name shows "schema removed", so the
+  denylist is enough and the SDK `tools` fallback is not needed. Each name's saving is in the table above.
+  No role called a refused tool.
+- **Owed:** the same run over seven days, which the lane's sandbox can't make (it can't read 10db's pinned
+  Claude Code, the login or `~/.claude/projects`):
+  `TENDB_LIVE_CLAUDE=1 pnpm --filter @10db/daemon measure:lane-context --usage --days 7 --write`. It writes
+  only between the `lane-context` markers. If a name ever shows "still loaded", the fallback is the SDK's
+  `tools` option built from a pinned built-in list beside `CLAUDE_TOOLS_REVIEWED`, minus the refused names.
+  If a role used a refused tool, it comes off that role's list.
 
 ## A real lane's first call
 

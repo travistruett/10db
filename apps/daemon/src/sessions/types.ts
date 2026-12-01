@@ -464,6 +464,18 @@ export type SessionEvent =
       /** Which limit: `five_hour`, `seven_day` and the rest; null when Claude Code didn't say. */
       readonly limitType: string | null;
     }
+  | {
+      /**
+       * The plan's own meter, read from Claude Code when asked (before the prompt and at each turn's
+       * end): the share of each window used, 0 to 1. Only a Claude plan account reports it.
+       */
+      readonly type: 'plan_usage';
+      readonly windows: readonly {
+        readonly limitType: string;
+        readonly utilization: number;
+        readonly resetsAt: Date | null;
+      }[];
+    }
   | { readonly type: 'compacted'; readonly trigger: 'manual' | 'auto' }
   | {
       /**

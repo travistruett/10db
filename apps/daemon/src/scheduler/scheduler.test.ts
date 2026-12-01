@@ -7,7 +7,6 @@ import {
   ConversationState,
   DecisionRule,
   mintId,
-  REVERTED_NOTICE_KEY,
   type AccountId,
   type BatchId,
   type BatchState,
@@ -952,16 +951,16 @@ describe('scheduler', () => {
   });
 });
 
-// Workbench spec §5.2, §5.3 (W9), §5.5, §12: a pass's task runs a turn when its rows say so (a builder
-// message no turn took, a turn not ended), never from its next action alone, and while a pass holds
-// Your folder ordinary work waits for it there.
+// Workbench spec §5.2, §5.5, §12: a pass's task runs a turn when its rows say so (a builder
+// message no turn took, a turn not ended), never from its next action alone. A pass runs in its own
+// copy, so ordinary work in Your folder never waits for it.
 describe('UI Workbench passes', () => {
   const PAGES = [
     { name: 'settings', globs: ['src/settings/**'], role: 'page' as const, route: '/settings' },
     { name: 'api', globs: ['api/**'] },
   ];
 
-  /** A pass holding the folder, with one task on the settings page, claimed as the pass claims it. */
+  /** An open pass, with one task on the settings page, claimed as the pass claims it. */
   function openPass(project: ReturnType<typeof seedProject>) {
     const task = state.write((ctx) =>
       insertTask(ctx, project.id, {
@@ -978,11 +977,14 @@ describe('UI Workbench passes', () => {
         pageCap: 4,
         returnBranch: 'main',
         startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
         branch: '10db/polish-abc123',
         baseBranch: 'main',
         repo: null,
         taskIds: [task.id],
-        dirt: [],
       });
       const ws = insertWorkstream(ctx, task.id, {
         batchId: batch.id,
@@ -1238,11 +1240,14 @@ describe('UI Workbench passes', () => {
         pageCap: 4,
         returnBranch: 'main',
         startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
         branch: '10db/polish-abc123',
         baseBranch: 'main',
         repo: null,
         taskIds: [task.id],
-        dirt: [],
       });
       return {
         batch: opened.batch,
@@ -1285,11 +1290,14 @@ describe('UI Workbench passes', () => {
         pageCap,
         returnBranch: 'main',
         startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
         branch: '10db/polish-abc123',
         baseBranch: 'main',
         repo: null,
         taskIds: [ready.id, waiting.id],
-        dirt: [],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const warmWs = insertWorkstream(ctx, ready.id, { batchId: batch.id, first });
@@ -1339,28 +1347,13 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).toEqual([opened.queued.id]);
   });
 
-  it.each([
-    {
-      name: 'ordinary work in Your folder, which waits for the pass',
-      waiting: (project: ReturnType<typeof seedProject>) => {
-        add(project, ['people']);
-        return 1;
-      },
-    },
-    {
-      name: 'ordinary work of a project at its own lane limit',
-      waiting: () => {
-        const busy = queue({ maxLanes: 1 });
-        moveWorkstream(busy.workstream.id, 'STARTING');
-        add(busy.project, ['api']);
-        return 2;
-      },
-    },
-  ])('closes no warm session at the daemon-wide cap for $name', async ({ waiting }) => {
+  it('closes no warm session at the daemon-wide cap for ordinary work of a project at its own lane limit', async () => {
     const opened = warmAndWaiting(4);
     moveWorkstream(opened.queued.id, 'CANCELLED');
-    const cap = waiting(opened.project);
-    expect(await scheduler({ global: cap }).tick()).toBe(0);
+    const busy = queue({ maxLanes: 1 });
+    moveWorkstream(busy.workstream.id, 'STARTING');
+    add(busy.project, ['api']);
+    expect(await scheduler({ global: 2 }).tick()).toBe(0);
     expect(closed).toEqual([]);
   });
 
@@ -1381,52 +1374,24 @@ describe('UI Workbench passes', () => {
     expect(getWorkstream(store.db, opened.queued.id).notice).toBeNull();
   });
 
-  it('holds ordinary work in Your folder while a pass holds it, saying so, and launches it once the pass settles', async () => {
+  // Value: protects=a pass never holds Board work; fails_when=W9's wait comes back through placement or the
+  // scheduler; why_new=claims; no_claim=claims across checkouts
+  it('launches ordinary work in Your folder while a pass is open, with no wait notice', async () => {
     const project = seedProject(store, { areas: PAGES });
-    const opened = openPass(project);
+    openPass(project);
     const ordinary = add(project, ['api']);
-    expect(await scheduler().tick()).toBe(0);
-    expect(getWorkstream(store.db, ordinary.workstream.id).notice?.line).toBe(
-      'Waits for the UI Workbench pass to close',
+    // A run an earlier version left waiting for the pass still carries its notice.
+    state.write((ctx) =>
+      setWorkstreamNotice(ctx, ordinary.workstream.id, {
+        key: 'workbench-pass',
+        tone: 'info',
+        line: 'Waits for the UI Workbench pass to close',
+        body: 'b',
+      }),
     );
-    // A closed pass still holds the folder until its work is in the base. The test has one pass,
-    // whose close took its task out.
-    moveWorkstream(opened.workstream.id, 'CANCELLED');
-    store.db.update(schema.passes).set({ state: 'CLOSED' }).run();
-    expect(await scheduler().tick()).toBe(0);
-    // Closed, the wait is for the pass's pull request now (D22).
-    expect(getWorkstream(store.db, ordinary.workstream.id).notice?.line).toBe(
-      "Waits for the UI Workbench pass's pull request to merge",
-    );
-    store.db.update(schema.passes).set({ state: 'SETTLED' }).run();
     expect(await scheduler().tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([ordinary.workstream.id]);
     expect(getWorkstream(store.db, ordinary.workstream.id).notice).toBeNull();
-  });
-
-  it('writes its wait over no other notice, and takes it down once the run no longer waits for the pass', async () => {
-    const project = seedProject(store, { areas: PAGES });
-    const opened = openPass(project);
-    const kept = add(project, ['api']);
-    const reverted = {
-      key: REVERTED_NOTICE_KEY,
-      tone: 'info' as const,
-      line: 'Its commits are reverted on the branch',
-      body: 'b',
-    };
-    state.write((ctx) => setWorkstreamNotice(ctx, kept.workstream.id, reverted));
-    const blocker = add(project, ['api']);
-    const behind = add(project, ['api'], [blocker.task.id]);
-    expect(await scheduler().tick()).toBe(0);
-    expect(getWorkstream(store.db, kept.workstream.id).notice?.line).toBe(reverted.line);
-    expect(getWorkstream(store.db, behind.workstream.id).notice?.key).toBe('workbench-pass');
-    // The pass ends; the run still waits, for its dependency now, and says nothing of the pass.
-    moveWorkstream(opened.workstream.id, 'CANCELLED');
-    moveWorkstream(blocker.workstream.id, 'CANCELLED');
-    moveWorkstream(kept.workstream.id, 'CANCELLED');
-    store.db.update(schema.passes).set({ state: 'ABANDONED' }).run();
-    expect(await scheduler().tick()).toBe(0);
-    expect(getWorkstream(store.db, behind.workstream.id).notice).toBeNull();
   });
 
   it('launches the new run of a task its abandoned pass no longer holds', async () => {
@@ -1510,41 +1475,6 @@ describe('Your folder and chats', () => {
     folderHold.releaseTurn(me);
     expect(await scheduler().tick()).toBe(1);
     expect(getWorkstream(store.db, run.workstream.id).notice).toBeNull();
-  });
-
-  it('shows a queued first start that it waits for the pass opening, and starts it once the open has gone', async () => {
-    const run = queue();
-    const me = chat('Retry login', run.project.id);
-    folderHold.takeTurn(run.project.id, me);
-    const opening = folderHold.reserveGitWhenFree(run.project.id, 'opening a pass', {
-      lanesWait: { passName: 'Polish' },
-    });
-    folderHold.releaseTurn(me);
-    // The open holds the git token already: the notice names the pass, not 10db's git work.
-    expect(await scheduler().tick()).toBe(0);
-    expect(getWorkstream(store.db, run.workstream.id).notice).toMatchObject({
-      key: 'folder-hold',
-      line: 'Waits for the pass \u2018Polish\u2019, opening',
-    });
-    folderHold.releaseGit(await opening);
-    expect(await scheduler().tick()).toBe(1);
-  });
-
-  it('names the chat and the opening pass together, not 10db\u2019s git work, while an open waits behind a turn', async () => {
-    const run = queue();
-    const me = chat('Retry login', run.project.id);
-    folderHold.takeTurn(run.project.id, me);
-    const opening = folderHold.reserveGitWhenFree(run.project.id, 'opening a pass', {
-      lanesWait: { passName: 'Polish' },
-    });
-
-    expect(await scheduler().tick()).toBe(0);
-
-    expect(getWorkstream(store.db, run.workstream.id).notice).toMatchObject({
-      line: 'Waits for the chat \u2018Retry login\u2019 and the pass \u2018Polish\u2019, opening',
-    });
-    folderHold.releaseTurn(me);
-    folderHold.releaseGit(await opening);
   });
 
   // Value: protects=a task never starts in Your folder under a chat that took it a moment before the write;

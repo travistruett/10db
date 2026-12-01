@@ -33,6 +33,15 @@ The editor names each key whose value 10db keeps, and warns that the settings re
 Each session row records the compact JSON it started with (`sessions.harness_settings`, null for none). The
 offsite backup copy removes `env` from both columns.
 
+Settings › Agents › Harness Settings also lists what a lane runs with (`effective-harness-settings.ts` in
+contracts, drawn by `effective-settings-card.tsx`): each of 10db's defaults (`TENDB_CLAUDE_LANE_DEFAULTS`, the
+object `laneOptions` spreads, plus `disableBundledSkills`, which 10db leaves at Claude Code's own off) marked as
+10db's or the builder's, with a control that writes the override into the JSON text above and a Reset that removes
+it; the keys 10db keeps, each with its reason and no control; and, for Codex, the builder's feature switches and
+the config keys 10db passes (`TENDB_CODEX_LANE_OVERRIDES`). It reads the same text the editor holds, so it follows
+the builder's typing before they save. Codex's list is a description kept beside `codexThreadConfig`, not read
+from a lane.
+
 Codex lanes take the project's feature switches instead
 (`2026-11-30-a-projects-codex-feature-switches-reach-its-codex-lanes.md`). Plan, explore sessions and Full
 access chats take none: they are not lanes.

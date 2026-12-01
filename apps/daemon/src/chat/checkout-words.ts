@@ -7,8 +7,6 @@ import { FolderHolderKind, type FolderHolderDto } from '@10db/contracts';
 /** The kinds that refuse a title-row step at once; a chat's turn or 10db's git work only makes it wait. */
 const REFUSING: ReadonlySet<FolderHolderKind> = new Set([
   FolderHolderKind.Lane,
-  FolderHolderKind.PassOpen,
-  FolderHolderKind.PassClosed,
   FolderHolderKind.Takeover,
 ]);
 
@@ -25,10 +23,6 @@ export function checkoutHolderWords(holder: FolderHolderDto, branch: string | nu
       return holder.more > 0
         ? `Board tasks are changing files ${on}.`
         : `A Board task is changing files ${on}.`;
-    case FolderHolderKind.PassOpen:
-      return `The pass ‘${holder.name}’ is changing files ${on}.`;
-    case FolderHolderKind.PassClosed:
-      return `The pass ‘${holder.name}’ has your checkout${branch === null ? '' : ` on \`${branch}\``} until its pull request merges.`;
     case FolderHolderKind.Takeover:
       return `The session ‘${holder.name}’ is in your terminal${branch === null ? '' : `, on \`${branch}\``}.`;
     case FolderHolderKind.ChatTurn:
