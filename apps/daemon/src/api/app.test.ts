@@ -120,11 +120,31 @@ describe('who answered a card', () => {
   });
 
   it("refuses the skill's token every builder-side route, and only those", async () => {
-    const calls = { approve: 0, lanes: 0, removeHost: 0, runSkips: 0 };
+    const calls = {
+      approve: 0,
+      lanes: 0,
+      removeHost: 0,
+      runSkips: 0,
+      connect: 0,
+      liveSystems: 0,
+      patchChat: 0,
+    };
     const services = stubServices({
       approveYourMcpServer: () => {
         calls.approve += 1;
         throw new Error('reached approveYourMcpServer');
+      },
+      connectService: () => {
+        calls.connect += 1;
+        throw new Error('reached connectService');
+      },
+      setLiveSystems: () => {
+        calls.liveSystems += 1;
+        throw new Error('reached setLiveSystems');
+      },
+      patchChat: () => {
+        calls.patchChat += 1;
+        throw new Error('reached patchChat');
       },
       setLanePermissions: (autoMode) => {
         calls.lanes += 1;
@@ -156,16 +176,27 @@ describe('who answered a card', () => {
       ['PUT', '/settings/lane-permissions', { autoMode: true }],
       ['DELETE', hostPath],
       ['POST', `/workstreams/${mintId('Workstream')}/skips/run?routine=true`],
+      ['POST', '/settings/connect/linear', { projectId: mintId('Project') }],
+      ['PUT', `/projects/${mintId('Project')}/live-systems`, { liveSystems: [] }],
+      ['PATCH', `/chats/${mintId('Chat')}`, { fullAccess: true }],
     ];
     for (const [method, path, body] of refused)
       expect((await send(method, path, skill, body)).status, `${method} ${path}`).toBe(403);
-    expect(calls).toEqual({ approve: 0, lanes: 0, removeHost: 0, runSkips: 0 });
+    expect(calls).toEqual({
+      approve: 0,
+      lanes: 0,
+      removeHost: 0,
+      runSkips: 0,
+      connect: 0,
+      liveSystems: 0,
+      patchChat: 0,
+    });
 
     expect((await send('POST', '/devices/pairing-code', auth.headers)).status).toBe(501);
     const lanes = await send('PUT', '/settings/lane-permissions', auth.headers, { autoMode: true });
     expect(lanes.status).toBe(200);
     await send('DELETE', hostPath, auth.headers);
-    expect(calls).toEqual({ approve: 0, lanes: 1, removeHost: 1, runSkips: 0 });
+    expect(calls).toMatchObject({ lanes: 1, removeHost: 1 });
 
     expect((await send('GET', '/projects', skill)).status).toBe(200);
     expect((await send('PATCH', `/tasks/${mintId('Task')}`, skill, {})).status).not.toBe(403);
