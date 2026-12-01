@@ -10,6 +10,7 @@ import {
   type ScreenViewport,
   type TaskDto,
 } from '@10db/contracts';
+import { areaMatches } from '../guard';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10 "Which pages", "When"
 // and "How": which tasks take pictures, of which routes, and which turns are worth one.
@@ -22,7 +23,7 @@ export interface PictureTarget {
 }
 
 type RoutedProject = Pick<ProjectDto, 'appUrl' | 'screens'> & {
-  readonly areas: readonly Pick<AreaDef, 'name' | 'role' | 'route'>[];
+  readonly areas: readonly Pick<AreaDef, 'name' | 'role' | 'route' | 'globs'>[];
 };
 
 /** A route the browser can load as it stands: a path with no parameter segment (`[id]`, `:id`). */
@@ -34,17 +35,31 @@ export const pageRouteLoads = (route: string): boolean =>
     .some((segment) => segment.includes('[') || segment.startsWith(':'));
 
 /**
+ * The files a task changed: the paths it touched, or null when they could not be read. A picture of the
+ * change is taken only of a page area a changed file falls in; with no list, only of the routes reported.
+ */
+export type ChangedFiles = readonly string[] | null;
+
+/**
  * The routes of the page areas the task names that load, then the routes its agent reported for these
- * pictures (`report_pages`), each once, in every viewport and theme.
+ * pictures (`report_pages`), each once, in every viewport and theme. With `changed` given, a page area
+ * counts only when a changed file matches its globs; left out, every page area the task names counts, as
+ * for a before, taken before anything changed.
  */
 export function pictureRoutes(
   project: RoutedProject,
   task: Pick<TaskDto, 'areas'>,
   reported: readonly string[] = [],
+  changed?: ChangedFiles,
 ): PictureTarget[] {
   if (project.appUrl === null) return [];
   const routes = project.areas
     .filter((a) => a.role === AreaRole.Page && task.areas.includes(a.name))
+    .filter(
+      (a) =>
+        changed === undefined ||
+        changed?.some((file) => a.globs.some((glob) => areaMatches(file, glob))) === true,
+    )
     .flatMap((a) => (a.route !== undefined && pageRouteLoads(a.route) ? [a.route] : []));
   return [...new Set([...routes, ...reported.filter(pageRouteLoads)])].flatMap((route) =>
     project.screens.viewports.flatMap((viewport) =>
@@ -76,11 +91,12 @@ export function takesPictures(
   task: Pick<TaskDto, 'areas' | 'passId' | 'workspaceMode'>,
   reported: readonly string[] = [],
   inLocalCopy = false,
+  changed?: ChangedFiles,
 ): boolean {
   if (task.passId != null) return true;
   return (
     (task.workspaceMode === WorkspaceMode.Shared || inLocalCopy) &&
-    pictureRoutes(project, task, reported).length > 0
+    pictureRoutes(project, task, reported, changed).length > 0
   );
 }
 

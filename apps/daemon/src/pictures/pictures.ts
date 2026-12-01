@@ -206,6 +206,12 @@ export interface PicturesDeps {
   readonly dataDir: string;
   readonly clock: Clock;
   readonly logger: Logger;
+  /**
+   * The files a task's newest run changed (null when they can't be read): an after is taken of a page
+   * area only when one of them falls in it, or its route was reported. Absent, every page area the task
+   * names is pictured. A pass page is pictured whole, whatever it changed.
+   */
+  readonly changedFiles?: (taskId: TaskId) => Promise<readonly string[] | null>;
   /** Told when a load found nothing answering at a project 10db runs the preview of. */
   readonly onNoAnswer?: (projectId: ProjectId) => void;
   /**
@@ -337,6 +343,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
   let watchingFetch = false;
   /** The browser was refused since the missed afters were last asked. */
   let missedWhileRefused = false;
+  /** Why a task's after was not taken, for what says so (`outlook`). */
+  const noAfterWhy = new Map<TaskId, string>();
   /** Tasks whose after did not settle once: the next capture of their after is the last. */
   const afterTried = new Set<TaskId>();
   /** Tasks whose after capture just ended unsettled and is to be asked once more. */
@@ -814,12 +822,24 @@ export function startPictures(deps: PicturesDeps): Pictures {
       !beforeAllowed({ inPass, ...taskStartFacts(db, task.id) })
     )
       return skip('the task has started its work');
-    const targets = pictureRoutes(
-      project,
-      task,
-      reportedFor(request.kind, task, request.turnId, request.passId !== null),
-    );
-    if (targets.length === 0) return skip('the task names no page route that loads');
+    const reportedRoutes = reportedFor(request.kind, task, request.turnId, request.passId !== null);
+    // An after follows the change: the page areas a changed file falls in, and the routes reported.
+    const readChanged = deps.changedFiles;
+    const changed =
+      readChanged !== undefined && request.kind === ScreenKind.After && request.passId === null
+        ? await readChanged(task.id).catch(() => null)
+        : undefined;
+    if (stopped()) return 0;
+    const targets = pictureRoutes(project, task, reportedRoutes, changed);
+    if (targets.length === 0) {
+      const why =
+        changed === undefined
+          ? 'the task names no page route that loads'
+          : 'no file the task changed is in a page area, and it reported no page';
+      if (request.kind === ScreenKind.After) noAfterWhy.set(task.id, why);
+      return skip(why);
+    }
+    noAfterWhy.delete(task.id);
     const site = await resolveSite(request.kind, task.id, project, port, signal);
     if (stopped()) return 0;
     if (site === null) return skip('there is no app to shoot');
@@ -1571,7 +1591,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const browser = deps.camera.status();
       return browser.state === BrowserState.Refused
         ? { kind: 'skipped', reason: `The pictures browser is not available (${browser.problem})` }
-        : { kind: 'none', why: 'No capture of its page was asked or recorded' };
+        : {
+            kind: 'none',
+            why: noAfterWhy.has(taskId)
+              ? `No picture was taken: ${noAfterWhy.get(taskId) ?? ''}`
+              : 'No capture of its page was asked or recorded',
+          };
     },
     status(projectId) {
       const { appUrl } = getProject(db, projectId);

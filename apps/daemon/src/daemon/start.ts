@@ -281,6 +281,7 @@ import {
   raiseSkippedCard,
   skipFollowUpStarter,
   sweepUnlistedRuns,
+  taskChangedFiles,
   templatesRoot,
   type DeliveryContext,
   type DeliveryLimits,
@@ -3158,6 +3159,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The card an earlier build raised for a failed picture sign-in has a fold key nothing closes now.
   for (const old of listOpenByFoldKeyPrefix(state.db, 'pictures-sign-in:')) inbox.withdraw(old.id);
   pictures = startPictures({
+    changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     onNoAnswer: (projectId) => {
       void previewNow.lost(projectId);
