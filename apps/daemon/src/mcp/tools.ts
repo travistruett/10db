@@ -89,6 +89,7 @@ import {
   passHoldingTask,
   passPageAreas,
   replaceToolOp,
+  clearTaskPageStory,
   setTaskPageStory,
   patchWorkstream,
   listSkipsForWorkstream,
@@ -144,7 +145,7 @@ import { principleHit, proposePrinciple } from '../knowledge';
 import { proposeWatchpointChange } from '../watchpoints';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { pageAreaRoutes, taskInLocalCopy } from '../pictures';
+import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
   CLAIM_POLL_MS,
@@ -1480,9 +1481,19 @@ export function createToolHandlers(
           setTaskPageStory(ctx, { reportId: report.id, steps });
           return [{ route, reportId: report.id }];
         });
+        // A story the lane was told was refused must not replay from an earlier call.
+        for (const refusedStory of judgedStories.refused) {
+          const route = keptRoute(areaRoutes, refusedStory.route);
+          const report = reports.find((r) => r.route === route);
+          if (report?.story != null && !byRoute.has(report.route))
+            clearTaskPageStory(ctx, { reportId: report.id });
+        }
         const out = { ...judged, stories: judgedStories.refused };
         return {
           judged,
+          // A separate copy's app starts first (up to 120 s): its rehearsal answers at once.
+          separateCopy:
+            !inPass && task.workspaceMode !== WorkspaceMode.Shared && !taskInLocalCopy(db, task.id),
           targets,
           refused: judgedStories.refused,
           // With nothing to rehearse the call's answer is final here.
@@ -1498,11 +1509,14 @@ export function createToolHandlers(
         why: 'The browser is not running, so the story is replayed when the task is done.',
       });
       const answers = await Promise.all(
-        reported.targets.map(
-          (t) =>
-            deps.pictures?.rehearse(t.reportId, REHEARSAL_ANSWER_MS).catch(() => notRun(t.route)) ??
-            Promise.resolve(notRun(t.route)),
-        ),
+        reported.targets.map(async (t) => {
+          const answer = await (deps.pictures
+            ?.rehearse(t.reportId, reported.separateCopy ? 0 : REHEARSAL_ANSWER_MS)
+            .catch(() => notRun(t.route)) ?? Promise.resolve(notRun(t.route)));
+          return reported.separateCopy && answer.status === StoryStatus.Queued
+            ? { ...answer, status: StoryStatus.Rehearsing }
+            : answer;
+        }),
       );
       return deps.state.write((ctx) =>
         record(

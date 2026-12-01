@@ -113,6 +113,18 @@ export function setTaskPageStory(
   return ctx.now;
 }
 
+/** Takes a route's story and its rehearsal away, as a story the agent was told was refused. */
+export function clearTaskPageStory(
+  ctx: WriteContext,
+  input: { readonly reportId: TaskPageReportId },
+): void {
+  ctx.tx
+    .update(schema.taskPageReports)
+    .set({ story: null, storyAt: null, rehearsal: null })
+    .where(eq(schema.taskPageReports.id, input.reportId))
+    .run();
+}
+
 /** Keeps a rehearsal's result; false, writing nothing, when the story changed since it ran. */
 export function keepStoryRehearsal(
   ctx: WriteContext,

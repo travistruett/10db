@@ -422,7 +422,7 @@ export const McpToolInputs = {
       .max(REPORTED_ROUTES_MAX)
       .optional()
       .describe(
-        "Optional: up to 12 steps per route that show the change behind clicks; name each story's route in routes too. The steps run twice (a rehearsal now and a replay when the task is done) as the dev login's test user, so they must be safe to repeat.",
+        "Optional: up to 12 steps per route that show the change behind clicks; each story's route is kept with the call's routes, and a story on a route that is refused is refused with it. The steps run twice (a rehearsal now and a replay when the task is done) as the dev login's test user, so they must be safe to repeat.",
       ),
   }),
 } as const satisfies Record<McpToolName, z.ZodType>;

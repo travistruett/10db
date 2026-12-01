@@ -119,7 +119,9 @@ export function judgeStories(input: {
     };
     const route = keptRoute(input.areaRoutes, story.route);
     if (route === null || !input.accepted.includes(route)) {
-      refuse('The story starts on a route that is not kept for this call: name it in routes too.');
+      refuse(
+        'The story starts on a route that is not kept for this call: it is not a page area, this step is read-only, no turn is open, or four routes are already named.',
+      );
       continue;
     }
     let why: string | null = null;
