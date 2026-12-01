@@ -29,6 +29,7 @@ export function namesSensitiveFile(path: string): boolean {
     const name = part.normalize('NFC').toLowerCase();
     return (
       isSecretFileName(part) ||
+      isSecretFileName(name) ||
       SENSITIVE_NAMES.has(name) ||
       SENSITIVE_KEY_NAME.test(name) ||
       SENSITIVE_ENDINGS.some((ending) => name.endsWith(ending))
@@ -43,7 +44,9 @@ export function refusedRead(path: string): string | null {
     return 'a read is a path inside the project, not an absolute one';
   if (parts.some((part) => part === '..')) return 'a read may not leave the project';
   if (path.startsWith('~')) return 'a read is a path inside the project, not the home folder';
-  if (hasGitPart(path)) return 'a read may not name git’s own files';
+  // The guard folds case only where the file system does; a Radar read refuses `.GIT` everywhere.
+  if (hasGitPart(path) || hasGitPart(path.normalize('NFC').toLowerCase()))
+    return 'a read may not name git’s own files';
   if (targetRefused(path)) return 'a read may not name a key, credential or secret file';
   return null;
 }
@@ -100,7 +103,13 @@ export function isBroadGlob(glob: string): boolean {
  * included, against one sample of each sensitive kind, and refused if it can reach any.
  */
 export function targetRefused(target: string): boolean {
-  if (namesSensitiveFile(target) || hasGitPart(target) || EXTGLOB.test(target)) return true;
+  if (
+    namesSensitiveFile(target) ||
+    hasGitPart(target) ||
+    hasGitPart(target.normalize('NFC').toLowerCase()) ||
+    EXTGLOB.test(target)
+  )
+    return true;
   if (!GLOB_CHARS.test(target) || isBroadGlob(target)) return false;
   const glob = target.normalize('NFC').toLowerCase();
   // `matchesGlob` lets no wildcard match a leading dot, so both sides swap dots for a private-use character.
