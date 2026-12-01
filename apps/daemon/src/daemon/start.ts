@@ -476,6 +476,7 @@ import {
   createBrowserHost,
   createBrowserLaunches,
   createPlaywrightCamera,
+  createFirstLoad,
   createSignedInLoad,
   createSignInReporter,
   launchChromium,
@@ -3136,6 +3137,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     daemonPort: () => listenPort ?? opts.port,
     signedInLoad: createSignedInLoad({
       signIn: passAppSignIn,
+      camera: passAppCamera,
+      project: (projectId) => getProject(state.db, projectId),
+    }),
+    firstLoad: createFirstLoad({
       camera: passAppCamera,
       project: (projectId) => getProject(state.db, projectId),
     }),

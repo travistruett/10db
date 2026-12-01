@@ -124,6 +124,16 @@ export interface PassAppsDeps {
     route: string,
     signal: AbortSignal,
   ) => Promise<'stays' | 'lands_on_sign_in' | 'unchecked'>;
+  /**
+   * Loads `route` once at a copy's site with no sign-in, so a dev server builds the page before the copy
+   * reads ready; an app with a dev login is loaded by `signedInLoad` instead. Without it nothing loads.
+   */
+  readonly firstLoad?: (
+    projectId: ProjectId,
+    site: PictureSite,
+    route: string,
+    signal: AbortSignal,
+  ) => Promise<void>;
   /** What the copy app command's run needs: the gate runner's env, rules and checkouts, and the browser. */
   readonly signIn: SignInDeps;
   /** Reads the start commit: its files, its manifests and its compose files. */
@@ -536,11 +546,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         return { ok: false, stack: project.appStartCommand !== null, reason: 'silent', tail: '' };
       await pause(timing.probeEveryMs);
     }
-    if (project.devLoginCommand === null) return { ok: true };
     const site: PictureSite = {
       appUrl,
       copy: { copyId: entry.copyId, folder: entry.folder, appUrl },
     };
+    if (project.devLoginCommand === null) {
+      const started = now();
+      await deps.firstLoad?.(project.id, site, entry.route, signal);
+      log.info({ passId: entry.passId, ms: now() - started }, 'a pass app loaded its first page');
+      return { ok: true };
+    }
     const load = await deps.signedInLoad(project.id, site, entry.route, signal);
     if (load === 'lands_on_sign_in') return { ok: false, stack: true, reason: 'sign_in', tail: '' };
     return { ok: true };
