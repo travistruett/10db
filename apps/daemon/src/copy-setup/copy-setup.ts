@@ -413,7 +413,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
     const ran = await runCopyApp(
       deps.signIn,
       { ...project, copyAppCommand: handed.appCommand },
-      { copyId: facts.copyId, folder },
+      { copyId: facts.copyId, folder, appUrl: null },
       deps.daemonPort(),
       signal,
       { port: facts.appPort, envFiles: await envFilesOf(project.repoPath, pass.startSha, folder) },
