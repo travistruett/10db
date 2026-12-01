@@ -6,7 +6,8 @@ and proposed as later.
 
 **Status: draft for the builder's cut.** Round 1 (Fable 5.2) found five blocking findings, answered here (§2.3 and
 §2.5 a verdict every destination reads and its states, §2.4 a lone after, §3.1 pages of different heights, §4.1 the
-story's limits). Research: `docs/architecture/research/2026-11-30-pictures-that-show-the-change-research.md`.
+story's limits); round 2 (Fable 5.2) found two, also answered (§4.1 every step must land on a page-area route and the
+scan reads text; §2.1 the page's date is fixed, its timers still run). Research: `docs/architecture/research/2026-11-30-pictures-that-show-the-change-research.md`.
 
 ## Brief
 
@@ -35,7 +36,7 @@ video codec, no AGPL code.
 **What could go wrong, and how we'd know.**
 - *A real change judged "looked the same".* The page is still named, and each verdict is logged with its pixel and
   text counts, so a miss is visible and the threshold tunable.
-- *Data that drifted between before and after outlined as a change.* Reduced by freezing the page's clock, masking
+- *Data that drifted between before and after outlined as a change.* Reduced by fixing the page's date, masking
   what moved by itself while the shot settled, and taking the before back to back with the after where the old code
   still runs.
 - *A page that never settles* (a live dot, a usage meter) reads "still loading" on every post; the line names the
@@ -77,8 +78,9 @@ calls a spinner clean; `picturePlan` (`delivery/pr-pictures.ts`), which Slack, L
 A shot waits, each step bounded, under one deadline per shot (15 s for an after; a before keeps the launch's 20 s
 budget across all its routes, so a before that runs out is dropped, as today):
 
-1. `load`, then fonts, as today; network idle stays a bounded hint only. The page's clock is frozen
-   (`page.clock.pauseAt`) before the app's scripts run, so relative times don't drift between before and after.
+1. `load`, then fonts, as today; network idle stays a bounded hint only. The page's date is fixed
+   (`page.clock.setFixedTime`) before the app's scripts run, so relative times don't drift between before and after;
+   timers still run, so a page that loads through them still settles.
 2. No busy marker visible: `[aria-busy="true"]`, an indeterminate `[role="progressbar"]` (no `aria-valuenow`), and a
    short list of common skeleton and loader selectors (Mantine, MUI, Ant, Chakra, shadcn `[data-slot="skeleton"]`,
    Tailwind `animate-pulse`/`animate-spin`).
@@ -127,7 +129,9 @@ started (Codex reports a call only after it ran), a reported route never gets a 
 launch budget can run out, and an unsettled before is not used. Such a route's verdict is `after_only`: the after is
 posted alone, labelled "After only", with why in one line ("no before: the task started writing first"). A copy
 task's before may be taken at done from the shared app, which still runs the old code until the copy lands; that is
-the back-to-back pair, and it is no longer refused for a copy task whose before was dropped.
+the back-to-back pair, and it is no longer refused for a copy task whose before was dropped. For a separate copy the
+after comes from the copy's own app, which may hold its own data, so its pair can show data drift; a local copy's pair
+is from one app.
 
 ### 2.5 States of an after, its retry and the post
 
@@ -138,7 +142,9 @@ the back-to-back pair, and it is no longer refused for a copy task whose before 
 | Retry queued | Retry settles | Verdict from the retry's shot; destinations post once |
 | Retry queued | Retry ends unsettled | Verdict `unsettled`; destinations post the text line |
 | Retry queued | Stop, app address change, daemon restart | Start-up's catch-up finds an after with no verdict and asks the retry again within the hour, as today |
-| Verdict stored | A second after for the same task (a copy task) | Ignored: a task keeps one verdict, as a copy task keeps one after |
+| Verdict stored | A copy task's duplicate after ask | Ignored, as a copy task keeps one after |
+| Verdict stored | A reopened task's new after | A new verdict, keyed to the newest after |
+| Any | The verdict can't be computed (a file gone, a decode error) | `unsettled` or `after_only` with the reason, so no destination waits for good |
 | Any | Pass closing or abandoning | Afters wait as today; the verdict follows the after |
 
 `onAfterCapture` fires on the verdict, not on the first capture, so one task posts once.
@@ -192,13 +198,14 @@ and values capped at 200. zod checks it at the MCP boundary; `task_page_reports`
 
 - **Where a story may go.** It starts on, and `goto` may only reach, a route `keptRoute` accepts: a page area's route.
   `report-pages.ts` already refuses agent-named paths because the browser loads them signed in; a story keeps that rule.
-- **What leaves the Mac.** Captions, `fill` values and each step's still pass through the outbound scan before a GIF
-  is made; a step whose still the scan flags ends the story there.
+- **What leaves the Mac.** Captions, `fill` values and each step's aria snapshot text pass through the outbound scan
+  (`scanOutbound`, which reads text) before a GIF is made; a step the scan flags ends the story there, its still dropped.
+- **Where a step may land.** After every step the page's path must be one `keptRoute` accepts; a `click` or `press`
+  that lands anywhere else ends the story there, that step's still dropped.
 - **Writes.** A story may click and type in the app it replays on, signed in as the dev login's fictional user, which
   the dev login contract limits to the dev database (`apps/daemon/src/pictures/AGENTS.md`, the sign-in contract): no
   hard limit is crossed. This is the builder's call in the brief; the alternative is replaying only in a copy's own app.
-- **Repeatable.** A story must be safe to run more than once; the rehearsal is the only run that may create data, and
-  the replay says in its caption when a step found its record already there.
+- **Repeatable.** A story must be safe to run twice (a rehearsal and a replay).
 
 ### 4.2 Rehearsal and replay
 
@@ -213,13 +220,13 @@ saying which step failed.
 Per workspace mode: a Your-folder task and a pass rehearse and replay on the shared app; a local copy's task rehearses
 nothing (the shared app runs old code until the copy ships) and replays at SHIPPED; a separate copy's task rehearses
 and replays in its copy's own app (`runCopyApp`, up to 120 s, so its rehearsal answers "rehearsing" at once and
-reports the result on the task's thread rather than inside the tool call, which keeps Codex's tool-call timeout out of
+reports the result in the lane's next tool answer, as the lane browser's notes do, rather than inside this tool call, which keeps Codex's tool-call timeout out of
 it).
 
 | State | Event | Outcome |
 | --- | --- | --- |
 | Story reported | Browser free | Rehearsal runs; the tool answers each step's result |
-| Story reported | Browser busy or fetching | Queued behind befores; the tool answers "queued", the result goes to the task's thread |
+| Story reported | Browser busy or fetching | Queued behind befores; the tool answers "queued", the result rides in the lane's next tool answer |
 | Rehearsing | A second `report_pages` for the same route | The newer story replaces the queued one; a running rehearsal finishes and is discarded |
 | Rehearsing | Turn ends, stop, app address change, pass closing | Rehearsal aborted, nothing kept; the story stays, unrehearsed |
 | Rehearsing | Daemon restart | Story stays, unrehearsed; the replay at done still runs it |
@@ -246,7 +253,7 @@ plan, Claude through Bedrock or an API key, and a ChatGPT/Codex plan alike. What
 reports a call only after it ran, so its task's before is dropped more often, and more of its routes post as "After
 only" (§2.4). A copy task gets a back-to-back before at done on every provider. Milestone 3's story is written by the
 lane's own session through `report_pages`, which Claude Code and Codex lanes both have; a separate copy's rehearsal
-reports on the task's thread so Codex's tool-call timeout doesn't bind. A rehearsal's frame goes to the lane's model
+reports in the lane's next tool answer so Codex's tool-call timeout doesn't bind. A rehearsal's frame goes to the lane's model
 only where `decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md` already allows it; elsewhere the lane gets
 the step results as text. A lane that never adds steps gets milestone 2's post.
 
