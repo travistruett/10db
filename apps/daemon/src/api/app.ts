@@ -845,6 +845,11 @@ export function createApp(deps: ApiDeps) {
           ? c.json(deps.radar.draftTopic(c.req.valid('json')), 201)
           : c.json({ error: 'not_implemented' }, 501),
     )
+    .post('/radar/topics/:id/conversation', (c) =>
+      deps.radar
+        ? c.json(deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .get('/radar/topics/:id', (c) =>
       deps.radar
         ? c.json(deps.radar.topic(ResearchTopicId.parse(c.req.param('id'))))

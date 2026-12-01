@@ -1,6 +1,6 @@
 import { ConversationState, type ChatDto, type ConversationItemDto } from '@10db/contracts';
 import { Alert, Box, Text } from '@mantine/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
@@ -31,13 +31,12 @@ import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 const SETUP_FIRST_LINE = 'New Topic draft';
 
 const INTRO = (
-  <Box px="md" pt="md" maw={620}>
+  <Box px="md" pt="md">
     <Text size="sm" c="var(--mantine-color-bright)">
-      What do you want to stay on top of? Say what you want to be true, not what to search for.
+      Ask for suggestions: measures, files to read first, sources or a rhythm.
     </Text>
     <Text size="xs" c="dimmed" mt={6}>
-      For example: “My agent setup stays at current good practice, and I hear about a change only
-      when it would make lanes cheaper or faster.”
+      Claude proposes in its reply and writes a field into the form only after you agree.
     </Text>
   </Box>
 );
@@ -56,17 +55,10 @@ function ownItem(item: ConversationItemDto): ConversationEntry | null | undefine
 }
 
 /**
- * New Topic's conversation: the agent asks, the builder answers, and its measures and sources come as ask
- * options. It is a Plan-style chat in the draft's first project, drawn without the session's own bar.
+ * New Topic's optional conversation: the agent suggests, the builder agrees, and an agreed field is written into
+ * the form. It is a Plan-style chat in the draft's first project, drawn without the session's own bar.
  */
-export function TopicConversation({
-  chat,
-  onWorking,
-}: {
-  readonly chat: ChatDto;
-  /** Whether the agent is on a turn, so the brief can say which section it is on. */
-  readonly onWorking?: (working: boolean) => void;
-}) {
+export function TopicConversation({ chat }: { readonly chat: ChatDto }) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
@@ -79,9 +71,6 @@ export function TopicConversation({
   const asks = pendingAsks(open);
   const [sendError, setSendError] = useState<string | null>(null);
   const working = WORKING_STATES.has(conversation.state);
-  useEffect(() => {
-    onWorking?.(working);
-  }, [working, onWorking]);
   const caps = conversation.capabilities;
   const post = async (d: Draft): Promise<void> => {
     await send.mutateAsync({
@@ -156,10 +145,10 @@ export function TopicConversation({
                   ? phase
                   : {
                       ...phase,
-                      placeholder: 'Answer, or paste a link this topic should have caught',
+                      placeholder: 'Ask Claude about this topic',
                     }
               }
-              label="Answer"
+              label="Ask Claude"
               disabledReason={
                 daemon.kind === 'reconnecting' ? 'Reconnecting… your message stays here.' : null
               }

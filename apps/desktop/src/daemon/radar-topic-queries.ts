@@ -56,7 +56,7 @@ export function useResearchTopic(id: ResearchTopicId | null) {
   });
 }
 
-/** New Topic: a draft and the conversation that fills it. */
+/** New Topic: a draft for the builder to fill in; it starts no conversation. */
 export function useStartTopicDraft() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
@@ -64,6 +64,24 @@ export function useStartTopicDraft() {
     meta: { quiet: true },
     mutationFn: async (body: StartTopicDraftBody) =>
       readJson(await client.radar.topics.draft.$post({ json: body }), ResearchTopicDto),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** Ask Claude: starts the draft's conversation, once; the topic comes back with its chat. */
+export function useStartTopicConversation(id: ResearchTopicId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async () =>
+      readJson(
+        await client.radar.topics[':id'].conversation.$post({ param: { id } }),
+        ResearchTopicDto,
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
