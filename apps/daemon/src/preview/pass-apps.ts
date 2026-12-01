@@ -561,8 +561,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     };
     if (project.devLoginCommand === null) {
       const started = now();
-      await deps.firstLoad?.(project.id, site, entry.route, signal);
-      log.info({ passId: entry.passId, ms: now() - started }, 'a pass app loaded its first page');
+      // Only a head start: a load that can't run (no pictures browser) or fails leaves the app as ready.
+      try {
+        await deps.firstLoad?.(project.id, site, entry.route, signal);
+        log.info({ passId: entry.passId, ms: now() - started }, 'a pass app loaded its first page');
+      } catch (error) {
+        log.info(
+          { passId: entry.passId, err: error instanceof Error ? error.message : String(error) },
+          "a pass app's first page was not loaded",
+        );
+      }
       return { ok: true };
     }
     const load = await deps.signedInLoad(project.id, site, entry.route, signal);
