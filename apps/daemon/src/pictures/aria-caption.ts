@@ -65,24 +65,28 @@ function strippers(texts: readonly string[]): RegExp[] {
 
 /** The shortest declared text cut from inside a line: a short or all-digit text would cut a count's digit out of "Save 5". */
 const MIN_CUT_CHARS = 4;
+/** The longest declared text ever cut: a page could declare a whole sentence of its own change live. */
+const MAX_CUT_CHARS = 60;
 
 /** Declared texts, trimmed and distinct, split into those cut wherever they appear and those cut only as a line's whole name. */
 function declaredCuts(texts: readonly string[]): { anywhere: string[]; whole: Set<string> } {
-  const distinct = [...new Set(texts.map((t) => t.trim()).filter((t) => t !== ''))];
+  const distinct = [
+    ...new Set(texts.map((t) => t.trim()).filter((t) => t !== '' && t.length <= MAX_CUT_CHARS)),
+  ];
   const anywhere = distinct.filter((t) => t.length >= MIN_CUT_CHARS && /\D/.test(t));
   return { anywhere, whole: new Set(distinct.filter((t) => !anywhere.includes(t))) };
 }
 
-/** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. */
+/** A line with the declared texts cut from its accessible name and text, the name's spaces closed up. A text over half the line is kept: it is most of what the line says. */
 function strippedLine(line: string, cuts: readonly RegExp[], whole: ReadonlySet<string>): string {
   if (cuts.length === 0 && whole.size === 0) return line;
   let out = line;
   if (whole.size > 0) {
     const item = itemOf(line);
-    if (whole.has(item.label))
+    if (whole.has(item.label) && item.label.length * 2 <= line.length)
       out = out.replace(/"(?:[^"\\]|\\.)*"|:\s*[^:]*$/, (m) => (m.startsWith('"') ? '""' : ':'));
   }
-  for (const cut of cuts) out = out.replace(cut, '');
+  for (const cut of cuts) out = out.replace(cut, (m) => (m.length * 2 > line.length ? m : ''));
   return out
     .replace(/"((?:[^"\\]|\\.)*)"/g, (_, name: string) => `"${name.replace(/\s+/g, ' ').trim()}"`)
     .replace(/(\S)\s{2,}/g, '$1 ');

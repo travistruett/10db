@@ -21,6 +21,13 @@ A route's verdict (`same` or `changed`) no longer counts live text as a change, 
   verdict masks every declared box of either shot, and a before box and an after box whose `liveForm` is equal,
   whose texts differ and that lie within 32 px of each other, in `comparePictures` and in the composite's
   `comparePages`.
+- **Limits on a declaration:** the page being pictured is written by the lane, so a lane could declare the element
+  it changed live and read "Looked the same". A declared box masks, and its text is cut, only when a declared box
+  lies over it in the other shot (overlap of at least half of the smaller box): a declaration only the after has
+  masks nothing. Boxes are cut to the picture and one over 25% of it is dropped; when all masks (declared and
+  paired text) cover over 30% of it, none applies. A declared text over 60 characters, or over half of the line it
+  would be cut from, is never cut. A lane that declares a region live in both shots from the start can still hide
+  a change inside it; the limits keep that to a small region.
 - A row kept before this change has no boxes and compares as before.
 
 Accepted gap: a change whose only visible effect is a number, date or weekday (a calculation, pagination or

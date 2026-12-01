@@ -55,8 +55,8 @@ export const textChanged = (before: TaskScreenRow, after: TaskScreenRow): boolea
   before.ariaText !== null &&
   after.ariaText !== null &&
   ariaWords(before.ariaText, after.ariaText, {
-    before: declaredTexts(before.liveBoxes),
-    after: declaredTexts(after.liveBoxes),
+    before: declaredTexts(before.liveBoxes, after.liveBoxes),
+    after: declaredTexts(after.liveBoxes, before.liveBoxes),
   }).length > 0;
 
 /** What the live-text rule set aside for a pair: the words (lines that changed alike) and the masked boxes. */
@@ -64,7 +64,7 @@ export function liveSetAside(
   before: TaskScreenRow,
   after: TaskScreenRow,
 ): { readonly lines: number; readonly masks: number } {
-  const masks = liveMasks(before.liveBoxes, after.liveBoxes).length;
+  const masks = liveMasks(before.liveBoxes, after.liveBoxes, after.viewport).length;
   if (before.ariaText === null || after.ariaText === null) return { lines: 0, masks };
   const all = ariaWords(before.ariaText, after.ariaText).length;
   return {
@@ -72,8 +72,8 @@ export function liveSetAside(
       0,
       all -
         ariaWords(before.ariaText, after.ariaText, {
-          before: declaredTexts(before.liveBoxes),
-          after: declaredTexts(after.liveBoxes),
+          before: declaredTexts(before.liveBoxes, after.liveBoxes),
+          after: declaredTexts(after.liveBoxes, before.liveBoxes),
         }).length,
     ),
     masks,
@@ -169,7 +169,7 @@ function compared(
       decodePicture(read(before.storedPath)),
       decodedAfter,
       new Set([...before.motionCells, ...after.motionCells]),
-      liveMasks(before.liveBoxes, after.liveBoxes),
+      liveMasks(before.liveBoxes, after.liveBoxes, decodedAfter),
     );
     switch (result.kind) {
       case 'same':

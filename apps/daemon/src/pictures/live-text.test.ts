@@ -33,6 +33,8 @@ describe('which lines are live', () => {
   });
 });
 
+const PAGE = { width: 1000, height: 1000 };
+
 const box = (text: string, declared: boolean, x = 0, y = 0): LiveBox => ({
   x,
   y,
@@ -45,12 +47,19 @@ const box = (text: string, declared: boolean, x = 0, y = 0): LiveBox => ({
 describe('a snapshot diff with live text', () => {
   it('words nothing for the link whose live child changed, and still words a real change', () => {
     const live = {
-      before: declaredTexts([box('Your Mac is very busy', true)]),
-      after: declaredTexts([box('New work is waiting', true)]),
+      before: declaredTexts(
+        [box('Your Mac is very busy', true)],
+        [box('New work is waiting', true)],
+      ),
+      after: declaredTexts(
+        [box('New work is waiting', true)],
+        [box('Your Mac is very busy', true)],
+      ),
     };
     const before =
-      '- link "Factory Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
-    const after = '- link "Factory New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
+      '- link "Factory overview and status Your Mac is very busy"\n- paragraph: Due Nov 27\n- button "New"';
+    const after =
+      '- link "Factory overview and status New work is waiting"\n- paragraph: Due Nov 27\n- button "New"';
     expect(ariaWords(before, after, live)).toEqual([]);
     expect(ariaWords(before, after)).not.toEqual([]);
     expect(
@@ -90,15 +99,71 @@ describe('the masks and the pixels', () => {
   };
 
   it('counts a changed pixel outside a paired mask and not inside one', () => {
-    const masks = liveMasks([box('751 tasks', false, 0, 0)], [box('753 tasks', false, 10, 0)]);
+    const masks = liveMasks(
+      [box('751 tasks', false, 0, 0)],
+      [box('753 tasks', false, 10, 0)],
+      PAGE,
+    );
     expect(masks).toHaveLength(2);
-    expect(liveMasks([box('Save', false)], [box('Save 2', false, 5, 0)])).toEqual([]);
-    expect(liveMasks([box('a', true)], [])).toHaveLength(1);
+    expect(liveMasks([box('Save', false)], [box('Save 2', false, 5, 0)], PAGE)).toEqual([]);
+    expect(liveMasks([box('a', true)], [box('b', true)], PAGE)).toHaveLength(2);
     const blank = picture([]);
     const live = { ...blank, data: picture([[2, 2]]).data };
     const far = { ...blank, data: picture([[48, 48]]).data };
     const masked = [{ x: 0, y: 0, width: 16, height: 16 }];
     expect(comparePictures(blank, live, new Set(), masked).kind).toBe('same');
     expect(comparePictures(blank, far, new Set(), masked).kind).toBe('changed');
+  });
+});
+
+describe('what a page declares live cannot hide a change', () => {
+  const sized = (width: number, height: number, text: string, x = 0, y = 0): LiveBox => ({
+    x,
+    y,
+    width,
+    height,
+    text,
+    declared: true,
+  });
+
+  it.each<[string, LiveBox[], LiveBox[], number]>([
+    ['declared in both shots', [box('a', true)], [box('b', true, 5, 0)], 2],
+    ['declared only in the after', [], [box('a', true)], 0],
+    ['declared only in the before', [box('a', true)], [], 0],
+    ['declared over another place', [box('a', true)], [box('a', true, 500, 500)], 0],
+    ['past the edge, clamped', [sized(100, 10, 'a', 950)], [sized(100, 10, 'a', 950)], 2],
+    ['one over a quarter of the page', [sized(600, 500, 'a')], [sized(600, 500, 'a')], 0],
+    [
+      'all together over 30% of the page',
+      [sized(240, 400, 'a'), sized(240, 400, 'b', 300)],
+      [sized(240, 400, 'a'), sized(240, 400, 'b', 300)],
+      0,
+    ],
+  ])('%s', (_, before, after, count) => {
+    const masks = liveMasks(before, after, PAGE);
+    expect(masks).toHaveLength(count);
+    for (const m of masks) expect(m.x + m.width).toBeLessThanOrEqual(PAGE.width);
+  });
+
+  it('cuts the text of a box declared in both shots only', () => {
+    expect(declaredTexts([box('Busy', true)], [])).toEqual([]);
+    expect(declaredTexts([box('Busy', true)], [box('Idle', true, 5, 0)])).toEqual(['Busy']);
+  });
+
+  it.each<[string, string, string, string[]]>([
+    [
+      'a text over 60 characters',
+      `- paragraph: ${'y'.repeat(80)} ${'x'.repeat(61)}`,
+      `- paragraph: ${'y'.repeat(80)} ${'z'.repeat(61)}`,
+      ['x'.repeat(61), 'z'.repeat(61)],
+    ],
+    [
+      'a text over half the line',
+      '- link "Your Mac is busy"',
+      '- link "Your Mac is down"',
+      ['Your Mac is busy', 'Your Mac is down'],
+    ],
+  ])('never cuts %s', (_, before, after, texts) => {
+    expect(ariaWords(before, after, { before: texts, after: texts })).not.toEqual([]);
   });
 });
