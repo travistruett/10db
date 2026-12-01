@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DeferredProof,
+  deferredProof,
   NOT_MET_NOTE,
   type AcceptanceCriterionResult,
   type AcceptanceVerdict,
@@ -108,6 +110,24 @@ describe('acceptanceMove', () => {
       { criterion: 'it holds over the next ~300 CI runs', verdict: 'unclear', note: '' },
       { criterion: 'before/after measurements show it faster', verdict: 'not_met', note: '' },
     ];
+    const unprovable = [
+      'passes on its first run, under load too, with no rerun',
+      'the suite is no longer flaky',
+      'the import holds under heavy parallel load',
+      'passes on its first run with no reruns',
+      'passes 20 consecutive CI runs',
+    ];
+    for (const criterion of unprovable) {
+      expect(deferredProof(criterion)).toBe(DeferredProof.Unprovable);
+      deferred.push({ criterion, verdict: 'not_met', note: '' });
+    }
+    for (const criterion of [
+      'the first-run screen shows',
+      'under the loading spinner',
+      'every run of the wizard saves',
+    ]) {
+      expect(deferredProof(criterion)).toBeNull();
+    }
     expect(move(deferred, false, false)).toBe(AcceptanceMove.GoOn);
     expect(move([...deferred, ...rs('not_met')], false, true)).toBe(AcceptanceMove.GoOnWithCard);
   });
