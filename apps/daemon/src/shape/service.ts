@@ -84,6 +84,7 @@ import type { Logger } from '../log';
 import type { Pictures } from '../pictures';
 import { mintSessionToken, type ShapeToolsFor } from '../mcp';
 import type { AgentAdapter } from '../sessions';
+import { refuseSecrets } from '../attachments';
 import type { Hold } from '../verify';
 import type { ScreenService } from '../screens';
 import {
@@ -741,6 +742,9 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           held: countShapeFiles(state.db, shapeId),
         }),
       );
+      // The session reads a text file whole, so it passes the secret check an attached file does.
+      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
+        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
       const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
       try {
         const row = state.write((ctx) => {

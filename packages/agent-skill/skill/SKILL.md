@@ -15,8 +15,8 @@ node $T context                          # projects for this repo: areas, defaul
                                          #   (each with dependsOn, rigor, effectiveRigor and kinds)
 node $T project <projectId|name>         # one project's settings; reads only
 node $T areas <projectId> <path>...      # which areas repo-relative paths fall in
-node $T create <projectId> <draft.json> [--dry-run]
-node $T edit <taskId> <patch.json> [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds
+node $T create <projectId> <draft.json> [--attach <path>]... [--dry-run]
+node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, description, acceptanceCriteria, rigor, kinds; attach files
 node $T remove <taskId>                  # a task that has never started
 node $T start <taskId>                   # as the card menu's Start does
 node $T join <taskId> <batchId>          # start a task inside an open batch: one branch, one PR
@@ -90,6 +90,12 @@ Several tasks from one conversation: create each, then report them together.
   the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while none of
   the task's runs holds a claim: not while it runs. Dependencies can't be edited: remove the task and
   create it again while it hasn't started.
+- **Attach** a reference file the task's lanes should read (a spec PDF, a screenshot, a doc) with
+  `--attach <path>` on `create` or `edit`, once per file; `edit` needs no patch to attach. 10db copies
+  it, keyed by its content, and every lane and review on the task reads it read-only at
+  `.10db/attachments/<name>`, never committed; the brief lists it. It takes text, PDF, PNG, JPEG, WebP,
+  .docx and .pptx up to 100 MB, and refuses a file that looks like it holds a key, saying which line;
+  each refusal is printed and the command exits 1. Don't attach what belongs in the repository.
 - **Remove** works only on a task that has never started and that no open task depends on. A task
   that has run is cancelled from its batch on the Board (Abandon) instead; the daemon's refusal says so.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.

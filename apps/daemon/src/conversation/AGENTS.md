@@ -44,6 +44,11 @@
   `explore-hooks.ts` is what an owner gives it. It imports none of `pass`, `pictures`, `mcp`, `screens`, `thread`,
   `shape` or `runner`.
 
+- A task's files directory is one content-addressed store: a pasted picture and an attached file
+  (`attachments/AGENTS.md`) are both `<sha256><ext>` there, written to a `.part` and placed by `settleKept`
+  (`kept-file.ts`), which renames it in or removes it when the hash is kept already. `receiveToPart`
+  (`kept-stream.ts`) writes a request body to a `.part` while hashing and counting it, stops past its limit and
+  leaves no part on any failure.
 - A session's `background_tasks` report is kept by `openSession` in memory (never stored): `ExploreEngine.view` reads it from the open session, so it is empty with no session, and each report emits a `conversation.state` event with `backgroundTasks: true` for the screen to read the view again.
 - `ExploreEngine.seal` ends a conversation that Do It handed to a task (reducer event `do_it`): it closes the session
   and ends its row, so the session's token reaches nothing and `onState(sealed)` gives the folder hold back. It

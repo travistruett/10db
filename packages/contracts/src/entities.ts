@@ -1021,6 +1021,11 @@ export const TaskDto = z.object({
    * no issue, its own or its source's: the Board marks it. Absent otherwise, and on the task's own read.
    */
   linearUnlinked: z.literal(true).optional(),
+  /**
+   * How many files and links the task carries, set on a live task read from the project's list when it has
+   * any: the Board's paperclip. Absent otherwise, and on the task's own read, whose drawer lists them.
+   */
+  attachmentCount: z.number().int().min(1).optional(),
   areas: z.array(z.string()),
   /** The rigor set on the task; null follows the project's default and the task's kinds. */
   rigor: z.enum(Rigor).nullable(),

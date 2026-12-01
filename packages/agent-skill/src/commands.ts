@@ -1,5 +1,6 @@
-import { matchesGlob, resolve } from 'node:path';
+import { basename, matchesGlob, resolve } from 'node:path';
 import {
+  ATTACHMENT_MAX_BYTES,
   BatchId,
   KnowledgeItemKind,
   listReachSearch,
@@ -11,6 +12,7 @@ import { z } from 'zod';
 import {
   AccountView,
   ActedOn,
+  AttachedView,
   Adopted,
   BoardColumnView,
   HeldView,
@@ -26,7 +28,7 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
-import type { Api } from './connection';
+import { FileBody, type Api } from './connection';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalsCommand } from './evals-command';
 import { goalsCommand, openGoalsOf } from './goals-command';
@@ -53,6 +55,8 @@ export interface CommandDeps {
   readFile(path: string): string;
   /** Resolves symlinks; throws when the path doesn't exist. */
   realpath(path: string): string;
+  /** A regular file's size in bytes; throws, saying why, for anything else. */
+  fileSize(path: string): number;
 }
 
 // Only these settings keys may change here; secrets live in the Keychain and never pass through.
@@ -195,6 +199,85 @@ function withDryRun(args: readonly string[]): { dryRun: boolean; rest: string[] 
   return { dryRun: args.includes('--dry-run'), rest: args.filter((a) => a !== '--dry-run') };
 }
 
+/** The paths each `--attach <path>` names, in order, and the other arguments. */
+function withAttachments(args: readonly string[]): { attach: string[]; rest: string[] } {
+  const attach: string[] = [];
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? '';
+    if (arg !== '--attach') {
+      rest.push(arg);
+      continue;
+    }
+    const path = args[i + 1];
+    if (path === undefined || path.startsWith('--'))
+      throw new TendbError('--attach takes the path of a file');
+    attach.push(path);
+    i += 1;
+  }
+  return { attach, rest };
+}
+
+interface FileToAttach {
+  readonly path: string;
+  readonly name: string;
+}
+
+/** The files to attach, each a regular file within the limit; throws naming every one that isn't. */
+function checkAttachments(deps: CommandDeps, paths: readonly string[]): FileToAttach[] {
+  const problems: string[] = [];
+  const files = paths.flatMap((given) => {
+    const path = resolve(deps.cwd, given);
+    let size: number;
+    try {
+      size = deps.fileSize(path);
+    } catch (e) {
+      problems.push(`${given}: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+    if (size === 0) problems.push(`${given} is empty`);
+    else if (size > ATTACHMENT_MAX_BYTES)
+      problems.push(
+        `${given} is over the limit of ${String(ATTACHMENT_MAX_BYTES / 1024 / 1024)} MB`,
+      );
+    else return [{ path, name: basename(path) }];
+    return [];
+  });
+  if (problems.length > 0)
+    throw new TendbError(`These files can't be attached:\n- ${problems.join('\n- ')}`);
+  return files;
+}
+
+/** Sends each file to the task, printing what was kept and each refusal; throws when any was refused. */
+async function attachFiles(
+  deps: CommandDeps,
+  taskId: string,
+  files: readonly FileToAttach[],
+): Promise<void> {
+  let refused = 0;
+  for (const file of files) {
+    try {
+      const kept = await call(
+        deps,
+        'POST',
+        `/tasks/${taskId}/attachments?name=${encodeURIComponent(file.name)}`,
+        AttachedView,
+        new FileBody(file.path),
+      );
+      deps.out(`Attached ${kept.name} (${String(kept.size)} bytes): ${kept.description}`);
+    } catch (e) {
+      // A refused file (400, or 413 past the limit) is told and the rest still go; anything else stops.
+      if (!(e instanceof TendbError) || (e.status !== 400 && e.status !== 413)) throw e;
+      refused += 1;
+      deps.out(`Refused ${file.name}: ${e.message}`);
+    }
+  }
+  if (refused > 0)
+    throw new TendbError(
+      `${String(refused)} of ${String(files.length)} files were not attached; nothing was kept of them.`,
+    );
+}
+
 async function projectById(deps: CommandDeps, id: string): Promise<ProjectView> {
   const found = (await projectsOf(deps)).find((p) => p.id === id);
   if (!found) throw new TendbError(`No project ${id}. Run context to list them.`);
@@ -328,12 +411,17 @@ const areas: Command = async ([id, ...paths], deps) => {
   }
 };
 
+const CREATE_USAGE = 'create <projectId> <draft.json> [--attach <path>]... [--dry-run]';
+const EDIT_USAGE = 'edit <taskId> [patch.json] [--attach <path>]... [--dry-run]';
+
 const create: Command = async (args, deps) => {
+  const { attach, rest: flags } = withAttachments(args);
   const {
     dryRun,
     rest: [id, file],
-  } = withDryRun(args);
-  if (!id || !file) throw new TendbError('usage: create <projectId> <draft.json> [--dry-run]');
+  } = withDryRun(flags);
+  if (!id || !file) throw new TendbError(`usage: ${CREATE_USAGE}`);
+  const files = checkAttachments(deps, attach);
   const draft = readJson(deps, file);
   const p = await projectById(deps, id);
   const found = draftProblems(
@@ -348,33 +436,46 @@ const create: Command = async (args, deps) => {
   if (dryRun) {
     deps.out(`DRY RUN: valid for project ${p.name}; would POST /projects/${id}/tasks with:`);
     print(deps, draft);
+    for (const f of files) deps.out(`DRY RUN: would attach ${f.path}`);
     return;
   }
   const task = await call(deps, 'POST', `/projects/${id}/tasks`, ActedOn, withKindObjects(draft));
   deps.out(`Created ${task.id} "${task.title}" in ${p.name} (${task.boardStatus ?? ''}).`);
+  await attachFiles(deps, task.id, files);
 };
 
 const edit: Command = async (args, deps) => {
+  const { attach, rest: flags } = withAttachments(args);
   const {
     dryRun,
     rest: [raw, file],
-  } = withDryRun(args);
-  const id = taskId(raw, 'edit <taskId> <patch.json> [--dry-run]');
-  if (!file) throw new TendbError('usage: edit <taskId> <patch.json> [--dry-run]');
-  const patch = readJson(deps, file);
-  if (typeof patch === 'object' && patch !== null && Object.keys(patch).length === 0) {
-    throw new TendbError('The patch changes nothing: give at least one field.');
+  } = withDryRun(flags);
+  const id = taskId(raw, EDIT_USAGE);
+  // A patch is optional when the edit only attaches files.
+  if (!file && attach.length === 0) throw new TendbError(`usage: ${EDIT_USAGE}`);
+  const files = checkAttachments(deps, attach);
+  const patch = file ? readJson(deps, file) : null;
+  if (patch !== null) {
+    if (typeof patch === 'object' && Object.keys(patch).length === 0) {
+      throw new TendbError('The patch changes nothing: give at least one field.');
+    }
+    const found = patchProblems(patch, await kindsOf(deps));
+    if (found.length > 0)
+      throw new TendbError(`The patch doesn't fit 10db's rules:\n- ${found.join('\n- ')}`);
   }
-  const found = patchProblems(patch, await kindsOf(deps));
-  if (found.length > 0)
-    throw new TendbError(`The patch doesn't fit 10db's rules:\n- ${found.join('\n- ')}`);
   if (dryRun) {
-    deps.out(`DRY RUN: would PATCH /tasks/${id} with:`);
-    print(deps, patch);
+    if (patch !== null) {
+      deps.out(`DRY RUN: would PATCH /tasks/${id} with:`);
+      print(deps, patch);
+    }
+    for (const f of files) deps.out(`DRY RUN: would attach ${f.path}`);
     return;
   }
-  const task = await call(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
-  deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);
+  if (patch !== null) {
+    const task = await call(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
+    deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);
+  }
+  await attachFiles(deps, id, files);
 };
 
 const remove: Command = async ([raw], deps) => {

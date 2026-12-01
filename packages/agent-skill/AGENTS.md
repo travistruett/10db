@@ -17,3 +17,7 @@ API.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
 - The CLI never prints the app's `ui-token`.
+- `create` and `edit` take repeatable `--attach <path>`: each file is checked locally (a regular file, not empty,
+  within `ATTACHMENT_MAX_BYTES`), then sent once the task exists as a `FileBody` (`src/connection.ts`), a raw
+  octet-stream body read from disk as it goes, never JSON. A refusal (400 or 413) is printed and the rest still go;
+  any refusal exits 1.

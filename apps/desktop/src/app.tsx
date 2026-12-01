@@ -1,11 +1,14 @@
 import '@mantine/core/styles.css';
 import '@mantine/code-highlight/styles.css';
 import '@mantine/charts/styles.css';
+import '@mantine/dropzone/styles.css';
+import '@mantine/notifications/styles.css';
 import 'mantine-datatable/styles.css';
 import './light-surfaces.css';
 import './plain-links.css';
 import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
 import { MantineProvider } from '@mantine/core';
+import { Notifications } from '@mantine/notifications';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider, type AnyRouter } from '@tanstack/react-router';
 import type { ComponentType, ReactNode } from 'react';
@@ -43,6 +46,8 @@ export function App({
       cssVariablesResolver={cssVariablesResolver}
       defaultColorScheme="dark"
     >
+      {/* Where a drop on a Board card says how far its files are. */}
+      <Notifications position="bottom-right" limit={4} />
       <CodeHighlightAdapterProvider adapter={shikiAdapter}>
         <QueryClientProvider client={queryClient}>
           <DaemonProvider

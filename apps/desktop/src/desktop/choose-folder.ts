@@ -14,3 +14,8 @@ export function canChooseFolder(): boolean {
 export function chooseFolder(title = 'Choose a git checkout'): Promise<string | null> {
   return open({ directory: true, title });
 }
+
+/** Opens the native file panel; the picked file's path, or null when the builder cancels. */
+export function chooseFile(title: string): Promise<string | null> {
+  return open({ directory: false, multiple: false, title });
+}
