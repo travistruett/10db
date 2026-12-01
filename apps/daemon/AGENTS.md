@@ -57,7 +57,12 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - `delivery/slack-picture-post.ts` (`createSlackPicturePost`, made once in `daemon/start.ts`) posts pictures to the
   project's Slack channel: a pass's when its pull request exists and its URL is not yet in
   `slack-pictures-posted.<projectId>`, and a finished task's (`announceTask`, from the pictures service's
-  `onAfterCapture`) when its newest after picture's id is not the task's mark there. Posts are detached (`void`, own
+  `onAfterCapture`, which fires on the task's stored picture verdict) when its newest after picture's id (an
+  unsettled one counts) is not the task's mark there. What it posts is the verdict (`delivery/pr-pictures.ts`
+  `picturePlan`, `pictureNotes`, `noteLines`: a changed route's before and after, an after-only route's after, a
+  line for the routes that looked the same or never settled), a task with only a line to say posts it as text;
+  Linear's `ended` comment and the pass pull request's Pictures section read the same plan
+  (`decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`). Posts are detached (`void`, own
   catch, the client's own timeouts), one in flight per pass or task, and a failure folds into one Inbox item per
   pass or task (`pictures-to-slack:<id>`). A pass retries at its next push; a task's `retryTasks` runs at start-up,
   when Settings › Sharing is saved and every 15 minutes, and `catchUp` posts tasks done within `MISSED_AFTER_MS`. The

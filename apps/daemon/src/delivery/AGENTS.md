@@ -31,4 +31,5 @@
 - A claim refused for a base conflict sends the run to its merge step, no gate (`sendToMergeForClaim`, `base-conflict-proposals.ts`): `decisions/2026-11-30-a-claim-refused-for-a-base-conflict-sends-the-run-to-its-merge-step.md`.
 - `kept-files.ts` saves a worktree's only copies, verified, removing nothing; `worktree-save.ts` saves before removal.
 - Failed ship gate (`decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`): `gate-failure-action.ts` decides; `sendToFix` reopens the batch with one counted fix task (`gate-fix.ts`) and withdraws the card in one write; pass, copy and out-of-moves batches keep the card; SHIPPED and abandon run `clearGateFix`.
+- Pictures read the task's stored verdict through `pr-pictures.ts`, not its rows (`pictures/AGENTS.md`).
 - `pass-copy.ts`: `passCheckout`, a pass's copy once its batch has a worktree, else the project's checkout; `pass/AGENTS.md` says which calls use it.

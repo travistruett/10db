@@ -41,6 +41,7 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   copyAppCommand: { label: 'Copy App Command', section: General },
   appUrl: { label: 'App Address', section: PagesAndPictures },
   devLoginCommand: { label: 'Dev Login Command', section: PagesAndPictures },
+  readySelector: { label: 'Ready Selector', section: PagesAndPictures },
   previewCommand: { label: 'Preview Command', section: PagesAndPictures },
   appStartCommand: { label: 'App Start Command', section: PagesAndPictures },
   migrateCommand: { label: 'Migrate Command', section: PagesAndPictures },
