@@ -206,7 +206,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     guidance:
       'Check that nothing is removed or narrowed without its callers updated, and that nothing outside this repository breaks.',
     knowledge: [],
-    loudness: WatchpointLoudness.Ask,
+    loudness: WatchpointLoudness.Show,
     starter: 'contracts',
   },
   {
@@ -347,7 +347,7 @@ export const INITIAL_WATCHPOINTS: readonly Watchpoint[] = STARTER_WATCHPOINTS.fi
  * The starters' revision now. A list saved before revisions existed counts as revision 1; every save stamps the
  * current one, so a revision is applied to a list once and a builder's later choice is never undone by it.
  */
-export const STARTER_REVISION = 3;
+export const STARTER_REVISION = 4;
 
 /**
  * The starters as an earlier revision shipped them, for those whose loudness or guidance later changed. A builder's
@@ -407,6 +407,22 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
       question: null,
       guidance:
         'Check that every change is additive, that nothing is removed or narrowed, and that callers are updated.',
+      knowledge: [],
+      loudness: WatchpointLoudness.Ask,
+      starter: 'contracts',
+    },
+  },
+  {
+    since: 4,
+    was: {
+      key: 'contracts',
+      label: 'Contracts and API',
+      why: 'Other code and other people depend on these shapes, and a break reaches them late.',
+      globs: ['**/contracts/**', '**/*.proto', '**/openapi*.{yaml,json}', '**/schema.graphql'],
+      lines: [],
+      question: null,
+      guidance:
+        'Check that nothing is removed or narrowed without its callers updated, and that nothing outside this repository breaks.',
       knowledge: [],
       loudness: WatchpointLoudness.Ask,
       starter: 'contracts',
