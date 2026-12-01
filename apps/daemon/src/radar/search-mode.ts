@@ -14,9 +14,12 @@ import {
 export function searchModeOf(
   capabilities: Pick<AgentCapabilitiesDto, 'harness' | 'judge' | 'webSearch'>,
   kind: AccountKind,
+  /** The project's Web trust switch: Codex's search runs unjudged at OpenAI, so only this switch allows it. */
+  webSwitch: boolean,
 ): ResearchSearchMode {
   if (!capabilities.webSearch) return ResearchSearchMode.None;
-  if (capabilities.harness === Provider.Codex) return ResearchSearchMode.CodexLive;
+  if (capabilities.harness === Provider.Codex)
+    return webSwitch ? ResearchSearchMode.CodexLive : ResearchSearchMode.None;
   if (capabilities.judge !== JudgeKind.Native) return ResearchSearchMode.None;
   return kind === AccountKind.Bedrock ? ResearchSearchMode.FetchOnly : ResearchSearchMode.Web;
 }

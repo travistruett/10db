@@ -85,7 +85,8 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
     const projects = run.projectIds.map((id) => getProject(state.db, id));
     const first = getProject(state.db, conv.projectId);
     const capabilities = capabilitiesOf(launch.account, launch.modelId);
-    const mode = searchModeOf(capabilities, launch.account.kind);
+    const switches = trustSwitchesFor(state.db, first.id, warnInvalidTrust(deps.log));
+    const mode = searchModeOf(capabilities, launch.account.kind, switches.web);
     const ending = new AbortController();
     const prepared =
       deps.prepare === undefined
@@ -130,7 +131,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
         checkout: launch.cwd,
         gateCommand: first.gateCommand,
         liveSystems: [],
-        switches: trustSwitchesFor(state.db, first.id, warnInvalidTrust(deps.log)),
+        switches,
         grants: [],
         yourMcpServers: [],
         claudeConnectors: false,
