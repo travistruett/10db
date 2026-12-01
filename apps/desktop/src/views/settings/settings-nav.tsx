@@ -12,6 +12,7 @@ import {
   IconColumns,
   IconCoin,
   IconCpu,
+  IconRadar2,
   IconDevices,
   IconDeviceDesktop,
   IconDownload,
@@ -83,6 +84,7 @@ const SECTION_ICON: Readonly<Record<SettingsSectionKey, typeof IconSettings>> = 
   [SettingsSectionKey.Playbook]: IconPlaylist,
   [SettingsSectionKey.Decisions]: IconBolt,
   [SettingsSectionKey.Models]: IconCpu,
+  [SettingsSectionKey.Radar]: IconRadar2,
 };
 
 const SCOPE_OPTIONS = [

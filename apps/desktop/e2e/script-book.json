@@ -918,6 +918,57 @@
       }
     ]
   ],
+  "Chat: New Topic draft": [
+    [
+      {
+        "do": "mcp",
+        "tool": "update_topic_draft",
+        "args": { "fields": { "objective": "Lane prompts stay short and cheap" } }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Radar run: Lane prompts stay short and cheap": [
+    [
+      {
+        "do": "mcp",
+        "tool": "file_report",
+        "args": {
+          "brief": "Nothing new this week except one release note worth watching.",
+          "findings": [
+            {
+              "verdict": "watch",
+              "title": "Watch the next Claude Code release for prompt trimming",
+              "lenses": ["cost"],
+              "size": "small",
+              "confidence": "medium",
+              "whatChanged": "The release notes hint at a shorter default prompt.",
+              "whereItTouches": "The lane profile in `src/login.ts` sets its own prompt.",
+              "ifYouDo": "Lanes could start cheaper once it ships.",
+              "ifYouDont": "Lanes keep their current prompt size.",
+              "nextStep": "Read the next release's notes for the change.",
+              "evidencePaths": ["src/login.ts"],
+              "sources": [
+                {
+                  "url": "https://example.com/claude-code/changelog",
+                  "title": "Claude Code changelog",
+                  "kind": "primary",
+                  "date": "2026-11-27"
+                }
+              ]
+            }
+          ],
+          "claims": [],
+          "setAside": []
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: Radar run: Should the lane profile list fewer entries?": [
     [
       {

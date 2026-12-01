@@ -163,7 +163,8 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         sink.consumed(event.uuids);
         return;
       case 'usage':
-        // A chat keeps its session's totals from the turn's result alone.
+        // A chat keeps its session's totals from the turn's result alone; an owner that caps spend hears each rise.
+        deps.launch.usage?.(event);
         return;
       case 'turn_complete':
         // What streamed with no `message` to finish it is kept, so no turn end loses text.

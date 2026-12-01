@@ -1,0 +1,48 @@
+/* A brief value that edits in place: the value is a button, and its pencil shows on hover or focus. */
+.value {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 6px;
+  margin-inline: -6px;
+  border-radius: var(--mantine-radius-sm);
+  text-align: left;
+  color: var(--mantine-color-bright);
+  font-size: var(--mantine-font-size-sm);
+  background: transparent;
+  border: 0;
+  cursor: text;
+}
+
+.value:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.value:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pencil {
+  flex: none;
+  margin-top: 3px;
+  color: var(--mantine-color-dimmed);
+  opacity: 0;
+}
+
+.value:hover .pencil,
+.value:focus-visible .pencil {
+  opacity: 1;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
+}

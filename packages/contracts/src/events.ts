@@ -140,6 +140,8 @@ export const EventType = {
   ResearchRunChanged: 'research.run_changed',
   /** A Radar finding was triaged (`ResearchFindingChangedData`). */
   ResearchFindingChanged: 'research.finding_changed',
+  /** A Radar topic was saved, edited, paused, run or deleted (`ResearchTopicChangedData`). */
+  ResearchTopicChanged: 'research.topic_changed',
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 

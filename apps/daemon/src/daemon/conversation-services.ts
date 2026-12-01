@@ -145,6 +145,8 @@ export function createConversationServices(deps: {
       return planOfConversation(state.db, id) !== null;
     },
     getConversation(id) {
+      // A Radar run's session is shown read-only on its report, so its state is readable though it takes nothing.
+      if (known(id).ownerKind === ConversationOwnerKind.Radar) return engine.view(id);
       return engine.view(explore(id));
     },
     conversationItems(id, afterSeq) {
@@ -161,6 +163,8 @@ export function createConversationServices(deps: {
       };
     },
     conversationLive(id) {
+      if (known(id).ownerKind === ConversationOwnerKind.Radar)
+        return { ...engine.live(id), waitingForFolder: false };
       const owner = ownerOf(id);
       if (owner.kind === 'task') return deps.laneLive.live(id);
       return {

@@ -254,3 +254,13 @@ these stores. Add a line here when a migration adds or changes a store.
   `reopen_when`, `acted_at`). Links stay when a finding is reopened. `fileResearchReport` stores the report, its
   findings and the `filed` state in one write; `triageResearchFinding` moves an open or discussing finding once
   and a second action is a `ConflictError`; both emit `research.run_changed` and `research.finding_changed`.
+- Radar topics (`store/research-topics.ts`, `store/radar-settings.ts`): `research_topics` holds a standing question: its
+  `state` (`draft`, `active`, `paused`), name, objective, the projects it reads (`{ all: true }` or ids) and the
+  measures, reads, exclusions and sources as JSON, its `rhythm` (null while a draft), the optional account, token cap
+  and tell-me override, `next_due_at` (null for a draft or a paused topic) and the `chat_id` of the New Topic
+  conversation that fills a draft. `research_runs.topic_id` links a run to its topic; deleting a topic clears it
+  (`deleteResearchTopic` does so in the same write) and keeps the run. `saveResearchTopic` refuses a draft with no
+  objective, projects or rhythm by name. A topic's last run, acted-on count and history (the last filed report's
+  claims, open Watch findings, `not_doing` findings) are read from its runs, not stored. Settings › Radar is the app
+  setting `radar`, read through `RadarSettingsDto` with the defaults when missing. Topic writes emit
+  `research.topic_changed`.
