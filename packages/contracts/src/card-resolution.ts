@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { BatchId, PrincipleId, ProjectId, ProposalId, TaskId, WorkstreamId } from './ids';
+import {
+  BatchId,
+  PrincipleId,
+  ProjectId,
+  ProposalId,
+  ResearchRunId,
+  TaskId,
+  WorkstreamId,
+} from './ids';
 
 /**
  * The `detail` key of a flag that reports a failed action. It says what makes the card stale, so 10db
@@ -63,6 +71,8 @@ export const CardOpens = z.discriminatedUnion('to', [
   z.object({ to: z.literal('settings'), section: z.string().min(1), label: z.string().min(1) }),
   /** A file or folder on this Mac. */
   z.object({ to: z.literal('path'), path: z.string().startsWith('/'), label: z.string().min(1) }),
+  /** A Radar report, by its run. */
+  z.object({ to: z.literal('radar_report'), runId: ResearchRunId, label: z.string().min(1) }),
 ]);
 export type CardOpens = z.infer<typeof CardOpens>;
 
