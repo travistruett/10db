@@ -63,5 +63,7 @@ export function landedRoute(
     return null;
   }
   if (parsed.origin !== appUrl) return null;
-  return keptRoute(areaRoutes, parsed.pathname + parsed.search);
+  // An app that redirects to a trailing slash (Next's trailingSlash) is still on the same page.
+  const path = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/$/, '') : parsed.pathname;
+  return keptRoute(areaRoutes, path + parsed.search);
 }

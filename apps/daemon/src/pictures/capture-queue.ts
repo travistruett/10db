@@ -171,9 +171,20 @@ function ask(queue: CaptureQueue, request: CaptureRequest): CaptureStep {
     (loading !== null && sameAsk(loading, request))
   )
     return step(queue);
-  // A before has a deadline: a story that loads gives way, and runs again right after it.
-  if (isBefore(request) && loading !== null && isStory(loading))
-    return step({ ...queue, waiting: [loading, ...queue.waiting, request] }, true);
+  // A before has a deadline: a story that loads gives way, and runs again right after it, unless a
+  // newer one of its kind waits already: that one is the one to run.
+  if (isBefore(request) && loading !== null && isStory(loading)) {
+    const replaced = queue.waiting.some((r) => sameAsk(r, loading));
+    return step(
+      {
+        ...queue,
+        waiting: [...(replaced ? [] : [loading]), ...queue.waiting, request],
+      },
+      true,
+      null,
+      replaced ? [loading] : [],
+    );
+  }
   return step({ ...queue, waiting: [...queue.waiting, request] });
 }
 
@@ -195,7 +206,7 @@ export function captureStep(queue: CaptureQueue, event: CaptureEvent): CaptureSt
       return removing(
         queue,
         (r) => (isTurn(r) || isRehearsal(r)) && r.taskId === event.taskId,
-        () => false,
+        (r) => isRehearsal(r) && r.taskId === event.taskId,
       );
     case 'taken_out':
       return removing(queue, (r) => r.taskId === event.taskId, undefined, {

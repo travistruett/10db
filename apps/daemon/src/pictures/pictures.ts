@@ -557,8 +557,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const replay = replayWaiters.get(request);
     if (replay !== undefined) {
       replayWaiters.delete(request);
+      // A replay the closing queue refused keeps nothing: start-up's catch-up asks it again.
       replay.end(
-        key === StoryFailure.Superseded ? { kind: 'superseded' } : { kind: 'failed', why: key },
+        key === StoryFailure.Superseded || queue.closed
+          ? { kind: 'superseded' }
+          : { kind: 'failed', why: key },
       );
       return;
     }
@@ -2136,10 +2139,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
         apply({ kind: 'turn_started', taskId: taskId.data });
       apply({ kind: 'lane_idle', taskId: taskId.data });
     },
-    // A lane whose session ended runs nothing more on its page: its rehearsals are dropped.
+    // A lane whose session ended runs nothing more on its page: its rehearsals are dropped and the
+    // notes nobody will read are cleared. An older session's end (a stalled one replaced by a live
+    // one) leaves the live session's rehearsal alone.
     [EventType.SessionEnded]: (event) => {
       const runId = WorkstreamId.safeParse(event.data['workstreamId']);
-      if (runId.success) apply({ kind: 'lane_idle', taskId: getWorkstream(db, runId.data).taskId });
+      if (!runId.success) return;
+      const run = getWorkstream(db, runId.data);
+      if (run.currentSessionId !== null && run.currentSessionId !== event.entityId) return;
+      apply({ kind: 'lane_idle', taskId: run.taskId });
+      storyNotes.delete(runId.data);
     },
     [EventType.PassPageReady]: (event) => {
       const passId = PassId.safeParse(event.entityId);
