@@ -69,8 +69,10 @@ export function installCommand(
   const leaveChecksumOut =
     mode === 'frozen'
       ? [
-          `lock=$(mktemp) && cp ${PNPM_LOCKFILE} "$lock" && trap 'cp "$lock" ${PNPM_LOCKFILE}' EXIT &&`,
-          `{ grep -v '^pnpmfileChecksum:' "$lock" > ${PNPM_LOCKFILE}; true; };`,
+          // The copy of the lockfile lives in `node_modules`, which git ignores and the install may write.
+          `mkdir -p node_modules && lock=node_modules/.10db-lockfile && cp ${PNPM_LOCKFILE} "$lock" &&`,
+          `trap 'cp "$lock" ${PNPM_LOCKFILE}; rm -f "$lock"' EXIT &&`,
+          `{ grep -v '^pnpmfileChecksum:' "$lock" > ${PNPM_LOCKFILE}; true; } &&`,
         ]
       : [];
   return [
