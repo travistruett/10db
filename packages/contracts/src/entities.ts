@@ -508,6 +508,46 @@ export const DEFAULT_WORKTREE_SEED = ['node_modules'] as const;
 
 const WorktreeSeed = z.array(WorktreeSeedName).max(32);
 
+/** Characters that would make a generated path a pattern or an escape: paths are literal. */
+const GENERATED_PATH_FORBIDDEN = /[\\*?[\]{}!]|\0/;
+
+/**
+ * A file or folder of the repository that a command makes and a base merge takes from the base's
+ * side: a POSIX path relative to the repository root. A trailing `/` names a folder and everything
+ * under it. No glob characters, no `..` or `.git` component.
+ */
+export const GeneratedPath = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine(
+    (p) =>
+      !p.startsWith('/') &&
+      !GENERATED_PATH_FORBIDDEN.test(p) &&
+      !p.split('/').some((part, i, parts) => {
+        const last = i === parts.length - 1;
+        return (
+          (part === '' && !(last && p.endsWith('/') && parts.length > 1)) ||
+          ['.', '..', '.git'].includes(part)
+        );
+      }),
+    {
+      message:
+        'Name a file or a folder ending in /, relative to the repository: no leading /, "..", ".git", empty parts or pattern characters',
+    },
+  );
+export type GeneratedPath = z.infer<typeof GeneratedPath>;
+
+/** The refusal for generated paths with no command to rebuild them. */
+export const GENERATED_PATHS_NEED_COMMAND =
+  'Generated paths need a regenerate command: set the command that rebuilds them';
+
+/** The refusal for a regenerate command with no generated paths to rebuild. */
+export const REGENERATE_NEEDS_PATHS =
+  'A regenerate command needs generated paths: list the files or folders it makes';
+
+const GeneratedPaths = z.array(GeneratedPath).max(32);
+
 /**
  * The area and hazard names whose tasks are proposed a separate copy unless a project says
  * otherwise: the stock hazards every project has. A project adds its own, such as `contracts`.
@@ -553,6 +593,13 @@ export const ProjectInput = z
      * a gate command.
      */
     precheckCommand: z.string().min(1).nullable().default(null),
+    /**
+     * Files and folders (ending in `/`) a command makes. A base merge takes their conflicts from the
+     * base's side and rebuilds them with `regenerateCommand` once the merge step has resolved the rest.
+     */
+    generatedPaths: GeneratedPaths.default(() => []),
+    /** Rebuilds `generatedPaths` under the gate's sandbox; set together with them. */
+    regenerateCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable().default(null),
     areas: z.array(AreaDef).min(1),
     hazards: z.array(HazardDef).default(() => [...DEFAULT_HAZARDS]),
     maxLanes: z.int().min(1).max(16).default(2),
@@ -641,6 +688,14 @@ export const ProjectInput = z
   .refine((p) => p.precheckCommand === null || p.gateCommand !== null, {
     message: PRECHECK_NEEDS_GATE,
     path: ['precheckCommand'],
+  })
+  .refine((p) => p.generatedPaths.length === 0 || p.regenerateCommand !== null, {
+    message: GENERATED_PATHS_NEED_COMMAND,
+    path: ['regenerateCommand'],
+  })
+  .refine((p) => p.regenerateCommand === null || p.generatedPaths.length > 0, {
+    message: REGENERATE_NEEDS_PATHS,
+    path: ['generatedPaths'],
   })
   .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
@@ -750,6 +805,10 @@ export const ProjectDto = z.object({
   changedCheckCommand: z.string().nullable(),
   /** Runs in place of the gate when the base has required checks; null keeps the gate. */
   precheckCommand: z.string().nullable(),
+  /** Files and folders a base merge takes from the base's side; empty when the project has none. */
+  generatedPaths: z.array(z.string()),
+  /** Rebuilds `generatedPaths` after the merge step; set whenever they are. */
+  regenerateCommand: z.string().nullable(),
   areas: z.array(AreaDef),
   hazards: z.array(HazardDef),
   maxLanes: z.int(),
@@ -883,6 +942,10 @@ export const ProjectPatch = z
     changedCheckCommand: z.string().min(1).nullable(),
     /** Refused while the project (after this patch) has no gate command. */
     precheckCommand: z.string().min(1).nullable(),
+    /** Replaces the generated paths; refused without a regenerate command. */
+    generatedPaths: GeneratedPaths,
+    /** Rebuilds the generated paths under the gate's sandbox; null forgets it, and the paths with it only if sent too. */
+    regenerateCommand: z.string().min(1).max(PROJECT_COMMAND_MAX_CHARS).nullable(),
     maxLanes: z.int().min(1).max(16),
     handoffPct: z.int().min(5).max(95),
     nudgePct: z.int().min(6).max(98),
@@ -958,6 +1021,22 @@ export const ProjectPatch = z
   })
   .partial()
   .refine((p) => Object.keys(p).length > 0, { message: 'Change at least one field' })
+  .refine(
+    (p) =>
+      p.generatedPaths === undefined ||
+      p.regenerateCommand === undefined ||
+      p.generatedPaths.length === 0 ||
+      p.regenerateCommand !== null,
+    { message: GENERATED_PATHS_NEED_COMMAND, path: ['regenerateCommand'] },
+  )
+  .refine(
+    (p) =>
+      p.generatedPaths === undefined ||
+      p.regenerateCommand === undefined ||
+      p.regenerateCommand === null ||
+      p.generatedPaths.length > 0,
+    { message: REGENERATE_NEEDS_PATHS, path: ['generatedPaths'] },
+  )
   .refine((p) => atMostOneCatchAll(p.areas), { message: ONE_CATCH_ALL, path: ['areas'] })
   .superRefine((p, ctx) => {
     checkAreaRoles(p.areas, ctx);

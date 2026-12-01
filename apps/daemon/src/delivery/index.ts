@@ -97,7 +97,7 @@ export { hasOpenWaitCard, raiseWaitCard, withdrawWaitCards } from './copy-landin
 export { attributeFolderEdits } from './folder-edits';
 export { afterPassLanding } from './pass-landed';
 export { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from './pass-follow-on';
-export { generatedIn } from './worktree-generated';
+export { generatedFor } from './worktree-generated';
 export { subscribeShipTrigger } from './trigger';
 export { createPrWatch, subscribePrWatch, type PrWatch } from './pr-watch';
 export { createCiStopAnswers } from './ci-stop';

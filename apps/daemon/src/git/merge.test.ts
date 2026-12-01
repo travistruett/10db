@@ -662,6 +662,36 @@ describe('mergeIntoBranch', () => {
         expect(existsSync(join(repo.path, 'packages/db/drizzle/0001_own.sql'))).toBe(false);
         expect(read('packages/db/drizzle/0001_theirs.sql')).toBe('theirs\n');
       });
+
+      it('takes a generated file too big to merge from the base whole and marks the small file beside it', async () => {
+        const entries = (tag: string) =>
+          JSON.stringify(Array.from({ length: 60_000 }, (_, i) => `${tag}-${String(i)}-padding`));
+        seed({
+          'api/schema.json': entries('seed'),
+          'src/schema.ts': 'export const a = 1;\n',
+        });
+        commitFiles(
+          { 'api/schema.json': entries('own'), 'src/schema.ts': 'export const a = 2;\n' },
+          'own',
+        );
+        const base = onMain(
+          { 'api/schema.json': entries('theirs'), 'src/schema.ts': 'export const a = 3;\n' },
+          'theirs',
+        );
+        expect(entries('own').length).toBeGreaterThan(1_000_000);
+
+        // Without the path declared the big file keeps the whole merge out.
+        expect(await merge(MARKING)).toMatchObject({ kind: 'conflict' });
+
+        const merged = await merge({ generated: ['api/schema.json'], leaveMarkers: true });
+        if (merged.kind !== 'merged') throw new Error(`expected a merge, got ${merged.kind}`);
+        expect(merged.marked).toEqual(['src/schema.ts']);
+        expect(merged.regenerate).toEqual([{ dir: 'api/schema.json', dropped: [] }]);
+        expect(read('api/schema.json')).toBe(entries('theirs'));
+        expect(read('src/schema.ts')).toContain('<<<<<<< ');
+        expect(rawGit('log', '-1', '--format=%P')).toContain(base);
+        expect(rawGit('status', '--porcelain', '--untracked-files=all')).toBe('');
+      });
     });
   });
 

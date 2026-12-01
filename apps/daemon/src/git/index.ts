@@ -13,6 +13,7 @@ export {
   isInsideClaudeCodeBookkeeping,
 } from './claude-code-bookkeeping';
 export { gitDirTails } from './git-dirs';
+export { within } from './generated-path';
 export {
   gitHousekeepingAt,
   isGitHousekeeping,

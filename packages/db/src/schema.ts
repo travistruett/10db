@@ -304,6 +304,13 @@ export const projects = sqliteTable('projects', {
   changedCheckCommand: text('changed_check_command'),
   /** Runs in place of the gate when the base has required checks; set only with a gate command. */
   precheckCommand: text('precheck_command'),
+  /** Files and folders (ending in `/`) a command makes; a base merge takes their conflicts from the base. */
+  generatedPaths: text('generated_paths', { mode: 'json' })
+    .$type<string[]>()
+    .notNull()
+    .default(sql`'[]'`),
+  /** Rebuilds `generated_paths` under the gate's sandbox; set exactly when they are. */
+  regenerateCommand: text('regenerate_command'),
   areas: text('areas', { mode: 'json' }).$type<AreaDef[]>().notNull(),
   hazards: text('hazards', { mode: 'json' }).$type<HazardDef[]>().notNull(),
   maxLanes: integer('max_lanes').notNull(),

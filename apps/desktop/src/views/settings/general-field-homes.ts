@@ -16,6 +16,8 @@ export const FIELD_HOMES: Readonly<Record<keyof GeneralValues, FieldHome>> = {
   gateCommand: { label: 'Gate Command', section: General },
   changedCheckCommand: { label: 'Check After Each Step', section: General },
   precheckCommand: { label: 'Pre-Check Command', section: General },
+  generatedPaths: { label: 'Generated Paths', section: General },
+  regenerateCommand: { label: 'Regenerate Command', section: General },
   maxLanes: { label: 'Most Tasks at Once', section: General },
   handoffPct: { label: 'Fresh Session', section: General },
   nudgePct: { label: 'Firm Reminder', section: General },
