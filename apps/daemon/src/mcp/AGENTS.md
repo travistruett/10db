@@ -5,6 +5,20 @@
   `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left
   uncommitted (`runner/claim-yield.ts` `claimedChanges`), and a failed Commit Directly run's take-out leaves
   it in Your folder and names it (`runner/lane-take-out.ts`).
+- `restore_committed { opId, paths }` (`mcp/restore-committed.ts`,
+  `decisions/2026-12-01-a-lane-undoes-its-own-hazard-change-through-the-daemon.md`) puts hazard files of the
+  lane's checkout back as last committed, with no claim: from the lane branch's tip on a Commit Directly run,
+  else HEAD, through `Git.restoreFiles` (repo lock, re-hashed against `hashOnDisk`, never through a link or
+  over a directory, a file the commit lacks removed). Each path is refused, in the result, when it is not
+  exactly one repo-relative file (`resolveInRepoReadings`, a `.git` part), is in no hazard (`classifyPath`), is
+  in the task's start-dirt record (dirty at start, left, or handed with a claim), has a hazard another
+  workstream in the same checkout holds (`claimHolder` with `claimScopeOf` and `copyHazardNames`), is a secret
+  (`secretPaths`), or is not in `changedPaths` (unchanged, ignored, or a folder). It refuses what it can tell
+  is not the run's own; it can't tell a hand edit or a stray write made after the task started by a writer
+  holding no claim in a shared checkout. A read-only step and a Workbench pass page (its work is at its
+  page's ref, not HEAD) are refused with an error. The hazard deny in `guard/judge.ts` (outside a pass), the
+  `git restore`/`git checkout` deny in `guard/git-rules.ts` and the migrations base's `uncommitted`
+  instruction (`delivery/migrations-base.ts`, naming only the hazard files) name the tool.
 - Which lane tools load up front (`docs/architecture/research/2026-11-29-lane-starting-context.md`): the Claude
   server config keeps `alwaysLoad: true` (`sessions/claude-session.ts`), which loads every tool and makes the
   first turn wait for the server. Every lane tool outside `ALWAYS_LOADED_LANE_TOOLS` (`server.ts`) is listed

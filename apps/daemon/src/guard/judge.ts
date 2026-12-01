@@ -217,8 +217,13 @@ function judgeRelative(input: GuardInput, rel: string): GuardVerdict {
     );
   const missingHazard = hit.hazards.find((h) => !claimed(input, ClaimKind.Hazard, h));
   if (missingHazard) {
+    // A pass's page keeps its work at its own ref, which the restore tool can't read as committed.
+    const undo =
+      input.inPass === undefined
+        ? ` To undo your own change to it instead, call ${McpToolName.RestoreCommitted} with its path.`
+        : '';
     return deny(
-      `${rel} is in the "${missingHazard}" hazard. Call the request_claim tool with kind "hazard" and name "${missingHazard}" first.`,
+      `${rel} is in the "${missingHazard}" hazard. Call the request_claim tool with kind "hazard" and name "${missingHazard}" first.${undo}`,
     );
   }
   if (hit.hazards.length > 0) return ALLOW;
