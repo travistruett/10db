@@ -144,7 +144,7 @@ export const RoutePictureVerdict = z.object({
   beforeId: TaskScreenId.nullable(),
   /** The route's newest after in that viewport and theme. */
   afterId: TaskScreenId,
-  /** Why `after_only` or `unsettled`, or `changed` for a page that grew taller; a short sentence with no full stop. */
+  /** Why `after_only` or `unsettled`, or `changed` for a page that grew taller or whose text alone changed; a short sentence with no full stop. */
   reason: z.string().nullable(),
   /** The differing pixels left once motion was set aside, and the clusters of them that count. */
   pixels: z.int().min(0),

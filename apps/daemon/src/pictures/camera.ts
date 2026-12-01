@@ -54,7 +54,19 @@ export interface Shot {
   readonly settleReason: SettleReason | null;
   /** The grid cells (`picture-diff.ts`) whose pixels moved by themselves while the shot settled. */
   readonly motionCells: readonly number[];
+  /**
+   * The whole page as a PNG, taken just after the settled viewport shot, when the shot asked for it
+   * (`ShootInput.keepPage`) and the page is at most `FULL_PAGE_MAX_HEIGHT` high; null otherwise.
+   */
+  readonly fullPng: Uint8Array | null;
+  /** The page's aria snapshot, capped at `ARIA_TEXT_MAX_BYTES`, when the shot asked for it; null otherwise. */
+  readonly ariaText: string | null;
 }
+
+/** The tallest page kept whole; a taller one, an endless list among them, keeps its viewport shot only. */
+export const FULL_PAGE_MAX_HEIGHT = 8_000;
+/** The longest aria snapshot kept, in bytes. */
+export const ARIA_TEXT_MAX_BYTES = 200_000;
 
 export interface ShootInput {
   readonly appUrl: AppUrl;
@@ -71,6 +83,8 @@ export interface ShootInput {
   readonly readySelector?: string | null;
   /** How long the page gets to become ready after it loads, before it is shot unsettled; a default when absent. */
   readonly settleMs?: number;
+  /** Also keep the whole page and its aria snapshot (`Shot.fullPng`, `Shot.ariaText`): a before or an after asks for them. */
+  readonly keepPage?: boolean;
   /** The page's date: it reads this one all through the shot, so relative times match between shots. Absent: the real one. */
   readonly fixedTime?: Date;
   readonly signal: AbortSignal;
@@ -143,6 +157,8 @@ export function refusedCamera(problem: string): PageCamera {
       settled: false,
       settleReason: null,
       motionCells: [],
+      fullPng: null,
+      ariaText: null,
     });
   return {
     shoot: refused,

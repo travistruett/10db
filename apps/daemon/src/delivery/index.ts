@@ -63,7 +63,16 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
-export { noteLines, pageScreensOf, pictureNotes, picturePlan } from './pr-pictures';
+export {
+  MAX_POSTED_IMAGES,
+  imagePath,
+  noteLines,
+  pageScreensOf,
+  pictureNotes,
+  picturePlan,
+  postedImages,
+  type PostedImage,
+} from './pr-pictures';
 export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
 export {
   answerPassRetargetCard,

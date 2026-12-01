@@ -5,6 +5,7 @@ import {
   type TaskScreenId,
 } from '@10db/contracts';
 import type { TaskScreenRow } from '@10db/db';
+import { ariaWords } from './aria-caption';
 import { comparePictures, decodePicture } from './picture-diff';
 
 // What a task's pictures came to, route by route, made once when its after capture ends (spec
@@ -21,10 +22,38 @@ export interface TaskVerdicts {
 /** Reads a stored picture's file; throws when it is gone. */
 export type PictureReader = (storedPath: string) => Uint8Array;
 
-const sameLook = (a: TaskScreenRow, b: TaskScreenRow): boolean =>
+export const sameLook = (
+  a: Pick<TaskScreenRow, 'viewport' | 'theme'>,
+  b: Pick<TaskScreenRow, 'viewport' | 'theme'>,
+): boolean =>
   a.viewport.width === b.viewport.width &&
   a.viewport.height === b.viewport.height &&
   a.theme === b.theme;
+
+/**
+ * A route's first settled before and its settled after of one look (a viewport and theme), for the afters
+ * shot since `since`: what is compared, null when it has either missing. Within a capture and its retry, a
+ * settled after beats a newer one that was not.
+ */
+export function lookPair(
+  rows: readonly TaskScreenRow[],
+  route: string,
+  look: Pick<TaskScreenRow, 'viewport' | 'theme'>,
+  since = '',
+): { readonly before: TaskScreenRow; readonly after: TaskScreenRow } | null {
+  const same = rows.filter((r) => r.route === route && sameLook(r, look));
+  const after = same.findLast(
+    (r) => r.kind === ScreenKind.After && r.settled && r.createdAt >= since,
+  );
+  const before = same.find((r) => r.kind === ScreenKind.Before && r.settled);
+  return before === undefined || after === undefined ? null : { before, after };
+}
+
+/** Whether the words of a settled before and after differ (a change that words nothing is none); false when either was kept without its text. */
+export const textChanged = (before: TaskScreenRow, after: TaskScreenRow): boolean =>
+  before.ariaText !== null &&
+  after.ariaText !== null &&
+  ariaWords(before.ariaText, after.ariaText).length > 0;
 
 /**
  * The verdicts of a task's before and after rows (oldest first, settled or not), for the routes shot since
@@ -98,7 +127,12 @@ function compared(
   ) => RoutePictureVerdict,
   read: PictureReader,
 ): RoutePictureVerdict {
-  if (before.sha256 === after.sha256) return verdict(PictureVerdict.Same, before.id, null);
+  // A change in the words with none in the pixels is still a change.
+  const words = textChanged(before, after);
+  const wordsOnly = (pixels = 0): RoutePictureVerdict =>
+    verdict(PictureVerdict.Changed, before.id, 'its text changed', pixels, 0);
+  if (before.sha256 === after.sha256)
+    return words ? wordsOnly() : verdict(PictureVerdict.Same, before.id, null);
   let decodedAfter;
   try {
     decodedAfter = decodePicture(read(after.storedPath));
@@ -113,7 +147,9 @@ function compared(
     );
     switch (result.kind) {
       case 'same':
-        return verdict(PictureVerdict.Same, before.id, null, result.pixels);
+        return words
+          ? wordsOnly(result.pixels)
+          : verdict(PictureVerdict.Same, before.id, null, result.pixels);
       case 'resized':
         return verdict(PictureVerdict.Changed, before.id, 'the page changed size');
       case 'changed':

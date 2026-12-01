@@ -151,3 +151,47 @@ export function comparePictures(
   const pixels = changed.reduce((sum, c) => sum + c, 0);
   return clusters.length === 0 ? { kind: 'same', pixels } : { kind: 'changed', pixels, clusters };
 }
+
+/** A picture drawn onto a canvas of another size, the rest filled with a colour no page uses. */
+function paddedTo(picture: DecodedPicture, width: number, height: number): DecodedPicture {
+  if (picture.width === width && picture.height === height) return picture;
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 255;
+    data[i + 2] = 255;
+    data[i + 3] = 255;
+  }
+  for (let y = 0; y < picture.height; y += 1)
+    data.set(
+      picture.data.subarray(y * picture.width * 4, (y + 1) * picture.width * 4),
+      y * width * 4,
+    );
+  return { width, height, data };
+}
+
+/** What comparing two whole pages found, on the canvas that holds the taller and the wider of them. */
+export interface PageComparison {
+  readonly width: number;
+  readonly height: number;
+  readonly clusters: readonly Cluster[];
+}
+
+/**
+ * Compares two whole-page pictures of any size: the smaller is padded to the canvas holding both, and the
+ * padding counts as changed, so a page that grew or shrank shows where. The cells the shots' motion names
+ * are ignored, as in `comparePictures`.
+ */
+export function comparePages(
+  before: DecodedPicture,
+  after: DecodedPicture,
+  motion: ReadonlySet<number>,
+): PageComparison {
+  const width = Math.max(before.width, after.width);
+  const height = Math.max(before.height, after.height);
+  const changed = changedPixels(
+    paddedTo(before, width, height),
+    paddedTo(after, width, height),
+    ignoreMaskOf(motion, width, height),
+  );
+  return { width, height, clusters: clusterChanges(changed, width, height) };
+}

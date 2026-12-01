@@ -70,9 +70,11 @@ export function writePicture(
 /** A picture taken, to keep for a task: its bytes and what it shows. */
 export type ScreenToKeep = Omit<
   NewTaskScreen,
-  'sha256' | 'size' | 'width' | 'height' | 'storedPath'
+  'sha256' | 'size' | 'width' | 'height' | 'storedPath' | 'fullSha256'
 > & {
   readonly png: Uint8Array;
+  /** The whole page, kept beside the viewport shot; absent or null for none. */
+  readonly fullPng?: Uint8Array | null;
 };
 
 /**
@@ -86,13 +88,23 @@ export function keepScreen(
 ): TaskScreenDto | null {
   const size = pngSize(screen.png);
   if (size === null) throw new InvalidError('The browser answered a picture that is not a PNG');
-  const { png, ...shown } = screen;
+  const { png, fullPng, ...shown } = screen;
   const file = writePicture(dataDir, png);
+  // A page that is not a whole PNG is left out: the viewport shot alone is still kept.
+  const full =
+    fullPng === undefined || fullPng === null || pngSize(fullPng) === null
+      ? null
+      : writePicture(dataDir, fullPng);
+  const unname = (): void => {
+    removeUnnamed(state.db, dataDir, file.sha256);
+    if (full !== null) removeUnnamed(state.db, dataDir, full.sha256);
+  };
   let kept: TaskScreenDto | null;
   try {
     kept = state.write((ctx) =>
       insertTaskScreen(ctx, {
         ...shown,
+        fullSha256: full?.sha256 ?? null,
         sha256: file.sha256,
         size: png.length,
         width: size.width,
@@ -101,10 +113,10 @@ export function keepScreen(
       }),
     );
   } catch (error) {
-    removeUnnamed(state.db, dataDir, file.sha256);
+    unname();
     throw error;
   }
-  if (kept === null) removeUnnamed(state.db, dataDir, file.sha256);
+  if (kept === null) unname();
   return kept;
 }
 

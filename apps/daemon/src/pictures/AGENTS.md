@@ -190,3 +190,16 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   `page.screenshot({ clip, scale: 'device' })` of that box padded by 8 px at a device scale factor of 2 was
   that element, 632 by 152 pixels for a 316 by 76 clip; `css=text=Delete` is a CSS syntax error, not a text
   match.
+- The composite (`decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`): a
+  before or after shot (`ShootInput.keepPage`) also keeps the whole page (`Shot.fullPng`, at most 8,000 px high) and
+  its aria snapshot (`Shot.ariaText`) in `task_screens.full_sha256` and `aria_text`. When the verdict is made, a
+  `changed` route is compared whole (`comparePages`, the shorter padded and the padding counted), `planCrop` picks the
+  part shown, `aria-caption.ts` words the first one or two text changes (scanned whole by the outbound scan, then cut
+  to 120 characters), and `composite.ts` draws it through `drawHtml` (`composite-html.ts`: `data:` images, no
+  script). The draw starts only when no before waits (`untilNoBefore`, at most 15 s), and the verdict is stored with
+  its composites (`task_picture_composites`) in one write, so a destination never sees one without the other;
+  `composing` holds `onAfterCapture` and `outlook` back meanwhile. A draw that fails leaves the route to its raw pair.
+  The same change in several looks of a route is drawn once for the first (`alsoIn`). A text change with no pixel
+  cluster makes the verdict `changed` (`its text changed`). Known limit: an app that scrolls an inner container has
+  a full page equal to its viewport. Measured live (headless shell, 2 x 10 MB PNGs as `data:` URLs, 2916 x 2096): a
+  draw took about 1.1 s.
