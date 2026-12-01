@@ -1081,6 +1081,14 @@ export const TaskInput = z.object({
 export type TaskInput = z.input<typeof TaskInput>;
 export type TaskConfig = z.output<typeof TaskInput>;
 
+/**
+ * What a create request carries: a `TaskInput` whose areas may be left out or empty. The daemon fills
+ * them (the judge's pick, else the project's catch-all) before the task is stored, so a stored task
+ * always has at least one.
+ */
+export const NewTaskInput = TaskInput.extend({ areas: z.array(Name).default(() => []) });
+export type NewTaskInput = z.input<typeof NewTaskInput>;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,

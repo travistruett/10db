@@ -37,7 +37,7 @@ export function sizingState(text: SizingText, goalTitle: string | null): string 
     `Task: ${text.title}`,
     text.description,
     `Acceptance criteria:\n${criteria}`,
-    `Areas: ${text.areas.join(', ')}`,
+    ...(text.areas.length === 0 ? [] : [`Areas: ${text.areas.join(', ')}`]),
     ...(goalTitle === null ? [] : [`Goal: ${goalTitle}`]),
   ].join('\n\n');
   return [
