@@ -295,10 +295,10 @@ const goalsRoute = createRoute({
   },
   component: GoalsPage,
 });
-/** Radar's search: the page's project filter, and the task whose drawer is open over the report. */
-function radarSearch(search: Record<string, unknown>): { project?: ProjectId; task?: TaskId } {
+/** Radar's search: the task whose drawer is open over the report. */
+function radarSearch(search: Record<string, unknown>): { task?: TaskId } {
   const task = TaskId.safeParse(search['task']);
-  return { ...projectFilter(search), ...(task.success ? { task: task.data } : {}) };
+  return task.success ? { task: task.data } : {};
 }
 const radarRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -313,7 +313,7 @@ const radarRunRoute = createRoute({
   component: RadarRunPage,
 });
 // New Topic starts from a one-off report's input and projects when `from` names it (Track This), or from a
-// starter's brief when `starter` names one.
+// starter's brief when `starter` names one; `project` is the project a blank draft starts in.
 const radarNewTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/new',
@@ -333,7 +333,13 @@ const radarNewTopicRoute = createRoute({
 const radarTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/$topicId',
-  validateSearch: radarSearch,
+  // `starter` is the starter a draft was made from, for its header.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { task?: TaskId; starter?: TopicStarterId } => {
+    const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
+    return { ...radarSearch(search), ...(starter === undefined ? {} : { starter }) };
+  },
   component: RadarTopicPage,
 });
 const evalsRoute = createRoute({

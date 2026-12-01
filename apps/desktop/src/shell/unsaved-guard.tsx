@@ -1,13 +1,6 @@
 import { Button, Group, Modal } from '@mantine/core';
 import { useBlocker } from '@tanstack/react-router';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { DirtyReporters } from './dirty-reporters';
 
 /** What a view with edits in progress tells the frame, and how anything that would discard them asks first. */
@@ -41,30 +34,6 @@ const UnsavedGuardContext = createContext<UnsavedGuard>(NO_GUARD);
 /** The frame's guard; outside a frame there is nothing to ask, so every attempt goes ahead. */
 export function useUnsavedGuard(): UnsavedGuard {
   return useContext(UnsavedGuardContext);
-}
-
-/** The names of the views with unsaved edits, redrawn as they change. */
-export function useUnsavedLabels(): readonly string[] {
-  const { watchUnsaved } = useUnsavedGuard();
-  return useSyncExternalStore(watchUnsaved.subscribe, watchUnsaved.current);
-}
-
-/**
- * Reports a view's unsaved edits to the frame for as long as it is mounted. The returned function reports
- * at once, for a view that must be accurate in the same event as its own save.
- */
-export function useUnsavedReporter(label?: string): (dirty: boolean) => void {
-  const { setDirty } = useUnsavedGuard();
-  const [token] = useState(() => ({}));
-  useEffect(
-    () => () => {
-      setDirty(token, false);
-    },
-    [setDirty, token],
-  );
-  return (dirty) => {
-    setDirty(token, dirty, label);
-  };
 }
 
 /** Reports a view's unsaved edits to the frame for as long as it is mounted. */

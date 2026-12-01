@@ -173,12 +173,12 @@ export const TOPIC_STARTER_NAMES: Readonly<Record<TopicStarterId, string>> = {
   [TopicStarterId.ModelNews]: 'Model news',
 };
 
-/** `POST /radar/topics/draft`: a draft and the conversation that fills it. */
+/** `POST /radar/topics/draft`: a draft the builder fills in; it starts no conversation. */
 export const StartTopicDraftBody = z.strictObject({
   projects: ResearchProjects,
-  /** Track This passes the one-off run's input, so the conversation starts from it. */
+  /** Track This passes the one-off run's input; the draft's objective starts as its first 2,000 characters. */
   seedText: z.string().trim().min(1).max(100_000).optional(),
-  /** A starter fills the draft's brief; the conversation then confirms it instead of asking from scratch. */
+  /** A starter fills the draft's brief. */
   starter: z.enum(TopicStarterId).optional(),
 });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;
@@ -303,5 +303,5 @@ export const TOPIC_DRAFT_TOOL_DESCRIPTIONS: Readonly<Record<TopicDraftToolName, 
   [TopicDraftToolName.GetTopicDraft]:
     'Read the New Topic brief of this conversation as it stands (draftId is optional: it is the one linked to this chat), including every field the builder set by hand. Read it before you ask about a field, and never ask again about one that is filled.',
   [TopicDraftToolName.UpdateTopicDraft]:
-    "Write fields of this conversation's New Topic brief (draftId is optional) that the builder has answered: name, objective, projects, measures, reads, exclusions, sources (each an https url, primary or lead) and rhythm (a time of day, or every: on_release with a release naming a GitHub repository or an npm package, the smallest step that counts, any, minor or major, how often it is checked, daily or weekly with a weekday, and the time of day). Send only the fields that changed. Call it after each answer so the brief beside the conversation fills in as you go.",
+    "Write fields of this conversation's New Topic brief (draftId is optional) that the builder has agreed to: name, objective, projects, measures, reads, exclusions, sources (each an https url, primary or lead) and rhythm (a time of day, or every: on_release with a release naming a GitHub repository or an npm package, the smallest step that counts, any, minor or major, how often it is checked, daily or weekly with a weekday, and the time of day). Send only the fields that changed, and only after the builder has agreed to them in this conversation; a suggestion is made in your reply, not written to the form.",
 };

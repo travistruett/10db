@@ -1,14 +1,9 @@
 import { RESEARCH_INPUT_MAX, type ProjectViewDto, type ResearchRunDto } from '@10db/contracts';
-import { Box, Button, Group, MultiSelect, Stack, Text, Textarea, Tooltip } from '@mantine/core';
+import { Box, Button, Group, Text, Textarea, Tooltip } from '@mantine/core';
 import type { Ref } from 'react';
 import { useStartResearchRun } from '../../daemon/radar-queries';
-import {
-  ALL_PROJECTS,
-  pickChecked,
-  projectsOf,
-  whereFindingsGo,
-  type CheckedAgainst,
-} from './check-against';
+import { ProjectsField } from '../../shell/project-picker';
+import { projectsOf, type CheckedAgainst } from './check-against';
 
 /** Past this many characters a count shows under the field. */
 const COUNT_FROM = 80_000;
@@ -65,7 +60,7 @@ export function ResearchBox({
         ref={fieldRef}
         variant="unstyled"
         aria-label="What to research"
-        placeholder="Paste a link, a research report, or just ask a question"
+        placeholder="Paste a link or a report, or ask a question. For example: “Does the new Claude Code hook event change how our lanes stop?”"
         autosize
         minRows={3}
         maxRows={12}
@@ -89,57 +84,39 @@ export function ResearchBox({
           {`${length.toLocaleString('en-US')} of ${RESEARCH_INPUT_MAX.toLocaleString('en-US')} characters`}
         </Text>
       ) : null}
-      <Stack gap="xs" mt="xs">
-        <Group justify="flex-end" align="center" wrap="wrap" gap="sm">
-          <Group gap="sm" wrap="wrap" style={{ flex: '1 1 320px', minWidth: 0 }}>
-            <MultiSelect
-              size="sm"
-              miw={220}
-              maw="50%"
-              style={{ flex: '0 1 auto' }}
-              styles={{
-                pillsList: { flexWrap: 'wrap' },
-                inputField: { flex: '1 1 24px', minWidth: 24, width: 'auto' },
-              }}
-              aria-label="Check against"
-              placeholder={checked.length === 0 ? 'Check against' : undefined}
-              searchable
-              hidePickedOptions={false}
-              data={[
-                { value: ALL_PROJECTS, label: 'All projects' },
-                ...projects.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-              value={[...checked]}
-              onChange={(next) => {
-                onChecked(pickChecked(checked, next));
-              }}
-            />
-            <Text size="xs" c="dimmed" lineClamp={2} style={{ flex: '1 1 0', minWidth: 0 }}>
-              {whereFindingsGo(checked, projects)}
-            </Text>
-          </Group>
-          <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
-            {start.isError ? (
-              <Text size="xs" c="red" role="alert" maw={320}>
-                {start.error.message}
-              </Text>
-            ) : null}
-            <Tooltip label="⌘↵" openDelay={500}>
-              <Button
-                disabled={!canStart}
-                loading={start.isPending}
-                onClick={submit}
-                // The disabled tone is the panel's own, so the button is set apart from the box it sits on.
-                {...(canStart
-                  ? {}
-                  : { style: { background: 'var(--mantine-color-default-hover)' } })}
-              >
-                Research It
-              </Button>
-            </Tooltip>
-          </Group>
+      <Group justify="space-between" align="center" wrap="wrap" gap="sm" mt="xs">
+        <Group gap="xs" wrap="nowrap">
+          <Text size="sm" c="dimmed" style={{ flex: 'none' }}>
+            Check against
+          </Text>
+          <ProjectsField
+            projects={projects}
+            value={checked}
+            onChange={onChecked}
+            onCard
+            ariaLabel="Check against"
+          />
         </Group>
-      </Stack>
+        <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
+          {start.isError ? (
+            <Text size="xs" c="red" role="alert" maw={320}>
+              {start.error.message}
+            </Text>
+          ) : null}
+          <Tooltip label="⌘↵" openDelay={500}>
+            <Button
+              size="sm"
+              disabled={!canStart}
+              loading={start.isPending}
+              onClick={submit}
+              // The disabled tone is the panel's own, so the button is set apart from the box it sits on.
+              {...(canStart ? {} : { style: { background: 'var(--mantine-color-default-hover)' } })}
+            >
+              Research It
+            </Button>
+          </Tooltip>
+        </Group>
+      </Group>
     </Box>
   );
 }

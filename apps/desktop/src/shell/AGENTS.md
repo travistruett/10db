@@ -109,9 +109,7 @@ is mounted:
 `unsaved-guard.tsx`: a view with edits in progress reports them with `useReportUnsaved(dirty)`. A route change
 (rail item, link, back) is then held by the router until the builder answers "discard your changes?"; a change
 that stays on the same route (another card, another project) goes through `attempt()` from `useUnsavedGuard`.
-The guard keeps one report per view (`dirty-reporters.ts`), so one view saving never clears another's;
-`useUnsavedReporter(label)` reports synchronously for a view that must be exact in the event of its own save, and
-`unsavedLabels()` names what is still unsaved for a button that must not go past it.
+The guard keeps one report per view (`dirty-reporters.ts`), so one view saving never clears another's.
 
 ## Drawers
 

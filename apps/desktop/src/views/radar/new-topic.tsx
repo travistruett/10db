@@ -1,283 +1,199 @@
-import type {
-  ChatDto,
-  ProjectViewDto,
-  ResearchRunDto,
-  ResearchRunId,
-  ResearchTopicDto,
-  ResearchTopicId,
+import {
+  TOPIC_STARTER_NAMES,
+  type ProjectViewDto,
+  type ResearchRunId,
+  type ResearchTopicDto,
+  type ResearchTopicId,
+  type TopicStarterId,
 } from '@10db/contracts';
-import { ActionIcon, Box, Button, Group, Menu, Stack, Text } from '@mantine/core';
-import { useElementSize } from '@mantine/hooks';
-import { IconDots } from '@tabler/icons-react';
+import { Badge, Button, Container, Group, Stack, Text } from '@mantine/core';
+import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { useOpenChats } from '../../daemon/chat-queries';
 import {
   useDeleteTopic,
-  usePatchTopic,
   useResearchTopic,
   useRunTopic,
   useSaveTopic,
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { useUnsavedGuard, useUnsavedLabels } from '../../shell/unsaved-guard';
+import { ContentWidth } from '../../shell/content-width';
+import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { FirstRunLine } from './first-run';
-import { briefProgress, valuesOf } from './brief-values';
+import { AskClaude } from './ask-claude-drawer';
+import { PinnedBarPage } from './pinned-bar-page';
+import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
-import { BriefSection, TopicBrief } from './topic-brief';
-import { TopicConversation } from './topic-conversation';
-import { briefBeside, TopicWorkspace } from './topic-workspace';
+import { TopicFormFields } from './topic-form';
+import { DraftBar } from './topic-form-bar';
+import { useTopicForm } from './use-topic-form';
 
-/** The section the conversation is on: the first one still empty, then the first run. */
-function askingNow(done: readonly boolean[]): BriefSection {
-  const sections = [
-    BriefSection.Objective,
-    BriefSection.Setup,
-    BriefSection.Sources,
-    BriefSection.Rhythm,
-  ] as const;
-  return sections.find((_, index) => done[index] !== true) ?? BriefSection.FirstRun;
-}
+const BLANK_INTRO = 'A topic runs on a schedule and reports only what changed since last time.';
 
 /**
- * New Topic: the conversation on the left and the brief it fills on the right, laid out as Plan's. The
- * builder can edit any field by hand, try the brief with Run Once Now, and Save Topic to schedule it.
+ * New Topic: a form of real inputs, saved field by field as a draft. Ask Claude opens an optional side drawer
+ * with the draft's conversation; Run Once Now tries the draft and Save Topic schedules it.
  */
 export function NewTopic({
   topicId,
   projects,
+  starter,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
+  readonly starter: TopicStarterId | undefined;
 }) {
   const detail = useResearchTopic(topicId);
-  const chats = useOpenChats();
   const loaded = detail.data;
   if (loaded === undefined || loaded === null)
     return (
-      <Box p="md">
+      <Container size={ContentWidth.Reading} w="100%">
         <TitleRow title="New Topic" />
         <PageLoading shape={PageLoadingShape.Lines} label="Loading the topic" />
-      </Box>
+      </Container>
     );
-  return (
-    <Loaded
-      topic={loaded.topic}
-      latestRun={loaded.runs[0] ?? null}
-      chat={chats.data?.find((c) => c.id === loaded.topic.chatId) ?? null}
-      chatsLoading={chats.isPending}
-      projects={projects}
-    />
-  );
+  return <Loaded topic={loaded.topic} projects={projects} starter={starter} />;
 }
 
 function Loaded({
   topic,
-  latestRun,
-  chat,
-  chatsLoading,
   projects,
+  starter,
 }: {
   readonly topic: ResearchTopicDto;
-  readonly latestRun: ResearchRunDto | null;
-  readonly chat: ChatDto | null;
-  /** The open chats are still being read, so a missing chat is not yet a closed one. */
-  readonly chatsLoading: boolean;
   readonly projects: readonly ProjectViewDto[];
+  readonly starter: TopicStarterId | undefined;
 }) {
   const navigate = useNavigate();
-  const { ref, width } = useElementSize();
-  const [briefOpen, setBriefOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [runId, setRunId] = useState<ResearchRunId | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const guard = useUnsavedGuard();
-  // Save Topic was pressed past an unsaved field; the reason shows only while that field is still unsaved.
-  const [pressed, setPressed] = useState(false);
-  const unsavedNow = useUnsavedLabels();
-  // Once every field is saved or reverted the press is spent, so a later edit shows no reason until pressed again.
-  if (pressed && unsavedNow.length === 0) setPressed(false);
-  const blockedBy = pressed && unsavedNow.length > 0 ? unsavedNow.join(' and ') : null;
-  const patch = usePatchTopic(topic.id);
+  const form = useTopicForm(topic, true);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
-  // The brief's last edit still being saved: a field left by pressing Save Topic or Run Once Now saves first,
-  // and the button waits for it.
-  const [inflight] = useState(() => new Map<'patch', Promise<unknown>>());
-  const saveField = (next: Parameters<typeof patch.mutateAsync>[0]): Promise<unknown> => {
-    const sent = patch.mutateAsync(next);
-    inflight.set(
-      'patch',
-      sent.catch(() => undefined),
-    );
-    return sent;
-  };
-  const afterEdits = (go: () => void): void => {
-    void (inflight.get('patch') ?? Promise.resolve()).then(go);
-  };
-  const values = valuesOf(topic);
-  const progress = briefProgress(values, latestRun !== null);
-  const done = progress.filter(Boolean).length;
-  const canRun = values.objective.trim() !== '';
-  const beside = briefBeside(width);
-  const startRun = (): void => {
-    afterEdits(() => {
-      run.mutate(undefined, {
-        onSuccess: (started) => {
-          setRunId(started.id);
-          setDrawerOpen(true);
+  const [asking, setAsking] = useState(false);
+  // Ask Claude takes the panel's width while it is open, as Sessions' list folds while a Plan is.
+  useFoldRadarPanel(asking);
+  const [confirming, setConfirming] = useState(false);
+  const [runId, setRunId] = useState<ResearchRunId | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const { values } = form;
+  const blank = values.objective.trim() === '' && values.sources.length === 0;
+  const name = values.name.trim();
+
+  return (
+    <PinnedBarPage
+      bar={
+        <DraftBar
+          form={form}
+          createdAt={topic.createdAt}
+          runError={run.error?.message ?? null}
+          saveError={save.error?.message ?? null}
+          running={run.isPending}
+          saving={save.isPending}
+          canRun={values.objective.trim() !== ''}
+          onDiscard={() => {
+            setConfirming(true);
+          }}
+          onRun={() => {
+            void form.flush().then((ok) => {
+              if (!ok) return;
+              run.mutate(undefined, {
+                onSuccess: (started) => {
+                  setRunId(started.id);
+                  setReportOpen(true);
+                },
+              });
+            });
+          }}
+          onSave={() => {
+            void form.flush().then((ok) => {
+              if (!ok || !form.check()) return;
+              save.mutate(undefined, {
+                onSuccess: (saved) => {
+                  void navigate({
+                    to: '/radar/topics/$topicId',
+                    params: { topicId: saved.id },
+                    replace: true,
+                  });
+                },
+              });
+            });
+          }}
+        />
+      }
+      aside={{
+        title: 'Ask Claude',
+        closeLabel: 'Close Ask Claude',
+        opened: asking,
+        onClose: () => {
+          setAsking(false);
         },
-      });
-    });
-  };
-  const shownRun = latestRun;
-  const openReport = (): void => {
-    if (shownRun === null) return;
-    setRunId(shownRun.id);
-    setDrawerOpen(true);
-  };
-  const pane = (
-    <>
-      <Group
-        justify="space-between"
-        wrap="nowrap"
-        px="md"
-        h={44}
-        style={{ flex: 'none', borderBottom: '1px solid var(--mantine-color-default-border)' }}
-      >
-        <Group gap="xs" wrap="nowrap">
-          <Text fz={13} fw={600} c="var(--mantine-color-bright)" component="h2" m={0}>
-            Topic brief
-          </Text>
-          <Text fz={12} c="dimmed">{`${String(done)} of ${String(progress.length)}`}</Text>
-        </Group>
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <ActionIcon variant="subtle" color="gray" aria-label="Brief menu">
-              <IconDots size={16} stroke={1.5} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item
-              color="red"
+        content: <AskClaude topic={topic} />,
+      }}
+    >
+      <TitleRow
+        title={name === '' ? 'New Topic' : name}
+        meta={
+          <Badge size="sm" variant="light" color="gray" tt="none">
+            Draft
+          </Badge>
+        }
+      />
+      <Stack gap="lg">
+        <PageIntro
+          description={
+            starter === undefined
+              ? BLANK_INTRO
+              : `From the ${TOPIC_STARTER_NAMES[starter]} starter. Change anything, then save.`
+          }
+          actions={
+            <Button
+              variant="default"
+              size="sm"
+              leftSection={
+                <IconSparkles size={14} stroke={1.5} color="var(--mantine-primary-color-filled)" />
+              }
               onClick={() => {
-                setConfirming(true);
+                setAsking(true);
               }}
             >
-              Discard Draft
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      </Group>
-      <Box px="md" py="md" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        <TopicBrief
-          topic={topic}
-          projects={projects}
-          asking={askingNow(progress)}
-          onPatch={saveField}
-          firstRun={<FirstRunLine run={shownRun} onOpen={openReport} />}
+              Ask Claude
+            </Button>
+          }
         />
-      </Box>
-      <Stack
-        gap={4}
-        px="md"
-        py="sm"
-        style={{
-          flex: 'none',
-          borderTop: '1px solid var(--mantine-color-default-border)',
-          background: 'var(--mantine-color-body)',
-        }}
-      >
-        <Group justify="flex-end" wrap="wrap" gap="xs">
-          {blockedBy === null ? null : (
-            <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
-              {`Save or revert ${blockedBy} first`}
-            </Text>
-          )}
-          {save.isError || run.isError ? (
-            <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
-              {save.error?.message ?? run.error?.message}
-            </Text>
-          ) : null}
-          <Button variant="default" disabled={!canRun} loading={run.isPending} onClick={startRun}>
-            Run Once Now
-          </Button>
-          <Button
-            loading={save.isPending}
-            onClick={() => {
-              afterEdits(() => {
-                // A field left with a refused save, or one still being typed in, holds the topic back.
-                const unsaved = guard.unsavedLabels();
-                setPressed(unsaved.length > 0);
-                if (unsaved.length > 0) return;
-                save.mutate(undefined, {
-                  onSuccess: (saved) => {
-                    void navigate({
-                      to: '/radar/topics/$topicId',
-                      params: { topicId: saved.id },
-                      replace: true,
-                    });
-                  },
-                });
-              });
+        {blank ? (
+          <Group
+            wrap="nowrap"
+            gap="sm"
+            p="sm"
+            style={{
+              border: '1px solid var(--mantine-color-default-border)',
+              borderRadius: 'var(--mantine-radius-md)',
             }}
           >
-            Save Topic
-          </Button>
-        </Group>
-      </Stack>
-    </>
-  );
-  return (
-    <Box
-      ref={ref}
-      style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'row' }}
-    >
-      <TitleRow title={topic.name === '' ? 'New Topic' : topic.name} />
-      <TopicWorkspace
-        width={width}
-        briefOpen={briefOpen}
-        onCloseBrief={() => {
-          setBriefOpen(false);
-        }}
-        brief={pane}
-      >
-        <Box
-          style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-        >
-          {beside ? null : (
-            <Group justify="flex-end" px="md" py={6} style={{ flex: 'none' }}>
-              <Button
-                size="compact-sm"
-                variant="default"
-                onClick={() => {
-                  setBriefOpen(true);
-                }}
-              >
-                Show Brief
-              </Button>
-            </Group>
-          )}
-          {chat !== null ? (
-            <TopicConversation chat={chat} />
-          ) : chatsLoading ? (
-            <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
-          ) : (
-            <Text size="sm" c="dimmed" p="md">
-              This topic&apos;s conversation is closed. The brief still works: fill it in, or reopen
-              the session from Sessions.
+            <IconSparkles size={16} stroke={1.5} color="var(--mantine-primary-color-filled)" />
+            <Text size="sm" style={{ flex: 1 }}>
+              Know what you want to stay on top of, but not where to look? Claude can draft the
+              sources and measures with you.
             </Text>
-          )}
-        </Box>
-      </TopicWorkspace>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              Draft with Claude
+            </Button>
+          </Group>
+        ) : null}
+        <TopicFormFields form={form} projects={projects} />
+      </Stack>
       <RunOnceDrawer
-        runId={drawerOpen ? runId : null}
+        runId={reportOpen ? runId : null}
         projects={projects}
         onClose={() => {
-          setDrawerOpen(false);
+          setReportOpen(false);
         }}
       />
       <ConfirmModal
@@ -299,8 +215,8 @@ function Loaded({
           });
         }}
       >
-        The brief and its conversation are removed. Nothing has been scheduled.
+        The draft and its conversation are removed. Nothing has been scheduled.
       </ConfirmModal>
-    </Box>
+    </PinnedBarPage>
   );
 }
