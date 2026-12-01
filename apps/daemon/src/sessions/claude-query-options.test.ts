@@ -91,6 +91,6 @@ describe("a lane with the builder's harness settings", () => {
   it("keeps every other key the builder set, over 10db's defaults", () => {
     expect(settings['notAKey']).toBe(1);
     expect(settings.autoMemoryEnabled).toBe(true);
-    expect(settings.disableBundledSkills).toBe(true);
+    expect(settings.includeGitInstructions).toBe(false);
   });
 });
