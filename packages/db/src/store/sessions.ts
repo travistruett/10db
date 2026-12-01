@@ -60,6 +60,8 @@ interface NewSessionFields {
    * 10db is re-running it. The insert then ends the re-run mark, so only this one session counts for it.
    */
   readonly selfStarted?: boolean;
+  /** See `sessions.harnessSettings`; absent records none. */
+  readonly harnessSettings?: string | null;
 }
 
 /** The account of the project the session works for: through its workstream, or its conversation. */
@@ -135,6 +137,7 @@ export function insertSession(ctx: WriteContext, input: NewSession): SessionRow 
     briefingBaselinePct: input.briefingBaselinePct ?? null,
     selfStarted: input.selfStarted ?? false,
     limitShare: null,
+    harnessSettings: input.harnessSettings ?? null,
     sequence: (prior?.n ?? 0) + 1,
     providerSessionId: null,
     pid: null,

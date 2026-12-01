@@ -1,5 +1,6 @@
 import type { PassTurnId } from '@10db/contracts';
-import { Alert, Drawer, Group, Stack, Text } from '@mantine/core';
+import { Alert, Group, Stack, Text } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import { useTurnActivity } from '../../daemon/pass-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { clockTime } from './page-status';
@@ -16,7 +17,7 @@ export interface TurnLogDrawerProps {
 export function TurnLogDrawer({ turnId, title, opened, onClose }: TurnLogDrawerProps) {
   const activity = useTurnActivity(turnId, opened);
   return (
-    <Drawer opened={opened} onClose={onClose} position="right" title={title}>
+    <SurfaceDrawer opened={opened} onClose={onClose} label={title} title={title}>
       {activity.isPending ? (
         <PageLoading shape={PageLoadingShape.Log} rows={8} label="Loading the log" />
       ) : null}
@@ -43,6 +44,6 @@ export function TurnLogDrawer({ turnId, title, opened, onClose }: TurnLogDrawerP
           ))}
         </Stack>
       ) : null}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }

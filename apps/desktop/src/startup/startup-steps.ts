@@ -144,11 +144,6 @@ export function currentStepText(shell: ShellStartup | null): string {
   return latest === undefined ? 'Starting 10db…' : `${latest.label}…`;
 }
 
-/** The first seven characters of a commit, as a build is named. */
-export function shortCommit(commit: string): string {
-  return commit.slice(0, 7);
-}
-
 /** "0.4 s", for a step's time since the window loaded. */
 export function formatAfter(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;

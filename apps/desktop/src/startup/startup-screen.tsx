@@ -8,7 +8,6 @@ import {
   formatAfter,
   openStartupLog,
   retryDaemonStart,
-  shortCommit,
   startupSteps,
   StepOutcome,
   type ConnectionAttempt,
@@ -232,11 +231,7 @@ function StatusLine({
         </>
       );
     case StartupPhase.Updating:
-      return (
-        <Text size="lg">
-          Installing the update to {shell === null ? '' : shortCommit(shell.updatingTo ?? '')}…
-        </Text>
-      );
+      return <Text size="lg">Installing the update…</Text>;
     case StartupPhase.Slow:
       return (
         <>

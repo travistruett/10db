@@ -1,0 +1,1 @@
+ALTER TABLE `projects` ADD `codex_harness_settings` text;

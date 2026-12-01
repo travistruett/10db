@@ -83,10 +83,13 @@ function refusalColor(problem: AccountProblem): 'yellow' | 'red' {
 export function IdentityCheck({
   account,
   checkRequests = 0,
+  withButton = true,
 }: {
   readonly account: AccountDto;
-  /** Counts the sign-ins that just finished; each increase runs the check, as a click would. */
+  /** Counts the requests to check (a finished sign-in, a click elsewhere); each increase runs the check. */
   readonly checkRequests?: number;
+  /** Whether it draws its own Check button; off where the sign-in steps carry one. */
+  readonly withButton?: boolean;
 }) {
   const check = useCheckAccountIdentity();
   const patch = usePatchAccount(account.id);
@@ -102,16 +105,18 @@ export function IdentityCheck({
 
   return (
     <Stack gap="xs">
-      <Button
-        variant="default"
-        style={{ alignSelf: 'flex-start' }}
-        loading={check.isPending}
-        onClick={() => {
-          check.mutate(account.id);
-        }}
-      >
-        {isSubscription ? 'Check sign-in' : 'Check'}
-      </Button>
+      {withButton ? (
+        <Button
+          variant="default"
+          style={{ alignSelf: 'flex-start' }}
+          loading={check.isPending}
+          onClick={() => {
+            check.mutate(account.id);
+          }}
+        >
+          {isSubscription ? 'Check sign-in' : 'Check'}
+        </Button>
+      ) : null}
       {check.isPending ? (
         <Text size="sm" c="dimmed">
           Starting {harnessOf(account) === 'codex' ? 'Codex' : 'Claude Code'} to read the account…
