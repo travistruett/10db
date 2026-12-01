@@ -38,6 +38,25 @@ export const ScreenViewport = z.object({
 });
 export type ScreenViewport = z.infer<typeof ScreenViewport>;
 
+/** The most live-text boxes a shot keeps; declared ones come first, so the cap never cuts one. */
+export const LIVE_BOXES_MAX = 400;
+
+/**
+ * An element of a page whose text is live data (a count, a date, a greeting), in document coordinates: the
+ * verdict masks its pixels and sets its words aside when they change alike.
+ */
+export const LiveBox = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number().min(0),
+  height: z.number().min(0),
+  /** The element's text, at most 200 characters. */
+  text: z.string().max(200),
+  /** The page marks it live: role timer or marquee, <time>, or data-10db-live. */
+  declared: z.boolean(),
+});
+export type LiveBox = z.infer<typeof LiveBox>;
+
 /** How many pictures one route takes per capture at most: viewports times themes. */
 export const SCREENS_MATRIX_MAX_PICTURES = 4;
 

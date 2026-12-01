@@ -165,6 +165,7 @@ import {
   createRadarRuns,
   createRadarSchedule,
   createRadarTopics,
+  createReleaseFeed,
   radarHooks,
 } from '../radar';
 import { createServiceConnector } from './connect-service';
@@ -3956,6 +3957,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     starter,
     sizing,
+    areaJudge: judge,
+    log: logger.child({ component: 'task-areas' }),
     sizingWaitMs: opts.sizingWaitMs ?? JUDGE_TIMEOUT_MS,
     openPass: (input) => openPass(delivery, input, passOpenDeps),
     takeOut: (input) => takeOut(passTakeOuts, input),
@@ -4401,6 +4404,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     chat,
     ceiling: autoCeiling,
     inbox,
+    releaseFeed: createReleaseFeed(),
   });
   const radarSchedule = createRadarSchedule({
     state,

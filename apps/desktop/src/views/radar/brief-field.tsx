@@ -1,7 +1,7 @@
 import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconPencil } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import { useReportUnsaved } from '../../shell/unsaved-guard';
+import { useUnsavedReporter } from '../../shell/unsaved-guard';
 import classes from './brief-field.module.css';
 import type { BriefField as FieldKey, BriefValues } from './brief-values';
 import type { EditorProps } from './brief-editors';
@@ -58,12 +58,15 @@ export function BriefFieldRow<K extends FieldKey>({
   const [latest] = useState(
     () => new Map<'edit', { from: BriefValues[K]; value: BriefValues[K] }>(),
   );
+  // Reported as the edit changes, not after a render, so a button pressed in the same event as a save sees
+  // whether that save left the field clean. A refused save leaves the draft open and the field reported.
+  const reportUnsaved = useUnsavedReporter(label);
   const change = (next: typeof draft): void => {
     if (next === null) latest.delete('edit');
     else latest.set('edit', next);
     setDraft(next);
+    reportUnsaved(next !== null && !sameValue(next.from, next.value));
   };
-  useReportUnsaved(draft !== null && !sameValue(draft.from, draft.value));
   const unset = empty(saved);
   // A saved topic's page leaves out what was never set.
   if (readOnly && unset) return null;

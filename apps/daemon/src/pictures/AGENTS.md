@@ -185,6 +185,15 @@ changing`); `shootNow`, the sign-in check and design checks take the default 5 s
   pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
   settled before, with why) or `unsettled` (the after's reason). A capture with an unsettled after is asked once
   more at the back of the queue (`afterRetries`, `afterTried`) and fires nothing; the retry's verdict is final.
+  Live text is set aside (`live-text.ts`, `decisions/2026-12-01-a-verdict-sets-aside-live-text.md`): a shot with
+  `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page
+  declares live (role `timer` or `marquee`, a `<time>`, or `data-10db-live`, the opt-in a project uses to mark a
+  live region; `status`, `log` and `aria-live` are not declared) and each element whose own text looks live, in
+  document coordinates. Their pixels are masked in both `comparePictures` and `comparePages` (`liveMasks`: every
+  declared box, and a before and an after box that differ only in live words within 32 px), and the aria diff cuts
+  each shot's declared texts from every line's name, drops the lines under a `timer` or `marquee`, and skips a
+  removed line and an added line with the same `liveForm` (`liveLinePair`). A row kept without boxes compares as
+  before: the text rule only.
   A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
   verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
   after its `computedAt`. `outlook` answers `wait` while an After capture of the task is queued or running, which

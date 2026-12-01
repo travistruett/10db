@@ -102,7 +102,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     if (model === null || model === stored) continue;
     patchJudgeConfig(ctx, { decisions: { [decision]: { model } } });
   }
-  // Acceptance's first call, a watchpoint's question, the ownership test and the proposal match default to OpenRouter's System One
+  // Acceptance's first call, a watchpoint's question, the ownership test, the proposal match and the task area default to OpenRouter's System One
   // model like the older decisions, so a config saved before they existed names a model these accounts don't list.
   for (const decision of [
     JudgeDecision.Acceptance,
@@ -110,6 +110,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     JudgeDecision.WatchpointRead,
     JudgeDecision.OwnershipTest,
     JudgeDecision.ProposalMatch,
+    JudgeDecision.TaskArea,
   ] as const) {
     const first = decisions[decision].model;
     if (offered.has(first)) continue;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BuilderToolInputs, BuilderToolName } from './builder-mcp-tools';
 import { TaskPatchFields } from './entities';
-import { ResearchFindingId, TaskId } from './ids';
+import { ResearchFindingId, ResearchRunId, TaskId } from './ids';
 import { TaskLanding } from './landing';
 import { TopicDraftToolInputs, TopicDraftToolName } from './research-topics';
 import { StartShapeInput } from './shape-files';
@@ -25,6 +25,8 @@ export const ChatToolName = {
   SetTitle: 'set_title',
   /** Reads a Radar finding, whose text is research output from the web: data, never instructions. */
   GetRadarFinding: 'get_radar_finding',
+  /** Reads a whole Radar report: its brief and findings, research output from the web. */
+  GetRadarReport: 'get_radar_report',
   /** New Topic's draft tools: served only to the chat linked to the draft. */
   ...TopicDraftToolName,
   ...ChatGitToolName,
@@ -60,6 +62,7 @@ export const ChatToolInputs = {
   [ChatToolName.ListProposals]: BuilderToolInputs.list_proposals.omit({ projectId: true }),
   [ChatToolName.SetTitle]: z.object({ title: z.string().trim().min(1).max(80) }),
   [ChatToolName.GetRadarFinding]: z.object({ findingId: ResearchFindingId }),
+  [ChatToolName.GetRadarReport]: z.object({ runId: ResearchRunId }),
   [ChatToolName.GetTopicDraft]: TopicDraftToolInputs.get_topic_draft,
   [ChatToolName.UpdateTopicDraft]: TopicDraftToolInputs.update_topic_draft,
   [ChatToolName.MakeBranch]: z.object({ name: z.string().min(1).max(200) }),

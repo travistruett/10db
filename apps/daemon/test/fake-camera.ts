@@ -127,6 +127,7 @@ export class FakeCamera implements PageCamera {
       motionCells: [],
       fullPng: null,
       ariaText: null,
+      liveBoxes: [],
     };
   }
   /** An element cropped: a small PNG. */
@@ -150,6 +151,7 @@ export class FakeCamera implements PageCamera {
       motionCells: [],
       fullPng: null,
       ariaText: null,
+      liveBoxes: [],
     });
   }
   signIn(input: { url: string }): Promise<never> {

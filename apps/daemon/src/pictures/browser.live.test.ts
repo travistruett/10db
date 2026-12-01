@@ -123,7 +123,11 @@ function appHandler(daemonPort: number, udpPort: number) {
     const [, first = '', second = ''] = url.pathname.split('/');
     switch (first) {
       case 'clean':
-        html(page('<h1>People</h1><p>Ada, Grace, Barbara</p>'));
+        html(
+          page(
+            '<h1>People</h1><p>Ada, Grace, Barbara</p><p>751 tasks</p><span data-10db-live>Your Mac is very busy</span>',
+          ),
+        );
         return;
       case 'next-overlay':
         html(
@@ -812,6 +816,11 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     const kept = await shoot('/clean', null, { keepPage: true });
     expect(kept.fullPng?.length).toBeGreaterThan(1000);
     expect(kept.ariaText?.length).toBeGreaterThan(0);
+    // The declared live element comes first, then the counter whose own text looks live.
+    expect(kept.liveBoxes.map((b) => [b.text, b.declared])).toEqual([
+      ['Your Mac is very busy', true],
+      ['751 tasks', false],
+    ]);
     // Noise does not compress: two 1440 by 2000 pictures are about 17 MB of base64 in the page.
     const noise = new PNG({ width: 1440, height: 2000 });
     for (let i = 0; i < noise.data.length; i += 1)

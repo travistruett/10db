@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8bdd07cf-792f-4d05-972e-3c8fa6bbd5d8",
-  "prevId": "4471a62a-e74a-4d9d-8660-b42172b318f6",
+  "id": "bc4fc48e-6b80-4e74-a371-a45ab81c4b8e",
+  "prevId": "187be568-9919-4cda-affe-53c54cdc5ce3",
   "tables": {
     "aa_models": {
       "name": "aa_models",
@@ -7846,6 +7846,34 @@
           "notNull": false,
           "autoincrement": false
         },
+        "release_seen": {
+          "name": "release_seen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_from": {
+          "name": "release_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_checked_at": {
+          "name": "release_checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_error": {
+          "name": "release_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "chat_id": {
           "name": "chat_id",
           "type": "text",
@@ -11981,27 +12009,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "story": {
-          "name": "story",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "story_at": {
-          "name": "story_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rehearsal": {
-          "name": "rehearsal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -12086,7 +12093,7 @@
           "name": "before_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "route": {
@@ -12123,14 +12130,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "format": {
-          "name": "format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'png'"
         },
         "size": {
           "name": "size",
@@ -12425,6 +12424,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "live_boxes": {
+          "name": "live_boxes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "url": {
           "name": "url",

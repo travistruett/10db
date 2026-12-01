@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4471a62a-e74a-4d9d-8660-b42172b318f6",
+  "id": "187be568-9919-4cda-affe-53c54cdc5ce3",
   "prevId": "ab7b0722-cb63-4b76-b012-8dc4e6f0f10a",
   "tables": {
     "aa_models": {
@@ -7846,6 +7846,34 @@
           "notNull": false,
           "autoincrement": false
         },
+        "release_seen": {
+          "name": "release_seen",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_from": {
+          "name": "release_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_checked_at": {
+          "name": "release_checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "release_error": {
+          "name": "release_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "chat_id": {
           "name": "chat_id",
           "type": "text",
@@ -11981,27 +12009,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "story": {
-          "name": "story",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "story_at": {
-          "name": "story_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rehearsal": {
-          "name": "rehearsal",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -12123,14 +12130,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "format": {
-          "name": "format",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'png'"
         },
         "size": {
           "name": "size",

@@ -20,6 +20,7 @@ import {
   useSaveTopic,
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
+import { useUnsavedGuard, useUnsavedLabels } from '../../shell/unsaved-guard';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { FirstRunLine } from './first-run';
@@ -92,6 +93,13 @@ function Loaded({
   const [confirming, setConfirming] = useState(false);
   const [runId, setRunId] = useState<ResearchRunId | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const guard = useUnsavedGuard();
+  // Save Topic was pressed past an unsaved field; the reason shows only while that field is still unsaved.
+  const [pressed, setPressed] = useState(false);
+  const unsavedNow = useUnsavedLabels();
+  // Once every field is saved or reverted the press is spent, so a later edit shows no reason until pressed again.
+  if (pressed && unsavedNow.length === 0) setPressed(false);
+  const blockedBy = pressed && unsavedNow.length > 0 ? unsavedNow.join(' and ') : null;
   const patch = usePatchTopic(topic.id);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
@@ -184,6 +192,11 @@ function Loaded({
         }}
       >
         <Group justify="flex-end" wrap="wrap" gap="xs">
+          {blockedBy === null ? null : (
+            <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
+              {`Save or revert ${blockedBy} first`}
+            </Text>
+          )}
           {save.isError || run.isError ? (
             <Text size="xs" c="red" role="alert" style={{ flex: '1 1 160px', minWidth: 0 }}>
               {save.error?.message ?? run.error?.message}
@@ -196,6 +209,10 @@ function Loaded({
             loading={save.isPending}
             onClick={() => {
               afterEdits(() => {
+                // A field left with a refused save, or one still being typed in, holds the topic back.
+                const unsaved = guard.unsavedLabels();
+                setPressed(unsaved.length > 0);
+                if (unsaved.length > 0) return;
                 save.mutate(undefined, {
                   onSuccess: (saved) => {
                     void navigate({

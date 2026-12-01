@@ -26,13 +26,14 @@ import {
   getInboxItem,
   getPrinciple,
   getProject,
+  listResearchFindings,
   requireResearchFinding,
   requireResearchRun,
   toResearchFindingDto,
   recordChatTask,
   setChatTitle,
 } from '@10db/db';
-import { createTopicDraftTools, untrustedFindingBlock } from '../radar';
+import { createTopicDraftTools, untrustedFindingBlock, untrustedReportBlock } from '../radar';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import { ParkedError, type InboxService } from '../inbox';
@@ -338,6 +339,18 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
           );
         return Promise.resolve({
           finding: untrustedFindingBlock(toResearchFindingDto(finding), run.input),
+        });
+      },
+      [ChatToolName.GetRadarReport]: (args) => {
+        const { runId } = ChatToolInputs[ChatToolName.GetRadarReport].parse(args);
+        const run = requireResearchRun(state.db, runId);
+        if (!run.projectIds.includes(projectId))
+          throw new ConflictError('That report is on other projects; this chat works in its own.');
+        return Promise.resolve({
+          report: untrustedReportBlock(
+            run,
+            listResearchFindings(state.db, runId).map(toResearchFindingDto),
+          ),
         });
       },
       [ChatToolName.GetTopicDraft]: (args) =>

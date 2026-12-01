@@ -142,7 +142,7 @@ import { forgetStorageState, readStorageState, type StorageState } from './stora
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
-import { taskVerdicts, type TaskVerdicts } from './verdict';
+import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
 
 // Workbench spec docs/superpowers/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
@@ -410,8 +410,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * a waiting before takes the browser first): the verdict is not stored until they are, and every destination waits.
    */
   const composing = new Map<TaskId, Promise<void>>();
+  // Declared before start-up's catch-up, which composes and announces synchronously.
+  /** Mock-ups drawn since start, by what was drawn (HTML, viewport, theme): the PNG's hash. */
+  const drawnMockups = new Map<string, string>();
   /** On-demand draws and shots under way, aborted by `stop`. */
   const nowRuns = new Set<AbortController>();
+  let stopping = false;
   /** A task's first launch waiting on its before. */
   const beforeWaiters = new Map<TaskId, (() => void)[]>();
   const signIns = new Map<ProjectId, { problem: string | null; at: string }>();
@@ -1651,6 +1655,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         motionCells: shot.motionCells,
         fullPng: shot.fullPng,
         ariaText: shot.ariaText,
+        liveBoxes: shot.liveBoxes,
       });
     }
     if (stopped()) return 0;
@@ -1694,11 +1699,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * never settled is asked once more first (`afterRetries`); after that its verdict is `unsettled`.
    */
   function judgeAfter(taskId: TaskId, final = false): void {
-    const verdicts = taskVerdicts(
-      listPairedScreenRowsWithText(db, taskId),
-      (path) => readFileSync(path),
-      afterWindow.get(taskId),
-    );
+    const rows = listPairedScreenRowsWithText(db, taskId);
+    const verdicts = taskVerdicts(rows, (path) => readFileSync(path), afterWindow.get(taskId));
     if (verdicts === null) return;
     if (verdicts.routes.some((r) => r.verdict === PictureVerdict.Unsettled)) {
       if (!final && !afterTried.has(taskId)) {
@@ -1710,7 +1712,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const since = afterWindow.get(taskId) ?? '';
     afterTried.delete(taskId);
     afterWindow.delete(taskId);
-    for (const r of verdicts.routes)
+    for (const r of verdicts.routes) {
+      const before = rows.find((row) => row.id === r.beforeId);
+      const after = rows.find((row) => row.id === r.afterId);
       log.info(
         {
           taskId,
@@ -1718,10 +1722,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
           verdict: r.verdict,
           pixels: r.pixels,
           clusters: r.clusters,
+          ...(before === undefined || after === undefined
+            ? {}
+            : { live: liveSetAside(before, after) }),
           ...(r.reason === null ? {} : { reason: r.reason }),
         },
         'judged a picture',
       );
+    }
     const stories = storiesOf(taskId, verdicts);
     if (
       stories.replay.length === 0 &&
@@ -2228,9 +2236,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     handlers[event.type]?.(event);
   });
 
-  /** Mock-ups drawn since start, by what was drawn (HTML, viewport, theme): the PNG's hash. */
-  const drawnMockups = new Map<string, string>();
-  let stopping = false;
   /** An on-demand run begins only while the service runs, and its answer is dropped once it stops. */
   const whileRunning = (): void => {
     if (stopping) throw new PicturesStoppedError();

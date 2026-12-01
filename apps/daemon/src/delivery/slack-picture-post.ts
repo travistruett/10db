@@ -30,7 +30,6 @@ import { SlackError, SlackFailure, type SlackClient, type SlackUploadFile } from
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
 import {
-  MAX_POSTED_IMAGES,
   imagePath,
   noteLines,
   pageScreensOf,
@@ -48,8 +47,12 @@ import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-
 // never delays or fails what it reports: it runs detached and, when it fails, leaves one Inbox item.
 // Its words are `slack-picture-text.ts`'s (decisions/2026-11-26-a-slack-pictures-post-links-its-issue-and-says-how-it-went.md).
 
-/** The most files one message carries; the rest are counted, and are in the pull request. */
-const MAX_SLACK_PICTURES = MAX_POSTED_IMAGES;
+/**
+ * The most files one message carries; the rest are counted, and are in the pull request. Slack lays a
+ * message's images out as at most three tiles and turns the third into "+N" from the fourth, so a fourth
+ * would hide two.
+ */
+const MAX_SLACK_PICTURES = 3;
 
 /** Where a project's pictures go, when its setting is on and its workspace is still the one the channel was picked in. */
 interface PictureChannel {

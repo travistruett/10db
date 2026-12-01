@@ -1,5 +1,6 @@
 import {
   FindingTriageDto,
+  ReportDiscussDto,
   ResearchRunDetailDto,
   ResearchRunDto,
   ResearchRunListDto,
@@ -170,6 +171,27 @@ export function useDiscussFinding(id: ResearchFindingId) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: radarKeys.all });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.all });
+    },
+  });
+}
+
+/** Discuss Report: a Plan session about the whole report, in the project named (else the run's first). */
+export function useDiscussReport(id: ResearchRunId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    meta: { quiet: true },
+    mutationFn: async (projectId: ProjectId | null) =>
+      readJson(
+        // The route reads an optional body itself, as the finding's does; see `useDiscussFinding`.
+        await client.radar.runs[':id'].discuss.$post(
+          { param: { id } },
+          { init: { body: JSON.stringify(projectId === null ? {} : { projectId }) } },
+        ),
+        ReportDiscussDto,
+      ),
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: chatKeys.all });
     },
   });

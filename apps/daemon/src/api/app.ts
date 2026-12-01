@@ -171,7 +171,7 @@ import {
   DesignCheckId,
   TaskId,
   ChangesScope,
-  TaskInput,
+  NewTaskInput,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -221,6 +221,7 @@ import {
   type PowerFactsDto,
   DeviceId,
   FindingDiscussBody,
+  ReportDiscussBody,
   FindingNotDoingBody,
   FindingPrincipleBody,
   FindingTaskBody,
@@ -819,6 +820,12 @@ export function createApp(deps: ApiDeps) {
           })
         : c.json({ error: 'not_implemented' }, 501);
     })
+    .post('/radar/runs/:id/discuss', async (c) => {
+      const body = ReportDiscussBody.parse(await c.req.json().catch(() => ({})));
+      return deps.radar
+        ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
     .post('/radar/findings/:id/reopen', (c) =>
       deps.radar
         ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
@@ -896,7 +903,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): TaskInput => TaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(
