@@ -55,7 +55,7 @@ export {
   type PassPullRequests,
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
-export { picturePlan } from './pr-pictures';
+export { noteLines, pageScreensOf, pictureNotes, picturePlan } from './pr-pictures';
 export { createKeptWorkGate, subscribeKeptWorkLanding, type KeptWorkGate } from './kept-work-start';
 export { answerPassMoveCard, resumePassSettles, subscribePassSettles } from './pass-settle';
 export { createFailedRestarts } from './restart';

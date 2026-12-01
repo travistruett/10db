@@ -25,6 +25,7 @@ export { createPlaywrightCamera } from './playwright-camera';
 export { copyOfTask, taskInLocalCopy } from './copy-task';
 export { pageRouteLoads, takesPictures } from './picture-routes';
 export { startPruning } from './prune';
+export { taskVerdicts } from './verdict';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
 export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';

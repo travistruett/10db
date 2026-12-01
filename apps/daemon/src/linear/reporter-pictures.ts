@@ -6,15 +6,9 @@ import {
   type TaskId,
   type TaskScreenId,
 } from '@10db/contracts';
-import {
-  getTask,
-  getTaskScreenRow,
-  listLinearPosts,
-  listTaskScreens,
-  type DbReader,
-} from '@10db/db';
+import { getTask, getTaskScreenRow, listLinearPosts, type DbReader } from '@10db/db';
 import { z } from 'zod';
-import { picturePlan } from '../delivery';
+import { noteLines, pageScreensOf, pictureNotes, picturePlan } from '../delivery';
 import type { PicturesOutlook } from '../pictures';
 import { LOCAL_LANDING } from './reporter-events';
 
@@ -37,16 +31,21 @@ export interface ReporterPicture {
 }
 
 /**
- * The task's before and after pairs, before first, at most `MAX_LINEAR_PICTURES`; how many did not fit; and
- * whether the task has an after at all.
+ * The task's before and after pairs its stored verdict says changed (a route with no before, its after alone),
+ * before first, at most `MAX_LINEAR_PICTURES`; how many did not fit; the lines that name the routes not
+ * pictured (looked the same, after only, still loading); and whether the task has an after at all.
  */
 export function reporterPictures(
   db: DbReader,
   taskId: TaskId,
-): { readonly pictures: ReporterPicture[]; readonly more: number; readonly hasAfter: boolean } {
-  const plan = picturePlan([
-    { title: getTask(db, taskId).title, screens: listTaskScreens(db, taskId) },
-  ]);
+): {
+  readonly pictures: ReporterPicture[];
+  readonly more: number;
+  readonly hasAfter: boolean;
+  readonly notes: readonly string[];
+} {
+  const pages = [pageScreensOf(db, getTask(db, taskId))];
+  const plan = picturePlan(pages);
   const all = plan
     .flatMap((pair) => [
       pair.before === null ? null : { kind: 'Before', route: pair.route, picture: pair.before },
@@ -61,7 +60,8 @@ export function reporterPictures(
   return {
     pictures: all.slice(0, MAX_LINEAR_PICTURES),
     more: Math.max(0, all.length - MAX_LINEAR_PICTURES),
-    hasAfter: plan.some((pair) => pair.after !== null),
+    hasAfter: plan.some((pair) => pair.after !== null) || pictureNotes(pages).same.length > 0,
+    notes: noteLines(pictureNotes(pages)),
   };
 }
 
@@ -337,7 +337,7 @@ export function picturesToShow(input: {
     (p) => p.attachmentUrl !== null && (!landing || p.event === LinearEventKind.Landed),
   );
   if (carried) return none;
-  const { pictures, more, hasAfter } = reporterPictures(db, post.taskId);
+  const { pictures, more, hasAfter, notes } = reporterPictures(db, post.taskId);
   const speaks =
     post.event === LinearEventKind.Ended
       ? !earlier.some((p) => p.event === LinearEventKind.Ended)
@@ -347,10 +347,14 @@ export function picturesToShow(input: {
     return {
       pictures,
       more,
-      note: missing ? afterWordOf(input.outlook(post.taskId)) : '',
+      note: [...notes, ...(missing ? [afterWordOf(input.outlook(post.taskId))] : [])]
+        .filter((line) => line !== '')
+        .join('\n\n'),
     };
   }
   if (!speaks) return none;
+  // What the verdict says of the routes (they look the same, or never finished loading) is the answer.
+  if (notes.length > 0) return { text: notes.join('\n\n') };
   const outlook = input.outlook(post.taskId);
   return {
     text:

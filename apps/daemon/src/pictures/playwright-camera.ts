@@ -1,4 +1,5 @@
 import { handOffTo, mockupDocument, routeUrl, ScreenTheme } from '@10db/contracts';
+import { z } from 'zod';
 import type { BrowserContext, BrowserContextOptions, Page, Response } from 'playwright-core';
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
@@ -9,6 +10,8 @@ import { requestAllowed, type CameraReach } from './origin-guard';
 import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
 import { capOverlayText, OVERLAY_SELECTORS } from './overlay';
+import { EVIDENCE_SCRIPT, pageNotReady, SettleReason, type PageEvidence } from './page-ready';
+import { decodePicture, motionCells } from './picture-diff';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { StorageState } from './storage-state';
 
@@ -16,6 +19,10 @@ import { StorageState } from './storage-state';
 const LOAD_TIMEOUT_MS = 30_000;
 /** How long a loaded page gets to go quiet, and its fonts to load, before it is shot anyway. */
 const SETTLE_TIMEOUT_MS = 5_000;
+/** How long a loaded page gets to become ready when a shot names no budget. */
+const READY_BUDGET_MS = 5_000;
+/** The wait between two looks at a page that is not ready, and between the two shots that must match. */
+const READY_POLL_MS = 250;
 /** How long one shot or sign-in may take in all, whatever the page does. */
 export const SHOT_DEADLINE_MS = 90_000;
 /** How long closing a context may take before it is left to the browser. */
@@ -148,6 +155,81 @@ async function load(page: Page, url: string): Promise<PageLoad> {
   };
 }
 
+/** What the page's one fixed script answers. */
+const PageCounts = z.object({ busy: z.number(), infinite: z.number() });
+
+/** What the page says of itself, through 10db's one fixed script; a page that will not answer counts as ready. */
+async function evidenceOf(page: Page, readySelector: string | null): Promise<PageEvidence> {
+  const answer = await page.evaluate<unknown>(EVIDENCE_SCRIPT).catch(() => null);
+  const { busy, infinite } = PageCounts.safeParse(answer).data ?? { busy: 0, infinite: 0 };
+  let ready: boolean | null = null;
+  if (readySelector !== null) {
+    // `css=` keeps a project's string from picking another selector engine.
+    ready =
+      !readySelector.includes('>>') &&
+      (await page
+        .locator(`css=${readySelector}`)
+        .first()
+        .isVisible()
+        .catch(() => false));
+  }
+  return { busyMarkers: busy, infiniteAnimations: infinite, readySelector: ready };
+}
+
+interface Settled {
+  readonly png: Uint8Array;
+  /** Null when the page settled. */
+  readonly reason: SettleReason | null;
+  readonly motionCells: readonly number[];
+}
+
+/**
+ * Waits, up to `budgetMs`, for the page to be ready (`pageNotReady`) and then for two shots in a row to
+ * be equal, keeping the grid cells that differed between earlier shots as the page's motion. Answers the
+ * last shot taken, and why the page did not settle when it ran out of time.
+ */
+async function settle(
+  page: Page,
+  clock: Clock,
+  readySelector: string | null,
+  budgetMs: number,
+): Promise<Settled> {
+  const until = clock.now().getTime() + budgetMs;
+  const shoot = async (): Promise<Uint8Array> =>
+    new Uint8Array(
+      await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'css' }),
+    );
+  const motion = new Set<number>();
+  let previous: Uint8Array | null = null;
+  let last: Uint8Array | null = null;
+  let reason: SettleReason;
+  for (;;) {
+    const notReady = pageNotReady(await evidenceOf(page, readySelector));
+    if (notReady === null) {
+      const png = await shoot();
+      last = png;
+      if (previous !== null && Buffer.compare(previous, png) === 0)
+        return { png, reason: null, motionCells: [...motion] };
+      if (previous !== null) {
+        try {
+          for (const cell of motionCells(decodePicture(previous), decodePicture(png)))
+            motion.add(cell);
+        } catch {
+          // A shot that will not decode adds no motion; the shots still have to match.
+        }
+      }
+      previous = png;
+      reason = SettleReason.StillChanging;
+    } else {
+      previous = null;
+      reason = notReady;
+    }
+    if (clock.now().getTime() >= until) break;
+    await page.waitForTimeout(READY_POLL_MS);
+  }
+  return { png: last ?? (await shoot()), reason, motionCells: [...motion] };
+}
+
 /** What one shot or sign-in runs with. */
 interface ContextRun {
   readonly browser: CameraBrowser;
@@ -242,7 +324,18 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
     deadlineMs,
   });
   return {
-    async shoot({ appUrl, route, viewport, theme, storageState, devUi, signal }) {
+    async shoot({
+      appUrl,
+      route,
+      viewport,
+      theme,
+      storageState,
+      devUi,
+      signal,
+      readySelector = null,
+      settleMs = READY_BUDGET_MS,
+      fixedTime,
+    }) {
       const failed = (
         reason: string,
         landedUrl: string | null = null,
@@ -256,6 +349,9 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         overlayText: null,
         reason,
         cameraFailed,
+        settled: false,
+        settleReason: null,
+        motionCells: [],
       });
       const routed = routeUrl(appUrl, route);
       if (routed === null) return failed(`${route} is not a route on ${appUrl}`, null, true);
@@ -276,26 +372,26 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           },
           async (context) => {
             const page = await context.newPage();
+            // Before the app's scripts run; its timers still run, so a page that loads through them settles.
+            if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
             const loaded = await load(page, url);
             const { outcome, reason } = shotOutcome(appUrl, route, loaded);
             if (outcome !== ShotOutcome.Clean && outcome !== ShotOutcome.Overlay) {
               return { ...failed(reason ?? '', loaded.landedUrl), outcome };
             }
-            const png = await page.screenshot({
-              type: 'png',
-              animations: 'disabled',
-              caret: 'hide',
-              scale: 'css',
-            });
+            const settled = await settle(page, clock, readySelector, settleMs);
             return {
               outcome,
-              png: new Uint8Array(png),
+              png: settled.png,
               width: viewport.width,
               height: viewport.height,
               landedUrl: loaded.landedUrl,
               overlayText: outcome === ShotOutcome.Overlay ? loaded.overlayText : null,
               reason: null,
               cameraFailed: false,
+              settled: settled.reason === null,
+              settleReason: settled.reason,
+              motionCells: settled.motionCells,
             };
           },
         ),
@@ -403,6 +499,9 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         overlayText: null,
         reason,
         cameraFailed,
+        settled: false,
+        settleReason: null,
+        motionCells: [],
       });
       signal.throwIfAborted();
       const drawn = host.use((browser, proxy) =>
@@ -437,6 +536,9 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               overlayText: null,
               reason: null,
               cameraFailed: false,
+              settled: true,
+              settleReason: null,
+              motionCells: [],
             } satisfies Shot;
           },
         ),

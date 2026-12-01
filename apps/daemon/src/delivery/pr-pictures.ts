@@ -1,8 +1,19 @@
-import { ScreenKind, type TaskScreenDto } from '@10db/contracts';
+import {
+  PictureVerdict,
+  ScreenKind,
+  type TaskPictureVerdict,
+  type TaskScreenDto,
+  type TaskDto,
+} from '@10db/contracts';
+import { getPictureVerdict, listTaskScreens, type DbReader } from '@10db/db';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
-// side, from a commit of those files alone on a `10db-pictures/<pass>` branch of origin.
+// side, from a commit of those files alone on a `10db-pictures/<pass>` branch of origin. Which routes show,
+// and with what, is the task's stored verdict (decision
+// 2026-11-30-destinations-post-a-tasks-stored-picture-verdict): a changed page shows its before and
+// after, a page with no before its after alone, and a page that looks the same or never finished loading
+// is named in a line, not pictured.
 
 /** One picture on the pictures branch: its file name there and the row it comes from. */
 export interface PlannedPicture {
@@ -10,18 +21,60 @@ export interface PlannedPicture {
   readonly screen: TaskScreenDto;
 }
 
-/** One route of a signed-off page, with its before and after; at least one is there. */
+/** One route of a page, with its before and after. */
 export interface PagePicturePair {
   readonly title: string;
   readonly route: string;
   readonly before: PlannedPicture | null;
+  /** Null only for a before shown while its task's after is still to come. */
   readonly after: PlannedPicture | null;
+  /** `after_only`: no usable before, so the after is shown alone. */
+  readonly verdict: typeof PictureVerdict.Changed | typeof PictureVerdict.AfterOnly;
+  /** Why a route has no before; null for a changed one. */
+  readonly why: string | null;
+}
+
+/** A task's pictures and verdict as the plan reads them. */
+export function pageScreensOf(db: DbReader, task: Pick<TaskDto, 'id' | 'title'>): PageScreens {
+  return {
+    title: task.title,
+    screens: listTaskScreens(db, task.id),
+    verdict: getPictureVerdict(db, task.id),
+  };
 }
 
 export interface PageScreens {
   readonly title: string;
   /** The page's pictures, oldest first. */
   readonly screens: readonly TaskScreenDto[];
+  /** What its after pictures came to; null when none was made, or a newer after has come since. */
+  readonly verdict: TaskPictureVerdict | null;
+}
+
+/** What is said of the routes that are not pictured as a pair. */
+export interface PictureNotes {
+  readonly same: readonly { readonly title: string; readonly route: string }[];
+  readonly afterOnly: readonly {
+    readonly title: string;
+    readonly route: string;
+    readonly why: string;
+  }[];
+  /** Routes whose page never finished loading, with what kept it from it. */
+  readonly loading: readonly {
+    readonly title: string;
+    readonly route: string;
+    readonly reason: string;
+  }[];
+}
+
+/** The page's verdict when it still describes its newest after: no after was taken since it was made. */
+function freshVerdict(page: PageScreens): TaskPictureVerdict | null {
+  const { verdict } = page;
+  if (verdict === null) return null;
+  const newer = page.screens.some(
+    (s) => s.kind === ScreenKind.After && s.createdAt > verdict.computedAt,
+  );
+  return newer ? null : verdict;
 }
 
 /** A route as a file name's word: `/settings/[id]` is `settings-id`, `/` is `home`. */
@@ -34,11 +87,39 @@ function routeWord(route: string): string {
 }
 
 /**
- * The pictures each page's pull request shows: per route, in the viewport and theme the route was first
- * pictured in, its first before and its last after. Turn pictures are left out.
+ * The pictures each page's pull request shows: per route of the page's verdict, the changed ones' before and
+ * after and the after of those with no before. A page with no current verdict falls back to its first
+ * before and last after in the viewport and theme the route was first pictured in, with a pair that is
+ * the same file left out.
  */
 export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
   return pages.flatMap((page, index) => {
+    const name = (route: string, kind: string) =>
+      `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
+    const byId = (id: string | null): TaskScreenDto | undefined =>
+      id === null ? undefined : page.screens.find((s) => s.id === id);
+    const verdict = freshVerdict(page);
+    if (verdict !== null)
+      return verdict.routes.flatMap((r) => {
+        if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
+          return [];
+        const after = byId(r.afterId);
+        const before = byId(r.beforeId);
+        if (after === undefined) return [];
+        return [
+          {
+            title: page.title,
+            route: r.route,
+            before:
+              r.verdict === PictureVerdict.Changed && before !== undefined
+                ? { name: name(r.route, 'before'), screen: before }
+                : null,
+            after: { name: name(r.route, 'after'), screen: after },
+            verdict: r.verdict,
+            why: r.reason,
+          },
+        ];
+      });
     const routes = [...new Set(page.screens.map((s) => s.route))];
     return routes.flatMap((route) => {
       const first = page.screens.find((s) => s.route === route);
@@ -50,29 +131,86 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
           s.viewport.height === first.viewport.height &&
           s.theme === first.theme,
       );
-      const name = (kind: string) => `${String(index + 1)}-${routeWord(route)}-${kind}.png`;
       const before = same.find((s) => s.kind === ScreenKind.Before);
       const after = same.findLast((s) => s.kind === ScreenKind.After);
       if (before === undefined && after === undefined) return [];
+      if (before?.sha256 === after?.sha256) return [];
+      // A task whose after is not taken yet (a local copy, until it lands) shows its before alone.
       return [
         {
           title: page.title,
           route,
-          before: before === undefined ? null : { name: name('before'), screen: before },
-          after: after === undefined ? null : { name: name('after'), screen: after },
+          before: before === undefined ? null : { name: name(route, 'before'), screen: before },
+          after: after === undefined ? null : { name: name(route, 'after'), screen: after },
+          verdict: before === undefined ? PictureVerdict.AfterOnly : PictureVerdict.Changed,
+          why: before === undefined ? 'no before was taken' : null,
         },
       ];
     });
   });
 }
 
-/** The pull request's Pictures section, its images at `sha` on `repo`; empty with no pictures. */
+/** The routes the plan does not picture as a pair: those that look the same, have no before, or never loaded. */
+export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
+  const same: PictureNotes['same'][number][] = [];
+  const loading: PictureNotes['loading'][number][] = [];
+  for (const page of pages) {
+    const verdict = freshVerdict(page);
+    if (verdict === null) continue;
+    for (const r of verdict.routes) {
+      if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
+      if (r.verdict === PictureVerdict.Unsettled)
+        loading.push({ title: page.title, route: r.route, reason: r.reason ?? 'still loading' });
+    }
+  }
+  return {
+    same,
+    afterOnly: picturePlan(pages).flatMap((pair) =>
+      pair.verdict === PictureVerdict.AfterOnly && pair.why !== null
+        ? [{ title: pair.title, route: pair.route, why: pair.why }]
+        : [],
+    ),
+    loading,
+  };
+}
+
+/** How long a page gets to settle, as the words say it. */
+export const SETTLE_SECONDS = 15;
+
+/**
+ * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
+ * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
+ */
+export function noteLines(notes: PictureNotes): string[] {
+  const code = (route: string): string => `\`${route}\``;
+  const routes = (list: readonly { readonly route: string }[]): string =>
+    [...new Set(list.map((n) => n.route))].map(code).join(', ');
+  const loading = new Set(notes.loading.map((n) => n.route));
+  return [
+    ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
+    ...(notes.afterOnly.length > 0
+      ? [`After only: ${notes.afterOnly.map((n) => `${code(n.route)} (${n.why})`).join(', ')}`]
+      : []),
+    ...(loading.size > 0
+      ? [
+          `${routes(notes.loading)} ${loading.size === 1 ? 'was' : 'were'} still loading after ${String(SETTLE_SECONDS)} s (set a ready selector in Settings › App Preview)`,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The pull request's Pictures section, its images at `sha` on `repo`; empty with nothing to show or say.
+ * A route with no before shows its after alone; the notes say why.
+ */
 export function picturesSection(
   repo: string,
   sha: string,
   plan: readonly PagePicturePair[],
+  notes: PictureNotes = { same: [], afterOnly: [], loading: [] },
 ): string {
-  if (plan.length === 0) return '';
+  const lines = noteLines(notes);
+  if (plan.length === 0 && lines.length === 0) return '';
   const cell = (picture: PlannedPicture | null, kind: 'Before' | 'After'): string =>
     picture === null
       ? `No ${kind.toLowerCase()} picture`
@@ -86,5 +224,9 @@ export function picturesSection(
       `| ${cell(pair.before, 'Before')} | ${cell(pair.after, 'After')} |`,
     ].join('\n'),
   );
-  return ['## Pictures', '', pages.join('\n\n')].join('\n');
+  const blocks = [
+    ...(pages.length > 0 ? [pages.join('\n\n')] : []),
+    ...(lines.length > 0 ? [lines.join('\n\n')] : []),
+  ];
+  return ['## Pictures', '', blocks.join('\n\n')].join('\n');
 }

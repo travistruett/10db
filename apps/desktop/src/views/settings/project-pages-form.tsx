@@ -20,6 +20,7 @@ export function ProjectPagesForm({ project }: { readonly project: ProjectDto }) 
     'appStartCommand',
     'migrateCommand',
     'devLoginCommand',
+    'readySelector',
     'guestBuildCommand',
     'guestStartCommand',
     'guestLoginCommand',
@@ -125,6 +126,22 @@ export function ProjectPagesForm({ project }: { readonly project: ProjectDto }) 
             error={errors.devLoginCommand}
             onChange={(e) => {
               set({ devLoginCommand: e.currentTarget.value });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Ready Selector"
+          description="A page is ready when this shows."
+          help="A CSS selector that shows once a page of your app has finished loading, such as [data-ready] or main h1. When it is set, a picture waits for it, for up to 15 s, instead of looking for loading indicators and animations. Set it when a page never settles on its own (a live dot, a usage meter) and its posts say it was still loading."
+        >
+          <TextInput
+            aria-label="Ready Selector"
+            placeholder="[data-ready] (optional)"
+            styles={MONO_INPUT}
+            value={values.readySelector}
+            error={errors.readySelector}
+            onChange={(e) => {
+              set({ readySelector: e.currentTarget.value });
             }}
           />
         </SettingRow>

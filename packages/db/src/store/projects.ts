@@ -114,6 +114,7 @@ export function insertProject(ctx: WriteContext, input: ProjectInput): ProjectDt
     moveBackAutomatic: false,
     appUrl: null,
     devLoginCommand: null,
+    readySelector: null,
     previewCommand: null,
     appStartCommand: null,
     migrateCommand: null,

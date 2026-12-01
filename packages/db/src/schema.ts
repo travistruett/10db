@@ -141,6 +141,7 @@ import type {
   TaskId,
   TaskScreenId,
   ScreenKind,
+  RoutePictureVerdict,
   ScreenTheme,
   ScreenViewport,
   ScreensMatrix,
@@ -361,6 +362,8 @@ export const projects = sqliteTable('projects', {
   appUrl: text('app_url').$type<AppUrl>(),
   /** Prints the address that signs the browser for pictures in; null when the app needs no sign-in. */
   devLoginCommand: text('dev_login_command'),
+  /** A CSS selector that shows once a page has loaded; a picture waits for it. Null when the project has not said. */
+  readySelector: text('ready_selector'),
   /** Serves the app at its address while a pass is open; null when the builder runs it. */
   previewCommand: text('preview_command'),
   /** Brings the dev stack up when a picture or the dev login finds the app address down; null when the builder keeps it up. */
@@ -2745,6 +2748,17 @@ export const taskScreens = sqliteTable(
     storedPath: text('stored_path').notNull(),
     /** The pass turn's kept commit, or the folder's HEAD, the picture was taken at. */
     keptSha: text('kept_sha'),
+    /** The page was ready when the picture was taken (`pictures/page-ready.ts`); an unsettled before or after is never paired or sent. */
+    settled: integer('settled', { mode: 'boolean' }).notNull().default(true),
+    /** Why it did not settle; null when it did. */
+    settleReason: text('settle_reason'),
+    /** The date the page read all through the shot; its after reads the same one, so relative times match. */
+    pageTime: text('page_time'),
+    /** The grid cells that moved by themselves while it settled, ignored when it is compared. */
+    motionCells: text('motion_cells', { mode: 'json' })
+      .$type<number[]>()
+      .notNull()
+      .default(sql`'[]'`),
     /** A lane picture's page address (origin and path), title and the lane's note; null on every other kind. */
     url: text('url'),
     title: text('title'),
@@ -2759,6 +2773,20 @@ export const taskScreens = sqliteTable(
     index('task_screens_sha_idx').on(t.sha256),
   ],
 );
+
+/**
+ * What a task's after pictures came to (`TaskPictureVerdict`), made once when its after capture ends and
+ * keyed to the newest after; a reopened task's new after replaces it.
+ */
+export const taskPictureVerdicts = sqliteTable('task_picture_verdicts', {
+  taskId: text('task_id')
+    .$type<TaskId>()
+    .primaryKey()
+    .references(() => tasks.id),
+  afterId: text('after_id').$type<TaskScreenId>().notNull(),
+  routes: text('routes', { mode: 'json' }).$type<RoutePictureVerdict[]>().notNull(),
+  computedAt: text('computed_at').notNull(),
+});
 
 /**
  * A mock-up drawn and its page shot as it is now, kept with the verdict (plan-in-sessions spec §4): one row

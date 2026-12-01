@@ -20,9 +20,9 @@ import {
   getTask,
   getTaskScreenRow,
   listOpenByFoldKeyPrefix,
+  listPairedScreenRows,
   listProjects,
   listTasks,
-  listTaskScreens,
   setAppSetting,
   type Json,
 } from '@10db/db';
@@ -30,7 +30,7 @@ import { CardTier, decidedByBuilder } from '../inbox';
 import { SlackError, SlackFailure, type SlackClient } from '../slack';
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
-import { picturePlan } from './pr-pictures';
+import { noteLines, pageScreensOf, pictureNotes, picturePlan } from './pr-pictures';
 import { passPostText, taskPostText } from './slack-picture-text';
 import { noFacts, postLinkOf, taskPostFacts, type TaskPostFacts } from './slack-task-facts';
 
@@ -128,6 +128,24 @@ async function uploadToChannel(
   await client.uploadFiles({ channelId: channel.id, comment, files: [...files] });
 }
 
+/** Uploads the files with the comment, or, with none to show, posts the comment alone. */
+async function sendToChannel(
+  client: SlackClient,
+  channelId: string,
+  comment: string,
+  files: readonly { name: string; bytes: Uint8Array }[],
+): Promise<void> {
+  if (files.length > 0) {
+    await uploadToChannel(client, channelId, comment, files);
+    return;
+  }
+  await client.post({
+    channel: channelId,
+    text: comment,
+    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: comment, verbatim: true } }],
+  });
+}
+
 export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicturePost {
   /** Passes with a post under way: a sign-off during an upload never posts twice. */
   const posting = new Set<PassId>();
@@ -160,27 +178,25 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const client = deps.clientFor(target.teamId);
     if (client === null) return;
     const tasks = signedOffTasks(deps.state.db, passId);
-    const plan = picturePlan(
-      tasks.map((task) => ({
-        title: task.title,
-        screens: listTaskScreens(deps.state.db, task.id),
-      })),
-    );
+    const pages = tasks.map((task) => pageScreensOf(deps.state.db, task));
+    const plan = picturePlan(pages);
+    const notes = noteLines(pictureNotes(pages));
     const planned = plan
       .flatMap((pair) => [pair.before, pair.after])
       .flatMap((picture) => (picture === null ? [] : [picture]));
-    if (planned.length === 0) return;
+    if (planned.length === 0 && notes.length === 0) return;
     const files = await readFiles(planned);
-    if (files.length === 0) return;
+    if (files.length === 0 && notes.length === 0) return;
     const comment = passPostText({
       project: project.name,
       pass: pass.name,
       url,
       pages: tasks.map((task) => ({ title: task.title, link: postLinkOf(task) })),
       more: moreOf(planned.length),
+      notes,
     });
 
-    await uploadToChannel(client, target.channelId, comment, files);
+    await sendToChannel(client, target.channelId, comment, files);
 
     deps.state.write((w) => {
       setAppSetting(w, postedSetting(project.id), {
@@ -224,9 +240,10 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     }
   }
 
-  /** The id of the task's newest after picture; null when it has none. */
+  /** The id of the task's newest after picture, settled or not; null when it has none. */
   const newestAfterOf = (taskId: TaskId): string | null =>
-    listTaskScreens(deps.state.db, taskId).findLast((s) => s.kind === ScreenKind.After)?.id ?? null;
+    listPairedScreenRows(deps.state.db, taskId).findLast((s) => s.kind === ScreenKind.After)?.id ??
+    null;
 
   /**
    * Posts the task's pictures when its newest after is unmarked; answers that after's id once it is
@@ -257,7 +274,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const client = target === null ? null : deps.clientFor(target.teamId);
     if (target === null || client === null) return settle(project);
     // Read once, before the upload: the mark is this after, whatever lands while the files go.
-    const newestScreen = listTaskScreens(deps.state.db, taskId).findLast(
+    const newestScreen = listPairedScreenRows(deps.state.db, taskId).findLast(
       (s) => s.kind === ScreenKind.After,
     );
     const newest = newestScreen?.id ?? null;
@@ -305,13 +322,14 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       marksOf(deps.state.db, project.id)[taskId] === newest
     )
       return settle(project);
-    const planned = picturePlan([
-      { title: task.title, screens: listTaskScreens(deps.state.db, taskId) },
-    ])
+    const pages = [pageScreensOf(deps.state.db, task)];
+    const planned = picturePlan(pages)
       .flatMap((pair) => [pair.before, pair.after])
       .flatMap((picture) => (picture === null ? [] : [picture]));
+    const notes = noteLines(pictureNotes(pages));
     const files = await readFiles(planned);
-    if (files.length === 0) return settle(project);
+    // A task with nothing to show says so in words; one with nothing to say either posts nothing.
+    if (files.length === 0 && notes.length === 0) return settle(project);
     const comment = taskPostText(
       {
         project: project.name,
@@ -319,10 +337,10 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         why: task.why,
         facts: factsOf(project, task),
       },
-      { more: moreOf(planned.length) },
+      { more: moreOf(planned.length), notes },
     );
 
-    await uploadToChannel(client, target.channelId, comment, files);
+    await sendToChannel(client, target.channelId, comment, files);
 
     deps.state.write((w) => {
       setAppSetting(w, postedSetting(project.id), {
