@@ -21,6 +21,7 @@ export { spawnAppServer, type CodexChild } from './codex-rpc';
 export { guardSocketPath } from './codex-session';
 export { codexLoginStatus } from './codex-sign-in-check';
 export { createRoutedAdapter } from './routed-adapter';
+export { handoffLines } from './handoff-lines';
 export {
   isArgFromFile,
   TakeoverRefusedError,
