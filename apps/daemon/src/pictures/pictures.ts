@@ -1991,7 +1991,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     screens(taskId) {
       getTask(db, taskId);
-      return { taskId, screens: listTaskScreens(db, taskId), fromGoal: goalPictures(taskId) };
+      return {
+        taskId,
+        screens: listTaskScreens(db, taskId),
+        fromGoal: goalPictures(taskId),
+        beforePending: beforePending(taskId),
+      };
     },
     designCheck(taskId) {
       getTask(db, taskId);

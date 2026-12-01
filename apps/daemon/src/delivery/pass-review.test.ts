@@ -157,7 +157,7 @@ describe('reviewPassTip', () => {
     const { passId, settings, people } = await openedPass();
     const tip = h.commit('src/settings/page.tsx', 'signed off\n');
 
-    expect(await review(deps, passId, tip)).toBe('reviewed');
+    expect(await review(deps, passId, tip)).toBe('found');
 
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ timeoutMs: 600_000 });
@@ -185,7 +185,7 @@ describe('reviewPassTip', () => {
     // A page reopened for a finding lands another commit: the next review reads only that.
     const next = h.commit('src/people/page.tsx', 'people, fixed\n');
     write('src/settings/page.tsx', 'not landed\n');
-    expect(await review(deps, passId, next)).toBe('reviewed');
+    expect(await review(deps, passId, next)).toBe('found');
     expect(asked[1]?.prompt).toContain('+people, fixed');
     expect(asked[1]?.prompt).not.toContain('+signed off');
     expect(asked[1]?.prompt).toContain('only what changed since the last review');

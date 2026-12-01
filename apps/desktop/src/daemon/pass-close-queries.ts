@@ -181,11 +181,12 @@ export function useOpenPullRequest() {
         }),
         PassPullRequestDto,
       ),
-    onSuccess: (_opened, { passId }) =>
-      Promise.all([
-        refetch(),
-        queryClient.invalidateQueries({ queryKey: pullRequestPreviewKey(passId) }),
-      ]),
+    // The pull request comes later, from the daemon's job: the controls wait for it in the pass's
+    // reads, not here, so the click settles at once (`views/workbench/pass-pr-state.ts`).
+    onSuccess: (_opened, { passId }) => {
+      void refetch();
+      void queryClient.invalidateQueries({ queryKey: pullRequestPreviewKey(passId) });
+    },
   });
 }
 

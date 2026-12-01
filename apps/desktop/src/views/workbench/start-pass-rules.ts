@@ -28,6 +28,8 @@ export interface JoinableTask {
   readonly title: string;
   /** The page areas it holds for its life in a pass. */
   readonly pages: readonly string[];
+  /** It ran before (a run that ended, or a pass that let it go), so removing it keeps that history. */
+  readonly ran?: true;
 }
 
 /** What is ticked: page areas to make a new task for, and open tasks to join. */
@@ -64,6 +66,7 @@ export function joinableTasks(
         taskId: task.id,
         title: task.title,
         pages: passHeldAreas(areas, task),
+        ...(task.workstreamId === null ? {} : { ran: true as const }),
       },
     ];
   });

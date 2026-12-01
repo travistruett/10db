@@ -832,6 +832,8 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     });
     laptopContext.setDefaultTimeout(20_000);
     const laptop = await laptopContext.newPage();
+    // Installed before the window loads, so Retry's check below can pause the window's own retries.
+    await laptop.clock.install();
     const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
     // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
     await laptop.route(`${daemonUrl}/sharing`, async (route) => {
@@ -995,7 +997,17 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
-    // Back on the same port, the window reaches the host again.
+    // Back on the same port, Retry reaches the host again. The window also retries every second by itself,
+    // which would take the Retry button away before the click. Its clock is paused while the host is still
+    // down, so a retry the pause's jump fires fails against no host, and none starts after it; the host's
+    // /health is refused until the click besides. Paused only once the host is back, the jump fired the
+    // window's next retry just as the host answered. The jump leaves room for the round trip: a pause at a
+    // time already past throws.
+    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
+    let hostAnswers = false;
+    await laptop.route(`${hostUrl}/health`, (route) =>
+      hostAnswers ? route.continue() : route.abort('connectionrefused'),
+    );
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
@@ -1003,8 +1015,11 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
+    hostAnswers = true;
     await laptop.getByRole('button', { name: 'Retry' }).click();
+    await laptop.clock.resume();
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+    await laptop.unroute(`${hostUrl}/health`);
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
     // panel, which would pick a path on this laptop: the path is typed, and the host's daemon inspects it.
