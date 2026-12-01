@@ -810,6 +810,10 @@
                 "type": "boolean",
                 "const": true
               },
+              "ladder": {
+                "type": "boolean",
+                "const": true
+              },
               "providerSessionId": {
                 "type": "string",
                 "minLength": 1

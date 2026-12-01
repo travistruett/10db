@@ -2567,12 +2567,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         waitForBuilder(ctx, id, ctl.fence, row, facts);
         return { outcome: 'stop' as const, qaSkipped };
       }
-      // The workflow has no RUNNING -> DONE edge; a read-only step changed no code, so no second gate.
+      // The workflow has no RUNNING -> DONE edge; a read-only step changed no code, so no second step check.
       transitionWorkstream(ctx, id, {
         to: S.Verifying,
         fence: ctl.fence,
         reason: 'steps complete',
       });
+      // A Commit Directly task's full gate runs once, now that review and the acceptance check passed.
+      if (fullGateDue(ctx.tx, row)) return { outcome: 'full_gate' as const, qaSkipped };
       // A lane branch lands before the run is done, outside the write: it is git's work.
       if (laneBranchOf(row) !== null) return { outcome: 'land' as const, qaSkipped };
       markDone(ctx, id, ctl.fence, row, ending.reason(qaSkipped));
@@ -2582,6 +2584,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.logger.info({ workstreamId: id }, 'skipping the QA step: only docs changed');
     if (ended.outcome === 'land') {
       await landThenDone(id, ctl.fence, ending.reason(ended.qaSkipped));
+      return 'stop';
+    }
+    if (ended.outcome === 'full_gate') {
+      await verify(id, ctl, true);
       return 'stop';
     }
     return ended.outcome;
@@ -6022,7 +6028,21 @@ export function createRunner(opts: RunnerOptions): Runner {
     return true;
   }
 
-  async function verify(id: WorkstreamId, ctl: Control, final = false): Promise<void> {
+  /**
+   * Whether a Commit Directly task runs its full gate before it is Done: work outside a batch whose step check is
+   * not the full gate, with an Implement step at or before the current one (read-only steps alone built nothing).
+   */
+  function fullGateDue(tx: DbReader, row: WorkstreamRow): boolean {
+    if (row.batchId !== null || finalCheck(getProject(tx, row.projectId)) === null) return false;
+    return row.steps.slice(0, row.stepIndex + 1).some((s) => s.role === StepRole.Implement);
+  }
+
+  /**
+   * Checks the work: the step check after an implement step, or with `asked` the full gate a Commit Directly
+   * task runs once its steps are done. A run left Verifying with its last step done is that full gate's, so a
+   * restart runs it again rather than the step check.
+   */
+  async function verify(id: WorkstreamId, ctl: Control, asked = false): Promise<void> {
     if (getWorkstreamRow(db, id).state !== S.Verifying) {
       opts.state.write((ctx) =>
         transitionWorkstream(ctx, id, {
@@ -6034,6 +6054,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const row = getWorkstreamRow(db, id);
     const project = getProject(db, row.projectId);
+    const final =
+      fullGateDue(db, row) && (asked || row.steps[row.stepIndex]?.status === StepStatus.Done);
     const checkout = checkoutOf(db, row);
     const uncommitted = await claimedChanges(row);
     // A cancel that landed while git was read must not be overwritten by a send-back.
@@ -6049,11 +6071,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     // runs it in place of the gate. Otherwise a project with a changed-packages check has each step
     // checked by it, and the ship gate runs the full gate command before the push. Without a gate
     // command the builder checks, as ever.
-    // `final`: the full gate a Commit Directly task runs after its last implement step's check.
+    // `final`: the full gate a Commit Directly task runs once, after its review and acceptance check pass.
     const gateCommand =
-      (final && row.batchId === null ? finalCheck(project) : null)?.command ??
-      stepCheck(project)?.command ??
-      null;
+      (final ? finalCheck(project) : null)?.command ?? stepCheck(project)?.command ?? null;
     if (gateCommand === null) {
       await finishWithoutGate(id, ctl, row, checkout);
       return;
@@ -6321,25 +6341,23 @@ export function createRunner(opts: RunnerOptions): Runner {
       const step = currentStep(row);
       // A Commit Directly task has no ship: once its last implement step's own check passed, the full
       // gate runs before any review or Done, and the diff reads wait for that gate's pass.
-      if (!final && batchId === null && finalCheck(project) !== null) {
+      // The full gate of a Commit Directly task passed: its steps and checks were done before it ran.
+      if (final) {
         if (stopRequested(ctl) === 'cancelled') {
           cancelNow(id, ctl.fence);
           return;
         }
         if (leavesStateAlone(stopRequested(ctl))) return;
-        const deferred = opts.state.write((ctx) => {
-          const current = withCurrentPlan(ctx.tx, id, ctl.accountId);
-          const implementLeft = current.steps
-            .slice(current.stepIndex + 1)
-            .some((s) => s.role === StepRole.Implement);
-          if (implementLeft) return false;
+        const landingFinal = opts.state.write((ctx): boolean => {
           insertEvidence(ctx, evidence);
-          return true;
+          const current = getWorkstreamRow(ctx.tx, id);
+          // A lane branch lands before the run is done, outside the write: it is git's work.
+          if (laneBranchOf(current) !== null) return true;
+          markDone(ctx, id, ctl.fence, current, 'full gate passed');
+          return false;
         });
-        if (deferred) {
-          await verify(id, ctl, true);
-          return;
-        }
+        if (landingFinal) await landThenDone(id, ctl.fence, 'full gate passed');
+        return;
       }
       // The diff is read before the write, which then adds the review it forces.
       // Read first: a watchpoint set to ask forces a review when nothing else does.
@@ -6363,7 +6381,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // Shutdown stopped it: record nothing, and recovery runs the gate again.
       // An acceptance check a stop cut short is the same: stay Verifying, and the gate and the check run again.
       if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
-      const landing = opts.state.write((ctx): boolean => {
+      const landing = opts.state.write((ctx): 'land' | 'full_gate' | null => {
         insertEvidence(ctx, evidence);
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
@@ -6387,7 +6405,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             evidence.commitShas,
           )
         )
-          return false;
+          return null;
         recordWatchpointReading(ctx, row, watchpoints);
         const after = moveAfter(steps, current.stepIndex);
         countFinished(ctx, step);
@@ -6411,18 +6429,21 @@ export function createRunner(opts: RunnerOptions): Runner {
                 : `gate passed; review added: ${net.added}; next: ${next.role}`,
           });
           clearLease(ctx, id);
-          return false;
+          return null;
         }
         if (steps.length > 0)
           patchWorkstream(ctx, id, ctl.fence, {
             steps: advanceSteps(steps, current.stepIndex, -1, entryFor(ctx, id)),
           });
+        // The step check was not the full gate: it runs now, once, as the last thing before Done.
+        if (fullGateDue(ctx.tx, current)) return 'full_gate';
         // A lane branch lands before the run is done, outside the write: it is git's work.
-        if (laneBranchOf(current) !== null) return true;
+        if (laneBranchOf(current) !== null) return 'land';
         markDone(ctx, id, ctl.fence, current, 'gate passed');
-        return false;
+        return null;
       });
-      if (landing) await landThenDone(id, ctl.fence, 'gate passed');
+      if (landing === 'full_gate') await verify(id, ctl, true);
+      if (landing === 'land') await landThenDone(id, ctl.fence, 'gate passed');
       return;
     }
     const attempt = row.attempt + 1;
@@ -6446,12 +6467,24 @@ export function createRunner(opts: RunnerOptions): Runner {
       );
       return;
     }
-    const failedStep = currentStep(row);
+    // A full gate that failed after the steps finished goes back to the last implement step, and the steps
+    // after it (the review that passed included) run again on the fix.
+    const fixAt =
+      final && currentStep(row).role !== StepRole.Implement
+        ? sendBackTarget(row.steps, row.stepIndex)
+        : row.stepIndex;
+    const failedStep = row.steps[fixAt] ?? currentStep(row);
     const up =
       row.steps.length > 0 ? escalated(row, failedStep, 'the gate failed', ctl.accountId) : null;
     opts.state.write((ctx) => {
       if (up?.moved && failedStep.profileId)
         recordProfileOutcome(ctx, failedStep.profileId, { firstPass: false, escalated: true });
+      const steps = (): WorkstreamStep[] =>
+        final && up
+          ? sendBackSteps(row.steps, row.stepIndex, fixAt, up.step, entryFor(ctx, id))
+          : row.steps.map((s, i) =>
+              i === row.stepIndex && up ? { ...up.step, attempts: s.attempts + 1 } : s,
+            );
       transitionWorkstream(ctx, id, {
         to: S.Queued,
         fence: ctl.fence,
@@ -6460,17 +6493,26 @@ export function createRunner(opts: RunnerOptions): Runner {
           attempt,
           ...(up
             ? {
-                steps: row.steps.map((s, i) =>
-                  i === row.stepIndex ? { ...up.step, attempts: s.attempts + 1 } : s,
-                ),
+                steps: steps(),
+                stepIndex: fixAt,
                 model: up.step.model,
                 effort: up.step.effort,
               }
             : {}),
         },
-        reason: `gate exit ${String(result.exitCode)}`,
+        reason: final
+          ? `full gate exit ${String(result.exitCode)}`
+          : `gate exit ${String(result.exitCode)}`,
       });
       clearLease(ctx, id);
+      // No `sentBackBy`: the figures count that as a reviewer's send-back, and a gate is not one.
+      if (fixAt !== row.stepIndex)
+        ctx.emit({
+          type: EventType.StepChanged,
+          entityType: 'workstream',
+          entityId: id,
+          data: { stepIndex: fixAt, role: failedStep.role },
+        });
     });
   }
 

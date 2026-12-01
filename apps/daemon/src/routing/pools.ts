@@ -79,6 +79,26 @@ export function withTopSpan(pool: TierPool, profiles: readonly ModelProfileDto[]
 }
 
 /**
+ * The profiles routing may pick in the tier, else in the nearest weaker tier the account offers, else the
+ * nearest stronger one: a default pick never runs a dearer tier than it names while a cheaper one is offered.
+ * Undefined when the account offers nothing routing may pick.
+ */
+export function tierOrBelow(
+  tier: ModelTier,
+  profiles: readonly ModelProfileDto[],
+): TierPool | undefined {
+  const pickable = profiles.filter(automatic);
+  const target = tierLevel(tier);
+  const present = TIERS.filter((t) => pickable.some((p) => p.tier === t));
+  const nearest =
+    present.filter((t) => tierLevel(t) <= target).at(-1) ??
+    present.find((t) => tierLevel(t) > target);
+  return nearest === undefined
+    ? undefined
+    : { tier: nearest, profiles: pickable.filter((p) => p.tier === nearest) };
+}
+
+/**
  * The profiles routing may pick in the tier, else in the nearest stronger tier the account offers, else the
  * nearest weaker one. Undefined when the account offers nothing routing may pick.
  */

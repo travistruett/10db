@@ -606,21 +606,56 @@ describe('runner', () => {
     expect(check).toMatchObject({ kind: 'gate', command: 'true', exitCode: 0 });
   });
 
-  it('runs the full gate once after the last implement step of a Commit Directly task, before its review or Done, and a failing gate sends it back as a fix', async () => {
+  const verdict = (opId: string, given: 'approve' | 'reject') => ({
+    do: 'mcp' as const,
+    tool: 'complete_step',
+    args: {
+      opId,
+      summary: given === 'approve' ? 'Looks right.' : '1. The empty state has no test.',
+      verdict: given,
+    },
+  });
+
+  it('runs the full gate of a Commit Directly task once, after the review that passes, never before a review that sends the work back', async () => {
+    const gate = 'echo FULL-GATE-RAN';
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [write('src/api/a.txt'), commit('op-once-1', ['src/api/a.txt']), turn],
+          [verdict('op-once-2', 'reject'), turn],
+          [write('src/api/b.txt'), commit('op-once-3', ['src/api/b.txt']), turn],
+          [verdict('op-once-4', 'approve'), turn],
+        ],
+      },
+      { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    // The rejection's rework runs in the review's launch, and its check queues the review again.
+    for (let round = 0; round < 2; round += 1) {
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
+    }
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id).state).toBe('DONE');
+    const checks = listEvidence(engine.store.db, workstream.id).filter((e) => e.kind === 'gate');
+    expect(checks.map((check) => [check.command, check.exitCode])).toEqual([
+      ['true', 0],
+      ['true', 0],
+      [gate, 0],
+    ]);
+  });
+
+  it('sends a Commit Directly task whose full gate fails after its review back to implement with the output, and it is Done only once the full gate passes', async () => {
     const gate = 'test -f src/api/fixed.txt || { echo FULL-GATE-MISSING; exit 2; }';
     engine = await createTestEngine(
       {
         Alpha: [
           [write('src/api/a.txt'), commit('op-full-1', ['src/api/a.txt']), turn],
-          [write('src/api/fixed.txt'), commit('op-full-2', ['src/api/fixed.txt']), turn],
-          [
-            {
-              do: 'mcp' as const,
-              tool: 'complete_step',
-              args: { opId: 'op-full-3', summary: 'Looks right.', verdict: 'approve' },
-            },
-            turn,
-          ],
+          [verdict('op-full-2', 'approve'), turn],
+          [write('src/api/fixed.txt'), commit('op-full-3', ['src/api/fixed.txt']), turn],
+          [verdict('op-full-4', 'approve'), turn],
         ],
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
@@ -628,16 +663,22 @@ describe('runner', () => {
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
-    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'fix' } });
-
+    expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     engine.launch(workstream.id);
     await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({
+      state: 'QUEUED',
+      stepIndex: 0,
+      nextAction: { kind: 'fix' },
+    });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(engine.adapter.prompts[2]?.prompt).toContain('FULL-GATE-MISSING');
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id).state).toBe('DONE');
-    expect(engine.adapter.prompts[1]?.prompt).toContain('FULL-GATE-MISSING');
-    const checks = listEvidence(engine.store.db, workstream.id);
+    const checks = listEvidence(engine.store.db, workstream.id).filter((e) => e.kind === 'gate');
     expect(checks.map((check) => [check.command, check.exitCode])).toEqual([
       ['true', 0],
       [gate, 2],
@@ -2504,9 +2545,9 @@ describe('flows', () => {
     expect(ws(workstream.id)).toMatchObject({
       state: 'QUEUED',
       stepIndex: 1,
-      // Standard's review needs at least 32, which Sonnet at medium effort meets.
+      // Standard's review runs the Balanced tier at high effort.
       model: 'claude-sonnet-5-5',
-      effort: 'medium',
+      effort: 'high',
     });
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -2570,13 +2611,13 @@ describe('flows', () => {
       const sessions = listSessions(engine.store.db, workstream.id);
       expect(engine.adapter.prompts[2]?.resume).toBe(sessions[0]?.providerSessionId);
       expect(engine.adapter.prompts[3]?.resume).toBeNull();
-      // The build ran Sonnet at medium; one profile up is the same model at high effort.
-      expect(sessions[3]?.model).toBe('claude-sonnet-5-5');
-      expect(sessions[3]?.effort).toBe('high');
+      // The build ran Sonnet at high; the next rung of the default ladder is Opus at medium.
+      expect(sessions[3]?.model).toBe('claude-opus-5-5');
+      expect(sessions[3]?.effort).toBe('medium');
       expect(step(workstream.id, 0)).toMatchObject({
         fixFresh: 'done',
-        model: 'claude-sonnet-5-5',
-        effort: 'high',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
       });
     });
 
@@ -2599,8 +2640,8 @@ describe('flows', () => {
       expect(ws(workstream.id).state).toBe('DONE');
       const sessions = listSessions(engine.store.db, workstream.id);
       // The gate's own step-up is the only one: the fix after it is not a resume that fell back to fresh.
-      expect(sessions[3]?.model).toBe('claude-sonnet-5-5');
-      expect(sessions[3]?.effort).toBe('high');
+      expect(sessions[3]?.model).toBe('claude-opus-5-5');
+      expect(sessions[3]?.effort).toBe('medium');
       expect(step(workstream.id, 0)?.reason).not.toContain('acceptance check');
       expect(step(workstream.id, 0)?.reason.match(/escalated/g) ?? []).toHaveLength(1);
     });
@@ -2665,10 +2706,11 @@ describe('flows', () => {
       'The review step (Reviewer) rejected the work',
     );
     expect(step(workstream.id, 0)).toMatchObject({
-      model: 'claude-sonnet-5-5',
-      effort: 'high',
+      model: 'claude-opus-5-5',
+      effort: 'medium',
       attempts: 1,
-      reason: 'escalated from claude-sonnet-5-5@medium after the review step rejected it',
+      reason:
+        'escalated from claude-sonnet-5-5@high after the review step rejected it: the next rung of the default ladder, the top model of the capable tier at medium effort',
     });
     // A reviewer's send-back counts against the review rounds, not the attempts.
     expect(ws(workstream.id).attempt).toBe(0);
