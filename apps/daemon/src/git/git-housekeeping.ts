@@ -1,4 +1,5 @@
 import { lstatSync } from 'node:fs';
+import { gitDirTails } from './git-dirs';
 
 interface HousekeepingEntry {
   /** Checkout-relative path with `/`, always under the checkout's own `.git/`. */
@@ -15,9 +16,10 @@ interface HousekeepingEntry {
  * `git update-server-info`) rewrites most of it within seconds. Each entry carves a path out of a sensitive
  * directory (`.git/info`); the sensitive list is otherwise unchanged, so `hooks/`, `config`,
  * `config.worktree`, `info/exclude`, `info/attributes` and anything inside `info/refs` still raise a card.
- * Entries are exact and case-sensitive, matched only under the checkout's own `.git/`: a submodule's or a
- * linked worktree's git directory is not covered. A path joins the list only when git is seen writing it
- * and git never reads it back as config or runs it.
+ * Entries are exact and case-sensitive. `gitHousekeepingAt` matches them only under the checkout's own
+ * `.git/`; `nestedGitHousekeepingAt` matches the few that sit inside an `info` directory in a submodule's or
+ * a linked worktree's git directory too, since a submodule's `git gc` rewrites them there. A path joins the
+ * list only when git is seen writing it and git never reads it back as config or runs it.
  */
 export const GIT_HOUSEKEEPING: readonly HousekeepingEntry[] = [
   {
@@ -74,6 +76,28 @@ export function gitHousekeepingAt(rel: string): HousekeepingEntry | null {
     GIT_HOUSEKEEPING.find((entry) =>
       entry.kind === 'file' ? rel === entry.path : rel.startsWith(`${entry.path}/`),
     ) ?? null
+  );
+}
+
+/**
+ * The entries a nested git directory's upkeep can write inside a sensitive `info` directory. Only these are
+ * carved out there: matching `logs/**` or `objects/pack/**` at any split would let a submodule named
+ * `a/logs` hide its `info/exclude`.
+ */
+const NESTED_HOUSEKEEPING = GIT_HOUSEKEEPING.filter(
+  (entry) => entry.kind === 'file' && entry.path.split('/').includes('info'),
+);
+
+/**
+ * The entry `rel` is inside a submodule's or a linked worktree's git directory (`.git/modules/<name>/…`,
+ * `.git/worktrees/<name>/…`), for the entries that sit in an `info` directory; null otherwise. The checkout's
+ * own `.git/` is `gitHousekeepingAt`'s.
+ */
+export function nestedGitHousekeepingAt(rel: string): HousekeepingEntry | null {
+  const [, ...nested] = gitDirTails(rel);
+  return (
+    NESTED_HOUSEKEEPING.find((entry) => nested.some((tail) => entry.path === `.git/${tail}`)) ??
+    null
   );
 }
 

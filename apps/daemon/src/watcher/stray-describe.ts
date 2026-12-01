@@ -1,3 +1,5 @@
+import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
+
 /** What a stray-write card tells the builder about a file, in plain words. */
 export interface StrayDescription {
   /** What the file is for. */
@@ -18,8 +20,8 @@ interface StrayRow {
   readonly description: StrayDescription;
 }
 
-const basename = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
-const inside = (dir: string) => (rel: string) => rel === dir || rel.startsWith(`${dir}/`);
+/** The file's name, case folded as the sensitive checks fold it. */
+const basename = (rel: string): string => foldCase(rel.slice(rel.lastIndexOf('/') + 1));
 
 /** What a path no row names is: any file in the project. */
 const FALLBACK: StrayDescription = {
@@ -32,10 +34,7 @@ const FALLBACK: StrayDescription = {
 /** First match wins. */
 const ROWS: readonly StrayRow[] = [
   {
-    matches: (rel) =>
-      rel === '.git/config' ||
-      rel === '.git/config.worktree' ||
-      /^\.git\/worktrees\/[^/]+\/config\.worktree$/.test(rel),
+    matches: (rel) => gitDirPart(rel) === GitDirPart.Config,
     description: {
       purpose: "Git's settings for this project.",
       writer: 'Git itself (a branch or remote set up), a setup tool, or a task.',
@@ -44,7 +43,7 @@ const ROWS: readonly StrayRow[] = [
     },
   },
   {
-    matches: inside('.git/hooks'),
+    matches: (rel) => gitDirPart(rel) === GitDirPart.Hooks,
     description: {
       purpose: 'A program git runs when you commit, push or merge.',
       writer: 'A hook installer such as lefthook or husky, or a task.',
@@ -53,7 +52,7 @@ const ROWS: readonly StrayRow[] = [
     },
   },
   {
-    matches: inside('.git/info'),
+    matches: (rel) => gitDirPart(rel) === GitDirPart.Info,
     description: {
       purpose: "Git's own local rules for this project, such as files it should ignore.",
       writer: 'Git or a setup tool, or a task.',
@@ -71,7 +70,7 @@ const ROWS: readonly StrayRow[] = [
     },
   },
   {
-    matches: (rel) => /^(AGENTS|CLAUDE)\.md$/.test(basename(rel)),
+    matches: (rel) => /^(agents|claude)\.md$/.test(basename(rel)),
     description: {
       purpose: 'Instructions every agent working in this project follows.',
       writer: 'A task that changed the rules it works by, or you.',

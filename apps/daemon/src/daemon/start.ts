@@ -2610,6 +2610,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   resumeModelMarks({ state, clock });
   // What each task conversation's session streams now; the runner owns those sessions.
   const laneLive = createLiveRegistry();
+  // What each queued run waits for, and each verifying run's gate.
+  const queueWaits = createQueueWaits({ state, clock });
   const createdRunner = createRunner({
     evals: evalsService,
     judge,
@@ -2632,6 +2634,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     git,
     jobs: deliveryJobs,
     gate,
+    gateWaits: queueWaits,
     baseUpdates,
     migrationsBase,
     clock,
@@ -2673,7 +2676,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   if (closedNoticeCards > 0) {
     logger.info({ closed: closedNoticeCards }, 'closed open cards that are notices now');
   }
-  const queueWaits = createQueueWaits({ state, clock });
   // One gate for the scheduler and the take-out of a failed run's work, which holds the run's Retry.
   const keptWork = createKeptWorkGate(delivery);
   const createdScheduler = createScheduler({

@@ -1012,7 +1012,8 @@
                     "parked",
                     "kept_work",
                     "turn",
-                    "ceiling"
+                    "ceiling",
+                    "gate"
                   ]
                 },
                 "line": {

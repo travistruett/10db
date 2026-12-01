@@ -27,10 +27,12 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   `admission.held()` (load, low disk or an update's drain), so a STARTING run waiting for the hold to clear is
   not flagged the moment its session launches. The lane cap needs no entry: a queued run waiting for a lane is
   an uncounted wait.
-- A run with a gate process recorded (`gate_pid`) is not idle while its newest log (`logs/gate/<run id>-*.log`,
-  `live-gate.ts`) is still growing: the later of the run's own activity and the log's last write is its
-  activity. A gate past its own timeout (`gateTimeoutFor`) no longer counts, so a gate that hangs is still
-  stuck; its card says how long the gate wrote for, or its limit, as fixed text (never the time since).
+- A run whose gate process (`gate_pid`) is alive is not idle while the gate is within its own timeout
+  (`gateTimeoutFor`), counted from its newest log's start (`logs/gate/<run id>-*.log`, `live-gate.ts`), whether
+  or not the log grows: a project's gate may log elsewhere and print one line at the end. A gate past its
+  timeout no longer counts, so a gate that hangs is still stuck; its card names the limit as fixed text.
+- A verifying run waiting for a gate slot or its batch's gate turn has a `QueueWaitKind.Gate` wait (the runner
+  tells `QueueWaits.gateSlot`/`gateTurn`/`endGate`), shown on the run and uncounted like a lane wait.
 - `card.ts` builds the card (Ask, high, a condition card folded by its key) and its answers. The body names the time
   the item stopped ("since …", in the Mac's own time), never a duration: the card is rewritten only when its
   fingerprint changes, so a duration would go stale. The answers act;
