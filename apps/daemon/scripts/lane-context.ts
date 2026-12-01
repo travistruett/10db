@@ -308,11 +308,16 @@ function stillLoaded(m: Measured, name: string): boolean {
 /** Read-only roles: every one but implement, which is the default team's only edit step. */
 const EDIT_ROLES: ReadonlySet<string> = new Set([StepRole.Implement]);
 
+/** A lane nobody watches, with no skipped call approved: the start these numbers measure. */
+const LANE = { attended: false, approvedTools: [] } as const;
+
 /** When a built-in is refused, in the words of the usage table; null when it never is. */
 function refusedWhen(name: string): string | null {
-  if (laneRefusedTools({ readOnly: false, webOn: true }).includes(name)) return 'every step';
-  if (laneRefusedTools({ readOnly: false, webOn: false }).includes(name)) return 'Web off';
-  if (laneRefusedTools({ readOnly: true, webOn: true }).includes(name)) return 'read-only steps';
+  if (laneRefusedTools({ readOnly: false, webOn: true, ...LANE }).includes(name))
+    return 'every step';
+  if (laneRefusedTools({ readOnly: false, webOn: false, ...LANE }).includes(name)) return 'Web off';
+  if (laneRefusedTools({ readOnly: true, webOn: true, ...LANE }).includes(name))
+    return 'read-only steps';
   return null;
 }
 
@@ -322,7 +327,7 @@ function usageRows(usage: Usage): { rows: string[]; conflicts: string[] } {
   const names = [
     ...new Set(roles.flatMap((r) => [...(usage.builtinsByRole.get(r)?.keys() ?? [])])),
   ];
-  for (const name of laneRefusedTools({ readOnly: true, webOn: false }))
+  for (const name of laneRefusedTools({ readOnly: true, webOn: false, ...LANE }))
     if (!names.includes(name)) names.push(name);
   names.sort();
   const conflicts: string[] = [];
@@ -571,7 +576,7 @@ async function main(): Promise<void> {
     );
 
     // Each refused tool and each trimmed setting on its own, then the read-only set with both.
-    const refusedSet = laneRefusedTools({ readOnly: true, webOn: false });
+    const refusedSet = laneRefusedTools({ readOnly: true, webOn: false, ...LANE });
     const variants: {
       readonly what: string;
       readonly name: string | null;
