@@ -96,6 +96,9 @@ import type {
   PassTurnEnding,
   PassTurnId,
   TakeOutStep,
+  PictureFormat,
+  StoryRehearsal,
+  StoryStep,
   TaskPageReportId,
   SkippedActionId,
   SkipListingId,
@@ -2907,15 +2910,17 @@ export const taskPictureComposites = sqliteTable(
       .$type<TaskId>()
       .notNull()
       .references(() => tasks.id),
+    /** The settled before the route was compared with; null for a step GIF of an `after_only` or `unsettled` route. */
     beforeId: text('before_id')
       .$type<TaskScreenId>()
-      .notNull()
       .references(() => taskScreens.id),
     route: text('route').notNull(),
     viewport: text('viewport', { mode: 'json' }).$type<ScreenViewport>().notNull(),
     theme: text('theme').$type<ScreenTheme>().notNull(),
     sha256: text('sha256').notNull(),
     storedPath: text('stored_path').notNull(),
+    /** The file's format: a PNG composite, or a step GIF. */
+    format: text('format').$type<PictureFormat>().notNull().default('png'),
     size: integer('size').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
@@ -3043,6 +3048,12 @@ export const taskPageReports = sqliteTable(
       .$type<PassTurnId>()
       .references(() => passTurns.id),
     route: text('route').notNull(),
+    /** The steps a lane reported for the route (`report_pages` stories); null for none. A newer story overwrites it. */
+    story: text('story', { mode: 'json' }).$type<StoryStep[]>(),
+    /** When the story was written; a rehearsal's result belongs to the story with this time. */
+    storyAt: text('story_at'),
+    /** The latest rehearsal of the story; null before one ends or after the story changes. */
+    rehearsal: text('rehearsal', { mode: 'json' }).$type<StoryRehearsal>(),
     createdAt: createdAt(),
   },
   (t) => [index('task_page_reports_task_idx').on(t.taskId, t.workstreamId)],

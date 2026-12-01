@@ -1454,7 +1454,7 @@ export function createToolHandlers(
             turnId,
             routes: judged.accepted.filter((route) => !kept.includes(route)),
           });
-          return record('report_pages', input.opId, judged, ctx);
+          return record('report_pages', input.opId, { ...judged, stories: [] }, ctx);
         }),
       );
     },

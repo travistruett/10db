@@ -13,7 +13,7 @@ import {
   type ProjectInput,
   type TaskDto,
 } from '@10db/contracts';
-import { AbandonStep } from '@10db/contracts';
+import { AbandonStep, PictureFormat } from '@10db/contracts';
 import {
   abandonPassAndBatch,
   getAppSetting,
@@ -899,6 +899,7 @@ describe('a task whose page looks the same', () => {
           viewport: after.viewport,
           theme: after.theme,
           ...file,
+          format: PictureFormat.Png,
           size: composite.length,
           width: 96,
           height: 64,

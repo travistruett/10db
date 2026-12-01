@@ -17,6 +17,650 @@
         "maxLength": 512
       },
       "description": "Paths on the app, such as /people/42 or /people?tab=all: each loaded for this turn's pictures."
+    },
+    "stories": {
+      "description": "Optional: up to 12 steps per route that show the change behind clicks; name each story's route in routes too. The steps run twice (a rehearsal now and a replay when the task is done) as the dev login's test user, so they must be safe to repeat.",
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "The route the story starts on; also named in routes."
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "click"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link",
+                                "textbox",
+                                "searchbox",
+                                "checkbox",
+                                "radio",
+                                "combobox",
+                                "switch",
+                                "tab",
+                                "menuitem",
+                                "option",
+                                "heading",
+                                "row",
+                                "cell",
+                                "listitem",
+                                "dialog",
+                                "spinbutton",
+                                "slider"
+                              ],
+                              "description": "The ARIA role of the element"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's accessible name"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The text of the form field label"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Visible text the element shows"
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "testId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's data-testid"
+                            }
+                          },
+                          "required": [
+                            "testId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "The element to act on, by role and accessible name, label, visible text or test id; never a CSS selector."
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "target",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "fill"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link",
+                                "textbox",
+                                "searchbox",
+                                "checkbox",
+                                "radio",
+                                "combobox",
+                                "switch",
+                                "tab",
+                                "menuitem",
+                                "option",
+                                "heading",
+                                "row",
+                                "cell",
+                                "listitem",
+                                "dialog",
+                                "spinbutton",
+                                "slider"
+                              ],
+                              "description": "The ARIA role of the element"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's accessible name"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The text of the form field label"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Visible text the element shows"
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "testId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's data-testid"
+                            }
+                          },
+                          "required": [
+                            "testId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "The element to act on, by role and accessible name, label, visible text or test id; never a CSS selector."
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "description": "The text to type; at most 200 characters."
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "target",
+                    "value",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "select"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link",
+                                "textbox",
+                                "searchbox",
+                                "checkbox",
+                                "radio",
+                                "combobox",
+                                "switch",
+                                "tab",
+                                "menuitem",
+                                "option",
+                                "heading",
+                                "row",
+                                "cell",
+                                "listitem",
+                                "dialog",
+                                "spinbutton",
+                                "slider"
+                              ],
+                              "description": "The ARIA role of the element"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's accessible name"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The text of the form field label"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Visible text the element shows"
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "testId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's data-testid"
+                            }
+                          },
+                          "required": [
+                            "testId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "The element to act on, by role and accessible name, label, visible text or test id; never a CSS selector."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The option to pick, by its label."
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "target",
+                    "value",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "press"
+                    },
+                    "target": {
+                      "description": "The element to focus first; the page when left out.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link",
+                                "textbox",
+                                "searchbox",
+                                "checkbox",
+                                "radio",
+                                "combobox",
+                                "switch",
+                                "tab",
+                                "menuitem",
+                                "option",
+                                "heading",
+                                "row",
+                                "cell",
+                                "listitem",
+                                "dialog",
+                                "spinbutton",
+                                "slider"
+                              ],
+                              "description": "The ARIA role of the element"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's accessible name"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The text of the form field label"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Visible text the element shows"
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "testId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's data-testid"
+                            }
+                          },
+                          "required": [
+                            "testId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "Enter",
+                        "Escape",
+                        "Tab",
+                        "Space",
+                        "Backspace",
+                        "Delete",
+                        "ArrowUp",
+                        "ArrowDown",
+                        "ArrowLeft",
+                        "ArrowRight",
+                        "Home",
+                        "End",
+                        "PageUp",
+                        "PageDown"
+                      ]
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "key",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "wait_for"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "button",
+                                "link",
+                                "textbox",
+                                "searchbox",
+                                "checkbox",
+                                "radio",
+                                "combobox",
+                                "switch",
+                                "tab",
+                                "menuitem",
+                                "option",
+                                "heading",
+                                "row",
+                                "cell",
+                                "listitem",
+                                "dialog",
+                                "spinbutton",
+                                "slider"
+                              ],
+                              "description": "The ARIA role of the element"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's accessible name"
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The text of the form field label"
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "Visible text the element shows"
+                            }
+                          },
+                          "required": [
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "testId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "description": "The element's data-testid"
+                            }
+                          },
+                          "required": [
+                            "testId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "The element to act on, by role and accessible name, label, visible text or test id; never a CSS selector."
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "target",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "goto"
+                    },
+                    "route": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "description": "A path on the app that is a page area, such as /people/42."
+                    },
+                    "caption": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "description": "What the builder sees this step do, such as \"Type a name\"; at most 80 characters."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "route",
+                    "caption"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "route",
+          "steps"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
