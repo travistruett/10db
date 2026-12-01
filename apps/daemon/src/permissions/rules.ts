@@ -84,7 +84,10 @@ export function allowedToolsFor(
 }
 
 /** The tools that only read; the base allow covers them inside the repository. */
-const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
+const READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'LS']);
+
+/** Whether `toolName` is one of Claude Code's read tools: Read, Glob, Grep or LS. */
+export const isReadTool = (toolName: string): boolean => READ_TOOLS.has(toolName);
 
 /**
  * Claude Code's spelling of "this directory and everything under it": `//` stands for the

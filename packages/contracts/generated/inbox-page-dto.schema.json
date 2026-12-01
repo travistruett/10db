@@ -613,6 +613,10 @@
                       "rule"
                     ]
                   },
+                  "onBehalfOf": {
+                    "type": "string",
+                    "const": "builder"
+                  },
                   "answeredBy": {
                     "type": "string"
                   },

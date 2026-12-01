@@ -73,6 +73,33 @@ describe('who answered a card', () => {
     expect(await answeredAs({})).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Rule })).toBe(Answerer.Agent);
     expect(await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder })).toBe(Answerer.Builder);
+    // The skill reads the window's token: its call is an agent's whatever header it sends.
+    expect(
+      await answeredAs({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' }),
+    ).toBe(Answerer.Agent);
+  });
+
+  it("lets only the builder's own client turn delegation on or off", async () => {
+    let reached = 0;
+    const services = stubServices({
+      setInboxDelegation: () => {
+        reached += 1;
+        return { delegation: null };
+      },
+    });
+    const put = (headers: Record<string, string>) =>
+      app(services).request('/settings/inbox-delegation', {
+        method: 'PUT',
+        headers: { ...auth.headers, ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delegation: null }),
+      });
+    expect((await put({})).status).toBe(403);
+    expect(
+      (await put({ [ANSWERER_HEADER]: Answerer.Builder, [SKILL_VERSION_HEADER]: 'any' })).status,
+    ).toBe(403);
+    expect(reached).toBe(0);
+    expect((await put({ [ANSWERER_HEADER]: Answerer.Builder })).status).toBe(200);
+    expect(reached).toBe(1);
   });
 });
 

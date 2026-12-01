@@ -138,6 +138,7 @@ import { DecisionStatsListDto } from './decision-stats';
 import { RuleStatsListDto } from './rule-stats';
 import { ActivityPageDto, ActivityPageQuery, ActivityRowRef, NoticePostedData } from './activity';
 import { InboxPageDto, InboxPageQuery } from './inbox-page';
+import { InboxDelegationDto, InboxDelegationInput } from './inbox-delegation';
 import { InboxCardContextDto } from './inbox-rows';
 import {
   JudgeCallDto,
@@ -612,6 +613,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'activity-row-ref': ActivityRowRef,
   'inbox-page-dto': InboxPageDto,
   'inbox-page-query': InboxPageQuery,
+  'inbox-delegation-dto': InboxDelegationDto,
+  'inbox-delegation-input': InboxDelegationInput,
   'openrouter-sync-status-dto': OpenRouterSyncStatusDto,
   'judge-config-patch': JudgeConfigPatch,
   'judge-status-dto': JudgeStatusDto,
