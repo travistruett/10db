@@ -56,6 +56,7 @@ import { shapeKeys } from './shape-queries';
 import { linearPostKeys } from './linear-queries';
 import { designCheckKeys, screenKeys } from './screen-queries';
 import { skipKeys } from './skip-queries';
+import { attachmentKeys } from './task-attachment-queries';
 import { evalMarkerKeys } from './evals-queries';
 import { watchpointKeys } from './watchpoint-queries';
 import { statusKeys } from './status-queries';
@@ -245,6 +246,8 @@ export const EVENT_INVALIDATIONS: Readonly<Partial<Record<EventType, readonly Qu
   'task.message_added': [passKeys.turnsAll, passKeys.live, liveKeys.all],
   // A picture of a task's page was kept: its thread and its drawer show it.
   'task.screen_added': [screenKeys.all],
+  // A file or a link joined or left a task: its drawer lists them, and its card counts them.
+  'task.attachments_changed': [attachmentKeys.all],
   // The reporter's update on a task's Linear issue was owed, recorded, withheld or failed.
   'linear_post.changed': [linearPostKeys.all],
   // A live eval run started or ended: its suite's runs, and a covered task's "not run", read again.

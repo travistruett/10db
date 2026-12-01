@@ -53,7 +53,10 @@ import { BoardSkeleton } from './board-skeleton';
 import { columnHint } from './column-hints';
 import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
 import { GoalLine, readyCountOf } from './goal-line';
+import { notifications } from '@mantine/notifications';
+import { AttachTarget } from '../../attach';
 import { BoardDnd } from './board-dnd';
+import { useAttachWithNotice } from './task-attach';
 import { BOARD_PAGE, boardLayout, columnKeyId, type LayoutColumn } from './board-layout';
 import { LoadMoreRow } from './load-more-row';
 import { menuMoves, resolveDrop, startedDependents, type DropTarget } from './drop-rules';
@@ -197,6 +200,7 @@ function BoardColumns({
   const reopenTask = useReopenTask();
   const navigate = useNavigate();
   const guard = useUnsavedGuard();
+  const attachWithNotice = useAttachWithNotice();
   // The run the builder is being asked to confirm cancelling, from a card's menu or the drawer.
   const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
@@ -309,202 +313,220 @@ function BoardColumns({
           {reopenTask.error.message}
         </Alert>
       ) : null}
-      <BoardScroll>
-        <BoardDnd
-          layout={layout}
-          shown={(column) => column.tasks.slice(0, drawnOf(column))}
-          onDrop={drop}
-          accepts={accepts}
-          onOpen={(task) => {
-            if (task.id !== openId)
-              guard.attempt(() => {
-                setOpenId(task.id);
-              });
-          }}
-          renderColumn={(column, cards, listRef, targeted) => (
-            <BoardColumn
-              listRef={listRef}
-              targeted={targeted}
-              label={column.label}
-              count={column.tasks.length}
-              hint={columnHint(column)}
-              rail={isRail(column, collapsed)}
-              {...(isCollapsible(column.key)
-                ? {
-                    onToggle: () => {
-                      toggleCollapsed(column.key);
-                    },
-                  }
-                : {})}
-              footer={
-                isDone(column) &&
-                !showAllDone &&
-                drawnOf(column) >= column.tasks.length &&
-                column.tasks.length >= BOARD_PAGE ? (
-                  // Done holds the newest finished tasks only; the rest of the history is asked for.
-                  <Button variant="subtle" size="xs" onClick={onShowAllDone}>
-                    Show Older
-                  </Button>
-                ) : isReady(column) ? (
-                  // Hovered, it takes a card's tone, the column's own step up.
-                  <CreateButton
-                    label="Add Task"
-                    onClick={onAddTask}
-                    hoverTone="var(--tendb-color-card)"
+      {/* Files dropped on a card attach to its task; an open drawer takes the whole window instead. */}
+      <AttachTarget
+        boxless
+        disabled={openTask !== undefined}
+        inputLabel="Choose files to attach"
+        onFiles={(files, over) => {
+          const task = [...allTasks.values()].find((t) => t.id === over);
+          if (task === undefined) {
+            notifications.show({
+              color: 'gray',
+              message: 'Drop files on a card to attach them to its task.',
+            });
+            return;
+          }
+          void attachWithNotice(task, files);
+        }}
+      >
+        <BoardScroll>
+          <BoardDnd
+            layout={layout}
+            shown={(column) => column.tasks.slice(0, drawnOf(column))}
+            onDrop={drop}
+            accepts={accepts}
+            onOpen={(task) => {
+              if (task.id !== openId)
+                guard.attempt(() => {
+                  setOpenId(task.id);
+                });
+            }}
+            renderColumn={(column, cards, listRef, targeted) => (
+              <BoardColumn
+                listRef={listRef}
+                targeted={targeted}
+                label={column.label}
+                count={column.tasks.length}
+                hint={columnHint(column)}
+                rail={isRail(column, collapsed)}
+                {...(isCollapsible(column.key)
+                  ? {
+                      onToggle: () => {
+                        toggleCollapsed(column.key);
+                      },
+                    }
+                  : {})}
+                footer={
+                  isDone(column) &&
+                  !showAllDone &&
+                  drawnOf(column) >= column.tasks.length &&
+                  column.tasks.length >= BOARD_PAGE ? (
+                    // Done holds the newest finished tasks only; the rest of the history is asked for.
+                    <Button variant="subtle" size="xs" onClick={onShowAllDone}>
+                      Show Older
+                    </Button>
+                  ) : isReady(column) ? (
+                    // Hovered, it takes a card's tone, the column's own step up.
+                    <CreateButton
+                      label="Add Task"
+                      onClick={onAddTask}
+                      hoverTone="var(--tendb-color-card)"
+                    />
+                  ) : null
+                }
+              >
+                {cards}
+                {drawnOf(column) < column.tasks.length ? (
+                  <LoadMoreRow
+                    page={drawnOf(column)}
+                    label="Show More"
+                    onMore={() => {
+                      drawMore(column);
+                    }}
                   />
-                ) : null
-              }
-            >
-              {cards}
-              {drawnOf(column) < column.tasks.length ? (
-                <LoadMoreRow
-                  page={drawnOf(column)}
-                  label="Show More"
-                  onMore={() => {
-                    drawMore(column);
+                ) : null}
+              </BoardColumn>
+            )}
+            renderCard={(task) => {
+              const { workstream: ws, batch } = runOf(task);
+              return (
+                <TaskCard
+                  task={task}
+                  workstream={cardRunOf(task)}
+                  batch={batch}
+                  batches={allBatches}
+                  gateCommand={stepCheck}
+                  startNote={noteOf(task)}
+                  place={ws ? places.get(ws.id) : undefined}
+                  peers={peers}
+                  goalTitle={task.goalId ? goalTitles.get(task.goalId) : undefined}
+                  evalMarkers={evalMarkers.data?.tasks[task.id]}
+                />
+              );
+            }}
+            renderLink={(task) =>
+              task.external == null && !noteOf(task)?.inbox ? null : (
+                <Group gap="sm">
+                  <TaskExternalLink task={task} />
+                  {noteOf(task)?.inbox ? <InboxLink /> : null}
+                </Group>
+              )
+            }
+            summary={(task) => {
+              const { workstream: ws, batch } = runOf(task);
+              return cardSummary(
+                task,
+                cardRunOf(task),
+                peers,
+                batch,
+                stepCheck,
+                landingOf(task, batch) ?? null,
+                noteOf(task),
+                ws ? places.get(ws.id) : undefined,
+                allBatches,
+                placementOpen(task, ws?.state) ? placementLabel(task.workspaceMode) : null,
+                batch ? batchTaskCount(batch, workstreams) : 1,
+              );
+            }}
+            renderMenu={(task) => {
+              const { workstream: ws, batch } = runOf(task);
+              const passPage = batch?.passId != null;
+              // A pass's batch ships with its pass and is abandoned with it, never on its own.
+              const canAbandon =
+                batch !== undefined &&
+                batch.passId == null &&
+                (batch.state === BatchState.Open || batch.state === BatchState.Failed);
+              return (
+                <TaskCardMenu
+                  task={task}
+                  latest={ws?.state}
+                  shippedAnywayClosed={shippedAnywayAndClosed(ws, batch)}
+                  // A pass's page is held and stopped from the Workbench (Take Out), never from here.
+                  hold={passPage ? null : holdOption(task, ws)}
+                  onHold={() => {
+                    actions.hold(task.id);
+                  }}
+                  {...(isHeld(ws) || isSpent(task, ws)
+                    ? {
+                        onRemove: () => {
+                          actions.remove(task.id);
+                        },
+                      }
+                    : {})}
+                  {...(canRunNext(task, ws?.state, batch)
+                    ? {
+                        onRunNext: () => {
+                          retry.reset();
+                          abandon.reset();
+                          closeTask.reset();
+                          reopenTask.reset();
+                          actions.runNext(task);
+                        },
+                      }
+                    : {})}
+                  {...(ws && !passPage && canCancelRun(task, ws)
+                    ? {
+                        onCancelRun: () => {
+                          setCancelling(ws);
+                        },
+                      }
+                    : {})}
+                  {...(ws && canRetryRun(task, ws, batch)
+                    ? {
+                        onRetry: () => {
+                          abandon.reset();
+                          closeTask.reset();
+                          retry.mutate({ id: ws.id });
+                        },
+                      }
+                    : {})}
+                  {...(ws && (canCloseRun(ws, batch) || closedPullRequestAwaits(task, ws, batch))
+                    ? {
+                        onCloseTask: () => {
+                          retry.reset();
+                          abandon.reset();
+                          reopenTask.reset();
+                          closeTask.mutate(task.id);
+                        },
+                        closeLine: closeNote(batch),
+                      }
+                    : {})}
+                  {...(task.status === TaskStatus.Done && pullRequestClosed(batch)
+                    ? {
+                        onReopenTask: () => {
+                          retry.reset();
+                          abandon.reset();
+                          closeTask.reset();
+                          reopenTask.mutate(task.id);
+                        },
+                      }
+                    : {})}
+                  {...(batch && canAbandon
+                    ? {
+                        onAbandon: () => {
+                          retry.reset();
+                          closeTask.reset();
+                          abandon.mutate(batch.id);
+                        },
+                        abandonRefusal: abandonNote(batch, workstreams).refusal,
+                      }
+                    : {})}
+                  starting={noteOf(task)?.kind === 'starting'}
+                  parkedDependency={parkedDependencyOf(task, peers)}
+                  moves={menuMoves(layout, task.id, started)}
+                  onMove={(target) => {
+                    drop(task.id, target);
+                  }}
+                  onStart={() => {
+                    actions.apply({ kind: 'start', taskId: task.id }, task);
                   }}
                 />
-              ) : null}
-            </BoardColumn>
-          )}
-          renderCard={(task) => {
-            const { workstream: ws, batch } = runOf(task);
-            return (
-              <TaskCard
-                task={task}
-                workstream={cardRunOf(task)}
-                batch={batch}
-                batches={allBatches}
-                gateCommand={stepCheck}
-                startNote={noteOf(task)}
-                place={ws ? places.get(ws.id) : undefined}
-                peers={peers}
-                goalTitle={task.goalId ? goalTitles.get(task.goalId) : undefined}
-                evalMarkers={evalMarkers.data?.tasks[task.id]}
-              />
-            );
-          }}
-          renderLink={(task) =>
-            task.external == null && !noteOf(task)?.inbox ? null : (
-              <Group gap="sm">
-                <TaskExternalLink task={task} />
-                {noteOf(task)?.inbox ? <InboxLink /> : null}
-              </Group>
-            )
-          }
-          summary={(task) => {
-            const { workstream: ws, batch } = runOf(task);
-            return cardSummary(
-              task,
-              cardRunOf(task),
-              peers,
-              batch,
-              stepCheck,
-              landingOf(task, batch) ?? null,
-              noteOf(task),
-              ws ? places.get(ws.id) : undefined,
-              allBatches,
-              placementOpen(task, ws?.state) ? placementLabel(task.workspaceMode) : null,
-              batch ? batchTaskCount(batch, workstreams) : 1,
-            );
-          }}
-          renderMenu={(task) => {
-            const { workstream: ws, batch } = runOf(task);
-            const passPage = batch?.passId != null;
-            // A pass's batch ships with its pass and is abandoned with it, never on its own.
-            const canAbandon =
-              batch !== undefined &&
-              batch.passId == null &&
-              (batch.state === BatchState.Open || batch.state === BatchState.Failed);
-            return (
-              <TaskCardMenu
-                task={task}
-                latest={ws?.state}
-                shippedAnywayClosed={shippedAnywayAndClosed(ws, batch)}
-                // A pass's page is held and stopped from the Workbench (Take Out), never from here.
-                hold={passPage ? null : holdOption(task, ws)}
-                onHold={() => {
-                  actions.hold(task.id);
-                }}
-                {...(isHeld(ws) || isSpent(task, ws)
-                  ? {
-                      onRemove: () => {
-                        actions.remove(task.id);
-                      },
-                    }
-                  : {})}
-                {...(canRunNext(task, ws?.state, batch)
-                  ? {
-                      onRunNext: () => {
-                        retry.reset();
-                        abandon.reset();
-                        closeTask.reset();
-                        reopenTask.reset();
-                        actions.runNext(task);
-                      },
-                    }
-                  : {})}
-                {...(ws && !passPage && canCancelRun(task, ws)
-                  ? {
-                      onCancelRun: () => {
-                        setCancelling(ws);
-                      },
-                    }
-                  : {})}
-                {...(ws && canRetryRun(task, ws, batch)
-                  ? {
-                      onRetry: () => {
-                        abandon.reset();
-                        closeTask.reset();
-                        retry.mutate({ id: ws.id });
-                      },
-                    }
-                  : {})}
-                {...(ws && (canCloseRun(ws, batch) || closedPullRequestAwaits(task, ws, batch))
-                  ? {
-                      onCloseTask: () => {
-                        retry.reset();
-                        abandon.reset();
-                        reopenTask.reset();
-                        closeTask.mutate(task.id);
-                      },
-                      closeLine: closeNote(batch),
-                    }
-                  : {})}
-                {...(task.status === TaskStatus.Done && pullRequestClosed(batch)
-                  ? {
-                      onReopenTask: () => {
-                        retry.reset();
-                        abandon.reset();
-                        closeTask.reset();
-                        reopenTask.mutate(task.id);
-                      },
-                    }
-                  : {})}
-                {...(batch && canAbandon
-                  ? {
-                      onAbandon: () => {
-                        retry.reset();
-                        closeTask.reset();
-                        abandon.mutate(batch.id);
-                      },
-                      abandonRefusal: abandonNote(batch, workstreams).refusal,
-                    }
-                  : {})}
-                starting={noteOf(task)?.kind === 'starting'}
-                parkedDependency={parkedDependencyOf(task, peers)}
-                moves={menuMoves(layout, task.id, started)}
-                onMove={(target) => {
-                  drop(task.id, target);
-                }}
-                onStart={() => {
-                  actions.apply({ kind: 'start', taskId: task.id }, task);
-                }}
-              />
-            );
-          }}
-        />
-      </BoardScroll>
+              );
+            }}
+          />
+        </BoardScroll>
+      </AttachTarget>
       {openTask ? (
         <ProjectTaskDrawer
           key={openTask.id}

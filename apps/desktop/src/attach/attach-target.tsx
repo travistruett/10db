@@ -33,6 +33,11 @@ export interface AttachTargetProps {
    * are. Without it the children are the target, and say so with an `AttachOverlay` of their own.
    */
   readonly window?: string;
+  /**
+   * The target adds no box of its own: its children are laid out by its parent, as if it were not there
+   * (a surface whose layout hands its children their height, like the Board's columns).
+   */
+  readonly boxless?: boolean;
   readonly style?: CSSProperties;
   readonly children?: ReactNode;
 }
@@ -61,6 +66,7 @@ export function AttachTarget({
   disabled = false,
   inputLabel,
   window: windowWords,
+  boxless = false,
   style,
   children,
 }: AttachTargetProps) {
@@ -74,7 +80,7 @@ export function AttachTarget({
   const take = (files: readonly File[]): void => {
     const key = over.current?.getAttribute(ATTACH_KEY_ATTRIBUTE) ?? null;
     mark(null);
-    if (files.length > 0) onFiles([...files], key);
+    if (!disabled && files.length > 0) onFiles([...files], key);
   };
   const paste = (clipboard: DataTransfer | null): boolean => {
     if (disabled) return false;
@@ -89,7 +95,9 @@ export function AttachTarget({
   });
 
   const shared = {
-    disabled,
+    // A target that takes nothing ignores drags rather than being disabled: a disabled Dropzone marks
+    // everything inside it disabled, and the Board's cards sit inside one.
+    activateOnDrag: !disabled,
     multiple: true,
     // The picker is the file input's own, in every browser the window runs in.
     useFsAccessApi: false,
@@ -123,7 +131,9 @@ export function AttachTarget({
       unstyled
       enablePointerEvents
       activateOnClick={false}
-      className={classes['target']}
+      className={
+        boxless ? `${classes['target'] ?? ''} ${classes['boxless'] ?? ''}` : classes['target']
+      }
       {...(style === undefined ? {} : { style })}
       onDragOver={(event) => {
         mark(

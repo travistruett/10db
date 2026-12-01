@@ -76,6 +76,7 @@ import { ModelSettingSelect } from '../settings/model-setting-select';
 import { KeptWork } from './kept-work';
 import { useTaskLinearPosts } from '../../daemon/linear-queries';
 import { LinearTab } from './linear-tab';
+import { TaskAttachments } from './task-attachments';
 import { TaskPictures } from './task-pictures';
 import { TaskPlan } from './task-plan';
 import { TaskReport } from './task-report';
@@ -434,6 +435,7 @@ export function TaskDrawer({
                   ) : null}
                 </Stack>
               ) : null}
+              <TaskAttachments taskId={task.id} label={<SectionLabel>Attachments</SectionLabel>} />
               <QuestionRoutesLine task={task} />
               {waitsOn.length > 0 ? (
                 <Stack gap="xs" data-testid="waits-on">

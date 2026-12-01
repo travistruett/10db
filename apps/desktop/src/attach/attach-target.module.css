@@ -5,6 +5,12 @@
   border-radius: var(--mantine-radius-md);
 }
 
+/* A target with no box: it and Dropzone's inner wrapper leave layout to the parent; events still bubble. */
+.boxless,
+.boxless > div {
+  display: contents;
+}
+
 .overlay {
   position: absolute;
   inset: 0;
