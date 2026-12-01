@@ -1,6 +1,7 @@
 # New Topic edits each brief field in place, and a draft outlives its page
 
 - **Date:** 2026-11-30
+- **Superseded by:** `decisions/2026-12-01-a-radar-topic-is-a-form-and-its-conversation-is-optional.md`
 
 ## Decision
 

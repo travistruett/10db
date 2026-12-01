@@ -2,9 +2,9 @@ import {
   ReleaseCheck,
   ReleaseLevel,
   ReleaseSource,
-  TellMe,
   TopicEvery,
   type AccountId,
+  type TellMe,
   type ResearchProjects,
   type ResearchTopicDto,
   type ResearchTopicPatch,
@@ -44,7 +44,7 @@ export function valuesOf(topic: ResearchTopicDto): BriefValues {
   };
 }
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * What a patch must send to turn `before` into `after`: only the fields that differ. A field the daemon
@@ -97,19 +97,3 @@ export function rhythmFor(every: TopicEvery, from: TopicRhythm | null): TopicRhy
       return { every, dayOfMonth: timed?.dayOfMonth ?? 1, time };
   }
 }
-
-/** How far a brief has come: objective, setup, sources and rhythm are the steps before a first run. */
-export function briefProgress(values: BriefValues, hasRun: boolean): readonly boolean[] {
-  return [
-    values.objective.trim() !== '',
-    values.measures.length > 0 || values.reads.length > 0 || values.exclusions.length > 0,
-    values.sources.length > 0,
-    values.rhythm !== null,
-    hasRun,
-  ];
-}
-
-export const TELL_ME_LABEL: Readonly<Record<TellMe, string>> = {
-  [TellMe.Actionable]: 'Something to Act On',
-  [TellMe.Every]: 'Every Report',
-};

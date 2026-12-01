@@ -15,15 +15,20 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { ActionIcon, Box, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconFolder, IconFolderOpen, IconPlus } from '@tabler/icons-react';
+import { IconPlus } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchChats } from '../../daemon/chat-queries';
+import {
+  readCollapsed,
+  SESSIONS_COLLAPSED_KEY,
+  writeCollapsed,
+} from '../../shell/collapsed-projects';
+import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
 import { PanelSearch } from '../../shell/panel-search';
 import { ProjectTile } from '../../shell/project-tile';
 import { canOpenTerminal } from './can-open-terminal';
-import { readCollapsed, writeCollapsed } from './collapsed-projects';
 import { dropTarget, panelRowProject, type PanelGroup, type PanelRow } from './panel-order';
 import type { RowState } from './row-state';
 import { SessionRow } from './session-row';
@@ -62,37 +67,6 @@ export interface SessionsPanelProps {
 
 /** The sessions of a project that is no longer in the list are grouped under these words, with no mark. */
 const REMOVED_PROJECT = 'Removed project';
-
-function Group_({
-  name,
-  projectsKnown,
-  open,
-  onToggle,
-}: {
-  readonly name: string;
-  /** Whether the project list has arrived; until it has, a group's name is unknown, not removed. */
-  readonly projectsKnown: boolean;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}): ReactNode {
-  const label = name !== '' ? name : projectsKnown ? REMOVED_PROJECT : '';
-  return (
-    // A label of the list, not a control in it: a listbox holds only its options, so the fold is the pointer's.
-    <div
-      role="presentation"
-      className={classes['group']}
-      data-open={open ? '' : undefined}
-      onClick={onToggle}
-    >
-      {open ? (
-        <IconFolderOpen size={16} stroke={1.5} className={classes['folder']} aria-hidden="true" />
-      ) : (
-        <IconFolder size={16} stroke={1.5} className={classes['folder']} aria-hidden="true" />
-      )}
-      <span className={classes['groupName']}>{label}</span>
-    </div>
-  );
-}
 
 function Found({
   chat,
@@ -137,9 +111,9 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
     readonly y: number;
   } | null>(null);
   const search = useSearchChats(query);
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsed, setCollapsed] = useState(() => readCollapsed(SESSIONS_COLLAPSED_KEY));
   useEffect(() => {
-    writeCollapsed(collapsed);
+    writeCollapsed(SESSIONS_COLLAPSED_KEY, collapsed);
   }, [collapsed]);
   const toggle = (projectId: ProjectId): void => {
     setCollapsed((now) => {
@@ -158,6 +132,11 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
   const nameOf = (id: ProjectId): string => projects.find((p) => p.id === id)?.name ?? '';
+  // Until the project list has arrived a group's name is unknown, not removed.
+  const groupLabel = (id: ProjectId): string => {
+    const name = nameOf(id);
+    return name !== '' ? name : projects.length > 0 ? REMOVED_PROJECT : '';
+  };
   const items: Item[] = groups.flatMap((g): Item[] => [
     { kind: 'group', projectId: g.projectId },
     ...shownRows(g).map((row): Item => ({ kind: 'row', row })),
@@ -270,9 +249,8 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   };
 
   const header = (g: PanelGroup): ReactNode => (
-    <Group_
-      name={nameOf(g.projectId)}
-      projectsKnown={projects.length > 0}
+    <FolderGroup
+      label={groupLabel(g.projectId)}
       open={isOpen(g)}
       onToggle={() => {
         toggle(g.projectId);

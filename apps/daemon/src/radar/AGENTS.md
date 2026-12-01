@@ -18,8 +18,10 @@
 - A report's Inbox card or Activity notice is `report-notice.ts`; the card closes once no Act or Try finding is
   open.
 - A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
-- A topic (`topics.ts`) is a draft until saved. New Topic's chat is a Plan chat whose first line is
-  `New Topic draft` (`topic-draft.ts`); `get_topic_draft` and `update_topic_draft` are offered only to the chat
+- A topic (`topics.ts`) is a draft until saved. A draft starts no chat: `conversation()` (`POST /radar/topics/:id/conversation`,
+  once, 409 for a saved topic) creates a Plan chat in its first project, links it and titles it, then sends the first message,
+  whose first line is `New Topic draft` (`topic-draft.ts`; it asks for at most three suggestions and a field written only after
+  the builder agrees). A starter or Track This fills the draft itself; `get_topic_draft` and `update_topic_draft` are offered only to the chat
   linked to a draft (`isTopicDraftChat` in `mcp/server.ts`, and the handlers check it again). A topic run is a
   Radar run with a `topicId`: its first message adds the topic's brief and, inside the untrusted fence, the last
   report's claims, open Watch findings and `not_doing` findings (`topic-message.ts`), and the topic's `reads` join

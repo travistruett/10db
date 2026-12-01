@@ -164,6 +164,12 @@ export function firstSentence(text: string): string {
   return (match?.[0] ?? text).trim();
 }
 
+/** A report's one line in a list: its brief's first sentence, or why a failed run failed. */
+export function runBriefLine(run: Pick<ResearchRunDto, 'state' | 'brief' | 'error'>): string {
+  if (run.state === ResearchRunState.Failed) return run.error ?? '';
+  return run.brief === null ? '' : firstSentence(run.brief);
+}
+
 export const SET_ASIDE_LABELS: Readonly<Record<SetAsideReason, string>> = {
   [SetAsideReason.AlreadyDecided]: 'Already decided',
   [SetAsideReason.NotInStack]: 'Not in your stack',

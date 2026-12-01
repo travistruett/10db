@@ -42,6 +42,8 @@ export interface RadarRoutes {
   topics(): ResearchTopicListDto;
   topic(id: ResearchTopicId): ResearchTopicDetailDto;
   draftTopic(body: StartTopicDraftBody): ResearchTopicDto;
+  /** Starts a draft's conversation, once; the topic comes back with its chat. */
+  startTopicConversation(id: ResearchTopicId): ResearchTopicDto;
   patchTopic(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   saveTopic(id: ResearchTopicId): ResearchTopicDto;
   pauseTopic(id: ResearchTopicId): ResearchTopicDto;

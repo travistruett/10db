@@ -1,0 +1,38 @@
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  /* As tall and as wide as a panel row, so their fills line up; the virtual list's group height. */
+  height: 32px;
+  padding-inline: 12px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--mantine-color-dimmed);
+  border-radius: var(--mantine-radius-md);
+  cursor: pointer;
+  user-select: none;
+}
+
+.group:hover {
+  background: var(--panel-row-hover, var(--mantine-color-default-hover));
+}
+
+/* An open folder reads in the text colour, a folded one stays dim: the folder says which. */
+.group[data-open],
+.group:hover {
+  color: var(--mantine-color-text);
+}
+
+.folder {
+  flex: none;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
