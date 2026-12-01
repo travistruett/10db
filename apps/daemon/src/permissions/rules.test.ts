@@ -1462,8 +1462,9 @@ describe('commandPrefix: a crafted command', () => {
 
 describe('laneRefusedTools', () => {
   it('refuses writes on a read-only step and the web when it is off, never ToolSearch or Skill', () => {
-    const review = laneRefusedTools({ readOnly: true, webOn: false });
-    const edit = laneRefusedTools({ readOnly: false, webOn: true });
+    const lane = { attended: false, approvedTools: [] };
+    const review = laneRefusedTools({ readOnly: true, webOn: false, ...lane });
+    const edit = laneRefusedTools({ readOnly: false, webOn: true, ...lane });
     const stepOrWeb = ['Edit', 'Write', 'NotebookEdit', 'ExitPlanMode', 'WebSearch', 'WebFetch'];
     for (const name of stepOrWeb) expect(review).toContain(name);
     for (const name of stepOrWeb) expect(edit).not.toContain(name);
@@ -1472,5 +1473,28 @@ describe('laneRefusedTools', () => {
       expect(refused).not.toContain('ToolSearch');
       expect(refused).not.toContain('Skill');
     }
+  });
+
+  // A card can let a call run where someone answers it, and a lane runs a skipped call the builder
+  // approved, so neither session may start without that tool.
+  it('keeps a tool a card or an approved call can still run', () => {
+    const cardTools = ['Workflow', 'SendMessage', 'ListAgents', 'WebSearch', 'WebFetch'];
+    const pass = laneRefusedTools({
+      readOnly: true,
+      webOn: false,
+      attended: true,
+      approvedTools: [],
+    });
+    for (const name of cardTools) expect.soft(pass, `attended, ${name}`).not.toContain(name);
+    expect.soft(pass, 'attended, Edit').toContain('Edit');
+    const approved = laneRefusedTools({
+      readOnly: false,
+      webOn: false,
+      attended: false,
+      approvedTools: ['WebFetch', 'Workflow'],
+    });
+    expect.soft(approved, 'approved WebFetch').not.toContain('WebFetch');
+    expect.soft(approved, 'approved Workflow').not.toContain('Workflow');
+    expect.soft(approved, 'unapproved WebSearch').toContain('WebSearch');
   });
 });
