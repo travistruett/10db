@@ -43,7 +43,7 @@ export interface MigrationsBase {
  * checkout, which cannot reach it.
  */
 export const MERGE_ROUTE =
-  "Commit what you have with the commit tool and end your turn (no handoff is needed): 10db then merges the base into this copy and starts a session in it that resolves the conflict, and you call request_claim for the hazard again once that is committed. Don't propose a task or file a follow-up to reconcile this branch with its base: it would run in another checkout and can't reach this copy. If git can't lay the conflict out as markers, 10db leaves the branch as it is: carry on with your other work, and ask the builder with ask_human if the migration is all that is left.";
+  "Commit what you have with the commit tool and end your turn (no handoff is needed): 10db then merges the base into this copy and starts a session in it that resolves the conflict, and you call request_claim for the hazard again once that is committed. Don't propose a task or file a follow-up to reconcile this branch with its base: it would run in another checkout and can't reach this copy. If git can't lay the conflict out as markers, no session could settle it: 10db stops this run with a card that names the files and the builder's options, and what you committed stays on the branch.";
 
 /** What a session held back from the migrations hazard is told: why, and what to do next. */
 function instructionFor(held: BaseHeld, base: string): string {

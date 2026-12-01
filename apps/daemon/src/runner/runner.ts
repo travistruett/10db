@@ -5777,9 +5777,11 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * A claim the run needs was refused because its branch conflicts with the base: brings the base into
    * the copy as a verify gate does, in the batch's turn, and sends the run to its merge step with the
-   * conflicting paths, with no gate run. False when the run was not sent: it has no copy of its own, a
-   * read-only step, a stop, or a conflict git can't lay out as markers (the batch's notice shows it,
-   * and the run carries on as it would have). Changes nothing else.
+   * conflicting paths, with no gate run. A conflict git can't lay out as markers (a file one side deleted,
+   * a binary, a lockfile) no step can settle, and the run's rounds would only repeat while the base stays
+   * out: the run fails once, with a card naming the files and what the builder can do. True when the run
+   * was sent or failed; false when it was not: it has no copy of its own, a read-only step, a stop, or a
+   * base update that came to something else. Changes nothing else.
    */
   async function sendToMergeForClaim(id: WorkstreamId, ctl: Control): Promise<boolean> {
     const row = getWorkstreamRow(db, id);
@@ -5796,9 +5798,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     } finally {
       ctl.gateAbort = null;
     }
-    if (update?.kind !== 'conflicted' || stopRequested(ctl) !== null) return false;
+    if (stopRequested(ctl) !== null) return false;
+    const stuck =
+      update?.kind === 'not_merged' && update.held?.reason === 'conflict' ? update : null;
+    if (update?.kind !== 'conflicted' && stuck === null) return false;
     // A session's ending leaves the run Running or Handing off, and a launch Starting: all three go on
-    // to Verifying, the state the send to merge leaves from.
+    // to Verifying, the state the send to merge and a failure leave from.
     opts.state.write((ctx) => {
       if (getWorkstreamRow(ctx.tx, id).state !== S.Verifying)
         transitionWorkstream(ctx, id, {
@@ -5807,8 +5812,40 @@ export function createRunner(opts: RunnerOptions): Runner {
           reason: 'the base conflicts with the branch, and a claim waits on it',
         });
     });
+    if (stuck?.held !== undefined) {
+      failForUnmergedBase(id, ctl, stuck.held.paths);
+      return true;
+    }
+    if (update?.kind !== 'conflicted') return false;
     sendToMerge(id, ctl, getWorkstreamRow(db, id), update);
     return true;
+  }
+
+  /**
+   * A claim the run needs waits on a base git can't merge into the batch's copy as markers, so no merge
+   * step could settle it: fails the run once, naming the files and the builder's ways on. Retrying the
+   * run once the files agree meets the base again.
+   */
+  function failForUnmergedBase(id: WorkstreamId, ctl: Control, paths: readonly string[]): void {
+    const row = getWorkstreamRow(db, id);
+    const batch = row.batchId === null ? null : getBatch(db, row.batchId);
+    const base = batch?.baseBranch ?? 'the base';
+    const shown = paths.slice(0, 10).join(', ');
+    const more = paths.length > 10 ? ` and ${String(paths.length - 10)} more` : '';
+    opts.logger.warn(
+      { workstreamId: id, batchId: row.batchId, base, files: paths.length },
+      'run stopped: the base conflicts with the batch in files no merge step can lay out',
+    );
+    fail(
+      id,
+      ctl.fence,
+      {
+        kind: WorkstreamFailure.BaseNotMerged,
+        reason: `${base} conflicts with this batch's branch in ${shown}${more}, in a way git can't lay out as conflict markers for a session to resolve (a file one side deleted and the other changed, a binary or oversized file, or a lockfile), and a claim this run needs waits on it. A merge step could not settle it, so the run stopped here instead of repeating its rounds. To go on, bring ${base} and the batch's branch together yourself, in the batch's copy${batch?.worktreePath ? ` (${batch.worktreePath})` : ''} or in your own tools, then Retry this run; or change the batch's base to a branch that does not conflict.`,
+      },
+      undefined,
+      false,
+    );
   }
 
   /**

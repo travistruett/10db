@@ -6629,7 +6629,11 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
    * resolved, which is when the lane's merge session has run; `beforeGate` leaves them, as it does for a
    * session that can resolve them, and the hazard's own base merge only holds the claim back.
    */
-  async function conflicting(areas: string[], script: FakeScriptBook['Alpha']) {
+  async function conflicting(
+    areas: string[],
+    script: FakeScriptBook['Alpha'],
+    answer: BaseUpdate = conflicted,
+  ) {
     let resolved = false;
     const asks: string[] = [];
     const takes: string[] = [];
@@ -6645,7 +6649,7 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
         if (resolved) return Promise.resolve({ kind: 'up_to_date', note: null });
         // The merge session that follows resolves the markers.
         resolved = given?.inSession === true;
-        return Promise.resolve(conflicted);
+        return Promise.resolve(answer);
       },
       gate: (_batchId, _signal, go) => go(),
       atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
@@ -6711,6 +6715,40 @@ describe("a lane whose batch's base conflicts with its branch and who needs the 
     expect(ws(workstream.id).state).toBe('DONE');
     // The claim was refused once, then the merge session's own request_claim found the base in.
     expect(takes).toEqual(['held', 'ready']);
+  });
+
+  it("stops a run once, with a card naming the files, when the base can't be laid out as markers, instead of repeating its rounds", async () => {
+    const claim = {
+      do: 'mcp' as const,
+      tool: 'request_claim',
+      args: { opId: 'op-claim-mig', kind: 'hazard', name: 'migrations', reason: 'a migration' },
+    };
+    const notMerged: BaseUpdate = {
+      kind: 'not_merged',
+      note: 'origin/main conflicts with this branch, so this gate ran without its newer commits',
+      held: { reason: 'conflict', paths: ['accounts/money.py', 'gone.txt'] },
+    };
+    const { workstream, asks } = await conflicting(
+      ['api'],
+      [
+        [
+          claim,
+          { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-claim-handoff', 'Migration') },
+          turn,
+        ],
+        [turn],
+      ],
+      notMerged,
+    );
+    // One session, no merge step, no second round.
+    expect(engine.adapter.prompts).toHaveLength(1);
+    expect(asks).toEqual(['{"inSession":true}']);
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'base_not_merged' });
+    expect(ws(workstream.id).failureReason).toContain('accounts/money.py, gone.txt');
+    expect(listEvidence(engine.store.db, workstream.id)).toEqual([]);
+    const cards = listInbox(engine.store.db, { states: ['OPEN'] });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.body).toContain('accounts/money.py, gone.txt');
   });
 });
 
