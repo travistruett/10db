@@ -212,6 +212,14 @@ test('runs a task from the UI to verified done, and a reload loses nothing', asy
   const ready = page.getByRole('list', { name: 'Ready tasks' });
   await expect(ready.getByRole('listitem')).toHaveCount(2);
   await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
+  // The Board's search narrows every column to the cards whose title matches; Escape shows the full board.
+  const boardSearch = page.getByRole('textbox', { name: 'Search Tasks' });
+  await boardSearch.fill(OTHER.toUpperCase());
+  await expect(ready.getByRole('listitem')).toHaveCount(1);
+  await expect(ready.getByRole('listitem').nth(0)).toHaveAccessibleName(OTHER);
+  await boardSearch.press('Escape');
+  await expect(boardSearch).toHaveValue('');
+  await expect(ready.getByRole('listitem')).toHaveCount(2);
   // A task is linked, so the project works from Linear: the task without an issue says so, and its drawer
   // offers to find or name one.
   await expect(

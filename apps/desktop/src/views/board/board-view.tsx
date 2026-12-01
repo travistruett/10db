@@ -52,6 +52,8 @@ import { BoardScroll, COLUMNS_MIN_HEIGHT } from './board-scroll';
 import { BoardSkeleton } from './board-skeleton';
 import { columnHint } from './column-hints';
 import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
+import { BoardSearchField } from './board-search-field';
+import { taskMatchesSearch } from './board-search';
 import { GoalLine, readyCountOf } from './goal-line';
 import { notifications } from '@mantine/notifications';
 import { AttachTarget } from '../../attach';
@@ -596,6 +598,7 @@ export function BoardView() {
     error: null,
   });
   const [sheetOpen, sheet] = useDisclosure(false);
+  const [search, setSearch] = useState('');
   const goals = useGoals(project?.id ?? null);
   // The goal the filter shows, by ID so it follows the refetched list. A link's `goal` starts the
   // filter (a Factory row opens the task among its goal's tasks); the Select clears or changes it
@@ -617,9 +620,10 @@ export function BoardView() {
   const goalTitles = new Map(goalList.map((g) => [g.goal.id, g.goal.title] as const));
   // Without the columns a parked card has nowhere to go, so it is left out rather than shown in a derived column.
   const shownTasks = columns.data ? taskList : taskList.filter((t) => t.boardColumnId === null);
-  const visibleTasks = filterGoal
+  const goalTasks = filterGoal
     ? shownTasks.filter((t) => t.goalId === filterGoal.goal.id)
     : shownTasks;
+  const visibleTasks = goalTasks.filter((t) => taskMatchesSearch(t, search));
   const layout = boardLayout(columns.data ?? [], visibleTasks);
   // Mounting every card is the slow part of opening the Board, and a navigation commits synchronously, so the
   // cards would hold the first paint. Deferred, the shell (title, header, skeleton) paints first and the cards
@@ -659,6 +663,7 @@ export function BoardView() {
                 <span />
               )}
               <Group gap="xs" wrap="nowrap">
+                <BoardSearchField value={search} onChange={setSearch} />
                 {goalList.length === 0 ? null : (
                   <Select
                     aria-label="Goal"
