@@ -4,6 +4,7 @@ import {
   ACTIVE_STATES,
   AreaRole,
   JudgeDecision,
+  powersDecisions,
   JudgeOutcome,
   RigorSource,
   runsDecisions,
@@ -80,6 +81,7 @@ import {
   updateGoal,
   getMcpApproval,
   findOpenPass,
+  getAccountRow,
   getProject,
   getSmallProposalLimit,
   setSmallProposalLimit,
@@ -582,13 +584,19 @@ export function createServices(deps: {
       );
   }
 
-  /** The task as it will be stored: the builder's areas as given, else the judge's pick or the fallback. */
+  /**
+   * The task as it will be stored: the builder's areas as given, else the judge's pick or the fallback. The
+   * judge is asked only with a Decisions account that answers directly: a plan login's one-shot session is
+   * too slow for a create.
+   */
   async function withAreas(projectId: ProjectId, given: NewTaskInput): Promise<TaskInput> {
     if (given.areas !== undefined && given.areas.length > 0)
       return { ...given, areas: given.areas };
+    const accountId = getJudgeConfig(db).accountId;
+    const direct = accountId !== null && powersDecisions(getAccountRow(db, accountId).kind);
     const areas = await chooseTaskAreas(
       {
-        judge: deps.areaJudge,
+        judge: direct ? deps.areaJudge : null,
         floor: () => getJudgeConfig(db).decisions[JudgeDecision.TaskArea].floor,
         log: deps.log,
       },
@@ -608,8 +616,9 @@ export function createServices(deps: {
     rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
+    await refuseMissingLandingBranch(getProject(db, projectId), given.landing);
+    // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
     const input = await withAreas(projectId, given);
-    await refuseMissingLandingBranch(getProject(db, projectId), input.landing);
     const task = deps.state.write((ctx) => {
       const known = listKinds(ctx.tx);
       const kinds = input.kinds ?? [];

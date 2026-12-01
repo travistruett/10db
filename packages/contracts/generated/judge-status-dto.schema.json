@@ -270,7 +270,7 @@
               "default": {
                 "enabled": true,
                 "model": "typesafe/jev-1.13",
-                "floor": 0.8
+                "floor": 0.5
               },
               "type": "object",
               "properties": {
