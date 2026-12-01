@@ -166,8 +166,14 @@ describe('a stalled active run', () => {
     expect(stuck()).toEqual([]);
     expect(readRestart(engine.store.db, id)).toMatchObject({ state: 'RUNNING', stopHungAt: null });
     expect(listSessions(engine.store.db, id)).toHaveLength(2);
-    // The builder's run stays theirs: the daily ceiling never holds it after 10db's restart.
+    // The builder's run stays theirs: the daily ceiling never holds it after 10db's restart, and the
+    // session the restart launches is not counted as 10db's own.
     expect(isChecked(row(id))).toBe(false);
+    engine.launch(id);
+    await waitFor(
+      () => listSessions(engine.store.db, id).length === 3 && row(id).state === 'RUNNING',
+    );
+    expect(listSessions(engine.store.db, id)[2]?.selfStarted).toBe(false);
   });
 
   it('ends in the Out of Moves card naming a filed defect, with no requeue, when its stop has not finished in time', async () => {
