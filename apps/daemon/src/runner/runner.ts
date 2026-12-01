@@ -242,9 +242,11 @@ import { handoffStands, nextUnaskedRun, workLeftIn, type UnaskedRun } from './ha
 import { BAND_MIN_WINDOW_TOKENS, isReorientAct, linesNewlyCrossed } from './handoff-measures';
 import {
   ceilingLimit,
+  createPlanMeter,
   isChecked,
   limitShare,
   unready,
+  weightedTokens,
   type AccountLimits,
   type AccountPreparer,
   type AccountRuntime,
@@ -1334,6 +1336,8 @@ export function createRunner(opts: RunnerOptions): Runner {
     exportAwsCredentials: opts.exportAwsCredentials,
   });
   const active = new Map<WorkstreamId, Control>();
+  /** Shares each Claude plan's usage meter among the sessions running on it (the meter is one number per plan). */
+  const planMeter = createPlanMeter<SessionId>();
   let idleWaiters: (() => void)[] = [];
   const identify = (pid: number | null): Promise<string | null> =>
     pid === null || !opts.identifyProcess ? Promise.resolve(null) : opts.identifyProcess(pid);
@@ -4962,6 +4966,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     let outcome: Outcome;
     /** Whether the session has shown the account takes prompts: its card about failed starts is closed. */
     let tookPrompt = false;
+    // A Claude plan's meter is shared by every session on the plan; the others have no such meter to read.
+    const onPlanMeter = account.kind === AccountKind.ClaudeSubscription;
+    if (onPlanMeter) planMeter.join(ctl.accountId, session.id);
     try {
       for await (const event of meteredItems(WorkKind.SessionEvent, handle.events, (item) =>
         EVENTS_THAT_AWAIT.has(item.type) ? null : `session event ${item.type}`,
@@ -5170,7 +5177,26 @@ export function createRunner(opts: RunnerOptions): Runner {
           }
           case 'usage':
             st.usage = event;
+            if (onPlanMeter) planMeter.tokens(session.id, weightedTokens(event));
             break;
+          case 'plan_usage': {
+            // Every reading goes to the meter, which shares its rise among the plan's running sessions;
+            // the shares of the others change with this one's reading, so each is written by its own id.
+            if (!onPlanMeter) break;
+            const shares = event.windows.flatMap((window) =>
+              planMeter.read(ctl.accountId, {
+                limitType: window.limitType,
+                utilization: window.utilization,
+                resetsAt: window.resetsAt,
+              }),
+            );
+            if (shares.length === 0) break;
+            opts.state.write((ctx) => {
+              for (const { sessionId, share } of shares)
+                setSessionLimitShare(ctx, sessionId, share);
+            });
+            break;
+          }
           case 'consumed': {
             const taken = messages.consumed(event.uuids);
             if (taken.length === 0) break;
@@ -5219,7 +5245,9 @@ export function createRunner(opts: RunnerOptions): Runner {
               'usage reported',
             );
             // The rise of the plan's limit while this session ran, for the daily ceiling of 10db's own work.
-            recordLimitShare(event);
+            // A Claude plan's share comes from its meter readings (`plan_usage`), which split the plan's
+            // rise among the sessions running on it; these reports would each claim all of it.
+            if (!onPlanMeter) recordLimitShare(event);
             // First, so a project that moves to its fallback is off the account before the pause raises cards.
             opts.accounts.usageReported(ctl.accountId, {
               status: event.status,
@@ -5251,6 +5279,16 @@ export function createRunner(opts: RunnerOptions): Runner {
               clearModelMark(opts, ctl.accountId, launchStep.model);
             }
             if (event.text && event.text.length > st.wrote.length) st.wrote = event.text;
+            if (onPlanMeter)
+              planMeter.tokens(
+                session.id,
+                weightedTokens({
+                  uncachedInputTokens: Math.max(0, event.inputTokens - event.cacheWriteTokens),
+                  cacheWriteTokens: event.cacheWriteTokens,
+                  cachedTokens: event.cachedTokens,
+                  outputTokens: event.outputTokens,
+                }),
+              );
             opts.state.write((ctx) => {
               updateSessionUsage(ctx, session.id, {
                 inputTokens: event.inputTokens,
@@ -5507,6 +5545,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         }
       }
     } finally {
+      if (onPlanMeter) planMeter.leave(ctl.accountId, session.id);
       // Ending the waits on every exit, before any stop, leaves no inbox waiter on a dead session.
       endWaits();
       stopWaitingOnBackground();

@@ -8,21 +8,28 @@
   brief names its judge (Claude Code's auto mode or 10db's judge); since this change its brief lets it
   chain plain commands with `&&` and asks for independent reads in the same turn.
 - **Before and after.** A session counts as after when its brief holds the chain sentence, so one run over
-  the last 14 days gives both sides. The tables are empty until lanes have run on the new brief.
+  the last 14 days gives both sides.
+- **The result, counted 2026-11-30.** Per task, the median fell from 75 responses to 31 and the mean from
+  109.6 to 67.0. Bash calls per task fell from 59.6 to 37.7, and the share of them that chain with `&&`
+  rose from 4% to 27%. For implement sessions alone the median fell from 21 to 13.5.
+- **How far to trust it.** The before side is 185 tasks and the after side is 9 (31 sessions), all from
+  the first day on the new brief, so the direction is clear and the size is not. The after tasks are also
+  not the same kind of work as the before ones: a task that needs many sessions is still running and so
+  is undercounted. Rerun it after a week of lanes for a firmer number.
 - **How to rerun it.** From your own session, not a lane (a lane's sandbox can't read
-  `~/.claude/projects`), at least a day after the release that carries the new brief:
+  `~/.claude/projects`):
 
   ```sh
   pnpm --filter @10db/daemon measure:lane-calls --write
   ```
 
-  It replaces the tables between the markers below. `--days <n>` changes the window. The follow-up task
-  "Lane calls per task before and after chained commands are measured and written to the note" runs it.
+  It replaces the tables between the markers below, not the result line above. `--days <n>` changes the
+  window.
 
 - **What it doesn't cover.** Codex lanes keep their transcripts elsewhere, and an unsandboxed lane's brief
   doesn't name its judge, so neither is counted. Tasks before and after are not matched one to one; the
   medians compare like roles over a window.
-- **Needed from you.** Nothing now.
+- **Needed from you.** Nothing.
 
 ## How the numbers are made
 
