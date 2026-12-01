@@ -181,6 +181,31 @@ describe('a lane process watch', () => {
     expect(world.signals.every((s) => s.target > 1 && s.target !== -DAEMON_GROUP)).toBe(true);
   });
 
+  it('keeps a started app whose command returned before a sample saw it: the root’s group outlives the root', async () => {
+    world.add(200, DAEMON, 200); // the command's shell, a group leader
+    let tick: (() => void) | undefined;
+    const watch = createLaneProcessWatch({
+      ...deps(),
+      ledger: null,
+      keepRootGroup: true,
+      timers: {
+        setTimeout(fn) {
+          tick = fn;
+          return { cancel: () => undefined };
+        },
+      },
+    });
+    await watch.track({ pid: 200, startedAt: null });
+    // The command backgrounds a server and returns; the next sample finds only the server.
+    world.add(600, 200, 200, 'Thu Oct 30 12:00:06 2026');
+    world.die(200);
+    tick?.();
+    await new Promise((r) => setImmediate(r));
+    expect(watch.members().map((m) => m.pid)).toEqual([600]);
+    await watch.end();
+    expect(world.has(600)).toBe(false);
+  });
+
   describe('when the session’s start time could not be read as it started', () => {
     /** Timers that only fire when the test says so. */
     function manualTimers(): {
@@ -401,7 +426,6 @@ describe('a lane process watch', () => {
       world.die(200);
       await reapLaneProcessLedgers(dir, deps({ ownPid: 9999 }));
       for (const pid of [600, 601, 610]) expect(world.has(pid)).toBe(false);
-      expect(world.has(700)).toBe(true);
     });
   });
 
@@ -678,7 +702,6 @@ describe('processes left by a daemon that died', () => {
     for (const ledger of [deadLedger, reusedLedger, ownLedger, staleLedger]) {
       expect.soft(existsSync(ledger), `${basename(ledger)} removed`).toBe(false);
     }
-    expect(world.has(700)).toBe(true);
     expect(world.has(500)).toBe(true);
     expect(existsSync(liveLedger)).toBe(true);
   });

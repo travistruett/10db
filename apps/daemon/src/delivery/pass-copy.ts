@@ -371,8 +371,6 @@ export async function preparePassCopy(
 
   if (state === PassCopyState.SettingUp) {
     const { problem, tail } = read().copy;
-    // The failure goes to the setup session; the pass no longer shows it as the copy's state.
-    set({ problem: null, tail: null });
     const done = await deps.setup.run(
       passId,
       { failure: problem === null ? null : { problem, tail: tail ?? '' } },
