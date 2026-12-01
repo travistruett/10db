@@ -148,6 +148,7 @@ import type {
   ScreenTheme,
   ScreenViewport,
   ScreensMatrix,
+  CodexHarnessSettings,
   TaskKind,
   TaskLanding,
   TaskMessageId,
@@ -310,6 +311,12 @@ export const projects = sqliteTable('projects', {
   sandboxDockerOptOut: integer('sandbox_docker_opt_out', { mode: 'boolean' })
     .notNull()
     .default(false),
+  /** The builder's Claude settings JSON for the project's Claude lanes, as typed; null for none. */
+  claudeHarnessSettings: text('claude_harness_settings'),
+  /** The Codex features the builder switched for the project's Codex lanes; null for none. */
+  codexHarnessSettings: text('codex_harness_settings', {
+    mode: 'json',
+  }).$type<CodexHarnessSettings>(),
   handoffPct: integer('handoff_pct').notNull(),
   nudgePct: integer('nudge_pct').notNull(),
   humanWaitMinutes: integer('human_wait_minutes').notNull(),
@@ -863,6 +870,12 @@ export const sessions = sqliteTable(
      * plan reported too little to measure, and always null on a metered account, which counts dollars.
      */
     limitShare: real('limit_share'),
+    /**
+     * The builder's harness settings the session started with, as compact JSON: the project's Claude
+     * settings on a Claude session, its Codex feature switches (`{"features":{…}}`) on a Codex one; null
+     * when there were none.
+     */
+    harnessSettings: text('harness_settings'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

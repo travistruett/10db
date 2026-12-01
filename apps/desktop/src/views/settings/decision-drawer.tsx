@@ -6,7 +6,8 @@ import {
   type JudgeStatusDto,
   type ShadowAgreementDto,
 } from '@10db/contracts';
-import { Badge, Drawer, Stack, Switch, Text, Title } from '@mantine/core';
+import { Badge, Stack, Switch, Text, Title } from '@mantine/core';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
 import type { ReactNode } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import { usePatchJudge } from '../../daemon/judge-queries';
@@ -181,13 +182,11 @@ export function DecisionDrawer({
   readonly onClose: () => void;
 }) {
   return (
-    <Drawer
+    <SurfaceDrawer
       opened={decision !== null}
       onClose={onClose}
-      position="right"
-      size="lg"
-      title={decision === null ? '' : DECISIONS[decision].label}
-      closeButtonProps={{ 'aria-label': 'Close' }}
+      label={decision === null ? 'Decision' : DECISIONS[decision].label}
+      title={decision === null ? undefined : DECISIONS[decision].label}
     >
       {decision === null ? null : (
         <DrawerBody
@@ -200,6 +199,6 @@ export function DecisionDrawer({
           models={models}
         />
       )}
-    </Drawer>
+    </SurfaceDrawer>
   );
 }

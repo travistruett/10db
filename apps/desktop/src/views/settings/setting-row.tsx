@@ -2,6 +2,7 @@ import { Box, Divider, Group, Paper, Stack, Text } from '@mantine/core';
 import { Children, Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
 import { HelpHint } from './help-hint';
 import { SectionHeading } from './section-heading';
+import classes from './setting-row.module.css';
 
 /** A settings card's heading: its title, an optional info button and one dimmed line, and the card's action. */
 export function SettingsCardHeading({
@@ -139,9 +140,10 @@ export function SettingRow({
           {text}
           {/* Every row in a card has the same width, so a column that gives way in a narrow window still lines up. */}
           <Box
-            style={{
-              flex: `0 1 ${String(SETTING_CONTROL_WIDTH)}px`,
-              minWidth: SETTING_CONTROL_MIN_WIDTH,
+            className={classes['control']}
+            __vars={{
+              '--setting-control-width': `${String(SETTING_CONTROL_WIDTH)}px`,
+              '--setting-control-min-width': `${String(SETTING_CONTROL_MIN_WIDTH)}px`,
             }}
           >
             {children}

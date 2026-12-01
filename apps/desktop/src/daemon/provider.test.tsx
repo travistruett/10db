@@ -70,7 +70,7 @@ describe('DaemonProvider', () => {
     [
       'the app was relaunched to install an update',
       { exit: null, updatingTo: 'abcdef0123456789' },
-      ['Installing the update to abcdef0…'],
+      ['Installing the update…'],
     ],
   ])('says so when %s', async (_name, signal, words) => {
     const failing: ConnectionResolver = () => Promise.reject(new Error('no daemon yet'));

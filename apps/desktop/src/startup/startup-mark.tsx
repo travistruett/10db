@@ -34,6 +34,8 @@ export function StartupMark({ look }: { readonly look: MarkLook }) {
       data-look={look}
     >
       <path className={classes['ten']} d={TEN_PATH} />
+      {/* A hairline of the whole outline, so "db" holds its place and the wordmark reads centred. */}
+      <path className={classes['dbBase']} d={DB_PATH} />
       <path className={classes['db']} d={DB_PATH} pathLength={1} />
     </svg>
   );

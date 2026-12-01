@@ -12,7 +12,6 @@ import {
   Alert,
   Button,
   Code,
-  Drawer,
   Group,
   List,
   NumberInput,
@@ -20,6 +19,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { SurfaceDrawer } from '../../../shell/surface-drawer';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { PageLoading, PageLoadingShape } from '../../../shell/page-loading';
@@ -224,14 +224,7 @@ export function BatchSheet({ project, opened, onClose, goal }: BatchSheetProps) 
   const [size, setSize] = useState(project.maxLanes);
   const proposal = useCandidates(project.id, size, opened, goal?.id ?? null);
   return (
-    <Drawer
-      opened={opened}
-      onClose={onClose}
-      position="right"
-      size="xl"
-      title="Start a Batch"
-      closeButtonProps={{ 'aria-label': 'Close' }}
-    >
+    <SurfaceDrawer opened={opened} onClose={onClose} label="Start a Batch" title="Start a Batch">
       <Stack>
         <NumberInput
           label="Batch Size"
@@ -261,6 +254,6 @@ export function BatchSheet({ project, opened, onClose, goal }: BatchSheetProps) 
           <Choices key={size} project={project} proposal={proposal.data} onStarted={onClose} />
         ) : null}
       </Stack>
-    </Drawer>
+    </SurfaceDrawer>
   );
 }

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cfadf9fc-3bc6-48e6-9212-a593a16128da",
-  "prevId": "7eedad5b-f031-4f45-b952-e9e47cfa1422",
+  "id": "6b2d9bde-dd01-4bdb-be22-9e85d93f2283",
+  "prevId": "e5cedc45-7d8f-42a0-a8e1-9e9d1baf3baa",
   "tables": {
     "aa_models": {
       "name": "aa_models",
@@ -5586,135 +5586,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "copy_id": {
-          "name": "copy_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_state": {
-          "name": "copy_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'gone'"
-        },
-        "copy_ever_ready": {
-          "name": "copy_ever_ready",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "copy_failed_step": {
-          "name": "copy_failed_step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_problem": {
-          "name": "copy_problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "copy_tried": {
-          "name": "copy_tried",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'[]'"
-        },
-        "copy_tail": {
-          "name": "copy_tail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "app_port": {
-          "name": "app_port",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "app_url": {
-          "name": "app_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "teardown_command": {
-          "name": "teardown_command",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "teardown_sha": {
-          "name": "teardown_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_step": {
-          "name": "land_step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_base": {
-          "name": "land_base",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_candidate": {
-          "name": "land_candidate",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_attempt": {
-          "name": "land_attempt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_wait": {
-          "name": "land_wait",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_wait_detail": {
-          "name": "land_wait_detail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "land_retry_at": {
-          "name": "land_retry_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "opened_at": {
           "name": "opened_at",
           "type": "text",
@@ -6781,6 +6652,20 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "claude_harness_settings": {
+          "name": "claude_harness_settings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "codex_harness_settings": {
+          "name": "codex_harness_settings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "handoff_pct": {
           "name": "handoff_pct",
@@ -8286,6 +8171,13 @@
         "limit_share": {
           "name": "limit_share",
           "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "harness_settings": {
+          "name": "harness_settings",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -11766,13 +11658,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "copy_setup_pass_id": {
-          "name": "copy_setup_pass_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "external_kind": {
           "name": "external_kind",
           "type": "text",
@@ -11934,19 +11819,6 @@
           "tableTo": "passes",
           "columnsFrom": [
             "made_by_pass_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tasks_copy_setup_pass_id_passes_id_fk": {
-          "name": "tasks_copy_setup_pass_id_passes_id_fk",
-          "tableFrom": "tasks",
-          "tableTo": "passes",
-          "columnsFrom": [
-            "copy_setup_pass_id"
           ],
           "columnsTo": [
             "id"

@@ -32,6 +32,14 @@
   fill-opacity: 0;
 }
 
+.dbBase {
+  fill: none;
+  stroke: var(--startup-accent);
+  stroke-width: 3;
+  stroke-opacity: 0.55;
+  stroke-linejoin: round;
+}
+
 /* A short stroke of the outline runs around the letters while 10db starts. */
 .tracing .db {
   stroke-dasharray: 0.28 0.72;

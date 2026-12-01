@@ -99,7 +99,7 @@ export function ResolvedDetail({ item }: { readonly item: InboxItemDto }) {
   const proposed = proposedBy(item);
   const send = item.send;
   return (
-    <Stack gap={4} px="md" py="xs" data-testid="resolved-detail">
+    <Stack gap={4} data-testid="resolved-detail">
       {(slackAnswer(item, people) ?? [resolvedHow(item)]).map((line, index) => (
         <Text key={line} size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
           {index === 0 || line.length > 0 ? line : ''}

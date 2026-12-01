@@ -103,6 +103,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     takeoverOf: none,
     takeoverPreview: none,
     systemCheck: none,
+    codexFeatures: none,
     yourWatchpoints: () => [],
     setYourWatchpoints: none,
     projectWatchpoints: () => ({ effective: [], entries: [] }),
