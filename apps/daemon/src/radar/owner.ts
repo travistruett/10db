@@ -28,7 +28,7 @@ import { capabilitiesOf } from '../sessions';
 import type { ShapeAccess, ShapeLaunch, ShapePrepared, ShapePrepareInput } from '../shape';
 import { buildTrustPolicy, precedentLines, sessionDevAccess } from '../trust';
 import { radarAccountOf } from './account';
-import { collectBaseline, renderBaselines } from './baseline';
+import { collectBaseline, readWorkingOn, renderBaselines } from './baseline';
 import { radarMessage } from './first-message';
 import { judgeRadarCall } from './judge-call';
 import { radarKnowledge } from './knowledge-text';
@@ -118,7 +118,10 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
     try {
       const topic = run.topicId === null ? null : getResearchTopic(state.db, run.topicId);
       const baselines = await Promise.all(
-        projects.map((p) => collectBaseline(deps.git, p, topic?.reads ?? [])),
+        projects.map(async (p) => ({
+          ...(await collectBaseline(deps.git, p, topic?.reads ?? [])),
+          workingOn: readWorkingOn(state.db, p.id),
+        })),
       );
       state.write((ctx) => {
         markResearchRunRunning(ctx, run.id, {

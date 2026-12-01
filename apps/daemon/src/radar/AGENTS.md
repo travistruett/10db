@@ -52,3 +52,10 @@
   response. The first check seeds without running; `releaseSeen` and `releaseFrom` are written once the run has started
   (`topic-message.ts` `releaseLines` reads them for the first message), so a held, busy or failed start leaves them
   alone. A saved release topic's first check is at once.
+- A run's baseline also carries "What the builder is working on" (`baseline.ts` `workingOnText`, `readWorkingOn`): the
+  project's active goals and its open Board tasks (newest first, at most 30) from narrow `@10db/db` reads
+  (`listActiveGoalLines`, `listOpenTaskTitles`), about 4,000 characters, fenced as data because Linear-imported titles are
+  untrusted. The report rules (`first-message.ts`) ask a finding that bears on one to name it in "where it touches".
+- Discuss Report (`triage.ts` `discussReport`, `POST /radar/runs/:id/discuss`) opens a Plan chat about a filed or
+  cut-short report and changes no finding. Its first message is a fixed line and the run id; the chat reads the report
+  through `get_radar_report` (`chat/tools.ts`, `untrustedReportBlock`), offered to every chat as `get_radar_finding` is.
