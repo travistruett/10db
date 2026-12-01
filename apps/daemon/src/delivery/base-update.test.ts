@@ -1514,6 +1514,62 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         expect(h.cards()).toEqual([]);
       });
 
+      it("runs the project's regenerate command for the paths it declared only once the session has resolved the sources, and commits only what changed in them", async () => {
+        h = createDeliveryHarness(
+          {
+            workspaceMode: 'worktree',
+            generatedPaths: ['api/schema.json', 'src/gen/'],
+            regenerateCommand: 'make generate',
+          },
+          { trigger: false },
+        );
+        h.commit('api/schema.json', '{"v":0}\n');
+        h.commit('src/gen/a.ts', 'export const a = 0;\n');
+        h.commit('src/index.ts', "import a from './a';\nexport {};\n");
+        h.git$('push', '-q', 'origin', 'main');
+        const { batch } = await opened(h, { sessionStarted: true });
+        await commitOnBatch(batch, 'api/schema.json', '{"v":"mine"}\n');
+        await commitOnBatch(batch, 'src/index.ts', "import a from './mine';\nexport {};\n");
+        h.teammatePush('main', 'api/schema.json', '{"v":"theirs"}\n');
+        h.teammatePush('main', 'src/index.ts', "import a from './theirs';\nexport {};\n");
+        const seen: (readonly string[])[] = [];
+        const generators: DeliveryContext['generators'] = {
+          regenerate: ({ path, dirs }) => {
+            seen.push(dirs);
+            writeFileSync(join(path, 'api/schema.json'), '{"v":"merged"}\n');
+            // Written outside the declared paths: left for the builder, never committed.
+            writeFileSync(join(path, 'scratch.txt'), 'scratch\n');
+            return Promise.resolve({ kind: 'done', logPath: join(path, 'generate.log') });
+          },
+        };
+        const updates = createBaseUpdates({ ...h.ctx, generators });
+        const path = pathOf(batch);
+
+        const first = await updates.beforeGate(batch.id, signal, inSession);
+        // The base's schema is taken whole; only the source is left for the session.
+        expect(first).toMatchObject({ kind: 'conflicted', paths: ['src/index.ts'] });
+        expect(readFileSync(join(path, 'api/schema.json'), 'utf8')).toBe('{"v":"theirs"}\n');
+        expect(seen).toEqual([]);
+
+        await commitOnBatch(
+          batch,
+          'src/index.ts',
+          "import a from './theirs';\nexport {};\n",
+          '-resolved',
+        );
+        const update = await updates.beforeGate(batch.id, signal, inSession);
+        expect(update).toMatchObject({ kind: 'merged', head: gitIn(path, 'rev-parse', 'HEAD') });
+        expect(seen).toEqual([['api/schema.json']]);
+        expect(gitIn(path, 'log', '-1', '--format=%s')).toBe(
+          'Regenerate api/schema.json after merging origin/main',
+        );
+        expect(gitIn(path, 'show', '--name-only', '--format=', 'HEAD')).toBe('api/schema.json');
+        expect(readFileSync(join(path, 'api/schema.json'), 'utf8')).toBe('{"v":"merged"}\n');
+        expect(state(path).status).toBe('?? scratch.txt');
+        expect(h.cards()).toEqual([]);
+        expect(noticesKeyed(batch.id, 'base-regenerate')).toEqual([]);
+      });
+
       it('raises one card naming the generated directories when the merge note cannot be kept, since nothing else would regenerate them', async () => {
         h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
         seedMain(true);
