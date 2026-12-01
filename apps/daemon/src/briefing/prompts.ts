@@ -165,6 +165,11 @@ export interface PromptInput {
   /** The session has 10db's lane browser (every lane step, read-only ones included). */
   readonly browser?: boolean;
   /**
+   * For a QA step: the project's copy app command, the one writing command its read-only shell may run, to
+   * start the app in its copy so its browser can reach it. Absent when the project has none.
+   */
+  readonly qaAppCommand?: string;
+  /**
    * For a `feedback` action: the builder's message as the session reads it, and the thread's digest a
    * session with no conversation to resume starts from (null for one that resumes it).
    */
@@ -1135,6 +1140,27 @@ function reviewFactsSection(role: StepRole, facts: ReviewFacts | undefined): str
   return lines;
 }
 
+/**
+ * What a QA step does with the lane browser: start the app in its copy with the project's copy app command
+ * (the one writing command its read-only shell may run), sign in and drive every acceptance criterion. Where
+ * the lane has no browser or the project no app command, it checks by reading, and the criteria it could not
+ * exercise are listed rather than rejected.
+ */
+function qaBrowserSection(browser: boolean, appCommand: string | undefined): string {
+  if (!browser)
+    return 'Browser QA: this lane has no browser (no lane sandbox). Check each acceptance criterion by reading the code and its end-to-end flows, and list every criterion you could not exercise in an app under "Not verified here", with why. Do not reject because the app could not be driven.';
+  const start =
+    appCommand === undefined
+      ? 'The project has no command that starts the app in a copy (Settings › App Preview), and your read-only shell cannot start one, so drive the app only if a server this lane started already answers; otherwise check by reading and list the criteria you could not exercise under "Not verified here", with why, and do not reject for that.'
+      : `Start the app first by running exactly \`${appCommand}\` on its own: it is the one writing command your read-only shell runs, it starts the app in your copy and prints its address last. Open that address with browser_open.`;
+  return [
+    "Browser QA: this lane has 10db's browser, so check every acceptance criterion in the running app, as the persona the criterion names (the project's dev-login test user when it names none).",
+    start,
+    "Sign in through the app's own pages, create the synthetic data a criterion needs through those pages (made-up names, never real data), take a browser_screenshot per criterion with a note naming it, and name each flow you drove with report_pages: one story per flow, at most 12 steps, safe to repeat. 10db pictures those routes before and after the change and replays each story into a step GIF on the task.",
+    'In your verdict list each criterion as met or not met with its evidence; reject for any not met, with numbered steps to reproduce it.',
+  ].join(' ');
+}
+
 function stepSection(input: PromptInput): string[] {
   const { step } = input;
   const lines = [
@@ -1171,6 +1197,8 @@ function stepSection(input: PromptInput): string[] {
   if ((step.role === StepRole.Review || step.role === StepRole.Qa) && input.changeUnderReview)
     lines.push('', input.changeUnderReview);
   lines.push(...reviewFactsSection(step.role, input.reviewFacts));
+  if (step.role === StepRole.Qa)
+    lines.push('', qaBrowserSection(input.browser === true, input.qaAppCommand));
   const firstRound = !input.earlierResults.some((r) => r.verdict === Verdict.Reject);
   if (step.role === StepRole.Review && firstRound && input.testValue)
     lines.push('', input.testValue);

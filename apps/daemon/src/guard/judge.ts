@@ -68,6 +68,12 @@ export interface GuardInput {
   /** A read-only step: file writes and writing shell commands are refused, claims or not. */
   readonly readOnly: boolean;
   /**
+   * The one writing command a read-only step may still run: a QA step's command that starts the app in
+   * its copy (the project's copy app command), so its browser can reach a server the lane started. Only
+   * the exact command, alone, passes the read-only refusal; every other rule still judges it.
+   */
+  readonly appCommand?: string;
+  /**
    * The lane is a Workbench pass's, and `pages` are the areas that are pages in it: every page area
    * and each area with no role a task of the pass holds (`passPageAreas`). A file under one is that
    * page's alone, so only the lane holding it may write it, whatever shared area or hazard it holds
@@ -852,7 +858,9 @@ export function judgeToolUse(input: GuardInput): GuardVerdict {
   if (input.toolName === 'Bash' || (input.toolName === 'Monitor' && !input.readOnly)) {
     const command = stringField(input.toolInput, 'command');
     if (command === null) return ALLOW;
-    if (input.readOnly) {
+    const appCommand = input.appCommand?.trim() ?? '';
+    const startsApp = appCommand !== '' && command.trim() === appCommand;
+    if (input.readOnly && !startsApp) {
       const refusal = readOnlyShellRefusal(command);
       if (refusal) return deny(refusal);
     }
