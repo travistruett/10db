@@ -17,7 +17,9 @@
 - A criterion is unproven when it reads not met, or unclear with no Review to read it (`unprovenResults`). While the
   rigor's rounds last, `acceptanceMove` sends the run back for proof with no card; nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
-  `InboxAnswerRefused` for any other `Answerer`), and `acceptedCriteria` ignores a stored answer an agent or rule gave.
+  `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
+  (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
+  only answers `isBuildersAnswer` accepts: the builder's own, or an agent's stored with `onBehalfOf: builder`.
 - A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it, and `raiseAcceptanceCard` raises no card for it at
   the run's gate: the change is not landed yet, so the builder has nothing to try. The acceptance evidence row records

@@ -1,6 +1,7 @@
 import { Badge, Group, Stack, Switch } from '@mantine/core';
 import { useLanePermissions, useSetLanePermissions } from '../../daemon/queries';
 import { HelpText } from './help-hint';
+import { InboxDelegationCard } from './inbox-delegation-card';
 import { SettingRow, SettingsCard } from './setting-row';
 import { SectionHeading } from './section-heading';
 
@@ -51,6 +52,7 @@ export function LanePermissionsSection() {
           </Group>
         </SettingRow>
       </SettingsCard>
+      <InboxDelegationCard />
       <Stack gap="xs">
         <SectionHeading
           title="Still Asks You"

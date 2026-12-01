@@ -9,6 +9,10 @@ export type Principal =
   | { readonly kind: 'device'; readonly deviceId: DeviceId }
   | { readonly kind: 'none' };
 
+/** The builder's own clients: the 10db window on this Mac, or a paired device. */
+export const fromBuilder = (principal: Principal): boolean =>
+  principal.kind === 'this_mac' || principal.kind === 'device';
+
 /** The stream-ticket scope a principal may mint; null when it may not mint one. */
 export function ticketScopeOf(p: Principal): TicketScope | null {
   switch (p.kind) {

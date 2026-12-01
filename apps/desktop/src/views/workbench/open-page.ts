@@ -267,9 +267,33 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
   const act = () => (opened ? copyLink() : launch());
   const ownWindow = originOf(target.appUrl) === window.location.origin;
   const preview =
-    about !== undefined && previewAvailable() && !devUi && !ownWindow
+    about !== undefined && previewAvailable() && !ownWindow
       ? () =>
           attempt(OpenAction.Preview, "Couldn't open Mark Up Page", async ({ appUrl, route }) => {
+            if (devUi) {
+              // 10db's own dev UI signs in by the daemon's handed connection, as Open in Browser
+              // hands it, not by a dev login: the route carries it in its fragment.
+              const handed = await readJson(
+                await client['dev-ui'].connection.$get(),
+                DevUiConnectionDto,
+              );
+              const page = new URL(
+                handOffTo(appPageUrl(appUrl, route), appOrigin, {
+                  url: connection.url,
+                  token: handed.token,
+                }),
+              );
+              await openPreview({
+                projectId: about.projectId,
+                appUrl,
+                route: `${page.pathname}${page.search}${page.hash}`,
+                taskId: target.taskId,
+                pageLabel: about.label,
+                repoPath: about.repoPath,
+                copyId: null,
+              });
+              return;
+            }
             const signIn = await readJson(
               await client.projects[':projectId'].preview['sign-in'].$post({
                 param: { projectId: about.projectId },
@@ -293,7 +317,7 @@ export function useOpenPage(target: OpenPageTarget): OpenPageControl {
       ? null
       : !previewAvailable()
         ? 'Only in the 10db desktop app.'
-        : devUi || ownWindow
+        : ownWindow
           ? "Not for 10db's own pages: open them in the browser."
           : "Not here: this page's project isn't known.";
   return {

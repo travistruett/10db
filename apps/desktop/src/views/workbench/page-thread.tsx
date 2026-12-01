@@ -175,7 +175,12 @@ export function PageThread({ page, turns, live, busy, canSend, onAllow }: PageTh
     opening: () => (
       <Stack gap="xs" pt="sm" align="flex-start">
         {spoken ? null : <NoRoute page={page} />}
-        <OpeningPictures fromGoal={fromGoal} befores={befores} name={name} />
+        <OpeningPictures
+          fromGoal={fromGoal}
+          befores={befores}
+          name={name}
+          beforePending={pictures?.beforePending === true}
+        />
       </Stack>
     ),
     pictures: (files) =>

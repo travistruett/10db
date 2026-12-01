@@ -8,6 +8,7 @@ import {
   type Browser,
   type Page,
 } from '@playwright/test';
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
@@ -29,6 +30,7 @@ const OpenCards = z.array(
   z.looseObject({
     id: z.string(),
     projectId: z.string(),
+    title: z.string(),
     options: z.array(z.looseObject({ label: z.string() })),
   }),
 );
@@ -227,6 +229,79 @@ test('an acceptance card shows what it could not confirm and what Looks Done doe
   ).toBeVisible();
   await page.getByRole('button', { name: /^Looks Done/ }).click();
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+});
+
+test('an agent answers an acceptance card for the builder only once they let it in Settings', async ({
+  page,
+  request,
+}) => {
+  const title = "10db couldn't confirm this is done: Wave goodbye";
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-question-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title,
+        body: 'Seeded for delegation.',
+        options: [
+          { label: 'accept', description: 'The work is right as it is' },
+          { label: 'drop', description: 'Take the criterion off the task' },
+          { label: 'send_back', description: 'Send it back with a note' },
+        ],
+        acceptance: {
+          criteria: [{ criterion: 'It waves', verdict: 'not_met', note: 'read as not met' }],
+          unasked: null,
+          sentBack: false,
+        },
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  const open = OpenCards.parse(
+    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+  );
+  const cardId = open.find((card) => card.projectId === projectId && card.title === title)?.id;
+  expect(cardId).toBeDefined();
+  const agentDrops = () =>
+    request.post(`${daemonUrl}/inbox/${cardId ?? ''}/answer`, {
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Agent },
+      data: { choice: 'drop', record: null },
+    });
+  expect((await agentDrops()).status()).toBe(400);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/lane-permissions');
+  await page.getByLabel('Acceptance', { exact: true }).check();
+  await page.getByRole('combobox', { name: 'Projects', exact: true }).click();
+  await page.getByRole('option', { name: PROJECT_NAME }).click();
+  const delegation = page.getByRole('switch', { name: 'Let an Agent Answer for You' });
+  // Mantine draws the switch's track over its input, so a plain click is intercepted in WebKit.
+  // The switch follows the daemon's answer, so it flips after the click, not with it: `check()` would throw.
+  await delegation.click({ force: true });
+  await expect(delegation).toBeChecked();
+  await expect(page.getByText(/^On until /)).toBeVisible();
+  try {
+    expect((await agentDrops()).ok()).toBe(true);
+    await page.goto(inboxUrl('&state=resolved'));
+    await rowsOf(page).filter({ hasText: title }).click();
+    await expect(page.getByText(/Answered by an agent on your behalf: Not Needed/)).toBeVisible();
+    await page.goto(`/factory?project=${projectId}`);
+    await page.getByRole('button', { name: 'Activity', exact: true }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Activity' })
+        .getByRole('button', { name: /An agent answered for you: .*Wave goodbye/ }),
+    ).toBeVisible();
+  } finally {
+    // Later specs run with delegation off.
+    await page.goto('/settings/lane-permissions');
+    await delegation.click({ force: true });
+    await expect(delegation).not.toBeChecked();
+  }
 });
 
 test('a lane edit to a guardrail file shows its diff, and Revert puts the committed file back', async ({
@@ -757,6 +832,8 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     });
     laptopContext.setDefaultTimeout(20_000);
     const laptop = await laptopContext.newPage();
+    // Installed before the window loads, so Retry's check below can pause the window's own retries.
+    await laptop.clock.install();
     const shell = await fakeTauriShell(laptop, { url: daemonUrl, token: E2E_TOKEN });
     // One daemon plays both Macs: the laptop's own reads under its own name, or Add Host refuses it as this Mac.
     await laptop.route(`${daemonUrl}/sharing`, async (route) => {
@@ -920,7 +997,17 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
-    // Back on the same port, the window reaches the host again.
+    // Back on the same port, Retry reaches the host again. The window also retries every second by itself,
+    // which would take the Retry button away before the click. Its clock is paused while the host is still
+    // down, so a retry the pause's jump fires fails against no host, and none starts after it; the host's
+    // /health is refused until the click besides. Paused only once the host is back, the jump fired the
+    // window's next retry just as the host answered. The jump leaves room for the round trip: a pause at a
+    // time already past throws.
+    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
+    let hostAnswers = false;
+    await laptop.route(`${hostUrl}/health`, (route) =>
+      hostAnswers ? route.continue() : route.abort('connectionrefused'),
+    );
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
@@ -928,8 +1015,11 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
+    hostAnswers = true;
     await laptop.getByRole('button', { name: 'Retry' }).click();
+    await laptop.clock.resume();
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+    await laptop.unroute(`${hostUrl}/health`);
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
     // panel, which would pick a path on this laptop: the path is typed, and the host's daemon inspects it.

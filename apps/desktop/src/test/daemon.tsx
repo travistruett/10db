@@ -5,6 +5,7 @@ import {
   EventsHead,
   KeepAwakeStatus,
   LanePermissionsDto,
+  InboxDelegationDto,
   OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
@@ -295,6 +296,9 @@ export function baseHandlers(
     ),
     http.get(daemonUrl('/settings/lane-permissions', base), () =>
       HttpResponse.json(LanePermissionsDto.parse({ autoMode: true })),
+    ),
+    http.get(daemonUrl('/settings/inbox-delegation', base), () =>
+      HttpResponse.json(InboxDelegationDto.parse({ delegation: null })),
     ),
     http.get(daemonUrl('/system', base), () =>
       HttpResponse.json(

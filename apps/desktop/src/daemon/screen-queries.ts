@@ -21,6 +21,12 @@ export const screenKeys = {
   of: (taskId: TaskId) => ['task-screens', taskId] as const,
 } as const;
 
+/**
+ * While a before is being taken, the pictures are read again this often: a before that ends without a
+ * picture (no page loaded, the app gone) sends no event, and the page must not hold its place for good.
+ */
+const BEFORE_PENDING_POLL_MS = 3_000;
+
 /** A task's pictures, oldest first. */
 export function useTaskScreens(taskId: TaskId | null) {
   const { client } = useDaemon();
@@ -34,6 +40,8 @@ export function useTaskScreens(taskId: TaskId | null) {
           )
         : null,
     enabled: taskId !== null,
+    refetchInterval: (query) =>
+      query.state.data?.beforePending === true ? BEFORE_PENDING_POLL_MS : false,
   });
 }
 

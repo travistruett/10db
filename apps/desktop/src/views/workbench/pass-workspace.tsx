@@ -13,10 +13,9 @@ import { focusTarget } from './focus-target';
 import { focusIsPreviews, onPicksFocus, pendingPicksFocus } from './preview-focus';
 import { DiscardPageModal } from './discard-page-modal';
 import { PagePane } from './page-pane';
-import { PassMenu } from './pass-header';
+import { PassActionsBar } from './pass-actions-bar';
 import { passTitle } from './pass-title';
-import { PageStatus } from './page-status';
-import { PrButton, PrFoot } from './pr-button';
+import { PageSteps } from './page-steps';
 import type { PassWorkspaceProps } from './pass-workspace-props';
 import { QueueList } from './queue-list';
 import { ROW_ATTRIBUTE } from './queue-row';
@@ -195,30 +194,27 @@ export function PassWorkspace(props: PassWorkspaceProps) {
       </Box>
     </>
   );
-  const signedOff = rows.some((row) => row.status === PageStatus.SignedOff);
+  // The pass's actions sit on their own bar over the queue, wherever the queue is drawn.
+  const actionsBar =
+    view.pages.length > 0 && passActions !== undefined ? (
+      <PassActionsBar view={view} now={now} actions={passActions} />
+    ) : null;
 
   return (
     <Flex direction="column" style={{ flex: 1, minHeight: 0 }}>
       {/* Always mounted, so the frame knows the section has a panel; it holds the queue only while drawn. */}
-      <Panel
-        section="workbench"
-        title={passTitle(view.pages, view.pass.name)}
-        controls={
-          panelShown && view.pages.length > 0 && passActions !== undefined ? (
-            <PassMenu view={view} {...passActions} />
-          ) : undefined
-        }
-      >
+      <Panel section="workbench" title={passTitle(view.pages, view.pass.name)}>
         {panelShown ? (
           <div ref={queue}>
-            {/* Each row says its own state, so the head holds no counts; the pull request shows only to act on. */}
-            {signedOff ? <PrButton view={view} inset /> : null}
+            {/* Each row says its own state, so the head holds no counts. */}
+            {actionsBar}
             {queueList}
           </div>
         ) : null}
       </Panel>
       {panelShown ? null : (
         <Box ref={queue} style={{ flex: 'none', overflowY: 'auto' }}>
+          {actionsBar}
           {queueList}
         </Box>
       )}
@@ -240,7 +236,7 @@ export function PassWorkspace(props: PassWorkspaceProps) {
           composerFocus={composerFocus}
           draft={draft}
           onDraft={setDraft}
-          pullRequest={<PrFoot view={view} />}
+          pullRequest={<PageSteps view={view} now={now} />}
         />
       )}
       {discarding === null ? null : (

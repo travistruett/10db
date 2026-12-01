@@ -162,15 +162,19 @@ async function expectNoSideways(page: Page, width: number) {
 }
 
 /**
- * At `width` with the panel drawn (a wide window), the panel's head holds the pass's pages and its ⋯ menu
- * (Finish, Discard) on screen, the title row names the shown page, and nothing scrolls sideways.
+ * At `width` with the panel drawn (a wide window), the panel's head names the pass's pages, its ⋯ menu
+ * (Finish, Discard) is on the actions bar over the queue, not in the title row, on screen, the title row
+ * names the shown page, and nothing scrolls sideways.
  */
 async function panelHeadFits(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
   const head = framePanel(page).locator(':scope > [data-tauri-drag-region]');
   await expect(head).toContainText('Settings and People');
-  const menu = await head.getByRole('button', { name: 'More actions', exact: true }).boundingBox();
-  expect(menu, `the ⋯ menu is drawn in the panel's head at ${String(width)}`).not.toBeNull();
+  await expect(head.getByRole('button', { name: 'More actions', exact: true })).toHaveCount(0);
+  const menu = await framePanel(page)
+    .getByRole('button', { name: 'More actions', exact: true })
+    .boundingBox();
+  expect(menu, `the ⋯ menu is drawn on the panel's actions bar at ${String(width)}`).not.toBeNull();
   if (menu !== null)
     expect(menu.x + menu.width, `the ⋯ menu is on screen at ${String(width)}`).toBeLessThanOrEqual(
       width,
@@ -186,7 +190,7 @@ async function panelHeadFits(page: Page, width: number) {
 /**
  * At `width` with no panel drawn (a window under 1000 px), the pass's line in the title row is drawn (cut
  * with an ellipsis when it must, its whole text in the heading's tooltip), its ⋯ menu (Finish, Discard) is
- * on screen, the content box stops a gutter short of the window's edge and nothing scrolls sideways.
+ * on screen on the actions bar over the queue's strip, the content box stops a gutter short of the window's edge and nothing scrolls sideways.
  */
 async function headerFits(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });

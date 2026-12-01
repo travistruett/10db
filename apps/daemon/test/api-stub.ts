@@ -132,6 +132,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     }),
     lanePermissions: () => ({ autoMode: true }),
     setLanePermissions: none,
+    inboxDelegation: () => ({ delegation: null }),
+    setInboxDelegation: none,
     trustSettings: none,
     setTrustSwitches: none,
     approveYourMcpServer: none,

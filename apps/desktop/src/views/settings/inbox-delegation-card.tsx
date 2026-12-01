@@ -1,0 +1,170 @@
+import {
+  DELEGATION_HOURS,
+  DelegableCard,
+  type DelegationHours,
+  type InboxDelegation,
+  type ProjectId,
+} from '@10db/contracts';
+import { Checkbox, Group, Select, Stack, Switch, Text } from '@mantine/core';
+import { useState } from 'react';
+import { useInboxDelegation, useProjects, useSetInboxDelegation } from '../../daemon/queries';
+import { HelpText } from './help-hint';
+import { SettingRow, SettingsCard } from './setting-row';
+
+const LABEL = 'Let an Agent Answer for You';
+const EVERY_PROJECT = 'all';
+const UNTIL_OFF = 'off';
+
+/** Each kind the builder can hand over, and what an agent's answer to it does that can't be taken back. */
+const KINDS: readonly { kind: DelegableCard; label: string; cantUndo: string }[] = [
+  {
+    kind: DelegableCard.Acceptance,
+    label: 'Acceptance',
+    cantUndo: 'Looks Done accepts a criterion without proof; Not Needed drops it from the task.',
+  },
+  {
+    kind: DelegableCard.TryIt,
+    label: 'Try It',
+    cantUndo: 'Works closes the check you were asked to try, untried; Skip stops asking.',
+  },
+  {
+    kind: DelegableCard.ReadPermission,
+    label: 'Read Access',
+    cantUndo:
+      'Allow for Project opens the folder to every later session. Judged reads and the checkout’s secret stay yours.',
+  },
+];
+
+interface Draft {
+  readonly kinds: readonly DelegableCard[];
+  readonly projectId: ProjectId | null;
+  readonly hours: DelegationHours | null;
+}
+
+const DEFAULT_DRAFT: Draft = { kinds: [], projectId: null, hours: 4 };
+
+function draftOf(on: InboxDelegation): Draft {
+  const hours =
+    on.until === null
+      ? null
+      : (DELEGATION_HOURS.find(
+          (h) => h * 3_600_000 === Date.parse(on.until ?? '') - Date.parse(on.since),
+        ) ?? 4);
+  return { kinds: on.kinds, projectId: on.projectId, hours };
+}
+
+/**
+ * Settings › Lane Permissions: the card kinds a coordinating agent may answer for the builder while they are away,
+ * where, and for how long. Each answer is recorded as the agent's on the builder's behalf and shows in Activity.
+ */
+export function InboxDelegationCard() {
+  const status = useInboxDelegation();
+  const projects = useProjects();
+  const set = useSetInboxDelegation();
+  const current = status.data?.delegation ?? null;
+  const [edited, setEdited] = useState<Draft | null>(null);
+  const draft = edited ?? (current === null ? DEFAULT_DRAFT : draftOf(current));
+  const on = current !== null;
+
+  const apply = (next: Draft) => {
+    setEdited(next);
+    if (on && next.kinds.length > 0)
+      set.mutate({
+        delegation: { kinds: [...next.kinds], projectId: next.projectId, hours: next.hours },
+      });
+  };
+
+  return (
+    <SettingsCard>
+      <SettingRow
+        label={LABEL}
+        description={
+          current === null
+            ? 'Off: a coordinating agent is refused these cards, and they wait for you.'
+            : current.until === null
+              ? 'On until you turn it off. Each answer shows in Activity.'
+              : `On until ${new Date(current.until).toLocaleString()}. Each answer shows in Activity.`
+        }
+        help={
+          <Stack gap={6}>
+            <HelpText>
+              While this is on, an agent you are working with can answer the kinds you pick. Each
+              answer is recorded as the agent's, on your behalf.
+            </HelpText>
+            <HelpText>Feedback, held merges and other permission cards stay yours.</HelpText>
+          </Stack>
+        }
+      >
+        <Group justify="flex-end">
+          <Switch
+            aria-label={LABEL}
+            checked={on}
+            disabled={status.data === undefined || (!on && draft.kinds.length === 0)}
+            onChange={(e) => {
+              set.mutate({
+                delegation: e.currentTarget.checked
+                  ? { kinds: [...draft.kinds], projectId: draft.projectId, hours: draft.hours }
+                  : null,
+              });
+            }}
+          />
+        </Group>
+      </SettingRow>
+      <Stack gap="sm">
+        {KINDS.map(({ kind, label, cantUndo }) => (
+          <Checkbox
+            key={kind}
+            label={label}
+            description={cantUndo}
+            checked={draft.kinds.includes(kind)}
+            // While on, at least one kind stays: turning the last one off is the switch's job.
+            disabled={on && draft.kinds.length === 1 && draft.kinds.includes(kind)}
+            onChange={(e) => {
+              const checked = e.currentTarget.checked;
+              apply({
+                ...draft,
+                kinds: checked ? [...draft.kinds, kind] : draft.kinds.filter((k) => k !== kind),
+              });
+            }}
+          />
+        ))}
+        <Group grow>
+          <Select
+            label="Projects"
+            allowDeselect={false}
+            value={draft.projectId ?? EVERY_PROJECT}
+            data={[
+              { value: EVERY_PROJECT, label: 'Every project' },
+              ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+            ]}
+            onChange={(value) => {
+              const project = (projects.data ?? []).find((p) => p.id === value);
+              apply({ ...draft, projectId: project?.id ?? null });
+            }}
+          />
+          <Select
+            label="For"
+            allowDeselect={false}
+            value={draft.hours === null ? UNTIL_OFF : String(draft.hours)}
+            data={[
+              ...DELEGATION_HOURS.map((h) => ({
+                value: String(h),
+                label: h === 1 ? '1 hour' : `${String(h)} hours`,
+              })),
+              { value: UNTIL_OFF, label: 'Until I turn it off' },
+            ]}
+            onChange={(value) => {
+              const hours = DELEGATION_HOURS.find((h) => String(h) === value) ?? null;
+              apply({ ...draft, hours });
+            }}
+          />
+        </Group>
+        {set.error === null ? null : (
+          <Text size="sm" c="red">
+            {set.error.message}
+          </Text>
+        )}
+      </Stack>
+    </SettingsCard>
+  );
+}

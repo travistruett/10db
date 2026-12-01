@@ -53,6 +53,8 @@ import { readServePackages } from './serve-inputs';
 
 /** The header's one notice about the app; a later one replaces it. */
 const NOTICE_ID = 'preview-server';
+/** The pass's notice while 10db restarts for an update; the app's start clears it once it answers. */
+const UPDATING = "10db is updating, which restarts the pass's app; it is back in about a minute.";
 /** The longest a timer can wait: the app runs until it is stopped, with no timeout of its own. */
 const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped app's notice keeps. */
@@ -108,6 +110,13 @@ export interface RunningPassApps extends PassApps {
    * (abandoned, closed) can still have an app that was never stopped, and none may outlive the daemon.
    */
   stopAll(): Promise<void>;
+  /**
+   * Tells each pass whose app answers that 10db is about to restart for an update, which stops the app;
+   * the notice goes once the app answers again. `withdraw` takes it back when the install did not go
+   * ahead.
+   */
+  announceUpdate(): void;
+  withdrawUpdate(): void;
 }
 
 export interface PassAppsDeps {
@@ -124,6 +133,16 @@ export interface PassAppsDeps {
     route: string,
     signal: AbortSignal,
   ) => Promise<'stays' | 'lands_on_sign_in' | 'unchecked'>;
+  /**
+   * Loads `route` once at a copy's site with no sign-in, so a dev server builds the page before the copy
+   * reads ready; an app with a dev login is loaded by `signedInLoad` instead. Without it nothing loads.
+   */
+  readonly firstLoad?: (
+    projectId: ProjectId,
+    site: PictureSite,
+    route: string,
+    signal: AbortSignal,
+  ) => Promise<void>;
   /** What the copy app command's run needs: the gate runner's env, rules and checkouts, and the browser. */
   readonly signIn: SignInDeps;
   /** Reads the start commit: its files, its manifests and its compose files. */
@@ -536,11 +555,24 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
         return { ok: false, stack: project.appStartCommand !== null, reason: 'silent', tail: '' };
       await pause(timing.probeEveryMs);
     }
-    if (project.devLoginCommand === null) return { ok: true };
     const site: PictureSite = {
       appUrl,
       copy: { copyId: entry.copyId, folder: entry.folder, appUrl },
     };
+    if (project.devLoginCommand === null) {
+      const started = now();
+      // Only a head start: a load that can't run (no pictures browser) or fails leaves the app as ready.
+      try {
+        await deps.firstLoad?.(project.id, site, entry.route, signal);
+        log.info({ passId: entry.passId, ms: now() - started }, 'a pass app loaded its first page');
+      } catch (error) {
+        log.info(
+          { passId: entry.passId, err: error instanceof Error ? error.message : String(error) },
+          "a pass app's first page was not loaded",
+        );
+      }
+      return { ok: true };
+    }
     const load = await deps.signedInLoad(project.id, site, entry.route, signal);
     if (load === 'lands_on_sign_in') return { ok: false, stack: true, reason: 'sign_in', tail: '' };
     return { ok: true };
@@ -696,10 +728,15 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     }
     entry.healthy = true;
     if (plan.kind === 'served' && plan.save !== undefined) saveServeCommand(project.id, plan.save);
-    // A restarted daemon may leave the app on another port: clients are told the new address.
-    if (facts.everReady && pass.copy.appUrl !== appUrl)
+    // A restarted daemon may leave the app on another port: clients are told the new address. A copy
+    // that was ready says its app answers again either way, so a picture asked while it was down (a
+    // page's before) is asked again now.
+    if (facts.everReady)
       deps.state.write((ctx) => {
-        const changed = patchPassCopy(ctx, passId, { appUrl });
+        const changed =
+          pass.copy.appUrl === appUrl
+            ? getPass(ctx.tx, passId)
+            : patchPassCopy(ctx, passId, { appUrl });
         ctx.emit({
           type: EventType.PassChanged,
           entityType: 'pass',
@@ -796,6 +833,16 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     address(passId) {
       const entry = entries.get(passId);
       return entry?.healthy === true ? entry.appUrl : null;
+    },
+    announceUpdate() {
+      for (const [passId, entry] of entries)
+        if (entry.healthy) notice(passId, PassNoticeKind.PreviewStarting, UPDATING);
+    },
+    withdrawUpdate() {
+      for (const passId of entries.keys()) {
+        const current = getPassProgress(db, passId).notices.find((n) => n.id === NOTICE_ID);
+        if (current?.text === UPDATING) clearNotice(passId);
+      }
     },
   };
 }

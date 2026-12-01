@@ -52,3 +52,27 @@ export function createSignedInLoad(
     return shot.outcome === ShotOutcome.Elsewhere ? 'lands_on_sign_in' : 'unchecked';
   };
 }
+
+/**
+ * Loads `route` once in the pictures browser at the copy's site, with no sign-in, and answers when the
+ * load ends whatever it showed. A dev server (Vite) builds a page's modules on its first load, which can
+ * take most of a minute in a fresh copy: the start pays it here, so ready means the page opens at once.
+ */
+export function createFirstLoad(
+  deps: Pick<SignedInLoadDeps, 'camera' | 'project'>,
+): (projectId: ProjectId, site: PictureSite, route: string, signal: AbortSignal) => Promise<void> {
+  return async (projectId, site, route, signal) => {
+    const project = deps.project(projectId);
+    const [viewport] = project.screens.viewports;
+    const [theme] = project.screens.themes;
+    await deps.camera.shoot({
+      appUrl: site.appUrl,
+      route,
+      viewport: viewport ?? { width: 1440, height: 900 },
+      theme: theme ?? ScreenTheme.Default,
+      storageState: null,
+      devUi: null,
+      signal,
+    });
+  };
+}

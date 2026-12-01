@@ -632,6 +632,37 @@ describe('Open Pull Request', () => {
   });
 });
 
+describe('the review before the first pull request', () => {
+  it('holds the pull request while the review has findings, and Open PR again opens it anyway', async () => {
+    setup(
+      { gateCommand: null },
+      {
+        review: {
+          adapter: {
+            complete: () => Promise.resolve('1. MINOR src/settings/page.tsx:1 The title is wrong.'),
+          },
+          launch: (_account, model) => ({ model, env: {}, expect: { kind: 'any' } as never }),
+          scratchRoot: tmpdir(),
+        },
+      },
+    );
+    // A pass review needs a review step: Standard runs Build and Review.
+    h.state.write((w) => patchProject(w, h.project.id, { defaultRigor: 'standard' }));
+    const { passId, settings } = await openedPass();
+    signOff(settings, 'src/settings/page.tsx', 'signed off\n');
+
+    expect(await prs.open(passId, { ready: true })).toMatchObject({ url: null, review: 'started' });
+    await h.jobs.idle();
+    expect(h.gh.prCreates()).toEqual([]);
+    expect(getPassProgress(h.store.db, passId).notices.map((n) => n.id)).toContain('pr-held');
+
+    expect(await prs.open(passId, { ready: true })).toMatchObject({ review: 'unchanged' });
+    await h.jobs.idle();
+    expect(h.gh.prCreates()).toHaveLength(1);
+    expect(getPassProgress(h.store.db, passId).notices.map((n) => n.id)).not.toContain('pr-held');
+  });
+});
+
 describe('a restart during an Open Pull Request gate', () => {
   // Identifies the process with `ps`, which is setuid: no sandbox can run it.
   it.skipIf(SANDBOXED)(
