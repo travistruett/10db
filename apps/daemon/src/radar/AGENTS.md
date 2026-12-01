@@ -44,3 +44,11 @@
   way each time), so grep, find, sed and git are not on the list. Residual: a broad Grep with no path can still
   match lines inside a tracked key file. The web call that could carry it out is judged on Claude, but not on
   Codex, whose search runs at OpenAI.
+- An on-release topic (`TopicEvery.OnRelease`, M3) is checked on its daily or weekly schedule by `topics.ts`
+  (`checkRelease`, in the background, never twice at once for one topic). `release-feed.ts` reads the public feed
+  (GitHub `releases/latest`, npm `/latest`) through `outboundFetch` and keeps only a version that matches
+  `RELEASE_VERSION`; `release-check.ts` is the pure rule (seed, run or none by the last version seen, the latest and
+  the topic's level) and builds the run's fixed "New releases" line and its releases URL from the name, never from the
+  response. The first check seeds without running; `releaseSeen` and `releaseFrom` are written once the run has started
+  (`topic-message.ts` `releaseLines` reads them for the first message), so a held, busy or failed start leaves them
+  alone. A saved release topic's first check is at once.

@@ -7,6 +7,7 @@ import {
   NotFoundError,
   ResearchRunState,
   TOPIC_SAVE_NEEDS,
+  TopicEvery,
   TopicState,
   type ChatId,
   type ResearchFindingDto,
@@ -16,6 +17,7 @@ import {
   type ResearchTopicId,
   type ResearchTopicPatch,
   type StoredClaim,
+  type TopicRhythm,
 } from '@10db/contracts';
 import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
@@ -69,6 +71,8 @@ export function toResearchTopicDto(
     tellMe: row.tellMe,
     lastRunAt: lastRunAtOf(runs),
     nextDueAt: row.state === TopicState.Active ? row.nextDueAt : null,
+    releaseSeen: row.releaseSeen,
+    releaseCheckedAt: row.releaseCheckedAt,
     actedOn: {
       acted: findings.filter(
         (f) => f.state !== FindingState.Open && f.state !== FindingState.Discussing,
@@ -203,6 +207,13 @@ export function setTopicChat(w: WriteContext, id: ResearchTopicId, chatId: ChatI
   emitTopic(w, id);
 }
 
+/** What a rhythm watches, as a key; its count level is a setting, not another thing watched. */
+function watched(rhythm: TopicRhythm | null): string | null {
+  return rhythm !== null && rhythm.every === TopicEvery.OnRelease
+    ? `${rhythm.release.source}:${rhythm.release.name}`
+    : null;
+}
+
 /**
  * Writes the fields of a patch. A change to the rhythm moves an active topic's next due time to `nextDueAt`,
  * which the caller computes from the new rhythm; the topic's other fields never touch the schedule.
@@ -213,10 +224,14 @@ export function patchResearchTopic(
   patch: ResearchTopicPatch,
   nextDueAt: string | null | undefined,
 ): ResearchTopicRow {
-  requireResearchTopic(w.tx, id);
+  const before = requireResearchTopic(w.tx, id);
+  // A topic that watches something else has seen nothing of it yet.
+  const watchChanged =
+    patch.rhythm !== undefined && watched(patch.rhythm) !== watched(before.rhythm);
   const row = w.tx
     .update(schema.researchTopics)
     .set({
+      ...(watchChanged ? { releaseSeen: null, releaseFrom: null, releaseCheckedAt: null } : {}),
       ...(patch.name === undefined ? {} : { name: patch.name }),
       ...(patch.objective === undefined ? {} : { objective: patch.objective }),
       ...(patch.projects === undefined ? {} : { projects: patch.projects }),
@@ -310,6 +325,30 @@ export function advanceResearchTopic(
   w.tx
     .update(schema.researchTopics)
     .set({ nextDueAt, updatedAt: w.now })
+    .where(
+      and(eq(schema.researchTopics.id, id), eq(schema.researchTopics.state, TopicState.Active)),
+    )
+    .run();
+  emitTopic(w, id);
+}
+
+/**
+ * Records an on-release check: when the feed was read and, when given, the version now seen. A topic whose
+ * state has changed since the check began is left alone.
+ */
+export function recordReleaseCheck(
+  w: WriteContext,
+  id: ResearchTopicId,
+  check: { readonly seen?: string; readonly from?: string },
+): void {
+  w.tx
+    .update(schema.researchTopics)
+    .set({
+      releaseCheckedAt: w.now,
+      ...(check.seen === undefined ? {} : { releaseSeen: check.seen }),
+      ...(check.from === undefined ? {} : { releaseFrom: check.from }),
+      updatedAt: w.now,
+    })
     .where(
       and(eq(schema.researchTopics.id, id), eq(schema.researchTopics.state, TopicState.Active)),
     )

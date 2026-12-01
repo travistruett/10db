@@ -1,5 +1,8 @@
 import {
   HttpsUrl,
+  ReleaseCheck,
+  ReleaseLevel,
+  ReleaseSource,
   TellMe,
   TopicEvery,
   TopicSourceKind,
@@ -250,6 +253,23 @@ const EVERY_OPTIONS: readonly { readonly value: TopicEvery; readonly label: stri
   { value: TopicEvery.Weekly, label: 'Weekly' },
   { value: TopicEvery.TwoWeeks, label: 'Every Two Weeks' },
   { value: TopicEvery.Monthly, label: 'Monthly' },
+  { value: TopicEvery.OnRelease, label: 'When a new release appears' },
+];
+
+const RELEASE_SOURCE_OPTIONS = [
+  { value: ReleaseSource.Github, label: 'GitHub' },
+  { value: ReleaseSource.Npm, label: 'npm' },
+];
+
+const RELEASE_CHECK_OPTIONS = [
+  { value: ReleaseCheck.Daily, label: 'Daily' },
+  { value: ReleaseCheck.Weekly, label: 'Weekly' },
+];
+
+const RELEASE_LEVEL_OPTIONS = [
+  { value: ReleaseLevel.Any, label: 'Any release' },
+  { value: ReleaseLevel.Minor, label: 'Minor or bigger' },
+  { value: ReleaseLevel.Major, label: 'Major only' },
 ];
 
 function isEvery(value: string | null): value is TopicEvery {
@@ -265,12 +285,16 @@ export function RhythmEditor({
   label,
 }: EditorProps<TopicRhythm | null>) {
   const current = value ?? rhythmFor(TopicEvery.Weekly, null);
-  const weekly = current.every === TopicEvery.Weekly || current.every === TopicEvery.TwoWeeks;
+  const release = current.every === TopicEvery.OnRelease ? current : null;
+  const weekly =
+    current.every === TopicEvery.Weekly ||
+    current.every === TopicEvery.TwoWeeks ||
+    release?.check === ReleaseCheck.Weekly;
   return (
     <Group gap="xs" wrap="wrap" role="group" aria-label={label} align="flex-end">
       <Select
         aria-label="How often"
-        w={160}
+        w={release === null ? 160 : 230}
         allowDeselect={false}
         data-autofocus={autoFocus === true ? true : undefined}
         data={EVERY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
@@ -279,6 +303,66 @@ export function RhythmEditor({
           if (isEvery(next)) onChange(rhythmFor(next, current));
         }}
       />
+      {release === null ? null : (
+        <>
+          <Select
+            aria-label="Release source"
+            w={120}
+            allowDeselect={false}
+            data={RELEASE_SOURCE_OPTIONS}
+            value={release.release.source}
+            onChange={(next) => {
+              if (next === ReleaseSource.Github || next === ReleaseSource.Npm)
+                onChange({ ...release, release: { ...release.release, source: next } });
+            }}
+          />
+          <TextInput
+            aria-label="Release name"
+            w={220}
+            placeholder={
+              release.release.source === ReleaseSource.Github
+                ? 'owner/repo'
+                : 'package or @scope/name'
+            }
+            value={release.release.name}
+            onChange={(event) => {
+              onChange({
+                ...release,
+                release: { ...release.release, name: event.currentTarget.value },
+              });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') onEnter?.();
+            }}
+          />
+          <Select
+            aria-label="Check"
+            w={100}
+            allowDeselect={false}
+            data={RELEASE_CHECK_OPTIONS}
+            value={release.check}
+            onChange={(next) => {
+              if (next === ReleaseCheck.Daily || next === ReleaseCheck.Weekly)
+                onChange({ ...release, check: next });
+            }}
+          />
+          <Select
+            aria-label="Count"
+            w={180}
+            allowDeselect={false}
+            data={RELEASE_LEVEL_OPTIONS}
+            value={release.release.level}
+            onChange={(next) => {
+              if (
+                next === ReleaseLevel.Any ||
+                next === ReleaseLevel.Minor ||
+                next === ReleaseLevel.Major
+              )
+                onChange({ ...release, release: { ...release.release, level: next } });
+            }}
+          />
+        </>
+      )}
       {weekly ? (
         <Select
           aria-label="Day of the week"
@@ -305,6 +389,7 @@ export function RhythmEditor({
           }}
         />
       ) : null}
+      {release === null ? null : <span>at</span>}
       <TextInput
         aria-label="Time of day"
         type="time"

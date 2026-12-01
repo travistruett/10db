@@ -7,44 +7,110 @@ import { HttpsUrl, ResearchProjects, ResearchRunDto, ResearchSearchMode } from '
 
 const Text = (max: number) => z.string().trim().min(1).max(max);
 
-/** How often a topic runs. */
+/** How often a topic runs: on a time of day, or when a new release appears. */
 export const TopicEvery = {
   Daily: 'daily',
   Weekly: 'weekly',
   TwoWeeks: 'two_weeks',
   Monthly: 'monthly',
+  OnRelease: 'on_release',
 } as const;
 export type TopicEvery = (typeof TopicEvery)[keyof typeof TopicEvery];
 
 /** A rhythm's time of day, `HH:MM` on the builder's clock. */
 const TimeOfDay = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A time is HH:MM, 24 hours');
 
-/**
- * When a topic runs, in the Mac's local time. `weekday` is 0 (Sunday) to 6 and belongs to the weekly and
- * two-weekly rhythms; `dayOfMonth` belongs to the monthly one, and a day past the month's end runs on its last day.
- */
-export const TopicRhythm = z
+/** Where a release topic watches: a GitHub repository's latest release or an npm package's latest version. */
+export const ReleaseSource = { Github: 'github', Npm: 'npm' } as const;
+export type ReleaseSource = (typeof ReleaseSource)[keyof typeof ReleaseSource];
+
+const GITHUB_REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+const NPM_PACKAGE = /^(?:@[a-z0-9][a-z0-9._~-]{0,213}\/)?[a-z0-9][a-z0-9._~-]{0,213}$/;
+
+/** The smallest version step that counts as a new release. */
+export const ReleaseLevel = { Any: 'any', Minor: 'minor', Major: 'major' } as const;
+export type ReleaseLevel = (typeof ReleaseLevel)[keyof typeof ReleaseLevel];
+
+/** How often an on-release topic reads its feed. */
+export const ReleaseCheck = { Daily: 'daily', Weekly: 'weekly' } as const;
+export type ReleaseCheck = (typeof ReleaseCheck)[keyof typeof ReleaseCheck];
+
+/** What a release topic watches. `name` is `owner/repo` for GitHub and a package name (scoped allowed) for npm. */
+export const TopicRelease = z
   .strictObject({
-    every: z.enum(TopicEvery),
-    weekday: z.int().min(0).max(6).optional(),
-    dayOfMonth: z.int().min(1).max(31).optional(),
-    time: TimeOfDay,
+    source: z.enum(ReleaseSource),
+    name: z.string().trim().min(1).max(214),
+    level: z.enum(ReleaseLevel).default(ReleaseLevel.Any),
   })
-  .superRefine((rhythm, ctx) => {
-    const weekly = rhythm.every === TopicEvery.Weekly || rhythm.every === TopicEvery.TwoWeeks;
-    if (weekly && rhythm.weekday === undefined)
+  .superRefine((release, ctx) => {
+    const ok =
+      release.source === ReleaseSource.Github
+        ? GITHUB_REPOSITORY.test(release.name) && !release.name.includes('..')
+        : NPM_PACKAGE.test(release.name);
+    if (!ok)
       ctx.addIssue({
         code: 'custom',
-        message: 'A weekly rhythm names its weekday',
-        path: ['weekday'],
-      });
-    if (rhythm.every === TopicEvery.Monthly && rhythm.dayOfMonth === undefined)
-      ctx.addIssue({
-        code: 'custom',
-        message: 'A monthly rhythm names its day of the month',
-        path: ['dayOfMonth'],
+        message:
+          release.source === ReleaseSource.Github
+            ? 'A GitHub repository is owner/repo'
+            : 'An npm package is its name, such as lodash or @scope/name',
+        path: ['name'],
       });
   });
+export type TopicRelease = z.infer<typeof TopicRelease>;
+
+const TimedEvery = z.enum([
+  TopicEvery.Daily,
+  TopicEvery.Weekly,
+  TopicEvery.TwoWeeks,
+  TopicEvery.Monthly,
+]);
+
+/**
+ * When a topic runs, in the Mac's local time. `weekday` is 0 (Sunday) to 6 and belongs to the weekly and
+ * two-weekly rhythms; `dayOfMonth` belongs to the monthly one, and a day past the month's end runs on its last
+ * day. An on-release rhythm names what it watches and checks it daily or weekly (on `weekday`) at `time`.
+ */
+export const TopicRhythm = z.union([
+  z
+    .strictObject({
+      every: TimedEvery,
+      weekday: z.int().min(0).max(6).optional(),
+      dayOfMonth: z.int().min(1).max(31).optional(),
+      time: TimeOfDay,
+    })
+    .superRefine((rhythm, ctx) => {
+      const weekly = rhythm.every === TopicEvery.Weekly || rhythm.every === TopicEvery.TwoWeeks;
+      if (weekly && rhythm.weekday === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'A weekly rhythm names its weekday',
+          path: ['weekday'],
+        });
+      if (rhythm.every === TopicEvery.Monthly && rhythm.dayOfMonth === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'A monthly rhythm names its day of the month',
+          path: ['dayOfMonth'],
+        });
+    }),
+  z
+    .strictObject({
+      every: z.literal(TopicEvery.OnRelease),
+      release: TopicRelease,
+      check: z.enum(ReleaseCheck),
+      weekday: z.int().min(0).max(6).optional(),
+      time: TimeOfDay,
+    })
+    .superRefine((rhythm, ctx) => {
+      if (rhythm.check === ReleaseCheck.Weekly && rhythm.weekday === undefined)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'A weekly check names its weekday',
+          path: ['weekday'],
+        });
+    }),
+]);
 export type TopicRhythm = z.infer<typeof TopicRhythm>;
 
 /** A topic's state: a draft is being written in New Topic and never runs on its own. */
@@ -86,11 +152,34 @@ export const ResearchTopicPatch = TopicBriefFields.partial().extend({
 });
 export type ResearchTopicPatch = z.infer<typeof ResearchTopicPatch>;
 
+/** The starter topics New Topic offers, in the order its menu lists them. */
+export const TopicStarterId = {
+  ClaudeCodeReleases: 'claude_code_releases',
+  CodexReleases: 'codex_releases',
+  AgenticPractices: 'agentic_practices',
+  DependencyWatch: 'dependency_watch',
+  StackPractices: 'stack_practices',
+  ModelNews: 'model_news',
+} as const;
+export type TopicStarterId = (typeof TopicStarterId)[keyof typeof TopicStarterId];
+
+/** What a starter is called in New Topic's menu and on its cards. */
+export const TOPIC_STARTER_NAMES: Readonly<Record<TopicStarterId, string>> = {
+  [TopicStarterId.ClaudeCodeReleases]: 'Claude Code releases',
+  [TopicStarterId.CodexReleases]: 'Codex releases',
+  [TopicStarterId.AgenticPractices]: 'Agentic coding practices',
+  [TopicStarterId.DependencyWatch]: 'Dependency watch',
+  [TopicStarterId.StackPractices]: 'Stack best practices',
+  [TopicStarterId.ModelNews]: 'Model news',
+};
+
 /** `POST /radar/topics/draft`: a draft and the conversation that fills it. */
 export const StartTopicDraftBody = z.strictObject({
   projects: ResearchProjects,
   /** Track This passes the one-off run's input, so the conversation starts from it. */
   seedText: z.string().trim().min(1).max(100_000).optional(),
+  /** A starter fills the draft's brief; the conversation then confirms it instead of asking from scratch. */
+  starter: z.enum(TopicStarterId).optional(),
 });
 export type StartTopicDraftBody = z.infer<typeof StartTopicDraftBody>;
 
@@ -118,6 +207,10 @@ export const ResearchTopicDto = z.strictObject({
   lastRunAt: z.iso.datetime().nullable(),
   /** When the rhythm next runs it; null for a draft or a paused topic. */
   nextDueAt: z.iso.datetime().nullable(),
+  /** An on-release topic's last version seen (run on, or recorded as the starting point); null until checked. */
+  releaseSeen: z.string().nullable(),
+  /** When an on-release topic's feed was last read; null until then. */
+  releaseCheckedAt: z.iso.datetime().nullable(),
   /** Findings acted on over findings shown, across the topic's reports. */
   actedOn: TopicActedOn,
   /** The conversation that fills a draft. */
@@ -208,5 +301,5 @@ export const TOPIC_DRAFT_TOOL_DESCRIPTIONS: Readonly<Record<TopicDraftToolName, 
   [TopicDraftToolName.GetTopicDraft]:
     'Read the New Topic brief of this conversation as it stands (draftId is optional: it is the one linked to this chat), including every field the builder set by hand. Read it before you ask about a field, and never ask again about one that is filled.',
   [TopicDraftToolName.UpdateTopicDraft]:
-    "Write fields of this conversation's New Topic brief (draftId is optional) that the builder has answered: name, objective, projects, measures, reads, exclusions, sources (each an https url, primary or lead) and rhythm. Send only the fields that changed. Call it after each answer so the brief beside the conversation fills in as you go.",
+    "Write fields of this conversation's New Topic brief (draftId is optional) that the builder has answered: name, objective, projects, measures, reads, exclusions, sources (each an https url, primary or lead) and rhythm (a time of day, or every: on_release with a release naming a GitHub repository or an npm package, the smallest step that counts, any, minor or major, how often it is checked, daily or weekly with a weekday, and the time of day). Send only the fields that changed. Call it after each answer so the brief beside the conversation fills in as you go.",
 };

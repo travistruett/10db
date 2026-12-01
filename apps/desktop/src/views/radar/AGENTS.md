@@ -17,3 +17,5 @@ UI spec: `docs/superpowers/specs/2026-11-30-10db-radar-ui.md`; routes and hooks:
 - Not built: Discuss Report on a run.
 - Settings › Radar is `views/settings/radar-section.tsx`, noted in the settings `AGENTS.md`.
 - Deviation from UI spec §5: Edit Topic opens the same in-place editors New Topic uses (each field saves as it is left, and unsaved text holds the leave guard) instead of a form with Save Changes and Cancel, so the topic page and New Topic behave alike.
+- On-release rhythm (M3): `RhythmEditor` has "When a new release appears" (source, name, Check daily or weekly, Count any, minor or major, time); `rhythmWords` says "Mondays at 9:00 if claude-code has a new release" and the topic page's byline adds `releaseSeenWords` ("Last seen v1.2.3, checked 10 min ago").
+- Starters (M3): `starter-topics.tsx` holds the New Topic split button (its menu is "Start from" the six starters) and the empty Topics table's cards (the first four, and a More starters menu). Each opens `/radar/topics/new?starter=<id>`, which starts the draft with the starter's brief (daemon `starters.ts`); the conversation then confirms it.

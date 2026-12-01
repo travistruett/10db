@@ -4,5 +4,6 @@ export { createRadarLaunch } from './launch';
 export { createRadarRuns } from './runs';
 export { untrustedFindingBlock } from './finding-text';
 export { createTopicDraftTools } from './topic-draft';
+export { createReleaseFeed } from './release-feed';
 export { createRadarTopics } from './topics';
 export { createRadarSchedule } from './schedule';

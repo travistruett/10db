@@ -12,11 +12,13 @@ import {
   type ResearchTopicListDto,
   type ResearchTopicPatch,
   type StartTopicDraftBody,
+  type TopicRelease,
   type TopicRhythm,
 } from '@10db/contracts';
 import {
   advanceResearchTopic,
   deleteResearchTopic,
+  recordReleaseCheck,
   getResearchTopic,
   insertTopicDraft,
   listActiveProjects,
@@ -43,6 +45,9 @@ import type { Logger } from '../log';
 import { checkReads } from './read-paths';
 import { nextDue, nextDueAfterRun } from './rhythm';
 import type { RadarRuns } from './runs';
+import { ReleaseAction, releaseAction } from './release-check';
+import type { ReleaseFeed } from './release-feed';
+import { STARTERS } from './starters';
 import { checkProjects, topicDraftFirstMessage } from './topic-draft';
 
 // Topics: a draft is written in New Topic, saved to run on its rhythm, paused, run by hand and deleted. Every
@@ -61,7 +66,10 @@ export interface RadarTopics {
   remove(id: ResearchTopicId): Promise<void>;
   /** Run Now: the builder's own run, never held. On a draft it is Run Once Now. */
   run(id: ResearchTopicId): ResearchRunDto;
-  /** A topic whose time has come: runs it unless something holds it, and moves its next time on either way. */
+  /**
+   * A topic whose time has come: runs it unless something holds it, and moves its next time on either way. An
+   * on-release topic reads its feed instead, in the background, and runs only when a new release is out.
+   */
   runScheduled(id: ResearchTopicId): void;
   /** After a scheduled run threw: moves the topic's next time on so it cannot fire again at once. */
   skipDue(id: ResearchTopicId): void;
@@ -76,14 +84,24 @@ export interface RadarTopicsDeps {
   readonly chat: Pick<ChatService, 'create' | 'send' | 'open' | 'archive'>;
   readonly ceiling: Pick<AutoCeiling, 'reached'>;
   readonly inbox: Pick<InboxService, 'notice'>;
+  /** The latest version of what an on-release topic watches. */
+  readonly releaseFeed: ReleaseFeed;
 }
 
 export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
   const { state, clock, log, timeZone } = deps;
 
   const dtoOf = (id: ResearchTopicId): ResearchTopicDto => researchTopicDetail(state.db, id).topic;
+  /**
+   * Where a topic first runs from: its next time, except an on-release topic, whose first check is at once so
+   * it records the current release without waiting a day.
+   */
   const after = (rhythm: TopicRhythm): string =>
-    nextDue(rhythm, clock.now(), timeZone).toISOString();
+    rhythm.every === TopicEvery.OnRelease
+      ? clock.now().toISOString()
+      : nextDue(rhythm, clock.now(), timeZone).toISOString();
+  // On-release topics whose feed is being read, so one topic is never checked twice at once.
+  const checking = new Set<ResearchTopicId>();
 
   const projectIdsOf = (row: ResearchTopicRow) =>
     'all' in row.projects ? listActiveProjects(state.db).map((p) => p.id) : row.projects.ids;
@@ -114,6 +132,80 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
     }
   };
 
+  /**
+   * Reads an on-release topic's feed and acts on it. The first check records the version without running. A
+   * release that counts starts one run over everything since the last version seen, and the version is recorded
+   * once the run has started, so a run that was held, was already going or failed to start is tried again at the
+   * next daily check.
+   */
+  const checkRelease = async (id: ResearchTopicId, release: TopicRelease): Promise<void> => {
+    if (checking.has(id)) return;
+    checking.add(id);
+    try {
+      const latest = await deps.releaseFeed(release);
+      const row = getResearchTopic(state.db, id);
+      const rhythm = row?.rhythm;
+      // Paused, deleted or pointed elsewhere while the feed was read.
+      if (
+        row?.state !== TopicState.Active ||
+        rhythm?.every !== TopicEvery.OnRelease ||
+        rhythm.release.source !== release.source ||
+        rhythm.release.name !== release.name
+      )
+        return;
+      const checked = (seen?: string, from?: string): void => {
+        state.write((ctx) => {
+          recordReleaseCheck(ctx, id, {
+            ...(seen === undefined ? {} : { seen }),
+            ...(from === undefined ? {} : { from }),
+          });
+        });
+      };
+      const action = releaseAction(row.releaseSeen, latest.version, rhythm.release.level);
+      if (action === ReleaseAction.Seed) {
+        checked(latest.version);
+        return;
+      }
+      // A release that does not count, or one that is held, leaves the seen version alone so the next one that
+      // counts is compared with the last version a run covered.
+      if (
+        action === ReleaseAction.None ||
+        row.releaseSeen === null ||
+        topicHasUnsettledRun(state.db, id)
+      ) {
+        checked();
+        return;
+      }
+      const first = projectIdsOf(row)[0];
+      if (first !== undefined && deps.ceiling.reached(first) !== null) {
+        hold(
+          row,
+          'The project’s daily ceiling for 10db’s own work is reached. It checks again tomorrow.',
+        );
+        checked();
+        return;
+      }
+      try {
+        deps.runs.begin({
+          trigger: ResearchTrigger.Scheduled,
+          input: row.objective,
+          projects: row.projects,
+          topicId: id,
+        });
+      } catch (error) {
+        log.error({ err: error, topicId: id }, 'a release radar run did not start');
+        checked();
+        return;
+      }
+      // Written in the turn the run started in, before its session reads the range it was told of.
+      checked(latest.version, row.releaseSeen);
+    } catch (error) {
+      log.warn({ err: error, topicId: id }, 'a release feed could not be checked');
+    } finally {
+      checking.delete(id);
+    }
+  };
+
   return {
     list: () => ({ topics: listResearchTopics(state.db) }),
 
@@ -140,8 +232,11 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
         setTopicChat(ctx, row.id, chat.id);
         setChatTitle(ctx, chat.id, 'New Topic', ChatTitleSource.Builder);
       });
+      const starter = body.starter === undefined ? null : STARTERS[body.starter];
+      if (starter !== null)
+        state.write((ctx) => patchResearchTopic(ctx, row.id, starter, undefined));
       deps.chat.send(chat.conversationId, {
-        text: topicDraftFirstMessage(row.id, body.seedText),
+        text: topicDraftFirstMessage(row.id, body.seedText, starter?.name),
         mentions: [],
         pictures: [],
       });
@@ -244,6 +339,10 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       };
       // Moved on before anything that can throw, so a failure below can never leave the topic due and re-fire.
       advance(nextDueAfterRun(rhythm, clock.now(), timeZone).toISOString());
+      if (rhythm.every === TopicEvery.OnRelease) {
+        void checkRelease(id, rhythm.release);
+        return;
+      }
       if (topicHasUnsettledRun(state.db, id)) return;
       const first = projectIdsOf(row)[0];
       const reached = first === undefined ? null : deps.ceiling.reached(first);

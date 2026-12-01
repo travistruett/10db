@@ -190,7 +190,22 @@ Each action writes in one transaction and moves the finding's state.
 - **Reports are searchable:** knowledge search covers finding titles and report briefs.
 - **The Bedrock capability fix** above.
 
+## M3
+
+- **On-release rhythm.** A topic can watch a GitHub repository's latest release or an npm package's latest
+  version instead of a time of day. It is checked daily or weekly at a time, and runs when a release of at least
+  its Count (any, minor or major; a version that is not semver counts as any) is out. The first check records the
+  current version and does not run. One run covers every release since the last version a run covered, so a
+  release that does not count leaves the seen version alone. The run's first message names the range and the
+  releases page, both built by 10db; the release notes are fetched by the run like any page. A feed that is down
+  or rate-limited is logged and tried again at the next check, and the topic page shows the last version seen and
+  when it was checked. The check runs in the daemon and is the same on every account.
+- **Starters.** New Topic offers six: Claude Code releases, Codex releases, Agentic coding practices, Dependency
+  watch, Stack best practices and Model news. Each opens New Topic with the brief filled.
+- **Discuss Report.** A filed report has Discuss Report beside Track This: a Plan chat about the whole report,
+  which reads it with `get_radar_report`. It changes no finding's state.
+- **The leave guard** keeps one report per field, and Save Topic names a field that is unsaved.
+
 ## Later (not built)
 
-Payoff checks against measures, "on release" rhythms, starter topics, a Tavily or Exa key, a Slack digest,
-Linear links, and a roll-up across topics.
+Payoff checks against measures, a Tavily or Exa key, a Slack digest, Linear links, and a roll-up across topics.

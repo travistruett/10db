@@ -34,7 +34,7 @@ import { judgeRadarCall } from './judge-call';
 import { radarKnowledge } from './knowledge-text';
 import type { RadarRuns } from './runs';
 import { searchModeOf } from './search-mode';
-import { topicBriefText, topicHistoryText } from './topic-message';
+import { releaseLines, topicBriefText, topicHistoryText } from './topic-message';
 
 // A Radar run as an owner of the explore engine: a session of its own on the first chosen project's account
 // and checkout, read-only, that reads the project and the web and calls file_report once.
@@ -175,7 +175,7 @@ export function radarHooks(deps: RadarHooksDeps): ExploreOwnerHooks {
             ? {}
             : {
                 topic: {
-                  brief: topicBriefText(topic),
+                  brief: [topicBriefText(topic), ...releaseLines(run, topic)].join('\n\n'),
                   history: topicHistoryText(state.db, topic),
                 },
               }),

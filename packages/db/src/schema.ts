@@ -3530,6 +3530,12 @@ export const researchTopics = sqliteTable(
     tellMe: text('tell_me').$type<TellMe>(),
     /** When the rhythm next runs the topic; null for a draft or a paused topic. */
     nextDueAt: text('next_due_at'),
+    /** An on-release topic's last version seen: the one it last ran on, or recorded at its first check. */
+    releaseSeen: text('release_seen'),
+    /** The version the last release run started from, so its message can name the range it covers. */
+    releaseFrom: text('release_from'),
+    /** When an on-release topic's feed was last read. */
+    releaseCheckedAt: text('release_checked_at'),
     /** The conversation that fills a draft. */
     chatId: text('chat_id').$type<ChatId>(),
     createdAt: createdAt(),

@@ -1,4 +1,10 @@
-import type { ProjectId, ResearchRunId, ResearchTopicId, TaskId } from '@10db/contracts';
+import type {
+  ProjectId,
+  ResearchRunId,
+  ResearchTopicId,
+  TaskId,
+  TopicStarterId,
+} from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useResearchRuns } from '../../daemon/radar-queries';
 import { useResearchTopics } from '../../daemon/radar-topic-queries';
@@ -21,10 +27,12 @@ export interface RadarViewProps {
   readonly topicId?: ResearchTopicId | 'new' | undefined;
   /** The one-off run New Topic starts from (Track This). */
   readonly from?: ResearchRunId | undefined;
+  /** The starter topic whose brief New Topic starts from. */
+  readonly starter?: TopicStarterId | undefined;
 }
 
 /** Radar: its panel of reports, and either the home page or one report. */
-export function RadarView({ project, task, runId, topicId, from }: RadarViewProps) {
+export function RadarView({ project, task, runId, topicId, from, starter }: RadarViewProps) {
   const { projects, project: railProject } = useSelectedProject();
   const runs = useResearchRuns();
   const topics = useResearchTopics();
@@ -44,7 +52,13 @@ export function RadarView({ project, task, runId, topicId, from }: RadarViewProp
         onPicked={closeSheet}
       />
       {topicId !== undefined ? (
-        <TopicRoute topicId={topicId} projects={list} filter={filter} from={from} />
+        <TopicRoute
+          topicId={topicId}
+          projects={list}
+          filter={filter}
+          from={from}
+          starter={starter}
+        />
       ) : runId === undefined ? (
         <RadarHome
           topics={topics.data?.topics}

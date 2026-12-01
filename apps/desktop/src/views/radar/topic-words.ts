@@ -1,4 +1,6 @@
 import {
+  ReleaseCheck,
+  ReleaseLevel,
   TopicEvery,
   TopicState,
   type ProjectViewDto,
@@ -37,6 +39,16 @@ function ordinal(day: number): string {
 export function rhythmWords(rhythm: TopicRhythm | null): string {
   if (rhythm === null) return '';
   const at = timeWords(rhythm.time);
+  if (rhythm.every === TopicEvery.OnRelease) {
+    const { name, level } = rhythm.release;
+    const short = name.split('/').pop() ?? name;
+    const kind = level === ReleaseLevel.Any ? '' : `${level} `;
+    const when =
+      rhythm.check === ReleaseCheck.Weekly
+        ? `${WEEKDAYS[rhythm.weekday ?? 1] ?? 'Monday'}s at ${at}`
+        : `Daily at ${at}`;
+    return `${when} if ${short === '' ? 'it' : short} has a new ${kind}release`;
+  }
   const weekday = WEEKDAYS[rhythm.weekday ?? 1] ?? 'Monday';
   switch (rhythm.every) {
     case TopicEvery.Daily:
@@ -48,6 +60,16 @@ export function rhythmWords(rhythm: TopicRhythm | null): string {
     case TopicEvery.Monthly:
       return `On the ${ordinal(rhythm.dayOfMonth ?? 1)} of each month at ${at}`;
   }
+}
+
+/** An on-release topic's last version seen and when its feed was read: "Last seen v1.2.3, checked 10 min ago". */
+export function releaseSeenWords(
+  topic: Pick<ResearchTopicDto, 'releaseSeen' | 'releaseCheckedAt'>,
+  now: number,
+): string | null {
+  if (topic.releaseCheckedAt === null) return null;
+  const seen = topic.releaseSeen === null ? 'Nothing seen yet' : `Last seen ${topic.releaseSeen}`;
+  return `${seen}, checked ${fromNow(topic.releaseCheckedAt, now)}`;
 }
 
 /** When the topic last ran, or "Never". */
