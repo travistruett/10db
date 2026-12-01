@@ -1,0 +1,134 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mintId, PermissionChoice, Provider, type ProjectDto } from '@10db/contracts';
+import { createTestStore, listInbox, listPermissionRules } from '@10db/db';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { seedWorkstream } from '../../test/fixtures';
+import { createEventBus, createStateStore, type StateStore } from '../events';
+import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
+import { createInboxService, createReadRequest, type InboxService } from './index';
+
+let close: () => void;
+let state: StateStore;
+let inbox: InboxService;
+let base: ReturnType<typeof createTestStore>['store'];
+let root: string;
+let home: string;
+let checkout: string;
+let fileAccess: FileAccessContext;
+
+beforeEach(() => {
+  const test = createTestStore();
+  base = test.store;
+  close = test.close;
+  state = createStateStore(test.store, createEventBus());
+  inbox = createInboxService({ state, onParkedAnswer: () => undefined });
+  root = realpathSync(mkdtempSync(join(tmpdir(), '10db-read-request-')));
+  home = join(root, 'home');
+  checkout = join(root, 'worktrees', 'repo');
+  const codexHome = join(home, '.codex');
+  for (const dir of [
+    checkout,
+    join(root, 'worktrees', 'other'),
+    codexHome,
+    join(home, 'notes', 'amp-140'),
+  ])
+    mkdirSync(dir, { recursive: true });
+  writeFileSync(join(checkout, '.env'), 'TOKEN=x\n');
+  fileAccess = {
+    checkout,
+    home,
+    protectedReads: protectedReads({
+      home,
+      dataDir: join(home, '.10db'),
+      configDirs: [codexHome],
+    }),
+    secretFiles: [join(checkout, '.env')],
+    readList: [],
+    systemDocRoots: SYSTEM_DOC_ROOTS,
+    configDir: codexHome,
+    providerSessionId: null,
+    sandboxTemp: { roots: [join(root, 't')], own: join(root, 't', '10db-own') },
+    worktreeRoot: join(root, 'worktrees'),
+  };
+});
+afterEach(() => {
+  close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function requestFor(project?: ProjectDto, access: FileAccessContext = fileAccess) {
+  const ws = seedWorkstream(base, project === undefined ? {} : { project });
+  const request = createReadRequest(
+    { state, inbox },
+    {
+      projectId: ws.project.id,
+      workstreamId: ws.workstream.id,
+      sessionId: mintId('Session'),
+      fileAccess: access,
+      signal: new AbortController().signal,
+      agent: Provider.Codex,
+    },
+  );
+  return { ws, request };
+}
+
+const openCards = () => listInbox(state.db, { states: ['OPEN'] });
+
+describe('a session asks to read a folder outside its copy', () => {
+  it('raises one Read card whose Allow for project stores the project Read rule a later session reads', () => {
+    const folder = join(home, 'notes', 'amp-140');
+    const first = requestFor();
+    const second = requestFor(first.ws.project);
+
+    // Neither call waits on the card: each answers at once.
+    expect(first.request({ path: '~/notes/amp-140', why: 'the AMP-140 spec' })).toMatch(
+      /asked the builder/,
+    );
+    expect(second.request({ path: `${folder}/`, why: 'the playbook' })).toMatch(
+      /asked the builder/,
+    );
+
+    const cards = openCards();
+    expect(cards).toHaveLength(1);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    expect(card.kind).toBe('permission');
+    expect(card.title).toContain(folder);
+    expect(card.detail).toMatchObject({ toolName: 'Read', summary: folder });
+    expect(card.options.map((o) => o.label)).toEqual([
+      PermissionChoice.AllowProject,
+      PermissionChoice.Deny,
+    ]);
+
+    inbox.answer(card.id, { choice: PermissionChoice.AllowProject });
+    expect(
+      listPermissionRules(state.db, first.ws.project.id, null).map((r) => ({
+        toolName: r.toolName,
+        pattern: r.pattern,
+        workstreamId: r.workstreamId,
+      })),
+    ).toEqual([{ toolName: 'Read', pattern: folder, workstreamId: null }]);
+
+    // A session that started before the answer is told a later one reads it, and asks nothing.
+    expect(first.request({ path: folder, why: 'again' })).toMatch(/later session/);
+    // A later session's sandbox opens the stored path, so it reads it with no card.
+    const later = requestFor(first.ws.project, { ...fileAccess, readList: [folder] });
+    expect(later.request({ path: folder, why: 'again' })).toMatch(/already readable/);
+    expect(openCards()).toEqual([]);
+  });
+
+  it.each<[string, (f: FileAccessContext) => string, RegExp]>([
+    ["a checkout's .env", (f) => join(f.checkout, '.env'), /protected/],
+    ["an account's config dir", (f) => join(f.home, '.codex'), /protected/],
+    ["another session's copy", (f) => join(f.worktreeRoot ?? '', 'other'), /worktrees folder/],
+    ['a folder that holds a protected path', (f) => f.home, /protected/],
+    ['a relative path', () => 'notes', /absolute/],
+    ['a path that does not exist', (f) => join(f.home, 'missing'), /does not exist/],
+  ])('refuses %s with no card', (_name, pathOf, said) => {
+    const { request } = requestFor();
+    expect(request({ path: pathOf(fileAccess), why: 'needed' })).toMatch(said);
+    expect(listInbox(state.db, {})).toEqual([]);
+  });
+});
