@@ -37,8 +37,9 @@ const HAIRLINE = 1;
 const TOGGLE_TIP_DELAY = 300;
 /** Where a title lines up with the content's padding. */
 const CONTENT_PADDING = 24;
-/** Where a panel's head starts in its column. */
-const PANEL_HEAD_PADDING = 16;
+/** Where a panel's head starts in its column: where a title starts in the content, so a view's title
+ * stays put going from a view with a panel to one without. */
+const PANEL_HEAD_PADDING = CONTENT_PADDING;
 /** The sidebar button's place in the bar, right of the traffic lights. */
 const TOGGLE_LEFT = 88;
 /**
