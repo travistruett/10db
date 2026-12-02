@@ -12,7 +12,7 @@ export {
   type ShapeAccess,
 } from './confinement';
 export type { ShapeLaunch } from './session-launch';
-export { gitTrackedFiles } from './ceremony';
+export { gitTrackedFiles, readTrackedFiles } from './ceremony';
 export {
   SHAPE_AGENTS,
   SHAPE_ALLOWED_TOOLS,

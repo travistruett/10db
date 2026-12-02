@@ -99,6 +99,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'PATCH /projects/:projectId/precedents/:precedentId',
   // Which network hosts lanes may reach.
   'GET /projects/:projectId/network-hosts',
+  'GET /projects/:projectId/area-overlaps',
   'POST /projects/:projectId/network-hosts',
   'POST /projects/:projectId/network-hosts/scan',
   'DELETE /projects/:projectId/network-hosts/:host',

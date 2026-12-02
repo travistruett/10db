@@ -89,10 +89,17 @@ export interface PutBackResult {
   readonly left: readonly string[];
 }
 
+/** What a run holds when its saved work goes back into a folder it shares: only the files its claims own. */
+export interface PutBackHolding {
+  readonly project: Pick<ProjectDto, 'areas' | 'hazards'>;
+  readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
+}
+
 /** Puts a task's saved work back into the folder (spec §5.4); it never imports this module. */
 export type PutBackKeptWork = (input: {
   readonly repo: string;
   readonly taskId: TaskId;
+  readonly holding?: PutBackHolding;
 }) => Promise<PutBackResult>;
 
 export interface PassOpenDeps {

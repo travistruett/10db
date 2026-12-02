@@ -88,7 +88,7 @@ describe('POST /tasks/:id/start of a task with saved UI Workbench work', () => {
     git('branch', '-q', '-D', 'saved');
     git('update-ref', `refs/10db/kept/${taskId}`, kept);
     daemon.state.write((ctx) => {
-      setTaskKeptWork(ctx, taskId, { keptSha: kept, keptBaseSha: base });
+      setTaskKeptWork(ctx, taskId, { keptSha: kept, keptBaseSha: base, claims: [] });
     });
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/start`, {

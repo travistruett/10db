@@ -2,6 +2,7 @@ import {
   ACTIVE_STATES,
   BatchState,
   BoardStatus,
+  type ClaimKind,
   columnNameKey,
   ConflictError,
   DEFAULT_BOARD_COLUMN,
@@ -2311,19 +2312,25 @@ export function moveTask(ctx: WriteContext, id: TaskId, move: TaskMove): TaskDto
 export interface TaskKeptWork {
   readonly keptSha: string;
   readonly keptBaseSha: string;
+  /** The claims that own the kept paths; a start asks for them. Empty for work kept before this column. */
+  readonly claims: readonly { readonly kind: ClaimKind; readonly name: string }[];
 }
 
 /** The work a take-out saved for the task, or null when it has none. */
 export function getTaskKeptWork(db: DbReader, id: TaskId): TaskKeptWork | null {
   const row = db
-    .select({ keptSha: schema.tasks.keptWorkSha, keptBaseSha: schema.tasks.keptBaseSha })
+    .select({
+      keptSha: schema.tasks.keptWorkSha,
+      keptBaseSha: schema.tasks.keptBaseSha,
+      claims: schema.tasks.keptClaims,
+    })
     .from(schema.tasks)
     .where(eq(schema.tasks.id, id))
     .get();
   if (!row) throw new NotFoundError('task', id);
   return row.keptSha === null || row.keptBaseSha === null
     ? null
-    : { keptSha: row.keptSha, keptBaseSha: row.keptBaseSha };
+    : { keptSha: row.keptSha, keptBaseSha: row.keptBaseSha, claims: row.claims };
 }
 
 /** Records the work a take-out saved for the task, or clears it with null. */
@@ -2334,6 +2341,7 @@ export function setTaskKeptWork(ctx: WriteContext, id: TaskId, kept: TaskKeptWor
     .set({
       keptWorkSha: kept?.keptSha ?? null,
       keptBaseSha: kept?.keptBaseSha ?? null,
+      keptClaims: kept === null ? [] : kept.claims.map((c) => ({ kind: c.kind, name: c.name })),
       updatedAt: ctx.now,
     })
     .where(eq(schema.tasks.id, id))

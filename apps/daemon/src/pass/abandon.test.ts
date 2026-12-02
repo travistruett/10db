@@ -321,6 +321,7 @@ describe('abandonPass', () => {
       setTaskKeptWork(ctx, board.id, {
         keptSha: w.opened.pass.startSha,
         keptBaseSha: w.opened.pass.startSha,
+        claims: [],
       });
       joinPassRows(ctx, pass, [page.id, board.id]);
       markTasksMadeByPass(ctx, pass, [page.id]);

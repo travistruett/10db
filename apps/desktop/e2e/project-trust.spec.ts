@@ -53,36 +53,47 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   page,
   request,
 }) => {
-  const projectId = await createProject(request, 'trust-page', undefined, {
-    '.mcp.json': JSON.stringify({
-      mcpServers: {
-        docs: {
-          type: 'http',
-          url: 'https://docs.acme-tools.dev/mcp/with/a/long/path/that/goes/on/and/on/to/test/wrapping/at/the/panel/edge?workspace=acme-engineering&token=${DOCS_TOKEN}',
-          headers: { 'X-Team': 'acme' },
+  // Two areas match src, so Settings › Areas says which one owns those files.
+  const projectId = await createProject(
+    request,
+    'trust-page',
+    [
+      { name: 'app', globs: ['src/**'] },
+      { name: 'repo', globs: ['**'] },
+    ],
+    {
+      'src/app.ts': 'export {};\n',
+      'src/lib.ts': 'export {};\n',
+      '.mcp.json': JSON.stringify({
+        mcpServers: {
+          docs: {
+            type: 'http',
+            url: 'https://docs.acme-tools.dev/mcp/with/a/long/path/that/goes/on/and/on/to/test/wrapping/at/the/panel/edge?workspace=acme-engineering&token=${DOCS_TOKEN}',
+            headers: { 'X-Team': 'acme' },
+          },
+          // A stdio server whose env block carries a profile, a replaced PATH and a plain value.
+          tools: {
+            command: 'node',
+            args: [
+              '--config',
+              '/srv/acme/tools/very/long/directory/name/for/the/mcp/server/config.json',
+              '--verbose',
+              'server.js',
+            ],
+            env: { AWS_PROFILE: 'acme-dev', PATH: '/usr/bin', MODE: 'fast' },
+          },
         },
-        // A stdio server whose env block carries a profile, a replaced PATH and a plain value.
-        tools: {
-          command: 'node',
-          args: [
-            '--config',
-            '/srv/acme/tools/very/long/directory/name/for/the/mcp/server/config.json',
-            '--verbose',
-            'server.js',
-          ],
-          env: { AWS_PROFILE: 'acme-dev', PATH: '/usr/bin', MODE: 'fast' },
-        },
-      },
-    }),
-    'vercel.json': JSON.stringify({ alias: ['app.acme-prod.dev'] }, null, 2),
-    '.claude/skills/deploy/SKILL.md':
-      '---\nname: deploy\ndescription: Ships the app\n---\nShip it.\n',
-    // Results are local output a project keeps out of git, as ampsio does.
-    '.gitignore': 'evals/reports/\n',
-    'evals/ingest/mapping.py': 'DATASET = None\n',
-    '.claude/skills/llm-eval/SKILL.md':
-      '---\nname: llm-eval\ndescription: Writes an eval for LLM work\n---\nCases, graders, a free arm.\n',
-  });
+      }),
+      'vercel.json': JSON.stringify({ alias: ['app.acme-prod.dev'] }, null, 2),
+      '.claude/skills/deploy/SKILL.md':
+        '---\nname: deploy\ndescription: Ships the app\n---\nShip it.\n',
+      // Results are local output a project keeps out of git, as ampsio does.
+      '.gitignore': 'evals/reports/\n',
+      'evals/ingest/mapping.py': 'DATASET = None\n',
+      '.claude/skills/llm-eval/SKILL.md':
+        '---\nname: llm-eval\ndescription: Writes an eval for LLM work\n---\nCases, graders, a free arm.\n',
+    },
+  );
   const reports = join(E2E_DIR, 'trust-page-repo', 'evals', 'reports', 'ingest.mapping');
   mkdirSync(reports, { recursive: true });
   writeFileSync(join(reports, '20261013T140758276231Z.json'), JSON.stringify(GATE_REPORT));
@@ -167,6 +178,12 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await main.getByRole('button', { name: `Approve ${KIND}` }).click();
   await expect(main.getByRole('button', { name: `Remove ${KIND}` })).toBeVisible();
   await expect(main.getByText('Not Routine', { exact: true })).toHaveCount(0);
+
+  // Areas: the repo-wide area matches the two files under src that the earlier area owns.
+  await page.goto('/settings/areas');
+  await expect(
+    page.getByRole('main').getByText('2 files it matches belong to app, which comes first'),
+  ).toBeVisible();
 
   // Evals: the local report is a suite, the failing model says which gate, nothing ran a model.
   await page.goto('/evals');

@@ -123,6 +123,7 @@ import {
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
 import { createMcpHandler } from '../src/mcp';
+import { createParkSweep } from '../src/scheduler';
 import {
   applyCheckAnswer,
   applyPlanAnswer,
@@ -132,9 +133,9 @@ import {
   createRunner,
   DEFAULT_RUNNER_LIMITS,
   handOverEdits,
+  ownsFolderWork,
   type Runner,
   type RunnerOptions,
-  subscribeLaneTakeOut,
 } from '../src/runner';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { createGateRunner } from '../src/verify';
@@ -588,10 +589,12 @@ export async function createTestEngine(
       waitObserverFor: (id) => live.get(id)?.observer,
       sessionSignal: (id) => live.get(id)?.signal,
       askedToHandOff: (id) => live.get(id)?.askedToHandOff(),
+      askedToGiveWay: (id) => live.get(id)?.askedToGiveWay(),
       askedToMerge: (id) => live.get(id)?.askedToMerge(),
       ...(runnerOverrides.migrationsBase ? { migrationsBase: runnerOverrides.migrationsBase } : {}),
       awayFor: (id) => live.get(id)?.away,
       handOverClaim: (handover) => handOverEdits({ state, git }, handover),
+      ownsFolderWork: (id, claims) => ownsFolderWork({ state, git }, id, claims),
       // A claim deadlock's age is read from the engine's clock, as the daemon reads it from its own.
       now: () => clock.now().getTime(),
       // As the daemon does: a builder message the MCP side writes goes to the page's session.
@@ -679,18 +682,24 @@ export async function createTestEngine(
     },
     startGate,
     ceiling: autoCeiling,
-    onLaneFreed: () => undefined,
+    // As the daemon's scheduler is asked to tick when a lane frees: a run that stopped owes its park.
+    onLaneFreed: () => {
+      void parks.run(new Map());
+    },
     ...runnerOverrides,
   });
   runner = created;
-  // As start.ts wires it: a failed Your-folder run of a Commit Directly project leaves the folder.
-  // The scheduler's kept-work gate holds the run's Retry meanwhile; the run's start puts the work back.
+  // The scheduler's kept-work gate holds a task's next start while a park moves its work.
   const keptWork = createKeptWorkGate({ onWorkQueued: () => undefined });
-  const unsubscribeLaneTakeOut = subscribeLaneTakeOut(
-    bus,
-    { state, folderHold, git, jobs, logger: silentLogger },
-    keptWork,
-  );
+  // As start.ts wires it: a lane run that stopped owes its park, which the scheduler's sweep makes.
+  const parks = createParkSweep({
+    db: store.db,
+    ctx: { state, folderHold, git, jobs, logger: silentLogger },
+    gate: keptWork,
+    isRunning: (id) => created.isRunning(id),
+    now: () => clock.now().getTime(),
+    logger: silentLogger,
+  });
   const account = setup.account ? seedAccount(store, setup.account) : null;
   const secret = setup.secret;
   if (account && secret !== undefined) {
@@ -802,7 +811,6 @@ export async function createTestEngine(
     async close() {
       moveBack.stop();
       await created.stopAll('shutdown');
-      unsubscribeLaneTakeOut();
       await jobs.idle();
       server.close();
       close();

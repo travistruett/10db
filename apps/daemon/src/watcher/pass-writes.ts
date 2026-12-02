@@ -1,5 +1,5 @@
 import type { ClaimKind, PassSharedChangeDto, ProjectDto, WorkstreamId } from '@10db/contracts';
-import { findClaimed } from './strays';
+import { findInAnyClaim } from './strays';
 
 // Workbench spec §6.4: while a pass holds its tasks, a write in Your folder inside a page is the
 // builder's hand edit or its own agent's work, and the fold finds it; one outside every claim is the
@@ -39,7 +39,7 @@ export function passWrites(input: {
   readonly foreign: readonly string[];
 }): PassWrites {
   const held = input.lanes.flatMap((lane) => lane.claims);
-  const inPass = new Set(findClaimed([...input.strays, ...input.foreign], input.project, held));
+  const inPass = new Set(findInAnyClaim([...input.strays, ...input.foreign], input.project, held));
   const working = input.lanes.filter((lane) => lane.working);
   return {
     strays: working.length === 0 ? [] : input.strays.filter((path) => !inPass.has(path)),

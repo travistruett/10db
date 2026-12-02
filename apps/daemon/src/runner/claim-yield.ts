@@ -1,9 +1,4 @@
-import {
-  type ClaimKind,
-  type InboxItemId,
-  type WorkstreamId,
-  WorkstreamState,
-} from '@10db/contracts';
+import { ClaimKind, type InboxItemId, type WorkstreamId, WorkstreamState } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -19,10 +14,17 @@ import {
   type StartDirtEntry,
   type WorkstreamRow,
 } from '@10db/db';
-import { checkoutOf, laneBranchOf, otherTasksRuns, pathsLanesCommitted } from '../delivery';
+import {
+  checkoutOf,
+  folderOwners,
+  laneBranchOf,
+  otherTasksRuns,
+  pathsLanesCommitted,
+} from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { findClaimed } from '../watcher';
+import { holdsOwner, owningClaim } from '../guard';
+import { findClaimed, findInAnyClaim } from '../watcher';
 import { fileFingerprint, withoutStartDirt } from './start-dirt';
 
 /** What reading a run's uncommitted changes asks of git. */
@@ -54,11 +56,24 @@ export async function claimedChanges(
     checkout,
     all.filter((p) => !secret.has(p)),
   );
-  const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
   // A pass lane's claims name the pass's own areas: the whole-project page for a pass of one.
   const pass = passHoldingTask(db, getTask(db, row.taskId));
-  const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
-  const claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+  const inFolder = checkout === project.repoPath;
+  let claimed: string[];
+  if (pass || !inFolder) {
+    const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
+    const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
+    // A pass's page covers every file its area matches; a separate copy's run holds what owns each file.
+    claimed = (pass ? findInAnyClaim : findClaimed)(
+      changed,
+      { areas, hazards: project.hazards },
+      claims,
+    );
+  } else {
+    // In the project's own folder a path is the run that holds its owning claim's, whoever else is there.
+    const owners = folderOwners(db, row.projectId, changed);
+    claimed = changed.filter((p) => owners.get(p) === row.id);
+  }
   // In the project's own folder, a file another task's unfinished lane committed as the folder holds
   // it is that lane's work, never this run's to commit.
   const others =
@@ -80,7 +95,7 @@ export async function claimedChanges(
  * untouched since, stays with the task that made it, and one that is the grantee's own comes back to
  * it. A path `from`'s record already counts as nobody's (the checkout's dirt at its launch, or one its
  * session named as another writer's) is not handed. Separate checkouts, one task's two workstreams
- * and a pass's page (charged with its pass's record) hand nothing. Answers the paths handed, sorted.
+ * and a pass's page (charged with its pass's record) hand nothing, nor does a lane run. Answers the paths handed, sorted.
  */
 export async function handOverEdits(
   deps: { readonly state: StateStore; readonly git: Pick<Git, 'changedPaths'> },
@@ -94,6 +109,8 @@ export async function handOverEdits(
   const to = getWorkstreamRow(db, handover.grantee);
   const giver = getWorkstreamRow(db, handover.from);
   if (to.taskId === giver.taskId) return [];
+  // A lane run's files left the folder with its park, so there are none of its edits to hand over.
+  if (laneBranchOf(giver) !== null) return [];
   const checkout = checkoutOf(db, to);
   if (checkoutOf(db, giver) !== checkout) return [];
   if (passHoldingTask(db, getTask(db, to.taskId))) return [];
@@ -114,6 +131,40 @@ export async function handOverEdits(
     handTaskPaths(ctx, to.taskId, handed);
   });
   return handed.map((e) => e.path);
+}
+
+/**
+ * Whether a lane run in the project's own folder has changed files that belong to `claims` and that it owns
+ * there, so giving the claims up needs its work moved first. Git unreadable counts as yes: the run's work may
+ * be there.
+ */
+export async function ownsFolderWork(
+  deps: { readonly state: StateStore; readonly git: Pick<Git, 'changedPaths'> },
+  id: WorkstreamId,
+  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+): Promise<boolean> {
+  const db = deps.state.db;
+  const run = getWorkstreamRow(db, id);
+  if (laneBranchOf(run) === null) return false;
+  let changed: readonly string[];
+  try {
+    changed = await deps.git.changedPaths(checkoutOf(db, run));
+  } catch {
+    return true;
+  }
+  const project = getProject(db, run.projectId);
+  // A file owned by hazards is the given claims' when any of them is among its hazards: giving one
+  // of them up leaves the run without the full set it needs to work the file.
+  const given = changed.filter((path) => {
+    const owner = owningClaim(path, project);
+    if (owner.kind === 'hazards')
+      return owner.names.some((name) =>
+        claims.some((c) => c.kind === ClaimKind.Hazard && c.name === name),
+      );
+    return holdsOwner(path, project, claims);
+  });
+  const owners = folderOwners(db, run.projectId, given);
+  return given.some((path) => owners.get(path) === id);
 }
 
 /** Whose edit a path the giver leaves is, by the giver's record of it; null when it is nobody's. */

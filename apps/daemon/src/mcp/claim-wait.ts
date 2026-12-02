@@ -40,7 +40,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { claimScopeOf } from '../delivery';
+import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { DEADLOCK_DETAIL, deadlockAnswers, taskLetter } from './claim-deadlock';
@@ -183,6 +183,16 @@ export interface Yielded {
   readonly to: WorkstreamId | null;
   /** The yield also queued the task behind `to`. */
   readonly queued: boolean;
+  /**
+   * The claims are still held: the run's files are in the folder, so it hands off and the park that follows
+   * releases them.
+   */
+  readonly holdsWork?: boolean;
+  /**
+   * The builder's yield for a lane run, not yet settled: the wait finds whether the run's work is in the
+   * folder, then either releases the claims or queues the run behind `other`, who wants them.
+   */
+  readonly settle?: { readonly other: WorkstreamId };
 }
 
 export interface Asking {
@@ -205,6 +215,13 @@ export interface Asking {
    * with this task, once this wait takes the claim `from` held, and answers their paths.
    */
   handOver(from: WorkstreamId): Promise<readonly string[]>;
+  /**
+   * Whether this task, a lane run in the project's folder, has files there that belong to `claims`: giving them
+   * up releases nothing until its work is moved aside.
+   */
+  ownsFolderWork(
+    claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  ): Promise<boolean>;
   /**
    * A third deadlock between the same pair is reported, in the write that yields and queues; `thisBreak` is
    * the line of that write's notice. Answers the report when the notice's body must carry it, else null.
@@ -314,6 +331,11 @@ export class ClaimWaits {
     const before = this.#yields.get(workstreamId)?.claims ?? [];
     this.#yields.set(workstreamId, { ...given, claims: [...before, ...given.claims] });
     return true;
+  }
+
+  /** Swaps the pending yield of `workstreamId` for its settled form. */
+  replaceYield(workstreamId: WorkstreamId, given: Yielded): void {
+    this.#yields.set(workstreamId, given);
   }
 
   /**
@@ -510,7 +532,8 @@ function heldNow(a: Asking): AcquireResult | null {
 /**
  * One try, in one write: the claim shares the workstream's lease, which the scheduler's heartbeat renews.
  * A claim held by a task queued behind this one is taken in the same write, but only while that task can't
- * run: its pair's record queues it behind this task, its row is `Queued` and it holds no lease. The take
+ * run: its pair's record queues it behind this task, its row is `Queued`, it holds no lease and it is not a
+ * lane run (the scheduler parks a lane run, which puts its files out first). The take
  * adds the claim to the pair's contested claims and records it for the queued task's next brief
  * (`recordTaken`); `takenFrom` names the task it was taken from.
  */
@@ -539,7 +562,10 @@ function tryAcquire(a: Asking): {
       queued?.yielder !== holder ||
       queued.behind !== me ||
       holderRow.state !== WorkstreamState.Queued ||
-      holderRow.leaseOwner !== null
+      holderRow.leaseOwner !== null ||
+      // A lane holder's claims cover its files in Your folder: the scheduler's park puts them out,
+      // then releases, and this wait's next poll acquires.
+      laneBranchOf(holderRow) !== null
     )
       return { outcome, takenFrom: null };
     const held = activeClaims(ctx.tx, holder).find(
@@ -602,21 +628,24 @@ function deadlockWaitNotice(a: Asking, heldBy: WorkstreamId): Notice {
  * the pair and posts the undoable notice; then its waits are told. False, with nothing written, when it holds
  * none of it any more: the waits changed, and a yield that frees nothing breaks nothing.
  */
-function breakDeadlock(
+async function breakDeadlock(
   a: Asking,
   holder: WorkstreamId,
   gives: readonly { readonly kind: ClaimKind; readonly name: string }[],
   waits: ClaimWaits,
   move: DeadlockMove,
-): boolean {
+): Promise<boolean> {
   const me = a.workstreamId;
-  const queue = move !== DeadlockMove.Yield;
+  // A lane run whose work is in the folder keeps the claims: it hands off, and the park that follows
+  // moves its work aside and releases them.
+  const keep = await a.ownsFolderWork(gives).catch(() => true);
+  const queue = keep || move !== DeadlockMove.Yield;
   const released = a.state.write((ctx) => {
     const rows = activeClaims(ctx.tx, me).filter((row) =>
       gives.some((c) => c.kind === row.kind && c.name === row.name),
     );
     if (rows.length === 0) return [];
-    for (const row of rows) releaseClaim(ctx, row.id);
+    if (!keep) for (const row of rows) releaseClaim(ctx, row.id);
     const claims = rows.map((row) => ({ kind: row.kind, name: row.name }));
     const pair = recordBreak(ctx, {
       yielder: me,
@@ -627,7 +656,9 @@ function breakDeadlock(
     const yielder = taskTitleOf(ctx.tx, me);
     const other = taskTitleOf(ctx.tx, holder);
     const list = claims.map((c) => `${c.kind} ${c.name}`).join(', ');
-    const line = `"${yielder}" gave up ${list} to "${other}" to end a claim deadlock`;
+    const line = keep
+      ? `"${yielder}" is handing off ${list} to "${other}" to end a claim deadlock`
+      : `"${yielder}" gave up ${list} to "${other}" to end a claim deadlock`;
     const report =
       move === DeadlockMove.YieldQueueAndReport ? a.reportRepeat(ctx, pair, line) : null;
     postNotice(ctx, {
@@ -639,7 +670,9 @@ function breakDeadlock(
       line,
       body: [
         `Task "${yielder}" waited for ${a.kind} ${a.name}, which task "${other}" holds, while "${other}" waited for ${list}, which "${yielder}" held.`,
-        `After 2 minutes "${yielder}", the later to ask, gave up ${list}. "${other}" got its committed work only: the uncommitted edits there stay "${yielder}"'s own.`,
+        keep
+          ? `After 2 minutes "${yielder}", the later to ask, was asked to commit, write a handoff and end its turn. Its work in ${list} goes onto its lane branch and out of the folder, and "${other}" gets ${list} then; "${yielder}" starts again after "${other}".`
+          : `After 2 minutes "${yielder}", the later to ask, gave up ${list}. "${other}" got its committed work only: the uncommitted edits there stay "${yielder}"'s own.`,
         queue
           ? `Undo ends the queue: "${yielder}" may start and ask again now.`
           : 'Undo forgets this yield: the two tasks count as never having deadlocked.',
@@ -658,8 +691,55 @@ function breakDeadlock(
     return claims;
   });
   if (released.length === 0) return false;
-  waits.yielded(me, { claims: released, inboxId: null, to: holder, queued: queue });
+  waits.yielded(me, {
+    claims: released,
+    inboxId: null,
+    to: holder,
+    queued: queue,
+    ...(keep ? { holdsWork: true } : {}),
+  });
   return true;
+}
+
+/**
+ * Finishes the builder's yield for a lane run (`Yielded.settle`): with its work in the folder the claims stay
+ * and the run is queued behind the task that wants them, to hand off and be parked; with none they are released
+ * as a yield always did.
+ */
+async function settleYield(a: Asking, pending: Yielded, waits: ClaimWaits): Promise<Yielded> {
+  const settle = pending.settle;
+  if (settle === undefined) return pending;
+  const me = a.workstreamId;
+  const keep = await a.ownsFolderWork(pending.claims).catch(() => true);
+  a.state.write((ctx) => {
+    const rows = activeClaims(ctx.tx, me).filter((row) =>
+      pending.claims.some((c) => c.kind === row.kind && c.name === row.name),
+    );
+    if (keep)
+      recordBreak(ctx, {
+        yielder: me,
+        other: settle.other,
+        contested: pending.claims,
+        queue: true,
+      });
+    else for (const row of rows) releaseClaim(ctx, row.id);
+  });
+  const settled: Yielded = keep
+    ? {
+        claims: pending.claims,
+        inboxId: pending.inboxId,
+        to: settle.other,
+        queued: true,
+        holdsWork: true,
+      }
+    : {
+        claims: pending.claims,
+        inboxId: pending.inboxId,
+        to: pending.to,
+        queued: pending.queued,
+      };
+  waits.replaceYield(me, settled);
+  return settled;
 }
 
 const deadlockKey = (a: Asking): string => `${DEADLOCK_CARD}:${a.workstreamId}:${a.kind}:${a.name}`;
@@ -695,7 +775,7 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
     title: `Claim deadlock: ${a.kind} ${a.name}`,
     body,
     options,
-    detail: { heldBy, ...detail },
+    detail: { heldBy, asker: a.workstreamId, ...detail },
     foldKey: deadlockKey(a),
     refresh: true,
     // Only the rule's ask move raises this card; otherwise the later asker yields.
@@ -721,6 +801,16 @@ export function yieldRefusal(
   asked: { readonly kind: ClaimKind; readonly name: string },
 ): ClaimResult {
   const list = given.claims.map((c) => `${c.kind} ${c.name}`).join(', ');
+  if (given.queued && given.to !== null && given.holdsWork === true)
+    return {
+      granted: false,
+      heldBy: null,
+      inboxId: given.inboxId,
+      yielded: true,
+      queued: true,
+      parked: false,
+      instruction: `Task "${taskTitleOf(db, given.to)}" needs ${list}, which you hold and have changed files in. Commit what you have, call write_handoff naming what is left, then end your turn. 10db puts your work in ${list} aside and starts you again after that task finishes. Edit nothing there until then.`,
+    };
   if (given.queued && given.to !== null)
     return {
       granted: false,
@@ -757,9 +847,18 @@ export function queuedRefusal(
   asked: { readonly kind: ClaimKind; readonly name: string },
 ): ClaimResult {
   const held = activeClaims(db, me);
-  const claims = (readPair(db, me, behind)?.contested ?? []).filter(
-    (claim) => !held.some((row) => row.kind === claim.kind && row.name === claim.name),
-  );
+  const contested = readPair(db, me, behind)?.contested ?? [];
+  const holds = (claim: { readonly kind: ClaimKind; readonly name: string }): boolean =>
+    held.some((row) => row.kind === claim.kind && row.name === claim.name);
+  // A claim still held is held for the park: the run's work is in the folder until it has moved aside.
+  const stillHeld = contested.filter(holds);
+  if (stillHeld.length > 0)
+    return yieldRefusal(
+      db,
+      { claims: stillHeld, inboxId: null, to: behind, queued: true, holdsWork: true },
+      asked,
+    );
+  const claims = contested.filter((claim) => !holds(claim));
   return yieldRefusal(db, { claims, inboxId: null, to: behind, queued: true }, asked);
 }
 
@@ -903,7 +1002,8 @@ async function claimOrWait(a: Asking, wait: WaitState, waits: ClaimWaits): Promi
         throw new InvalidError(
           'This task has ended, so it no longer waits for the claim. End your turn.',
         );
-      const given = waits.pendingYield(a.workstreamId);
+      const pending = waits.pendingYield(a.workstreamId);
+      const given = pending?.settle === undefined ? pending : await settleYield(a, pending, waits);
       if (given) return yieldRefusal(a.state.db, given, a);
       // A shared area is held for a turn: a wait outlived by its turn takes nothing.
       if (shared && !shared.turnOpen()) return turnEndedRefusal(a, null);
@@ -973,7 +1073,7 @@ async function claimOrWait(a: Asking, wait: WaitState, waits: ClaimWaits): Promi
             case DeadlockMove.YieldAndQueue:
             case DeadlockMove.YieldQueueAndReport:
               // The loop's top answers the refusal.
-              if (breakDeadlock(a, holder, gives, waits, move)) continue;
+              if (await breakDeadlock(a, holder, gives, waits, move)) continue;
               break;
           }
         }
