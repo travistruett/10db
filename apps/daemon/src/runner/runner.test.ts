@@ -8188,6 +8188,8 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
           gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
           gateTurn: (id) => held.waits?.gateTurn(id),
           gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+          gateFix: (id, input) => held.waits?.gateFix(id, input),
+          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
           endGate: (id) => held.waits?.endGate(id),
         },
       },
@@ -8222,6 +8224,92 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
 
   it('still sends the run back when the failure names a file it committed itself', async () => {
     const { alpha } = await startBothLanes('src/api/bad.txt');
+    await waitFor(
+      () =>
+        (ws(alpha.id).nextAction.kind === 'fix' && ws(alpha.id).state === 'QUEUED') || undefined,
+    );
+    expect(ws(alpha.id).attempt).toBe(1);
+  });
+
+  it('ends the hold when its owner is cancelled, and reads the gate afresh', async () => {
+    const { alpha, beta, waits } = await startBothLanes('src/api/a.txt');
+    await waitFor(() => waits.get(alpha.id)?.kind === 'gate' || undefined);
+    expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+
+    await engine.runner.cancel(beta.id);
+    // No run can settle the file now, so the hold ends and the gate reads it again. Nobody owns the
+    // file and no gate passed with it, and the run did not write it: it waits for the project's one fix
+    // task for it, charged nothing.
+    await waitFor(() => {
+      engine.clock.advance(GATE_FILES_POLL_MS);
+      return (waits.get(alpha.id)?.line ?? '').includes('fix task') || undefined;
+    });
+    expect(ws(alpha.id)).toMatchObject({ state: 'VERIFYING', attempt: 0 });
+    expect(gateEvidence(alpha.id)).toEqual([]);
+  });
+});
+
+describe('a gate whose database connection drops', () => {
+  // The first run loses its connection with the run's own file in its output, as a dropped database
+  // fails whatever was running; the second passes. The flag lives in .git, outside what git lists.
+  const dropsOnce = [
+    'if test -f .git/dropped-once; then exit 0; fi',
+    'touch .git/dropped-once',
+    "echo 'src/api/a.txt:1:1: psycopg.OperationalError: server closed the connection unexpectedly'",
+    'exit 1',
+  ].join('; ');
+
+  it('runs the gate again once with no attempt used, and keeps the crash on record', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[write('src/api/a.txt', 'a'), commit('op-drop-alpha', ['src/api/a.txt']), turn]] },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: dropsOnce },
+    );
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    engine.launch(alpha.id);
+
+    await waitFor(() => ws(alpha.id).state === 'DONE' || undefined);
+    expect(ws(alpha.id).attempt).toBe(0);
+    expect(
+      listEvidence(engine.store.db, alpha.id)
+        .filter((e) => e.kind === 'gate')
+        .map((e) => e.exitCode),
+    ).toEqual([1, 0]);
+  });
+});
+
+describe('a gate that fails on a file another task committed after this run started', () => {
+  // Alpha's own file breaks a check that names Beta's committed one.
+  const breaks = [
+    `if test -f src/api/breaks.txt; then echo 'src/ui/x.py:1:1: F401 unused import'; exit 1; fi`,
+    'exit 0',
+  ].join('; ');
+
+  it('charges the run at once when the file’s last writer passed its gate with it and nobody wrote since', async () => {
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            { do: 'await_signal', name: 'alpha-go' },
+            write('src/api/breaks.txt', 'x'),
+            commit('op-breaks-alpha', ['src/api/breaks.txt']),
+            turn,
+          ],
+        ],
+        Beta: [[write('src/ui/x.py', 'clean'), commit('op-breaks-beta', ['src/ui/x.py']), turn]],
+      },
+      { delivery: 'local', gateCommand: 'true', changedCheckCommand: breaks },
+    );
+    const alpha = engine.addTask('Alpha', ['api']).workstream;
+    const beta = engine.addTask('Beta', ['ui']).workstream;
+    engine.launch(alpha.id);
+    await waitFor(() => ws(alpha.id).state === 'RUNNING' || undefined);
+    engine.launch(beta.id);
+    await waitFor(() => ws(beta.id).state === 'DONE' || undefined);
+    expect(
+      listEvidence(engine.store.db, beta.id).some((e) => e.kind === 'gate' && e.exitCode === 0),
+    ).toBe(true);
+
+    engine.adapter.signal('alpha-go');
     await waitFor(
       () =>
         (ws(alpha.id).nextAction.kind === 'fix' && ws(alpha.id).state === 'QUEUED') || undefined,

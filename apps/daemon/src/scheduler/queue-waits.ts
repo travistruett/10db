@@ -21,6 +21,19 @@ export interface GateFilesWait {
   readonly on: { readonly taskId: TaskId; readonly workstreamId: WorkstreamId };
 }
 
+/** The fix task a gate that failed on files no run owns waits for. */
+export interface GateFixWait {
+  readonly title: string;
+  readonly paths: readonly string[];
+  readonly taskId: TaskId;
+}
+
+/** A gate whose machinery crashed, run again on a timer. */
+export interface GateCrashWait {
+  readonly label: string;
+  readonly everyMinutes: number;
+}
+
 /** The most files a wait line names before it counts the rest. */
 const GATE_FILES_SHOWN = 2;
 
@@ -49,6 +62,10 @@ export interface QueueWaits {
    * for that task to commit or revert them, kept as `gateSlot`'s wait is.
    */
   gateFiles(id: WorkstreamId, input: GateFilesWait): void;
+  /** The run's gate failed on files no run owns: it waits for the project's fix task for them. */
+  gateFix(id: WorkstreamId, input: GateFixWait): void;
+  /** The run's gate crashed, and runs again on a timer while another run hit the same crash. */
+  gateCrash(id: WorkstreamId, input: GateCrashWait): void;
   /** The run's gate wait is over: its gate holds its turn and slot, or stopped waiting. */
   endGate(id: WorkstreamId): void;
   /** Emits one `workstream.wait_changed` per run whose wait said something new since the last flush. */
@@ -108,6 +125,12 @@ export function createQueueWaits(deps: {
     },
     gateFiles(id, input) {
       recordGate(id, queueWait.gateFiles(input));
+    },
+    gateFix(id, input) {
+      recordGate(id, queueWait.gateFix(input));
+    },
+    gateCrash(id, input) {
+      recordGate(id, queueWait.gateCrash(input));
     },
     endGate(id) {
       if (!gates.delete(id)) return;
@@ -325,6 +348,24 @@ export const queueWait = {
       on: input.on,
     };
   },
+  /** Verifying, its gate failed on files no run owns; a fix task for the project works on them. */
+  gateFix: (input: GateFixWait): FoundWait => {
+    const shown = input.paths.slice(0, GATE_FILES_SHOWN).join(', ');
+    const more = input.paths.length - GATE_FILES_SHOWN;
+    return {
+      kind: QueueWaitKind.Gate,
+      line: `for the fix task "${input.title}" to land ${shown}${more > 0 ? ` and ${String(more)} more` : ''} before this gate runs again`,
+      endless: false,
+      on: { taskId: input.taskId, workstreamId: null },
+    };
+  },
+  /** Verifying, its gate's machinery crashed and runs again by itself. */
+  gateCrash: (input: GateCrashWait): FoundWait => ({
+    kind: QueueWaitKind.Gate,
+    line: `for its gate to run again (${input.label}, every ${String(input.everyMinutes)} minutes)`,
+    endless: false,
+    on: null,
+  }),
   /** Queued behind the task it deadlocked with twice, until that task ends or frees what they fought over. */
   turn: (input: {
     readonly title: string;

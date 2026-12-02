@@ -8,10 +8,12 @@ import {
   NotFoundError,
   EvidenceDto,
   type EvidenceId,
+  type ProjectId,
+  type TaskId,
   type TaskScreenId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -112,6 +114,52 @@ export function listEvidence(db: DbReader, workstreamId: WorkstreamId): Evidence
     .orderBy(asc(schema.evidence.id))
     .all()
     .map(parseRow);
+}
+
+/** One gate verdict of a run in a project, as the blame table reads it across the project's runs. */
+export interface ProjectGateVerdict {
+  readonly workstreamId: WorkstreamId;
+  readonly taskId: TaskId;
+  readonly command: string | null;
+  readonly exitCode: number | null;
+  readonly summary: string;
+  readonly commitShas: readonly string[];
+  readonly createdAt: string;
+}
+
+/**
+ * The gate evidence of every run in a project, oldest first: recorded at or after `since`, and with a
+ * commit among its `commitShas` named `sha`, when either is given.
+ */
+export function projectGateVerdicts(
+  db: DbReader,
+  projectId: ProjectId,
+  filter: { readonly since?: string; readonly sha?: string } = {},
+): ProjectGateVerdict[] {
+  return db
+    .select({
+      workstreamId: schema.evidence.workstreamId,
+      taskId: schema.workstreams.taskId,
+      command: schema.evidence.command,
+      exitCode: schema.evidence.exitCode,
+      summary: schema.evidence.summary,
+      commitShas: schema.evidence.commitShas,
+      createdAt: schema.evidence.createdAt,
+    })
+    .from(schema.evidence)
+    .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.evidence.workstreamId))
+    .where(
+      and(
+        eq(schema.workstreams.projectId, projectId),
+        eq(schema.evidence.kind, EvidenceKind.Gate),
+        filter.since === undefined ? undefined : gte(schema.evidence.createdAt, filter.since),
+        filter.sha === undefined
+          ? undefined
+          : like(schema.evidence.commitShas, `%"${filter.sha}"%`),
+      ),
+    )
+    .orderBy(asc(schema.evidence.id))
+    .all();
 }
 
 /** A workstream's newest evidence row of one kind, read without parsing its other rows; null when it has none. */
