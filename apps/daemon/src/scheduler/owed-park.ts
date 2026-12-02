@@ -63,15 +63,32 @@ export interface ParkSweep {
    * started have ended.
    */
   run(needed: ReadonlyMap<WorkstreamId, readonly NeededClaim[]>): Promise<void>;
+  /** Why the run's park last kept its claims, until a park of it settles; null when none is held. */
+  held(id: WorkstreamId): string | null;
   /** Aborts the parks waiting for their turn; the next start owes them again. */
   stop(): void;
+}
+
+/** What a held park says for the wait line of a run that needs its claims. */
+function heldWhy(outcome: {
+  readonly cause: 'off_base' | 'changed' | 'git';
+  readonly detail: string;
+}): string {
+  switch (outcome.cause) {
+    case 'off_base':
+      return `Your folder is on ${outcome.detail}`;
+    case 'changed':
+      return `files changed while 10db moved them: ${outcome.detail}`;
+    case 'git':
+      return outcome.detail;
+  }
 }
 
 /** The scheduler's park sweep: nothing about what is owed is held in memory but the parks in flight. */
 export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
   let latest: ReadonlyMap<WorkstreamId, readonly NeededClaim[]> = new Map();
-  /** When each run's park last kept its claims. */
-  const heldAt = new Map<WorkstreamId, number>();
+  /** When each run's park last kept its claims, and why. */
+  const heldAt = new Map<WorkstreamId, { readonly at: number; readonly why: string }>();
   let abort = new AbortController();
   return {
     run(needed) {
@@ -79,9 +96,12 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
       const started: Promise<void>[] = [];
       for (const id of workstreamsHoldingClaims(opts.db)) {
         const row = getWorkstreamRow(opts.db, id);
-        if (owedPark(opts.db, row, opts.isRunning, latest) === null) continue;
+        if (owedPark(opts.db, row, opts.isRunning, latest) === null) {
+          heldAt.delete(id);
+          continue;
+        }
         const held = heldAt.get(id);
-        if (held !== undefined && opts.now() - held < PARK_RETRY_MS) continue;
+        if (held !== undefined && opts.now() - held.at < PARK_RETRY_MS) continue;
         const release = opts.gate.parking(row);
         if (release === null) continue;
         started.push(
@@ -92,7 +112,8 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
             abort.signal,
           )
             .then((outcome) => {
-              if (outcome.kind === 'held') heldAt.set(id, opts.now());
+              if (outcome.kind === 'held')
+                heldAt.set(id, { at: opts.now(), why: heldWhy(outcome) });
               else heldAt.delete(id);
             })
             .catch((error: unknown) => {
@@ -106,6 +127,7 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
       }
       return Promise.all(started).then(() => undefined);
     },
+    held: (id) => heldAt.get(id)?.why ?? null,
     stop() {
       abort.abort();
       abort = new AbortController();

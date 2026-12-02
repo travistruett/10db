@@ -76,6 +76,7 @@ export {
 } from './proposal-task';
 export { joinProposalCard } from './proposal-join';
 export { createParkAnswers } from './park-answer';
+export { holdOffBaseCard, settleOffBaseCard } from './park-held-card';
 export { createPermissionBroker, type WaitObserver } from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
 export { withdrawStaleConversationCards } from './conversation-cards';

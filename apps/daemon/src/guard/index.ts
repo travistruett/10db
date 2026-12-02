@@ -1,4 +1,4 @@
-export { holdsOwner, owningClaim } from './owning-claim';
+export { areaOverlaps, holdsOwner, owningClaim } from './owning-claim';
 export { judgeToolUse, type FileAccessJudge, type GuardVerdict } from './judge';
 export { stringField } from './tool-input';
 export { editPathOf, isEditTool } from './edit-path';

@@ -65,6 +65,7 @@ import {
 } from './pass-view';
 import { PassCardDetail } from './pass-cards';
 import { WorkbenchSetupDto } from './workbench-setup';
+import { AreaOverlapsDto } from './area-overlaps';
 import {
   PlanBundle,
   PlanExportInput,
@@ -791,6 +792,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'pass-join-request': PassJoinRequest,
   'pass-rename': PassRename,
   'workbench-setup-dto': WorkbenchSetupDto,
+  'area-overlaps-dto': AreaOverlapsDto,
   'goal-pass-pages-dto': GoalPassPagesDto,
   'pass-turn-with-files-dto': PassTurnWithFilesDto,
   'turn-activity-dto': TurnActivityDto,

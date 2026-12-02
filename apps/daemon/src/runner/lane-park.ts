@@ -9,6 +9,7 @@ import {
   setTaskKeptWork,
   type DbReader,
   type WorkstreamRow,
+  type WriteContext,
 } from '@10db/db';
 import {
   folderOwners,
@@ -23,7 +24,13 @@ import {
 } from '../delivery';
 import { SecretHandling } from '../git';
 import { owningClaim } from '../guard';
-import { CardTier, noteOnFailedCard, postNotice } from '../inbox';
+import {
+  CardTier,
+  holdOffBaseCard,
+  noteOnFailedCard,
+  postNotice,
+  settleOffBaseCard,
+} from '../inbox';
 import { recordTaken } from '../mcp';
 import { withoutStartDirt } from './start-dirt';
 
@@ -76,7 +83,7 @@ export interface OwedPark {
 }
 
 /** The task notice a park leaves when no failed card speaks for the run. */
-const parkKey = (row: WorkstreamRow): string => `lane-take-out:${row.taskId}`;
+const parkKey = (row: WorkstreamRow): string => `lane-park:${row.taskId}`;
 
 /**
  * Parks `id` on the project's Cut queue; resolves once claims are released or kept. `owed` is asked at the job's
@@ -135,7 +142,7 @@ async function parkWhenFree(
     if (lane === null || owes === null || row.currentSessionId !== null || row.leaseOwner !== null)
       return outcome;
     reason = owes.reason;
-    const done = await park(ctx, row, lane).catch((error: unknown) => {
+    const done: Parked = await park(ctx, row, lane).catch((error: unknown): Parked => {
       const detail = error instanceof Error ? error.message : String(error);
       ctx.logger.warn({ workstreamId: row.id, err: detail }, 'a run’s work was not parked');
       return {
@@ -146,7 +153,7 @@ async function parkWhenFree(
     });
     outcome = done.outcome;
     paths = done.paths;
-    outcome = settle(ctx, row, lane, owed, outcome, done.extra);
+    outcome = settle(ctx, row, lane, owed, outcome, done.extra, done.unowned ?? []);
     return outcome;
   } finally {
     ctx.folderHold.releaseGit(token);
@@ -163,6 +170,8 @@ interface Parked {
   readonly paths: number;
   /** Sentences for the notice: paths left for another lane, kept work set aside. */
   readonly extra: readonly string[];
+  /** Changed files in Your folder that no task holds a claim for; nothing is done to them. */
+  readonly unowned?: readonly string[];
 }
 
 type OwningClaims = readonly { readonly kind: ClaimKind; readonly name: string }[];
@@ -189,7 +198,7 @@ async function parkSet(
   checkout: string,
   changed: readonly string[],
   committed: ReadonlySet<string>,
-): Promise<{ paths: string[]; secrets: string[]; left: string[] }> {
+): Promise<{ paths: string[]; secrets: string[]; left: string[]; unowned: string[] }> {
   const db = ctx.state.db;
   const { git } = ctx;
   const owners = folderOwners(db, row.projectId, changed);
@@ -226,10 +235,18 @@ async function parkSet(
       { workstreamId: row.id, paths: left },
       'a path the partition gives to a run was left in Your folder as another lane’s work',
     );
+  const unowned = withoutStartDirt(
+    changed.filter(
+      (p) => owners.get(p) === null && !chosen.has(p) && !secret.has(p) && !others.has(p),
+    ),
+    checkout,
+    getTaskStartDirt(db, row.taskId),
+  );
   return {
     paths: plain.filter((p) => !others.has(p)),
     secrets: taken.filter((p) => secret.has(p)),
     left,
+    unowned,
   };
 }
 
@@ -261,7 +278,7 @@ async function park(ctx: ParkContext, row: WorkstreamRow, lane: LaneBranch): Pro
       `These look like another lane’s work and were left in Your folder: ${set.left.join(', ')}.`,
     );
   if (set.paths.length === 0 && before.ranges.length === 0)
-    return { outcome: { kind: 'nothing' }, paths: 0, extra };
+    return { outcome: { kind: 'nothing' }, paths: 0, extra, unowned: set.unowned };
 
   // Files that changed under the restore are committed and put back once more; still changed, the park holds.
   let pending = set.paths;
@@ -275,7 +292,7 @@ async function park(ctx: ParkContext, row: WorkstreamRow, lane: LaneBranch): Pro
     });
     extra.push(...step.extra);
     if (step.kind !== 'restored')
-      return { outcome: { kind: step.kind }, paths: set.paths.length, extra };
+      return { outcome: { kind: step.kind }, paths: set.paths.length, extra, unowned: set.unowned };
     saved = step;
     pending = step.left;
     if (pending.length === 0) break;
@@ -289,7 +306,7 @@ async function park(ctx: ParkContext, row: WorkstreamRow, lane: LaneBranch): Pro
           keptBaseSha: saved.keptBaseSha,
           secrets: set.secrets,
         };
-  return { outcome, paths: set.paths.length, extra };
+  return { outcome, paths: set.paths.length, extra, unowned: set.unowned };
 }
 
 type Step =
@@ -438,6 +455,24 @@ function lineFor(reason: ParkReason, lane: LaneBranch, outcome: ParkOutcome): st
   }
 }
 
+const UNOWNED_LISTED = 20;
+
+/** Tells the builder which changed files in Your folder no task holds; 10db leaves them as they are. */
+function postUnownedNotice(w: WriteContext, row: WorkstreamRow, unowned: readonly string[]): void {
+  const shown = unowned.slice(0, UNOWNED_LISTED).join(', ');
+  const more =
+    unowned.length > UNOWNED_LISTED ? ` and ${String(unowned.length - UNOWNED_LISTED)} more` : '';
+  postNotice(w, {
+    projectId: row.projectId,
+    tier: CardTier.Notice,
+    taskId: null,
+    key: `lane-park-unowned:${row.projectId}`,
+    tone: 'info',
+    line: 'Files in Your folder no task holds',
+    body: `These changed files in Your folder belong to no running task, so 10db left them as they are: ${shown}${more}.`,
+  });
+}
+
 /**
  * Step S5, in one write: re-checks that the run still owes the park and has no session or lease, then
  * lets go of its claims (recording each waiter's take) and leaves the account of the run's work. A held
@@ -450,6 +485,7 @@ function settle(
   owed: (row: WorkstreamRow) => OwedPark | null,
   outcome: ParkOutcome,
   extra: readonly string[],
+  unowned: readonly string[],
 ): ParkOutcome {
   let result = outcome;
   ctx.state.write((w) => {
@@ -457,8 +493,10 @@ function settle(
     const owes = owed(row);
     if (owes === null || row.currentSessionId !== null || row.leaseOwner !== null) {
       result = { kind: 'not_owed' };
+      settleOffBaseCard(w, { projectId: row.projectId, taskId: row.taskId });
       return;
     }
+    if (unowned.length > 0) postUnownedNotice(w, row, unowned);
     const out = outcome.kind !== 'held';
     if (out) {
       releaseClaims(w, row.id);
@@ -469,6 +507,16 @@ function settle(
           claim: { kind: need.kind, name: need.name },
         });
     }
+    if (outcome.kind === 'held' && outcome.cause === 'off_base') {
+      holdOffBaseCard(w, {
+        projectId: row.projectId,
+        taskId: row.taskId,
+        branch: outcome.detail,
+        base: lane.base,
+      });
+      return;
+    }
+    settleOffBaseCard(w, { projectId: row.projectId, taskId: row.taskId });
     const note = noteFor(owes.reason, lane, outcome, extra);
     if (row.state === WorkstreamState.Failed && noteOnFailedCard(w, row, note)) return;
     postNotice(w, {

@@ -214,7 +214,8 @@ import type { EventBus, LiveFrames, StateStore } from '../events';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
-import { classifyPath } from '../guard';
+import { areaOverlaps, classifyPath } from '../guard';
+import { gitTrackedFiles } from '../shape';
 import { taskSession } from '../chat';
 import {
   FiledEvalTask,
@@ -1012,6 +1013,10 @@ export function createServices(deps: {
         signal,
       );
       return { areas, ...suggested };
+    },
+    areaOverlaps: (projectId) => {
+      const project = getProject(db, projectId);
+      return areaOverlaps(gitTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
     closePass: (passId, input) => deps.closes.close(passId, input),

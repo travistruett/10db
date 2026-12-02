@@ -598,6 +598,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       holder: { taskId: holder.taskId, workstreamId: holder.workstreamId },
       holderState: holder.state,
       card: reads.holderCard(projectId, holder),
+      parkHeld: sweep?.held(holder.workstreamId) ?? null,
     });
   }
 
