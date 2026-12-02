@@ -7,7 +7,7 @@ import {
   SaveCopySetupInput,
   type TaskId,
 } from '@10db/contracts';
-import { maskedProse } from '../pictures';
+import { maskedProse, realAccountProblem } from '../pictures';
 import { APP_TRY_LIMIT } from './brief';
 import type { RanCommand } from './session-calls';
 
@@ -31,11 +31,14 @@ function lastRun(ran: readonly RanCommand[], command: string): number {
 export interface HandedSetup {
   readonly appCommand: string;
   readonly teardownCommand: string;
+  /** The project's dev login as the session changed it to sign in to a copy; null when it was not changed. */
+  readonly devLoginCommand: string | null;
 }
 
 /**
  * Takes the handed commands, or says why not: each must be a Bash command of the session that ran and
- * exited 0, the app command's latest run after the teardown's latest run of any outcome.
+ * exited 0, the app command's latest run after the teardown's latest run of any outcome. A handed dev login
+ * that names an account off the reserved test domains is refused, as `save_dev_login` refuses one.
  */
 export function takeHandOver(
   ran: readonly RanCommand[],
@@ -44,15 +47,21 @@ export function takeHandOver(
   | { readonly ok: true; readonly handed: HandedSetup }
   | { readonly ok: false; readonly refusal: string } {
   const { appCommand, teardownCommand } = input;
+  const devLoginCommand = input.devLoginCommand ?? null;
   if (appCommand === null || teardownCommand === null)
     return {
       ok: false,
       refusal: `Not saved. ${SAVE_COPY_SETUP_TOOL} needs both an app command and a teardown command, each a command you ran.`,
     };
+  if (devLoginCommand !== null) {
+    const real = realAccountProblem(devLoginCommand);
+    if (real !== null) return { ok: false, refusal: `Not saved. ${real}` };
+  }
   const unrun = (
     [
       ['appCommand', appCommand],
       ['teardownCommand', teardownCommand],
+      ...(devLoginCommand === null ? [] : [['devLoginCommand', devLoginCommand] as const]),
     ] as const
   )
     .filter(([, command]) => lastCleanRun(ran, command) < 0)
@@ -67,7 +76,7 @@ export function takeHandOver(
       ok: false,
       refusal: `Not saved. The teardown ran after the app command's latest clean run. Run the app command again after the teardown, then call ${SAVE_COPY_SETUP_TOOL} again.`,
     };
-  return { ok: true, handed: { appCommand, teardownCommand } };
+  return { ok: true, handed: { appCommand, teardownCommand, devLoginCommand } };
 }
 
 /** The program a command starts with: its first word that is no `NAME=value` assignment, as the name only. */
@@ -181,7 +190,7 @@ export function saveCopySetupTool(
       if (!taken.ok) return taken.refusal;
       if (!handOver.save(taskId, taken.handed))
         return 'The setup this session was part of has ended, so nothing was taken.';
-      return '10db has your commands. It resets the copy and runs the app command once itself in a fresh copy; nothing more is needed from you, and your session ends now.';
+      return '10db has your commands. It resets the copy, runs the app command once itself in a fresh copy and signs in there; nothing more is needed from you, and your session ends now.';
     },
   };
 }

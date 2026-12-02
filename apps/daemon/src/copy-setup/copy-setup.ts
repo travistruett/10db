@@ -5,9 +5,12 @@ import {
   TaskStatus,
   StepRole,
   WorkstreamState,
+  SignInCheckState,
   type CannotSetUpCopyInput,
   type AppUrl,
   type PassId,
+  type ProjectId,
+  type SignInCheckDto,
   type TaskId,
 } from '@10db/contracts';
 import {
@@ -30,7 +33,7 @@ import type { Git } from '../git';
 import { isSecretFileName } from '../guard';
 import { CardTier, postNotice } from '../inbox';
 import type { Logger } from '../log';
-import { firstRoutedPage, runCopyApp, type SignInDeps } from '../pictures';
+import { firstRoutedPage, runCopyApp, type SignedInLoadAt, type SignInDeps } from '../pictures';
 import { appStatusAt, freePort, openPreviewLedger, type PreviewLedgers } from '../preview';
 import type { Runner } from '../runner';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -71,6 +74,10 @@ export interface CopySetupDeps {
   readonly teardown: CopyTeardown;
   /** What the app command's run needs: the gate runner's env, rules and checkouts. */
   readonly signIn: SignInDeps;
+  /** Signs in at the checked copy's own app with the project's dev login, or the handed one, and loads a page. */
+  readonly signedInLoad: SignedInLoadAt;
+  /** Checks a dev login at the project's own address with no copy id, as `save_dev_login`'s check does. */
+  readonly checkDevLogin: (projectId: ProjectId, command: string) => Promise<SignInCheckDto>;
   readonly daemonPort: () => number;
   /** Asks the scheduler to look at its queue. */
   readonly onWorkQueued: () => void;
@@ -469,11 +476,34 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       release = ran.release;
       if (isStopped(signal)) return { kind: 'stopped' };
       if (!ran.ok) return await unhealthy(ran.problem, ran.output);
-      const up = await answers(ran.appUrl, firstRoutedPage(project), signal);
+      const route = firstRoutedPage(project);
+      const up = await answers(ran.appUrl, route, signal);
       if (!up)
         return isStopped(signal)
           ? { kind: 'stopped' }
           : await unhealthy("the app didn't answer", '');
+      // A copy whose dev login can't sign in there shows the builder only a sign-in page.
+      const devLogin = handed.devLoginCommand ?? project.devLoginCommand;
+      if (devLogin !== null) {
+        const site = {
+          appUrl: ran.appUrl,
+          copy: { copyId: facts.copyId, folder, appUrl: ran.appUrl },
+        };
+        const load = await deps.signedInLoad(project.id, site, route, signal, devLogin);
+        if (isStopped(signal)) return { kind: 'stopped' };
+        if (load.outcome === 'lands_on_sign_in')
+          return await unhealthy(`the dev login didn't sign in there: ${load.problem}`, '');
+      }
+      // A changed dev login is the project's from now on, so it must still sign in to the builder's own app.
+      if (handed.devLoginCommand !== null) {
+        const shared = await deps.checkDevLogin(project.id, handed.devLoginCommand);
+        if (isStopped(signal)) return { kind: 'stopped' };
+        if (shared.state !== SignInCheckState.SignedIn)
+          return await unhealthy(
+            `the dev login it changed no longer signs in at the project's own address: ${shared.problem ?? 'it was not checked'}`,
+            '',
+          );
+      }
     } finally {
       await endApp();
     }
@@ -483,6 +513,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
       patchProject(w, project.id, {
         copyAppCommand: handed.appCommand,
         ...(keepsTeardown ? {} : { copyTeardownCommand: handed.teardownCommand }),
+        ...(handed.devLoginCommand === null ? {} : { devLoginCommand: handed.devLoginCommand }),
       });
       postNotice(w, {
         tier: CardTier.Notice,
@@ -491,7 +522,7 @@ export function createCopySetup(deps: CopySetupDeps): CopySetup & SetupHandOver 
         key: `copy-setup-saved:${project.id}`,
         tone: 'info',
         line: `10db worked out how to start ${project.name}'s app in a copy and saved it`,
-        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}.`,
+        body: `Saved to ${project.name}'s settings: how to start the app in a copy${keepsTeardown ? '' : ', how to take it down'}${handed.devLoginCommand === null ? '' : ', and a dev login that also signs in to a copy'}.`,
       });
     });
     deps.logger.info({ passId }, 'copy setup saved');

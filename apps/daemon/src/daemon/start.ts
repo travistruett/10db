@@ -486,6 +486,7 @@ import {
   createPlaywrightCamera,
   createFirstLoad,
   createSignedInLoad,
+  uncheckedReport,
   createSignInReporter,
   launchChromium,
   refusedCamera,
@@ -3189,6 +3190,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
   };
+  // Signs in at a pass copy's own app and loads a page: the pass app's start check and the copy setup's.
+  const passAppSignedInLoad = createSignedInLoad({
+    signIn: passAppSignIn,
+    camera: passAppCamera,
+    project: (projectId) => getProject(state.db, projectId),
+  });
   // Each pass's own app, in its copy, on a port 10db picks: under the gate's sandbox, its processes in a ledger.
   const passApps = createPassApps({
     gate: gateRunner,
@@ -3197,11 +3204,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     dataDir: opts.dataDir,
     daemonPort: () => listenPort ?? opts.port,
-    signedInLoad: createSignedInLoad({
-      signIn: passAppSignIn,
-      camera: passAppCamera,
-      project: (projectId) => getProject(state.db, projectId),
-    }),
+    signedInLoad: passAppSignedInLoad,
     firstLoad: createFirstLoad({
       camera: passAppCamera,
       project: (projectId) => getProject(state.db, projectId),
@@ -3224,6 +3227,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     teardown: delivery.copyTeardown,
     signIn: passAppSignIn,
+    signedInLoad: passAppSignedInLoad,
+    checkDevLogin: (projectId, command) =>
+      pictures?.checkDevLogin(projectId, command) ??
+      Promise.resolve(uncheckedReport(clock.now(), 'Pictures have not started yet')),
     daemonPort: () => listenPort ?? opts.port,
     onWorkQueued: () => {
       delivery.onWorkQueued();

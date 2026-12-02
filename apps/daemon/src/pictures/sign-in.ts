@@ -62,6 +62,24 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
 }
 
 /** What a dev login needs of its project. */
+/**
+ * The origin of the last http(s) address the dev login printed on another origin than the app's, when it
+ * printed no address on the app: what it signs in to instead (the path, which holds the token, is left out).
+ */
+export function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
+  for (const line of output.split('\n').reverse()) {
+    let url: URL;
+    try {
+      url = new URL(line.trim());
+    } catch {
+      continue;
+    }
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== appUrl)
+      return url.origin;
+  }
+  return null;
+}
+
 export type SignInProject = Pick<
   ProjectDto,
   'id' | 'repoPath' | 'sandboxLoopback' | 'sandboxDocker' | 'appUrl' | 'devLoginCommand'
@@ -180,11 +198,18 @@ export async function signIn(
   } finally {
     rmSync(logPath, { force: true });
   }
+  const elsewhere = url === null ? otherLoginOrigin(appUrl, printed) : null;
   if (url === null)
-    return failed(SignInStep.Command, `The dev login command printed no address on ${appUrl}`, {
-      exitCode: 0,
-      output: loginOutputTail(printed),
-    });
+    return failed(
+      SignInStep.Command,
+      elsewhere === null
+        ? `The dev login command printed no address on ${appUrl}`
+        : `The dev login command printed an address on ${elsewhere}, not on ${appUrl}: it signs in to another app than this one`,
+      {
+        exitCode: 0,
+        output: loginOutputTail(printed),
+      },
+    );
   let state: StorageState;
   try {
     state = await deps.camera.signIn({ appUrl, url, signal });

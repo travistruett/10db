@@ -36,7 +36,10 @@ function stackAddress(appUrl: ProjectDto['appUrl']): string {
 
 /** What the brief is built from. */
 export interface CopySetupBrief {
-  readonly project: Pick<ProjectDto, 'name' | 'areas' | 'copyTeardownCommand' | 'appUrl'>;
+  readonly project: Pick<
+    ProjectDto,
+    'name' | 'areas' | 'copyTeardownCommand' | 'appUrl' | 'copyAppCommand' | 'devLoginCommand'
+  >;
   /** The port 10db picked for this pass's app; the session's commands read it as `$PORT`. */
   readonly port: number;
   /** The app's last failure, when a saved command or a first try failed before the session. */
@@ -62,8 +65,20 @@ export function copySetupTask(brief: CopySetupBrief): TaskInput | null {
     `Your commands run in a sandbox: one call cannot signal a process an earlier call started. So have the app command start its server in the background (nohup ... &, in the command's own process group, never setsid), with a watchdog that exits when a file in ${COPY_RUN_FOLDER_PREFIX}$TENDB_COPY_ID at the copy's root is gone, and have the teardown remove that folder. Keep every file the commands make for their own use in that folder.`,
     'The saved commands run from a freshly cut copy of the project, not from this folder as you leave it. So they must make whatever they need themselves: a file you write by hand here is gone before they run. Do not commit anything; 10db puts this copy back to its start when you finish.',
     `Every try is a Bash call of your own, so it is judged as any of your commands is. A compose or docker command may install a dependency or run a migration, and is skipped until you have claimed each project hazard whose commands run docker or compose, so claim those before your first stack command. Run the app command until the app answers, then its teardown, then the app command once more, and hand over what worked. You have ${String(APP_TRY_LIMIT)} tries of the app command and ${String(SETUP_BUDGET_MS / 60_000)} minutes.`,
-    `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
+    `Call ${SAVE_COPY_SETUP_TOOL} with appCommand and teardownCommand, and devLoginCommand when you changed it. Each is at most ${String(PROJECT_COMMAND_MAX_CHARS)} characters, so keep any proxy or script inside it short. Each must be exactly a command you ran that exited 0, run from the copy's root (not from a folder you moved into), the app command run after the teardown's latest run. If no way works, call ${CANNOT_SET_UP_COPY_TOOL} with what you tried and what stopped you, in plain sentences with no commands.`,
   ];
+  if (project.copyAppCommand !== null)
+    paragraphs.push(
+      `10db already saved an app command for ${project.name}'s copies. When the failure below is only the sign-in, keep it: run it, its teardown and it again as above, and hand it over unchanged.\n${project.copyAppCommand}`,
+    );
+  if (project.devLoginCommand !== null)
+    paragraphs.push(
+      [
+        `${project.name} has a dev login, the command that signs 10db's picture browser in:`,
+        project.devLoginCommand,
+        `10db runs it from the copy's root with TENDB_APP_URL and TENDB_COPY_ID set, as your commands are, and opens the address it prints. In a copy it must sign in to this copy's own app: its last line an address on $TENDB_APP_URL, with a session the copy's backend knows, made in the copy's own database when the copy has one. Run it and check both, for example by opening its address with curl and a cookie jar and then loading a page with that jar. If it doesn't, change it so it does when TENDB_COPY_ID is set, and runs exactly as it does now when it is not, since it still signs in to the builder's own app at the project's App Address. Keep its account the one it names now. Run the changed command with exit 0 and hand it over as devLoginCommand; 10db saves it only once it has signed in both at the copy and at the project's own address.`,
+      ].join('\n'),
+    );
   if (failure !== null)
     paragraphs.push(
       `The last try to start the app failed: ${failure.problem}${failure.tail === '' ? '' : `\nWhat it printed (masked):\n${failure.tail}`}`,
