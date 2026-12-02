@@ -252,7 +252,10 @@ export function unprovenFollowUpOf(
   db: DbReader,
   sourceWorkstreamId: WorkstreamId,
 ): UnprovenFollowUp | null;
-/** Which attempt `taskId` is: 1 for a task no unproven follow-up row names, else its row's round. */
+/**
+ * Which attempt `taskId` is, chain-wide: the higher of its own row's round (1 when none) and one more than the
+ * unproven follow-up rows whose task is in its follow-up chain, so a chain holds at most two fix tasks.
+ */
 export function fixRoundOf(db: DbReader, taskId: TaskId): number;
 
 // src/store/follow-up-chain.ts (NEW)

@@ -14,6 +14,8 @@
   `standing` on the result, first match wins: a criterion matching `DeferredProof.Unprovable` is `unprovable`;
   unclear because it can't be judged and `desk <= 1 - floor` is `unprovable`; unclear and `product >= floor` is
   `product_call`. A missing `desk` or `product` answer sets nothing, so the criterion falls to the send-back path.
+  A criterion left to later or the pull request's checks, or one only the builder can try (`builderOnlyOrDeferred`),
+  is never asked as a product call: it is a checklist step or a deferred notice, never a card.
 - `ask.ts` is the one place that calls the judge (`checkAcceptance`): it maps question ids (`met_<n>`) to and from
   criterion text, caps the diff at `ACCEPTANCE_DIFF_CAP` characters (past it: the file list and each file's first
   hunks), and never throws. It returns null when the first decision isn't ready. The runner calls it outside its
@@ -43,15 +45,17 @@
   repeat finds what the last one wrote. It never reads Linear. Per run, in order:
   - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
     (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
-    for earlier runs; `openUnprovenCriteria` also reads nothing from a row that was sent back or stored before
-    `reviewFollows` was recorded.
+    for earlier runs; `openUnprovenResults` also reads nothing from a row stored before `reviewFollows` was recorded.
+    A row that sent the run back is read: a landed run whose last read was a send-back had no later pass write one.
   - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
     run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
     (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
   - The criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
     one fix task (`insertAcceptanceFollowUp`, with the note "Attempt n of 3 …"), recorded in `unproven_follow_ups` with
     its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
-    most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`.
+    most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
+    counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
+    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`).
   - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
     moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
     raised twice and never silent. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no

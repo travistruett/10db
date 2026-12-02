@@ -1,4 +1,12 @@
-import { BuilderOwns, clipText, Urgency, type ProjectId, type WorkstreamId } from '@10db/contracts';
+import {
+  BuilderOwns,
+  clipText,
+  foundNote,
+  Urgency,
+  type AcceptanceCriterionResult,
+  type ProjectId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import { fixRoundOf, getWorkstreamRow, unprovenFollowUpOf, type WriteContext } from '@10db/db';
 import { CardTier, decidedByBuilder, flagCard, OutOfMovesKind, outOfMovesFields } from '../inbox';
 
@@ -11,14 +19,14 @@ const TITLE_ROOM = 80;
 
 function titleOf(input: {
   readonly taskTitle: string;
-  readonly criteria: readonly string[];
+  readonly results: readonly AcceptanceCriterionResult[];
   readonly attempts: number;
   readonly why: 'rounds_spent' | 'fix_cancelled';
 }): string {
-  const first = clipText(input.criteria[0] ?? input.taskTitle, TITLE_ROOM);
+  const first = clipText(input.results[0]?.criterion ?? input.taskTitle, TITLE_ROOM);
   const task = clipText(input.taskTitle, TITLE_ROOM);
   if (input.why === 'fix_cancelled') return `The fix for "${first}" on ${task} was cancelled`;
-  const more = input.criteria.length > 1 ? ` and ${String(input.criteria.length - 1)} more` : '';
+  const more = input.results.length > 1 ? ` and ${String(input.results.length - 1)} more` : '';
   return `10db couldn't prove "${first}"${more} on ${task} after ${String(input.attempts)} attempts`;
 }
 
@@ -33,7 +41,7 @@ export function raiseUnprovenOutOfMoves(
     readonly workstreamId: WorkstreamId;
     readonly projectId: ProjectId;
     readonly taskTitle: string;
-    readonly criteria: readonly string[];
+    readonly results: readonly AcceptanceCriterionResult[];
     readonly attempts: number;
     readonly why: 'rounds_spent' | 'fix_cancelled';
   },
@@ -61,7 +69,7 @@ export function raiseUnprovenOutOfMoves(
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title: titleOf(input),
     brief,
-    body: [lead, ...input.criteria.map((c) => `- ${c}`)].join('\n'),
+    body: [lead, ...input.results.map((r) => `- ${r.criterion}: ${foundNote(r.note)}`)].join('\n'),
     options,
     detail,
     foldKey: unprovenCardKey(input.workstreamId, round),

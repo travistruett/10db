@@ -1,6 +1,7 @@
 import type { TaskId, WorkstreamId } from '@10db/contracts';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import * as schema from '../schema';
+import { followUpChainOf } from './follow-up-chain';
 import type { DbReader, WriteContext } from './store';
 
 /** The fix task a run's unproven criteria were filed as, and its round; the task is null once its row is gone. */
@@ -52,12 +53,22 @@ export function sourceRunOfFixTask(db: DbReader, taskId: TaskId): WorkstreamId |
   );
 }
 
-/** Which fix round `taskId` is: the round it was filed as, or 1 for a task no unproven run filed. */
+/**
+ * Which fix round `taskId` is, counted along its whole follow-up chain: the round it was filed as (1 for a task no
+ * unproven run filed), or one more than the fix tasks already filed anywhere in the chain, whichever is higher. A
+ * follow-up some other path filed (a retry limit, a product call's Change It, a skip) so continues the count
+ * instead of restarting it, and a chain holds at most the fix tasks the budget allows.
+ */
 export function fixRoundOf(db: DbReader, taskId: TaskId): number {
-  const row = db
+  const own = db
     .select({ round: schema.unprovenFollowUps.round })
     .from(schema.unprovenFollowUps)
     .where(eq(schema.unprovenFollowUps.taskId, taskId))
     .get();
-  return row?.round ?? 1;
+  const filed = db
+    .select({ taskId: schema.unprovenFollowUps.taskId })
+    .from(schema.unprovenFollowUps)
+    .where(inArray(schema.unprovenFollowUps.taskId, followUpChainOf(db, taskId)))
+    .all().length;
+  return Math.max(own?.round ?? 1, 1 + filed);
 }
