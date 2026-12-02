@@ -1,0 +1,10 @@
+// The 10db.app website: a Worker with static assets and no script, served on the apex as a Custom
+// Domain. `.github/workflows/site.yml` deploys it from main.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "10db-site",
+  "compatibility_date": "2026-11-27",
+  "workers_dev": false,
+  "routes": [{ "pattern": "10db.app", "custom_domain": true }],
+  "assets": { "directory": "./public" },
+}

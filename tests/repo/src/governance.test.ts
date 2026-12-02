@@ -211,10 +211,11 @@ describe('repository settings', () => {
     expect(settings.forkPullRequestApproval.approval_policy).toBe('first_time_contributors');
   });
 
-  it('holds every release run for the builder, from v* tags only, and the bot to main', () => {
+  it('holds every release run for the builder, from v* tags only, and the bot and site to main', () => {
     expect(settings.environments).toEqual({
       'release-bot': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
       release: { reviewers: ['travistruett'], deploymentPolicies: [{ name: 'v*', type: 'tag' }] },
+      site: { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
     });
   });
 });
@@ -310,6 +311,9 @@ describe('scripts/github-settings.mjs against a fake gh', () => {
       'api --method PUT repos/owner/10db/environments/release',
       'api --method GET repos/owner/10db/environments/release/deployment-branch-policies',
       'api --method POST repos/owner/10db/environments/release/deployment-branch-policies',
+      'api --method PUT repos/owner/10db/environments/site',
+      'api --method GET repos/owner/10db/environments/site/deployment-branch-policies',
+      'api --method POST repos/owner/10db/environments/site/deployment-branch-policies',
     ]);
   });
 

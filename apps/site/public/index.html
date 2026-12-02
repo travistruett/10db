@@ -1,0 +1,3280 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>10db: a software factory on your Mac</title>
+    <meta
+      name="description"
+      content="10db runs Claude Code and Codex on your Mac the way a careful product engineer would, and brings you only the calls that are yours to make. Free and open source."
+    />
+    <link rel="canonical" href="https://10db.app/" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#fbf3db" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://10db.app/" />
+    <meta property="og:site_name" content="10db" />
+    <meta property="og:title" content="10db: for product engineers who still love the work" />
+    <meta
+      property="og:description"
+      content="10db runs Claude Code and Codex on your Mac the way a careful product engineer would, and brings you only the calls that are yours to make. Free and open source."
+    />
+    <meta property="og:image" content="https://10db.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* The site commits to Selenized light; the product always shows in Selenized dark, as it ships. */
+      :root {
+        --bg0: #fbf3db;
+        --bg1: #ece3cc;
+        --bg2: #d5cdb6;
+        --dim: #909995;
+        --fg0: #53676d;
+        --fg1: #3a4d53;
+        --red: #d2212d;
+        --green: #489100;
+        --yellow: #ad8900;
+        --blue: #0072d4;
+        --cyan: #009c8f;
+        --orange: #c25d1e;
+        --violet: #8762c6;
+        --shadow: rgba(16, 60, 72, 0.22);
+        color-scheme: light;
+      }
+      .app {
+        --bg0: #103c48;
+        --bg1: #184956;
+        --bg2: #2d5b69;
+        --dim: #72898f;
+        --fg0: #adbcbc;
+        --fg1: #cad8d9;
+        --red: #fa5750;
+        --green: #75b938;
+        --yellow: #dbb32d;
+        --blue: #4695f7;
+        --cyan: #41c7b9;
+        --orange: #ed8649;
+        --violet: #af88eb;
+        --hover: #22525f;
+        color: var(--fg0);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'SF Pro Text', Geist, 'Segoe UI', sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--bg0);
+        color: var(--fg0);
+        font:
+          16px/1.6 Geist,
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--blue);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      code,
+      .mono {
+        font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      svg.i {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding-left: max(28px, env(safe-area-inset-left, 0px));
+        padding-right: max(28px, env(safe-area-inset-right, 0px));
+      }
+
+      header {
+        position: relative;
+        z-index: 5;
+      }
+      header .wrap {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 72px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--fg1);
+        font-weight: 700;
+        font-size: 19px;
+        letter-spacing: -0.01em;
+      }
+      .brand:hover {
+        text-decoration: none;
+      }
+      .brand .wordmark {
+        display: block;
+        height: 27px;
+        width: auto;
+      }
+      nav.top {
+        display: flex;
+        gap: 24px;
+        font-size: 15px;
+        align-items: center;
+      }
+      nav.top a {
+        color: var(--fg0);
+      }
+      nav.top .gh {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+
+      /* buttons */
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 0;
+        border-radius: 10px;
+        padding: 13px 20px;
+        font-weight: 600;
+        font-size: 16px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .btn:hover {
+        text-decoration: none;
+      }
+      .btn.pri {
+        background: var(--fg1);
+        color: var(--bg0);
+      }
+      .btn.sec {
+        background: var(--bg1);
+        color: var(--fg1);
+      }
+      .cmd {
+        display: flex;
+        align-items: stretch;
+        background: var(--bg1);
+        border-radius: 10px;
+        min-width: 0;
+        max-width: 560px;
+      }
+      .cmd code {
+        flex: 1;
+        min-width: 0;
+        overflow-x: auto;
+        white-space: nowrap;
+        padding: 13px 16px;
+        font-size: 13.5px;
+        color: var(--fg1);
+      }
+      .cmd code::before {
+        content: '$ ';
+        color: var(--dim);
+      }
+      .cmd button {
+        flex: none;
+        border: 0;
+        margin: 6px;
+        padding: 0 14px;
+        border-radius: 7px;
+        background: var(--fg1);
+        color: var(--bg0);
+        font-weight: 600;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .fine {
+        font-size: 14px;
+        color: var(--dim);
+        margin: 14px 0 0;
+      }
+      .fine a {
+        color: var(--fg0);
+        text-decoration: underline;
+        text-decoration-color: var(--bg2);
+        text-underline-offset: 3px;
+      }
+
+      /* hero */
+      .hero {
+        position: relative;
+        overflow-x: hidden;
+        overflow-x: clip;
+        overflow-y: visible;
+        padding-bottom: 40px;
+        z-index: 1;
+      }
+      .hero .wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        column-gap: 56px;
+        align-items: center;
+        min-height: min(760px, calc(100vh - 72px));
+      }
+      .hero-copy {
+        padding-block: 48px 64px;
+        min-width: 0;
+      }
+      .kicker {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 14px;
+        color: var(--fg0);
+        background: var(--bg1);
+        border-radius: 999px;
+        padding: 5px 12px 5px 8px;
+        margin-bottom: 26px;
+      }
+      .kicker b {
+        white-space: nowrap;
+        background: var(--cyan);
+        color: var(--bg0);
+        font-size: 12px;
+        border-radius: 999px;
+        padding: 1px 8px;
+      }
+      h1 {
+        margin: 0 0 24px;
+        color: var(--fg1);
+        font-weight: 600;
+        font-size: clamp(2.7rem, 5.6vw, 5rem);
+        line-height: 1;
+        letter-spacing: -0.045em;
+      }
+      .byline {
+        margin: 0 0 34px;
+        font-size: 1.24rem;
+        line-height: 1.5;
+        max-width: 30em;
+      }
+      .byline b {
+        color: var(--fg1);
+        font-weight: 500;
+      }
+      .hero-shot {
+        position: relative;
+        height: 640px;
+        min-width: 0;
+      }
+      .hero-shot .win {
+        position: absolute;
+        left: 0;
+        top: 10px;
+        width: 900px;
+      }
+
+      /* the product window */
+      .win {
+        position: relative;
+        display: flex;
+        height: 620px;
+        background: var(--bg1);
+        border-radius: 12px;
+        overflow: hidden;
+        text-align: left;
+        box-shadow:
+          0 0 0 1px rgba(8, 36, 44, 0.55),
+          0 1px 2px rgba(16, 60, 72, 0.14),
+          0 6px 12px -4px rgba(16, 60, 72, 0.18),
+          0 24px 48px -12px rgba(16, 60, 72, 0.3),
+          0 70px 120px -30px rgba(16, 60, 72, 0.45);
+      }
+      .win::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 12px;
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.09),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+        pointer-events: none;
+      }
+      .side {
+        width: 200px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        padding: 12px 8px 10px;
+        gap: 2px;
+      }
+      .lights {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 24px;
+        padding: 0 6px;
+        margin-bottom: 12px;
+      }
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+      }
+      .lights i:nth-child(1) {
+        background: #ff5f57;
+      }
+      .lights i:nth-child(2) {
+        background: #febc2e;
+      }
+      .lights i:nth-child(3) {
+        background: #28c840;
+      }
+      .lights svg {
+        margin-left: auto;
+        color: var(--dim);
+      }
+      .nv {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 30px;
+        padding: 0 8px;
+        border: 0;
+        background: transparent;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--fg0);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+      }
+      .nv:hover {
+        background: var(--hover);
+        color: var(--fg1);
+      }
+      .nv[aria-current='page'] {
+        background: var(--bg2);
+        color: var(--fg1);
+      }
+      .nv .lbl {
+        flex: 1;
+      }
+      .cnt {
+        font-size: 11px;
+        font-weight: 700;
+        background: var(--blue);
+        color: var(--bg0);
+        border-radius: 999px;
+        padding: 0 7px;
+        line-height: 18px;
+      }
+      .div {
+        height: 1px;
+        background: var(--bg2);
+        margin: 8px 6px;
+      }
+      .proj {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 8px;
+        margin: 2px 0 6px;
+        background: var(--bg2);
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg1);
+      }
+      .ptile {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: #0b0e10;
+        color: #eef2f3;
+        font-size: 10px;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+      }
+      .proj svg {
+        margin-left: auto;
+        width: 13px;
+        height: 13px;
+        color: var(--dim);
+      }
+      .side .grow {
+        flex: 1;
+      }
+      .main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 0 10px 10px 0;
+      }
+      .main .ttl {
+        height: 48px;
+        display: flex;
+        align-items: center;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg1);
+        padding-left: 4px;
+      }
+      .pane {
+        flex: 1;
+        background: var(--bg0);
+        border-radius: 10px;
+        padding: 16px 22px;
+        overflow: hidden;
+        min-width: 0;
+      }
+      .tabs {
+        display: flex;
+        gap: 22px;
+        font-size: 13.5px;
+        font-weight: 500;
+        margin-bottom: 16px;
+        box-shadow: inset 0 -1px 0 var(--bg2);
+      }
+      .tabs span {
+        padding: 0 2px 9px;
+        color: var(--dim);
+      }
+      .tabs span.on {
+        color: var(--fg1);
+        box-shadow: inset 0 -2px 0 var(--blue);
+      }
+      .glance {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(112px, 1fr));
+        gap: 10px;
+        margin-bottom: 20px;
+      }
+      .tile {
+        background: var(--bg1);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .tile b {
+        display: block;
+        font-size: 24px;
+        font-weight: 600;
+        color: var(--fg1);
+        line-height: 1.15;
+      }
+      .tile span {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--fg0);
+        white-space: nowrap;
+      }
+      .tile span i,
+      .sdot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+        display: inline-block;
+      }
+      .tile.zero b,
+      .tile.zero span {
+        color: var(--dim);
+      }
+      .sect {
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--fg1);
+        margin: 0 0 8px;
+      }
+      .sect em {
+        font-style: normal;
+        font-weight: 400;
+        color: var(--dim);
+        margin-left: 6px;
+        font-size: 12.5px;
+      }
+      .rows {
+        background: var(--bg1);
+        border-radius: 10px;
+        margin-bottom: 20px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 90px minmax(0, 1fr);
+        gap: 14px;
+        padding: 11px 14px;
+        align-items: start;
+        box-shadow: inset 0 -1px 0 var(--bg0);
+      }
+      .row:last-child {
+        box-shadow: none;
+      }
+      .row .k {
+        font-size: 11px;
+        font-weight: 600;
+        padding-top: 2px;
+      }
+      .row .t {
+        font-size: 13px;
+        color: var(--fg1);
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row .s {
+        font-size: 11.5px;
+        color: var(--dim);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ring {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--yellow);
+        box-shadow:
+          0 0 0 2px var(--bg1),
+          0 0 0 3.2px var(--yellow);
+        flex: none;
+      }
+      .pbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 14px;
+        font-size: 13px;
+        color: var(--fg1);
+        font-weight: 500;
+      }
+      .pbar .bars {
+        flex: 1;
+        display: flex;
+        gap: 3px;
+        height: 8px;
+      }
+      .pbar .bars i {
+        border-radius: 3px;
+      }
+
+      /* segue: a dark band with terminals etched faintly behind the line */
+      .segue {
+        position: relative;
+        overflow: hidden;
+        background: var(--bg0);
+        color: var(--fg0);
+        margin-top: 160px;
+      }
+      .segue .wrap {
+        position: relative;
+        z-index: 1;
+        padding-block: 200px;
+        text-align: center;
+      }
+      .segue h2 {
+        color: var(--fg1);
+        margin: 0 auto;
+        max-width: 17em;
+        font-size: clamp(2.4rem, 5vw, 4.2rem);
+      }
+      .segue h2 span {
+        display: block;
+        font-weight: 600;
+        color: var(--cyan);
+      }
+      .segue .nw {
+        display: inline;
+        white-space: nowrap;
+        color: inherit;
+      }
+      .cursor {
+        display: inline-block;
+        width: 0.26em;
+        height: 0.62em;
+        margin-left: 0.16em;
+        vertical-align: baseline;
+        background: var(--cyan);
+        opacity: 0.55;
+        border-radius: 1px;
+        animation: blink 1.2s steps(1) infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .etch {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        -webkit-mask-image: radial-gradient(
+          ellipse 46% 34% at 50% 50%,
+          transparent 0,
+          transparent 55%,
+          #000 100%
+        );
+        mask-image: radial-gradient(
+          ellipse 46% 34% at 50% 50%,
+          transparent 0,
+          transparent 55%,
+          #000 100%
+        );
+      }
+      .et {
+        position: absolute;
+        width: 250px;
+        border-radius: 9px;
+        box-shadow: inset 0 0 0 1px var(--bg1);
+        opacity: 0.9;
+      }
+      .eh {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 10px;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .eh i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1px var(--bg2);
+      }
+      .eh span {
+        margin-left: 8px;
+        font:
+          500 10.5px 'Geist Mono',
+          ui-monospace,
+          monospace;
+        color: var(--bg2);
+      }
+      .et pre {
+        margin: 0;
+        padding: 9px 12px 12px;
+        font:
+          10.5px/1.75 'Geist Mono',
+          ui-monospace,
+          monospace;
+        color: var(--bg1);
+        white-space: pre;
+      }
+
+      /* features: a spine between the rail and the content ties them together.
+   The active rail item marks the spine; each panel branches off it with a hairline and a node;
+   the product views rest on a tray that runs off the right edge, as the hero window does. */
+      .feat {
+        padding-block: 200px 40px;
+        overflow-x: hidden;
+        overflow-x: clip;
+        --bleed: max(28px, calc((100vw - 1240px) / 2 + 28px));
+      }
+      .feat .wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+        gap: 0;
+      }
+      .frail {
+        position: sticky;
+        top: 28px;
+        z-index: 2;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding-top: 2px;
+      }
+      .frail .lead {
+        font:
+          500 12px 'Geist Mono',
+          ui-monospace,
+          monospace;
+        color: var(--dim);
+        margin: 0 0 14px 14px;
+        letter-spacing: 0.02em;
+      }
+      .fr {
+        position: relative;
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr);
+        gap: 4px 12px;
+        align-items: center;
+        border: 0;
+        background: none;
+        text-align: left;
+        padding: 12px 36px 12px 14px;
+        cursor: pointer;
+        color: var(--fg0);
+        opacity: 0.45;
+        transition: opacity 0.2s;
+      }
+      .fr svg.i {
+        width: 18px;
+        height: 18px;
+        color: var(--dim);
+      }
+      .fr b {
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--fg0);
+      }
+      .fr span {
+        grid-column: 2;
+        font-size: 14px;
+        color: var(--fg0);
+        line-height: 1.4;
+      }
+      .fr:hover,
+      .fr.on {
+        opacity: 1;
+      }
+      .fr:hover b,
+      .fr.on b {
+        color: var(--fg1);
+      }
+      .fr:hover svg.i,
+      .fr.on svg.i {
+        color: var(--blue);
+      }
+      .fr::after {
+        content: '';
+        position: absolute;
+        right: -2px;
+        top: 12px;
+        bottom: 12px;
+        width: 3px;
+        border-radius: 2px;
+        background: var(--blue);
+        transform: scaleY(0);
+        transition: transform 0.25s ease;
+      }
+      .fr.on::after {
+        transform: scaleY(1);
+      }
+      .panels {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 128px;
+        min-width: 0;
+        padding-left: 64px;
+        box-shadow: inset 1px 0 0 var(--bg2);
+      }
+      .fp {
+        position: relative;
+        min-width: 0;
+        scroll-margin-top: 28px;
+        padding-top: 26px;
+      }
+      .fp::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: -64px;
+        right: calc(-1 * var(--bleed));
+        height: 1px;
+        background: var(--bg2);
+      }
+      .fp::after {
+        content: '';
+        position: absolute;
+        top: -5px;
+        left: -69px;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--bg0);
+        box-shadow: inset 0 0 0 1.5px var(--bg2);
+        transition:
+          background 0.25s,
+          box-shadow 0.25s;
+      }
+      .fp.on::after {
+        background: var(--blue);
+        box-shadow: 0 0 0 4px var(--bg0);
+      }
+      .fp .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 14px;
+        color: var(--blue);
+        font-weight: 600;
+        margin-bottom: 12px;
+      }
+      .fp .count {
+        margin-left: auto;
+        font:
+          500 12px 'Geist Mono',
+          ui-monospace,
+          monospace;
+        color: var(--dim);
+        letter-spacing: 0.04em;
+      }
+      .fp > p {
+        margin: 0 0 34px;
+        font-size: 1.1rem;
+        line-height: 1.6;
+        max-width: 36em;
+      }
+      .fp > p b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .fp .eyebrow svg.i {
+        width: 18px;
+        height: 18px;
+      }
+      .fp h2 {
+        margin: 0 0 14px;
+        color: var(--fg1);
+        font-size: clamp(1.9rem, 3.4vw, 2.7rem);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+        font-weight: 600;
+        max-width: 16em;
+      }
+      .stage {
+        position: relative;
+        margin-right: calc(-1 * var(--bleed));
+        padding: 36px calc(var(--bleed) + 36px) 36px 36px;
+        border-radius: 18px 0 0 18px;
+        background-color: var(--bg1);
+        background-image:
+          linear-gradient(rgba(83, 103, 109, 0.075) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(83, 103, 109, 0.075) 1px, transparent 1px);
+        background-size: 28px 28px;
+        background-position: -1px -1px;
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.35),
+          inset 0 0 0 1px rgba(83, 103, 109, 0.06);
+      }
+      .stage .cap {
+        color: var(--fg0);
+      }
+      .stage .card {
+        box-shadow:
+          0 1px 2px rgba(16, 60, 72, 0.12),
+          0 14px 30px -14px rgba(16, 60, 72, 0.35),
+          0 0 0 1px rgba(8, 36, 44, 0.45);
+      }
+      .stage .card.ext {
+        box-shadow:
+          0 1px 2px rgba(16, 60, 72, 0.1),
+          0 14px 30px -14px rgba(16, 60, 72, 0.3),
+          0 0 0 1px rgba(29, 28, 29, 0.1);
+      }
+      .points {
+        margin-top: 32px;
+      }
+      .shots {
+        display: grid;
+        gap: 18px;
+      }
+      .shots.two {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .cap {
+        font-size: 13.5px;
+        color: var(--dim);
+        margin-top: 10px;
+        line-height: 1.5;
+      }
+      .cap b {
+        color: var(--fg0);
+        font-weight: 600;
+      }
+      .points {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px 32px;
+        margin: 28px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+      .points li {
+        min-width: 0;
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .points b {
+        display: block;
+        color: var(--fg1);
+        font-weight: 600;
+        margin-bottom: 2px;
+      }
+
+      /* product cards used in the feature visuals */
+      .card {
+        border-radius: 14px;
+        padding: 18px;
+        box-shadow:
+          0 24px 60px -20px var(--shadow),
+          0 0 0 1px rgba(16, 60, 72, 0.3);
+        background: var(--bg0);
+        min-width: 0;
+        font-size: 13px;
+        line-height: 1.5;
+        overflow: hidden;
+      }
+      .card.raise {
+        background: var(--bg1);
+      }
+      .card h5 {
+        margin: 0 0 12px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg1);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .card h5 em {
+        font-style: normal;
+        font-weight: 400;
+        color: var(--dim);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 6px;
+        padding: 2px 7px;
+        white-space: nowrap;
+      }
+      .b-blue {
+        background: var(--blue);
+        color: var(--bg0);
+      }
+      .b-green {
+        background: var(--green);
+        color: var(--bg0);
+      }
+      .b-yellow {
+        background: var(--yellow);
+        color: var(--bg0);
+      }
+      .b-red {
+        background: var(--red);
+        color: var(--bg0);
+      }
+      .b-violet {
+        background: var(--violet);
+        color: var(--bg0);
+      }
+      .b-cyan {
+        background: var(--cyan);
+        color: var(--bg0);
+      }
+      .b-lite {
+        background: var(--bg2);
+        color: var(--fg1);
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 7px 14px;
+      }
+      .kv dt {
+        color: var(--dim);
+      }
+      .kv dd {
+        margin: 0;
+        color: var(--fg1);
+      }
+      .why {
+        margin-top: 12px;
+        background: var(--bg1);
+        border-radius: 9px;
+        padding: 10px 12px;
+        color: var(--fg0);
+      }
+      .why b {
+        color: var(--fg1);
+      }
+      .step {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 0;
+        font-size: 13px;
+      }
+      .step .sdot {
+        width: 8px;
+        height: 8px;
+      }
+      .step em {
+        font-style: normal;
+        color: var(--dim);
+        margin-left: auto;
+        font-size: 12px;
+      }
+      .mini {
+        font:
+          11.5px/1.6 'Geist Mono',
+          ui-monospace,
+          monospace;
+        background: var(--bg1);
+        border-radius: 8px;
+        padding: 10px 12px;
+        color: var(--fg0);
+        white-space: pre;
+        overflow-x: auto;
+      }
+      .mini .a {
+        color: var(--green);
+      }
+      .mini .r {
+        color: var(--red);
+      }
+      .mini .c {
+        color: var(--dim);
+      }
+
+      /* closing */
+      .closing {
+        padding-block: 120px 120px;
+        text-align: center;
+      }
+      .closing h2 {
+        margin: 0 auto 18px;
+        color: var(--fg1);
+        font-size: clamp(2.2rem, 4.6vw, 3.8rem);
+        line-height: 1.02;
+        letter-spacing: -0.04em;
+        font-weight: 600;
+        max-width: 14em;
+      }
+      .closing h2 span {
+        font-weight: 300;
+      }
+      .closing p {
+        margin: 0 auto 36px;
+        font-size: 1.15rem;
+        max-width: 32em;
+      }
+      .closing .cta {
+        justify-content: center;
+      }
+      .closing .cmd {
+        margin: 0 auto;
+        text-align: left;
+      }
+      .closing .fine {
+        margin-top: 16px;
+        font-size: 14px;
+      }
+      footer .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        justify-content: space-between;
+        padding-block: 28px 44px;
+        font-size: 14px;
+        color: var(--dim);
+        box-shadow: inset 0 1px 0 var(--bg1);
+      }
+      footer nav {
+        display: flex;
+        gap: 22px;
+      }
+      footer nav a {
+        color: var(--dim);
+      }
+
+      h2 {
+        letter-spacing: -0.03em;
+        line-height: 1.06;
+        font-weight: 600;
+        font-size: clamp(2.2rem, 4.4vw, 3.6rem);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+      @media (max-width: 1080px) {
+        .feat .wrap {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+        }
+        .frail {
+          position: sticky;
+          top: 0;
+          z-index: 4;
+          flex-direction: row;
+          overflow-x: auto;
+          gap: 4px;
+          background: var(--bg0);
+          padding: 10px 0;
+          margin: 0 -4px 40px;
+          scrollbar-width: none;
+        }
+        .frail .lead,
+        .frail .illus {
+          display: none;
+        }
+        .frail {
+          align-items: center;
+        }
+        .fr {
+          display: flex;
+          gap: 8px;
+          padding: 8px 12px;
+          flex: none;
+          border-radius: 999px;
+        }
+        .fr::after {
+          display: none;
+        }
+        .panels {
+          padding-left: 0;
+          box-shadow: none;
+        }
+        .fp::before {
+          left: 0;
+        }
+        .fp::after {
+          display: none;
+        }
+        .fr.on {
+          background: var(--bg1);
+        }
+        .fr span {
+          display: none !important;
+        }
+        .fr b {
+          font-size: 14px;
+        }
+        .fp {
+          scroll-margin-top: 72px;
+        }
+      }
+      @media (max-width: 900px) {
+        .hero .wrap {
+          grid-template-columns: minmax(0, 1fr);
+          min-height: 0;
+        }
+        .hero-copy {
+          padding-block: 32px 36px;
+        }
+        .hero-shot {
+          height: 520px;
+        }
+        .hero-shot .win {
+          top: 0;
+          transform: none;
+          width: 760px;
+          height: 500px;
+        }
+        .shots.two,
+        .points {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 640px) {
+        .wrap {
+          padding-left: max(18px, env(safe-area-inset-left, 0px));
+          padding-right: max(18px, env(safe-area-inset-right, 0px));
+        }
+        nav.top .opt {
+          display: none;
+        }
+        .byline {
+          font-size: 1.08rem;
+        }
+        .segue {
+          margin-top: 96px;
+        }
+        .segue .wrap {
+          padding-block: 120px;
+        }
+        .et {
+          width: 190px;
+        }
+        .etch {
+          opacity: 0.6;
+          -webkit-mask-image: linear-gradient(
+            #000 0,
+            #000 18%,
+            transparent 34%,
+            transparent 66%,
+            #000 82%
+          );
+          mask-image: linear-gradient(#000 0, #000 18%, transparent 34%, transparent 66%, #000 82%);
+        }
+        .feat {
+          padding-block: 112px 20px;
+          --bleed: 18px;
+        }
+        .stage {
+          padding: 18px calc(var(--bleed) + 18px) 18px 18px;
+        }
+        .panels {
+          gap: 96px;
+        }
+        .closing {
+          padding-block: 88px;
+        }
+      }
+
+      /* feature mocks */
+      .sm {
+        font-size: 11.5px;
+        color: var(--dim);
+      }
+      .stack {
+        display: grid;
+        gap: 18px;
+        align-content: start;
+      }
+      .chips {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 14px;
+      }
+      .acct {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .logo {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        display: inline-grid;
+        place-items: center;
+        font:
+          700 10px/1 -apple-system,
+          sans-serif;
+        font-style: normal;
+        color: #fff;
+        flex: none;
+      }
+      .logo.c {
+        background: #d97757;
+      }
+      .logo.a {
+        background: #3a3a3a;
+      }
+      .logo.o {
+        background: #10a37f;
+      }
+      .logo.b {
+        background: #ff9900;
+        color: #232f3e;
+      }
+      .meter {
+        display: block;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--bg2);
+        margin: 8px 0 4px;
+        overflow: hidden;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        background: var(--blue);
+        border-radius: 3px;
+      }
+      .alist {
+        display: grid;
+        gap: 4px;
+      }
+      .alist > div {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 10px;
+        background: var(--bg1);
+        border-radius: 8px;
+      }
+      .alist span small {
+        display: block;
+        font-size: 11.5px;
+        color: var(--dim);
+      }
+      .alist span {
+        color: var(--fg1);
+        font-weight: 500;
+        min-width: 0;
+      }
+      .rig {
+        margin: 0 0 12px;
+      }
+      .rl {
+        display: block;
+        font-size: 11.5px;
+        color: var(--dim);
+        margin-bottom: 6px;
+      }
+      .seg {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        background: var(--bg1);
+        border-radius: 8px;
+        padding: 3px;
+        margin-bottom: 6px;
+      }
+      .seg span {
+        text-align: center;
+        font-size: 12px;
+        font-weight: 500;
+        padding: 5px 0;
+        border-radius: 6px;
+        color: var(--fg0);
+      }
+      .seg .on {
+        background: var(--blue);
+        color: var(--bg0);
+        font-weight: 600;
+      }
+      .seg .off {
+        color: var(--dim);
+        text-decoration: line-through;
+        opacity: 0.7;
+      }
+      .steps {
+        background: var(--bg1);
+        border-radius: 9px;
+        padding: 4px 12px;
+      }
+      .pb {
+        display: grid;
+        grid-template-columns: 58px repeat(5, minmax(0, 1fr));
+        gap: 3px;
+        font-size: 10.5px;
+      }
+      .pb span {
+        background: var(--bg1);
+        border-radius: 5px;
+        padding: 6px 1px;
+        text-align: center;
+        color: var(--bg2);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pb .h {
+        background: none;
+        color: var(--dim);
+        font-size: 10.5px;
+        padding: 0 0 2px;
+        white-space: normal;
+        line-height: 1.2;
+        align-self: end;
+      }
+      .pb .r {
+        background: none;
+        text-align: left;
+        color: var(--fg1);
+        font-weight: 600;
+        padding-left: 0;
+      }
+      .pb .m {
+        color: var(--bg0);
+        font-weight: 600;
+      }
+      .pb .s {
+        background: var(--cyan);
+      }
+      .pb .o {
+        background: var(--blue);
+      }
+      .pb .f {
+        background: var(--violet);
+      }
+      .runcard {
+        padding: 20px 22px;
+      }
+      .runhead {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
+      .runhead h5 {
+        margin: 0;
+      }
+      .timeline {
+        display: grid;
+        gap: 0;
+        margin: 8px 0 18px;
+        padding-left: 4px;
+      }
+      .tl {
+        display: grid;
+        grid-template-columns: 16px 150px minmax(0, 1fr);
+        gap: 10px;
+        align-items: baseline;
+        padding: 6px 0;
+        position: relative;
+        font-size: 13px;
+      }
+      .tl i {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--bg2);
+        transform: translateY(1px);
+      }
+      .tl.done i {
+        background: var(--green);
+      }
+      .tl.run i {
+        background: var(--blue);
+        box-shadow:
+          0 0 0 3px var(--bg0),
+          0 0 0 4.5px var(--blue);
+      }
+      .tl b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .tl.run b {
+        color: var(--blue);
+      }
+      .tl span {
+        color: var(--fg0);
+      }
+      .tl:not(.done):not(.run) b,
+      .tl:not(.done):not(.run) span {
+        color: var(--dim);
+      }
+      .ba {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 12px;
+        background: var(--bg1);
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .shot {
+        position: relative;
+        background: #fbfbf8;
+        border-radius: 8px;
+        padding: 28px 14px 14px;
+        min-height: 130px;
+      }
+      .shot .tag {
+        position: absolute;
+        top: 8px;
+        left: 10px;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #5b6770;
+        text-transform: none;
+      }
+      .shot.after {
+        box-shadow: inset 0 0 0 2px var(--yellow);
+      }
+      .fake {
+        display: grid;
+        gap: 8px;
+        color: #1f2a30;
+        font-size: 13px;
+      }
+      .fake b {
+        font-size: 15px;
+      }
+      .fake .ln {
+        display: block;
+        height: 8px;
+        border-radius: 4px;
+        background: #e3e6e8;
+        width: 90%;
+      }
+      .fake .ln.s {
+        width: 60%;
+      }
+      .fake .fbtn {
+        justify-self: start;
+        background: #1f2a30;
+        color: #fff;
+        border-radius: 6px;
+        padding: 5px 12px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .fake .banner {
+        background: #e7f6ea;
+        color: #1d6b2c;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .bcap {
+        grid-column: 1 / -1;
+        margin: 2px 2px 0;
+        font-size: 12.5px;
+        color: var(--fg1);
+      }
+      .bcap span {
+        display: block;
+        color: var(--dim);
+        font-size: 11.5px;
+        margin-top: 3px;
+      }
+
+      /* Slack, drawn neutral so other people's tools read as other people's */
+      .card.ext {
+        background: #ffffff;
+        color: #1d1c1d;
+        box-shadow:
+          0 24px 60px -20px var(--shadow),
+          0 0 0 1px rgba(29, 28, 29, 0.12);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        padding: 0;
+      }
+      .sl-h {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 12px 16px;
+        box-shadow: inset 0 -1px 0 #ebeaeb;
+      }
+      .sl-h svg.i {
+        color: #4a154b;
+      }
+      .sl-m {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 10px;
+        padding: 12px 16px 4px;
+        font-size: 13.5px;
+        line-height: 1.45;
+      }
+      .sl-m b {
+        font-weight: 700;
+      }
+      .sl-m small {
+        color: #616061;
+        font-size: 11px;
+        margin-left: 4px;
+      }
+      .sl-m p {
+        margin: 4px 0 6px;
+      }
+      .sl-m i {
+        font-style: italic;
+        color: #616061;
+      }
+      .sl-m .mutedx {
+        color: #616061;
+        font-size: 12.5px;
+      }
+      .av {
+        width: 34px;
+        height: 34px;
+        border-radius: 7px;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        background: #e8e8e8;
+        font-weight: 700;
+        color: #1d1c1d;
+      }
+      .av img {
+        width: 100%;
+        height: 100%;
+      }
+      .av.p {
+        background: #e9d9f5;
+        color: #5b2a86;
+      }
+      .react {
+        display: inline-block;
+        font-size: 12px;
+        background: #e8f1fb;
+        box-shadow: inset 0 0 0 1px #1d9bd1;
+        border-radius: 12px;
+        padding: 1px 8px;
+        margin-bottom: 10px;
+      }
+      .route {
+        display: grid;
+        grid-template-columns: 92px minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        padding: 8px 10px;
+        background: var(--bg1);
+        border-radius: 8px;
+        margin-bottom: 4px;
+        font-size: 12.5px;
+      }
+      .route span {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .route em {
+        font-style: normal;
+        color: var(--dim);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .route b {
+        color: var(--cyan);
+      }
+      .ib {
+        display: grid;
+        grid-template-columns: 104px minmax(0, 1fr);
+        gap: 10px;
+        padding: 8px 10px;
+        background: var(--bg1);
+        border-radius: 8px;
+        margin-bottom: 4px;
+        font-size: 12.5px;
+        color: var(--fg1);
+      }
+      .ib .k {
+        font-weight: 600;
+        font-size: 11.5px;
+      }
+
+      /* Radar */
+      .radar {
+        padding: 20px 22px;
+      }
+      .rh {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 12px;
+      }
+      .rh h5 {
+        margin: 0;
+      }
+      .finding {
+        background: var(--bg1);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 10px;
+      }
+      .fhead {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .fhead b {
+        color: var(--fg1);
+        font-size: 15px;
+      }
+      .fmeta {
+        font-size: 12px;
+        color: var(--dim);
+        margin: 4px 0 12px;
+      }
+      .boxes {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .boxes div {
+        background: var(--bg0);
+        border-radius: 8px;
+        padding: 10px;
+        font-size: 12.5px;
+        color: var(--fg0);
+        line-height: 1.45;
+      }
+      .boxes em {
+        display: block;
+        font-style: normal;
+        color: var(--dim);
+        font-size: 11px;
+        margin-bottom: 3px;
+      }
+      .boxes code {
+        font-size: 11px;
+        color: var(--fg1);
+      }
+      .fbtns,
+      .wbtns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .b {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 6px;
+        background: var(--bg2);
+        color: var(--fg1);
+        white-space: nowrap;
+      }
+      .b.pri {
+        background: var(--blue);
+        color: var(--bg0);
+      }
+      .dimf {
+        opacity: 0.7;
+        margin-bottom: 0;
+      }
+      .dimf .fmeta {
+        margin-bottom: 0;
+      }
+
+      /* Workbench */
+      .wb {
+        display: grid;
+        grid-template-columns: 200px minmax(0, 1fr);
+        gap: 14px;
+        padding: 14px;
+      }
+      .wbq {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .wbq h5 {
+        margin: 4px 4px 8px;
+      }
+      .wq {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 9px 10px;
+        border-radius: 8px;
+      }
+      .wq b {
+        color: var(--fg1);
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .wq .badge {
+        align-self: flex-start;
+      }
+      .wq.on {
+        background: var(--bg1);
+      }
+      .wbtns {
+        margin-top: auto;
+        padding: 10px 4px 0;
+      }
+      .wbmain {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+      .page {
+        background: #fbfbf8;
+        border-radius: 10px;
+        padding: 18px 20px;
+        color: #1f2a30;
+        display: grid;
+        gap: 12px;
+        font-size: 13px;
+      }
+      .pg-h {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .pg-row {
+        display: grid;
+        grid-template-columns: 130px minmax(0, 1fr);
+        align-items: center;
+        gap: 12px;
+        color: #5b6770;
+      }
+      .inp {
+        font-style: normal;
+        border: 1px solid #d7dcdf;
+        border-radius: 6px;
+        padding: 6px 10px;
+        color: #1f2a30;
+        background: #fff;
+      }
+      .pg-act {
+        display: flex;
+        gap: 8px;
+        justify-content: flex-end;
+        padding-top: 4px;
+      }
+      .pbtn {
+        position: relative;
+        border-radius: 6px;
+        padding: 6px 14px;
+        font-weight: 600;
+        font-size: 12.5px;
+        background: #d7dcdf;
+        color: #1f2a30;
+      }
+      .pbtn.ghost {
+        background: none;
+        box-shadow: inset 0 0 0 1px #d7dcdf;
+      }
+      .pbtn.picked {
+        outline: 2px solid #4695f7;
+        outline-offset: 3px;
+      }
+      .pbtn em,
+      .chip em {
+        font-style: normal;
+        display: inline-grid;
+        place-items: center;
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        background: #4695f7;
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 700;
+      }
+      .pbtn em {
+        position: absolute;
+        top: -12px;
+        right: -12px;
+      }
+      .composer {
+        background: var(--bg1);
+        border-radius: 10px;
+        padding: 10px 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--bg2);
+        color: var(--fg1);
+        border-radius: 999px;
+        padding: 3px 10px 3px 4px;
+        font:
+          500 11.5px 'Geist Mono',
+          ui-monospace,
+          monospace;
+      }
+      .say {
+        color: var(--fg1);
+      }
+
+      /* Knowledge */
+      .kn {
+        padding: 14px 16px;
+      }
+      .kt {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--dim);
+        margin-bottom: 10px;
+        padding: 0 4px 8px;
+        box-shadow: inset 0 -1px 0 var(--bg2);
+      }
+      .kt .on {
+        color: var(--fg1);
+        box-shadow: 0 10px 0 -8px var(--blue);
+      }
+      .kt .sp {
+        flex: 1;
+      }
+      .kr {
+        display: grid;
+        grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+        gap: 12px;
+        align-items: center;
+        padding: 9px 6px;
+        font-size: 12.5px;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .kr > span:first-child {
+        color: var(--fg1);
+      }
+      .kh {
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .kh > span:first-child {
+        color: var(--dim);
+      }
+      .kr.dec {
+        background: var(--bg1);
+        border-radius: 8px;
+        box-shadow: none;
+        margin-top: 4px;
+      }
+
+      /* Evals */
+      .ev {
+        padding: 16px;
+      }
+      .evt {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .ev .tile {
+        background: var(--bg1);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .ev .tile b {
+        display: block;
+        font-size: 22px;
+        font-weight: 600;
+        color: var(--fg1);
+      }
+      .ev .tile span {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+      }
+      .ev .tile span i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+      }
+      .er {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 16px;
+        align-items: center;
+        padding: 11px 10px;
+        font-size: 13px;
+        box-shadow: inset 0 -1px 0 var(--bg1);
+      }
+      .er b {
+        color: var(--fg1);
+        font-weight: 600;
+      }
+      .er small {
+        display: block;
+        color: var(--dim);
+        font-size: 11.5px;
+      }
+      .mdl {
+        font-size: 12px;
+        color: var(--fg0);
+        white-space: nowrap;
+      }
+      .dots {
+        display: flex;
+        gap: 3px;
+      }
+      .dots i {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+      }
+      .dots .g {
+        background: var(--green);
+      }
+      .dots .r {
+        background: var(--red);
+      }
+      .er.gap {
+        background: var(--bg1);
+        border-radius: 8px;
+        box-shadow: none;
+        margin-top: 6px;
+      }
+      .illus {
+        font-size: 12.5px;
+        color: var(--dim);
+        margin: 14px 0 0 14px;
+      }
+
+      @media (max-width: 900px) {
+        .boxes {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .wb {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .wbq {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+        .wbq h5 {
+          width: 100%;
+        }
+        .wbtns {
+          margin-top: 0;
+          width: 100%;
+        }
+      }
+      @media (max-width: 640px) {
+        .tl {
+          grid-template-columns: 16px minmax(0, 1fr);
+        }
+        .tl span {
+          grid-column: 2;
+        }
+        .ba {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .kr {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .kr > span:nth-child(2),
+        .kr > span:nth-child(4) {
+          display: none;
+        }
+        .er {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+        .er .mdl {
+          display: none;
+        }
+        .evt {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .pb {
+          font-size: 10.5px;
+          grid-template-columns: 54px repeat(5, minmax(0, 1fr));
+        }
+        .route {
+          grid-template-columns: 80px minmax(0, 1fr) auto;
+        }
+        .route em {
+          display: none;
+        }
+        .boxes {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="#top" aria-label="10db"
+          ><svg class="wordmark" viewBox="-42 -760 2054 790" aria-hidden="true">
+            <path
+              fill="var(--fg1)"
+              d="M344 0L192 0L192-467L38-467L38-578L99-578Q165-578 194-606.50Q223-635 223-710L223-710L344-710L344 0ZM760 16L760 16Q666 16 598-29Q530-74 493.50-157Q457-240 457-354L457-354Q457-469 494-552.50Q531-636 598.50-681Q666-726 760-726L760-726Q853-726 920.50-681Q988-636 1025-552.50Q1062-469 1062-354L1062-354Q1062-240 1025.50-157Q989-74 921-29Q853 16 760 16ZM760-112L760-112Q830-112 867.50-173Q905-234 905-354L905-354Q905-474 867.50-536Q830-598 760-598L760-598Q689-598 651.50-536Q614-474 614-354L614-354Q614-234 651.50-173Q689-112 760-112Z"
+            />
+            <path
+              fill="var(--cyan)"
+              d="M1305.94 9.36L1305.94 9.36Q1252.12 9.36 1213.12-17.16Q1174.12-43.68 1153.06-92.04Q1132-140.40 1132-206.70L1132-206.70Q1132-273 1153.06-321.36Q1174.12-369.72 1213.12-396.24Q1252.12-422.76 1305.94-422.76L1305.94-422.76Q1351.18-422.76 1387.06-400.53Q1422.94-378.30 1438.54-340.86L1438.54-340.86L1438.54-553.80L1490.02-553.80L1490.02 0L1444.78 0L1442.44-77.22Q1425.28-36.66 1388.23-13.65Q1351.18 9.36 1305.94 9.36ZM1314.52-39.78L1314.52-39.78Q1373.02-39.78 1405.78-85.41Q1438.54-131.04 1438.54-206.70L1438.54-206.70Q1438.54-281.58 1405.78-327.60Q1373.02-373.62 1314.52-373.62L1314.52-373.62Q1256.02-373.62 1220.92-328.77Q1185.82-283.92 1185.82-206.70L1185.82-206.70Q1185.82-130.26 1220.92-85.02Q1256.02-39.78 1314.52-39.78ZM1755.22 9.36L1755.22 9.36Q1708.42 9.36 1673.32-14.43Q1638.22-38.22 1621.06-76.44L1621.06-76.44L1618.72 0L1573.48 0L1573.48-553.80L1624.96-553.80L1624.96-340.86Q1640.56-374.40 1674.88-398.58Q1709.20-422.76 1755.22-422.76L1755.22-422.76Q1809.04-422.76 1848.82-396.24Q1888.60-369.72 1910.05-321.36Q1931.50-273 1931.50-206.70L1931.50-206.70Q1931.50-140.40 1910.05-92.04Q1888.60-43.68 1848.82-17.16Q1809.04 9.36 1755.22 9.36ZM1752.88-39.78L1752.88-39.78Q1809.82-39.78 1843.36-85.02Q1876.90-130.26 1876.90-206.70L1876.90-206.70Q1876.90-283.92 1843.75-328.77Q1810.60-373.62 1753.66-373.62L1753.66-373.62Q1694.38-373.62 1659.67-327.99Q1624.96-282.36 1624.96-206.70L1624.96-206.70Q1624.96-131.04 1659.28-85.41Q1693.60-39.78 1752.88-39.78Z"
+            /></svg
+        ></a>
+        <nav class="top">
+          <a class="opt" href="#what">What It Does</a>
+          <a class="opt" href="#install">Install</a>
+          <a class="gh" href="https://github.com/travistruett/10db">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap">
+          <div class="hero-copy">
+            <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
+            <h1>For product engineers who still love the work.</h1>
+            <p class="byline">
+              Build more of what you care about, <b>without giving up control.</b> 10db runs Claude
+              Code and Codex for you, the way a careful product engineer would, and brings you only
+              the calls that are yours to make.
+            </p>
+            <div class="cta">
+              <a class="btn pri" href="#install">Install on Your Mac</a>
+              <a class="btn sec" href="https://github.com/travistruett/10db"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M9 19c-4.3 1.4 -4.3 -2.5 -6 -3m12 5v-3.5c0 -1 .1 -1.4 -.5 -2c2.8 -.3 5.5 -1.4 5.5 -6a4.6 4.6 0 0 0 -1.3 -3.2a4.2 4.2 0 0 0 -.1 -3.2s-1.1 -.3 -3.5 1.3a12.3 12.3 0 0 0 -6.2 0c-2.4 -1.6 -3.5 -1.3 -3.5 -1.3a4.2 4.2 0 0 0 -.1 3.2a4.6 4.6 0 0 0 -1.3 3.2c0 4.6 2.7 5.7 5.5 6c-.6 .6 -.6 1.2 -.5 2v3.5"
+                  /></svg
+                >Read the Code</a
+              >
+            </div>
+            <p class="fine">Free. Runs on the Claude or ChatGPT plan you already have.</p>
+          </div>
+
+          <div class="hero-shot">
+            <div class="win app" aria-label="The 10db app: the Factory view">
+              <div class="side">
+                <div class="lights">
+                  <i></i><i></i><i></i
+                  ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                    />
+                    <path d="M9 4l0 16" />
+                  </svg>
+                </div>
+                <button class="nv" data-go="inbox">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                    />
+                    <path d="M4 13h3l3 3h4l3 -3h3" /></svg
+                  ><span class="lbl">Inbox</span><span class="cnt">3</span>
+                </button>
+                <button class="nv" data-go="factory" aria-current="page">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 21h18" />
+                    <path d="M5 21v-12l5 4v-4l5 4h4" />
+                    <path
+                      d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                    />
+                    <path d="M9 17h1" />
+                    <path d="M14 17h1" /></svg
+                  ><span class="lbl">Factory</span>
+                </button>
+                <button class="nv" data-go="factory">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M21 14l-3 -3h-7a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1h9a1 1 0 0 1 1 1v10"
+                    />
+                    <path d="M14 15v2a1 1 0 0 1 -1 1h-7l-3 3v-10a1 1 0 0 1 1 -1h2" /></svg
+                  ><span class="lbl">Sessions</span>
+                </button>
+                <button class="nv" data-go="radar">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                    <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
+                    <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
+                    <path d="M12 12v9" /></svg
+                  ><span class="lbl">Radar</span>
+                </button>
+                <div class="div"></div>
+                <div class="proj">
+                  <span class="ptile">10</span>10db<svg
+                    class="i"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 9l6 6l6 -6" />
+                  </svg>
+                </div>
+                <button class="nv" data-go="factory">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                    <path d="M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0" />
+                    <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /></svg
+                  ><span class="lbl">Goals</span>
+                </button>
+                <button class="nv" data-go="factory">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 4l6 0" />
+                    <path d="M14 4l6 0" />
+                    <path
+                      d="M4 10a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8"
+                    />
+                    <path
+                      d="M14 10a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -2"
+                    /></svg
+                  ><span class="lbl">Board</span>
+                </button>
+                <button class="nv" data-go="workbench">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
+                    <path d="M14.5 5.5l4 4" />
+                    <path d="M12 8l-5 -5l-4 4l5 5" />
+                    <path d="M7 8l-1.5 1.5" />
+                    <path d="M16 12l5 5l-4 4l-5 -5" />
+                    <path d="M16 17l-1.5 1.5" /></svg
+                  ><span class="lbl">UI Workbench</span>
+                </button>
+                <button class="nv" data-go="knowledge">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                    <path
+                      d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                    />
+                    <path d="M9.7 17l4.6 0" /></svg
+                  ><span class="lbl">Knowledge</span>
+                </button>
+                <button class="nv" data-go="evals">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 3l6 0" />
+                    <path d="M10 9l4 0" />
+                    <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
+                  ><span class="lbl">Evals</span>
+                </button>
+                <div class="grow"></div>
+                <button class="nv" data-go="plan">
+                  <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"
+                    />
+                    <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg
+                  ><span class="lbl">Settings</span>
+                </button>
+              </div>
+              <div class="main">
+                <div class="ttl">Factory</div>
+                <div class="pane">
+                  <div class="tabs"><span class="on">Live</span><span>Metrics</span></div>
+                  <div class="glance">
+                    <div class="tile">
+                      <b>3</b><span><i class="ring"></i>runs wait on you</span>
+                    </div>
+                    <div class="tile zero">
+                      <b>0</b><span><i style="background: var(--red)"></i>failed</span>
+                    </div>
+                    <div class="tile">
+                      <b>3</b><span><i style="background: var(--blue)"></i>running · 1 queued</span>
+                    </div>
+                    <div class="tile">
+                      <b>2</b
+                      ><span><i style="background: var(--violet)"></i>pull requests open</span>
+                    </div>
+                    <div class="tile">
+                      <b>6</b><span><i style="background: var(--green)"></i>merged today</span>
+                    </div>
+                  </div>
+                  <p class="sect">Needs you <em>3 cards</em></p>
+                  <div class="rows">
+                    <div class="row">
+                      <span class="k" style="color: var(--blue)">Plan to approve</span>
+                      <div>
+                        <div class="t">Trial teams: store trial_ends_at and show the banner</div>
+                        <div class="s">3 tasks · Careful · orgtools</div>
+                      </div>
+                    </div>
+                    <div class="row">
+                      <span class="k" style="color: var(--yellow)">Look</span>
+                      <div>
+                        <div class="t">db/migrations/0042_trial_teams.sql</div>
+                        <div class="s">A Watchpoint you set · held for your Merge</div>
+                      </div>
+                    </div>
+                    <div class="row">
+                      <span class="k" style="color: var(--cyan)">Proposal</span>
+                      <div>
+                        <div class="t">Keep as a principle: money is stored as integer cents</div>
+                        <div class="s">Proposed by a lane · billing</div>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="sect">Projects</p>
+                  <div class="rows">
+                    <div class="pbar">
+                      <span class="ptile">10</span>10db<span class="bars"
+                        ><i style="flex: 5; background: var(--green)"></i
+                        ><i style="flex: 3; background: var(--blue)"></i
+                        ><i
+                          style="
+                            flex: 2;
+                            background: repeating-linear-gradient(
+                              135deg,
+                              var(--blue) 0 4px,
+                              var(--bg2) 4px 8px
+                            );
+                          "
+                        ></i
+                        ><i style="flex: 2; background: var(--bg2)"></i
+                      ></span>
+                    </div>
+                    <div class="pbar">
+                      <span class="ptile" style="background: #41c7b9; color: #103c48">.a</span
+                      >10db.app<span class="bars"
+                        ><i style="flex: 2; background: var(--green)"></i
+                        ><i style="flex: 1; background: var(--blue)"></i
+                        ><i style="flex: 1; background: var(--yellow)"></i
+                        ><i style="flex: 3; background: var(--bg2)"></i
+                      ></span>
+                    </div>
+                    <div class="pbar">
+                      <span class="ptile" style="background: #af88eb; color: #103c48">o</span
+                      >orgtools<span class="bars"
+                        ><i style="flex: 1; background: var(--green)"></i
+                        ><i style="flex: 1; background: var(--yellow)"></i
+                        ><i style="flex: 4; background: var(--bg2)"></i
+                      ></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="segue app" id="segue">
+        <div class="etch" aria-hidden="true">
+          <div class="et" style="left: 2%; top: 8%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · billing</span></div>
+            <pre>
+● Reading plans.ts
+● Editing seats.ts (+42 −8)
+● Running pnpm test
+  118 passed
+Allow pnpm db:migrate? [y/n]</pre>
+          </div>
+          <div class="et" style="left: 23%; top: -4%">
+            <div class="eh"><i></i><i></i><i></i><span>codex · api</span></div>
+            <pre>
+● Reading routes/
+● Reading auth.ts
+Context 96%. Compacting…</pre>
+          </div>
+          <div class="et" style="left: 44%; top: 4%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · site</span></div>
+            <pre>
+● Built /pricing
+Allow rm -rf .next? [y/n]</pre>
+          </div>
+          <div class="et" style="left: 66%; top: -6%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · onboarding</span></div>
+            <pre>
+● Drafted welcome flow
+How long is the trial?
+Should I ask someone?</pre>
+          </div>
+          <div class="et" style="left: 84%; top: 10%">
+            <div class="eh"><i></i><i></i><i></i><span>codex · mobile</span></div>
+            <pre>
+● Editing Tabs.tsx
+● Running lint
+● Fixing 3 errors
+● Editing Home.tsx</pre>
+          </div>
+          <div class="et" style="left: -3%; top: 58%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · docs</span></div>
+            <pre>
+● Updated 6 pages
+✓ Done. What next?</pre>
+          </div>
+          <div class="et" style="left: 17%; top: 64%">
+            <div class="eh"><i></i><i></i><i></i><span>codex · infra</span></div>
+            <pre>
+● Planned 3 changes
+Apply to production? [y/n]</pre>
+          </div>
+          <div class="et" style="left: 74%; top: 60%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · search</span></div>
+            <pre>
+● Indexing
+● Editing query.ts
+● Running tests
+● Editing rank.ts</pre>
+          </div>
+          <div class="et" style="left: 90%; top: 56%">
+            <div class="eh"><i></i><i></i><i></i><span>claude · admin</span></div>
+            <pre>
+● Committed 4 files
+Allow git push --force? [y/n]</pre>
+          </div>
+          <div class="et" style="left: 55%; top: 70%">
+            <div class="eh"><i></i><i></i><i></i><span>codex · emails</span></div>
+            <pre>
+● Editing welcome.mjml
+● Rendering
+● Editing reset.mjml</pre>
+          </div>
+        </div>
+        <div class="wrap">
+          <h2>
+            Stop running ten terminals.<span
+              >Get your life back, and keep
+              <span class="nw">control.<i class="cursor" aria-hidden="true"></i></span
+            ></span>
+          </h2>
+        </div>
+      </section>
+
+      <section class="feat" id="what">
+        <div class="wrap">
+          <nav class="frail" id="frail" aria-label="What 10db does">
+            <p class="lead">What 10db does</p>
+            <button type="button" class="fr" data-k="plan">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0"
+                />
+                <path d="M15 9h.01" /></svg
+              ><b>Your plan</b
+              ><span>Bring the Claude or ChatGPT plan you already pay for.</span></button
+            ><button type="button" class="fr" data-k="factory">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 21h18" />
+                <path d="M5 21v-12l5 4v-4l5 4h4" />
+                <path
+                  d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                />
+                <path d="M9 17h1" />
+                <path d="M14 17h1" /></svg
+              ><b>Factory</b><span>From a goal to a merged PR, sized to the risk.</span></button
+            ><button type="button" class="fr" data-k="inbox">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                />
+                <path d="M4 13h3l3 3h4l3 -3h3" /></svg
+              ><b>Inbox and Slack</b><span>Decisions go to whoever should make them.</span></button
+            ><button type="button" class="fr" data-k="radar">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
+                <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
+                <path d="M12 12v9" /></svg
+              ><b>Radar</b><span>Always learning, and it ends in a task.</span></button
+            ><button type="button" class="fr" data-k="workbench">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
+                <path d="M14.5 5.5l4 4" />
+                <path d="M12 8l-5 -5l-4 4l5 5" />
+                <path d="M7 8l-1.5 1.5" />
+                <path d="M16 12l5 5l-4 4l-5 -5" />
+                <path d="M16 17l-1.5 1.5" /></svg
+              ><b>UI Workbench</b
+              ><span>Get the last 20% right, with the agents, live.</span></button
+            ><button type="button" class="fr" data-k="knowledge">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                <path
+                  d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                />
+                <path d="M9.7 17l4.6 0" /></svg
+              ><b>Knowledge</b><span>Decide once. Every session knows.</span></button
+            ><button type="button" class="fr" data-k="evals">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 3l6 0" />
+                <path d="M10 9l4 0" />
+                <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
+              ><b>Evals</b><span>Know when the AI in your product got worse.</span>
+            </button>
+          </nav>
+          <div class="panels">
+            <!-- PLAN -->
+            <article class="fp" id="p-plan" data-k="plan">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.172a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.172a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0"
+                  />
+                  <path d="M15 9h.01" /></svg
+                >Your plan<span class="count">01 / 07</span>
+              </div>
+              <h2>Bring the plan you already pay for.</h2>
+              <p>
+                10db runs on your own accounts: a <b>Claude subscription</b>, an
+                <b>Anthropic API key</b>, <b>Amazon Bedrock</b>, or a
+                <b>ChatGPT plan with Codex</b>. Each project picks whose plan pays. Near its usage
+                limit, work moves to a backup account and moves back when the limit resets. Your
+                code, state and history stay on your Mac.
+              </p>
+              <div class="stage">
+                <div class="shots two">
+                  <div>
+                    <div class="card app">
+                      <h5>Billing <em>· orgtools</em></h5>
+                      <dl class="kv">
+                        <dt>Account</dt>
+                        <dd>
+                          <span class="acct"><i class="logo c">C</i>Claude plan · personal</span
+                          ><span class="meter"><i style="width: 72%"></i></span
+                          ><small class="sm">72% of this week's limit</small>
+                        </dd>
+                        <dt>Backup account</dt>
+                        <dd>
+                          <span class="acct"><i class="logo b">B</i>Bedrock · client</span>
+                        </dd>
+                        <dt>Switch at</dt>
+                        <dd>95%</dd>
+                        <dt>Spending limit per task</dt>
+                        <dd>No limit</dd>
+                      </dl>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="card app">
+                      <h5>Accounts</h5>
+                      <div class="alist">
+                        <div>
+                          <i class="logo c">C</i
+                          ><span>Claude plan<small>Claude Code · 4 lanes</small></span
+                          ><span class="badge b-green">Ready</span>
+                        </div>
+                        <div>
+                          <i class="logo o">O</i
+                          ><span>ChatGPT plan<small>Codex · 4 lanes</small></span
+                          ><span class="badge b-green">Ready</span>
+                        </div>
+                        <div>
+                          <i class="logo a">A</i
+                          ><span
+                            >Anthropic API key<small>Claude Code · $200 a month cap</small></span
+                          ><span class="badge b-lite">Backup</span>
+                        </div>
+                        <div>
+                          <i class="logo b">B</i
+                          ><span>Amazon Bedrock<small>Claude Code · client account</small></span
+                          ><span class="badge b-lite">Backup</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- FACTORY -->
+            <article class="fp" id="p-factory" data-k="factory">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 21h18" />
+                  <path d="M5 21v-12l5 4v-4l5 4h4" />
+                  <path
+                    d="M19 21v-8l-1.436 -9.574a.5 .5 0 0 0 -.495 -.426h-1.145a.5 .5 0 0 0 -.494 .418l-1.43 8.582"
+                  />
+                  <path d="M9 17h1" />
+                  <path d="M14 17h1" /></svg
+                >Factory<span class="count">02 / 07</span>
+              </div>
+              <h2>From a goal to a merged pull request, with the right amount of process.</h2>
+              <p>
+                Describe a goal and it becomes tasks on a board. A small, fast
+                <b>judgement model</b> reads each task, names what it touches and sizes it: Light,
+                Standard, Careful or Critical. The size picks the steps, the models and the reviews
+                from your <b>playbook</b>. Touch a migration or auth, and it can't be sized below
+                Careful.
+              </p>
+              <div class="stage">
+                <div class="shots two">
+                  <div>
+                    <div class="card app">
+                      <h5>Store trial_ends_at on teams <em>· orgtools</em></h5>
+                      <div class="chips">
+                        <span class="badge b-lite">Migration</span
+                        ><span class="badge b-lite">Schema</span>
+                      </div>
+                      <div class="rig">
+                        <span class="rl">Rigor</span>
+                        <div class="seg">
+                          <span class="off">Light</span><span class="off">Standard</span
+                          ><span class="on">Careful</span><span>Critical</span>
+                        </div>
+                        <small class="sm">At least Careful: migration · sized by the judge</small>
+                      </div>
+                      <div class="steps">
+                        <div class="step">
+                          <i class="sdot" style="background: var(--green)"></i>Plan<em
+                            >Sonnet 5.5 · high</em
+                          >
+                        </div>
+                        <div class="step">
+                          <i class="sdot" style="background: var(--blue)"></i>Implement<em
+                            >Sonnet 5.5 · high</em
+                          >
+                        </div>
+                        <div class="step">
+                          <i class="sdot" style="background: var(--bg2)"></i>Review, 2 rounds<em
+                            >Opus 5.5 · medium</em
+                          >
+                        </div>
+                      </div>
+                    </div>
+                    <p class="cap">
+                      <b>Sized, not guessed.</b> The judge answers in under four seconds. When you
+                      change its call, that's logged too, so you can see how often it's right.
+                    </p>
+                  </div>
+                  <div>
+                    <div class="card app">
+                      <h5>Playbook <em>· defaults, yours to change</em></h5>
+                      <div class="pb">
+                        <span class="h"></span><span class="h">Plan</span
+                        ><span class="h">Plan review</span><span class="h">Build</span
+                        ><span class="h">Review</span><span class="h">QA</span>
+                        <span class="r">Light</span><span>–</span><span>–</span
+                        ><span class="m s">Sonnet</span><span>–</span><span>–</span>
+                        <span class="r">Standard</span><span>–</span><span>–</span
+                        ><span class="m s">Sonnet</span><span class="m s">Sonnet</span
+                        ><span>–</span> <span class="r">Careful</span><span class="m s">Sonnet</span
+                        ><span>–</span><span class="m s">Sonnet</span><span class="m o">Opus</span
+                        ><span>–</span> <span class="r">Critical</span><span class="m o">Opus</span
+                        ><span class="m f">Fable</span><span class="m o">Opus</span
+                        ><span class="m f">Fable</span><span class="m s">Sonnet</span>
+                      </div>
+                      <small class="sm" style="display: block; margin-top: 10px"
+                        >Careful and Critical review twice. Kinds like Security, Auth, Migration and
+                        UI add steps or raise a model, and never lower one.</small
+                      >
+                    </div>
+                    <p class="cap">
+                      <b>Your playbook.</b> Who plans, builds, reviews and tests at each size, and
+                      on which model. Set it once for all projects, or per project.
+                    </p>
+                  </div>
+                </div>
+                <div class="shots" style="margin-top: 22px">
+                  <div class="card app runcard">
+                    <div class="runhead">
+                      <div>
+                        <h5>Trial banner on checkout <em>· 10db.app · Standard + UI</em></h5>
+                      </div>
+                      <span class="badge b-blue">QA 3/4 · Sonnet 5.5</span>
+                    </div>
+                    <div class="timeline">
+                      <div class="tl done">
+                        <i></i><b>Implement</b><span>Session 1, handed off at 300k tokens</span>
+                      </div>
+                      <div class="tl done">
+                        <i></i><b>Implement</b><span>Session 2, picked up from the handoff</span>
+                      </div>
+                      <div class="tl done">
+                        <i></i><b>Review</b><span>1 finding, fixed in the same session</span>
+                      </div>
+                      <div class="tl run">
+                        <i></i><b>QA in a browser</b
+                        ><span
+                          >The lane starts the app, signs in as a test user, and keeps a screenshot
+                          per criterion</span
+                        >
+                      </div>
+                      <div class="tl">
+                        <i></i><b>Pull request</b
+                        ><span
+                          >Lands with its goal once CI passes. A red check gets a fix task on the
+                          same PR</span
+                        >
+                      </div>
+                    </div>
+                    <div class="ba">
+                      <div class="shot before">
+                        <span class="tag">Before</span>
+                        <div class="fake">
+                          <b>Checkout</b><i class="ln"></i><i class="ln s"></i
+                          ><span class="fbtn">Pay $48</span>
+                        </div>
+                      </div>
+                      <div class="shot after">
+                        <span class="tag">After</span>
+                        <div class="fake">
+                          <b>Checkout</b><span class="banner">14 days free. No card needed.</span
+                          ><i class="ln"></i><span class="fbtn">Start trial</span>
+                        </div>
+                      </div>
+                      <p class="bcap">
+                        Posted to the PR and #releases: “Checkout now opens with the trial banner.
+                        Pay $48 is now Start trial.” <span>Looked the same: /accounts</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <ul class="points">
+                <li>
+                  <b>A lane per task</b>Its own git worktree inside the macOS kernel sandbox. It
+                  reads only its project, writes only its copy, and has no push and no keys.
+                </li>
+                <li>
+                  <b>Fresh sessions, not forgetful ones</b>A lane commits and hands off to a new
+                  session before its context fills, instead of compacting halfway through.
+                </li>
+                <li>
+                  <b>Browser QA when you'd see it</b>Any change to the front end gets a QA step in a
+                  real headless browser. Tests and docs don't.
+                </li>
+                <li>
+                  <b>CI decides</b>Batches ship as pull requests that merge when your required
+                  checks pass. Red checks get up to two fix tasks, then a card for you.
+                </li>
+              </ul>
+            </article>
+
+            <!-- INBOX -->
+            <article class="fp" id="p-inbox" data-k="inbox">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"
+                  />
+                  <path d="M4 13h3l3 3h4l3 -3h3" /></svg
+                >Inbox and Slack<span class="count">03 / 07</span>
+              </div>
+              <h2>Decisions go to whoever should make them.</h2>
+              <p>
+                When an agent needs a call, only that task waits. The rest keeps running. A
+                <b>routing table</b> says who answers what, and that person gets a Slack message
+                written for someone who has never seen the code. You see the exact message first.
+                Their answer is saved as a decision and the task picks up. No code, file paths or
+                keys leave your Mac.
+              </p>
+              <div class="stage">
+                <div class="shots two">
+                  <div>
+                    <div class="card ext">
+                      <div class="sl-h">
+                        <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 12v-6a2 2 0 0 1 4 0v6m0 -2a2 2 0 1 1 2 2h-6" />
+                          <path d="M12 12h6a2 2 0 0 1 0 4h-6m2 0a2 2 0 1 1 -2 2v-6" />
+                          <path d="M12 12v6a2 2 0 0 1 -4 0v-6m0 2a2 2 0 1 1 -2 -2h6" />
+                          <path d="M12 12h-6a2 2 0 0 1 0 -4h6m-2 0a2 2 0 1 1 2 -2v6" /></svg
+                        >Direct message · Priya
+                      </div>
+                      <div class="sl-m">
+                        <span class="av"
+                          ><img
+                            src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjEwMCAxMDAgODI0IDgyNCIgd2lkdGg9IjgyNCIgaGVpZ2h0PSI4MjQiPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJiZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxZjI2MmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMGIwZTEwIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJnbG93IiBjeD0iMC41IiBjeT0iMC4zOCIgcj0iMC42NSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZmZmZiIgc3RvcC1vcGFjaXR5PSIwLjA1Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2ZmZmZmZiIgc3RvcC1vcGFjaXR5PSIwIi8+CiAgICA8L3JhZGlhbEdyYWRpZW50PgogICAgPC9kZWZzPgogIDxnPgogICAgPHJlY3QgeD0iMTAwIiB5PSIxMDAiIHdpZHRoPSI4MjQiIGhlaWdodD0iODI0IiByeD0iMTg2IiBmaWxsPSJ1cmwoI2JnKSIvPgogIDwvZz4KICA8cmVjdCB4PSIxMDAiIHk9IjEwMCIgd2lkdGg9IjgyNCIgaGVpZ2h0PSI4MjQiIHJ4PSIxODYiIGZpbGw9InVybCgjZ2xvdykiLz4KICA8cmVjdCB4PSIxMDEiIHk9IjEwMSIgd2lkdGg9IjgyMiIgaGVpZ2h0PSI4MjIiIHJ4PSIxODUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLW9wYWNpdHk9IjAuMDgiIHN0cm9rZS13aWR0aD0iMiIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE5OS45NiA2MjQuNDkpIHNjYWxlKDAuMzE2ODcpIj4KICAgIDxwYXRoIGZpbGw9IiNlZWYyZjMiIGQ9Ik0zNDQgMEwxOTIgMEwxOTItNDY3TDM4LTQ2N0wzOC01NzhMOTktNTc4UTE2NS01NzggMTk0LTYwNi41MFEyMjMtNjM1IDIyMy03MTBMMjIzLTcxMEwzNDQtNzEwTDM0NCAwWk03NjAgMTZMNzYwIDE2UTY2NiAxNiA1OTgtMjlRNTMwLTc0IDQ5My41MC0xNTdRNDU3LTI0MCA0NTctMzU0TDQ1Ny0zNTRRNDU3LTQ2OSA0OTQtNTUyLjUwUTUzMS02MzYgNTk4LjUwLTY4MVE2NjYtNzI2IDc2MC03MjZMNzYwLTcyNlE4NTMtNzI2IDkyMC41MC02ODFROTg4LTYzNiAxMDI1LTU1Mi41MFExMDYyLTQ2OSAxMDYyLTM1NEwxMDYyLTM1NFExMDYyLTI0MCAxMDI1LjUwLTE1N1E5ODktNzQgOTIxLTI5UTg1MyAxNiA3NjAgMTZaTTc2MC0xMTJMNzYwLTExMlE4MzAtMTEyIDg2Ny41MC0xNzNROTA1LTIzNCA5MDUtMzU0TDkwNS0zNTRROTA1LTQ3NCA4NjcuNTAtNTM2UTgzMC01OTggNzYwLTU5OEw3NjAtNTk4UTY4OS01OTggNjUxLjUwLTUzNlE2MTQtNDc0IDYxNC0zNTRMNjE0LTM1NFE2MTQtMjM0IDY1MS41MC0xNzNRNjg5LTExMiA3NjAtMTEyWiIvPgogICAgPHBhdGggZmlsbD0iIzIwYzk5NyIgZD0iTTEzMDUuOTQgOS4zNkwxMzA1Ljk0IDkuMzZRMTI1Mi4xMiA5LjM2IDEyMTMuMTItMTcuMTZRMTE3NC4xMi00My42OCAxMTUzLjA2LTkyLjA0UTExMzItMTQwLjQwIDExMzItMjA2LjcwTDExMzItMjA2LjcwUTExMzItMjczIDExNTMuMDYtMzIxLjM2UTExNzQuMTItMzY5LjcyIDEyMTMuMTItMzk2LjI0UTEyNTIuMTItNDIyLjc2IDEzMDUuOTQtNDIyLjc2TDEzMDUuOTQtNDIyLjc2UTEzNTEuMTgtNDIyLjc2IDEzODcuMDYtNDAwLjUzUTE0MjIuOTQtMzc4LjMwIDE0MzguNTQtMzQwLjg2TDE0MzguNTQtMzQwLjg2TDE0MzguNTQtNTUzLjgwTDE0OTAuMDItNTUzLjgwTDE0OTAuMDIgMEwxNDQ0Ljc4IDBMMTQ0Mi40NC03Ny4yMlExNDI1LjI4LTM2LjY2IDEzODguMjMtMTMuNjVRMTM1MS4xOCA5LjM2IDEzMDUuOTQgOS4zNlpNMTMxNC41Mi0zOS43OEwxMzE0LjUyLTM5Ljc4UTEzNzMuMDItMzkuNzggMTQwNS43OC04NS40MVExNDM4LjU0LTEzMS4wNCAxNDM4LjU0LTIwNi43MEwxNDM4LjU0LTIwNi43MFExNDM4LjU0LTI4MS41OCAxNDA1Ljc4LTMyNy42MFExMzczLjAyLTM3My42MiAxMzE0LjUyLTM3My42MkwxMzE0LjUyLTM3My42MlExMjU2LjAyLTM3My42MiAxMjIwLjkyLTMyOC43N1ExMTg1LjgyLTI4My45MiAxMTg1LjgyLTIwNi43MEwxMTg1LjgyLTIwNi43MFExMTg1LjgyLTEzMC4yNiAxMjIwLjkyLTg1LjAyUTEyNTYuMDItMzkuNzggMTMxNC41Mi0zOS43OFpNMTc1NS4yMiA5LjM2TDE3NTUuMjIgOS4zNlExNzA4LjQyIDkuMzYgMTY3My4zMi0xNC40M1ExNjM4LjIyLTM4LjIyIDE2MjEuMDYtNzYuNDRMMTYyMS4wNi03Ni40NEwxNjE4LjcyIDBMMTU3My40OCAwTDE1NzMuNDgtNTUzLjgwTDE2MjQuOTYtNTUzLjgwTDE2MjQuOTYtMzQwLjg2UTE2NDAuNTYtMzc0LjQwIDE2NzQuODgtMzk4LjU4UTE3MDkuMjAtNDIyLjc2IDE3NTUuMjItNDIyLjc2TDE3NTUuMjItNDIyLjc2UTE4MDkuMDQtNDIyLjc2IDE4NDguODItMzk2LjI0UTE4ODguNjAtMzY5LjcyIDE5MTAuMDUtMzIxLjM2UTE5MzEuNTAtMjczIDE5MzEuNTAtMjA2LjcwTDE5MzEuNTAtMjA2LjcwUTE5MzEuNTAtMTQwLjQwIDE5MTAuMDUtOTIuMDRRMTg4OC42MC00My42OCAxODQ4LjgyLTE3LjE2UTE4MDkuMDQgOS4zNiAxNzU1LjIyIDkuMzZaTTE3NTIuODgtMzkuNzhMMTc1Mi44OC0zOS43OFExODA5LjgyLTM5Ljc4IDE4NDMuMzYtODUuMDJRMTg3Ni45MC0xMzAuMjYgMTg3Ni45MC0yMDYuNzBMMTg3Ni45MC0yMDYuNzBRMTg3Ni45MC0yODMuOTIgMTg0My43NS0zMjguNzdRMTgxMC42MC0zNzMuNjIgMTc1My42Ni0zNzMuNjJMMTc1My42Ni0zNzMuNjJRMTY5NC4zOC0zNzMuNjIgMTY1OS42Ny0zMjcuOTlRMTYyNC45Ni0yODIuMzYgMTYyNC45Ni0yMDYuNzBMMTYyNC45Ni0yMDYuNzBRMTYyNC45Ni0xMzEuMDQgMTY1OS4yOC04NS40MVExNjkzLjYwLTM5Ljc4IDE3NTIuODgtMzkuNzhaIi8+CiAgPC9nPgo8L3N2Zz4K"
+                            alt=""
+                        /></span>
+                        <div>
+                          <b>10db</b> <small>APP 9:41</small>
+                          <p>Travis has a quick question for you about <b>Trial teams</b>.</p>
+                          <p>
+                            <b>Should trial teams count toward the seat limit?</b><br />Trials let a
+                            team invite people before paying. If they count, a big team hits the
+                            limit on day one.
+                          </p>
+                          <p>
+                            A. No, only paid seats count <i>(recommended)</i><br />B. Yes, every
+                            seat counts
+                          </p>
+                          <p class="mutedx">
+                            The work on this waits for your answer. Reply in this thread with A, B,
+                            or your own words.
+                          </p>
+                        </div>
+                      </div>
+                      <div class="sl-m">
+                        <span class="av p">P</span>
+                        <div>
+                          <b>Priya</b> <small>9:52</small>
+                          <p>A. We don't want trials blocked by limits.</p>
+                        </div>
+                      </div>
+                      <div class="sl-m">
+                        <span class="av"
+                          ><img
+                            src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjEwMCAxMDAgODI0IDgyNCIgd2lkdGg9IjgyNCIgaGVpZ2h0PSI4MjQiPgogIDxkZWZzPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJiZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMCIgeTI9IjEiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMxZjI2MmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMGIwZTEwIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPHJhZGlhbEdyYWRpZW50IGlkPSJnbG93IiBjeD0iMC41IiBjeT0iMC4zOCIgcj0iMC42NSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmZmZmZiIgc3RvcC1vcGFjaXR5PSIwLjA1Ii8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2ZmZmZmZiIgc3RvcC1vcGFjaXR5PSIwIi8+CiAgICA8L3JhZGlhbEdyYWRpZW50PgogICAgPC9kZWZzPgogIDxnPgogICAgPHJlY3QgeD0iMTAwIiB5PSIxMDAiIHdpZHRoPSI4MjQiIGhlaWdodD0iODI0IiByeD0iMTg2IiBmaWxsPSJ1cmwoI2JnKSIvPgogIDwvZz4KICA8cmVjdCB4PSIxMDAiIHk9IjEwMCIgd2lkdGg9IjgyNCIgaGVpZ2h0PSI4MjQiIHJ4PSIxODYiIGZpbGw9InVybCgjZ2xvdykiLz4KICA8cmVjdCB4PSIxMDEiIHk9IjEwMSIgd2lkdGg9IjgyMiIgaGVpZ2h0PSI4MjIiIHJ4PSIxODUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLW9wYWNpdHk9IjAuMDgiIHN0cm9rZS13aWR0aD0iMiIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE5OS45NiA2MjQuNDkpIHNjYWxlKDAuMzE2ODcpIj4KICAgIDxwYXRoIGZpbGw9IiNlZWYyZjMiIGQ9Ik0zNDQgMEwxOTIgMEwxOTItNDY3TDM4LTQ2N0wzOC01NzhMOTktNTc4UTE2NS01NzggMTk0LTYwNi41MFEyMjMtNjM1IDIyMy03MTBMMjIzLTcxMEwzNDQtNzEwTDM0NCAwWk03NjAgMTZMNzYwIDE2UTY2NiAxNiA1OTgtMjlRNTMwLTc0IDQ5My41MC0xNTdRNDU3LTI0MCA0NTctMzU0TDQ1Ny0zNTRRNDU3LTQ2OSA0OTQtNTUyLjUwUTUzMS02MzYgNTk4LjUwLTY4MVE2NjYtNzI2IDc2MC03MjZMNzYwLTcyNlE4NTMtNzI2IDkyMC41MC02ODFROTg4LTYzNiAxMDI1LTU1Mi41MFExMDYyLTQ2OSAxMDYyLTM1NEwxMDYyLTM1NFExMDYyLTI0MCAxMDI1LjUwLTE1N1E5ODktNzQgOTIxLTI5UTg1MyAxNiA3NjAgMTZaTTc2MC0xMTJMNzYwLTExMlE4MzAtMTEyIDg2Ny41MC0xNzNROTA1LTIzNCA5MDUtMzU0TDkwNS0zNTRROTA1LTQ3NCA4NjcuNTAtNTM2UTgzMC01OTggNzYwLTU5OEw3NjAtNTk4UTY4OS01OTggNjUxLjUwLTUzNlE2MTQtNDc0IDYxNC0zNTRMNjE0LTM1NFE2MTQtMjM0IDY1MS41MC0xNzNRNjg5LTExMiA3NjAtMTEyWiIvPgogICAgPHBhdGggZmlsbD0iIzIwYzk5NyIgZD0iTTEzMDUuOTQgOS4zNkwxMzA1Ljk0IDkuMzZRMTI1Mi4xMiA5LjM2IDEyMTMuMTItMTcuMTZRMTE3NC4xMi00My42OCAxMTUzLjA2LTkyLjA0UTExMzItMTQwLjQwIDExMzItMjA2LjcwTDExMzItMjA2LjcwUTExMzItMjczIDExNTMuMDYtMzIxLjM2UTExNzQuMTItMzY5LjcyIDEyMTMuMTItMzk2LjI0UTEyNTIuMTItNDIyLjc2IDEzMDUuOTQtNDIyLjc2TDEzMDUuOTQtNDIyLjc2UTEzNTEuMTgtNDIyLjc2IDEzODcuMDYtNDAwLjUzUTE0MjIuOTQtMzc4LjMwIDE0MzguNTQtMzQwLjg2TDE0MzguNTQtMzQwLjg2TDE0MzguNTQtNTUzLjgwTDE0OTAuMDItNTUzLjgwTDE0OTAuMDIgMEwxNDQ0Ljc4IDBMMTQ0Mi40NC03Ny4yMlExNDI1LjI4LTM2LjY2IDEzODguMjMtMTMuNjVRMTM1MS4xOCA5LjM2IDEzMDUuOTQgOS4zNlpNMTMxNC41Mi0zOS43OEwxMzE0LjUyLTM5Ljc4UTEzNzMuMDItMzkuNzggMTQwNS43OC04NS40MVExNDM4LjU0LTEzMS4wNCAxNDM4LjU0LTIwNi43MEwxNDM4LjU0LTIwNi43MFExNDM4LjU0LTI4MS41OCAxNDA1Ljc4LTMyNy42MFExMzczLjAyLTM3My42MiAxMzE0LjUyLTM3My42MkwxMzE0LjUyLTM3My42MlExMjU2LjAyLTM3My42MiAxMjIwLjkyLTMyOC43N1ExMTg1LjgyLTI4My45MiAxMTg1LjgyLTIwNi43MEwxMTg1LjgyLTIwNi43MFExMTg1LjgyLTEzMC4yNiAxMjIwLjkyLTg1LjAyUTEyNTYuMDItMzkuNzggMTMxNC41Mi0zOS43OFpNMTc1NS4yMiA5LjM2TDE3NTUuMjIgOS4zNlExNzA4LjQyIDkuMzYgMTY3My4zMi0xNC40M1ExNjM4LjIyLTM4LjIyIDE2MjEuMDYtNzYuNDRMMTYyMS4wNi03Ni40NEwxNjE4LjcyIDBMMTU3My40OCAwTDE1NzMuNDgtNTUzLjgwTDE2MjQuOTYtNTUzLjgwTDE2MjQuOTYtMzQwLjg2UTE2NDAuNTYtMzc0LjQwIDE2NzQuODgtMzk4LjU4UTE3MDkuMjAtNDIyLjc2IDE3NTUuMjItNDIyLjc2TDE3NTUuMjItNDIyLjc2UTE4MDkuMDQtNDIyLjc2IDE4NDguODItMzk2LjI0UTE4ODguNjAtMzY5LjcyIDE5MTAuMDUtMzIxLjM2UTE5MzEuNTAtMjczIDE5MzEuNTAtMjA2LjcwTDE5MzEuNTAtMjA2LjcwUTE5MzEuNTAtMTQwLjQwIDE5MTAuMDUtOTIuMDRRMTg4OC42MC00My42OCAxODQ4LjgyLTE3LjE2UTE4MDkuMDQgOS4zNiAxNzU1LjIyIDkuMzZaTTE3NTIuODgtMzkuNzhMMTc1Mi44OC0zOS43OFExODA5LjgyLTM5Ljc4IDE4NDMuMzYtODUuMDJRMTg3Ni45MC0xMzAuMjYgMTg3Ni45MC0yMDYuNzBMMTg3Ni45MC0yMDYuNzBRMTg3Ni45MC0yODMuOTIgMTg0My43NS0zMjguNzdRMTgxMC42MC0zNzMuNjIgMTc1My42Ni0zNzMuNjJMMTc1My42Ni0zNzMuNjJRMTY5NC4zOC0zNzMuNjIgMTY1OS42Ny0zMjcuOTlRMTYyNC45Ni0yODIuMzYgMTYyNC45Ni0yMDYuNzBMMTYyNC45Ni0yMDYuNzBRMTYyNC45Ni0xMzEuMDQgMTY1OS4yOC04NS40MVExNjkzLjYwLTM5Ljc4IDE3NTIuODgtMzkuNzhaIi8+CiAgPC9nPgo8L3N2Zz4K"
+                            alt=""
+                        /></span>
+                        <div>
+                          <b>10db</b> <small>APP 9:52</small>
+                          <p>
+                            Sounds like <b>A</b>: no, only paid seats count. @Priya, ✅ to approve
+                            or reply to change.
+                          </p>
+                          <span class="react">✅ 1</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="stack">
+                    <div class="card app">
+                      <h5>Question routing <em>· orgtools</em></h5>
+                      <div class="route">
+                        <span>Product</span><em>What should it do?</em><b>Mark</b>
+                      </div>
+                      <div class="route">
+                        <span>Business</span><em>Is it allowed? What's the policy?</em><b>Priya</b>
+                      </div>
+                      <div class="route">
+                        <span>Design</span><em>How should it look, feel or read?</em><b>Ana</b>
+                      </div>
+                      <div class="route">
+                        <span>Engineering</span><em>How should it be built?</em><b>You</b>
+                      </div>
+                    </div>
+                    <div class="card app">
+                      <h5>Inbox <em>· Open</em></h5>
+                      <div class="ib">
+                        <span class="k" style="color: var(--blue)">Plan to approve</span
+                        ><span>Trial teams: 3 tasks, Careful</span>
+                      </div>
+                      <div class="ib">
+                        <span class="k" style="color: var(--yellow)">Look</span
+                        ><span>The migration hunk you asked to see</span>
+                      </div>
+                      <div class="ib">
+                        <span class="k" style="color: var(--dim)">Waiting</span
+                        ><span>Question out with Priya</span>
+                      </div>
+                      <small class="sm" style="display: block; margin-top: 8px"
+                        >On your phone too. Cards close themselves when their cause is gone.</small
+                      >
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <!-- RADAR -->
+            <article class="fp" id="p-radar" data-k="radar">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+                  <path d="M15.51 15.56a5 5 0 1 0 -3.51 1.44" />
+                  <path d="M18.832 17.86a9 9 0 1 0 -6.832 3.14" />
+                  <path d="M12 12v9" /></svg
+                >Radar<span class="count">04 / 07</span>
+              </div>
+              <h2>Always learning. And it ends in a task, not a report.</h2>
+              <p>
+                Radar runs research on a schedule: Claude Code and Codex releases, agentic coding
+                practice, your dependencies, your stack. Each run reads your project first, gets
+                told what you've already decided, and <b>reports only what changed for you</b>,
+                citing where it touches your code. Every finding ends at a button.
+              </p>
+              <div class="stage">
+                <div class="shots">
+                  <div class="card app radar">
+                    <div class="rh">
+                      <h5>Dependency watch <em>· weekly, Monday 9:00 · 10db</em></h5>
+                      <span class="badge b-lite">2 to read</span>
+                    </div>
+                    <div class="finding">
+                      <div class="fhead">
+                        <span class="badge b-green">Act</span><b>Pin the Codex CLI version in CI</b>
+                      </div>
+                      <div class="fmeta">Small · High confidence · Reliability</div>
+                      <div class="boxes">
+                        <div>
+                          <em>What changed</em>Two Codex CLI releases this month changed default
+                          flags.
+                        </div>
+                        <div>
+                          <em>Where it touches</em><code>.github/workflows/ci.yml</code> installs
+                          the latest.
+                        </div>
+                        <div><em>If you do it</em>CI only changes when you bump the pin.</div>
+                        <div><em>If you don't</em>A release can turn CI red overnight.</div>
+                      </div>
+                      <div class="fbtns">
+                        <span class="b pri">Make a Task in 10db</span
+                        ><span class="b">Keep as Principle</span
+                        ><span class="b">Not Doing This</span><span class="b">Discuss</span>
+                      </div>
+                    </div>
+                    <div class="finding dimf">
+                      <div class="fhead">
+                        <span class="badge b-lite">Try</span
+                        ><b>React Compiler on the settings pages</b>
+                      </div>
+                      <div class="fmeta">Feature · Medium confidence · Speed</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <ul class="points">
+                <li>
+                  <b>Starters to begin with</b>Claude Code releases, Codex releases, agentic coding
+                  practice, dependency watch, stack best practices, model news.
+                </li>
+                <li>
+                  <b>Grounded</b>An “Act” finding has to cite a primary source the run actually
+                  read, or the report is refused.
+                </li>
+                <li>
+                  <b>Make a Task</b>The task keeps a “Why this exists” trail back to the finding.
+                </li>
+                <li>
+                  <b>Not Doing This</b>Your reason becomes a decision, so Radar doesn't raise it
+                  again until you say when.
+                </li>
+              </ul>
+            </article>
+
+            <!-- WORKBENCH -->
+            <article class="fp" id="p-workbench" data-k="workbench">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
+                  <path d="M14.5 5.5l4 4" />
+                  <path d="M12 8l-5 -5l-4 4l5 5" />
+                  <path d="M7 8l-1.5 1.5" />
+                  <path d="M16 12l5 5l-4 4l-5 -5" />
+                  <path d="M16 17l-1.5 1.5" /></svg
+                >UI Workbench<span class="count">05 / 07</span>
+              </div>
+              <h2>Get the last 20% right, together.</h2>
+              <p>
+                Agents get a UI most of the way. The UI Workbench is where you finish it with them,
+                live. Pick the pages for a pass and each gets its own agent, working in the pass's
+                own copy. <b>Point at the screen</b>: click an element, say what's wrong, and the
+                agent gets the component, its file and line, and a crop.
+              </p>
+              <div class="stage">
+                <div class="card app wb">
+                  <div class="wbq">
+                    <h5>Settings pass</h5>
+                    <div class="wq on">
+                      <b>General</b><span class="badge b-green">Ready · 3 min</span>
+                    </div>
+                    <div class="wq">
+                      <b>Billing</b><span class="badge b-yellow">Asks a question</span>
+                    </div>
+                    <div class="wq"><b>Team</b><span class="badge b-lite">Starting</span></div>
+                    <div class="wq"><b>Profile</b><span class="badge b-lite">Committed</span></div>
+                    <div class="wbtns">
+                      <span class="b pri">Commit</span><span class="b">Open PR</span>
+                    </div>
+                  </div>
+                  <div class="wbmain">
+                    <div class="page">
+                      <div class="pg-h">General</div>
+                      <div class="pg-row">
+                        <span>Workspace name</span><i class="inp">Orgtools</i>
+                      </div>
+                      <div class="pg-row"><span>Time zone</span><i class="inp">Pacific</i></div>
+                      <div class="pg-act">
+                        <span class="pbtn picked">Save changes<em>1</em></span
+                        ><span class="pbtn ghost">Cancel</span>
+                      </div>
+                    </div>
+                    <div class="composer">
+                      <span class="chip"><em>1</em>SaveButton · general-card.tsx:37</span>
+                      <span class="say"
+                        >Make this the primary color, and put Cancel on the left.</span
+                      >
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <ul class="points">
+                <li>
+                  <b>Mark Up Page</b>Opens your running app. Hover outlines an element, click picks
+                  it, and a note and crop become a numbered chip.
+                </li>
+                <li>
+                  <b>One queue</b>Every page's agent reports into one list of what needs you. A
+                  ready page sends a macOS notification.
+                </li>
+              </ul>
+            </article>
+
+            <!-- KNOWLEDGE -->
+            <article class="fp" id="p-knowledge" data-k="knowledge">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7" />
+                  <path
+                    d="M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3"
+                  />
+                  <path d="M9.7 17l4.6 0" /></svg
+                >Knowledge<span class="count">06 / 07</span>
+              </div>
+              <h2>Decide once. Every session knows.</h2>
+              <p>
+                Everyone keeps notes for their agents. 10db keeps
+                <b>principles and decisions as records</b>, each scoped to all projects, one project
+                or one area of the code, with where it came from. The right ones are briefed into
+                every session automatically: rules always, preferences next, then the decisions that
+                bear on the task. An agent checks Knowledge before it asks, so a settled question
+                isn't asked twice.
+              </p>
+              <div class="stage">
+                <div class="shots">
+                  <div class="card app kn">
+                    <div class="kt">
+                      <span class="on">Principles</span><span>Decisions</span
+                      ><span class="sp"></span><span class="b pri">New Principle</span>
+                    </div>
+                    <div class="kr kh">
+                      <span>Principle</span><span>Applies to</span><span>How agents use it</span
+                      ><span>Where it came from</span>
+                    </div>
+                    <div class="kr">
+                      <span>No sleeps in tests. Wait on a condition with a deadline.</span
+                      ><span>All projects</span><span><span class="badge b-blue">Rule</span></span
+                      ><span>You</span>
+                    </div>
+                    <div class="kr">
+                      <span>Money is stored as integer cents.</span><span>Area: billing</span
+                      ><span><span class="badge b-blue">Rule</span></span
+                      ><span>You</span>
+                    </div>
+                    <div class="kr">
+                      <span>Empty states say what to do next.</span><span>10db.app</span
+                      ><span><span class="badge b-violet">Preference</span></span
+                      ><span>Proposed by a lane</span>
+                    </div>
+                    <div class="kr">
+                      <span>Pin the Codex CLI version in CI.</span><span>10db</span
+                      ><span><span class="badge b-blue">Rule</span></span
+                      ><span>Radar</span>
+                    </div>
+                    <div class="kr dec">
+                      <span>Trial seats don't count toward the limit.</span><span>orgtools</span
+                      ><span><span class="badge b-cyan">Decision</span></span
+                      ><span>Priya, in Slack</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <ul class="points">
+                <li>
+                  <b>Granular</b>Scoped to you, a project or an area. A new principle on the same
+                  topic replaces the old one, and nothing is deleted: it's retired, with the reason.
+                </li>
+                <li>
+                  <b>Fed back from the work</b>Slack answers, Inbox answers and Radar calls become
+                  decisions. Lanes can propose principles; you accept or reject them.
+                </li>
+              </ul>
+            </article>
+
+            <!-- EVALS -->
+            <article class="fp" id="p-evals" data-k="evals">
+              <div class="eyebrow">
+                <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 3l6 0" />
+                  <path d="M10 9l4 0" />
+                  <path d="M10 3v6l-4 11a.7 .7 0 0 0 .5 1h11a.7 .7 0 0 0 .5 -1l-4 -11v-6" /></svg
+                >Evals<span class="count">07 / 07</span>
+              </div>
+              <h2>Know when the AI in your product got worse.</h2>
+              <p>
+                If your product calls a model, a prompt tweak can make it worse while every test
+                stays green. Most teams have no eval, or one nobody runs. 10db reads the evals
+                already in your repo, shows each suite against its bar for every model, and
+                <b>finds the AI work that has no eval at all</b>. One click files the task to write
+                one.
+              </p>
+              <div class="stage">
+                <div class="card app ev">
+                  <div class="evt">
+                    <div class="tile">
+                      <b>3</b><span><i style="background: var(--green)"></i>Passing</span>
+                    </div>
+                    <div class="tile">
+                      <b>1</b><span><i style="background: var(--red)"></i>Failing</span>
+                    </div>
+                    <div class="tile">
+                      <b>1</b><span><i style="background: var(--bg2)"></i>Not run yet</span>
+                    </div>
+                    <div class="tile">
+                      <b>2</b><span><i style="background: var(--yellow)"></i>No eval</span>
+                    </div>
+                  </div>
+                  <div class="er">
+                    <div>
+                      <b>Document facts</b
+                      ><small>Bar: the right amount and date from 95% of passages</small>
+                    </div>
+                    <span class="mdl">Sonnet 5.5 · 6/6 gates</span>
+                    <span class="dots"
+                      ><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i
+                      ><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i
+                    ></span>
+                  </div>
+                  <div class="er">
+                    <div>
+                      <b>Reply tone</b><small>Bar: no reply judged rude or off-brand</small>
+                    </div>
+                    <span class="mdl"
+                      ><span style="color: var(--red)">Haiku 5.5 · 4/6 gates</span></span
+                    >
+                    <span class="dots"
+                      ><i class="g"></i><i class="g"></i><i class="r"></i><i class="g"></i
+                      ><i class="r"></i><i class="r"></i><i class="g"></i><i class="r"></i
+                    ></span>
+                  </div>
+                  <div class="er gap">
+                    <div>
+                      <b>Order status replies</b
+                      ><small>No eval yet · found in src/support/status.ts</small>
+                    </div>
+                    <span></span>
+                    <span class="b pri">New Eval</span>
+                  </div>
+                </div>
+              </div>
+              <ul class="points">
+                <li>
+                  <b>Your evals, your bar</b>10db invents no eval format. It reads yours, with cost
+                  and latency per model, and can sweep models for the cheapest that passes.
+                </li>
+                <li>
+                  <b>Tied to the work</b>A task that touches code an eval covers is marked on the
+                  board until the eval has run.
+                </li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing" id="install">
+        <div class="wrap">
+          <h2>Run it on your Mac today.</h2>
+          <p>On the plan you already pay for.</p>
+          <div class="cmd">
+            <code id="cmd"
+              >git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make
+              install-app</code
+            >
+            <button type="button" id="copy">Copy</button>
+          </div>
+          <p class="fine">
+            macOS · needs <code>gh</code> ·
+            <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
+              >Security model</a
+            >
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <span>Open source, Apache-2.0</span>
+        <nav>
+          <a href="https://github.com/travistruett/10db">GitHub</a>
+          <a href="https://travistruett.com">Made by Travis Truett</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var rail = document.getElementById('frail');
+        var items = rail.querySelectorAll('.fr');
+        var panels = document.querySelectorAll('.fp');
+        function setOn(k) {
+          panels.forEach(function (p) {
+            p.classList.toggle('on', p.dataset.k === k);
+          });
+          items.forEach(function (b) {
+            var on = b.dataset.k === k;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-current', on ? 'true' : 'false');
+            if (on && rail.scrollWidth > rail.clientWidth)
+              rail.scrollTo({ left: Math.max(0, b.offsetLeft - 24) });
+          });
+        }
+        function go(k) {
+          var p = document.getElementById('p-' + k);
+          if (p)
+            p.scrollIntoView({
+              behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+              block: 'start',
+            });
+          cur = k;
+          setOn(k);
+        }
+        items.forEach(function (b) {
+          b.addEventListener('click', function () {
+            go(b.dataset.k);
+          });
+        });
+        document.querySelectorAll('.hero .nv').forEach(function (b) {
+          b.addEventListener('click', function () {
+            go(b.dataset.go);
+          });
+        });
+
+        // The rail marks the last panel whose top has passed 40% of the screen, so the first panel
+        // stays marked until the next one actually arrives, whichever way you scroll.
+        var cur = null,
+          ticking = false;
+        function track() {
+          ticking = false;
+          var line = innerHeight * 0.4,
+            k = panels[0].dataset.k;
+          panels.forEach(function (p) {
+            if (p.getBoundingClientRect().top <= line) k = p.dataset.k;
+          });
+          if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4)
+            k = panels[panels.length - 1].dataset.k;
+          if (k !== cur) {
+            cur = k;
+            setOn(k);
+          }
+        }
+        addEventListener(
+          'scroll',
+          function () {
+            if (!ticking) {
+              ticking = true;
+              requestAnimationFrame(track);
+            }
+          },
+          { passive: true },
+        );
+        addEventListener('resize', track);
+        track();
+
+        var seg = document.getElementById('segue');
+        if ('IntersectionObserver' in window) {
+          var io2 = new IntersectionObserver(
+            function (es) {
+              if (es[0].isIntersecting) {
+                seg.classList.add('scene-on');
+                io2.disconnect();
+              }
+            },
+            { threshold: 0.3 },
+          );
+          io2.observe(seg);
+        }
+
+        document.getElementById('copy').addEventListener('click', function () {
+          var btn = this,
+            code = document.getElementById('cmd');
+          var done = function () {
+            btn.textContent = 'Copied';
+            setTimeout(function () {
+              btn.textContent = 'Copy';
+            }, 1600);
+          };
+          var select = function () {
+            var r = document.createRange();
+            r.selectNodeContents(code);
+            var s = getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+            btn.textContent = 'Press ⌘C';
+          };
+          try {
+            navigator.clipboard.writeText(code.textContent).then(done, select);
+          } catch (e) {
+            select();
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

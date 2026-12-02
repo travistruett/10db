@@ -19,6 +19,7 @@ A local macOS control plane that runs Claude Code sessions as a software factory
 | `apps/daemon`          | the TypeScript daemon: the only database writer                         |
 | `apps/desktop`         | the React + Mantine UI and its Tauri 2 shell                            |
 | `apps/router`          | the review router: a Cloudflare Worker and a Durable Object per install |
+| `apps/site`            | the 10db.app website: a static page on a Cloudflare Worker              |
 | `packages/agent-skill` | the `10db-task` agent skill: its files and CLI                          |
 | `packages/contracts`   | zod schemas: the source of API, event and MCP types                     |
 | `packages/db`          | Drizzle schema, migrations, repositories                                |
