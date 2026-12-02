@@ -1,22 +1,32 @@
-# Task 5: startup sweep and unowned paths
+# Task 5: a live session yields by handing off
 
-Read the plan index's Brief and Global Constraints first. Decision: "every changed path … at most one owner" and the
-park paragraph.
+Read the plan index's Brief and Global Constraints first. Decision: the paragraph on a live session.
 
 ## Files
 
-- `apps/daemon/src/runner/lane-park.ts` startup scan; `apps/daemon/src/recovery/recover.ts`.
-- `apps/daemon/src/inbox/` one new notice kind for unowned changed paths in Your folder.
+- `apps/daemon/src/mcp/claim-wait.ts` (`breakDeadlock`), `apps/daemon/src/mcp/claim-deadlock.ts` (the builder's
+  deadlock answer), `apps/daemon/src/runner/runner.ts` (the deadline stop).
 
-## Behaviour (state-table row 11)
+## Interfaces
 
-- At daemon start, after recovery: every unfinished lane run with no active claims whose lane-changed paths are still
-  changed in the folder is parked (`ParkReason` `failed` for FAILED runs, else `taken`). This heals work left by builds
-  before this one (Ampsio today: AMP-144's sources files, AMP-6's plans files).
-- Changed paths `folderOwners` gives to nobody and that match no lane's commits are named once on one project notice
-  ("Files in Your folder no task holds"), with Keep and Put Back answers; nothing is charged to a run for them.
+Calls `folderOwners(db, projectId, paths)`, `owedPark` (`yield` for a queued-behind run), and
+`runner.stop(id, 'stalled')` (`StopReason`).
+
+## Behaviour
+
+- Before yielding, a lane yielder checks whether any changed path in the folder is owned by it under the claims it
+  would give (`changedPaths` + `folderOwners`; git unreadable counts as yes). No → today's yield. Yes → nothing is
+  released; the pair is recorded with `queue: true` whatever the move, and the yield answer tells the agent: commit
+  what it has, call `write_handoff`, end its turn; 10db puts its work aside and starts it again after the other task.
+- The run's next loop meets `queuedBehind` and requeues; the sweep parks it (`yield`) and the other run's poll
+  acquires.
+- Deadline: if the session has not ended `YIELD_HANDOFF_MS` (5 min) after the answer, the daemon stops it with
+  `'stalled'`; the stall path requeues it with claims kept, and the sweep parks it.
+- `task_start_dirt.handedBy` is no longer written for lane runs; old rows are read as before.
 
 ## Tests
 
-- Real-pipeline test: a queued lane run with no claims and its committed file in the folder is parked at start (file
-  out, kept work recorded). Value card: why_new=recovery (core).
+- Extend the existing deadlock-yield test (`mcp/claim-deadlock.test.ts` or `runner/routed-wait.test.ts`, whichever drives
+  `breakDeadlock`) with a lane yielder holding folder work: the answer asks for a hand-off, the contested claim stays
+  held until the park, then moves. Value card: protects=a live session never loses a claim over its files;
+  fails_when=the yield releases before the park; why_new=claims (core); no_claim=the 5-minute deadline.

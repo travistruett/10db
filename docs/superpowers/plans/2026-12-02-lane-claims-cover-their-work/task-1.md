@@ -1,37 +1,59 @@
-# Task 1: one owner function for the shared folder
+# Task 1: the partition, and one owner function
 
-Read the plan index's Brief and Global Constraints first. Decision: "Decision" (the two rules and "every changed path
-in the folder has at most one owner").
+Read the plan index's Brief and Global Constraints first. Decision: "Partition" and "One owner".
 
 ## Files
 
-- New `apps/daemon/src/delivery/folder-owners.ts`, exported from `delivery/index.ts`.
-- `apps/daemon/src/runner/claim-yield.ts` (`claimedChanges`), `apps/daemon/src/runner/lane-take-out.ts` (`theirs`),
-  `apps/daemon/src/runner/gate-foreign-owner.ts`, the watcher's foreign-write holder check (`watcher/watcher.ts`,
-  `withoutCommitted` callers) and the landing's waiting-files check
-  (`decisions/2026-11-28-a-landing-that-waits-on-files-says-who-wrote-them-and-can-save-and-clear-them.md`).
+- New `apps/daemon/src/guard/owning-claim.ts` (+ export from `guard/index.ts`); `guard/judge.ts` (`judgeRelative`).
+- `apps/daemon/src/watcher/strays.ts` (`isClaimed`, so `findClaimed`/`findStrays` follow the partition).
+- New `apps/daemon/src/delivery/folder-owners.ts` (+ export from `delivery/index.ts`).
+- `apps/daemon/src/runner/claim-yield.ts` (`claimedChanges`), `apps/daemon/src/runner/gate-foreign-owner.ts`
+  (`foreignOwner`).
 
-## Interfaces
+## Interfaces (quoted from the index)
 
-Implements `folderOwners` exactly as in the index. An owner is the unfinished run (not DONE or CANCELLED, in the
-project's own folder: `worktreePath === null`) whose active claims cover the path (`findClaimed`). With task 3's
-exclusive coverage at most one run qualifies; if more than one does (work left from before this ships), return the one
-whose lane committed the path's current bytes (`pathsLanesCommitted`), else the earliest claim, and log a warning once
-per path.
+```ts
+export type OwningClaim =
+  | { readonly kind: 'hazards'; readonly names: readonly string[] }
+  | { readonly kind: 'area'; readonly name: string }
+  | { readonly kind: 'none' };
+export function owningClaim(rel: string, project: Pick<ProjectDto, 'areas' | 'hazards'>): OwningClaim;
+export function holdsOwner(
+  rel: string,
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+): boolean;
+export function folderOwners(
+  db: DbReader,
+  projectId: ProjectId,
+  paths: readonly string[],
+): ReadonlyMap<string, WorkstreamId | null>;
+```
 
 ## Behaviour
 
-- `claimedChanges(row)`: the changed paths the folder says `row` owns, less its start dirt (unchanged), less paths equal
-  to its own lane tip (unchanged). Paths owned by another run or by nobody are never `row`'s.
-- Take-out `theirs`: paths `folderOwners` gives to another run. A path owned by nobody is left in the folder and listed
-  in `left`, never taken.
-- `gate-foreign-owner`: the owner is `folderOwners`'s answer for the failing files, any unfinished run, not only one in
-  `CAN_SETTLE` (a queued owner still settles its files when it runs or is parked).
-- Calls `git` once per call for the whole path set (reuse `changedPaths` and the private-index hashing), never per run.
+- `owningClaim` reads `classifyPath`: hazards non-empty → `hazards` (all of them); else `areas[0]` (classifyPath keeps
+  the project's order and puts the catch-all in only when nothing else matched) → `area`; else `none`.
+- Judge: outside a pass, an area path is allowed only when the run holds its owning area. The deny names it:
+  "`<rel>` belongs to area "`src`" (it also matches "`home`"; the first area in the project's list owns a shared
+  file). Call the request_claim tool for area "`src`"." Hazard handling and the pass-page check (`unheldPage`) are
+  unchanged.
+- `isClaimed` (strays): `holdsOwner`, except the whole-project page branch, which stays as it is (passes).
+- `folderOwners`: one `activeClaimLookup`-style read for the project; candidates are runs not DONE or CANCELLED with
+  `worktreePath === null`; a path's owner is the candidate holding its owning claim (every hazard of a `hazards`
+  owner). Hazards split across runs, or `none` → null. No git.
+- `claimedChanges(db, git, row)`: changed paths `folderOwners` gives to `row`, less start dirt, less secrets, less paths
+  equal to its own lane tip (unchanged), less `pathsLanesCommitted` (backstop, unchanged; log once when it removes a
+  path the partition gave to `row`). Its signature is unchanged.
+- `foreignOwner(db, row, foreign)`: the owner is `folderOwners`' answer for the foreign paths; it counts only when its
+  state is in `CAN_SETTLE` (unchanged), so no queued owner can deadlock a gate.
 
 ## Tests
 
-- One unit test of `folderOwners` on a real git repo in a temp dir with a real SQLite store: two runs, overlapping and
-  non-overlapping claims, a path no claim covers. Value card: protects=one owner per changed path; why_new=claims
-  (core).
-- Existing tests that read `claimedChanges`, take-out and gate-foreign-owner stay green unchanged.
+- New pure rule-table test of `owningClaim`: a hazard path, an area path matched by two areas (first wins), the
+  catch-all, a `.git` path (none). Value card: protects=one owning claim per path; fails_when=two areas both own a
+  shared file; why_new=claims (core); no_claim=folder ownership through the database.
+- One wiring test of `folderOwners` on a real SQLite file: two runs holding `src` and `home`, a path both match (owned
+  by the `src` holder), a hazard path whose hazards are split (null). Value card: protects=one owner per changed path;
+  fails_when=the owner ignores area order or a split hazard; why_new=claims (core); no_claim=git's view of changes.
+- Extend an existing case in `guard/judge.test.ts`: a run holding `home` is denied a file `src` owns, with the message.
