@@ -126,7 +126,16 @@ export function OpeningPictures({
         No before picture could be taken of this page.
       </Text>
     );
-  if (fromGoal.length === 0) return <TurnPictures screens={befores} name={name} />;
+  // Named under the picture, where the placeholder's words were, so it reads as the page untouched.
+  if (fromGoal.length === 0)
+    return befores.length === 0 ? null : (
+      <Stack gap={4}>
+        <TurnPictures screens={befores} name={name} />
+        <Text size="xs" c="dimmed">
+          Before any changes
+        </Text>
+      </Stack>
+    );
   return (
     <Stack gap={4}>
       <Text size="xs" c="dimmed">

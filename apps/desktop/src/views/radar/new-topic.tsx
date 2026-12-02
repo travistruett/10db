@@ -6,10 +6,9 @@ import {
   type ResearchTopicId,
   type TopicStarterId,
 } from '@10db/contracts';
-import { Badge, Button, Container, Group, Stack, Text } from '@mantine/core';
-import { IconSparkles } from '@tabler/icons-react';
+import { Badge, Button, Container, Group, Stack, Stepper, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   useDeleteTopic,
   useResearchTopic,
@@ -18,22 +17,36 @@ import {
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ContentWidth } from '../../shell/content-width';
-import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { AskClaude } from './ask-claude-drawer';
 import { PinnedBarPage } from './pinned-bar-page';
 import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
-import { TopicFormFields } from './topic-form';
+import { JudgeFields, WhatFields, WhenFields, WhereFields } from './topic-form';
 import { DraftBar } from './topic-form-bar';
+import {
+  reachableStep,
+  STEP_LABELS,
+  STEP_TITLES,
+  stepAt,
+  stepProblem,
+  TopicStep,
+} from './topic-steps';
+import { TopicAssistant } from './topic-assistant';
+import { SectionLabel } from '../../shell/section-label';
+import { TopicOptions } from './topic-options';
 import { useTopicForm } from './use-topic-form';
 
-const BLANK_INTRO = 'A topic runs on a schedule and reports only what changed since last time.';
+const STEP_INTRO: Record<TopicStep, string> = {
+  [TopicStep.Topic]: 'A topic runs on a schedule and reports only what changed since last time.',
+  [TopicStep.When]: 'When it runs, in your time zone, and on what.',
+  [TopicStep.Where]: 'Where a run looks, and what makes a finding worth acting on.',
+};
 
 /**
- * New Topic: a form of real inputs, saved field by field as a draft. Ask Claude opens an optional side drawer
- * with the draft's conversation; Run Once Now tries the draft and Save Topic schedules it.
+ * New Topic: a stepper over the topic's form, saved field by field as a draft. Help Me Draft opens an optional
+ * side panel with the draft's conversation; Run Once Now tries the draft and Save Topic schedules it, both from the
+ * last step.
  */
 export function NewTopic({
   topicId,
@@ -71,21 +84,55 @@ function Loaded({
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
   const [asking, setAsking] = useState(false);
-  // Ask Claude takes the panel's width while it is open, as Sessions' list folds while a Plan is.
+  const [step, setStep] = useState<TopicStep>(TopicStep.Topic);
+  // The assistant takes the panel's width while it is open, as Sessions' list folds while a Plan is.
   useFoldRadarPanel(asking);
   const [confirming, setConfirming] = useState(false);
   const [runId, setRunId] = useState<ResearchRunId | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const { values } = form;
-  const blank = values.objective.trim() === '' && values.sources.length === 0;
+  const reachable = reachableStep(values);
+  const goTo = (next: TopicStep): void => {
+    if (next <= reachable) setStep(next);
+  };
   const name = values.name.trim();
+  const stepBody = (at: TopicStep): ReactNode => {
+    switch (at) {
+      case TopicStep.Topic:
+        return <WhatFields form={form} projects={projects} />;
+      case TopicStep.When:
+        return (
+          <Stack gap="xl">
+            <WhenFields form={form} />
+            <TopicOptions form={form} />
+          </Stack>
+        );
+      case TopicStep.Where:
+        return (
+          <Stack gap="xl">
+            <WhereFields form={form} />
+            <Stack gap="md">
+              <SectionLabel>How to judge it</SectionLabel>
+              <JudgeFields form={form} />
+            </Stack>
+          </Stack>
+        );
+    }
+  };
 
   return (
     <PinnedBarPage
       bar={
         <DraftBar
           form={form}
-          createdAt={topic.createdAt}
+          step={step}
+          nextProblem={stepProblem(step, values)}
+          onBack={() => {
+            setStep(stepAt(step - 1));
+          }}
+          onNext={() => {
+            goTo(stepAt(step + 1));
+          }}
           runError={run.error?.message ?? null}
           saveError={save.error?.message ?? null}
           running={run.isPending}
@@ -122,13 +169,13 @@ function Loaded({
         />
       }
       aside={{
-        title: 'Ask Claude',
-        closeLabel: 'Close Ask Claude',
+        title: 'Help Me Draft',
+        closeLabel: 'Close Help',
         opened: asking,
         onClose: () => {
           setAsking(false);
         },
-        content: <AskClaude topic={topic} />,
+        content: <TopicAssistant topic={topic} projects={projects} />,
       }}
     >
       <TitleRow
@@ -140,54 +187,40 @@ function Loaded({
         }
       />
       <Stack gap="lg">
-        <PageIntro
+        <Stepper
+          active={step}
+          size="sm"
+          iconSize={26}
+          onStepClick={(next) => {
+            goTo(stepAt(next));
+          }}
+        >
+          {STEP_LABELS.map((label, index) => (
+            <Stepper.Step key={label} label={label} allowStepSelect={index <= reachable} />
+          ))}
+        </Stepper>
+        <StepHeader
+          title={STEP_TITLES[step]}
           description={
-            starter === undefined
-              ? BLANK_INTRO
-              : `From the ${TOPIC_STARTER_NAMES[starter]} starter. Change anything, then save.`
+            step === TopicStep.Topic && starter !== undefined
+              ? `From the ${TOPIC_STARTER_NAMES[starter]} starter. Change anything, then save.`
+              : STEP_INTRO[step]
           }
-          actions={
-            <Button
-              variant="default"
-              size="sm"
-              leftSection={
-                <IconSparkles size={14} stroke={1.5} color="var(--mantine-primary-color-filled)" />
-              }
-              onClick={() => {
-                setAsking(true);
-              }}
-            >
-              Ask Claude
-            </Button>
+          action={
+            step === TopicStep.Topic && !asking ? (
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  setAsking(true);
+                }}
+              >
+                Help Me Draft
+              </Button>
+            ) : null
           }
         />
-        {blank ? (
-          <Group
-            wrap="nowrap"
-            gap="sm"
-            p="sm"
-            style={{
-              border: '1px solid var(--mantine-color-default-border)',
-              borderRadius: 'var(--mantine-radius-md)',
-            }}
-          >
-            <IconSparkles size={16} stroke={1.5} color="var(--mantine-primary-color-filled)" />
-            <Text size="sm" style={{ flex: 1 }}>
-              Know what you want to stay on top of, but not where to look? Claude can draft the
-              sources and measures with you.
-            </Text>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => {
-                setAsking(true);
-              }}
-            >
-              Draft with Claude
-            </Button>
-          </Group>
-        ) : null}
-        <TopicFormFields form={form} projects={projects} />
+        {stepBody(step)}
       </Stack>
       <RunOnceDrawer
         runId={reportOpen ? runId : null}
@@ -218,5 +251,30 @@ function Loaded({
         The draft and its conversation are removed. Nothing has been scheduled.
       </ConfirmModal>
     </PinnedBarPage>
+  );
+}
+
+/** A step's name and one dim line, with the step's own action at the right. */
+function StepHeader({
+  title,
+  description,
+  action,
+}: {
+  readonly title: string;
+  readonly description: string;
+  readonly action: ReactNode;
+}) {
+  return (
+    <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
+      <Stack gap={2} miw={0}>
+        <Text fz={16} fw={600} c="var(--mantine-color-bright)">
+          {title}
+        </Text>
+        <Text size="sm" c="dimmed">
+          {description}
+        </Text>
+      </Stack>
+      {action}
+    </Group>
   );
 }

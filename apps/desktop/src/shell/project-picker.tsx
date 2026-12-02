@@ -1,22 +1,65 @@
 import type { ProjectViewDto } from '@10db/contracts';
 import { Box, Checkbox, Combobox, Group, InputBase, Text, useCombobox } from '@mantine/core';
-import { IconChevronDown } from '@tabler/icons-react';
+import { IconChevronDown, IconStack2 } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import {
-  ALL_PROJECTS,
-  pickChecked,
-  whereFindingsGo,
-  type CheckedAgainst,
-} from '../views/radar/check-against';
+import { ALL_PROJECTS, pickChecked, type CheckedAgainst } from '../views/radar/check-against';
 import { ProjectTile } from './project-tile';
 import classes from './rail.module.css';
 
 /** A home-relative path reads shorter, and the home folder is the same on every row. */
 export const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/u, '~');
 
+/** All projects' mark: a project tile's size, so every name in the dropdown lines up. */
+const ROW_TILE = 24;
+
 /**
- * The inside of a project dropdown: a "Find a project" search, then a row per project (its tile, name and path),
- * then an optional footer. It sits inside a `Combobox.Dropdown`, whose store the caller owns; closing the
+ * A row's tick. With `onToggle` a press on it adds or drops the row without picking it alone, and the dropdown
+ * stays open; without, it only shows the row's state and a press goes to the row.
+ */
+function Tick({
+  checked,
+  label,
+  value,
+  onToggle,
+}: {
+  readonly checked: boolean;
+  readonly label: string;
+  readonly value: string;
+  readonly onToggle: ((value: string) => void) | undefined;
+}) {
+  if (onToggle === undefined)
+    return (
+      <Checkbox
+        checked={checked}
+        readOnly
+        tabIndex={-1}
+        aria-hidden
+        style={{ pointerEvents: 'none' }}
+      />
+    );
+  return (
+    <Checkbox
+      checked={checked}
+      readOnly
+      tabIndex={-1}
+      aria-label={checked ? `Drop ${label}` : `Add ${label}`}
+      // The option picks on its own press: the tick's press stops here so it only adds or drops.
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle(value);
+      }}
+      styles={{ input: { cursor: 'pointer' } }}
+    />
+  );
+}
+
+/**
+ * The inside of a project dropdown: a "Find a project" search, then a row per project (its tile, its name and,
+ * unless `paths` is off, its path), then an optional footer. It sits inside a `Combobox.Dropdown`, whose store the caller owns; closing the
  * dropdown unmounts it, so the search starts empty each time.
  */
 export function ProjectPickerBody({
@@ -26,6 +69,8 @@ export function ProjectPickerBody({
   firstRow,
   rowTrail,
   footer,
+  paths = true,
+  onToggle,
 }: {
   readonly projects: readonly ProjectViewDto[];
   /** Whether a row is the current pick: tinted, or ticked when `checkboxes` is on. */
@@ -36,6 +81,10 @@ export function ProjectPickerBody({
   /** Something at the end of a project's row, e.g. a gear. */
   readonly rowTrail?: (project: ProjectViewDto) => ReactNode;
   readonly footer?: ReactNode;
+  /** Each project's folder under its name; a short list the builder knows by name reads better without. */
+  readonly paths?: boolean;
+  /** With `checkboxes`: a press on a row's tick adds or drops it, where a press on the row picks only it. */
+  readonly onToggle?: (value: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -67,19 +116,40 @@ export function ProjectPickerBody({
               >
                 <Group gap="sm" wrap="nowrap">
                   {checkboxes ? (
-                    <Checkbox
+                    <Tick
                       checked={isActive(first.value)}
-                      readOnly
-                      tabIndex={-1}
-                      aria-hidden
-                      style={{ pointerEvents: 'none' }}
+                      label={first.label}
+                      value={first.value}
+                      onToggle={onToggle}
                     />
                   ) : null}
+                  <Box
+                    w={ROW_TILE}
+                    h={ROW_TILE}
+                    style={{
+                      display: 'grid',
+                      placeItems: 'center',
+                      borderRadius: 6,
+                      background: 'var(--mantine-color-default-hover)',
+                      flex: 'none',
+                    }}
+                    aria-hidden
+                  >
+                    <IconStack2 size={14} stroke={1.5} />
+                  </Box>
                   <Text size="sm" fw={500}>
                     {first.label}
                   </Text>
                 </Group>
               </Combobox.Option>
+            ) : null}
+            {first !== undefined && shown.length > 0 ? (
+              <Box
+                my={4}
+                mx="xs"
+                style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
+                aria-hidden
+              />
             ) : null}
             {shown.map((p) => (
               <Combobox.Option
@@ -90,22 +160,23 @@ export function ProjectPickerBody({
               >
                 <Group gap="sm" wrap="nowrap">
                   {checkboxes ? (
-                    <Checkbox
+                    <Tick
                       checked={isActive(p.id)}
-                      readOnly
-                      tabIndex={-1}
-                      aria-hidden
-                      style={{ pointerEvents: 'none' }}
+                      label={p.name}
+                      value={p.id}
+                      onToggle={onToggle}
                     />
                   ) : null}
                   <ProjectTile name={p.name} projectId={p.id} />
                   <Box flex={1} miw={0}>
-                    <Text size="sm" fw={500}>
+                    <Text size="sm" fw={500} truncate>
                       {p.name}
                     </Text>
-                    <Text size="xs" c="dimmed" ff="monospace" truncate>
-                      {tildePath(p.repoPath)}
-                    </Text>
+                    {paths ? (
+                      <Text size="xs" c="dimmed" ff="monospace" truncate>
+                        {tildePath(p.repoPath)}
+                      </Text>
+                    ) : null}
                   </Box>
                   {rowTrail?.(p)}
                 </Group>
@@ -119,11 +190,14 @@ export function ProjectPickerBody({
   );
 }
 
+/** The field's width: room for a long project name, and the same whichever is picked. */
+const FIELD_WIDTH = 220;
+
 /**
  * A form's project field: what is checked as a button the height of an input (the tiles of the picked projects,
- * then "10db", "2 projects" or "All projects"), over a multi-select dropdown with All
- * projects first. The rules are `check-against.ts`'s, and the field never goes empty: unticking the last one
- * keeps it.
+ * then "10db", "2 projects" or "All projects"), over a dropdown with All projects first. A press on a row picks
+ * only that one and closes; a press on its tick adds it to the others. The rules are `check-against.ts`'s, and
+ * the field never goes empty: dropping the last one keeps it.
  */
 export function ProjectsField({
   projects,
@@ -131,6 +205,7 @@ export function ProjectsField({
   onChange,
   onCard = false,
   ariaLabel = 'Projects',
+  width = FIELD_WIDTH,
   onBlur,
 }: {
   readonly projects: readonly ProjectViewDto[];
@@ -139,6 +214,8 @@ export function ProjectsField({
   /** On a card of the input's own colour, the button takes the page's colour so its edge still shows. */
   readonly onCard?: boolean;
   readonly ariaLabel?: string;
+  /** A set width, so the field doesn't grow and shrink with the name it shows; null lets a form's column set it. */
+  readonly width?: number | null;
   readonly onBlur?: () => void;
 }) {
   const combobox = useCombobox({
@@ -166,19 +243,15 @@ export function ProjectsField({
       width={320}
       position="bottom-start"
       onOptionSubmit={(next) => {
-        const before = value;
-        const toggled = before.includes(next)
-          ? before.filter((v) => v !== next)
-          : [...before, next];
-        const after = pickChecked(before, toggled);
-        // The field never goes empty: unticking the last project keeps it.
-        if (after.length > 0) onChange(after);
+        onChange([next]);
+        combobox.closeDropdown();
       }}
     >
       <Combobox.Target targetType="button">
         <InputBase
           component="button"
           type="button"
+          {...(width === null ? {} : { w: width })}
           size="sm"
           {...(onCard ? { styles: { input: { background: 'var(--mantine-color-body)' } } } : {})}
           pointer
@@ -205,13 +278,15 @@ export function ProjectsField({
           checkboxes
           isActive={(v) => value.includes(v)}
           firstRow={{ value: ALL_PROJECTS, label: 'All projects' }}
-          footer={
-            <Combobox.Footer p="sm">
-              <Text size="xs" c="dimmed">
-                {whereFindingsGo(value, projects)}
-              </Text>
-            </Combobox.Footer>
-          }
+          paths={false}
+          onToggle={(next) => {
+            const toggled = value.includes(next)
+              ? value.filter((v) => v !== next)
+              : [...value, next];
+            const after = pickChecked(value, toggled);
+            // The field never goes empty: dropping the last one keeps it.
+            if (after.length > 0) onChange(after);
+          }}
         />
       </Combobox.Dropdown>
     </Combobox>

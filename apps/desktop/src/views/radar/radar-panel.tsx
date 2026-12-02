@@ -7,25 +7,42 @@ import type {
   ResearchTopicId,
 } from '@10db/contracts';
 import { ResearchRunState, TopicEvery, TopicState } from '@10db/contracts';
-import { ActionIcon, Box, Text, Tooltip } from '@mantine/core';
+import { Box, Text } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconClock, IconPlayerPause, IconPlus, IconTag } from '@tabler/icons-react';
+import {
+  IconAlertTriangle,
+  IconClock,
+  IconPlayerPause,
+  IconSearch,
+  IconTag,
+} from '@tabler/icons-react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRadarSearch, useTopicNames } from '../../daemon/radar-topic-queries';
 import { RADAR_COLLAPSED_KEY, readCollapsed, writeCollapsed } from '../../shell/collapsed-projects';
 import { CountBadge, CountTone } from '../../shell/count-badge';
-import { CREATE_SLOT_CLASS } from '../../shell/create-button';
 import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
+import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
-import { fromNow, useNow } from '../../shell/relative';
+import { useNow } from '../../shell/relative';
 import classes from './radar-panel.module.css';
 import { runsNamed } from './run-names';
 import { runLabel } from './run-label';
-import { isReadyToRead } from './run-words';
+import { isReadyToRead, shortDate } from './run-words';
 import { useSeenReports } from './seen-reports';
+import { StarterMenuItems } from './starter-topics';
 import { topicName } from './topic-words';
+
+/** "now", "8m", "3h", "2d" or "Dec 1": a row's age, short enough to leave its name the room. */
+function shortAge(at: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${String(minutes)}m`;
+  if (minutes < 24 * 60) return `${String(Math.floor(minutes / 60))}h`;
+  if (minutes < 7 * 24 * 60) return `${String(Math.floor(minutes / (24 * 60)))}d`;
+  return shortDate(at);
+}
 
 /** A project's folder shows this many one-off checks before Show All. */
 const ONE_OFFS_SHOWN = 5;
@@ -50,6 +67,7 @@ function RunRow({
         ? 'failed'
         : null;
   const name = runLabel(run, useTopicNames());
+  const Icon = mark === 'failed' ? IconAlertTriangle : IconSearch;
   return (
     <Link
       to="/radar/runs/$runId"
@@ -58,11 +76,23 @@ function RunRow({
       {...(selected ? { 'aria-current': 'page' as const } : {})}
       title={name}
     >
-      {mark === null ? null : <span className={classes['mark']} data-state={mark} aria-hidden />}
+      {mark === 'running' ? (
+        <span className={classes['icon']} aria-hidden>
+          <span className={classes['mark']} data-state={mark} />
+        </span>
+      ) : (
+        <span
+          className={classes['icon']}
+          {...(mark === 'failed' ? { 'data-failed': '' } : {})}
+          aria-hidden
+        >
+          <Icon size={14} stroke={1.5} />
+        </span>
+      )}
       <span className={classes['name']} {...(fresh ? { 'data-new': '' } : {})}>
         {name}
       </span>
-      <span className={classes['age']}>{fromNow(run.startedAt, now).replace(' ago', '')}</span>
+      <span className={classes['age']}>{shortAge(run.startedAt, now)}</span>
     </Link>
   );
 }
@@ -122,8 +152,9 @@ function runProject(run: ResearchRunDto): ProjectId | null {
 }
 
 /**
- * Radar's panel: Home, then a folder per project as Sessions has (Across projects first, when it has any), each
- * holding its topics and its one-off checks. The page follows the rail's project; the panel lists them all.
+ * Radar's panel: the bar's New Topic, search and Home, then a folder per project that has work, as Sessions has
+ * (Across projects first, when it has any), each holding its topics (a clock or a tag) and then its one-off
+ * checks (a magnifier). The page follows the rail's project; the panel lists them all.
  */
 export function RadarPanel({
   runs,
@@ -196,10 +227,9 @@ export function RadarPanel({
     label: string,
     folderTopics: readonly ResearchTopicDto[],
     folderRuns: readonly ResearchRunDto[],
-    createIn: ProjectId | undefined,
   ): ReactNode => {
-    // A search shows the folders that match; an empty folder has nothing to match.
-    if (q !== '' && folderTopics.length === 0 && folderRuns.length === 0) return null;
+    // A project with no topics and no checks has no folder: New Topic in the bar makes one.
+    if (folderTopics.length === 0 && folderRuns.length === 0) return null;
     const open = !collapsed.has(key);
     const all = expanded.has(key);
     const shownRuns = all ? folderRuns : folderRuns.slice(0, ONE_OFFS_SHOWN);
@@ -214,20 +244,6 @@ export function RadarPanel({
         />
         {open ? (
           <>
-            {createIn === undefined || q !== '' ? null : (
-              <button
-                type="button"
-                className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''} ${classes['create'] ?? ''} ${CREATE_SLOT_CLASS}`}
-                onClick={() => {
-                  newTopic(createIn);
-                }}
-              >
-                <span className={classes['icon']} aria-hidden>
-                  <IconPlus size={14} stroke={1.5} />
-                </span>
-                <span className={classes['name']}>New Topic</span>
-              </button>
-            )}
             {folderTopics.map((topic) => (
               <TopicRow
                 key={topic.id}
@@ -238,7 +254,6 @@ export function RadarPanel({
             ))}
             {folderRuns.length === 0 ? null : (
               <>
-                <div className={classes['label']}>One-off checks</div>
                 {shownRuns.map((run) => (
                   <RunRow
                     key={run.id}
@@ -290,29 +305,12 @@ export function RadarPanel({
       project.name,
       shownTopics.filter((t) => onlyProjectOf(t.projects) === project.id),
       oneOffs.filter((run) => runProject(run) === project.id),
-      project.id,
     ),
   );
   const nothing =
     q !== '' && shownTopics.length === 0 && oneOffs.length === 0 && matches.length === 0;
   return (
-    <Panel
-      section="radar"
-      title="Radar"
-      controls={
-        <Tooltip label="New Topic" openDelay={500}>
-          <ActionIcon
-            variant="subtle"
-            aria-label="New Topic"
-            onClick={() => {
-              newTopic(railProject);
-            }}
-          >
-            <IconPlus size={16} stroke={1.5} />
-          </ActionIcon>
-        </Tooltip>
-      }
-    >
+    <Panel section="radar" title="Radar">
       <Box
         component="nav"
         aria-label="Radar panel"
@@ -320,6 +318,20 @@ export function RadarPanel({
           if (event.target instanceof Element && event.target.closest('a') !== null) onPicked();
         }}
       >
+        <PanelActions
+          create={
+            <PanelCreate
+              hint="A topic Radar checks on a rhythm"
+              onClick={() => {
+                newTopic(railProject);
+              }}
+            >
+              New Topic
+            </PanelCreate>
+          }
+          menuLabel="Start from a starter topic"
+          menu={<StarterMenuItems project={railProject} onPicked={onPicked} />}
+        />
         <Box pt={4} pb={8}>
           <PanelSearch
             aria-label="Search Radar"
@@ -349,11 +361,11 @@ export function RadarPanel({
         </Link>
         {acrossTopics.length === 0 && acrossRuns.length === 0
           ? null
-          : folder(ACROSS, 'Across projects', acrossTopics, acrossRuns, undefined)}
+          : folder(ACROSS, 'Across projects', acrossTopics, acrossRuns)}
         {folders}
         {archivedTopics.length === 0 && archivedRuns.length === 0
           ? null
-          : folder('archived', 'Archived projects', archivedTopics, archivedRuns, undefined)}
+          : folder('archived', 'Archived projects', archivedTopics, archivedRuns)}
         {matches.length === 0 ? null : (
           <>
             <div className={classes['group']}>In reports</div>

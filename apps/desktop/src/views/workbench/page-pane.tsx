@@ -175,7 +175,7 @@ export function PagePane(props: PagePaneProps) {
           header ?? (
             <Group
               px="md"
-              py="sm"
+              pb="sm"
               gap="xs"
               justify={panelShown ? 'flex-end' : 'space-between'}
               wrap="wrap"

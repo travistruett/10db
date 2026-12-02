@@ -1,16 +1,23 @@
-import type { ResearchTopicDto } from '@10db/contracts';
+import type { ProjectViewDto, ResearchTopicDto } from '@10db/contracts';
 import { Alert, Button, Stack } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { useOpenChats } from '../../daemon/chat-queries';
 import { useStartTopicConversation } from '../../daemon/radar-topic-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { conversationProject, useAssistantName } from './assistant-name';
 import { TopicConversation } from './topic-conversation';
 
 /**
- * What Ask Claude holds: the draft's optional conversation. It is mounted only while the panel is open, and the
+ * What the assistant's panel holds: the draft's optional conversation. It is mounted only while the panel is open, and the
  * conversation starts the first time it is; closing the panel keeps it.
  */
-export function AskClaude({ topic }: { readonly topic: ResearchTopicDto }) {
+export function TopicAssistant({
+  topic,
+  projects,
+}: {
+  readonly topic: ResearchTopicDto;
+  readonly projects: readonly ProjectViewDto[];
+}) {
   const start = useStartTopicConversation(topic.id);
   const chats = useOpenChats();
   const [attempt, setAttempt] = useState(0);
@@ -25,10 +32,15 @@ export function AskClaude({ topic }: { readonly topic: ResearchTopicDto }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsStart, attempt]);
   const chat = chats.data?.find((c) => c.id === topic.chatId) ?? null;
+  // Once the conversation exists its own project names its agent, whatever the topic's projects become since.
+  const assistant = useAssistantName(
+    chat?.projectId ?? conversationProject(topic.projects, projects),
+    projects,
+  );
   return (
     <>
       {chat !== null ? (
-        <TopicConversation chat={chat} />
+        <TopicConversation chat={chat} assistant={assistant} />
       ) : start.isError ? (
         <Stack p="md" gap="sm">
           <Alert color="red" title="Couldn't start the conversation">
