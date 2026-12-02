@@ -6,6 +6,8 @@ import {
   listReachSearch,
   Rigor,
   TaskId,
+  WorkstreamDto,
+  WorkstreamId,
   type ListReach,
 } from '@10db/contracts';
 import { z } from 'zod';
@@ -196,6 +198,11 @@ function taskId(id: string | undefined, usage: string): string {
 
 function batchId(id: string | undefined, usage: string): string {
   if (!id || !BatchId.safeParse(id).success) throw new TendbError(`usage: ${usage} (bat_…)`);
+  return id;
+}
+
+function workstreamId(id: string | undefined, usage: string): string {
+  if (!id || !WorkstreamId.safeParse(id).success) throw new TendbError(`usage: ${usage} (ws_…)`);
   return id;
 }
 
@@ -568,6 +575,13 @@ const close: Command = async ([raw], deps) => {
   deps.out(`Closed ${task.id} "${task.title}" (${task.status ?? ''}).`);
 };
 
+/** Stops a queued or running run, as the window's Cancel does. */
+const cancel: Command = async ([raw], deps) => {
+  const id = workstreamId(raw, 'cancel <workstreamId>');
+  const run = await call(deps, 'POST', `/workstreams/${id}/cancel`, WorkstreamDto);
+  deps.out(`Cancelled ${run.id} for ${run.taskId} "${run.taskTitle}" (${run.state}).`);
+};
+
 const joinBatch: Command = async ([rawTask, rawBatch], deps) => {
   const id = taskId(rawTask, 'join <taskId> <batchId>');
   const batch = batchId(rawBatch, 'join <taskId> <batchId>');
@@ -804,6 +818,7 @@ const COMMANDS: Record<string, Command> = {
   ship,
   abandon,
   close,
+  cancel,
   join: joinBatch,
   next: runNext,
   hold,
@@ -815,7 +830,7 @@ const COMMANDS: Record<string, Command> = {
 };
 
 const USAGE =
-  'usage: node tendb.mjs context|project|areas|create|goal|plan-import|knowledge|decision|principle|supersede|edit|remove|start|move|inbox|answer|ship|abandon|close|join|next|hazards|evals|goals ... (commands and arguments: SKILL.md beside this file)';
+  'usage: node tendb.mjs context|project|areas|create|goal|plan-import|knowledge|decision|principle|supersede|edit|remove|start|move|inbox|answer|ship|abandon|close|cancel|join|next|hazards|evals|goals ... (commands and arguments: SKILL.md beside this file)';
 
 /** Runs one command line, as `node tendb.mjs <argv>` does. */
 export async function runCommand(argv: readonly string[], deps: CommandDeps): Promise<void> {
