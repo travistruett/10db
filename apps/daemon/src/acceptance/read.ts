@@ -139,11 +139,20 @@ function unprovableByPattern(criterion: string): CriterionStanding | undefined {
     : undefined;
 }
 
+/**
+ * Whether a criterion is never a card: one left to the pull request's checks or to later, or one only the builder
+ * can try. Those become a deferred notice or a checklist step, so no product call is asked about them.
+ */
+export function builderOnlyOrDeferred(criterion: string): boolean {
+  return deferredProof(criterion) !== null || proofNeedsHands(criterion) !== null;
+}
+
 function productStanding(
   product: Probabilities,
   criterion: string,
   floor: number,
 ): CriterionStanding | undefined {
+  if (builderOnlyOrDeferred(criterion)) return undefined;
   const p = product?.[criterion];
   return p !== undefined && p >= floor ? CriterionStanding.ProductCall : undefined;
 }

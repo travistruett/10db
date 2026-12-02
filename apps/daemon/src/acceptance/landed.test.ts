@@ -14,6 +14,7 @@ import {
   createTestStore,
   followUpChainOf,
   getTask,
+  insertAcceptanceFollowUp,
   insertEvidence,
   insertInboxItem,
   insertTask,
@@ -82,7 +83,12 @@ function noop(): void {
 }
 
 /** A run delivered in place that finished, whose acceptance check left the lane-provable criterion not met. */
-function landRun(taskId: TaskId, criterion: string, others: string[] = []): WorkstreamId {
+function landRun(
+  taskId: TaskId,
+  criterion: string,
+  others: string[] = [],
+  sentBack = false,
+): WorkstreamId {
   const run = base.write((ctx) =>
     insertWorkstream(ctx, taskId, {
       batchId: null,
@@ -95,7 +101,7 @@ function landRun(taskId: TaskId, criterion: string, others: string[] = []): Work
       ...others.map((c) => ({ criterion: c, verdict: AcceptanceVerdict.Unclear, note: 'unclear' })),
     ],
     unasked: null,
-    sentBack: false,
+    sentBack,
     reviewFollows: false,
     tryIt: false,
   };
@@ -161,6 +167,8 @@ describe('the sweep of changes that landed', () => {
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
     expect(card?.title).toContain(LANE);
+    // The card says what was found, not only the check's words.
+    expect(card?.body).toContain(`- ${LANE}: not met`);
 
     // A run an older acceptance card already handled gets nothing.
     const old = base.write((ctx) =>
@@ -218,5 +226,44 @@ describe('the sweep of changes that landed', () => {
     for (const id of chain().slice(0, 3))
       expect(getTask(state.db, id).acceptanceCriteria).not.toContain(LANE);
     expect(getTask(state.db, task.id).acceptanceCriteria).toEqual([HANDS]);
+  });
+
+  it('still files a fix for a landed run whose last acceptance read was a send-back', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    const run = landRun(task.id, LANE, [], true);
+    expect(sweep(run)).toEqual({ steps: 0, followUps: 1, cards: 0 });
+    expect(followUpChainOf(state.db, task.id)).toHaveLength(2);
+  });
+
+  it('counts fix tasks along the whole chain, so a follow-up another path filed gets no extra fix', () => {
+    const project = seedProject(base);
+    const task = base.write((ctx) =>
+      insertTask(ctx, project.id, {
+        title: 'Answer 404',
+        acceptanceCriteria: [LANE],
+        areas: ['api'],
+      }),
+    ).value;
+    const chain = () => followUpChainOf(state.db, task.id);
+    const at = (index: number): TaskId => {
+      const id = chain()[index];
+      if (id === undefined) throw new Error(`no task at ${String(index)} of the chain`);
+      return id;
+    };
+    expect(sweep(landRun(task.id, LANE))).toMatchObject({ followUps: 1 });
+    expect(sweep(landRun(at(1), LANE))).toMatchObject({ followUps: 1 });
+    // The builder's Change It on the last fix files a follow-up the sweep did not; it starts no new fix budget.
+    const changeIt = base.write((ctx) =>
+      insertAcceptanceFollowUp(ctx, at(2), { criteria: [LANE], note: 'Change it.' }),
+    ).value;
+    expect(sweep(landRun(changeIt.id, LANE))).toEqual({ steps: 0, followUps: 0, cards: 1 });
+    expect(chain()).toHaveLength(4);
   });
 });

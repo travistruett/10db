@@ -194,15 +194,6 @@ test('a product call reads as the builder’s call, and an unproven out of moves
         projectId,
         title,
         body: 'Seeded for the product-call check.',
-        options: [
-          { label: 'accept', description: 'It is right as it is: the work stays' },
-          { label: 'drop', description: 'This is not needed: the task stops asking for it' },
-          {
-            label: 'send_back',
-            description: 'It needs a change: files a follow-up task with your note',
-            needsNote: true,
-          },
-        ],
         productCall: true,
         acceptance: {
           criteria: [

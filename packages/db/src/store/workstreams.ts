@@ -47,6 +47,7 @@ import {
   like,
   notExists,
   or,
+  sql,
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -556,6 +557,29 @@ export function latestDoneWorkstream(db: DbReader, taskId: TaskId): WorkstreamRo
     .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
     .limit(1)
     .get();
+}
+
+/**
+ * When the run first became Done: the time of its first state change to Done, or null when it has none (a row
+ * written before state changes were recorded). Later patches to the row never move it.
+ */
+export function workstreamDoneAt(db: DbReader, id: WorkstreamId): string | null {
+  return (
+    db
+      .select({ at: schema.events.at })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.entityType, 'workstream'),
+          eq(schema.events.entityId, id),
+          eq(schema.events.type, EventType.WorkstreamChanged),
+          sql`json_extract(${schema.events.data}, '$.to') = ${WorkstreamState.Done}`,
+        ),
+      )
+      .orderBy(asc(schema.events.seq))
+      .limit(1)
+      .get()?.at ?? null
+  );
 }
 
 function checkFence(row: WorkstreamRow, fence: number | null): void {

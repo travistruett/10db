@@ -4,6 +4,7 @@ import {
   builderOwnsOf,
   EvidenceKind,
   InboxAnswerRefused,
+  type AcceptanceCriterionResult,
   InboxKind,
   PullRequestState,
   TaskStatus,
@@ -81,21 +82,27 @@ function handledByOldCards(db: DbReader, workstreamId: WorkstreamId): boolean {
 }
 
 /**
- * The criteria the run's last acceptance check left unproven that a session could still prove: the task still
- * names them and the builder has not accepted them. Empty for a run with no such check, one it sent back, or one
- * stored before the check recorded whether a Review followed, which the card it raised then acted on.
+ * The results the run's last acceptance check left unproven that a session could still prove: the task still
+ * names them and the builder has not accepted them. Empty for a run with no such check, or one stored before the
+ * check recorded whether a Review followed, which the card it raised then acted on.
+ *
+ * A newest row that sent the run back holds the results of the pass that sent it back. A run that landed with a
+ * send-back as its last read had no later pass write one (the judge was off), so those results still stand.
  */
-function openUnprovenCriteria(db: DbReader, workstreamId: WorkstreamId): string[] {
+function openUnprovenResults(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+): AcceptanceCriterionResult[] {
   const evidence = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
   if (evidence?.kind !== EvidenceKind.Acceptance || evidence.detail === null) return [];
   const read = evidence.detail;
-  if (read.sentBack || read.reviewFollows === null) return [];
+  if (!read.sentBack && read.reviewFollows === null) return [];
   const named = new Set(getTask(db, getWorkstreamRow(db, workstreamId).taskId).acceptanceCriteria);
   const accepted = acceptedCriteria(db, workstreamId);
   return unprovenResults(
     read.criteria.filter((c) => named.has(c.criterion) && !accepted.has(c.criterion)),
-    read.reviewFollows,
-  ).map((c) => c.criterion);
+    read.reviewFollows ?? false,
+  );
 }
 
 /** What a sweep of one run did. */
@@ -122,8 +129,9 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
         steps: task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
       });
 
-  const open = openUnprovenCriteria(ctx.tx, workstreamId);
-  if (open.length === 0) return { ...NOTHING, steps };
+  const results = openUnprovenResults(ctx.tx, workstreamId);
+  if (results.length === 0) return { ...NOTHING, steps };
+  const open = results.map((r) => r.criterion);
 
   const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
   if (follow !== null) {
@@ -138,7 +146,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
       workstreamId,
       projectId: row.projectId,
       taskTitle: task.title,
-      criteria: open,
+      results,
       attempts: follow.round,
       why: 'fix_cancelled',
     });
@@ -164,7 +172,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
     workstreamId,
     projectId: row.projectId,
     taskTitle: task.title,
-    criteria: open,
+    results,
     attempts: round,
     why: 'rounds_spent',
   });
@@ -225,7 +233,7 @@ export function createUnprovenMoves(
   return {
     fixUnproven: (id, note) => {
       state.write((ctx) => {
-        const open = openUnprovenCriteria(ctx.tx, id);
+        const open = openUnprovenResults(ctx.tx, id).map((r) => r.criterion);
         // Thrown before the answer is written, so the card stays open.
         if (open.length === 0)
           throw new InboxAnswerRefused('Nothing is left to prove on this task');
@@ -240,7 +248,7 @@ export function createUnprovenMoves(
     },
     dropUnproven: (id) => {
       state.write((ctx) => {
-        const open = openUnprovenCriteria(ctx.tx, id);
+        const open = openUnprovenResults(ctx.tx, id).map((r) => r.criterion);
         const chain: TaskId[] = followUpChainOf(ctx.tx, getWorkstreamRow(ctx.tx, id).taskId);
         for (const taskId of chain) dropTaskCriteria(ctx, taskId, open);
       });
