@@ -1103,17 +1103,30 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     await expect(laptop.getByRole('button', { name: 'Use This Mac' })).toBeVisible();
     await expect(laptop.getByText('Starting 10db…')).toHaveCount(0);
     await shot('host-unreachable');
-    // Back on the same port, Retry reaches the host again. The window also retries every second by itself,
-    // which would take the Retry button away before the click. Its clock is paused while the host is still
-    // down, so a retry the pause's jump fires fails against no host, and none starts after it; the host's
-    // /health is refused until the click besides. Paused only once the host is back, the jump fired the
-    // window's next retry just as the host answered. The jump leaves room for the round trip: a pause at a
-    // time already past throws.
-    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
-    let hostAnswers = false;
-    await laptop.route(`${hostUrl}/health`, (route) =>
-      hostAnswers ? route.continue() : route.abort('connectionrefused'),
+    // Back on the same port, Retry reaches the host again. The window also retries every second by itself, and
+    // a try already in flight (from the pause's jump, or a focus wake) can reach the host after it is back and
+    // connect the window, which takes the Retry button away before the click lands. So the host's /health is
+    // refused until the page itself has seen the click, which a flag set in the click's capture phase says: a
+    // try can't pass in the gap between the test saying the host is back and the click arriving. The route is
+    // in place before the clock pauses, so the try the pause's jump fires is refused too, and its clock stays
+    // paused until the click. The jump leaves room for the round trip: a pause at a time already past throws.
+    const retryClicked = await laptop.evaluateHandle(() => {
+      const flag = { value: false };
+      document.addEventListener(
+        'click',
+        () => {
+          flag.value = true;
+        },
+        { capture: true, once: true },
+      );
+      return flag;
+    });
+    await laptop.route(`${hostUrl}/health`, async (route) =>
+      (await retryClicked.evaluate((flag) => flag.value))
+        ? route.continue()
+        : route.abort('connectionrefused'),
     );
+    await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
     laptopStandIn = await startTlsStandIn({
       fqdn,
       sharePort,
@@ -1121,10 +1134,10 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       windowOrigin: appOrigin,
       port: standInPort,
     });
-    hostAnswers = true;
     await laptop.getByRole('button', { name: 'Retry' }).click();
-    await laptop.clock.resume();
+    // Still paused: only Retry's own try can have reached the host, not the window's timer.
     await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+    await laptop.clock.resume();
     await laptop.unroute(`${hostUrl}/health`);
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
