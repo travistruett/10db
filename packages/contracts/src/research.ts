@@ -39,7 +39,7 @@ export type ResearchRunState = (typeof ResearchRunState)[keyof typeof ResearchRu
 export const ResearchSearchMode = {
   /** WebSearch and WebFetch, judged. */
   Web: 'web',
-  /** Codex's live search: its web tool is judged through the hook, a search it runs itself is not. */
+  /** Codex's live search: its web tool is shape-checked and judged by 10db's judge; a search Codex runs itself is not. */
   CodexLive: 'codex_live',
   /** WebFetch only: Claude on Bedrock, or a judge that is not Native. */
   FetchOnly: 'fetch_only',
@@ -346,7 +346,7 @@ export function searchNote(mode: ResearchSearchMode): string | null {
     case ResearchSearchMode.Web:
       return null;
     case ResearchSearchMode.CodexLive:
-      return "Searches ran on OpenAI's servers and were not judged. Codex reads files by name only: no code search.";
+      return "Searches ran on OpenAI's servers; each page and query was checked by 10db's judge first. Codex reads files by name only: no code search.";
     case ResearchSearchMode.FetchOnly:
       return 'No open web search on this account: the run read pages it was given and your files';
     case ResearchSearchMode.None:

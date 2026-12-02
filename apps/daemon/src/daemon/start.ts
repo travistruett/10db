@@ -3765,6 +3765,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ConversationOwnerKind.Radar,
     radarHooks({
       state,
+      clock,
+      judge,
       log: logger.child({ component: 'radar' }),
       git,
       mcp: {

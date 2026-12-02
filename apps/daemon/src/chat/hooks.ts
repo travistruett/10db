@@ -163,6 +163,7 @@ export const BACKGROUND_POLL_MS = 1_000;
 
 /** What a chat's session that has no sandbox answers a call it would have asked about. */
 const NOTHING_TO_ASK = 'This chat has no sandbox, so it runs no command and asks for nothing.';
+const WEB_SWITCH_OFF = 'The Web switch is off for this project, so this chat has no web.';
 
 const READ_TOOLS = ['Read', 'Grep', 'Glob', 'Skill'] as const;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'] as const;
@@ -941,14 +942,20 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
               marked = true;
               ready?.markOwn();
             }
-            const verdict = judgeChatCall(
-              chatCallOf(req),
-              {
-                ...access,
-                judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady),
-              },
-              folder,
-            );
+            // A Codex chat with the Web switch off is offered no web tool; one called anyway is refused.
+            const verdict =
+              launch.account.harness === Provider.Codex &&
+              !switches.web &&
+              (req.toolName === 'WebFetch' || req.toolName === 'WebSearch')
+                ? ({ decision: 'deny', reason: WEB_SWITCH_OFF } as const)
+                : judgeChatCall(
+                    chatCallOf(req),
+                    {
+                      ...access,
+                      judge: judgeForCall(judge, req.reportedMode ?? null, tendbReady),
+                    },
+                    folder,
+                  );
             const settled = readsNow()?.preToolUse(req, verdict) ?? verdict;
             if (settled.decision !== 'deny') {
               if (couldChange(chatCallOf(req))) {

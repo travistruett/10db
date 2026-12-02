@@ -45,13 +45,15 @@ const OPAQUE_REF = /^turn\d+[a-z_]+\d+$/i;
  * A web call as the calls Claude's web tools would make: each page's address a `WebFetch` and each query a
  * `WebSearch`, so the session's own judge reads them. A reference to a page already shown is no new address
  * and adds no call; a reference that is not one reads as an address, which the judge refuses if it is not a
- * public https page. `null` is input 10db cannot read.
+ * public https page. `null` is input 10db cannot read, or a call that names no page and no query.
  */
 export function codexWebCalls(toolInput: unknown): readonly GuardCall[] | null {
   const parsed = WebRunInput.safeParse(toolInput ?? {});
   if (!parsed.success) return null;
   const { open, find, click, screenshot, search_query, image_query, literature_search_query } =
     parsed.data;
+  const named = [open, find, click, screenshot, search_query, image_query, literature_search_query];
+  if (named.every((list) => list === undefined || list.length === 0)) return null;
   const calls: GuardCall[] = [];
   for (const page of [...(open ?? []), ...(find ?? []), ...(click ?? []), ...(screenshot ?? [])]) {
     if (OPAQUE_REF.test(page.ref_id)) continue;
