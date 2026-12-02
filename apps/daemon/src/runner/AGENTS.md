@@ -29,28 +29,20 @@
   (`decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`);
   `releaseFailedLaneClaims` frees them sooner when a queued lane waits. It and `claimedChanges` skip
   other lanes' commits (`pathsLanesCommitted`).
-- Acceptance pass: how the runner checks criteria after the last gate, sends back through a resumable `fix`, and leaves the `acceptance` card is in `acceptance/AGENTS.md`.
+- The acceptance pass after the last gate is in `acceptance/AGENTS.md`.
 - A task has one failed card (`inbox/failed-card.ts`, fold key `failed:<taskId>`): `flagFailedRun`, which the runner and
   startup recovery call, folds a later run's failure into the open card. The card then speaks for that run: its body,
   options and detail are the new run's, its only target is that run, the earlier runs go to `releasedWorkstreams` (so
-  Factory's human-touch figures still count their minutes), and `detail.failedRuns` counts the runs, which the title
-  shows as "(3 runs)". `markDone` and a pass page's sign-off withdraw it in their write (`withdrawFailedCard`): a later run
-  that finishes leaves it nothing to ask.
+  Factory's human-touch figures still count them), and `detail.failedRuns` counts the runs for the title. `markDone` and
+  a pass page's sign-off withdraw it (`withdrawFailedCard`).
 - A plan that would wait for approval passes through `planGate` (`plan-approval.ts`;
   `decisions/2026-11-27-a-core-plan-goes-ahead-after-its-review-when-its-brief-needs-nothing.md`): it cards when the rule
-  asks, when the plan left `builderCalls` out or names calls, when no approving Plan Review follows it, or when the review
-  left `builderCalls` out or found calls; otherwise the build starts with a `plan-goes-ahead` notice in the same write. A Plan step whose planner
-  proposed `plan_review` carries `planReviewAsked`, and the end of that step puts the Plan Review after it
-  (`withAskedPlanReview`), entered at once so a replan keeps it. A loop run (`isLoopRun`) has no builder to ask, so
-  `planGate` takes `loop: { replansLeft }` and ignores `asking`: doubt (no plan, no call list, no approving review, a
-  review with no call list) answers `replan` while the Plan step's `attempts` is under the rigor's `reviewRounds`, and
-  `ahead` after that; a named call is still a card. `sendPlanBack` handles `replan` inside the write, in the lane, as a
-  reviewer's rejection does: the step's `attempts` counts the round, the reason is the `fix` note, no card and no rule mark.
-- A loop run in a project with no gate lands with no Check card: `finishWithoutGate` reads the acceptance check as the
-  gate path does (a send-back returns there), and both it and `finishApproved` end the run Done, or land its lane branch
-  first, with the reason `no gate: verified by its steps`. `loopHoldsCheck` keeps the BUILT Check card for a change
-  that touches a guardrail file and lands outside a pull request, or whose files git can't list; a run that ships a pull
-  request is left to the guardrail hold of `delivery/ship.ts`. A no-gate project outside the loop is unchanged.
+  asks, when no approving Plan Review follows, or when the plan or that review left `builderCalls` out or names calls;
+  otherwise the build starts with a `plan-goes-ahead` notice in the same write. A Plan step whose planner proposed
+  `plan_review` carries `planReviewAsked`, which puts the Plan Review after it (`withAskedPlanReview`), entered at once so a replan keeps it.
+- A loop run (`isLoopRun`; `decisions/2026-12-01-acceptance-and-try-it-cards-stop.md`) cards only a named call:
+  `planGate`'s `loop` turns doubt into `replan` (`sendPlanBack`, counted in the Plan step's `attempts`) within the
+  rigor's `reviewRounds`, then `ahead`. With no gate it lands cardless unless `loopHoldsCheck` keeps a Check card.
 - A stalled active run is stopped and queued again by `restartStalled` (`stalls/AGENTS.md`), one call per run at a time
   (`isRestarting`). Its lane stops with the `stalled` reason, which ends the session, the gate and the acceptance read
   like `shutdown` and writes no workstream state (`leavesStateAlone`): the one fenced write of `requeueStalled`, after the
