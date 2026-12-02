@@ -323,6 +323,7 @@ pub fn run() {
             preview::open_preview,
             preview::drop_preview_picks,
             preview::flash_preview_pick,
+            preview::close_preview,
             preview::preview_target,
             preview::add_pick,
             preview::remove_pick,

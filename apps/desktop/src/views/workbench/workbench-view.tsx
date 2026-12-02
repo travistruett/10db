@@ -17,7 +17,8 @@ import { ActionIcon, Stack, Text, Tooltip } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { closePreview } from '../../desktop/preview';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   useAbandonPass,
   useAddPages,
@@ -337,6 +338,20 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   const noPassOpen =
     live.data === null || (live.data !== undefined && !passHoldsTasks(live.data.pass.state));
   const setup = useWorkbenchSetup(project.id, hasPages && noPassOpen);
+  // The Preview shows the pass's pages: once that pass ends (discarded, closed), its window goes too.
+  const heldPass =
+    live.data === undefined
+      ? undefined
+      : live.data !== null && passHoldsTasks(live.data.pass.state)
+        ? live.data.pass.id
+        : null;
+  const shownPass = useRef<PassViewDto['pass']['id'] | null>(null);
+  useEffect(() => {
+    if (heldPass === undefined) return;
+    const was = shownPass.current;
+    shownPass.current = heldPass;
+    if (was !== null && was !== heldPass) void closePreview(project.id).catch(() => undefined);
+  }, [heldPass, project.id]);
   const adding = useAddPages();
   const abandoning = useAbandonPass();
   const retrying = useRetryPassCopy();
