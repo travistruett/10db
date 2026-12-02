@@ -7,7 +7,6 @@ import {
   type TopicStarterId,
 } from '@10db/contracts';
 import { Badge, Button, Container, Group, Stack, Stepper, Text } from '@mantine/core';
-import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -26,7 +25,6 @@ import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
 import { JudgeFields, WhatFields, WhenFields, WhereFields } from './topic-form';
 import { DraftBar } from './topic-form-bar';
-import { TopicReview } from './topic-review';
 import {
   reachableStep,
   STEP_LABELS,
@@ -37,19 +35,19 @@ import {
 } from './topic-steps';
 import { TopicAssistant } from './topic-assistant';
 import { SectionLabel } from '../../shell/section-label';
+import { TopicOptions } from './topic-options';
 import { useTopicForm } from './use-topic-form';
 
 const STEP_INTRO: Record<TopicStep, string> = {
   [TopicStep.Topic]: 'A topic runs on a schedule and reports only what changed since last time.',
-  [TopicStep.When]: 'When it runs, in your time zone.',
+  [TopicStep.When]: 'When it runs, in your time zone, and on what.',
   [TopicStep.Where]: 'Where a run looks, and what makes a finding worth acting on.',
-  [TopicStep.Review]: 'Check it over. Nothing is scheduled until you save.',
 };
 
 /**
- * New Topic: a stepper over the topic's form, saved field by field as a draft. The assistant ("Draft with
- * Claude" or "Draft with Codex", by the account it runs on) opens an optional side panel with the draft's
- * conversation; Run Once Now tries the draft and Save Topic schedules it, both from the Review step.
+ * New Topic: a stepper over the topic's form, saved field by field as a draft. Help Me Draft opens an optional
+ * side panel with the draft's conversation; Run Once Now tries the draft and Save Topic schedules it, both from the
+ * last step.
  */
 export function NewTopic({
   topicId,
@@ -105,7 +103,12 @@ function Loaded({
       case TopicStep.Topic:
         return <WhatFields form={form} projects={projects} />;
       case TopicStep.When:
-        return <WhenFields form={form} />;
+        return (
+          <Stack gap="xl">
+            <WhenFields form={form} />
+            <TopicOptions form={form} />
+          </Stack>
+        );
       case TopicStep.Where:
         return (
           <Stack gap="xl">
@@ -116,8 +119,6 @@ function Loaded({
             </Stack>
           </Stack>
         );
-      case TopicStep.Review:
-        return <TopicReview form={form} projects={projects} onEdit={goTo} />;
     }
   };
 
@@ -126,7 +127,6 @@ function Loaded({
       bar={
         <DraftBar
           form={form}
-          createdAt={topic.createdAt}
           step={step}
           nextProblem={stepProblem(step, values)}
           onBack={() => {
@@ -174,8 +174,8 @@ function Loaded({
         ? {}
         : {
             aside: {
-              title: `Draft with ${assistant}`,
-              closeLabel: `Close ${assistant}`,
+              title: 'Help Me Draft',
+              closeLabel: 'Close Help',
               opened: asking,
               onClose: () => {
                 setAsking(false);
@@ -213,22 +213,15 @@ function Loaded({
               : STEP_INTRO[step]
           }
           action={
-            step === TopicStep.Topic && assistant !== null ? (
+            step === TopicStep.Topic && assistant !== null && !asking ? (
               <Button
                 variant="default"
                 size="sm"
-                leftSection={
-                  <IconSparkles
-                    size={14}
-                    stroke={1.5}
-                    color="var(--mantine-primary-color-filled)"
-                  />
-                }
                 onClick={() => {
                   setAsking(true);
                 }}
               >
-                {`Draft with ${assistant}`}
+                Help Me Draft
               </Button>
             ) : null
           }

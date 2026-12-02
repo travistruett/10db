@@ -27,6 +27,7 @@ import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
 import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
+import { useSelectedProject } from '../../shell/selected-project';
 import { ProjectTile } from '../../shell/project-tile';
 import { canOpenTerminal } from './can-open-terminal';
 import { dropTarget, panelRowProject, type PanelGroup, type PanelRow } from './panel-order';
@@ -303,6 +304,8 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   );
 
   const menuChat = menu?.row.kind === 'chat' ? menu.row.chat : null;
+  // From Linear needs the rail's project; with none the ⋯ has nothing in it, so it is left out.
+  const railProject = useSelectedProject().project;
   return (
     <Panel section="sessions" title="Sessions">
       <Box
@@ -316,8 +319,9 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
               New Session
             </PanelCreate>
           }
-          menuLabel="More ways to start"
-          menu={<FromLinearItem />}
+          {...(railProject === null
+            ? {}
+            : { menuLabel: 'More ways to start', menu: <FromLinearItem /> })}
         />
         <Box pt={4} pb={12}>
           <PanelSearch

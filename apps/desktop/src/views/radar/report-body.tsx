@@ -73,11 +73,12 @@ export function ReportBody({
           <Markdown text={run.brief} />
         </Box>
       )}
-      {items.length === 0 ? (
+      {findings.length === 0 ? (
         <Text fz={13} c="dimmed">
           Nothing here needs you.
         </Text>
-      ) : (
+      ) : null}
+      {items.length === 0 ? null : (
         <Stack gap="sm" component="section" aria-labelledby="radar-items">
           <Group justify="space-between" align="center" wrap="wrap" gap="sm">
             <Group gap="sm" align="baseline" wrap="nowrap">
@@ -97,7 +98,15 @@ export function ReportBody({
                 </Text>
               )}
             </Group>
-            <ItemFilters items={items} value={filter} onChange={setFilter} />
+            <ItemFilters
+              items={items}
+              value={filter}
+              onChange={(next) => {
+                // The drawer walks the list as shown, so a new filter closes it.
+                setFilter(next);
+                setOpenId(null);
+              }}
+            />
           </Group>
           <FindingList items={shown} openId={openId} onOpen={setOpenId} />
         </Stack>

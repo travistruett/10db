@@ -93,6 +93,12 @@ export function FindingDrawer({
   const finding = item?.kind === 'finding' ? item.finding : undefined;
   const previous = index > 0 ? items[index - 1] : undefined;
   const next = index !== -1 && index < items.length - 1 ? items[index + 1] : undefined;
+  // J and K step through the list, but never under a dialog the drawer opened: its text belongs to this finding.
+  const step = (to: ReportItem | undefined): void => {
+    if (to === undefined || document.querySelector('[role="dialog"][aria-modal="true"]') !== null)
+      return;
+    onOpen(to.id);
+  };
   useHotkeys(
     item === undefined
       ? []
@@ -100,13 +106,13 @@ export function FindingDrawer({
           [
             'j',
             () => {
-              if (next !== undefined) onOpen(next.id);
+              step(next);
             },
           ],
           [
             'k',
             () => {
-              if (previous !== undefined) onOpen(previous.id);
+              step(previous);
             },
           ],
         ],
@@ -180,7 +186,8 @@ export function FindingDrawer({
                 onOpenRecord={onOpenRecord}
               />
             ) : (
-              <FindingActions finding={finding} run={run} projects={projects} />
+              // Keyed by finding, so a dialog, its text and a refusal never carry to the next one.
+              <FindingActions key={finding.id} finding={finding} run={run} projects={projects} />
             ),
           })}
     >

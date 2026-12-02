@@ -1,37 +1,24 @@
 import { Button, Group, Text, Tooltip } from '@mantine/core';
-import dayjs from 'dayjs';
-import { TopicStep } from './topic-steps';
+import { LAST_STEP, TopicStep } from './topic-steps';
 import type { TopicForm } from './use-topic-form';
 
 /** What the draft's bar says: the field's error, or when the draft last saved. */
-function DraftStatus({
-  form,
-  createdAt,
-}: {
-  readonly form: TopicForm;
-  readonly createdAt: string;
-}) {
-  if (form.error !== null)
-    return (
-      <Text size="xs" c="red" role="alert" truncate>
-        {form.error}
-      </Text>
-    );
-  const at = form.savedAt ?? dayjs(createdAt).toDate();
+/** Only a save that failed speaks: the draft saves as it is typed, so a saved draft says nothing. */
+function DraftStatus({ form }: { readonly form: TopicForm }) {
+  if (form.error === null) return null;
   return (
-    <Text size="xs" c="dimmed" truncate style={{ flex: '0 1 auto', minWidth: 0 }}>
-      {form.saving ? 'Saving…' : `Draft saved · ${dayjs(at).format('H:mm')}`}
+    <Text size="xs" c="red" role="alert" truncate>
+      {form.error}
     </Text>
   );
 }
 
 /**
- * A draft's bar at the foot of the wizard: Discard Draft, how the draft is saved, then the way on. Back and Next
- * walk the steps; the last step has Run Once Now and Save Topic. One button is filled at a time.
+ * A draft's bar at the foot of the wizard: Discard Draft, a failed save if there is one, then the way on. Back
+ * and Next walk the steps; the last step has Run Once Now and Save Topic. One button is filled at a time.
  */
 export function DraftBar({
   form,
-  createdAt,
   step,
   nextProblem,
   runError,
@@ -46,7 +33,6 @@ export function DraftBar({
   onSave,
 }: {
   readonly form: TopicForm;
-  readonly createdAt: string;
   readonly step: TopicStep;
   /** Why Next cannot be pressed yet; null when it can. */
   readonly nextProblem: string | null;
@@ -73,7 +59,7 @@ export function DraftBar({
         style={{ flex: '1 1 140px', minWidth: 0, textAlign: 'right' }}
       >
         {failure === null ? (
-          <DraftStatus form={form} createdAt={createdAt} />
+          <DraftStatus form={form} />
         ) : (
           <Text size="xs" c="red" role="alert" truncate>
             {failure}
@@ -86,7 +72,7 @@ export function DraftBar({
             Back
           </Button>
         )}
-        {step === TopicStep.Review ? (
+        {step === LAST_STEP ? (
           <>
             <Button
               variant="default"
