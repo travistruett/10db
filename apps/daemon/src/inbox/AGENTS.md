@@ -175,8 +175,8 @@
   closes it once the batch's pull request merged, or the batch is closed or abandoned.
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
-  batch's `updatedAt`) and its pull request merged or never existed, except an acceptance card that asks the builder to
-  try the change (`detail.tryIt`), which waits for the builder's answer; a card held on an unmerged pull request stays
+  batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
+  try the change (`detail.tryIt`; none is raised now), which waits for the builder's answer; a card held on an unmerged pull request stays
   (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failed-run card whose task is done closes
   (`resolveFinishedFailedCards`, at start and on `task.changed`), behind `markDone`'s own withdrawal. The migrations,
   failed-migrate and Migrate Command cards carry `resolvesWhen: { event: 'migrate_ran', projectId }`, and
@@ -202,7 +202,11 @@
   `onFlagAnswer`: Change the Task without a note throws `InboxAnswerRefused`, so the card stays. The CI kind's
   answers live in `delivery/ci-stop.ts` (`createCiStopAnswers`): More and Change rerun the failed jobs and lift the
   stop, counting no fix made before the answer; Drop closes the pull request (`Gh.closePullRequest`), and a refused
-  close raises the out-of-moves card again beside a card saying why.
+  close raises the out-of-moves card again beside a card saying why. The landed sweep raises an Unproven one
+  (`OutOfMovesKind.Unproven`, `acceptance/unproven-card.ts`) for a landed run whose checks its fix tasks could not
+  prove: More files one more fix task, Change files one with the note, Drop takes the checks off the chain's tasks
+  (`createUnprovenMoves`). `InboxService.answer` refuses any answer to it that is not the builder's
+  (`InboxAnswerRefused('Only the builder answers this card')`), delegation or not, before `onFlagAnswer` runs.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card with `detail.guardrailDiff` and the options Keep and Revert

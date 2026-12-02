@@ -1,5 +1,4 @@
 import { CardTier, postNotice } from '../inbox';
-import { proofNeedsHands } from './hands';
 import {
   AcceptanceChoice,
   AcceptanceDetail,
@@ -36,27 +35,6 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-
-/**
- * The unproven criteria only the builder can check (a device, the host, a sign-in). Such a criterion is never
- * asked while the work is still on its way: it waits until the builder can try the change (`try-it.ts`).
- */
-export function criteriaOnlyBuilderCanCheck(
-  detail: AcceptanceDetail,
-  reviewFollows: boolean,
-): string[] {
-  // `unprovenResults` leaves hands-only criteria out, so the same filter is applied here without that exclusion.
-  return detail.criteria
-    .filter(
-      (c) =>
-        proofNeedsHands(c.criterion) !== null &&
-        deferredProof(c.criterion) === null &&
-        c.standing === undefined &&
-        (c.verdict === AcceptanceVerdict.NotMet ||
-          (c.verdict === AcceptanceVerdict.Unclear && !reviewFollows)),
-    )
-    .map((c) => c.criterion);
-}
 
 /** The follow-up task that already holds this run's review findings, when one was filed. */
 export interface FindingsFollowUp {

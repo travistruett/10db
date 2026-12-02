@@ -25,7 +25,7 @@
   `standing` and is not hands-only (`proofNeedsHands`: those go to the QA checklist when the change lands). A
   `product_call` is never sent back (`productCalls` lists them for the card). While the rigor's rounds last,
   `acceptanceMove` sends the run back for proof; at the limit it is `GoOnUnproven`, which raises no card at the gate
-  (the acceptance row records what stayed open, and the landed sweep files it). Nothing a rule, judge or agent does
+  (the acceptance row records what stayed open, and the landed sweep files it as a fix task). Nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
   (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
@@ -33,27 +33,39 @@
 - A criterion only the builder can prove (a device, the host, a sign-in, a live run: `proofNeedsHands` in `hands.ts`, a closed
   pattern table) is never sent back, since no round could prove it, and no card is raised for it at
   the run's gate: the change is not landed yet, so the builder has nothing to try. The acceptance evidence row records
-  `reviewFollows`, and `raiseTryItCards` (`try-it.ts`) raises one "Try it" card per run (fold key `try-it:<run>`) once
-  the run's batch shipped with its pull request merged (or the run was delivered in place and is done), and, for 10db's
-  own repository, once the running build holds the merge commit (`githubPullIsIn`). It runs on `batch.updated`, on a
-  run's Done, at daemon start (an update restarts onto the new build) and hourly. Its body is the steps taken from the
-  criteria (`tryItStep`) and "Did it work?", with no word of review, proof or criteria; `detail.tryIt` is true.
-  `resolveShippedReviewCards` never closes it. When the budget is spent the one card is "10db couldn't confirm this is
-  done". Both offer a stored `accept`, `drop` (`dropTaskCriteria` takes the criteria off the task) and `send_back`, and
-  never recommend one. The stored values never change; only the words the builder reads do (Looks Done, Not Needed,
-  Needs Work; on the try-it card Works, Skip, Still Broken).
+  `reviewFollows`.
+- The landed sweep (`landed.ts`, `settleLandedRuns`) looks at a run once its change has landed (`runLanded`: its batch
+  shipped with its pull request merged or never made, or, with no batch, the run is Done; no installed-build check). It
+  runs on `batch.updated`, on a run's Done, at daemon start and hourly, one `state.write` per run so a repeat finds what
+  the last one wrote. It never reads Linear. Per run, in order:
+  - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
+    (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing
+    for earlier runs; `openUnprovenCriteria` also reads nothing from a row that was sent back or stored before
+    `reviewFollows` was recorded.
+  - Each hands-only criterion the task names (`tryItStep`) goes on the QA checklist (`addQaChecklistSteps`), unless the
+    run already has a stored Try it card (fold key `try-it:<run>`). Stored Try it cards stay answerable
+    (`applyAcceptanceAnswer`, delegation kind `try_it`), but none is raised.
+  - The criteria the last acceptance row left unproven that the task still names and the builder has not accepted file
+    one fix task (`insertAcceptanceFollowUp`, with the note "Attempt n of 3 …"), recorded in `unproven_follow_ups` with
+    its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
+    most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`.
+  - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` raises one Out of
+    moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<run>:<round>`, counted over every state) so it is never
+    raised twice and never silent. Its answers (`createUnprovenMoves`): More and Change each file one fix task, with no
+    limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
+    raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
 
 ## Criteria no lane can prove before the merge
 
 - `deferredProof` (`packages/contracts/src/deferred-proof.ts`, a closed pattern table the agent skill's `create` warns from
   too) names two kinds: a criterion about the pull request's checks ("green on its pull request"), which 10db reads
   from the pull request, and one about later runs or a later measurement ("over the next ~300 CI runs", before/after
-  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a Try it step;
+  numbers). `unprovenResults` never counts either, so neither is sent back and neither is a card or a checklist step;
   `noteDeferredCriteria` posts one notice per criterion on the task (so it shows in Activity), dated for the later kind.
   It also notes a `DeferredProof.Unprovable` criterion, or one whose `standing` is `unprovable`, as "Recorded as
   unproven": never sent back, never asked.
 - A timing under the "live run" cause (`isTiming`, `laneCanTime` in `hands.ts`) is taken by the lane, so it is sent back
-  for proof like any other and never put on a Try it card.
+  for proof like any other and never put on the QA checklist.
 - A run with no commits raises no product-call card (`sendBackForAcceptance` checks its `commitShas`); its
   acceptance is still read, and the failed run's `nothing_built` card says nothing was built and why.
 

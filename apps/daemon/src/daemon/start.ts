@@ -1,9 +1,9 @@
 import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
-  raiseTryItCards,
+  createUnprovenMoves,
   recentlyShippedRuns,
-  type TryItDeps,
+  settleLandedRuns,
 } from '../acceptance';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -583,7 +583,6 @@ import {
   createSelfUpdateCardAnswers,
   githubHeadOfMain,
   githubMainIsAhead,
-  githubPullIsIn,
   holdBoth,
   midSessionWork,
   passesInUse,
@@ -2080,6 +2079,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   answerOutOfMovesCard = createOutOfMovesAnswers({
     db,
+    ...createUnprovenMoves(state),
     moreFixes: (id, more, forceInside) => {
       shipper.moreFixes(id, more, forceInside);
     },
@@ -2910,31 +2910,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       );
     });
   };
-  // A change only the builder can check is asked once it is in their hands: merged, and for 10db's own repository
-  // installed, which the running build answers by comparing with the pull request's merge commit.
-  const tryItGh = createSystemGhExec(ghTools);
-  const pullIsInRunningBuild = githubPullIsIn(tryItGh, () => ({
-    env: delivery.networkEnv(),
-    timeoutMs: delivery.limits.networkTimeoutMs,
-  }));
-  const tryIt: TryItDeps = {
-    state,
-    log: logger,
-    installed: async (batch) => {
-      const build = opts.build ?? null;
-      if (build?.updatable !== true || build.repository === null || batch.prUrl === null)
-        return null;
-      if (batch.repo?.toLowerCase() !== build.repository.toLowerCase()) return null;
-      return pullIsInRunningBuild(build.repository, batch.prUrl, build.commit);
-    },
-  };
-  const tryItRaises = new Set<Promise<unknown>>();
-  const askToTryIt = (ids: readonly WorkstreamId[]): void => {
+  // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
+  // put on the QA checklist. It is a bus subscriber's work and an hourly sweep's, so it never throws.
+  const settleLanded = (ids: readonly WorkstreamId[]): void => {
     if (ids.length === 0) return;
-    const raised = raiseTryItCards(tryIt, ids).finally(() => {
-      tryItRaises.delete(raised);
-    });
-    tryItRaises.add(raised);
+    try {
+      settleLandedRuns({ state, log: logger }, ids);
+    } catch (error) {
+      logger.warn({ err: error }, 'could not settle the landed runs');
+    }
   };
   /** Whether a queued run of the project waits to start again on the account (its card is still true). */
   const waitsToStart = (accountId: AccountId, projectId: ProjectId): boolean =>
@@ -2948,8 +2932,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ],
       projectId,
     }).some((ws) => startWait(state.db, ws.id).waits > 0);
-  const askToTryItOfShippedBatches = (): void => {
-    askToTryIt(recentlyShippedRuns(state.db, clock.now().getTime()));
+  const settleLandedOfShippedBatches = (): void => {
+    settleLanded(recentlyShippedRuns(state.db, clock.now().getTime()));
   };
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
@@ -2963,7 +2947,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
       const batchId = BatchId.safeParse(event.entityId);
       if (batchId.success) {
-        askToTryIt(listWorkstreamIdsInBatches(state.db, [batchId.data]));
+        settleLanded(listWorkstreamIdsInBatches(state.db, [batchId.data]));
         reviewRejectedAgain(batchId.data);
       }
     } else if (
@@ -2980,8 +2964,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
-        // A run delivered in place has no batch to ship: its change is in the builder's hands once it is done.
-        if (event.data['to'] === WorkstreamState.Done) askToTryIt([ended.data]);
+        // A run delivered in place has no batch to ship: its change has landed once it is done.
+        if (event.data['to'] === WorkstreamState.Done) settleLanded([ended.data]);
       }
     }
   });
@@ -3019,14 +3003,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
   if (closedAtStart > 0)
     logger.info({ closed: closedAtStart }, 'closed open cards with nothing left');
-  // An update that took restarts the daemon on the new build: the changes it holds are asked about now.
-  askToTryItOfShippedBatches();
+  // A restart settles the changes that landed while the daemon was down.
+  settleLandedOfShippedBatches();
   // A review card closes a day after its batch shipped, with no event to say the day passed: look hourly.
   const REVIEW_CARD_SWEEP_MS = 60 * 60_000;
   let reviewCardSweep = clock.setTimeout(function sweepReviewCards() {
     try {
       resolveShippedReviewCards(state.db, inbox, clock.now().getTime());
-      askToTryItOfShippedBatches();
+      settleLandedOfShippedBatches();
     } catch (error) {
       logger.warn({ err: error }, 'review cards of shipped batches not swept');
     } finally {
