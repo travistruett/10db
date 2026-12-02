@@ -30,14 +30,15 @@ import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 /** The conversation's first line: 10db's own setup message, which the builder did not write. */
 const SETUP_FIRST_LINE = 'New Topic draft';
 
-function Intro({ assistant }: { readonly assistant: string }) {
+function Intro({ assistant }: { readonly assistant: string | null }) {
   return (
     <Box px="md" pt="md">
       <Text size="sm" c="var(--mantine-color-bright)">
         Ask for suggestions: measures, files to read first, sources or a rhythm.
       </Text>
       <Text size="xs" c="dimmed" mt={6}>
-        {assistant} proposes in its reply and writes a field into the form only after you agree.
+        {assistant ?? 'It'} proposes in its reply and writes a field into the form only after you
+        agree.
       </Text>
     </Box>
   );
@@ -65,7 +66,8 @@ export function TopicConversation({
   assistant,
 }: {
   readonly chat: ChatDto;
-  readonly assistant: string;
+  /** Claude or Codex; null while unknown. */
+  readonly assistant: string | null;
 }) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
@@ -153,10 +155,13 @@ export function TopicConversation({
                   ? phase
                   : {
                       ...phase,
-                      placeholder: `Ask ${assistant} about this topic`,
+                      placeholder:
+                        assistant === null
+                          ? 'Ask about this topic'
+                          : `Ask ${assistant} about this topic`,
                     }
               }
-              label={`Ask ${assistant}`}
+              label={assistant === null ? 'Ask' : `Ask ${assistant}`}
               disabledReason={
                 daemon.kind === 'reconnecting' ? 'Reconnecting… your message stays here.' : null
               }
