@@ -104,6 +104,8 @@ import {
   findStrays,
   findWrittenDuring,
   foreignBulkFoldKey,
+  foreignNoticeBulkKey,
+  foreignNoticeKey,
   isAlwaysIgnored,
   isConfigFile,
   isGuardrailPath as isGuardrailText,
@@ -649,6 +651,55 @@ export function createWatcher(deps: {
     });
   }
 
+  // The paths a notice has already said were written inside another task's claim, per checkout.
+  const noticedForeign = new Map<string, Set<string>>();
+
+  /**
+   * Posts the Activity notice for writes inside another task's claim to paths that are neither sensitive nor
+   * a guardrail: one notice for a path, one for several, and none for a path already told. Nothing is asked.
+   */
+  function noteQuietForeign(
+    project: ProjectDto,
+    site: Site,
+    foreign: readonly { readonly path: string; readonly holders: readonly WorkstreamId[] }[],
+    writersOf: (path: string) => readonly WorkstreamId[],
+  ): void {
+    const told = noticedForeign.get(site.root) ?? new Set<string>();
+    noticedForeign.set(site.root, told);
+    const fresh = foreign.filter((f) => !told.has(f.path));
+    if (fresh.length === 0) return;
+    for (const f of fresh) told.add(f.path);
+    const titleOf = (id: WorkstreamId): string => `"${getWorkstream(db, id).taskTitle}"`;
+    const names = (ids: readonly WorkstreamId[]): string => ids.map(titleOf).join(' and ');
+    const listed = fresh.slice(0, BULK_LISTED);
+    const single = fresh.length === 1 ? fresh[0] : undefined;
+    const line = (f: (typeof fresh)[number]): string => {
+      const writers = writersOf(f.path);
+      return `${labelled(site, f.path)}: written while ${writers.length === 0 ? 'no task was working' : names(writers)} worked, inside the claim of ${names(f.holders)}`;
+    };
+    deps.inbox.notice({
+      tier: CardTier.Notice,
+      projectId: project.id,
+      taskId: null,
+      key:
+        single === undefined
+          ? foreignNoticeBulkKey(site.scope)
+          : foreignNoticeKey(site.scope, single.path),
+      tone: 'info',
+      line:
+        single === undefined
+          ? `${String(fresh.length)} writes inside another task's claim`
+          : `A write inside another task's claim: ${single.path}`,
+      body: `${listed.map(line).join('\n')}${fresh.length > listed.length ? `\n…and ${String(fresh.length - listed.length)} more` : ''}\nNothing is asked of you: the holder's gate or merge shows it if the two edits clash.`,
+      decision: {
+        by: CardDecider.Rule,
+        rule: DecisionRule.StrayWrite,
+        confidence: null,
+        undo: { state: 'final', reason: 'Nothing was changed: 10db left the files as they are' },
+      },
+    });
+  }
+
   const leftNote = (runs: readonly EndedRun[]): string =>
     `\nLeft by the failed ${runs.length === 1 ? 'run' : 'runs'} of ${runs.map((run) => `"${run.title}"`).join(' and ')}, which named it`;
 
@@ -1123,7 +1174,17 @@ export function createWatcher(deps: {
         },
         "write inside another task's claim",
       );
-    const { sensitive, ordinary } = splitSensitive(foreign, (f) => f.path);
+    const { sensitive, ordinary: unguarded } = splitSensitive(foreign, (f) => f.path);
+    // Only a write that can change what runs, or that the builder set this rule to ask about, is a card;
+    // any other path settles when its writer commits or the claim ends, so it is a notice.
+    const asking = isRuleAsking(db, project.id, DecisionRule.StrayWrite);
+    const ordinary = unguarded.filter((f) => asking || isGuardrailPath(f.path));
+    noteQuietForeign(
+      project,
+      site,
+      unguarded.filter((f) => !asking && !isGuardrailPath(f.path)),
+      writersOf,
+    );
     const single = ({ path, holders: claimedBy }: (typeof foreign)[number]): void => {
       const writers = writersOf(path);
       flagStamped(
