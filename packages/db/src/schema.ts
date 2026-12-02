@@ -3596,6 +3596,8 @@ export const researchRuns = sqliteTable(
     topicId: text('topic_id')
       .$type<ResearchTopicId>()
       .references(() => researchTopics.id, { onDelete: 'set null' }),
+    /** When the builder archived a one-off check; null while the rail and Home show it. */
+    archivedAt: text('archived_at'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

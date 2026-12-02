@@ -218,6 +218,8 @@ export const ResearchRunDto = z.strictObject({
   accountId: z.string().nullable(),
   /** The topic that made the run; null for Research It, and once its topic is deleted. */
   topicId: ResearchTopicId.nullable(),
+  /** When a one-off check was archived; null while the rail and Home show it. */
+  archivedAt: z.iso.datetime().nullable(),
   state: z.enum(ResearchRunState),
   startedAt: z.iso.datetime(),
   endedAt: z.iso.datetime().nullable(),
