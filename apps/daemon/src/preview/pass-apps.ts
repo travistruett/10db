@@ -31,7 +31,6 @@ import type { Logger } from '../log';
 import {
   firstRoutedPage,
   forgetCopyStorageState,
-  LANDED_ELSEWHERE,
   loginOutputTail,
   runCopyApp,
   type PictureSite,
@@ -203,10 +202,16 @@ type Health =
   | {
       readonly ok: false;
       readonly stack: boolean;
-      readonly reason: 'exited' | 'silent' | 'error' | 'sign_in' | 'stopped';
+      readonly reason: 'exited' | 'silent' | 'error' | 'stopped';
       readonly tail: string;
-      /** Why the dev login did not sign in there, for `sign_in`. */
-      readonly signIn?: string;
+    }
+  | {
+      readonly ok: false;
+      readonly stack: true;
+      readonly reason: 'sign_in';
+      readonly tail: '';
+      /** Why the dev login did not sign in there. */
+      readonly signIn: string;
     };
 
 const tailOf = (output: string): string =>
@@ -582,7 +587,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   function problemOf(project: ProjectDto, health: Extract<Health, { ok: false }>): string {
     switch (health.reason) {
       case 'sign_in':
-        return `${project.name}'s app answers, but the dev login didn't sign in there: ${health.signIn ?? LANDED_ELSEWHERE}`;
+        return `${project.name}'s app answers, but the dev login didn't sign in there: ${health.signIn}`;
       case 'error':
         return `${project.name}'s app answers with an error on its first page`;
       case 'exited':

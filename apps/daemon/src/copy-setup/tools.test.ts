@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   ConversationItemAuthor,
   ConversationItemKind,
-  SignInCheckState,
   ToolCallKind,
   ToolCallStatus,
   type PassId,
@@ -30,7 +29,7 @@ import {
   type PutBackKeptWork,
 } from '../delivery';
 import { silentLogger } from '../log';
-import { createSignedInLoad, ShotOutcome, uncheckedReport, type Shot } from '../pictures';
+import { createSignedInLoad, ShotOutcome, type Shot } from '../pictures';
 import type { GateRunner } from '../verify';
 import { createCopySetup } from './copy-setup';
 import { saveCopySetupTool } from './tools';
@@ -51,11 +50,9 @@ const ADDRESS = 'http://127.0.0.1:43210';
 const TOKEN_PATH = '/auth/dev-login/token';
 /** A dev login that signs in to the builder's own app wherever it runs, as Ampsio's did. */
 const SHARED_LOGIN = 'docker exec -i amps-backend-1 python manage.py dev_login pics@example.test';
-/** The same login made to sign in to the copy's own backend when TENDB_COPY_ID is set. */
+/** The same login against the copy's own backend. */
 const COPY_LOGIN =
-  'if [ -n "${TENDB_COPY_ID:-}" ]; then docker exec -i "amps-web-$TENDB_COPY_ID" python manage.py dev_login pics@example.test; else ' +
-  SHARED_LOGIN +
-  '; fi';
+  'docker exec -i "amps-web-$TENDB_COPY_ID" python manage.py dev_login pics@example.test';
 
 /** What each command prints when the gate runs it: a dev login its sign-in address, any other the app's. */
 const PRINTS: Record<string, string> = {
@@ -131,8 +128,6 @@ interface World {
 async function startSetup(
   project: Partial<ProjectInput>,
   status: number,
-  /** What the check of a dev login at the project's own address finds. */
-  shared: SignInCheckState = SignInCheckState.SignedIn,
   devLoginCommand: string | null = null,
 ): Promise<World> {
   h = createDeliveryHarness({ ...PAGES, ...project });
@@ -194,13 +189,6 @@ async function startSetup(
       camera: { shoot: () => Promise.resolve(CLEAN_SHOT) },
       project: (projectId) => getProject(h.store.db, projectId),
     }),
-    // The pictures service's own check at the project's address, which its own tests cover.
-    checkDevLogin: () =>
-      Promise.resolve(
-        shared === SignInCheckState.SignedIn
-          ? { ...uncheckedReport(new Date(), ''), state: shared, problem: null }
-          : { ...uncheckedReport(new Date(), 'the page landed on a sign-in'), state: shared },
-      ),
     daemonPort: () => 1,
     onWorkQueued: () => undefined,
     clock: h.ctx.clock,
@@ -308,15 +296,15 @@ describe.each([
   });
 });
 
-// Value: protects=a pass copy is saved only once the project's dev login signs in to the copy's own app, and a
-// dev login the setup changed is saved only when it also still signs in at the project's own address;
-// fails_when=a setup saves commands whose copy sends the builder to a sign-in, or saves a changed dev login
-// that breaks the Board's pictures; why_new=escaped bug (an Ampsio pass's copy failed after its setup was
-// saved: its dev login printed an address on the shared app, reported only as "send the dev login back to a
-// sign-in"); no_claim=a real browser signs in, or the project's own sign-in check is right.
+// Value: protects=a pass copy is saved only once its dev login signs in to the copy's own app, and a copy dev
+// login the setup wrote is saved for copies only, never over the project's dev login;
+// fails_when=a setup saves a copy whose pages send the builder to a sign-in, or a session's dev login
+// replaces the one the builder's own app signs in with; why_new=escaped bug (an Ampsio pass's copy failed
+// after its setup was saved: its dev login printed an address on the shared app, reported only as "send the
+// dev login back to a sign-in"); no_claim=a real browser signs in.
 describe('a project with a dev login', () => {
   it("saves nothing when the dev login signs in to the builder's app, not the copy's, and says so", async () => {
-    const world = await startSetup({}, 200, SignInCheckState.SignedIn, SHARED_LOGIN);
+    const world = await startSetup({}, 200, SHARED_LOGIN);
     world.record([bash('Bash', DOWN, 0, 1), bash('Bash', APP, 0, 2)]);
 
     expect(saveCopySetupTool(world.setup, world.taskId).run(HANDED)).toContain('10db has');
@@ -331,29 +319,28 @@ describe('a project with a dev login', () => {
     expect(getProject(h.store.db, h.project.id).copyAppCommand).toBeNull();
   });
 
-  it.each([
-    [SignInCheckState.SignedIn, 'ready', COPY_LOGIN],
-    [SignInCheckState.Failed, 'failed', SHARED_LOGIN],
-  ] as const)(
-    "with the project's own address %s, a changed dev login that signs in to the copy leaves the pass %s",
-    async (shared, state, saved) => {
-      const world = await startSetup({}, 200, shared, SHARED_LOGIN);
-      const save = saveCopySetupTool(world.setup, world.taskId);
-      world.record([bash('Bash', DOWN, 0, 1), bash('Bash', APP, 0, 2)]);
+  it("saves a copy dev login that signs in at the copy, and leaves the project's own as it is", async () => {
+    const world = await startSetup({}, 200, SHARED_LOGIN);
+    const save = saveCopySetupTool(world.setup, world.taskId);
+    world.record([bash('Bash', DOWN, 0, 1), bash('Bash', APP, 0, 2)]);
 
-      // A dev login it never ran, or one that signs in as a real person, is refused, the session goes on.
-      expect(save.run({ ...HANDED, devLoginCommand: COPY_LOGIN })).toContain('devLoginCommand');
-      const real = COPY_LOGIN.replaceAll('pics@example.test', 'pat@gmail.com');
-      world.record([bash('Bash', real, 0, 3)]);
-      expect(save.run({ ...HANDED, devLoginCommand: real })).toContain('pat@gmail.com');
+    // A dev login it never ran, or one that signs in as a real person, is refused, and the session goes on.
+    expect(save.run({ ...HANDED, copyDevLoginCommand: COPY_LOGIN })).toContain(
+      'copyDevLoginCommand',
+    );
+    const real = COPY_LOGIN.replaceAll('pics@example.test', 'pat@gmail.com');
+    world.record([bash('Bash', real, 0, 3)]);
+    expect(save.run({ ...HANDED, copyDevLoginCommand: real })).toContain('pat@gmail.com');
 
-      world.record([bash('Bash', COPY_LOGIN, 0, 4)]);
-      expect(save.run({ ...HANDED, devLoginCommand: COPY_LOGIN })).toContain('10db has');
-      await waitFor(() => getPass(h.store.db, world.passId).copy.state === state);
+    world.record([bash('Bash', COPY_LOGIN, 0, 4)]);
+    expect(save.run({ ...HANDED, copyDevLoginCommand: COPY_LOGIN })).toContain('10db has');
+    await waitFor(() => getPass(h.store.db, world.passId).copy.state === 'ready');
 
-      const project = getProject(h.store.db, h.project.id);
-      expect(project.devLoginCommand).toBe(saved);
-      expect(project.copyAppCommand).toBe(state === 'ready' ? APP : null);
-    },
-  );
+    const project = getProject(h.store.db, h.project.id);
+    expect(project).toMatchObject({
+      copyAppCommand: APP,
+      copyDevLoginCommand: COPY_LOGIN,
+      devLoginCommand: SHARED_LOGIN,
+    });
+  });
 });

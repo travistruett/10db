@@ -19,8 +19,7 @@ export type SignedInLoad =
   | { readonly outcome: 'lands_on_sign_in'; readonly problem: string };
 
 /** The words for a signed-in page that loaded somewhere else, as a sign-in page does. */
-export const LANDED_ELSEWHERE =
-  'the signed-in browser was sent away from the first page, as to a sign-in';
+const LANDED_ELSEWHERE = 'the signed-in browser was sent away from the first page, as to a sign-in';
 
 export interface SignedInLoadDeps {
   readonly signIn: SignInDeps;
@@ -28,23 +27,23 @@ export interface SignedInLoadDeps {
   readonly project: (projectId: ProjectId) => SignInProject & Pick<ProjectDto, 'screens'>;
 }
 
-/** Signs in at a copy's own app and loads a page there; `devLoginCommand` stands in for the project's. */
+/** Signs in at a copy's own app and loads a page there; `copyDevLoginCommand` stands in for the project's. */
 export type SignedInLoadAt = (
   projectId: ProjectId,
   site: PictureSite,
   route: string,
   signal: AbortSignal,
-  devLoginCommand?: string,
+  copyDevLoginCommand?: string,
 ) => Promise<SignedInLoad>;
 
 /**
- * Signs the pictures browser in at the copy's own site, with the dev login run in the copy under its
- * id, and loads `route` there. A dev login handed in place of the project's is run instead of it.
+ * Signs the pictures browser in at the copy's own site, with the copy's dev login run in the copy under
+ * its id, and loads `route` there. A copy dev login not saved yet is run in place of the project's.
  */
 export function createSignedInLoad(deps: SignedInLoadDeps): SignedInLoadAt {
-  return async (projectId, site, route, signal, devLoginCommand) => {
+  return async (projectId, site, route, signal, copyDevLoginCommand) => {
     const saved = deps.project(projectId);
-    const project = devLoginCommand === undefined ? saved : { ...saved, devLoginCommand };
+    const project = copyDevLoginCommand === undefined ? saved : { ...saved, copyDevLoginCommand };
     const result = await signIn(deps.signIn, project, signal, site);
     if (signal.aborted) return { outcome: 'unchecked' };
     if (!result.ok)

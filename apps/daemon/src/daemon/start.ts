@@ -486,7 +486,6 @@ import {
   createPlaywrightCamera,
   createFirstLoad,
   createSignedInLoad,
-  uncheckedReport,
   createSignInReporter,
   launchChromium,
   refusedCamera,
@@ -3228,9 +3227,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     teardown: delivery.copyTeardown,
     signIn: passAppSignIn,
     signedInLoad: passAppSignedInLoad,
-    checkDevLogin: (projectId, command) =>
-      pictures?.checkDevLogin(projectId, command) ??
-      Promise.resolve(uncheckedReport(clock.now(), 'Pictures have not started yet')),
     daemonPort: () => listenPort ?? opts.port,
     onWorkQueued: () => {
       delivery.onWorkQueued();

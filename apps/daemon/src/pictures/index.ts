@@ -41,13 +41,7 @@ export { realAccountProblem } from './fictional-account';
 export { loginOutputTail, maskedProse } from './sign-in-output';
 export { parseLoginUrl } from './sign-in';
 export type { PictureSite, SignInDeps } from './sign-in';
-export {
-  createFirstLoad,
-  createSignedInLoad,
-  LANDED_ELSEWHERE,
-  type SignedInLoad,
-  type SignedInLoadAt,
-} from './copy-signed-in-load';
+export { createFirstLoad, createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';
 export { runCopyApp } from './copy-app';
-export { firstRoutedPage, uncheckedReport } from './sign-in-check';
+export { firstRoutedPage } from './sign-in-check';
 export { forgetCopyStorageState } from './storage-state';
