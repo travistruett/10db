@@ -96,6 +96,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { beforeAllowed, wroteBefore, type TaskActivity } from './before-rule';
 import type { PageCamera, Shot, StoryPlay } from './camera';
+import { isAppNotReady } from './page-ready';
 import {
   CAPTURE_IDLE,
   captureStep,
@@ -166,6 +167,11 @@ const COMPOSITE_HOLD_POLL_MS = 250;
 
 /** How long a refused browser fetch rests before the next ask tries it again. */
 const FETCH_RETRY_MS = 10 * 60_000;
+/**
+ * How long after a final verdict that says the app was not ready (an error, a failed call, loading text) the
+ * task's after is taken again, one wait for each try: the app may have been mid-start or mid-restart.
+ */
+const NOT_READY_DELAYS_MS: readonly number[] = [60_000, 5 * 60_000, 15 * 60_000];
 
 /** How far back start-up looks for a finished Your-folder task whose after was missed. */
 export const MISSED_AFTER_MS = 60 * 60_000;
@@ -413,6 +419,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
   let missedWhileRefused = false;
   /** Why a task's after was not taken, for what says so (`outlook`). */
   const noAfterWhy = new Map<TaskId, string>();
+  /**
+   * Why a task's after ran and kept nothing, in the capture's own words (a page that never loaded, an app that
+   * did not answer, a sign-in that failed); cleared by a kept after and by the next capture. Not kept across a restart.
+   */
+  const afterFailedWhy = new Map<TaskId, string>();
+  /** How many times a task's after was taken again because the app was not ready, and the wait for the next. */
+  const notReadyTries = new Map<TaskId, number>();
+  const notReadyTimers = new Map<TaskId, Timer>();
   /** When a task's after capture, or its first try when it was retried, started: its verdict judges what was shot since. */
   const afterWindow = new Map<TaskId, string>();
   /** Copy tasks whose before was asked at done, once. */
@@ -1583,12 +1597,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const stopped = (): boolean => signal.aborted;
     const project = getProject(db, request.projectId);
     const task = getTask(db, request.taskId);
-    if (request.kind === ScreenKind.After && !afterWindow.has(task.id))
-      afterWindow.set(task.id, deps.state.now());
+    if (request.kind === ScreenKind.After) {
+      if (!afterWindow.has(task.id)) afterWindow.set(task.id, deps.state.now());
+      afterFailedWhy.delete(task.id);
+    }
     /** Ends a capture that was not stopped but keeps nothing, saying why. */
     const skip = (why: string): number => {
       log.info({ taskId: task.id, kind: request.kind, why }, 'no picture taken');
       return 0;
+    };
+    /** Ends an after that ran and failed, and remembers why for what says so (`outlook`). */
+    const failedAfter = (why: string): number => {
+      if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, why);
+      return skip(why);
     };
     const port = await awaitPort(signal);
     if (port === null || stopped()) return 0;
@@ -1636,7 +1657,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const opened = await openSite(request.kind, task, request.passId, project, port, signal);
     if (!opened.ok) {
       if (opened.why === null) return 0;
-      if (!opened.warn) return skip(opened.why);
+      if (!opened.warn) return failedAfter(opened.why);
+      if (request.kind === ScreenKind.After) afterFailedWhy.set(task.id, opened.why);
       log.warn(
         { taskId: task.id, kind: request.kind, why: opened.why },
         'no picture taken: the app did not start',
@@ -1653,6 +1675,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     // An after reads the date its before read, so a relative time in the page doesn't drift between them.
     const fixedTime = pageTimeFor(request.kind, task.id);
     const loads: RouteShot[] = [];
+    /** What the camera said of the first shot that kept nothing: the capture's own reason when none loaded. */
+    let firstShotFailure: string | null = null;
     const devUi = devUiFor(appUrl, port);
     for (const target of targets) {
       const shoot = (state: StorageState | null): Promise<Shot> =>
@@ -1688,10 +1712,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
       ) {
         signedInAgain = true;
         if (!siteStands(site, project.id, port, task.id, request.passId))
-          return skip('the app address changed');
+          return failedAfter('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
-        if (storageState === null) return skip('the browser could not be signed in again');
+        if (storageState === null) return failedAfter('the browser could not be signed in again');
         shot = await shoot(storageState);
       }
       if (stopped()) return 0;
@@ -1708,6 +1732,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
         'took a picture',
       );
+      if (firstShotFailure === null && shot.reason !== null) firstShotFailure = shot.reason;
       if (target.route === judged)
         loads.push({
           outcome: shot.outcome,
@@ -1771,14 +1796,60 @@ export function startPictures(deps: PicturesDeps): Pictures {
           load,
         },
       );
-    if (shots.length === 0) return skip('no page loaded cleanly');
+    if (shots.length === 0) return failedAfter(firstShotFailure ?? 'no page loaded cleanly');
     const keptSha = await keptShaOf(request, project);
     if (stopped()) return 0;
     const kept = shots.filter(
       (screen) => keepScreen(deps.state, deps.dataDir, { ...screen, keptSha }) !== null,
     ).length;
-    if (request.kind === ScreenKind.After && kept > 0) judgeAfter(task.id);
+    if (request.kind === ScreenKind.After && kept > 0) {
+      afterFailedWhy.delete(task.id);
+      judgeAfter(task.id);
+    }
     return kept;
+  }
+
+  /**
+   * When the task's first run began, so a before older than it (taken for some other state of the app) never
+   * judges the task; undefined for a task on a page of a pass, whose befores come from the pass opening.
+   */
+  function runStartOf(taskId: TaskId): string | undefined {
+    if (getTask(db, taskId).passId != null) return undefined;
+    return listWorkstreams(db, { taskId })[0]?.createdAt;
+  }
+
+  /**
+   * Takes the task's after again after a wait, up to `NOT_READY_DELAYS_MS.length` times, when the app showed
+   * an error or a loading state: the capture brings the app up and checks it again, so a picture is kept only
+   * once the app answers. A task on a pass page is left to its pass.
+   */
+  function scheduleNotReadyRetry(taskId: TaskId): void {
+    if (stopping || notReadyTimers.has(taskId)) return;
+    const task = getTask(db, taskId);
+    if (task.passId != null) return;
+    const tried = notReadyTries.get(taskId) ?? 0;
+    const wait = NOT_READY_DELAYS_MS[tried];
+    if (wait === undefined) return;
+    notReadyTries.set(taskId, tried + 1);
+    notReadyTimers.set(
+      taskId,
+      deps.clock.setTimeout(() => {
+        notReadyTimers.delete(taskId);
+        if (stopping) return;
+        try {
+          askAfter(getTask(db, taskId), null);
+        } catch (error) {
+          log.warn({ taskId, err: errorText(error) }, 'the after was not asked again');
+        }
+      }, wait),
+    );
+  }
+
+  /** Forgets a task's waiting retries once its after settled or the service stops. */
+  function clearNotReadyRetry(taskId: TaskId): void {
+    notReadyTimers.get(taskId)?.cancel();
+    notReadyTimers.delete(taskId);
+    notReadyTries.delete(taskId);
   }
 
   /**
@@ -1787,15 +1858,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
    */
   function judgeAfter(taskId: TaskId, final = false): void {
     const rows = listPairedScreenRowsWithText(db, taskId);
-    const verdicts = taskVerdicts(rows, (path) => readFileSync(path), afterWindow.get(taskId));
+    const verdicts = taskVerdicts(
+      rows,
+      (path) => readFileSync(path),
+      afterWindow.get(taskId),
+      runStartOf(taskId),
+    );
     if (verdicts === null) return;
-    if (verdicts.routes.some((r) => r.verdict === PictureVerdict.Unsettled)) {
+    const unsettled = verdicts.routes.filter((r) => r.verdict === PictureVerdict.Unsettled);
+    if (unsettled.length > 0) {
       if (!final && !afterTried.has(taskId)) {
         afterTried.add(taskId);
         afterRetries.add(taskId);
         return;
       }
     }
+    if (unsettled.some((r) => isAppNotReady(r.reason))) scheduleNotReadyRetry(taskId);
+    else clearNotReadyRetry(taskId);
     const since = afterWindow.get(taskId) ?? '';
     afterTried.delete(taskId);
     afterWindow.delete(taskId);
@@ -1989,6 +2068,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             },
           },
           abort.signal,
+          runStartOf(taskId),
         );
       } catch (error) {
         // The composites are lost, not the stories: their routes still show their steps.
@@ -2793,6 +2873,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const batchId = localCopy ? (latestWorkstreamOf(db, taskId)?.batchId ?? null) : null;
       if (batchId !== null && getBatch(db, batchId).state !== BatchState.Shipped)
         return { kind: 'later' };
+      // The capture's own reason comes first: the project's last sign-in failure may be of another capture.
+      const why = afterFailedWhy.get(taskId);
+      if (why !== undefined)
+        return { kind: 'skipped', reason: `${why.charAt(0).toUpperCase()}${why.slice(1)}` };
       const failed = signInRecordOf(db, project.id);
       if (failed !== null) return { kind: 'skipped', reason: failed.problem };
       const browser = deps.camera.status();
@@ -2871,6 +2955,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     async stop() {
       stopping = true;
+      for (const taskId of [...notReadyTimers.keys()]) clearNotReadyRetry(taskId);
       unsubscribe();
       schedule.stop();
       apply({ kind: 'shutdown' });
