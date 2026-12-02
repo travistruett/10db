@@ -7,7 +7,7 @@ import {
   type InboxItemDto,
   type InboxItemId,
   type InboxOption,
-  type WorkstreamId,
+  WorkstreamId,
 } from '@10db/contracts';
 import { activeClaims, getWorkstreamRow, releaseClaim, type Json } from '@10db/db';
 import { laneBranchOf } from '../delivery';
@@ -23,7 +23,7 @@ export const DEADLOCK_DETAIL = 'deadlock';
 const DeadlockChoice = z.object({
   label: z.string(),
   action: z.enum(['yield', 'cancel']),
-  workstreamId: z.string(),
+  workstreamId: WorkstreamId,
   /** The claims a yield gives up; a cancel frees everything the task holds. */
   claims: z.array(z.object({ kind: z.enum(ClaimKind), name: z.string() })),
 });
@@ -31,7 +31,7 @@ type DeadlockChoice = z.infer<typeof DeadlockChoice>;
 
 const DeadlockDetail = z.object({ choices: z.array(DeadlockChoice) });
 /** The two tasks of a deadlock: the asker, and the holder of the claim it waits for. */
-const DeadlockPair = z.object({ heldBy: z.string(), asker: z.string() });
+const DeadlockPair = z.object({ heldBy: WorkstreamId, asker: WorkstreamId });
 
 export interface DeadlockTask {
   readonly workstreamId: WorkstreamId;
@@ -124,7 +124,7 @@ export function createClaimDeadlockAnswers(deps: {
     if (!detail.success) return;
     const choice = detail.data.choices.find((c) => c.label === answer.choice);
     if (!choice) return;
-    const id = choice.workstreamId as WorkstreamId;
+    const id = choice.workstreamId;
     // The waits that raised the card ended (a session stopped, or the daemon restarted), so the
     // deadlock it asks about is gone: a yield would free nothing and a cancel would end a task for
     // nothing. The card goes, and the builder is told the answer was not applied.
@@ -151,8 +151,7 @@ export function createClaimDeadlockAnswers(deps: {
           inboxId: item.id,
           to: null,
           queued: false,
-          // Both ids come from the card the daemon wrote.
-          ...(settles ? { settle: { other: other as WorkstreamId } } : {}),
+          ...(settles ? { settle: { other } } : {}),
         })
       )
         refuseEnded(deps, item.id);

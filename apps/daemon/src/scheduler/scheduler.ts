@@ -206,8 +206,11 @@ export interface Scheduler {
 /** A launch's claims were refused while it took over a finished run's: nothing it wrote stands. */
 class TakeOverRefusedError extends Error {
   override readonly name = 'TakeOverRefusedError';
-  constructor(id: WorkstreamId) {
+  /** The claim a run that is not the asker's to take over still holds. */
+  readonly conflict: NonNullable<ReturnType<typeof claimConflict>>;
+  constructor(id: WorkstreamId, conflict: NonNullable<ReturnType<typeof claimConflict>>) {
     super(`run ${id} could not take its claims`);
+    this.conflict = conflict;
   }
 }
 
@@ -994,15 +997,23 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           for (const pair of pairs) endTurn(ctx, pair);
           // A finished run of this task that nothing parks gives its claims to the new run, whether its
           // park was held or never ran; its files stay where they are, now under the new run's claims.
+          // Every claim the old run held is taken again: one it took mid-session guards files too.
+          const inherited: { kind: ClaimKind; name: string }[] = [];
           for (;;) {
             const held = readClaimConflict(ctx.tx, ask);
             if (held === null) break;
             if (!takenOver(getClaimHolderRun(ctx.tx, held.heldBy), ws))
-              throw new TakeOverRefusedError(ws.id);
+              throw new TakeOverRefusedError(ws.id, held);
+            for (const c of activeClaims(ctx.tx, held.heldBy))
+              inherited.push({ kind: c.kind, name: c.name });
             releaseClaims(ctx, held.heldBy);
           }
-          const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
-          if (!claimed.ok) throw new TakeOverRefusedError(ws.id);
+          const claimed = acquireClaims(ctx, {
+            ...ask,
+            requests: [...ask.requests, ...inherited],
+            leaseExpiresAt: leaseUntil,
+          });
+          if (!claimed.ok) throw new TakeOverRefusedError(ws.id, claimed.conflict);
           clearParks(ctx, ws.id);
           const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
           transitionWorkstream(ctx, ws.id, {
@@ -1015,8 +1026,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         });
       } catch (error) {
         // The claims were refused after the old run's were released: the write rolled back whole.
-        if (error instanceof TakeOverRefusedError) continue;
-        throw error;
+        if (!(error instanceof TakeOverRefusedError)) throw error;
+        reads.launched();
+        found(ws.id, claimWait(reads, ws.projectId, error.conflict));
+        continue;
       }
       // The launch's write took claims and ended turns: the next run reads them as they now stand.
       reads.launched();

@@ -748,6 +748,26 @@ describe('scheduler', () => {
       expect(held(waiter.workstream.id)).toEqual([]);
     });
 
+    // Value: protects=a new run of a task whose finished run still holds claims takes all of them; fails_when=the take-over releases a claim the old run took mid-session and does not take it again, leaving its files in the folder unclaimed; why_new=a claims defect found in review before merge (core claims); no_claim=a park that moves the files.
+    it('gives a new run of a task every claim its finished run held, not only the ones it asks for', async () => {
+      const old = queue({}, ['api']);
+      claim(old.workstream.id, old.project, 'api');
+      claim(old.workstream.id, old.project, 'ui');
+      moveWorkstream(old.workstream.id, 'STARTING');
+      moveWorkstream(old.workstream.id, 'FAILED');
+      const next = state.write((ctx) =>
+        insertWorkstream(ctx, old.task.id, {
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        }),
+      );
+
+      expect(await scheduler().tick()).toBe(1);
+
+      expect(launched.map((l) => l.id)).toEqual([next.id]);
+      expect(held(next.id)).toEqual(['api', 'ui']);
+      expect(held(old.workstream.id)).toEqual([]);
+    });
+
     it('launches a run parked on a claim holding it once it frees, and says once in the Inbox when the wait passes an hour', async () => {
       const a = queue({}, ['api']);
       const holder = add(a.project, ['ui']);

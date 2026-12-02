@@ -88,7 +88,7 @@ function heldWhy(outcome: {
 export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
   let latest: ReadonlyMap<WorkstreamId, readonly NeededClaim[]> = new Map();
   /** When each run's park last kept its claims, and why. */
-  const heldAt = new Map<WorkstreamId, { readonly at: number; readonly why: string }>();
+  const heldAt = new Map<WorkstreamId, { readonly at: number; readonly why: string | null }>();
   let abort = new AbortController();
   return {
     run(needed) {
@@ -114,6 +114,9 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
             .then((outcome) => {
               if (outcome.kind === 'held')
                 heldAt.set(id, { at: opts.now(), why: heldWhy(outcome) });
+              // A park that no longer applied left the claims as they were: it waits out the retry too,
+              // with no reason to show on a wait line.
+              else if (outcome.kind === 'not_owed') heldAt.set(id, { at: opts.now(), why: null });
               else heldAt.delete(id);
             })
             .catch((error: unknown) => {

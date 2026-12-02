@@ -1,9 +1,4 @@
-import {
-  type ClaimKind,
-  type InboxItemId,
-  type WorkstreamId,
-  WorkstreamState,
-} from '@10db/contracts';
+import { ClaimKind, type InboxItemId, type WorkstreamId, WorkstreamState } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -28,8 +23,8 @@ import {
 } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
-import { holdsOwner } from '../guard';
-import { findClaimed } from '../watcher';
+import { holdsOwner, owningClaim } from '../guard';
+import { findClaimed, findInAnyClaim } from '../watcher';
 import { fileFingerprint, withoutStartDirt } from './start-dirt';
 
 /** What reading a run's uncommitted changes asks of git. */
@@ -68,7 +63,12 @@ export async function claimedChanges(
   if (pass || !inFolder) {
     const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
     const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
-    claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+    // A pass's page covers every file its area matches; a separate copy's run holds what owns each file.
+    claimed = (pass ? findInAnyClaim : findClaimed)(
+      changed,
+      { areas, hazards: project.hazards },
+      claims,
+    );
   } else {
     // In the project's own folder a path is the run that holds its owning claim's, whoever else is there.
     const owners = folderOwners(db, row.projectId, changed);
@@ -153,7 +153,16 @@ export async function ownsFolderWork(
     return true;
   }
   const project = getProject(db, run.projectId);
-  const given = changed.filter((path) => holdsOwner(path, project, claims));
+  // A file owned by hazards is the given claims' when any of them is among its hazards: giving one
+  // of them up leaves the run without the full set it needs to work the file.
+  const given = changed.filter((path) => {
+    const owner = owningClaim(path, project);
+    if (owner.kind === 'hazards')
+      return owner.names.some((name) =>
+        claims.some((c) => c.kind === ClaimKind.Hazard && c.name === name),
+      );
+    return holdsOwner(path, project, claims);
+  });
   const owners = folderOwners(db, run.projectId, given);
   return given.some((path) => owners.get(path) === id);
 }

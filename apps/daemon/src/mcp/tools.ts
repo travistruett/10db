@@ -522,15 +522,18 @@ export function createToolHandlers(
   };
 
   /**
+   * Asks the session to hand off. A lane run also gets the deadline by which it must have ended its
+   * turn, since its park waits for it; any other run is only asked.
+   */
+  const handOffToGiveWay = (): void => {
+    deps.askedToHandOff(sessionId);
+    if (laneBranchOf(getWorkstreamRow(db, workstreamId)) !== null) deps.askedToGiveWay?.(sessionId);
+  };
+
+  /**
    * A claim call's settled result, recorded under its opId, with `line` added to the task's thread
    * when it is the call that records it.
    */
-  /** Asks the session to hand off, and starts the deadline by which it must have ended its turn. */
-  const handOffToGiveWay = (): void => {
-    deps.askedToHandOff(sessionId);
-    deps.askedToGiveWay?.(sessionId);
-  };
-
   const recordClaim = (opId: string, settled: ClaimResult): Out<'request_claim'> => {
     const out = deps.state.write((ctx) => {
       // Two calls with the same opId can share one wait; the first records it, the second reads it.
