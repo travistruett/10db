@@ -1,54 +1,94 @@
-// The builder-side routes the 10db-task skill's token is refused on the main listener. The skill's
-// token passes the auth matrix like the window's, so a route that hands out a credential, decides
-// who can reach this Mac, or changes what agents may do is named here and answered 403.
+import type { ProjectPatch } from '@10db/contracts';
+
+// The routes the 10db-task skill's token reaches on the main listener. The skill's token passes the
+// auth matrix like the window's, so it is refused every route not named here: a route added later
+// stays closed to it until someone names it, with the command that calls it. Every other route the
+// daemon serves is named in `agent-skill-refused.ts`, and render-reads.test.ts fails while a served
+// route is in neither list.
 //
-// Refused elsewhere, so not named here: `/sharing/certificate`, `/sharing/connect`,
-// `/sharing/stay-reachable` and the review router's three writes answer only the window (`this_mac`);
-// review links and the inbox delegation PUT answer only the builder (`fromBuilder`); `/screens/claim`
-// is refused by the auth matrix. `GET /review-router` holds no credential, so the skill may read it.
-//
-// A request is refused when any route Hono matched for it is named, not only the one that answers,
-// so a route a broader pattern shadows (`/devices/me` under `/devices/:deviceId`) is refused too.
-// Keys are `<METHOD> <path as registered>`; a HEAD is matched as its GET.
+// A request is allowed only when every route Hono matched for it is named here, not only the one
+// that answers, so a route a broader pattern shadows is judged too. The global middleware
+// (`base.use('*')`) matches every request and is left out of that judgement. Keys are
+// `<METHOD> <path as registered>`; a HEAD is matched as its GET.
 
-export const AGENT_SKILL_REFUSED = {
-  // Credentials, and who can reach this Mac.
-  'GET /sharing': "This Mac's sharing state and address",
-  'PUT /sharing': 'Turns sharing this Mac on or off',
-  'GET /sharing/power': 'Whether this Mac stays awake for its paired devices',
-  'GET /devices': 'The devices paired to this Mac',
-  'POST /devices/pairing-code': 'A code that pairs a new device, which then acts as the builder',
-  'DELETE /devices/:deviceId': 'Revokes a paired device',
-  'GET /dev-ui/connection': "The dev UI's address and token",
+export const AGENT_SKILL_ALLOWED = {
+  'GET /health': 'none; it is open to every caller before any token is checked',
+  'GET /agent-skill': 'context, project',
+  'GET /projects': 'context, project, goals and every command that names a project',
+  'GET /projects/:projectId/tasks': 'context, goals',
+  'GET /projects/:projectId/board-columns': 'move',
+  'GET /projects/:projectId/knowledge': 'knowledge',
+  'GET /projects/:projectId/goals': 'context, goals',
+  'GET /projects/:projectId/evals': 'evals',
+  'GET /tasks/:taskId': "move, join and the commands that find a task's project",
+  'GET /kinds': 'context, create, edit',
+  'GET /accounts': 'project',
+  'GET /inbox': 'inbox',
+  'GET /goals/:goalId': 'goals',
 
-  // What agents may do.
-  'PUT /settings/trust': 'What agents may run and reach',
-  'POST /settings/trust/mcp-servers/approve': "Approves one of the builder's MCP servers",
-  'POST /settings/trust/mcp-sign-ins': "Signs in to one of the builder's MCP servers",
-  'POST /settings/connect/:service':
-    "Adds a service's MCP server to the builder's own config, approves it and signs in",
-  'PUT /settings/lane-permissions': 'Turns auto mode on or off for every lane',
-  'PUT /settings/agent-skill': 'Where agents may use the 10db-task skill',
-  'PATCH /judge': 'Which model judges what agents ask to do',
-  'PUT /projects/:projectId/trust': "A project's trust settings",
-  'PUT /projects/:projectId/live-systems': 'The production systems the judge refuses writes to',
-  'PUT /projects/:projectId/repo-mcp-servers/:name': "Approves a repository's MCP server",
-  'DELETE /projects/:projectId/trust-grants/:grantId': 'Removes a standing trust grant',
-  'POST /projects/:projectId/precedents/answer': "Answers the judge's question as the builder",
-  'PATCH /projects/:projectId/precedents/:precedentId': 'Changes a standing judge precedent',
-  'POST /projects/:projectId/network-hosts': 'Lets lanes reach a network host',
-  'DELETE /projects/:projectId/network-hosts/:host': 'Changes which hosts lanes may reach',
-  'POST /workstreams/:id/skips/run': 'Runs calls the judge skipped, and can make them a routine',
-  'PATCH /chats/:chatId': "A chat's settings, among them Full access outside the sandbox",
+  'POST /projects/:projectId/tasks': 'create',
+  'POST /projects/:projectId/batches': 'join',
+  'POST /projects/:projectId/decisions': 'decision',
+  'POST /projects/:projectId/principles': 'principle',
+  'POST /projects/:projectId/goals/adopt': 'goal',
+  'POST /projects/:projectId/plans/import': 'plan-import',
+  'PUT /projects/:projectId/evals/manifest': 'evals, recording a manifest',
+  'PATCH /projects/:projectId': 'hazards, adding to them (its body is limited to hazards)',
 
-  // A window's answer to a screen it was asked to draw.
-  'POST /screens/:requestId/image': 'A drawn screen, as only a window sends it',
-  'POST /screens/:requestId/refuse': "A window's refusal to draw a screen",
+  'POST /tasks/:taskId/attachments': 'create, edit with --attach',
+  'POST /tasks/:taskId/remove': 'remove',
+  'POST /tasks/:taskId/start': 'start',
+  'POST /tasks/:taskId/move': 'move',
+  'POST /tasks/:taskId/close': 'close',
+  'POST /tasks/:taskId/run-next': 'next',
+  'POST /tasks/:taskId/hold': 'hold',
+  'PATCH /tasks/:taskId': 'edit',
+
+  'POST /batches/:batchId/ship': 'ship',
+  'POST /batches/:batchId/abandon': 'abandon',
+  'POST /workstreams/:id/cancel': 'cancel',
+  'POST /inbox/:id/answer': 'answer',
+  'POST /decisions/:id/supersede': 'supersede',
+  'POST /principles/:id/supersede': 'supersede',
 } as const satisfies Record<string, string>;
 
+/** What a route the skill doesn't use says to the skill's token. */
+export const AGENT_SKILL_REFUSAL = {
+  error: 'forbidden',
+  message: "Only the builder's own 10db app can do this, not the 10db-task skill",
+} as const;
+
+/** The project fields the skill may change: it adds hazards, and every other field decides what 10db runs or how. */
+export const AGENT_SKILL_PROJECT_FIELDS = [
+  'hazards',
+] as const satisfies readonly (keyof ProjectPatch)[];
+
+interface MatchedRoute {
+  readonly method: string;
+  readonly path: string;
+}
+
+/** Whether a matched route is the global middleware every request passes through (`base.use('*')`). */
+export function isGlobalMiddleware(route: MatchedRoute): boolean {
+  return route.method === 'ALL' && route.path === '/*';
+}
+
 /** Whether the skill's token may reach a request, given every route Hono matched for it. */
-export function agentSkillMay(matched: readonly { method: string; path: string }[]): boolean {
-  return !matched.some((route) =>
-    Object.hasOwn(AGENT_SKILL_REFUSED, `${route.method} ${route.path}`),
+export function agentSkillMay(matched: readonly MatchedRoute[]): boolean {
+  const routes = matched.filter((route) => !isGlobalMiddleware(route));
+  return (
+    routes.length > 0 &&
+    routes.every((route) =>
+      Object.hasOwn(
+        AGENT_SKILL_ALLOWED,
+        `${route.method === 'HEAD' ? 'GET' : route.method} ${route.path}`,
+      ),
+    )
   );
+}
+
+/** Whether a parsed project patch changes only the fields the skill may change. */
+export function agentSkillMayPatchProject(patch: ProjectPatch): boolean {
+  const allowed: readonly string[] = AGENT_SKILL_PROJECT_FIELDS;
+  return Object.keys(patch).every((key) => allowed.includes(key));
 }
