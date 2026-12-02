@@ -138,6 +138,26 @@ function isClaimed(
   return holdsOwner(rel, project, held);
 }
 
+/**
+ * Whether any held claim names one of the path's areas or hazards. A pass's pages are judged this way:
+ * a page covers every file its area matches, not only the files that area owns.
+ */
+function isInAnyClaim(
+  rel: string,
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  held: HeldClaims,
+): boolean {
+  const hit = classifyPath(rel, project.areas, project.hazards);
+  const holds = (kind: ClaimKind, name: string): boolean =>
+    held.some((c) => c.kind === kind && c.name === name);
+  if (hit.areas.includes(WHOLE_PROJECT_PAGE.name) && hit.hazards.length > 0)
+    return hit.hazards.every((h) => holds(ClaimKind.Hazard, h));
+  return (
+    hit.areas.some((a) => holds(ClaimKind.Area, a)) ||
+    hit.hazards.some((h) => holds(ClaimKind.Hazard, h))
+  );
+}
+
 /** Paths that no held claim covers: their owning claim is not held. */
 export function findStrays(
   paths: readonly string[],
@@ -154,6 +174,15 @@ export function findClaimed(
   claims: HeldClaims,
 ): string[] {
   return paths.filter((rel) => isClaimed(rel, project, claims));
+}
+
+/** Paths any of a pass's held claims names: the pass's own page rule, not the one-owner partition. */
+export function findInAnyClaim(
+  paths: readonly string[],
+  project: Pick<ProjectDto, 'areas' | 'hazards'>,
+  claims: HeldClaims,
+): string[] {
+  return paths.filter((rel) => isInAnyClaim(rel, project, claims));
 }
 
 /** A span in which a run's session was open, `from` to `until` in epoch milliseconds, both ends included. */

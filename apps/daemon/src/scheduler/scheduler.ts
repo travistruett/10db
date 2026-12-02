@@ -206,8 +206,11 @@ export interface Scheduler {
 /** A launch's claims were refused while it took over a finished run's: nothing it wrote stands. */
 class TakeOverRefusedError extends Error {
   override readonly name = 'TakeOverRefusedError';
-  constructor(id: WorkstreamId) {
+  /** The claim a run that is not the asker's to take over still holds. */
+  readonly conflict: NonNullable<ReturnType<typeof claimConflict>>;
+  constructor(id: WorkstreamId, conflict: NonNullable<ReturnType<typeof claimConflict>>) {
     super(`run ${id} could not take its claims`);
+    this.conflict = conflict;
   }
 }
 
@@ -999,7 +1002,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
             const held = readClaimConflict(ctx.tx, ask);
             if (held === null) break;
             if (!takenOver(getClaimHolderRun(ctx.tx, held.heldBy), ws))
-              throw new TakeOverRefusedError(ws.id);
+              throw new TakeOverRefusedError(ws.id, held);
             for (const c of activeClaims(ctx.tx, held.heldBy))
               inherited.push({ kind: c.kind, name: c.name });
             releaseClaims(ctx, held.heldBy);
@@ -1009,7 +1012,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
             requests: [...ask.requests, ...inherited],
             leaseExpiresAt: leaseUntil,
           });
-          if (!claimed.ok) throw new TakeOverRefusedError(ws.id);
+          if (!claimed.ok) throw new TakeOverRefusedError(ws.id, claimed.conflict);
           clearParks(ctx, ws.id);
           const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
           transitionWorkstream(ctx, ws.id, {
@@ -1022,8 +1025,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         });
       } catch (error) {
         // The claims were refused after the old run's were released: the write rolled back whole.
-        if (error instanceof TakeOverRefusedError) continue;
-        throw error;
+        if (!(error instanceof TakeOverRefusedError)) throw error;
+        reads.launched();
+        found(ws.id, claimWait(reads, ws.projectId, error.conflict));
+        continue;
       }
       // The launch's write took claims and ended turns: the next run reads them as they now stand.
       reads.launched();

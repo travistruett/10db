@@ -92,7 +92,9 @@ export function createParkSweep(opts: ParkSweepOptions): ParkSweep {
             abort.signal,
           )
             .then((outcome) => {
-              if (outcome.kind === 'held') heldAt.set(id, opts.now());
+              // A park that no longer applied left the claims as they were: it waits out the retry too.
+              if (outcome.kind === 'held' || outcome.kind === 'not_owed')
+                heldAt.set(id, opts.now());
               else heldAt.delete(id);
             })
             .catch((error: unknown) => {
