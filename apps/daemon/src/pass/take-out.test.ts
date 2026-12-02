@@ -113,6 +113,7 @@ function expectTakenOut(world: PassWorld, label: string): void {
   expect.soft(getTaskKeptWork(db, task.id), label).toEqual({
     keptSha: world.git$('rev-parse', ref),
     keptBaseSha: world.opened.pass.startSha,
+    claims: [],
   });
   // Back on the Board, open, with its thread and no pass; its run cancelled, its page released.
   expect.soft(task, label).toMatchObject({ passId: null, status: 'open' });
