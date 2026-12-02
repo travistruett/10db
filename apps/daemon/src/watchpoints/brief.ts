@@ -5,6 +5,7 @@ import {
   type WatchpointDetail,
 } from '@10db/contracts';
 import type { WatchpointPrinciples } from './knowledge';
+import { holdsMerge } from './read';
 
 /**
  * The watchpoints a task's areas overlap. A task with no areas gets every watchpoint: there are few, and the agent is
@@ -127,11 +128,17 @@ export function watchpointReviewBrief(
     return touchedBlocks.length === 0 ? null : touchedBlocks.join('\n');
   return [
     "Watchpoint: the builder reads these files themselves. Check each against what they want checked, from the change and not from the agent's claim.",
-    ...detail.hits.flatMap((hit) => [
-      `${hit.watchpoint.label} (${hit.watchpoint.loudness}). They want: ${hit.watchpoint.guidance || hit.watchpoint.why || '(no guidance given)'}`,
-      ...principleLines(hit.watchpoint.key, principles, ''),
-      ...hit.files.map((file) => `  - ${JSON.stringify(file.path)}`),
-    ]),
+    ...detail.hits.flatMap((hit) => {
+      const read = detail.reads?.find((r) => r.key === hit.watchpoint.key);
+      return [
+        `${hit.watchpoint.label} (${hit.watchpoint.loudness}). They want: ${hit.watchpoint.guidance || hit.watchpoint.why || '(no guidance given)'}`,
+        ...principleLines(hit.watchpoint.key, principles, ''),
+        ...(read !== undefined && holdsMerge(read.verdict)
+          ? [`10db's judge read this as ${read.verdict}: check it before you approve.`]
+          : []),
+        ...hit.files.map((file) => `  - ${JSON.stringify(file.path)}`),
+      ];
+    }),
     ...agentAccount(detail, agent),
     'In complete_step send watchpointNotes with one { path, note } per file above, the note starting with ✓ when it holds up or ⚠ when it does not, then why in a sentence. A ⚠ you cannot accept is also a finding to reject for.',
     ...touchedBlocks,

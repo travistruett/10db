@@ -486,6 +486,8 @@ import {
   askWatchpointQuestions,
   newestWatchpointRow,
   announceWatchpointReading,
+  loopReviewReason,
+  quietForLoop,
   raiseWarnedLookCard,
   warningsIn,
   warningsOnHits,
@@ -2290,8 +2292,20 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Why a watchpoint reading forces a Review: in a loop run an Ask or Hold hit does, since nothing holds its pull
+   * request for the builder; elsewhere an Ask hit does.
+   */
+  function watchpointForcedReason(
+    row: WorkstreamRow,
+    detail: WatchpointDetail | null,
+  ): string | null {
+    return isLoopRun(db, row) ? loopReviewReason(detail) : watchpointReviewReason(detail);
+  }
+
+  /**
    * Records a watchpoint reading as the run's newest, in the write that moves the run on, and says for each
-   * eval definition file whose classification the reading adds or changes that it changed.
+   * eval definition file whose classification the reading adds or changes that it changed. A loop run records it
+   * quieted (`quietForLoop`): the builder is told in Activity, and no hit holds a pull request.
    */
   function recordWatchpointReading(
     ctx: WriteContext,
@@ -2299,6 +2313,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     detail: WatchpointDetail | null,
   ): void {
     if (detail === null) return;
+    const recorded = isLoopRun(ctx.tx, row) ? quietForLoop(detail) : detail;
     const id = row.id;
     const earlier = newestWatchpointRow(listEvidence(ctx.tx, id))?.detail;
     const told = new Set(
@@ -2333,7 +2348,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       projectId: task.projectId,
       taskId: task.id,
       taskTitle: task.title,
-      detail,
+      detail: recorded,
       landing: heldLandingOf(ctx.tx, id),
     });
     const files = detail.hits.reduce((n, h) => n + h.files.length, 0);
@@ -2356,7 +2371,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             : `${String(files)} file${files === 1 ? '' : 's'} under ${String(detail.hits.length)} watchpoint${detail.hits.length === 1 ? '' : 's'}.`,
       logPath: null,
       commitShas: [],
-      detail,
+      detail: recorded,
     });
   }
 
@@ -2708,8 +2723,12 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     const ended = opts.state.write((ctx) => {
       countFinished(ctx, step);
-      // A warning on a watched file reaches here only when no round was left to send the work back with it.
-      if (step.role === StepRole.Review || step.role === StepRole.Qa) {
+      // A warning on a watched file reaches here only when no round was left to send the work back with it. A loop
+      // run raises no card: the retry-limit follow-up holds the reviewer's findings.
+      if (
+        (step.role === StepRole.Review || step.role === StepRole.Qa) &&
+        !isLoopRun(ctx.tx, started)
+      ) {
         const task = getTask(ctx.tx, started.taskId);
         raiseWarnedLookCard(ctx, {
           workstreamId: id,
@@ -6270,7 +6289,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const watchpoints = await watchpointReadingAfter(id, row, checkout);
     const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
     const forced =
-      (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
+      (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
     const qa = await qaRoutingAfter(id, ctl, row, checkout);
     const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
     if (stopRequested(ctl) === 'cancelled') {
@@ -6964,7 +6983,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const watchpoints = await watchpointReadingAfter(id, row, checkout);
       const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
       const forced =
-        (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointReviewReason(watchpoints);
+        (await reviewForcedAfter(id, ctl, row, checkout)) ??
+        watchpointForcedReason(row, watchpoints);
       // With no Review after this step, the judge's flags on the new tests become follow-up tasks.
       const qa = await qaRoutingAfter(id, ctl, row, checkout);
       const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
