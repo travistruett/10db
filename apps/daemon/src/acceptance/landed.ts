@@ -1,0 +1,232 @@
+import {
+  BatchState,
+  BuilderOwns,
+  builderOwnsOf,
+  EvidenceKind,
+  InboxAnswerRefused,
+  InboxKind,
+  PullRequestState,
+  TaskStatus,
+  WorkstreamState,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
+import {
+  addQaChecklistSteps,
+  dropTaskCriteria,
+  fixRoundOf,
+  followUpChainOf,
+  getBatch,
+  getTask,
+  getWorkstreamRow,
+  hasCardByFoldKey,
+  insertAcceptanceFollowUp,
+  itemsForWorkstreamOfKind,
+  listShippedBatchIdsSince,
+  listWorkstreamIdsInBatches,
+  newestEvidenceOfKind,
+  setUnprovenFollowUp,
+  unprovenFollowUpOf,
+  type DbReader,
+  type WriteContext,
+} from '@10db/db';
+import type { OutOfMovesMoves } from '../inbox';
+import { acceptedCriteria } from './card';
+import { tryItStep } from './hands';
+import { unprovenResults } from './read';
+import { raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
+
+/** A change gets its original attempt and at most two fix tasks, so three rounds in all. */
+export const MAX_FIX_ROUNDS = 3;
+
+/** How long after its batch shipped a change is still looked at by the sweep. */
+export const LANDED_WINDOW_MS = 30 * 24 * 60 * 60_000;
+
+export interface LandedDeps {
+  readonly state: {
+    readonly db: DbReader;
+    write<T>(fn: (ctx: WriteContext) => T): T;
+  };
+  readonly log: { warn(fields: Record<string, unknown>, message: string): void };
+}
+
+/** The fold key of the card an earlier sweep raised asking the builder to try a change; its run is handled. */
+const tryItFoldKey = (id: WorkstreamId): string => `try-it:${id}`;
+
+const attemptNote = (attempt: number): string =>
+  `Attempt ${String(attempt)} of ${String(MAX_FIX_ROUNDS)}: 10db couldn't prove these after the last attempt landed.`;
+
+/**
+ * Whether the run's change is out: a run delivered in place is out once it is Done; any other is out once its
+ * batch shipped with its pull request merged, or shipped with no pull request made.
+ */
+export function runLanded(db: DbReader, workstreamId: WorkstreamId): boolean {
+  const row = getWorkstreamRow(db, workstreamId);
+  if (row.batchId === null) return row.state === WorkstreamState.Done;
+  const batch = getBatch(db, row.batchId);
+  if (batch.state !== BatchState.Shipped) return false;
+  return batch.prUrl === null ? batch.pr === null : batch.pr?.state === PullRequestState.Merged;
+}
+
+/**
+ * Whether an acceptance card other than a product call ever targeted the run, in any state. Such a run was
+ * handled by the cards that came before the sweep, so it is left as it was.
+ */
+function handledByOldCards(db: DbReader, workstreamId: WorkstreamId): boolean {
+  return itemsForWorkstreamOfKind(db, workstreamId, InboxKind.Acceptance).some(
+    (card) => builderOwnsOf(card) !== BuilderOwns.ProductAndTaste,
+  );
+}
+
+/**
+ * The criteria the run's last acceptance check left unproven that a session could still prove: the task still
+ * names them and the builder has not accepted them. Empty for a run with no such check, one it sent back, or one
+ * stored before the check recorded whether a Review followed, which the card it raised then acted on.
+ */
+function openUnprovenCriteria(db: DbReader, workstreamId: WorkstreamId): string[] {
+  const evidence = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
+  if (evidence?.kind !== EvidenceKind.Acceptance || evidence.detail === null) return [];
+  const read = evidence.detail;
+  if (read.sentBack || read.reviewFollows === null) return [];
+  const named = new Set(getTask(db, getWorkstreamRow(db, workstreamId).taskId).acceptanceCriteria);
+  const accepted = acceptedCriteria(db, workstreamId);
+  return unprovenResults(
+    read.criteria.filter((c) => named.has(c.criterion) && !accepted.has(c.criterion)),
+    read.reviewFollows,
+  ).map((c) => c.criterion);
+}
+
+/** What a sweep of one run did. */
+interface Settled {
+  readonly steps: number;
+  readonly followUps: number;
+  readonly cards: number;
+}
+
+const NOTHING: Settled = { steps: 0, followUps: 0, cards: 0 };
+
+function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
+  if (!runLanded(ctx.tx, workstreamId) || handledByOldCards(ctx.tx, workstreamId)) return NOTHING;
+  const row = getWorkstreamRow(ctx.tx, workstreamId);
+  const task = getTask(ctx.tx, row.taskId);
+
+  const steps = hasCardByFoldKey(ctx.tx, row.projectId, tryItFoldKey(workstreamId))
+    ? 0
+    : addQaChecklistSteps(ctx, {
+        projectId: row.projectId,
+        goalId: task.goalId ?? null,
+        taskId: task.id,
+        workstreamId,
+        steps: task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
+      });
+
+  const open = openUnprovenCriteria(ctx.tx, workstreamId);
+  if (open.length === 0) return { ...NOTHING, steps };
+
+  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
+  if (follow !== null) {
+    const cancelled =
+      follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled;
+    if (
+      !cancelled ||
+      hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
+    )
+      return { ...NOTHING, steps };
+    raiseUnprovenOutOfMoves(ctx, {
+      workstreamId,
+      projectId: row.projectId,
+      taskTitle: task.title,
+      criteria: open,
+      attempts: follow.round,
+      why: 'fix_cancelled',
+    });
+    return { ...NOTHING, steps, cards: 1 };
+  }
+
+  const round = fixRoundOf(ctx.tx, task.id);
+  if (round < MAX_FIX_ROUNDS) {
+    const fix = insertAcceptanceFollowUp(ctx, task.id, {
+      criteria: open,
+      note: attemptNote(round + 1),
+    });
+    setUnprovenFollowUp(ctx, {
+      taskId: fix.id,
+      sourceWorkstreamId: workstreamId,
+      round: round + 1,
+    });
+    return { ...NOTHING, steps, followUps: 1 };
+  }
+  if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
+    return { ...NOTHING, steps };
+  raiseUnprovenOutOfMoves(ctx, {
+    workstreamId,
+    projectId: row.projectId,
+    taskTitle: task.title,
+    criteria: open,
+    attempts: round,
+    why: 'rounds_spent',
+  });
+  return { ...NOTHING, steps, cards: 1 };
+}
+
+/**
+ * Looks at each run whose change has landed: puts the steps only the builder can try on the QA checklist, files one
+ * fix task for the checks a session could still prove (two at most per chain), and when those are spent or the fix
+ * was cancelled raises one Out of moves card. Each run is one write that reads what the last sweep wrote, so a
+ * repeat or a restart does nothing twice. A run it cannot read is logged and left; the rest go on.
+ */
+export function settleLandedRuns(
+  deps: LandedDeps,
+  workstreamIds: readonly WorkstreamId[],
+): Settled {
+  let steps = 0;
+  let followUps = 0;
+  let cards = 0;
+  for (const id of workstreamIds) {
+    try {
+      const done = deps.state.write((ctx) => settleRun(ctx, id));
+      steps += done.steps;
+      followUps += done.followUps;
+      cards += done.cards;
+    } catch (error) {
+      deps.log.warn({ err: error, workstreamId: id }, 'could not settle a landed run');
+    }
+  }
+  return { steps, followUps, cards };
+}
+
+/** The runs of the batches that shipped within the window, for the sweeps that look for work now due. */
+export function recentlyShippedRuns(db: DbReader, nowMs: number): WorkstreamId[] {
+  const since = new Date(nowMs - LANDED_WINDOW_MS).toISOString();
+  return listWorkstreamIdsInBatches(db, listShippedBatchIdsSince(db, since));
+}
+
+/** The moves the Out of moves card's answers make for a landed run's unproven checks. */
+export function createUnprovenMoves(
+  state: LandedDeps['state'],
+): Pick<OutOfMovesMoves, 'fixUnproven' | 'dropUnproven'> {
+  return {
+    fixUnproven: (id, note) => {
+      state.write((ctx) => {
+        const open = openUnprovenCriteria(ctx.tx, id);
+        // Thrown before the answer is written, so the card stays open.
+        if (open.length === 0)
+          throw new InboxAnswerRefused('Nothing is left to prove on this task');
+        const taskId = getWorkstreamRow(ctx.tx, id).taskId;
+        const round = unprovenFollowUpOf(ctx.tx, id)?.round ?? fixRoundOf(ctx.tx, taskId);
+        const fix = insertAcceptanceFollowUp(ctx, taskId, {
+          criteria: open,
+          note: note ?? attemptNote(round + 1),
+        });
+        setUnprovenFollowUp(ctx, { taskId: fix.id, sourceWorkstreamId: id, round: round + 1 });
+      });
+    },
+    dropUnproven: (id) => {
+      state.write((ctx) => {
+        const open = openUnprovenCriteria(ctx.tx, id);
+        const chain: TaskId[] = followUpChainOf(ctx.tx, getWorkstreamRow(ctx.tx, id).taskId);
+        for (const taskId of chain) dropTaskCriteria(ctx, taskId, open);
+      });
+    },
+  };
+}

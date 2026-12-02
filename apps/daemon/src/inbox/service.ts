@@ -133,6 +133,7 @@ import {
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
+import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
 import {
   acceptPlanReview,
@@ -1165,6 +1166,15 @@ export function createInboxService(deps: {
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
         const stuck = current.detail?.[REDELIVER_KEY];
         if (typeof stuck === 'string') service.redeliver(stuck as InboxItemId);
+        // Spending more fix tasks, or taking checks off a task, is the builder's own call, never delegated.
+        // The detail is JSON read back from the database: a boundary, so parse it.
+        const outOfMoves = OutOfMovesDetail.safeParse(current.detail?.[OUT_OF_MOVES_DETAIL]);
+        if (
+          outOfMoves.success &&
+          outOfMoves.data.kind === OutOfMovesKind.Unproven &&
+          answerer !== Answerer.Builder
+        )
+          throw new InboxAnswerRefused('Only the builder answers this card');
         deps.onFlagAnswer?.(current, answer);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {

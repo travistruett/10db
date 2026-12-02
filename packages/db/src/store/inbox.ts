@@ -554,6 +554,28 @@ export function answeredItemsForWorkstream(
   );
 }
 
+/** The cards of one kind that target the workstream, in any state, oldest first. */
+export function itemsForWorkstreamOfKind(
+  db: DbReader,
+  workstreamId: WorkstreamId,
+  kind: InboxKind,
+): InboxItemDto[] {
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          eq(schema.inboxItems.kind, kind),
+          sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
+        ),
+      )
+      .orderBy(asc(schema.inboxItems.createdAt), asc(schema.inboxItems.id))
+      .all(),
+  );
+}
+
 /** A card the builder answered, as a reviewer of its task is shown it. */
 export interface AnsweredCard {
   readonly id: InboxItemId;
