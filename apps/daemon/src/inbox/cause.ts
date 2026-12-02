@@ -15,35 +15,34 @@ import {
 } from '@10db/db';
 import { CardTier } from './card-tier';
 import {
-  CAUSE_KEYS_KEPT,
-  CAUSE_LINES_SHOWN,
   CAUSE_SYMPTOMS,
   causeSymptomsOf,
+  SymptomKind,
   withCauseOptions,
   withHoldingUp,
-  type CauseSymptoms,
+  withSymptom,
 } from './cause-detail';
 import { openFailedCardFor } from './failed-card';
 import { postNotice } from './notice';
+import {
+  attachToProjectCause,
+  lookupSymptom,
+  openProjectCause,
+  projectCauseOf,
+} from './project-cause';
 
 /**
  * The kinds of card that may attach to a cause instead of being raised. Anything not named here keeps its
  * own card: a question, a proposal, a permission, a guardrail or sensitive path, an acceptance, a
  * watchpoint, money, and every kind added later.
  */
-export const SymptomKind = {
-  Stuck: 'stuck',
-  WaitsOn: 'waits-on',
-  GateHold: 'gate-hold',
-  ClaimWrite: 'claim-write',
-  WorkspaceProposal: 'workspace-proposal',
-} as const;
-export type SymptomKind = (typeof SymptomKind)[keyof typeof SymptomKind];
+export { SymptomKind };
 
 export const ATTACHABLE_SYMPTOMS: Readonly<Record<SymptomKind, boolean>> = {
   [SymptomKind.Stuck]: true,
   [SymptomKind.WaitsOn]: true,
   [SymptomKind.GateHold]: true,
+  [SymptomKind.GateCrash]: true,
   [SymptomKind.ClaimWrite]: true,
   [SymptomKind.WorkspaceProposal]: true,
 };
@@ -84,6 +83,13 @@ export function planAttach(
   symptom: Symptom,
 ): AttachPlan | null {
   if (!isAttachable(symptom.kind)) return null;
+  const projectCause = projectCauseOf(symptom.kind);
+  if (projectCause !== null) {
+    const card = openProjectCause(db, projectId, projectCause);
+    if (card === undefined) return null;
+    const { isNew, same } = lookupSymptom(card.detail ?? {}, symptom);
+    return { cardId: card.id, isNew, changed: !same };
+  }
   const dependency = symptom.dependencyRunId ?? null;
   if (dependency === null) return null;
   const run = getWorkstreamRow(db, dependency);
@@ -111,17 +117,17 @@ export function causeFor(
   symptom: Symptom,
 ): AttachPlan | null {
   const plan = planAttach(ctx.tx, projectId, symptom);
+  if (plan !== null && projectCauseOf(symptom.kind) !== null) {
+    attachToProjectCause(ctx, projectId, symptom, { open: false });
+    return plan;
+  }
   if (!plan?.changed) return plan;
   const card = getInboxItem(ctx.tx, plan.cardId);
-  const held = causeSymptomsOf(card.detail) ?? { keys: [], lines: [] };
-  const entry = { key: symptom.foldKey, line: symptom.line, at: ctx.now };
-  const lines = plan.isNew
-    ? [entry, ...held.lines].slice(0, CAUSE_LINES_SHOWN)
-    : held.lines.map((l) => (l.key === entry.key ? entry : l));
-  const symptoms: CauseSymptoms = {
-    keys: plan.isNew ? [...held.keys, symptom.foldKey].slice(-CAUSE_KEYS_KEPT) : held.keys,
-    lines,
-  };
+  const symptoms = withSymptom(causeSymptomsOf(card.detail), {
+    key: symptom.foldKey,
+    line: symptom.line,
+    at: ctx.now,
+  });
   const detail: Record<string, Json> = { ...card.detail, [CAUSE_SYMPTOMS]: symptoms };
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),

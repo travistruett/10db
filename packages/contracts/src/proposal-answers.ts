@@ -30,5 +30,6 @@ export const PROPOSAL_ACCEPT_EFFECTS: Readonly<Record<ProposalKind, string>> = {
   [ProposalKind.PlanReview]:
     'Adds a Plan Review step after the plan, while the plan is still being written',
   [ProposalKind.Watchpoint]: 'Changes your watchpoints as the card shows',
-  [ProposalKind.Workspace]: 'Counted on the project’s shared-folder card; the workspace is a setting',
+  [ProposalKind.Workspace]:
+    'Counted on the project’s shared-folder card; the workspace is a setting',
 };
