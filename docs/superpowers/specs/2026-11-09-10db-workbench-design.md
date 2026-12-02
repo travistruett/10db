@@ -416,7 +416,9 @@ A pass's lanes are outside one limit and inside two. They do not count against t
 do count against the account's limit and against the daemon-wide cap on lanes, which is 4 by default
 (`apps/daemon/src/scheduler/scheduler.ts:162`, `apps/daemon/src/daemon/start.ts:367`). So with the defaults a
 pass of four working pages is everything the Mac runs, and both yields below apply to the daemon-wide cap as
-well as the account's.
+well as the account's. One exception: a pass's copy setup, and the first lane of a pass with none running,
+start over the daemon-wide cap, one lane per pass, so work the builder watches never waits on background runs
+(`decisions/2026-12-02-work-the-builder-watches-takes-a-lane-over-the-machine-cap.md`).
 
 Four warm pages fill the default account limit, so a warm session must never be why something else waits
 **(call)**:
