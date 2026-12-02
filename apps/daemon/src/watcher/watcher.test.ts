@@ -33,7 +33,9 @@ import {
   claimRequestsForTask,
   copyHazardNames,
   createTestStore,
+  endSession,
   insertBatch,
+  insertSession,
   insertTask,
   insertWorkstream,
   listInbox,
@@ -756,6 +758,49 @@ describe('watcher', () => {
     touch('src/api/ok.ts');
     touch('src/ui/b.tsx');
     expect(await watcher.stepEnd(a.workstream.id)).toEqual(['src/ui/b.tsx']);
+  });
+
+  // Value: protects=a run that paused on a wait, released its claims and went back to the queue keeps the
+  // uncommitted files it wrote during its sessions as its own, while a write made after them is still carded;
+  // fails_when=the watcher cards the paused run's own AGENTS.md note, or excuses the builder's later write;
+  // why_new=escaped bug: a paused lane's own AGENTS.md note was carded as a file no task was working on;
+  // no_claim=who wrote a file inside a session window, only that a session of the paused run was open then
+  it('does not card a paused run’s own edits in the shared folder, but cards a write made after its sessions', async () => {
+    const paused = running('Alpha', ['api']);
+    const other = running('Beta', ['ui']);
+    watcher.sync();
+    const session = state.write((ctx) =>
+      insertSession(ctx, {
+        workstreamId: paused.workstream.id,
+        provider: 'claude',
+        model: 'sonnet',
+        effort: 'medium',
+        mode: 'managed',
+        mcpTokenHash: 'paused-run-session',
+      }),
+    );
+    touch('src/api/AGENTS.md');
+    touch('src/api/later/AGENTS.md');
+    state.write((ctx) => {
+      endSession(ctx, session.id, 'step_done');
+      transitionWorkstream(ctx, paused.workstream.id, {
+        to: WorkstreamState.Verifying,
+        fence: null,
+      });
+      transitionWorkstream(ctx, paused.workstream.id, { to: WorkstreamState.Queued, fence: null });
+      releaseClaims(ctx, paused.workstream.id);
+    });
+    const from = Date.parse(session.startedAt);
+    utimesSync(join(repo.path, 'src/api/AGENTS.md'), new Date(from), new Date(from));
+    const after = new Date(Date.now() + 60_000);
+    utimesSync(join(repo.path, 'src/api/later/AGENTS.md'), after, after);
+    emit('src/api/AGENTS.md');
+    emit('src/api/later/AGENTS.md');
+    await watcher.flush();
+    expect(flags().map((f) => f.body)).toEqual(['src/api/later/AGENTS.md']);
+    // Another lane ending its step reads the same folder: the paused run's note is still not a stray.
+    expect(await watcher.stepEnd(other.workstream.id)).not.toContain('src/api/AGENTS.md');
+    expect(flags().map((f) => f.body)).toEqual(['src/api/later/AGENTS.md']);
   });
 
   it('diffs git status against the claims at the end of a step', async () => {

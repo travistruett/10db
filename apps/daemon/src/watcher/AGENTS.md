@@ -23,6 +23,15 @@
   back and compared byte for byte, and only then is the file removed. The answer's note names what was done and the
   kept path; a failure leaves the file and brings the card back with the reason. A path the list lacks (`AGENTS.md`,
   `CLAUDE.md`, `.env`, `.git/config`, `.git/info`), a bulk card and a file with no stamp keep the Trust card above.
+- **A run that paused on a claim, hazard or lane wait keeps its uncommitted edits as its own.** A pause sends the run
+  back to the queue holding no claims, so a batch would read its files as outside every claim.
+  `withoutPausedWrites` (`findWrittenDuring` in `strays.ts`) drops a stray whose last write (its mtime) falls within a
+  session of a run in the checkout that is not running now (`listSessions`: its start to its end), whatever claims
+  it held then. A write between or after the sessions (the builder's, or a session outside 10db) is still a stray, and
+  so is a deleted file, which has no write time to judge. A running lane is judged as before: its write outside its
+  claims is carded. The same filter runs in `stepEnd`, where another lane's end of step would otherwise read the paused
+  run's files as strays; the ending lane itself still runs (the runner parks it afterwards), so its own sessions are
+  skipped. Sensitive paths are not excused this way.
 - A stray names the run that left it (`watcher/left-by.ts`). A path is left by a failed run when the run is still
   its open task's current run (Retry can pick it up), in the same checkout, named the path as it failed (its failure
   reason, its last handoff's progress, code state or continuity, or a skipped call's summary; relative to the
