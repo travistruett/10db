@@ -49,9 +49,9 @@ export function ProjectItems({
 }
 
 /**
- * The four ways a finding ends, in one bar laid out as the Inbox's card actions are: Discuss at the left,
- * then Keep as Principle, Not Doing This and Make a Task (filled on Act and Try) at the right. A refusal
- * shows over the bar in the daemon's words.
+ * The four ways a finding ends, in one row of small buttons in three weights: Discuss and Keep as Principle
+ * quiet at the left, Not Doing This outlined and Make a Task (filled on Act and Try) at the right. A refusal
+ * shows over the row in the daemon's words.
  */
 export function FindingActions({
   finding,
@@ -104,22 +104,18 @@ export function FindingActions({
         </Text>
       )}
       {notice}
-      <Group
-        justify="space-between"
-        gap="xs"
-        pt="sm"
-        style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
-      >
-        <Group gap="xs">
+      <Group justify="space-between" gap="xs" wrap="nowrap">
+        <Group gap={4} wrap="nowrap">
           {read.length > 1 ? (
             <Menu position="bottom-start" withinPortal>
               <Menu.Target>
                 <Button
-                  variant="default"
-                  size="sm"
+                  variant="subtle"
+                  color="gray"
+                  size="xs"
                   loading={discuss.isPending}
-                  leftSection={<IconMessages size={16} stroke={1.5} aria-hidden />}
-                  rightSection={<IconChevronDown size={14} aria-hidden />}
+                  leftSection={<IconMessages size={14} stroke={1.5} aria-hidden />}
+                  rightSection={<IconChevronDown size={12} aria-hidden />}
                 >
                   Discuss
                 </Button>
@@ -133,10 +129,11 @@ export function FindingActions({
             </Menu>
           ) : (
             <Button
-              variant="default"
-              size="sm"
+              variant="subtle"
+              color="gray"
+              size="xs"
               loading={discuss.isPending}
-              leftSection={<IconMessages size={16} stroke={1.5} aria-hidden />}
+              leftSection={<IconMessages size={14} stroke={1.5} aria-hidden />}
               onClick={() => {
                 discussIn(suggested);
               }}
@@ -144,20 +141,21 @@ export function FindingActions({
               Discuss
             </Button>
           )}
-        </Group>
-        <Group gap="xs" justify="flex-end" style={{ flex: '1 1 auto' }}>
           <Button
-            variant="default"
-            size="sm"
+            variant="subtle"
+            color="gray"
+            size="xs"
             onClick={() => {
               setDialog('principle');
             }}
           >
             Keep as Principle
           </Button>
+        </Group>
+        <Group gap="xs" justify="flex-end" wrap="nowrap">
           <Button
             variant="default"
-            size="sm"
+            size="xs"
             onClick={() => {
               setDialog('not-doing');
             }}
@@ -166,6 +164,7 @@ export function FindingActions({
           </Button>
           {suggested !== null && others.length > 0 && filled ? (
             <SplitButton
+              size="xs"
               onClick={() => {
                 makeIn(suggested);
               }}
@@ -177,7 +176,7 @@ export function FindingActions({
             </SplitButton>
           ) : suggested !== null && (filled || others.length === 0) ? (
             <Button
-              size="sm"
+              size="xs"
               variant={filled ? 'filled' : 'default'}
               loading={make.isPending}
               onClick={() => {
@@ -190,7 +189,7 @@ export function FindingActions({
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
                 <Button
-                  size="sm"
+                  size="xs"
                   variant={filled ? 'filled' : 'default'}
                   loading={make.isPending}
                   rightSection={<IconChevronDown size={14} aria-hidden />}

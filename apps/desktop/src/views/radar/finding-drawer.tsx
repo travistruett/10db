@@ -1,0 +1,206 @@
+import {
+  FindingState,
+  type ProjectViewDto,
+  type ResearchFindingDto,
+  type ResearchRunDto,
+  type TaskId,
+} from '@10db/contracts';
+import { ActionIcon, Box, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
+import { useHotkeys } from '@mantine/hooks';
+import { IconChevronDown, IconChevronUp } from '@tabler/icons-react';
+import { Markdown } from '../../conversation';
+import type { RecordRef } from '../../daemon/knowledge-queries';
+import { SurfaceDrawer } from '../../shell/surface-drawer';
+import { DiscussingLine } from './discussing-line';
+import { FindingActions } from './finding-actions';
+import { FindingBody } from './finding-body';
+import { TagBadge } from './finding-list';
+import { OutcomeLine } from './finding-outcome';
+import { readProjects, suggestedProject } from './finding-projects';
+import { tagOf, type ReportItem } from './report-items';
+import { SET_ASIDE_LABELS, findingMeta, isFolded } from './run-words';
+
+/** The drawer asks for the most room a drawer takes, so the four boxes sit two by two. */
+const WIDTH_PX = 760;
+
+/** "Where it touches acme-web", or "Where it touches your projects" when the run read several. */
+function touchesLabel(run: ResearchRunDto, projects: readonly ProjectViewDto[]): string {
+  const read = readProjects(run, projects);
+  const [only] = read;
+  return read.length === 1 && only !== undefined
+    ? `Where it touches ${only.name}`
+    : 'Where it touches your projects';
+}
+
+/** The "for acme-web" part of the meta line: only when the run read several projects. */
+function forProject(
+  finding: ResearchFindingDto,
+  run: ResearchRunDto,
+  projects: readonly ProjectViewDto[],
+): string | null {
+  const read = readProjects(run, projects);
+  if (read.length <= 1) return null;
+  return suggestedProject(finding, read)?.name ?? null;
+}
+
+/** A set-aside item, read only: what the run read, why it left it out, and its note. */
+function AsideBody({ item }: { readonly item: Extract<ReportItem, { kind: 'aside' }> }) {
+  return (
+    <Stack gap="lg" px="lg" py="md">
+      <Stack gap={4}>
+        <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
+          {item.entry.title}
+        </Title>
+        <Text fz={12} c="dimmed">
+          {SET_ASIDE_LABELS[item.entry.reason]}
+        </Text>
+      </Stack>
+      {item.entry.note === '' ? null : (
+        <Box fz={14}>
+          <Markdown text={item.entry.note} />
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * One item at a time, in a wide drawer beside the report: its tag and place in the list on the top edge with
+ * arrows (and J and K) to the next and previous, then its title and argument and, pinned to the bottom, the
+ * ways a finding ends. A decided finding's bottom says what it became; a set-aside item has nothing to decide.
+ */
+export function FindingDrawer({
+  run,
+  projects,
+  items,
+  openId,
+  onOpen,
+  onOpenTask,
+  onOpenRecord,
+}: {
+  readonly run: ResearchRunDto;
+  readonly projects: readonly ProjectViewDto[];
+  /** As the list shows them, filter and all. */
+  readonly items: readonly ReportItem[];
+  readonly openId: string | null;
+  /** Another finding, or null to close. */
+  readonly onOpen: (id: string | null) => void;
+  readonly onOpenTask: (taskId: TaskId) => void;
+  readonly onOpenRecord: (record: RecordRef, label: string) => void;
+}) {
+  const index = items.findIndex((item) => item.id === openId);
+  const item = index === -1 ? undefined : items[index];
+  const finding = item?.kind === 'finding' ? item.finding : undefined;
+  const previous = index > 0 ? items[index - 1] : undefined;
+  const next = index !== -1 && index < items.length - 1 ? items[index + 1] : undefined;
+  useHotkeys(
+    item === undefined
+      ? []
+      : [
+          [
+            'j',
+            () => {
+              if (next !== undefined) onOpen(next.id);
+            },
+          ],
+          [
+            'k',
+            () => {
+              if (previous !== undefined) onOpen(previous.id);
+            },
+          ],
+        ],
+  );
+  const decided = finding !== undefined && isFolded(finding.state);
+  return (
+    <SurfaceDrawer
+      opened={item !== undefined}
+      onClose={() => {
+        onOpen(null);
+      }}
+      label="Finding"
+      closeLabel="Close Finding"
+      widthPx={WIDTH_PX}
+      closeOnClickOutside
+      {...(item === undefined ? {} : { showing: item.id })}
+      title={
+        item === undefined ? undefined : (
+          <Group gap="sm" wrap="nowrap">
+            <TagBadge tag={tagOf(item)} />
+            <Text size="xs" c="dimmed">
+              {`${String(index + 1)} of ${String(items.length)}`}
+            </Text>
+          </Group>
+        )
+      }
+      actions={
+        <Group gap={2} wrap="nowrap">
+          <Tooltip label="Previous finding · K" openDelay={500}>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              aria-label="Previous finding"
+              disabled={previous === undefined}
+              onClick={() => {
+                if (previous !== undefined) onOpen(previous.id);
+              }}
+            >
+              <IconChevronUp size={16} stroke={1.5} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label="Next finding · J" openDelay={500}>
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              aria-label="Next finding"
+              disabled={next === undefined}
+              onClick={() => {
+                if (next !== undefined) onOpen(next.id);
+              }}
+            >
+              <IconChevronDown size={16} stroke={1.5} />
+            </ActionIcon>
+          </Tooltip>
+        </Group>
+      }
+      {...(finding === undefined
+        ? {}
+        : {
+            footer: decided ? (
+              <OutcomeLine
+                finding={finding}
+                run={run}
+                projects={projects}
+                showTitle={false}
+                onOpenTask={onOpenTask}
+                onOpenRecord={onOpenRecord}
+              />
+            ) : (
+              <FindingActions finding={finding} run={run} projects={projects} />
+            ),
+          })}
+    >
+      {item?.kind === 'aside' ? <AsideBody item={item} /> : null}
+      {finding === undefined ? null : (
+        <Stack gap="lg" px="lg" py="md">
+          <Stack gap={4}>
+            <Title order={2} fz={18} fw={600} lh={1.35} c="var(--mantine-color-bright)">
+              {finding.title}
+            </Title>
+            <Text fz={12} c="dimmed">
+              {findingMeta(finding, forProject(finding, run, projects))}
+            </Text>
+          </Stack>
+          {finding.state === FindingState.Discussing && finding.chatId !== null ? (
+            <DiscussingLine chatId={finding.chatId} />
+          ) : null}
+          <FindingBody
+            finding={finding}
+            touchesLabel={touchesLabel(run, projects)}
+            onOpenRecord={onOpenRecord}
+          />
+        </Stack>
+      )}
+    </SurfaceDrawer>
+  );
+}

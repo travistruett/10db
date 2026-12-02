@@ -14,8 +14,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { ActionIcon, Box, Menu, Text, Tooltip, UnstyledButton } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { Box, Menu, Text, UnstyledButton } from '@mantine/core';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchChats } from '../../daemon/chat-queries';
@@ -26,6 +25,7 @@ import {
 } from '../../shell/collapsed-projects';
 import { FolderGroup } from '../../shell/folder-group';
 import { Panel } from '../../shell/panel';
+import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
 import { ProjectTile } from '../../shell/project-tile';
 import { canOpenTerminal } from './can-open-terminal';
@@ -304,39 +304,21 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
 
   const menuChat = menu?.row.kind === 'chat' ? menu.row.chat : null;
   return (
-    <Panel
-      section="sessions"
-      title="Sessions"
-      controls={
-        <Menu position="bottom-end" withinPortal>
-          <Menu.Target>
-            <Tooltip label="New" openDelay={500}>
-              <ActionIcon variant="subtle" aria-label="New">
-                <IconPlus size={16} stroke={1.5} />
-              </ActionIcon>
-            </Tooltip>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item
-              rightSection={
-                <Text size="xs" c="dimmed">
-                  ⌘T
-                </Text>
-              }
-              onClick={props.onNew}
-            >
-              New Session
-            </Menu.Item>
-            <FromLinearItem />
-          </Menu.Dropdown>
-        </Menu>
-      }
-    >
+    <Panel section="sessions" title="Sessions">
       <Box
         style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}
         aria-label="Sessions panel"
         component="nav"
       >
+        <PanelActions
+          create={
+            <PanelCreate hint="⌘T" onClick={props.onNew}>
+              New Session
+            </PanelCreate>
+          }
+          menuLabel="More ways to start"
+          menu={<FromLinearItem />}
+        />
         <Box pt={4} pb={12}>
           <PanelSearch
             aria-label="Search sessions"

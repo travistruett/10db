@@ -1126,30 +1126,39 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(box).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Keep watching' })).toBeVisible();
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
-  // The project picker is the rail's: it starts on the rail's project and says where findings go.
-  await page.getByRole('button', { name: 'Check against' }).click();
-  await expect(
-    page.getByText("Findings go to sessions-radar's Board and Knowledge."),
-  ).toBeVisible();
-  await page.keyboard.press('Escape');
+  // The project field starts on the rail's project. A press on a row picks only that row, so picking another
+  // project never quietly checks two; a row's tick adds it to the others.
+  const field = page.getByRole('button', { name: 'Project to check against' });
+  await expect(field).toContainText('sessions-radar');
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'All projects' }).click();
+  await expect(field).toContainText('All projects');
+  await field.click();
+  await page.getByRole('option').filter({ hasText: 'sessions-radar' }).click();
+  await expect(field).toContainText('sessions-radar');
+  await expect(field).not.toContainText('projects');
   await scan(page, [1280, 480], 'Radar, empty');
 
   // Enter is a new line, ⌘↵ submits and the page goes to the report, which shows the run and then the report.
   await box.fill('Should the lane profile list fewer entries?');
   await box.press('Meta+Enter');
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
-  await expect(page.getByRole('heading', { name: 'Act', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible({
     timeout: 60_000,
   });
-  const card = page.locator('[id^="finding-"]').filter({
-    hasText: "Drop the lane profile's disallowed list",
-  });
-  await expect(card.getByText('Small · High confidence · Speed, Cost')).toBeVisible();
-  await expect(card.getByText('If you do it')).toBeVisible();
-  await expect(card.getByText('Primary')).toBeVisible();
-  await expect(page.getByText('1 to act on')).toBeVisible();
-  await expect(page.getByText('Set aside: 1 · 1 not in your stack')).toBeVisible();
+  // Every item is a tagged row, set-aside ones too, with a chip per tag; a row opens in the drawer.
+  const actRow = page.getByRole('button', { name: /Drop the lane profile's disallowed list/ });
+  await expect(page.getByRole('radio', { name: 'Act 1' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Set aside 1' })).toBeVisible();
   await scan(page, [1280, 480], 'a filed report');
+  await actRow.click();
+  const finding = page
+    .getByRole('complementary', { name: 'Finding' })
+    .or(page.getByRole('dialog', { name: 'Finding' }));
+  await expect(finding.getByText('Small · High confidence · Speed, Cost')).toBeVisible();
+  await expect(finding.getByText('If you do it')).toBeVisible();
+  await expect(finding.getByText('Primary')).toBeVisible();
+  await expect(finding.getByText(/^1 of \d$/)).toBeVisible();
 
   // Home now lists the report to read, and the panel's Home row counts it.
   await page.goto('/radar');
@@ -1171,11 +1180,14 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('link', { name: 'Read Report' }).click();
   await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
 
-  // Make a Task is one click; the card folds to a line and Open Task opens the drawer with Why This Exists.
-  await page.getByRole('button', { name: 'Make a Task', exact: true }).click();
-  await expect(card.getByText('Task made · in sessions-radar')).toBeVisible();
+  // Make a Task is one click in the finding's drawer; its bottom then says what it became, and Open Task opens
+  // the task with Why This Exists.
+  await actRow.click();
+  await finding.getByRole('button', { name: 'Make a Task', exact: true }).click();
+  await expect(finding.getByText('Task made · in sessions-radar')).toBeVisible();
   await expect(page.getByText('1 of 2 decided')).toBeVisible();
-  await card.getByRole('button', { name: 'Open Task' }).click();
+  await expect(actRow).toContainText('Task made');
+  await finding.getByRole('button', { name: 'Open Task' }).click();
   await expect(page).toHaveURL(/task=tsk_/);
   const why = page.getByTestId('radar-why');
   await expect(why).toBeVisible();
@@ -1186,11 +1198,13 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.keyboard.press('Escape');
   await expect(why).toHaveCount(0);
 
-  // A Try opens in place; Not Doing This wants a reason, then the row says what it became.
+  // The next finding is a step away in the drawer; Not Doing This wants a reason, then the row says what it
+  // became.
   const tryRow = page.getByRole('button', { name: /Try the new tool search flag on one lane/ });
-  await tryRow.click();
-  await expect(tryRow).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('button', { name: 'Not Doing This' }).click();
+  await actRow.click();
+  await finding.getByRole('button', { name: 'Next finding' }).click();
+  await expect(finding.getByText('Try the new tool search flag on one lane')).toBeVisible();
+  await finding.getByRole('button', { name: 'Not Doing This' }).click();
   const dialog = page.getByRole('dialog', { name: 'Not Doing This' });
   await dialog.getByRole('button', { name: 'Save Decision' }).click();
   await expect(dialog.getByText('Say why, so the next run knows.')).toBeVisible();
@@ -1205,7 +1219,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // the Inbox card is gone.
   const panel = page.getByRole('navigation', { name: 'Radar panel' });
   await expect(panel.getByText('to read')).toHaveCount(0);
-  await expect(panel.getByText('One-off checks')).toBeVisible();
+  await expect(panel.getByText('Should the lane profile list fewer entries?')).toBeVisible();
   await page.goto('/inbox');
   // The list is drawn before its absence means anything.
   await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
@@ -1269,8 +1283,10 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await expect(panel.getByLabel('Paused')).toBeVisible();
+  // With a topic saved, Home stops offering the starters.
   await page.goto('/radar');
-  await expect(page.getByText('You’re caught up.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recent reports' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Keep watching' })).toHaveCount(0);
   await scan(page, [1280, 480], 'Home with a topic');
 
   // A starter opens a filled form and starts no conversation; Ask Claude starts it, and what Claude writes
