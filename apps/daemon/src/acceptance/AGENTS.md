@@ -54,7 +54,8 @@
   unproven": never sent back, never asked.
 - A timing under the "live run" cause (`isTiming`, `laneCanTime` in `hands.ts`) is taken by the lane, so it is sent back
   for proof like any other and never put on a Try it card.
-- A run with no commits reads no acceptance; the failed run's `nothing_built` card says nothing was built and why.
+- A run with no commits raises no product-call card (`sendBackForAcceptance` checks its `commitShas`); its
+  acceptance is still read, and the failed run's `nothing_built` card says nothing was built and why.
 
 ## In the runner
 
