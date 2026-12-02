@@ -7,7 +7,8 @@ import {
   RENDER_READS,
   RENDER_REFUSED_READS,
 } from '../screens';
-import { AGENT_SKILL_REFUSED } from './agent-skill-access';
+import { AGENT_SKILL_ALLOWED, agentSkillMay, isGlobalMiddleware } from './agent-skill-access';
+import { AGENT_SKILL_REFUSED } from './agent-skill-refused';
 import { createApp } from './app';
 import type { ApiServices } from './services';
 import { noSharing } from '../../test/api-stub';
@@ -77,9 +78,9 @@ describe('every GET the daemon serves is classified for the dev UI', () => {
   });
 });
 
-// The skill's token is refused by the route Hono matched, so a renamed route would drop out of the
-// table and open silently; this keeps every name in it one the daemon serves.
-describe('every route refused to the skill is one the daemon serves', () => {
+// The skill's token reaches only the routes it is allowed. Every route the daemon serves is named,
+// allowed or refused, so a new route stays closed to the skill and fails here until someone decides.
+describe('every route the daemon serves is classified for the skill', () => {
   const app = createApp({
     ...noSharing,
     startedAt: new Date(),
@@ -90,11 +91,27 @@ describe('every route refused to the skill is one the daemon serves', () => {
     mcp: () => Promise.resolve(new Response()),
     onUnexpectedError: () => undefined,
   });
-  const served = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+  const served = [
+    ...new Set(
+      app.routes.filter((r) => !isGlobalMiddleware(r)).map((r) => `${r.method} ${r.path}`),
+    ),
+  ].sort();
+  const allowed = Object.keys(AGENT_SKILL_ALLOWED);
 
-  it('names only served routes, each with a reason', () => {
-    expect(Object.keys(AGENT_SKILL_REFUSED).filter((route) => !served.has(route))).toEqual([]);
-    for (const reason of Object.values(AGENT_SKILL_REFUSED))
-      expect(reason.length).toBeGreaterThan(8);
+  it('is allowed or refused by name, never both, and nothing stale is named', () => {
+    const classified = [...allowed, ...AGENT_SKILL_REFUSED];
+    expect(served.filter((route) => !classified.includes(route))).toEqual([]);
+    expect(classified.filter((route) => !served.includes(route))).toEqual([]);
+    expect(allowed.filter((route) => AGENT_SKILL_REFUSED.includes(route))).toEqual([]);
+    expect(new Set(AGENT_SKILL_REFUSED).size).toBe(AGENT_SKILL_REFUSED.length);
+  });
+
+  it('refuses a route nobody named, and a request only the middleware matched', () => {
+    const middleware = { method: 'ALL', path: '/*' };
+    expect(agentSkillMay([middleware, { method: 'GET', path: '/projects' }])).toBe(true);
+    expect(agentSkillMay([middleware, { method: 'POST', path: '/a-route-nobody-named' }])).toBe(
+      false,
+    );
+    expect(agentSkillMay([middleware])).toBe(false);
   });
 });

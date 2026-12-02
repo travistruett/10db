@@ -130,7 +130,9 @@ were made.
     daemon, which inspects it ([the decision](decisions/2026-10-28-folder-inspection.md)).
 - It reads `ui-token` and `daemon.json` from the data directory and hands them to the webview. The 10db-task skill
   reads its own `agent-skill-token` instead, which the daemon holds as an agent's, never the builder's
-  ([the decision](decisions/2026-12-01-the-agent-skill-has-its-own-token.md)).
+  ([the decision](decisions/2026-12-01-the-agent-skill-has-its-own-token.md)). That token reaches only the routes
+  the skill's commands call, and of a project's settings only its hazards; every other route answers 403 to it
+  ([the decision](decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md)).
 - It shows text lanes wrote: cards, handoffs, evidence and proposals. The factory spec (§7) renders untrusted
   text as data, never as instructions.
 - The takeover PTY runs the builder's own `claude`, unsandboxed, in the lane's checkout. If it loaded the repo's
