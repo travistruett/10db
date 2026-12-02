@@ -4,7 +4,8 @@
 tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Links are
 made in a Workbench page's Share for Review (R2a and R2b). The design is
 `docs/architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`;
-what it trusts and what it doesn't is in `docs/security.md` ("Review links").
+what it trusts and what it doesn't is in `docs/security.md` ("Review links"), in full in
+`docs/architecture/03-trust-boundaries.md` §4.15.
 
 A review router lets someone outside your network open a preview of your work from one link. It is a
 Cloudflare Worker you deploy to your own Cloudflare account, on a domain you own. Your Mac dials out to it
