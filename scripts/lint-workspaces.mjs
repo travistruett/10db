@@ -18,8 +18,9 @@ const packageDirs = workspaceParents.flatMap((parent) =>
     : [],
 );
 
+// A package with nothing ESLint lints, such as the static site, passes instead of failing.
 const runs = [
-  ...packageDirs.map((dir) => ({ name: dir, args: [dir] })),
+  ...packageDirs.map((dir) => ({ name: dir, args: ['--no-error-on-unmatched-pattern', dir] })),
   {
     name: 'root files',
     args: ['.', ...packageDirs.flatMap((dir) => ['--ignore-pattern', `${dir}/**`])],
