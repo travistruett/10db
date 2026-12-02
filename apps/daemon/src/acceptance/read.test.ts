@@ -96,6 +96,25 @@ describe('readAcceptance', () => {
     expect(standings(read(cantJudge))).toEqual([undefined, undefined, undefined]);
   });
 
+  it('never makes a product call of a criterion only the builder can try or that is checked later', () => {
+    const device = 'On your device: the greeting fits the screen';
+    const later = 'the suite stays under 5 s over the next ~300 CI runs';
+    const checks = 'the pull request checks pass';
+    const criteria = [A, device, later, checks];
+    const out = readAcceptance({
+      criteria,
+      accepted: none,
+      first: {},
+      second: Object.fromEntries(criteria.map((c) => [c, 0.5])),
+      judgeable: null,
+      desk: null,
+      product: Object.fromEntries(criteria.map((c) => [c, 0.9])),
+      firstFloor: 0.8,
+      secondFloor: 0.7,
+    });
+    expect(out.map((r) => r.standing)).toEqual(['product_call', undefined, undefined, undefined]);
+  });
+
   it('counts an accepted criterion as met and never asks about it', () => {
     expect(secondQuestions([A, B], new Set([A]), null, 0.8)).toEqual([B]);
     const out = read({ accepted: new Set([A]), first: {}, second: { [B]: 0.1, [C]: 0.1 } });

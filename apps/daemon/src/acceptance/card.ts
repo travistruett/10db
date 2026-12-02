@@ -4,6 +4,7 @@ import {
   AcceptanceDetail,
   AcceptanceVerdict,
   BuilderOwns,
+  builderOwnsOf,
   CardDecider,
   CriterionStanding,
   DeferredProof,
@@ -65,13 +66,35 @@ const OPTIONS: readonly InboxOption[] = [
   },
 ];
 
+/**
+ * What a product call offers: the builder's own words for the three answers. The Inbox card shows these as
+ * stored, so the e2e seeds them from here and checks the card the daemon writes.
+ */
+export const PRODUCT_CALL_OPTIONS: readonly InboxOption[] = [
+  {
+    label: AcceptanceChoice.Accept,
+    description: 'It is right as it is: the work stays',
+  },
+  {
+    label: AcceptanceChoice.Drop,
+    description: 'This is not needed: the task stops asking for it',
+    undo: 'no',
+  },
+  {
+    label: AcceptanceChoice.SendBack,
+    description: 'It needs a change: files a follow-up task with your note',
+    needsNote: true,
+  },
+];
+
 /** What the card offers: with the findings already filed as a task, Needs Work would file a second one. */
 const optionsFor = (followUp: FindingsFollowUp | null): InboxOption[] =>
   OPTIONS.filter((o) => followUp === null || o.label !== AcceptanceChoice.SendBack);
 
 /**
  * Says on the run's open acceptance card that its review findings are now a follow-up task, and drops the
- * Needs Work answer, which would file a second one. Does nothing when the run has no open acceptance card.
+ * Needs Work answer, which would file a second one. Does nothing when the run has no open acceptance card, and
+ * leaves a product call as it is: its question and answers are the builder's, and Change It stays on offer.
  */
 export function noteFindingsFollowUp(
   ctx: WriteContext,
@@ -82,6 +105,7 @@ export function noteFindingsFollowUp(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
   );
   if (!live) return;
+  if (builderOwnsOf(live) === BuilderOwns.ProductAndTaste) return;
   // The card's closing line is the one that offers the answers; what was found above it stays as it is.
   const lines = live.body.split('\n');
   lines[lines.length - 1] = followUpLine(followUp);
@@ -186,7 +210,7 @@ export function raiseProductCallCard(
     'Say it is right as it is, that it is not needed, or what to change.',
   ].join('\n');
   const title = `Your call: ${input.taskTitle}`;
-  const options = [...OPTIONS];
+  const options = [...PRODUCT_CALL_OPTIONS];
   // The stored detail lists only the calls, so Accept and Drop reach nothing else.
   const detail = withBrief(
     {

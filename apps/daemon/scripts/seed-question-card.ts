@@ -23,6 +23,7 @@ import {
   type Json,
 } from '@10db/db';
 import { z } from 'zod';
+import { PRODUCT_CALL_OPTIONS } from '../src/acceptance';
 import {
   BY_ANSWER,
   CardTier,
@@ -44,7 +45,7 @@ const Seed = z.object({
   projectId: ProjectId,
   title: z.string().min(1),
   body: z.string(),
-  /** The card's answers; an `unproven` card takes its own. */
+  /** The card's answers; an `unproven` card takes its own and a `productCall` card the daemon's. */
   options: z.array(InboxOption).default([]),
   /** The brief an acceptance card opens with, as the builders write it. */
   brief: CardBrief.nullable().default(null),
@@ -67,7 +68,12 @@ const Seed = z.object({
 
 const [databasePath, json] = process.argv.slice(2);
 if (!databasePath || !json) throw new Error('usage: seed-question-card.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
+const parsed = Seed.parse(JSON.parse(json));
+// A product call carries the answers the daemon writes for one, so the check reads the real card.
+const seed = {
+  ...parsed,
+  options: parsed.productCall ? [...PRODUCT_CALL_OPTIONS] : parsed.options,
+};
 const store = createStore(openDatabase(databasePath));
 const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json> => ({
   path: stray.path,

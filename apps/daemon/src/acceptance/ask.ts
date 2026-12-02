@@ -10,7 +10,7 @@ import {
 } from '@10db/contracts';
 import type { Git } from '../git';
 import type { AssessReading, Judge, NoulQuestion } from '../judge';
-import { readAcceptance, secondQuestions, UNASKED_NO_DETAIL } from './read';
+import { builderOnlyOrDeferred, readAcceptance, secondQuestions, UNASKED_NO_DETAIL } from './read';
 
 type DiffSince = Awaited<ReturnType<Git['diffSince']>>;
 
@@ -125,7 +125,7 @@ function extraQuestion(kind: ExtraQuestion, criterion: string): NoulQuestion | n
     case ExtraQuestion.Desk:
       return deferredProof(criterion) === null ? deskQuestion(criterion) : null;
     case ExtraQuestion.Product:
-      return productQuestion(criterion);
+      return builderOnlyOrDeferred(criterion) ? null : productQuestion(criterion);
   }
 }
 
