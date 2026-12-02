@@ -87,7 +87,9 @@
   login, kept it from telling (no answer, an error overlay, a browser that could not open the address while the app
   was down). The output is masked (`sign-in-output.ts`: addresses, queries, the outbound scan's secret patterns and long
   bare tokens). It runs by itself once the API listens, when the app address or the dev login command changes (the
-  check under way is stopped), and every 24 h, for each live project with both. A failed command or check reports
+  check under way is stopped), and every 24 h, for each live project with both; while the project's card is open
+  (`PicturesDeps.signInCardOpen`; not the setting-up card) it runs every 15 minutes too, and may start the app as the
+  daily one does. A failed command or check reports
   through `PicturesDeps.onSignIn`, and `daemon/start.ts` raises the project's one card (`inbox/sign-in-card.ts`), which
   a check or a picture's sign-in that works closes; an `unchecked` check changes nothing. A project whose address is
   cleared closes its card.
