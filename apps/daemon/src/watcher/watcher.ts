@@ -52,7 +52,7 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { checkoutOf, laneBranchOf } from '../delivery';
+import { checkoutOf, pathsLanesCommitted } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import {
   bookkeepingAt,
@@ -1005,35 +1005,15 @@ export function createWatcher(deps: {
   ): Promise<T[]> {
     const named = foreign.map((f) => f.path).filter((rel) => !isSensitivePath(rel));
     if (named.length === 0) return [...foreign];
-    const same = new Set<string>();
+    let same: Set<string>;
     try {
-      const onDisk = new Map((await deps.git.hashOnDisk(root, named)).map((f) => [f.path, f]));
-      for (const lane of lanes) {
-        const branch = laneBranchOf(getWorkstreamRow(db, lane.id));
-        if (branch === null) continue;
-        const tip = await deps.git.branchTip(root, branch.lane);
-        if (tip === null) continue;
-        const baseTip = await deps.git.branchTip(root, branch.base);
-        if (baseTip === null) continue;
-        const forkedAt = await deps.git.mergeBase(root, tip, baseTip);
-        if (forkedAt === null) continue;
-        const atFork = new Map(
-          (await deps.git.blobsAt(root, forkedAt, named)).map((f) => [f.path, f]),
-        );
-        for (const kept of await deps.git.blobsAt(root, tip, named)) {
-          const disk = onDisk.get(kept.path);
-          const before = atFork.get(kept.path);
-          const changedByLane = before?.blob !== kept.blob || before.mode !== kept.mode;
-          if (
-            changedByLane &&
-            disk !== undefined &&
-            kept.blob !== null &&
-            disk.blob === kept.blob &&
-            disk.mode === kept.mode
-          )
-            same.add(kept.path);
-        }
-      }
+      same = await pathsLanesCommitted(
+        deps.git,
+        db,
+        root,
+        lanes.map((lane) => lane.id),
+        named,
+      );
     } catch (error) {
       deps.logger.warn({ root, err: String(error) }, 'could not read what the lanes committed');
       return [...foreign];
