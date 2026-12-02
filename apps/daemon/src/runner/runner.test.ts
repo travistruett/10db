@@ -3716,7 +3716,11 @@ describe('a step that ends with changes in its claims', () => {
     expect(inFolder('src/api/a.txt')).toBe(false);
     const own = repoGit('rev-parse', lane);
     expect(repoGit('show', `${own}:src/api/a.txt`)).not.toBe('');
-    expect(getTaskKeptWork(engine.store.db, task.id)).toEqual({ keptSha: own, keptBaseSha: start });
+    expect(getTaskKeptWork(engine.store.db, task.id)).toEqual({
+      keptSha: own,
+      keptBaseSha: start,
+      claims: [{ kind: 'area', name: 'api' }],
+    });
     // The secret stays in Your folder as it was, and no object holds its content.
     const secret = join(engine.repoPath, 'src/api/.env.local');
     expect(readFileSync(secret, 'utf8')).toBe('API_KEY=kept-out');

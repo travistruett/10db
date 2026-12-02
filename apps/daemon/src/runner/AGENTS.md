@@ -24,7 +24,7 @@
 - A lane-branch run (`laneBranchOf(row)`, pinned by `laneBranchFor`) commits on its lane and
   is done once `landThenDone` lands it; a refused one fails as `landing_refused`. `claimedChanges`
   counts a path held as the lane's tip has it as committed. A waiting or failed lane keeps its claims:
-  `lane-take-out.ts` moves a failed run's work onto the lane, puts its files back, records kept work
+  `lane-park.ts` `parkLane` commits a failed run's files on the lane, records kept work and claims, puts them back,
   `putBackAtStart` restores as the retried run starts (`putBackFirst`), and releases the claims
   (`decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`);
   `releaseFailedLaneClaims` frees them sooner when a queued lane waits. It and `claimedChanges` skip

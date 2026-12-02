@@ -1,0 +1,149 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ClaimKind, WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import {
+  acquireClaims,
+  activeClaims,
+  claimRequestsForTask,
+  getProject,
+  getTaskKeptWork,
+  getWorkstreamRow,
+  insertWorkstream,
+  patchWorkstream,
+  transitionWorkstream,
+  type WorkstreamRow,
+} from '@10db/db';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { SecretHandling, type Git } from '../git';
+import { parkLane, ParkReason, type OwedPark } from './lane-park';
+
+let h: DeliveryHarness;
+afterEach(() => {
+  h.close();
+});
+
+type Crash = 'after_commit' | 'after_record' | null;
+
+/**
+ * A failed lane run in the project's own folder: one file committed on its lane and one left uncommitted,
+ * both in its area, and a file in another area that a running task's claim owns.
+ */
+async function world(crash: { at: Crash }) {
+  h = createDeliveryHarness(
+    {},
+    {
+      // The daemon stopping between two of the park's steps: git does what it was asked, then the step fails.
+      wrapGit: (git: Git): Git => ({
+        ...git,
+        commitOnBranch: async (input) => {
+          const made = await git.commitOnBranch(input);
+          if (crash.at === 'after_commit') throw new Error('the daemon stopped after the commit');
+          return made;
+        },
+        restoreFiles: (...args) => {
+          if (crash.at === 'after_record') throw new Error('the daemon stopped before the restore');
+          return git.restoreFiles(...args);
+        },
+      }),
+    },
+  );
+  h.commit('src/api/base.ts', 'base\n');
+  const base = h.git$('rev-parse', 'HEAD');
+  const project = getProject(h.store.db, h.project.id);
+  const run = (title: string, area: string): WorkstreamId => {
+    const task = h.addTask(title, { areas: [area] });
+    return h.state.write((ctx) => {
+      const ws = insertWorkstream(ctx, task.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      patchWorkstream(ctx, ws.id, null, {
+        branch: 'main',
+        laneBranch: `10db/lane/${ws.id.slice(-8)}`,
+      });
+      const claimed = acquireClaims(ctx, {
+        projectId: project.id,
+        workstreamId: ws.id,
+        requests: claimRequestsForTask(task, project),
+        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+      });
+      if (!claimed.ok) throw new Error('the claim was refused');
+      transitionWorkstream(ctx, ws.id, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, ws.id, { to: WorkstreamState.Running, fence: null });
+      return ws.id;
+    });
+  };
+  const failed = run('Alpha', 'api');
+  const other = run('Beta', 'ui');
+  const lane = `10db/lane/${failed.slice(-8)}`;
+  mkdirSync(join(h.repo, 'src/ui'), { recursive: true });
+  writeFileSync(join(h.repo, 'src/api/committed.ts'), 'committed\n');
+  writeFileSync(join(h.repo, 'src/api/uncommitted.ts'), 'uncommitted\n');
+  writeFileSync(join(h.repo, 'src/ui/theirs.ts'), 'theirs\n');
+  // The run's commit, made on its lane while the folder stays on the base, as the commit tool does.
+  await h.git.commitOnBranch({
+    repo: h.repo,
+    branch: lane,
+    checkedOut: 'main',
+    startAt: base,
+    paths: ['src/api/committed.ts'],
+    message: 'The run’s commit',
+    opId: 'op-park-0001',
+    secrets: SecretHandling.LeaveOut,
+  });
+  h.state.write((ctx) => {
+    transitionWorkstream(ctx, failed, { to: WorkstreamState.Failed, fence: null });
+  });
+  return { failed, other, lane, base };
+}
+
+const owedFailed =
+  (id: WorkstreamId) =>
+  (row: WorkstreamRow): OwedPark | null =>
+    row.id === id &&
+    row.state === WorkstreamState.Failed &&
+    activeClaims(h.store.db, row.id).length > 0
+      ? { reason: ParkReason.Failed, takenBy: [] }
+      : null;
+
+describe('parking a lane run in Your folder', () => {
+  // Value: protects=a park never loses or strands work; fails_when=a crash between steps drops kept
+  // work or releases claims over files still in the folder; why_new=recovery and git (core);
+  // no_claim=when parks are triggered.
+  it.each<Crash>([null, 'after_commit', 'after_record'])(
+    'holds the run’s files on its lane and lets go of its claims once, after a crash at %s',
+    async (at) => {
+      const crash = { at: null as Crash };
+      const { failed, other, lane, base } = await world(crash);
+      const park = () => parkLane(h.ctx, failed, owedFailed(failed), new AbortController().signal);
+      crash.at = at;
+
+      if (at !== null) {
+        expect(await park()).toMatchObject({ kind: 'held', cause: 'git' });
+        // The claims stay over files that are still in the folder.
+        expect(activeClaims(h.store.db, failed)).toHaveLength(1);
+        expect(existsSync(join(h.repo, 'src/api/uncommitted.ts'))).toBe(true);
+        crash.at = null;
+      }
+      const parked = await park();
+
+      const tip = h.git$('rev-parse', lane);
+      expect(parked).toMatchObject({ kind: 'kept', keptSha: tip, keptBaseSha: base });
+      // Both of the run's files are on its lane; neither is in the folder.
+      for (const file of ['committed', 'uncommitted'] as const) {
+        expect(h.git$('show', `${tip}:src/api/${file}.ts`)).toBe(file);
+        expect(existsSync(join(h.repo, `src/api/${file}.ts`))).toBe(false);
+      }
+      // The other run's file is still its own, in the folder.
+      expect(existsSync(join(h.repo, 'src/ui/theirs.ts'))).toBe(true);
+      expect(h.git$('ls-tree', '-r', '--name-only', tip)).not.toContain('src/ui');
+      expect(getTaskKeptWork(h.store.db, getWorkstreamRow(h.store.db, failed).taskId)).toEqual({
+        keptSha: tip,
+        keptBaseSha: base,
+        claims: [{ kind: ClaimKind.Area, name: 'api' }],
+      });
+      expect(activeClaims(h.store.db, failed)).toEqual([]);
+      expect(activeClaims(h.store.db, other)).toHaveLength(1);
+    },
+  );
+});

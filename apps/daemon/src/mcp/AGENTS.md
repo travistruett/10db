@@ -3,8 +3,8 @@
 - The lane `commit` tool refuses a secret file (a `.env*` other than a template, or one on or under the
   sandbox's secret list), named or inside a named folder, and writes no object for it: `Git.commit` and
   `commitOnBranch` refuse by default (`git/AGENTS.md`). A run's step end never counts a secret as left
-  uncommitted (`runner/claim-yield.ts` `claimedChanges`), and a failed Commit Directly run's take-out leaves
-  it in Your folder and names it (`runner/lane-take-out.ts`).
+  uncommitted (`runner/claim-yield.ts` `claimedChanges`), and a failed Commit Directly run's park leaves
+  it in Your folder and names it (`runner/lane-park.ts`).
 - `restore_committed { opId, paths }` (`mcp/restore-committed.ts`,
   `decisions/2026-12-01-a-lane-undoes-its-own-hazard-change-through-the-daemon.md`) puts hazard files of the
   lane's checkout back as last committed, with no claim, through `Git.restoreFiles` (repo lock, re-hashed
