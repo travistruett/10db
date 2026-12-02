@@ -10,6 +10,7 @@ import {
 } from '@10db/contracts';
 import {
   enqueueLinearPost,
+  followUpChainOf,
   getTask,
   latestWorkstreamOf,
   listActiveProjects,
@@ -23,6 +24,7 @@ import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { ReconciledCheck } from './reporter';
+import { isLoopTask } from './loop';
 import { reporterBlockedBy } from './reporter-events';
 import { reporterSettings } from './reporter-settings';
 import { canMove, type StatusMove } from './reporter-status';
@@ -166,27 +168,40 @@ export function createLinearReconciler(deps: {
     for (const { id } of listTaskWindowPlaces(state.db, projectId)) {
       // A task with updates still owed is left to them.
       if (busy.has(id)) continue;
-      // Newest first. A task 10db never wrote about has no issue it placed.
-      const told = listLinearPosts(state.db, id).filter(
-        (p) => p.event !== LinearEventKind.Reconcile,
-      );
-      const newest = told[0];
-      if (newest === undefined) continue;
       const task = getTask(state.db, id);
       // Only the task that holds the link is checked; a follow-up reports to its source's issue.
       if (task.external?.kind !== ExternalKind.Linear) continue;
+      // A loop issue's state is its whole chain's: every task's updates count, and Done is told when nothing is
+      // open and something is done, so a follow-up that lands after a failed attempt is read too.
+      const loop = isLoopTask(state.db, id);
+      const chain = loop ? followUpChainOf(state.db, id) : [id];
+      // Newest first. A task 10db never wrote about has no issue it placed.
+      const told = chain
+        .flatMap((taskId) => listLinearPosts(state.db, taskId))
+        .filter((p) => p.event !== LinearEventKind.Reconcile)
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+      const newest = told[0];
+      if (newest === undefined) continue;
+      const landed = told.some((p) => LANDING.has(p.event));
       const run = z.enum(WorkstreamState).safeParse(latestWorkstreamOf(state.db, id)?.state);
-      const transition = taskTransition({
+      const own = taskTransition({
         status: task.status,
         boardStatus: task.boardStatus,
         run: run.success ? run.data : null,
-        landed: told.some((p) => LANDING.has(p.event)),
+        landed,
       });
+      const statuses = chain.map((taskId) => getTask(state.db, taskId).status);
+      const transition =
+        loop && landed && !statuses.includes(TaskStatus.Open) && statuses.includes(TaskStatus.Done)
+          ? LinearTransition.Landed
+          : own;
       if (transition === null) continue;
       const step = settings.convention?.[transition];
-      // What moves nothing needs no check, and a default move is the note's to steer when there is one.
-      if (!canMove(transition, step)) continue;
-      if (step === undefined && settings.note.trim() !== '') continue;
+      // What moves nothing needs no check, and a default move is the note's to steer when there is one. A loop
+      // issue's landing is 10db's to place whatever the convention or the note says.
+      const ownsLanding = loop && transition === LinearTransition.Landed;
+      if (!ownsLanding && !canMove(transition, step)) continue;
+      if (!loop && step === undefined && settings.note.trim() !== '') continue;
       if (!LIVE.has(transition) && now.getTime() - Date.parse(newest.createdAt) > ENDED_CHECK_MS)
         continue;
       // The attempt the task's newest update told: the check is of that run's issue.

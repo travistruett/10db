@@ -14,7 +14,10 @@ import {
   appliedLabels,
   appliedStatuses,
   canMove,
+  doneStatus,
   lastStatusSet,
+  loopLandedStep,
+  moveText,
   pickStatusMove,
   transitionOf,
   withoutHeldLabel,
@@ -56,6 +59,48 @@ const move = (transition: LinearTransition, current: string, lastSet: string | n
     statuses: TEAM,
     lastSet: setBefore(lastSet),
   })?.state ?? null;
+
+describe('a loop issue', () => {
+  it('names Done by position or name, owns its started statuses, and lands at Done only when verified', () => {
+    const nameless = (name: string, type: LinearStatusType): TeamStatus => ({ name, type });
+    expect(doneStatus(TEAM)?.name).toBe('Done');
+    expect(
+      doneStatus([status('Shipped', 'completed', 9), status('Done', 'completed', 6)])?.name,
+    ).toBe('Done');
+    expect(
+      doneStatus([nameless('Shipped', 'completed'), nameless('DONE', 'completed')])?.name,
+    ).toBe('DONE');
+    expect(doneStatus([nameless('Shipped', 'completed')])?.name).toBe('Shipped');
+    expect(
+      doneStatus([nameless('Shipped', 'completed'), nameless('Released', 'completed')]),
+    ).toBeNull();
+
+    // The builder moved it from In Progress to In Review since 10db's last set: a loop issue is moved anyway,
+    // a plain one is left alone, and a completed one is left alone either way.
+    const owned = (current: string, ownsStarted: boolean) =>
+      pickStatusMove({
+        transition: LinearTransition.Landed,
+        step: { state: 'Ready for Release', label: null },
+        happenedAt: AT,
+        current: at(current),
+        statuses: TEAM,
+        lastSet: setBefore('In Progress'),
+        ownsStarted,
+      })?.state ?? null;
+    expect(owned('In Review', true)).toBe('Ready for Release');
+    expect(owned('In Review', false)).toBeNull();
+    expect(owned('Done', true)).toBeNull();
+
+    const review = { state: 'In Review', label: null };
+    expect(loopLandedStep({ verified: true, statuses: TEAM, review })).toEqual({
+      state: 'Done',
+      label: null,
+    });
+    expect(loopLandedStep({ verified: false, statuses: TEAM, review })).toBe(review);
+    expect(loopLandedStep({ verified: false, statuses: TEAM, review: undefined })).toBeUndefined();
+    expect(moveText(LinearTransition.Landed, undefined, true)).toContain('Done');
+  });
+});
 
 describe('pickStatusMove', () => {
   it('moves an issue not yet started to the first started status when the run starts', () => {

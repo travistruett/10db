@@ -13,6 +13,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-server';
 import {
+  AcceptanceChoice,
   AccountKind,
   Provider,
   ConversationOwnerKind,
@@ -153,6 +154,8 @@ import {
   createConventionReader,
   createLinearReconciler,
   createLinearReporter,
+  loopLinkHolderOf,
+  queueIssueCheck,
   reporterConversations,
   reporterHooks,
   reporterSettings,
@@ -1421,6 +1424,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
+      // Accepting or dropping a criterion can make a loop issue's chain verified, so its status is checked now.
+      if (answer.choice !== AcceptanceChoice.Accept && answer.choice !== AcceptanceChoice.Drop)
+        return undefined;
+      const target = item.targets[0];
+      const holder =
+        target === undefined
+          ? null
+          : loopLinkHolderOf(ctx.tx, getWorkstreamRow(ctx.tx, target.workstreamId).taskId);
+      if (holder === null) return undefined;
+      queueIssueCheck(ctx, holder, `answer:${item.id}`);
+      return () => lateLinearReporter?.poke(holder);
     },
     onWatchpointAnswer: (ctx, item, answer, answerer) => {
       // Merge or Send Back on a Look card that holds a pull request: the shipper arms it or closes it once committed.
@@ -2078,9 +2092,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     shipper,
   });
+  const unprovenMoves = createUnprovenMoves(state);
   answerOutOfMovesCard = createOutOfMovesAnswers({
     db,
-    ...createUnprovenMoves(state),
+    ...unprovenMoves,
+    dropUnproven: (id) => {
+      unprovenMoves.dropUnproven(id);
+      // Dropping the open checks can make a loop issue's chain verified, so its status is checked now.
+      const holder = loopLinkHolderOf(db, getWorkstreamRow(db, id).taskId);
+      if (holder === null) return;
+      state.write((ctx) => {
+        queueIssueCheck(ctx, holder, `dropped:${id}:${ctx.now}`);
+      });
+      lateLinearReporter?.poke(holder);
+    },
     moreFixes: (id, more, forceInside) => {
       shipper.moreFixes(id, more, forceInside);
     },

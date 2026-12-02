@@ -1,0 +1,106 @@
+import {
+  AcceptanceVerdict,
+  CriterionStanding,
+  deferredProof,
+  EvidenceKind,
+  StepRole,
+  TaskStatus,
+  Verdict,
+  type AcceptanceCriterionResult,
+  type EvidenceDto,
+  type WorkstreamId,
+  type WorkstreamStep,
+} from '@10db/contracts';
+import { getTask, getWorkstreamRow, listEvidence, type DbReader } from '@10db/db';
+import { acceptedCriteria } from './card';
+import { tryItStep } from './hands';
+import { unprovenResults } from './read';
+
+// Whether a run, and an issue's whole chain of runs, landed on a full read. The rule that decides when a loop
+// issue is called Done: anything unread, unproven, open or rejected keeps it at review, so a gap never counts as
+// proof.
+
+const REVIEWING: ReadonlySet<StepRole> = new Set([StepRole.Review, StepRole.Qa]);
+
+/**
+ * Whether the run's evidence reads as verified: its newest gate passed, every Review and QA step approved, and
+ * every criterion a session could prove was read as proved (or accepted by the builder). Pure, so the rule is
+ * judged apart from the store. Evidence is in the order it was written, oldest first.
+ *
+ * A send-back as the newest acceptance row means the last pass wrote nothing, so it counts as unread. A review
+ * rejected at its limit keeps its Reject on the step: shipping it anyway never marks it approved.
+ */
+export function isVerified(input: {
+  readonly criteria: readonly string[];
+  readonly accepted: ReadonlySet<string>;
+  readonly steps: readonly WorkstreamStep[];
+  readonly evidence: readonly EvidenceDto[];
+}): boolean {
+  const gate = input.evidence.findLast((e) => e.kind === EvidenceKind.Gate);
+  if (gate?.kind === EvidenceKind.Gate && gate.exitCode !== 0) return false;
+
+  const reviewed = input.steps.filter((s) => REVIEWING.has(s.role));
+  if (!reviewed.every((s) => s.result?.verdict === Verdict.Approve)) return false;
+
+  const provable = input.criteria.filter((c) => tryItStep(c) === null && deferredProof(c) === null);
+  if (provable.length === 0) return true;
+
+  const row = input.evidence.findLast((e) => e.kind === EvidenceKind.Acceptance);
+  if (row?.kind !== EvidenceKind.Acceptance || row.detail === null || row.detail.sentBack)
+    return false;
+  const unproven = new Set(
+    unprovenResults(row.detail.criteria, row.detail.reviewFollows ?? false).map((r) => r.criterion),
+  );
+  const results = new Map<string, AcceptanceCriterionResult>(
+    row.detail.criteria.map((r) => [r.criterion, r]),
+  );
+  return provable.every((criterion) => {
+    if (input.accepted.has(criterion)) return true;
+    const found = results.get(criterion);
+    return (
+      found !== undefined &&
+      found.verdict !== AcceptanceVerdict.Unread &&
+      found.standing !== CriterionStanding.ProductCall &&
+      !unproven.has(criterion)
+    );
+  });
+}
+
+/** Whether the run's change reads as verified now: its steps, evidence, the task's criteria and what was accepted. */
+export function runVerified(db: DbReader, workstreamId: WorkstreamId): boolean {
+  const row = getWorkstreamRow(db, workstreamId);
+  return isVerified({
+    criteria: getTask(db, row.taskId).acceptanceCriteria,
+    accepted: acceptedCriteria(db, workstreamId),
+    steps: row.steps,
+    evidence: listEvidence(db, workstreamId),
+  });
+}
+
+/** One task of an issue's follow-up chain, as the chain's rule reads it. */
+export interface ChainTask {
+  readonly status: TaskStatus;
+  /** When the task's newest finished run's change was out; null when it has not landed. */
+  readonly landedAt: string | null;
+  /** Whether that run read as verified. */
+  readonly verified: boolean;
+  /** How many later tasks of the chain, not cancelled, follow this one. */
+  readonly followedBy: number;
+}
+
+/**
+ * Whether the chain landed verified: something landed, nothing is still open, the newest landing is verified, and
+ * every landing that is not was followed by a later task that took over its open checks. A cancelled task counts
+ * for nothing: it neither lands nor follows.
+ */
+export function chainVerified(chain: readonly ChainTask[]): boolean {
+  const live = chain.filter((t) => t.status !== TaskStatus.Cancelled);
+  if (live.some((t) => t.status === TaskStatus.Open)) return false;
+  const landed = live.filter((t) => t.landedAt !== null);
+  const newest = landed.reduce<ChainTask | null>(
+    (best, t) => (best === null || (t.landedAt ?? '') >= (best.landedAt ?? '') ? t : best),
+    null,
+  );
+  if (!newest?.verified) return false;
+  return landed.every((t) => t.verified || t.followedBy > 0);
+}
