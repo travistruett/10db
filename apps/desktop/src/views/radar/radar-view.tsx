@@ -31,10 +31,12 @@ export interface RadarViewProps {
   readonly from?: ResearchRunId | undefined;
   /** The starter topic whose brief New Topic starts from. */
   readonly starter?: TopicStarterId | undefined;
+  /** Opens New Topic with Help Me Draft docked. */
+  readonly help?: 1 | undefined;
 }
 
 /** Radar: its panel of reports, and either the home page or one report. */
-export function RadarView({ project, task, runId, topicId, from, starter }: RadarViewProps) {
+export function RadarView({ project, task, runId, topicId, from, starter, help }: RadarViewProps) {
   const { projects, project: railProject } = useSelectedProject();
   const runs = useResearchRuns();
   const topics = useResearchTopics();
@@ -64,6 +66,7 @@ export function RadarView({ project, task, runId, topicId, from, starter }: Rada
           project={project ?? railProject?.id ?? null}
           from={from}
           starter={starter}
+          help={help === 1}
         />
       ) : runId === undefined ? (
         <RadarHome

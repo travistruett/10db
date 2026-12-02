@@ -6,18 +6,25 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 
 - Radar follows the rail's project picker; there is no project filter and no `?project=` on Home, a report or a
   topic. `/radar/topics/new?project=` only names the project a blank draft starts in (else the rail's);
-  `?from=<runId>` is Track This and `?starter=<id>` a starter. `?task=` opens `RadarTaskDrawer` over a report.
-- Panel (`radar-panel.tsx`): the bar (`shell/panel-actions.tsx`: New Topic, and a ⋯ of the starters), search, a Home
+  `?from=<runId>` is Track This, `?starter=<id>` a template and `?help=1` opens Help Me Draft docked. `?task=` opens `RadarTaskDrawer` over a report.
+- New Topic (`new-topic-modal.tsx`, from the panel's New Topic and the clock-plus beside Research It) is the one place
+  a topic starts: Help Me Draft, the templates (`topic-templates.tsx`: names, lines, rhythms) or Start From Scratch.
+- Panel (`radar-panel.tsx`): the bar (`shell/panel-actions.tsx`: New Topic), search, a Home
   row (with "N to read"), then `FolderGroup`s (`shell/folder-group.tsx`, fold kept by `shell/collapsed-projects.ts`)
   only for projects with work: Across projects first when it has any, then a folder per project holding its topics
   (a clock or tag, Draft, a pause icon, a dot for an unopened report from `seen-reports.ts`) and then its last 5
-  one-off checks (a magnifier, a short age) and Show All. Search adds `GET /radar/search` hits.
-- Home (`radar-home.tsx`): Check something now (`research-box.tsx` with `ProjectsField`, which starts on the rail's
-  project; a row picks one project, its tick adds more; ⌘↵ submits), To read, Keep watching (`StarterCards`, until a
-  topic other than a draft exists) and Recent reports (`report-lists.tsx`, pills from `finding-pills.tsx`).
+  one-off checks (a magnifier, a short age) and Show All. On hover a row's ⋯ (`radar-row-menu.tsx`) takes the place of
+  its age or marks: Run Again and Check This Regularly for a check; Run Now, Pause or Resume and Delete Topic (Discard Draft)
+  for a topic. Search adds `GET /radar/search` hits.
+- Home (`radar-home.tsx`): the Research It box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
+  project; a row picks one project, its tick adds more; ⌘↵ submits; New Topic's clock-plus sits beside Research It)
+  and one line on what it does, then Reports
+  (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
+  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`).
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
-  (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the run's
-  facts sit under the report. `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
+  (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the brief
+  sits in a raised Summary, with a plain line only when the account limited the run (`searchNote`); the run's facts
+  sit under the report. `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run
   filtered out (the contract's `setAside`, shown as Filtered); `finding-list.tsx` draws it with filter chips, and
   `finding-drawer.tsx` opens one item at a time and steps through the list as shown (J and K, never under a dialog).
   A finding reads as `finding-body.tsx`'s accordion (what changed, where it touches, trade-offs, next step, sources
@@ -42,6 +49,6 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - The topic page: status badge, three facts (next check or run, last seen or report, acted on) and Reports | Settings
   tabs (the open tab is local state). Watch It Work on a running report, and See What It Did in a report's ⋯, open
   `run-session-drawer.tsx`, read only.
-- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Track This as a Topic are in
+- Discuss Report: `discuss-report.tsx`, the report header's one button; Run Again and Check This Regularly are in
   its ⋯.
 - Settings › Radar is `views/settings/radar-section.tsx`.

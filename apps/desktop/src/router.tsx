@@ -313,19 +313,21 @@ const radarRunRoute = createRoute({
   component: RadarRunPage,
 });
 // New Topic starts from a one-off report's input and projects when `from` names it (Track This), or from a
-// starter's brief when `starter` names one; `project` is the project a blank draft starts in.
+// template's brief when `starter` names one; `project` is the project a blank draft starts in; `help` opens
+// Help Me Draft beside it.
 const radarNewTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/new',
   validateSearch: (
     search: Record<string, unknown>,
-  ): { project?: ProjectId; from?: ResearchRunId; starter?: TopicStarterId } => {
+  ): { project?: ProjectId; from?: ResearchRunId; starter?: TopicStarterId; help?: 1 } => {
     const from = ResearchRunId.safeParse(search['from']);
     const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
     return {
       ...projectFilter(search),
       ...(from.success ? { from: from.data } : {}),
       ...(starter === undefined ? {} : { starter }),
+      ...(search['help'] === 1 ? { help: 1 as const } : {}),
     };
   },
   component: RadarNewTopicPage,
@@ -333,12 +335,16 @@ const radarNewTopicRoute = createRoute({
 const radarTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/$topicId',
-  // `starter` is the starter a draft was made from, for its header.
+  // `starter` is the template a draft was made from, for its header; `help` opens Help Me Draft.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { task?: TaskId; starter?: TopicStarterId } => {
+  ): { task?: TaskId; starter?: TopicStarterId; help?: 1 } => {
     const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
-    return { ...radarSearch(search), ...(starter === undefined ? {} : { starter }) };
+    return {
+      ...radarSearch(search),
+      ...(starter === undefined ? {} : { starter }),
+      ...(search['help'] === 1 ? { help: 1 as const } : {}),
+    };
   },
   component: RadarTopicPage,
 });
