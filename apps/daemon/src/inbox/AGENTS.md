@@ -182,6 +182,15 @@
   `noteOnFailedCard`) and it offers Retry Dependency. `flagFailedRun` carries `causeSymptoms`
   forward because a refresh replaces the card's detail, options and body. One Activity notice per new symptom.
   The lines close with the card; a waits-on status card does not attach yet.
+- **A project's folder and gate-crash causes** (`project-cause.ts`, `held-causes.ts`, `cause-sweep.ts`,
+  `cause-answers.ts`; `decisions/2026-12-02-a-broken-folder-or-a-crashing-gate-is-one-card-per-project.md`) are
+  cards keyed `cause:folder:<projectId>` and `cause:gate-infra:<projectId>`, one per project. `planAttach` and
+  `causeFor` route a symptom by `projectCauseOf(kind)`; `attachToProjectCause` opens the card when told to (the
+  holds, the third claim write in an hour via `noteClaimWrites`, a `workspace` proposal) and every rewrite
+  rebuilds title, body and "Holding up" from the detail, which keeps `causeSymptoms`, `activityAt`,
+  `workspaceAsks` and `claimWrites`. Only `gate-held:` lines count as tasks. `closeCause` is the one close
+  (sweep, answer, workspace setting change) and remembers `cause_closed.<key>`: a reopen within 24 hours sets
+  `noPush`. The runner's hold timer is in memory, so a restart starts the 15 minutes again.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it once the batch's pull request merged, or the batch is closed or abandoned.
