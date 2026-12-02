@@ -20,9 +20,9 @@ export function copyBeforeReady(copy: Pick<PassCopyDto, 'state'>): boolean {
 function makingWords(name: string, dependencies: PassCopyDependencies | null): string {
   switch (dependencies) {
     case PassCopyDependencies.Copying:
-      return `Copying ${name}'s dependencies into the pass's own copy, from the install made for this lockfile.`;
+      return `Copying ${name}'s dependencies from the last install.`;
     case PassCopyDependencies.Installing:
-      return `Installing ${name}'s dependencies: the first copy since they changed, so this one takes longer. Later copies reuse it.`;
+      return `Installing ${name}'s dependencies. Only the first pass after they change waits for this.`;
     case null:
       return `Making the pass's own copy of ${name}.`;
   }
@@ -103,5 +103,6 @@ export function usualWords(
   const longer = ran > Math.max(2 * copy.usualReadyMs, copy.usualReadyMs + LONGER_BY_MS);
   return longer
     ? `Taking longer than usual: ${name} is usually ready in ${usual}.`
-    : `${name} is usually ready in ${usual}.`;
+    : // A sentence never starts with a project's name, which is often lowercase.
+      `This project is usually ready in ${usual}.`;
 }
