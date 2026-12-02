@@ -1,5 +1,5 @@
 import { ClaimKind, WHOLE_PROJECT_PAGE, type ProjectDto, type WorkstreamId } from '@10db/contracts';
-import { classifyPath } from '../guard';
+import { classifyPath, holdsOwner } from '../guard';
 import { guardrailOf } from '../guardrails';
 import { isGitHousekeeping, isInsideClaudeCodeBookkeeping, nestedGitHousekeepingAt } from '../git';
 import { foldCase, GitDirPart, gitDirPart } from './git-dir-part';
@@ -123,43 +123,37 @@ export function foreignBulkFoldKey(scope: string): string {
   return `stray-write:${scope}:bulk-foreign`;
 }
 
-/** Whether a held claim covers the path: one of its areas or hazards is held. */
+type HeldClaims = readonly { readonly kind: ClaimKind; readonly name: string }[];
+
+/** Whether the held claims cover the path: they hold what owns it (`owningClaim`). */
 function isClaimed(
   rel: string,
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  held: ReadonlySet<string>,
+  held: HeldClaims,
 ): boolean {
   const hit = classifyPath(rel, project.areas, project.hazards);
   // The whole-project page covers every file but a hazard's, which is covered only by its hazard claim.
   if (hit.areas.includes(WHOLE_PROJECT_PAGE.name) && hit.hazards.length > 0)
-    return hit.hazards.every((h) => held.has(`hazard:${h}`));
-  return (
-    hit.areas.some((a) => held.has(`area:${a}`)) || hit.hazards.some((h) => held.has(`hazard:${h}`))
-  );
+    return hit.hazards.every((h) => held.some((c) => c.kind === ClaimKind.Hazard && c.name === h));
+  return holdsOwner(rel, project, held);
 }
 
-function heldClaims(claims: readonly { readonly kind: ClaimKind; readonly name: string }[]) {
-  return new Set(claims.map((c) => `${c.kind}:${c.name}`));
-}
-
-/** Paths that no held claim covers: their areas and hazards are all unclaimed. */
+/** Paths that no held claim covers: their owning claim is not held. */
 export function findStrays(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  claims: HeldClaims,
 ): string[] {
-  const held = heldClaims(claims);
-  return paths.filter((rel) => !isClaimed(rel, project, held));
+  return paths.filter((rel) => !isClaimed(rel, project, claims));
 }
 
 /** Paths a held claim covers: the complement of `findStrays` over the same claims. */
 export function findClaimed(
   paths: readonly string[],
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  claims: HeldClaims,
 ): string[] {
-  const held = heldClaims(claims);
-  return paths.filter((rel) => isClaimed(rel, project, held));
+  return paths.filter((rel) => isClaimed(rel, project, claims));
 }
 
 /** A span in which a run's session was open, `from` to `until` in epoch milliseconds, both ends included. */

@@ -19,7 +19,13 @@ import {
   type StartDirtEntry,
   type WorkstreamRow,
 } from '@10db/db';
-import { checkoutOf, laneBranchOf, otherTasksRuns, pathsLanesCommitted } from '../delivery';
+import {
+  checkoutOf,
+  folderOwners,
+  laneBranchOf,
+  otherTasksRuns,
+  pathsLanesCommitted,
+} from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { findClaimed } from '../watcher';
@@ -54,11 +60,19 @@ export async function claimedChanges(
     checkout,
     all.filter((p) => !secret.has(p)),
   );
-  const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
   // A pass lane's claims name the pass's own areas: the whole-project page for a pass of one.
   const pass = passHoldingTask(db, getTask(db, row.taskId));
-  const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
-  const claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+  const inFolder = checkout === project.repoPath;
+  let claimed: string[];
+  if (pass || !inFolder) {
+    const claims = activeClaims(db, row.id).map((c) => ({ kind: c.kind, name: c.name }));
+    const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
+    claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+  } else {
+    // In the project's own folder a path is the run that holds its owning claim's, whoever else is there.
+    const owners = folderOwners(db, row.projectId, changed);
+    claimed = changed.filter((p) => owners.get(p) === row.id);
+  }
   // In the project's own folder, a file another task's unfinished lane committed as the folder holds
   // it is that lane's work, never this run's to commit.
   const others =
