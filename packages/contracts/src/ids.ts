@@ -85,6 +85,7 @@ const ID_SCHEMAS = {
   ResearchRun: idSchema(['rrn'], 'ResearchRunId'),
   ResearchFinding: idSchema(['rfn'], 'ResearchFindingId'),
   ResearchTopic: idSchema(['rtp'], 'ResearchTopicId'),
+  QaChecklistItem: idSchema(['qci'], 'QaChecklistItemId'),
 } as const;
 
 const ID_PREFIX = {
@@ -155,6 +156,7 @@ const ID_PREFIX = {
   ResearchRun: 'rrn',
   ResearchFinding: 'rfn',
   ResearchTopic: 'rtp',
+  QaChecklistItem: 'qci',
 } as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
 
 export type IdKind = keyof typeof ID_SCHEMAS;
@@ -313,6 +315,8 @@ export const ResearchFindingId = ID_SCHEMAS.ResearchFinding;
 export type ResearchFindingId = IdOf<'ResearchFinding'>;
 export const ResearchTopicId = ID_SCHEMAS.ResearchTopic;
 export type ResearchTopicId = IdOf<'ResearchTopic'>;
+export const QaChecklistItemId = ID_SCHEMAS.QaChecklistItem;
+export type QaChecklistItemId = IdOf<'QaChecklistItem'>;
 /** A task's thread message is a conversation item. @alias */
 export const TaskMessageId = ConversationItemId;
 export type TaskMessageId = ConversationItemId;
