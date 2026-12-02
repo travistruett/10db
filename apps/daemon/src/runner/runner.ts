@@ -6301,7 +6301,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       taskTitle: task.title,
       results: criteria,
     });
-    if (move === AcceptanceMove.GoOnWithCard)
+    if (move === AcceptanceMove.GoOnUnproven)
       raiseAcceptanceCard(ctx, {
         workstreamId: id,
         projectId: row.projectId,

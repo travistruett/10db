@@ -7,6 +7,13 @@
   goes to `secondQuestions`. The second call (`acceptance_second`) reads met (`p >= f`), not met (`1 - p >= f`) or
   unclear. A call with no answer leaves what it was asked `unread`, which never holds a run up. Floors are
   clamped to at least 0.5. `acceptanceMove` is the order the runner decides in, inside its write.
+- The second call asks three extra questions per criterion beside `met_<n>`, keyed by `questionsFor` and read back
+  with `byCriterion`: `judgeable_<n>` (can it be judged from the change), `desk_<n>` (could the builder at their desk
+  judge it better than a lane; not asked when `deferredProof` already decides the criterion) and `product_<n>` (does
+  settling it need a product or taste call only the builder makes). `readAcceptance` turns them into a
+  `standing` on the result, first match wins: a criterion matching `DeferredProof.Unprovable` is `unprovable`;
+  unclear because it can't be judged and `desk <= 1 - floor` is `unprovable`; unclear and `product >= floor` is
+  `product_call`. A missing `desk` or `product` answer sets nothing, so the criterion falls to the send-back path.
 - `ask.ts` is the one place that calls the judge (`checkAcceptance`): it maps question ids (`met_<n>`) to and from
   criterion text, caps the diff at `ACCEPTANCE_DIFF_CAP` characters (past it: the file list and each file's first
   hunks), and never throws. It returns null when the first decision isn't ready. The runner calls it outside its
@@ -14,8 +21,11 @@
 
 ## Unproven criteria (`what-reaches-the-builder` spec §3, §9 stage 7)
 
-- A criterion is unproven when it reads not met, or unclear with no Review to read it (`unprovenResults`). While the
-  rigor's rounds last, `acceptanceMove` sends the run back for proof with no card; nothing a rule, judge or agent does
+- A criterion is unproven when it reads not met, or unclear with no Review to read it (`unprovenResults`), and has no
+  `standing` and is not hands-only (`proofNeedsHands`: those go to the QA checklist when the change lands). A
+  `product_call` is never sent back (`productCalls` lists them for the card). While the rigor's rounds last,
+  `acceptanceMove` sends the run back for proof; at the limit it is `GoOnUnproven`, which raises no card in the read
+  (the landed sweep files what is still open). Nothing a rule, judge or agent does
   accepts it. `Accept` and `Drop` on the card are refused unless the builder answers (`InboxService.answer` throws
   `InboxAnswerRefused` for any other `Answerer`) or a coordinating agent answers a kind the builder delegated to it
   (`inbox/delegation.ts`; `acceptance` for an ordinary card, `try_it` for a Try it card). `acceptedCriteria` counts
