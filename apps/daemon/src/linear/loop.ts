@@ -6,6 +6,7 @@ import {
   latestDoneWorkstream,
   listLinearPosts,
   projectLoop,
+  workstreamDoneAt,
   type DbReader,
   type WorkstreamRow,
   type WriteContext,
@@ -58,7 +59,8 @@ export function issueVerified(db: DbReader, linkHolder: TaskId): boolean {
     const landed = run !== undefined && task.landing.kind !== 'branch' && runLanded(db, run.id);
     return {
       status: task.status,
-      landedAt: landed ? run.updatedAt : null,
+      // The time the run became Done, never its last patch: a later edit to an old run must not make it the newest.
+      landedAt: landed ? (workstreamDoneAt(db, run.id) ?? run.createdAt) : null,
       verified: landed && runVerified(db, run.id),
       id: task.id,
       carriers: run === undefined ? [] : carriersOf(db, run.id, tasks),
