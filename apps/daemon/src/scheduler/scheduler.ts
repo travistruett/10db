@@ -993,14 +993,22 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           for (const pair of pairs) endTurn(ctx, pair);
           // A finished run of this task that nothing parks gives its claims to the new run, whether its
           // park was held or never ran; its files stay where they are, now under the new run's claims.
+          // Every claim the old run held is taken again: one it took mid-session guards files too.
+          const inherited: { kind: ClaimKind; name: string }[] = [];
           for (;;) {
             const held = readClaimConflict(ctx.tx, ask);
             if (held === null) break;
             if (!takenOver(getClaimHolderRun(ctx.tx, held.heldBy), ws))
               throw new TakeOverRefusedError(ws.id);
+            for (const c of activeClaims(ctx.tx, held.heldBy))
+              inherited.push({ kind: c.kind, name: c.name });
             releaseClaims(ctx, held.heldBy);
           }
-          const claimed = acquireClaims(ctx, { ...ask, leaseExpiresAt: leaseUntil });
+          const claimed = acquireClaims(ctx, {
+            ...ask,
+            requests: [...ask.requests, ...inherited],
+            leaseExpiresAt: leaseUntil,
+          });
           if (!claimed.ok) throw new TakeOverRefusedError(ws.id);
           clearParks(ctx, ws.id);
           const f = acquireLease(ctx, ws.id, opts.instanceId, leaseUntil);
