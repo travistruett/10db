@@ -31,11 +31,13 @@ function StartDraft({
   project,
   from,
   starter,
+  help,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly project: ProjectId | null;
   readonly from: ResearchRunId | undefined;
   readonly starter: TopicStarterId | undefined;
+  readonly help: boolean;
 }) {
   const navigate = useNavigate();
   const loadingProjects = useSelectedProject().projects.isPending;
@@ -69,7 +71,10 @@ function StartDraft({
           void navigate({
             to: '/radar/topics/$topicId',
             params: { topicId: draft.id },
-            ...(starter === undefined ? {} : { search: { starter } }),
+            search: {
+              ...(starter === undefined ? {} : { starter }),
+              ...(help ? { help: 1 as const } : {}),
+            },
             replace: true,
           });
         },
@@ -120,14 +125,16 @@ function Existing({
   topicId,
   projects,
   starter,
+  help,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  readonly help: boolean;
 }) {
   const topic = useResearchTopic(topicId).data?.topic;
   if (topic?.state === TopicState.Draft)
-    return <NewTopic topicId={topicId} projects={projects} starter={starter} />;
+    return <NewTopic topicId={topicId} projects={projects} starter={starter} help={help} />;
   return <TopicPage topicId={topicId} projects={projects} />;
 }
 
@@ -137,16 +144,19 @@ export function TopicRoute({
   project,
   from,
   starter,
+  help,
 }: {
   readonly topicId: ResearchTopicId | 'new';
   readonly projects: readonly ProjectViewDto[];
   readonly project: ProjectId | null;
   readonly from: ResearchRunId | undefined;
   readonly starter: TopicStarterId | undefined;
+  /** Opens the draft with Help Me Draft docked. */
+  readonly help: boolean;
 }) {
   return topicId === 'new' ? (
-    <StartDraft projects={projects} project={project} from={from} starter={starter} />
+    <StartDraft projects={projects} project={project} from={from} starter={starter} help={help} />
   ) : (
-    <Existing topicId={topicId} projects={projects} starter={starter} />
+    <Existing topicId={topicId} projects={projects} starter={starter} help={help} />
   );
 }

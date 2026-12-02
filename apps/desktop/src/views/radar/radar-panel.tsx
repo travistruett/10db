@@ -12,11 +12,12 @@ import { useDebouncedValue } from '@mantine/hooks';
 import {
   IconAlertTriangle,
   IconClock,
+  IconHome,
   IconPlayerPause,
   IconSearch,
   IconTag,
 } from '@tabler/icons-react';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRadarSearch, useTopicNames } from '../../daemon/radar-topic-queries';
 import { RADAR_COLLAPSED_KEY, readCollapsed, writeCollapsed } from '../../shell/collapsed-projects';
@@ -31,7 +32,8 @@ import { runsNamed } from './run-names';
 import { runLabel } from './run-label';
 import { isReadyToRead, shortDate } from './run-words';
 import { useSeenReports } from './seen-reports';
-import { StarterMenuItems } from './starter-topics';
+import { NewTopicModal } from './new-topic-modal';
+import { RunRowMenu, TopicRowMenu } from './radar-row-menu';
 import { topicName } from './topic-words';
 
 /** "now", "8m", "3h", "2d" or "Dec 1": a row's age, short enough to leave its name the room. */
@@ -54,10 +56,12 @@ function RunRow({
   run,
   selected,
   fresh,
+  onPicked,
 }: {
   readonly run: ResearchRunDto;
   readonly selected: boolean;
   readonly fresh: boolean;
+  readonly onPicked: () => void;
 }) {
   const now = useNow();
   const mark =
@@ -69,31 +73,36 @@ function RunRow({
   const name = runLabel(run, useTopicNames());
   const Icon = mark === 'failed' ? IconAlertTriangle : IconSearch;
   return (
-    <Link
-      to="/radar/runs/$runId"
-      params={{ runId: run.id }}
-      className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
-      {...(selected ? { 'aria-current': 'page' as const } : {})}
-      title={name}
-    >
-      {mark === 'running' ? (
-        <span className={classes['icon']} aria-hidden>
-          <span className={classes['mark']} data-state={mark} />
+    <div className={classes['item']}>
+      <Link
+        to="/radar/runs/$runId"
+        params={{ runId: run.id }}
+        className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
+        {...(selected ? { 'aria-current': 'page' as const } : {})}
+        title={name}
+      >
+        {mark === 'running' ? (
+          <span className={classes['icon']} aria-hidden>
+            <span className={classes['mark']} data-state={mark} />
+          </span>
+        ) : (
+          <span
+            className={classes['icon']}
+            {...(mark === 'failed' ? { 'data-failed': '' } : {})}
+            aria-hidden
+          >
+            <Icon size={14} stroke={1.5} />
+          </span>
+        )}
+        <span className={classes['name']} {...(fresh ? { 'data-new': '' } : {})}>
+          {name}
         </span>
-      ) : (
-        <span
-          className={classes['icon']}
-          {...(mark === 'failed' ? { 'data-failed': '' } : {})}
-          aria-hidden
-        >
-          <Icon size={14} stroke={1.5} />
+        <span className={classes['end']}>
+          <span className={classes['age']}>{shortAge(run.startedAt, now)}</span>
         </span>
-      )}
-      <span className={classes['name']} {...(fresh ? { 'data-new': '' } : {})}>
-        {name}
-      </span>
-      <span className={classes['age']}>{shortAge(run.startedAt, now)}</span>
-    </Link>
+      </Link>
+      <RunRowMenu run={run} onPicked={onPicked} />
+    </div>
   );
 }
 
@@ -101,39 +110,48 @@ function TopicRow({
   topic,
   selected,
   unread,
+  onPicked,
 }: {
   readonly topic: ResearchTopicDto;
   readonly selected: boolean;
   readonly unread: boolean;
+  readonly onPicked: () => void;
 }) {
   const paused = topic.state === TopicState.Paused;
   const Icon = topic.rhythm?.every === TopicEvery.OnRelease ? IconTag : IconClock;
   return (
-    <Link
-      to="/radar/topics/$topicId"
-      params={{ topicId: topic.id }}
-      className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
-      title={topicName(topic)}
-      {...(selected ? { 'aria-current': 'page' as const } : {})}
-    >
-      <span className={classes['icon']} aria-hidden>
-        <Icon size={14} stroke={1.5} />
-      </span>
-      <span className={classes['name']} style={paused ? { opacity: 0.6 } : undefined}>
-        {topicName(topic)}
-      </span>
-      {unread ? <span className={classes['unread']} role="img" aria-label="New report" /> : null}
-      {paused ? (
-        <IconPlayerPause
-          size={12}
-          stroke={1.5}
-          color="var(--mantine-color-dimmed)"
-          aria-label="Paused"
-        />
-      ) : topic.state === TopicState.Draft ? (
-        <span className={classes['age']}>Draft</span>
-      ) : null}
-    </Link>
+    <div className={classes['item']}>
+      <Link
+        to="/radar/topics/$topicId"
+        params={{ topicId: topic.id }}
+        className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
+        title={topicName(topic)}
+        {...(selected ? { 'aria-current': 'page' as const } : {})}
+      >
+        <span className={classes['icon']} aria-hidden>
+          <Icon size={14} stroke={1.5} />
+        </span>
+        <span className={classes['name']} style={paused ? { opacity: 0.6 } : undefined}>
+          {topicName(topic)}
+        </span>
+        <span className={classes['end']}>
+          {unread ? (
+            <span className={classes['unread']} role="img" aria-label="New report" />
+          ) : null}
+          {paused ? (
+            <IconPlayerPause
+              size={12}
+              stroke={1.5}
+              color="var(--mantine-color-dimmed)"
+              aria-label="Paused"
+            />
+          ) : topic.state === TopicState.Draft ? (
+            <span className={classes['age']}>Draft</span>
+          ) : null}
+        </span>
+      </Link>
+      <TopicRowMenu topic={topic} selected={selected} onPicked={onPicked} />
+    </div>
   );
 }
 
@@ -175,7 +193,6 @@ export function RadarPanel({
   /** A row was chosen: a narrow window's sheet closes. */
   readonly onPicked: () => void;
 }): ReactNode {
-  const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState(() => readCollapsed(RADAR_COLLAPSED_KEY));
@@ -214,13 +231,7 @@ export function RadarPanel({
       return next;
     });
   };
-  const newTopic = (project: ProjectId | null): void => {
-    onPicked();
-    void navigate({
-      to: '/radar/topics/new',
-      search: project === null ? {} : { project },
-    });
-  };
+  const [creating, setCreating] = useState(false);
 
   const folder = (
     key: string,
@@ -250,6 +261,7 @@ export function RadarPanel({
                 topic={topic}
                 selected={topic.id === selectedTopicId}
                 unread={unreadTopics.has(topic.id)}
+                onPicked={onPicked}
               />
             ))}
             {folderRuns.length === 0 ? null : (
@@ -260,6 +272,7 @@ export function RadarPanel({
                     run={run}
                     selected={run.id === selectedRunId}
                     fresh={isReadyToRead(run) && !seen.has(run.id)}
+                    onPicked={onPicked}
                   />
                 ))}
                 {all || folderRuns.length <= ONE_OFFS_SHOWN ? null : (
@@ -323,14 +336,20 @@ export function RadarPanel({
             <PanelCreate
               hint="A topic Radar checks on a rhythm"
               onClick={() => {
-                newTopic(railProject);
+                setCreating(true);
               }}
             >
               New Topic
             </PanelCreate>
           }
-          menuLabel="Start from a starter topic"
-          menu={<StarterMenuItems project={railProject} onPicked={onPicked} />}
+        />
+        <NewTopicModal
+          opened={creating}
+          onClose={() => {
+            setCreating(false);
+          }}
+          project={railProject}
+          onStarted={onPicked}
         />
         <Box pt={4} pb={8}>
           <PanelSearch
@@ -345,11 +364,14 @@ export function RadarPanel({
         <Link
           to="/radar"
           activeOptions={{ exact: true }}
-          className={classes['row']}
+          className={`${classes['row'] ?? ''} ${classes['home'] ?? ''}`}
           {...(selectedRunId === undefined && selectedTopicId === undefined
             ? { 'aria-current': 'page' as const }
             : {})}
         >
+          <span className={classes['icon']} aria-hidden>
+            <IconHome size={14} stroke={1.5} />
+          </span>
           <span className={classes['name']}>Home</span>
           {toRead === 0 ? null : (
             <CountBadge

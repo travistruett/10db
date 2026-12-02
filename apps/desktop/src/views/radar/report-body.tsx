@@ -5,8 +5,7 @@ import {
   type ResearchRunDto,
   type TaskId,
 } from '@10db/contracts';
-import { Box, Group, Stack, Text } from '@mantine/core';
-import { IconWorldOff } from '@tabler/icons-react';
+import { Box, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { Markdown } from '../../conversation';
 import type { RecordRef } from '../../daemon/knowledge-queries';
@@ -15,10 +14,19 @@ import { FindingList, ItemFilters, type ItemFilter } from './finding-list';
 import { reportItems, tagOf } from './report-items';
 import { isFolded, sentence } from './run-words';
 
+function Heading({ id, children }: { readonly id: string; readonly children: string }) {
+  return (
+    <Text fz={14} fw={600} c="var(--mantine-color-bright)" component="h2" m={0} id={id}>
+      {children}
+    </Text>
+  );
+}
+
 /**
- * A filed report: the brief, then every item in one tagged list (findings by verdict, then what was set aside)
- * with chips to narrow it, each opening in the drawer, which walks the list as shown. A report with no
- * findings says that nothing needs the builder.
+ * A filed report: the Summary (the brief, and what limited the run, if anything) on a raised panel, then
+ * Findings: every item in one tagged list (findings by verdict, then what was set aside) with chips to narrow it,
+ * each opening in the drawer, which walks the list as shown. A report with no findings says nothing needs the
+ * builder.
  */
 export function ReportBody({
   run,
@@ -54,49 +62,52 @@ export function ReportBody({
           {`${sentence(run.error ?? 'Cut short')} This is what it found by then.`}
         </Text>
       ) : null}
-      {run.searchNote === null ? null : (
-        <Group gap={6} wrap="nowrap" align="flex-start">
-          <IconWorldOff
-            size={14}
-            stroke={1.5}
-            color="var(--mantine-color-dimmed)"
-            style={{ flex: 'none', marginTop: 1 }}
-            aria-hidden
-          />
-          <Text fz={12} c="dimmed">
-            {sentence(run.searchNote)}
-          </Text>
-        </Group>
+      {run.brief === null && run.searchNote === null ? null : (
+        <Stack gap="sm" component="section" aria-labelledby="radar-summary">
+          <Heading id="radar-summary">Summary</Heading>
+          <Paper variant="raised" radius="md" px="lg" py="md">
+            {run.brief === null ? null : (
+              <Box fz={15} lh={1.6} c="var(--mantine-color-bright)" maw={680}>
+                <Markdown text={run.brief} />
+              </Box>
+            )}
+            {run.searchNote === null ? null : (
+              <Text
+                fz={12}
+                c="dimmed"
+                mt={run.brief === null ? 0 : 'sm'}
+                pt={run.brief === null ? 0 : 'sm'}
+                style={
+                  run.brief === null
+                    ? undefined
+                    : { borderTop: '1px solid var(--mantine-color-default-border)' }
+                }
+              >
+                {run.searchNote}
+              </Text>
+            )}
+          </Paper>
+        </Stack>
       )}
-      {run.brief === null ? null : (
-        <Box fz={15} lh={1.6} c="var(--mantine-color-bright)" maw={680}>
-          <Markdown text={run.brief} />
-        </Box>
-      )}
-      {findings.length === 0 ? (
-        <Text fz={13} c="dimmed">
-          Nothing here needs you.
-        </Text>
-      ) : null}
-      {items.length === 0 ? null : (
+      {items.length === 0 ? (
+        <Stack gap="sm" component="section" aria-labelledby="radar-items">
+          <Heading id="radar-items">Findings</Heading>
+          <Paper variant="raised" radius="md" px="lg" py="md">
+            <Text fz={13} c="dimmed">
+              Nothing here needs you.
+            </Text>
+          </Paper>
+        </Stack>
+      ) : (
         <Stack gap="sm" component="section" aria-labelledby="radar-items">
           <Group justify="space-between" align="center" wrap="wrap" gap="sm">
             <Group gap="sm" align="baseline" wrap="nowrap">
-              <Text
-                fz={14}
-                fw={600}
-                c="var(--mantine-color-bright)"
-                component="h2"
-                m={0}
-                id="radar-items"
-              >
-                Findings
+              <Heading id="radar-items">Findings</Heading>
+              <Text fz={12} c="dimmed">
+                {findings.length === 0
+                  ? 'Nothing here needs you'
+                  : `${String(decided)} of ${String(findings.length)} decided`}
               </Text>
-              {findings.length === 0 ? null : (
-                <Text fz={12} c="dimmed">
-                  {`${String(decided)} of ${String(findings.length)} decided`}
-                </Text>
-              )}
             </Group>
             <ItemFilters
               items={items}
