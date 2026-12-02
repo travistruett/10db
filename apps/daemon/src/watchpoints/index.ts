@@ -14,6 +14,7 @@ export {
   watchpointsForAreas,
   watchpointReviewBrief,
 } from './brief';
+export { loopReviewReason, quietForLoop } from './loop';
 export { evalDefinitionSource } from './eval-definition-source';
 export {
   WATCHPOINT_HIT_SOURCES,
