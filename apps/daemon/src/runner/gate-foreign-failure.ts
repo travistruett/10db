@@ -18,21 +18,32 @@ function named(tokens: readonly string[], paths: readonly string[]): string[] {
   return paths.filter((path) => tokens.some((token) => touchedBy(token, [path])));
 }
 
+/** What a failed gate's output names among the files another task wrote, and whether it names the run's own. */
+export interface NamedGateFiles {
+  /** The `foreign` files the output names, sorted. */
+  readonly foreign: readonly string[];
+  /**
+   * The output names a file of the run's `own`, or a failing test file that is not among `foreign`: the
+   * failure is, at least in part, the run's.
+   */
+  readonly ownNamed: boolean;
+}
+
 /**
- * The files another task left uncommitted that a failed gate's output names, when they are all it blames:
- * at least one of `foreign` is named, none of the run's `own` files is, and every failing test file is
- * foreign. Any other failure, or one it cannot tell, is the run's own: null.
+ * The files of `foreign` (what another task wrote) that a failed gate's output names, and whether the
+ * output also names the run's own: one of its `own` files, or a failing test file that is not foreign.
+ * Output that names none, or that cannot be read, names nothing.
  */
-export function foreignGateFailure(input: {
+export function namedGateFiles(input: {
   readonly output: string;
   readonly failingTestFiles: readonly string[];
   readonly foreign: readonly string[];
   readonly own: readonly string[];
-}): readonly string[] | null {
+}): NamedGateFiles {
   const tokens = pathTokens(input.output);
-  const foreign = named(tokens, input.foreign);
-  if (foreign.length === 0) return null;
-  if (named(tokens, input.own).length > 0) return null;
-  if (!input.failingTestFiles.every((file) => touchedBy(file, input.foreign))) return null;
-  return foreign.sort();
+  const foreign = named(tokens, input.foreign).sort();
+  const ownNamed =
+    named(tokens, input.own).length > 0 ||
+    !input.failingTestFiles.every((file) => touchedBy(file, input.foreign));
+  return { foreign, ownNamed };
 }

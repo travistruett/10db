@@ -5,6 +5,7 @@ import {
   BatchFailure,
   BatchState,
   ConflictError,
+  COPY_NEEDS_REVIEW,
   EvidenceKind,
   InvalidError,
   isTerminal,
@@ -41,6 +42,7 @@ import {
   getTask,
   insertTask,
   getWorkstream,
+  getWorkstreamRow,
   listBatches,
   listEvidence,
   listPermissionRules,
@@ -57,7 +59,7 @@ import {
   transitionWorkstream,
   type WriteContext,
 } from '@10db/db';
-import type { Clock } from '../clock';
+import { pause as waitFor, type Clock } from '../clock';
 import { comparablePath, GitNetworkError, GitNetworkFailure, samePath } from '../git';
 import { gateNote as overloadNote, type LoadGuard } from '../load';
 import {
@@ -121,6 +123,16 @@ import {
 } from './context';
 import { fileFlakyTests, rerunFlaky, type FlakyTest } from './flaky-tests';
 import { gateFailureAction, failureSignature } from './gate-failure-action';
+import { gateBlame, type GateBlame, type GateFacts, type GateFactsInput } from './gate-blame';
+import { gateTailLines } from './gate-failures';
+import { infraLineOf } from './gate-infra-lines';
+import { filesOfRanges, runCommits } from './run-commits';
+import {
+  fileUnownedFix,
+  GATE_FILES_POLL_MS,
+  INFRA_RERUN_MS,
+  waitForUnownedFix,
+} from './unowned-fix';
 import { failureReasons, readGateFailures, touchedBy, type GateStepFailure } from './gate-failures';
 import { clearGateFix, grantMore, readGateFix, recordFix } from './gate-fix';
 import {
@@ -231,6 +243,12 @@ export interface ShipperDeps extends DeliveryContext {
    * its next round.
    */
   readonly holdShips?: () => boolean;
+  /**
+   * Resolves what a failed ship gate in the project's own folder names and who can settle it, which
+   * `gateBlame` reads. Absent, every failure there is read as the batch's own, as a failure in a
+   * copy is unless it lies outside the batch.
+   */
+  readonly gateFacts?: (input: GateFactsInput) => Promise<GateFacts>;
 }
 
 export interface Shipper {
@@ -684,10 +702,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
         reason: 'works in its batch',
       },
     );
+    const plan = planForStart(w.tx, task.id);
+    // A copy lands only reviewed work, as a start into one is refused without a review step; the
+    // write rolls back and the gate's card is raised instead.
+    if (isLocalCopy(w.tx, batch.id) && !plan.steps.some((step) => step.role === StepRole.Review))
+      throw new InvalidError(COPY_NEEDS_REVIEW);
     // 10db filed this task and starts it itself: every session of it counts against the daily ceiling.
-    insertPlannedWorkstream(w, task.id, planForStart(w.tx, task.id), batch.id, {
-      selfStarted: true,
-    });
+    insertPlannedWorkstream(w, task.id, plan, batch.id, { selfStarted: true });
     return task.id;
   }
 
@@ -870,6 +891,98 @@ export function createShipper(deps: ShipperDeps): Shipper {
       );
       return false;
     }
+  }
+
+  /**
+   * Whom a failed ship gate is charged to. In the project's own folder `gateBlame` reads the facts of
+   * the failure (`deps.gateFacts`). In a worktree or copy, where other tasks' files arrive only through
+   * the base, a crash is read by the same table, since the tests it fails say nothing of who broke
+   * them; any other failure outside the batch's change is the base's, and the rest is the batch's own.
+   */
+  async function shipBlame(
+    batch: BatchDto,
+    checkout: string,
+    steps: readonly GateStepFailure[],
+    gate: { readonly tail: string; readonly timedOut: boolean },
+    command: string,
+    reran: boolean,
+  ): Promise<GateBlame> {
+    const inFolder = batch.worktreePath === null;
+    const crashed = infraLineOf(gate.tail);
+    // Without the facts a crash still runs once more before it is charged.
+    const crashedAlone = (): GateBlame | null =>
+      crashed === null
+        ? null
+        : reran
+          ? { kind: 'own', why: 'the check crashed again' }
+          : { kind: 'infra', line: crashed, rerun: 'once' };
+    if ((inFolder || crashed !== null) && deps.gateFacts !== undefined) {
+      try {
+        const own = await ownWorkOfBatch(batch.id, checkout);
+        const [first] = own.taskIds;
+        if (first === undefined) return { kind: 'own', why: 'the batch has no task' };
+        return gateBlame(
+          await deps.gateFacts({
+            row: { projectId: batch.projectId, taskId: first },
+            ownTaskIds: own.taskIds,
+            checkout,
+            scope: inFolder ? 'folder' : 'copy',
+            startHead: own.startHead,
+            command,
+            tail: gate.tail,
+            steps,
+            timedOut: gate.timedOut,
+            ownFiles: own.files,
+            ownShas: own.shas,
+            baseChanged: [],
+            rerunUsed: reran,
+            heldAreas: [],
+          }),
+        );
+      } catch (error) {
+        deps.logger.warn(
+          { batchId: batch.id, err: error instanceof Error ? error.message : String(error) },
+          'ship gate failure not attributed; counting it as the batch’s own',
+        );
+        return crashedAlone() ?? { kind: 'own', why: 'the facts of the failure could not be read' };
+      }
+    }
+    const alone = crashedAlone();
+    if (alone !== null) return alone;
+    if (await outsideTheBatch(batch.id, checkout, steps)) return { kind: 'base', paths: [] };
+    return { kind: 'own', why: 'the failure is inside the batch’s change' };
+  }
+
+  /** What a batch's done tasks changed and committed, which a failed gate's output is read against. */
+  async function ownWorkOfBatch(
+    batchId: BatchId,
+    checkout: string,
+  ): Promise<{
+    readonly taskIds: TaskId[];
+    readonly files: string[];
+    readonly shas: string[];
+    readonly startHead: string | null;
+  }> {
+    const head = await deps.git.head(checkout);
+    const taskIds: TaskId[] = [];
+    const files = new Set<string>();
+    const shas: string[] = [];
+    let startHead: string | null = null;
+    for (const member of members(db, batchId)) {
+      taskIds.push(member.taskId);
+      const row = getWorkstreamRow(db, member.id);
+      startHead ??= row.baseHead;
+      const run = await runCommits(
+        { db, git: deps.git },
+        row,
+        checkout,
+        row.baseHead ?? head,
+        head,
+      );
+      shas.push(...run.commits);
+      for (const file of await filesOfRanges(deps.git, checkout, run.ranges)) files.add(file);
+    }
+    return { taskIds, files: [...files], shas, startHead };
   }
 
   /**
@@ -1533,9 +1646,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
       }
     }
     if (first.gate.exitCode !== 0 && !flakesPassed) {
-      // A pass's batch never ships again by itself, and a separate copy's reopened batch would lose
-      // the landing a failure reports, so neither gets a fix task.
-      const eligible = batch.passId == null && getLocalCopy(db, batchId) === null;
+      // A separate copy gates before its landing writes the folder, so reopening it for a fix task
+      // loses nothing. A pass's batch never gates here: ship, `checkBatch` and recovery all pass it by,
+      // and its close gates the pass's tip itself, where a failure in the pass's pages starts their fix
+      // (`pass/close.ts`). Were one to reach here, a fix task in its batch could never ship it, so the
+      // card stays its guard.
       type Run = NonNullable<Awaited<ReturnType<typeof gateOnce>>>;
       // What a failed run leads to: one more run, a fix task in the batch, or the card.
       const decide = async (
@@ -1543,16 +1658,93 @@ export function createShipper(deps: ShipperDeps): Shipper {
         steps: readonly GateStepFailure[],
         reran: boolean,
       ): Promise<boolean> => {
-        const outside = await outsideTheBatch(batchId, checkout, steps);
+        const blame = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
         const signature = failureSignature(steps, run.gate.tail);
         const action = gateFailureAction({
-          outside,
+          blame: blame.kind,
           reran,
-          eligible,
           signature,
           fix: readGateFix(db, batchId, deps.limits.maxFixAttempts),
         });
+        if (batch.passId != null && (action.kind === 'fix' || action.kind === 'out_of_moves')) {
+          fail(batch, shipCards.gateFailed(batch, run.gate, cardNote(run), steps, reran, name));
+          return false;
+        }
+        // The gate runs once more after a hold or a crash, and the table is read afresh.
+        const runAgain = async (reranNow: boolean): Promise<boolean> => {
+          const next = await gateOnce();
+          if (next === null) return false;
+          if (next.gate.timedOut) {
+            fail(
+              batch,
+              shipCards.gateTimedOut(
+                batch,
+                gateTimeoutFor(deps.state.db, project.id, check.command, deps.limits.gateTimeoutMs),
+                next.gate.logPath,
+                cardNote(next),
+                name,
+              ),
+            );
+            return false;
+          }
+          if (next.gate.exitCode === 0) return true;
+          return decide(next, await readGateFailures(checkout, next.gate.tail), reranNow);
+        };
         switch (action.kind) {
+          case 'hold': {
+            if (blame.kind !== 'foreign') return false;
+            showNotice(
+              deps.state,
+              batchId,
+              gateNotices.heldOnFiles(blame.owner.title, blame.paths),
+            );
+            deps.logger.info(
+              { batchId, paths: blame.paths, on: blame.owner.workstreamId },
+              'ship gate failed only on another task’s files; waiting for it to settle them',
+            );
+            // Reread until no run is left that can settle the files, as a lane's gate does.
+            for (;;) {
+              if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, signal))) return false;
+              const now = await shipBlame(batch, checkout, steps, run.gate, check.command, reran);
+              if (now.kind !== 'foreign') break;
+            }
+            return runAgain(reran);
+          }
+          case 'unowned_fix': {
+            if (blame.kind !== 'unowned') return false;
+            const lines = gateTailLines(run.gate.tail);
+            const fix = deps.state.write((w) =>
+              fileUnownedFix(w, {
+                projectId: batch.projectId,
+                signature: blame.signature,
+                paths: blame.paths,
+                lines,
+                command: check.command,
+              }),
+            );
+            showNotice(
+              deps.state,
+              batchId,
+              gateNotices.heldOnFix(getTask(db, fix.taskId).title, blame.paths),
+            );
+            if (fix.filed) deps.onWorkQueued();
+            const waited = await waitForUnownedFix(
+              { db, git: deps.git, clock: deps.clock },
+              { taskId: fix.taskId, checkout, paths: blame.paths, signal },
+            );
+            return waited === 'settled' ? runAgain(reran) : false;
+          }
+          case 'infra_rerun': {
+            if (blame.kind !== 'infra') return false;
+            const timed = blame.rerun === 'timed';
+            showNotice(
+              deps.state,
+              batchId,
+              gateNotices.crashed(blame.line.label, timed ? INFRA_RERUN_MS / 60_000 : null),
+            );
+            if (timed && !(await waitFor(deps.clock, INFRA_RERUN_MS, signal))) return false;
+            return runAgain(true);
+          }
           case 'rerun': {
             // Every failing test is one the batch couldn't have caused: one more run, by itself,
             // before anything else.
@@ -1601,14 +1793,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
                 name,
                 deps.limits.maxFixAttempts,
               ),
-            );
-            return false;
-          case 'legacy_card':
-            fail(
-              batch,
-              outside && reran
-                ? shipCards.gateFailedUnrelated(batch, cardNote(run), steps)
-                : shipCards.gateFailed(batch, run.gate, cardNote(run), steps, reran, name),
             );
             return false;
         }
@@ -1889,11 +2073,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
       );
   }
 
-  /** A separate copy's reopened batch would lose the landing a failure reports, so it gets no gate fix. */
+  /**
+   * A separate copy whose landing may have written the builder's folder keeps its journal until it
+   * settles, so it takes no fix task that would reopen it; any other failed copy does.
+   */
   function refuseLocalCopyFix(batch: BatchDto): void {
-    if (getLocalCopy(db, batch.id) !== null)
+    const copy = getLocalCopy(db, batch.id);
+    if (copy !== null && isLivePromoting(copy))
       throw new ConflictError(
-        `Batch "${batch.title}" lands in a separate local copy; 10db files no gate fix for it`,
+        `Batch "${batch.title}": a landing is settling in your folder; press Retry on its card to settle it first`,
       );
   }
 

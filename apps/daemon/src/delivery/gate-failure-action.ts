@@ -26,26 +26,38 @@ export const OutOfMovesReason = {
 export type OutOfMovesReason = (typeof OutOfMovesReason)[keyof typeof OutOfMovesReason];
 
 export type GateFailureAction =
+  /** The base's failure: the gate runs once more by itself. */
   | { readonly kind: 'rerun' }
-  | { readonly kind: 'legacy_card' }
+  /** Another task's files hold the ship until none of them has an owner. */
+  | { readonly kind: 'hold' }
+  /** Files nobody owns: the project's one fix task for the failure, and the ship waits for it. */
+  | { readonly kind: 'unowned_fix' }
+  /** A crashed gate runs again, with no fix task and no card. */
+  | { readonly kind: 'infra_rerun' }
   | { readonly kind: 'fix' }
   | { readonly kind: 'out_of_moves'; readonly reason: OutOfMovesReason };
 
-/** What 10db does about a batch's failed ship gate: rerun it, file a fix task, or ask the builder. */
+/** Whom a failed ship gate is charged to, as `gateBlame` reads it. */
+export type ShipBlame = 'own' | 'foreign' | 'unowned' | 'base' | 'infra';
+
+/**
+ * What 10db does about a batch's failed ship gate. Another task's files, files nobody owns and a crash
+ * never reach "outside twice": they hold, file the project's fix task or run again. Only the base's
+ * failure, once it has failed a second run, is out of moves for it.
+ */
 export function gateFailureAction(input: {
-  /** The failure lies outside the batch's change. */
-  readonly outside: boolean;
+  readonly blame: ShipBlame;
   /** This ship attempt already ran the gate a second time. */
   readonly reran: boolean;
-  /** Not a pass batch, not a local-copy batch. */
-  readonly eligible: boolean;
   readonly signature: string | null;
   readonly fix: GateFix;
 }): GateFailureAction {
   // The order is the rule: the first case that matches wins.
-  if (input.outside && !input.reran) return { kind: 'rerun' };
-  if (!input.eligible) return { kind: 'legacy_card' };
-  if (input.outside && input.reran && !input.fix.forceInside) {
+  if (input.blame === 'foreign') return { kind: 'hold' };
+  if (input.blame === 'unowned') return { kind: 'unowned_fix' };
+  if (input.blame === 'infra') return { kind: 'infra_rerun' };
+  if (input.blame === 'base' && !input.reran) return { kind: 'rerun' };
+  if (input.blame === 'base' && !input.fix.forceInside) {
     return { kind: 'out_of_moves', reason: OutOfMovesReason.OutsideTwice };
   }
   if (input.fix.signature !== null && input.fix.signature === input.signature) {

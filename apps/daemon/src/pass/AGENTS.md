@@ -18,7 +18,10 @@
 - A pass's follow-on and a gate that failed as the pass closed are notices (`pass-follow-on:<pass>`,
   `pass-gate:<pass>`), posted with `postNotice` in the write that records the step (`decisions/2026-11-17-every-card-has-a-tier.md`).
   The follow-on notice is the carry-over's marker: `carryOverDue` reads `hasNoticeKey` (`packages/db`), and still
-  reads a card an earlier build raised.
+  reads a card an earlier build raised. In the same write a failed close gate starts its fix (`startPageFixes`):
+  each signed-off page whose landed files the log names takes the failing lines as its next message, in a new run
+  (`reopenSignedOffPage`), and the notice names them
+  (`decisions/2026-12-02-a-gate-failure-is-charged-to-whoever-caused-it.md`). Close Pass runs the gate again.
 - A sign-off that lands a commit calls `SignOffDeps.committed`, which `start.ts` points at `delivery/pass-pr.ts`'s `pushCommitted`: while the pass has an open pull request, the commit is pushed to it. `POST /passes/:passId/pull-request` takes `ready` (open ready for review, or mark a draft ready), and its preview's `lands` says `close` where the pass lands at its close (local delivery, no origin, or one not on GitHub), the only place the Workbench offers Merge (`decisions/2026-11-19-a-pass-ships-through-its-pull-request.md`).
 - A review link reads a page as Sign Off would land it (`review-preview/review-commit.ts`, review loop spec §3.3):
   `pageMatcher`, `passBranch`, `readKeptRef` and `sharedNeeded` are exported for it. Its commit is kept at
