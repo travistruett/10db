@@ -89,6 +89,7 @@ export async function putBackKeptWork(
                   left,
                 ),
           keptBaseSha: kept.keptBaseSha,
+          claims: kept.claims,
         };
   if (applied.length === 0 && still?.keptSha === kept.keptSha) return { applied, left };
   deps.state.write((ctx) => {

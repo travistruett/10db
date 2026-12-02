@@ -56,7 +56,7 @@ function taskWithSavedWork(opts: { readonly workspaceMode?: WorkspaceMode } = {}
   h.git$('branch', '-q', '-D', 'saved');
   h.git$('update-ref', keptRef(task), kept);
   h.state.write((ctx) => {
-    setTaskKeptWork(ctx, task.id, { keptSha: kept, keptBaseSha: base });
+    setTaskKeptWork(ctx, task.id, { keptSha: kept, keptBaseSha: base, claims: [] });
   });
   return task;
 }
