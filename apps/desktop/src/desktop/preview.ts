@@ -52,6 +52,12 @@ export async function flashPreviewPick(projectId: ProjectId, pickId: string): Pr
   await invoke('flash_preview_pick', { projectId, pickId });
 }
 
+/** Closes the project's Preview, once the pass it showed has ended. */
+export async function closePreview(projectId: ProjectId): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('close_preview', { projectId });
+}
+
 export interface PreviewHandlers {
   readonly picked: (arrived: PickArrived) => void;
   readonly removed: (removed: PickRemoved) => void;

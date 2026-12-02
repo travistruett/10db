@@ -335,6 +335,20 @@ pub fn flash_preview_pick(
     call_picker(&app, &project_id, "flash", &serde_json::json!([pick_id]))
 }
 
+/// Closes a project's preview, once the pass it showed has ended: its page is gone, and a window left
+/// open on it would only confuse.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub fn close_preview(app: AppHandle, project_id: String) -> Result<(), String> {
+    if !valid_id(&project_id, "prj") {
+        return Err("not a project of 10db".into());
+    }
+    if let Some(window) = app.get_webview_window(&format!("{LABEL_PREFIX}{project_id}")) {
+        window.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// What a pick's arrival tells the main window.
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
