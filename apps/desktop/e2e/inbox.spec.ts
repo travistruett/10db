@@ -179,10 +179,10 @@ test('answering a question with a digit and Enter selects the next row and lower
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('an acceptance card shows what it could not confirm and what Looks Done does', async ({
+test('a product call reads as the builder’s call, and an unproven out of moves card names its attempts', async ({
   page,
 }) => {
-  const title = "10db couldn't confirm this is done: Greet by name";
+  const title = 'Your call: Greet by name';
   execFileSync(
     'pnpm',
     [
@@ -193,11 +193,17 @@ test('an acceptance card shows what it could not confirm and what Looks Done doe
       JSON.stringify({
         projectId,
         title,
-        body: 'Seeded for the acceptance check.',
+        body: 'Seeded for the product-call check.',
         options: [
-          { label: 'accept', description: 'The work is right as it is' },
-          { label: 'send_back', description: 'Send it back with a note' },
+          { label: 'accept', description: 'It is right as it is: the work stays' },
+          { label: 'drop', description: 'This is not needed: the task stops asking for it' },
+          {
+            label: 'send_back',
+            description: 'It needs a change: files a follow-up task with your note',
+            needsNote: true,
+          },
         ],
+        productCall: true,
         acceptance: {
           criteria: [
             {
@@ -217,18 +223,57 @@ test('an acceptance card shows what it could not confirm and what Looks Done doe
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl('&kind=acceptance'));
-  await rowsOf(page).filter({ hasText: title }).click();
+  const card = rowsOf(page).filter({ hasText: title });
+  await card.click();
   // On the Mac's pane the fold starts open under its counts; the met check is not listed.
   await expect(page.getByRole('button', { name: '2 not confirmed, 1 extra' })).toBeVisible();
   await expect(page.getByText('The greeting names the user')).toBeVisible();
   await expect(page.getByText('It is one line')).toHaveCount(0);
+  // It is the builder's call, and its answers say so; the old check's words are gone.
+  await expect(page.getByTestId('card-owns')).toContainText('Yours: Product and Taste');
   await expect(
     page.getByText(
-      'Already shipped. Looks Done leaves it as it is. Needs Work files a task to fix it.',
+      'Already shipped. Right As It Is leaves it as it is. Not Needed stops asking for it. Change It files a task with your note.',
     ),
   ).toBeVisible();
-  await page.getByRole('button', { name: /^Looks Done/ }).click();
-  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Not Needed/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Looks Done/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Needs Work/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Change It/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Right As It Is/ }).click();
+  await expect(card).toHaveCount(0);
+
+  // A landed run's checks that 10db could not prove after its fix tasks: the card names the attempts and offers
+  // Keep Trying (Spend More Attempts), Change the Task and Give Up (Drop It). Only the builder answers it.
+  const unproven =
+    '10db couldn\'t prove "The greeting names the user" on Greet by name after 3 attempts';
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-question-card.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({
+        projectId,
+        title: unproven,
+        body: 'Seeded for the unproven check.',
+        unproven: { criteria: ['The greeting names the user'], attempts: 3 },
+      }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.goto(inboxUrl(''));
+  const unprovenRow = rowsOf(page).filter({ hasText: unproven });
+  await unprovenRow.click();
+  await expect(page.getByTestId('card-owns')).toContainText('Yours: Out of Moves');
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(page.getByText('they are still unproven after 3 attempts')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Keep Trying/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
+  await page.getByRole('radio', { name: /Give Up/ }).click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(unprovenRow).toHaveCount(0);
 });
 
 test('a builder card opens with its four lines and plain buttons, on the desktop and a phone', async ({

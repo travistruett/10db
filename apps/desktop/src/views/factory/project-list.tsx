@@ -21,9 +21,11 @@ import {
 } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
+import { useQaChecklist } from '../../daemon/qa-checklist-queries';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { ProjectTile } from '../../shell/project-tile';
 import { useSelectedProject } from '../../shell/selected-project';
+import { QaChecklist } from '../goals/qa-checklist';
 import {
   barCounts,
   projectLine,
@@ -207,6 +209,23 @@ function Work({
   );
 }
 
+/** The project's QA steps that belong to no goal, as a fold after its work; nothing while there are none. */
+function ProjectQaChecklist({ projectId }: { readonly projectId: ProjectId }) {
+  const checklist = useQaChecklist(projectId, null);
+  const items = checklist.data ?? [];
+  if (items.length === 0) return null;
+  const open = items.filter((item) => item.doneAt === null).length;
+  return (
+    <Fold
+      mark={<RunMark color="gray" />}
+      label={`QA checklist (${String(open)} open)`}
+      detail="Steps for you"
+    >
+      <QaChecklist projectId={projectId} goalId={null} />
+    </Fold>
+  );
+}
+
 /** A project's row: the control (tile, name, bar, line, when) and, opened, its goals and its other work. */
 function ProjectItem({
   entry,
@@ -310,6 +329,7 @@ function ProjectItem({
           onOpen={props.onOpen}
           onOpenPass={props.onOpenPass}
         />
+        <ProjectQaChecklist projectId={project.id} />
         {!hasGoals && loose.length + passes.length === 0 ? (
           <Text size="xs" c="dimmed" pt={4}>
             Nothing open

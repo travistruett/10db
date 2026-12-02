@@ -1,7 +1,9 @@
 import {
   CriterionCheck,
   CriterionState,
+  type GoalId,
   type GoalSummaryDto,
+  type ProjectId,
   type ProjectViewDto,
 } from '@10db/contracts';
 import {
@@ -29,6 +31,7 @@ import {
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { Markdown } from '../../conversation/markdown';
+import { useQaChecklist } from '../../daemon/qa-checklist-queries';
 import { useShapeOf } from '../../daemon/shape-queries';
 import { ContentWidth } from '../../shell/content-width';
 import { ScopeBadge } from '../../shell/scope-badge';
@@ -52,6 +55,7 @@ import { WorkOnThis } from '../workbench/work-on-this';
 import { DiscussButton } from './discuss-button';
 import { GoalEditForm } from './goal-edit-form';
 import { NextAction, nextStep } from './goal-next-step';
+import { QaChecklist } from './qa-checklist';
 
 export interface GoalPageProps {
   readonly project: ProjectViewDto;
@@ -195,6 +199,7 @@ export function GoalPage({
                 <DoneWhen summary={summary} />
               </>
             )}
+            <QaChecklistCard projectId={project.id} goalId={goal.id} />
             <PlanCard summary={summary} />
           </Stack>
         </Grid.Col>
@@ -432,6 +437,23 @@ function DoneWhen({ summary }: { readonly summary: GoalSummaryDto }) {
           })}
         </Stack>
       )}
+    </SideCard>
+  );
+}
+
+/** The steps only the builder can try for this goal; no card while there are none. */
+function QaChecklistCard({
+  projectId,
+  goalId,
+}: {
+  readonly projectId: ProjectId;
+  readonly goalId: GoalId;
+}) {
+  const checklist = useQaChecklist(projectId, goalId);
+  if ((checklist.data ?? []).length === 0) return null;
+  return (
+    <SideCard title="QA Checklist">
+      <QaChecklist projectId={projectId} goalId={goalId} />
     </SideCard>
   );
 }

@@ -281,6 +281,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     openPassPullRequest: track('openPassPullRequest'),
     sendToAgent: track('sendToAgent'),
     listGoals: track('listGoals'),
+    listQaChecklist: track('listQaChecklist'),
+    setQaChecklistItemDone: track('setQaChecklistItemDone'),
     humanTouch: track('humanTouch'),
     cardTypes: track('cardTypes'),
     rigorFigures: track('rigorFigures'),

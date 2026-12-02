@@ -6,7 +6,7 @@ import {
   ProposalKind,
   type InboxItemDto,
 } from '@10db/contracts';
-import { isPrincipleCard, isTryItCard } from './permission-labels';
+import { isPrincipleCard, isProductCallCard, isTryItCard } from './permission-labels';
 
 /** What the card's own state adds to its line: facts the card's data alone does not hold. */
 export interface DecisionFacts {
@@ -41,6 +41,8 @@ function acceptanceLine(item: InboxItemDto): string {
   const drop = item.options.some((o) => o.label === AcceptanceChoice.Drop)
     ? ' Not Needed stops asking for it.'
     : '';
+  if (isProductCallCard(item))
+    return `${shipped} Right As It Is leaves it as it is.${drop} Change It files a task with your note.`;
   return `${shipped} Looks Done leaves it as it is.${drop} Needs Work files a task to fix it.`;
 }
 
