@@ -35,6 +35,10 @@
     "release": {
       "reviewers": ["travistruett"],
       "deploymentPolicies": [{ "name": "v*", "type": "tag" }]
+    },
+    "site": {
+      "reviewers": [],
+      "deploymentPolicies": [{ "name": "main", "type": "branch" }]
     }
   }
 }

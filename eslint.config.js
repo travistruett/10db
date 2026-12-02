@@ -55,8 +55,9 @@ export default defineConfig(
     'scratch/**',
     '.superpowers/**',
     '.gate/**',
-    // Git-ignored dev state: the dev daemon's data and local scratch.
+    // Git-ignored dev state: the dev daemon's data and local scratch, and wrangler's local bundles.
     '.dev/**',
+    '**/.wrangler/**',
     // Other checkouts of this repo, each linted on its own branch.
     '.claude/worktrees/**',
   ]),
