@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { ATTACHABLE_SYMPTOMS, isAttachable, SymptomKind } from './cause';
 
 describe('which cards may attach to a cause', () => {
-  it('lists exactly the symptom kinds, and every kind that attaches is on it', () => {
+  it('attaches exactly the symptom kinds, never a card the builder owns or a kind it does not know', () => {
     expect(Object.keys(ATTACHABLE_SYMPTOMS).sort()).toEqual(Object.values(SymptomKind).sort());
     for (const kind of Object.values(SymptomKind)) expect(isAttachable(kind)).toBe(true);
-  });
 
-  it('never attaches a card the builder owns, or a kind it does not know', () => {
     const builders = [
       'question',
       'proposal',

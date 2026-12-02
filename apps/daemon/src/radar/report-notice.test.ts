@@ -8,14 +8,11 @@ import { reportName } from './report-notice';
 describe('what a radar report is called', () => {
   const brief = 'The vendor dropped the old API in 4.2. Two of our calls break.';
 
-  it('names a link by the first sentence of its brief, and keeps the link when there is no brief', () => {
+  it('names a link by the first sentence of its brief, and keeps a topic name or a non-link input', () => {
     const url = 'https://example.com/changelog';
     expect(reportName({ input: url, brief }, null)).toBe('The vendor dropped the old API in 4.2.');
     expect(reportName({ input: url, brief: null }, null)).toBe(url);
     expect(reportName({ input: url, brief: '  ' }, null)).toBe(url);
-  });
-
-  it('keeps a topic name, and an input that is not a link', () => {
     expect(reportName({ input: 'https://example.com', brief }, 'Vendor changes')).toBe(
       'Vendor changes',
     );
