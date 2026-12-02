@@ -32,7 +32,21 @@ export const sameLook = (
   a.theme === b.theme;
 
 /**
- * A route's first settled before and its settled after of one look (a viewport and theme), for the afters
+ * Whether a before may judge a change: the page was ready when it was shot, it was checked (it carries the
+ * page time its shot read, which a picture taken before readiness was checked lacks) and, when the task's run
+ * is known, it was taken after that run began, so it shows the app as the task found it.
+ */
+function usableBefore(row: TaskScreenRow, runStart: string | undefined): boolean {
+  return (
+    row.kind === ScreenKind.Before &&
+    row.settled &&
+    row.pageTime !== null &&
+    (runStart === undefined || row.createdAt >= runStart)
+  );
+}
+
+/**
+ * A route's first usable before and its settled after of one look (a viewport and theme), for the afters
  * shot since `since`: what is compared, null when it has either missing. Within a capture and its retry, a
  * settled after beats a newer one that was not.
  */
@@ -41,12 +55,13 @@ export function lookPair(
   route: string,
   look: Pick<TaskScreenRow, 'viewport' | 'theme'>,
   since = '',
+  runStart?: string,
 ): { readonly before: TaskScreenRow; readonly after: TaskScreenRow } | null {
   const same = rows.filter((r) => r.route === route && sameLook(r, look));
   const after = same.findLast(
     (r) => r.kind === ScreenKind.After && r.settled && r.createdAt >= since,
   );
-  const before = same.find((r) => r.kind === ScreenKind.Before && r.settled);
+  const before = same.find((r) => usableBefore(r, runStart));
   return before === undefined || after === undefined ? null : { before, after };
 }
 
@@ -80,16 +95,27 @@ export function liveSetAside(
   };
 }
 
+/** Why a route has no usable before, given the befores it has (none usable). */
+function whyNoBefore(befores: readonly TaskScreenRow[]): string {
+  if (befores.length === 0) return 'no before was taken';
+  if (befores.every((r) => !r.settled)) return 'its before was still loading';
+  if (befores.some((r) => r.settled && r.pageTime === null))
+    return 'its before was never checked for readiness';
+  return "its before was taken before the task's run";
+}
+
 /**
  * The verdicts of a task's before and after rows (oldest first, settled or not), for the routes shot since
  * `since` (the start of the capture, or of its first try, that just ended): a reopened task is not judged
  * again for routes it did not shoot. Null when no route was shot since. A route whose pictures cannot be
- * read or compared still gets a verdict, saying why, so nothing waits on it for good.
+ * read or compared still gets a verdict, saying why, so nothing waits on it for good. `runStart`, when
+ * given, is when the task's run began: a before older than it is not used.
  */
 export function taskVerdicts(
   rows: readonly TaskScreenRow[],
   read: PictureReader,
   since = '',
+  runStart?: string,
 ): TaskVerdicts | null {
   const shot = rows.filter((r) => r.kind === ScreenKind.After && r.createdAt >= since);
   const newestAfter = shot.at(-1);
@@ -124,15 +150,9 @@ export function taskVerdicts(
       routes.push(verdict(PictureVerdict.Unsettled, null, after.settleReason ?? 'still loading'));
     else {
       const befores = same.filter((r) => r.kind === ScreenKind.Before);
-      const before = befores.find((r) => r.settled);
+      const before = befores.find((r) => usableBefore(r, runStart));
       if (before === undefined)
-        routes.push(
-          verdict(
-            PictureVerdict.AfterOnly,
-            null,
-            befores.length > 0 ? 'its before was still loading' : 'no before was taken',
-          ),
-        );
+        routes.push(verdict(PictureVerdict.AfterOnly, null, whyNoBefore(befores)));
       else routes.push(compared(before, after, verdict, read));
     }
   }
