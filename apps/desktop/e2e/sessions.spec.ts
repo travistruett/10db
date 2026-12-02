@@ -1242,6 +1242,25 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
   await expect(page.getByText('Report ready: Should the lane profile')).toHaveCount(0);
 
+  // Archive hides the one-off from the rail and Home; its URL still reads, says Archived, and Unarchive
+  // brings it back.
+  await page.goto('/radar');
+  const reportHref = await railRow.getAttribute('href');
+  expect(reportHref).toMatch(/^\/radar\/runs\/rrn_/);
+  await railRow.hover();
+  await page.getByRole('button', { name: 'Report actions' }).click();
+  await page.getByRole('menuitem', { name: 'Archive' }).click();
+  await expect(panel.getByText('Should the lane profile list fewer entries?')).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Reports' }).getByText('Should the lane profile'),
+  ).toHaveCount(0);
+  await page.goto(reportHref ?? '/radar');
+  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Unarchive' }).click();
+  await expect(page.getByText('Archived', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+
   // New Topic is a stepper over real inputs, saved field by field as a draft; the assistant is offered, named for
   // the account it runs on (a Claude plan here), not started.
   await page.goto('/radar');
