@@ -767,7 +767,7 @@ describe('watcher', () => {
   // no_claim=who wrote a file inside a session window, only that a session of the paused run was open then
   it('does not card a paused run’s own edits in the shared folder, but cards a write made after its sessions', async () => {
     const paused = running('Alpha', ['api']);
-    running('Beta', ['ui']);
+    const other = running('Beta', ['ui']);
     watcher.sync();
     const session = state.write((ctx) =>
       insertSession(ctx, {
@@ -797,6 +797,9 @@ describe('watcher', () => {
     emit('src/api/AGENTS.md');
     emit('src/api/later/AGENTS.md');
     await watcher.flush();
+    expect(flags().map((f) => f.body)).toEqual(['src/api/later/AGENTS.md']);
+    // Another lane ending its step reads the same folder: the paused run's note is still not a stray.
+    expect(await watcher.stepEnd(other.workstream.id)).not.toContain('src/api/AGENTS.md');
     expect(flags().map((f) => f.body)).toEqual(['src/api/later/AGENTS.md']);
   });
 

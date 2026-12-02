@@ -29,8 +29,9 @@
   session of a run in the checkout that is not running now (`listSessions`: its start to its end), whatever claims
   it held then. A write between or after the sessions (the builder's, or a session outside 10db) is still a stray, and
   so is a deleted file, which has no write time to judge. A running lane is judged as before: its write outside its
-  claims is carded, and `stepEnd` runs while the run still runs, before the runner parks it. Sensitive paths are not
-  excused this way.
+  claims is carded. The same filter runs in `stepEnd`, where another lane's end of step would otherwise read the paused
+  run's files as strays; the ending lane itself still runs (the runner parks it afterwards), so its own sessions are
+  skipped. Sensitive paths are not excused this way.
 - A stray names the run that left it (`watcher/left-by.ts`). A path is left by a failed run when the run is still
   its open task's current run (Retry can pick it up), in the same checkout, named the path as it failed (its failure
   reason, its last handoff's progress, code state or continuity, or a skipped call's summary; relative to the

@@ -993,6 +993,13 @@ export function createWatcher(deps: {
     return { strays: findStrays(paths, project, claims), candidates };
   }
 
+  /** The unfinished runs of the project working in the checkout of `batchId` (null: the project's own). */
+  function lanesInCheckout(projectId: ProjectId, batchId: BatchId | null): WorkstreamId[] {
+    return listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId })
+      .filter((ws) => placeBatchOf(ws) === batchId)
+      .map((ws) => ws.id);
+  }
+
   /**
    * `strays` less each path a paused run wrote during its own sessions: a run that pauses on a claim, hazard or
    * lane wait goes back to the queue holding no claims but keeps its uncommitted edits in the checkout, and
@@ -1805,9 +1812,7 @@ export function createWatcher(deps: {
     const strays = withoutPausedWrites(
       entry.root,
       unclaimed.strays,
-      listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId })
-        .filter((ws) => placeBatchOf(ws) === batchId)
-        .map((ws) => ws.id),
+      lanesInCheckout(projectId, batchId),
     );
     // Paths that can change what runs are flagged whatever the claims say, whether git reports them or not: a
     // claim over the whole repository covers a `.mcp.json` in it too. Claude Code's staging directory, as a
@@ -2023,12 +2028,14 @@ export function createWatcher(deps: {
         root,
         withoutBookkeeping(ws.projectId, root, await deps.git.changedPaths(root)),
       );
-      const { strays, candidates } = straysIn(
-        project,
-        batchId,
-        changed,
-        STEP_END_CLAIM_STATES,
-        workstreamId,
+      const unclaimed = straysIn(project, batchId, changed, STEP_END_CLAIM_STATES, workstreamId);
+      const candidates = unclaimed.candidates;
+      // Another lane's pause leaves its edits here too, so a step end reads them as the batch does. The ending
+      // lane still runs, so its own sessions are skipped.
+      const strays = withoutPausedWrites(
+        root,
+        unclaimed.strays,
+        lanesInCheckout(ws.projectId, batchId),
       );
       // The ending lane's own write outside every claim is carded: its shell may have made it.
       const lanes = passLanes(project, batchId, workstreamId);
