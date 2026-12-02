@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { getBatch, getLocalCopy, listWorkstreams, patchTask, transitionBatch } from '@10db/db';
 import { COPY_NEEDS_REVIEW, WorkstreamState, type TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -62,5 +64,44 @@ describe('a local project with a separate copy', () => {
       fix.id,
     );
     expect(getLocalCopy(h.store.db, batch.id)).toMatchObject({ step: 'open', attempt: 0 });
+  });
+
+  it('files a fix task into the copy batch when its landing gate fails on its own change, and lands nothing', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      {
+        delivery: 'local',
+        localCopies: true,
+        copyTeardownCommand: 'true',
+        defaultRigor: 'standard',
+        gateCommand: "echo 'src/api/alpha.txt:1:1: E501 line too long'; exit 1",
+      },
+      { trigger: false },
+    );
+    const task = inCopy('Alpha');
+    const batch = h.starter.startTask(task.id);
+    await h.jobs.idle();
+    const copy = getBatch(h.store.db, batch.id).worktreePath;
+    if (copy === null) throw new Error('no copy');
+    mkdirSync(join(copy, 'src/api'), { recursive: true });
+    writeFileSync(join(copy, 'src/api/alpha.txt'), 'alpha\n');
+    h.gitAt(copy, 'add', 'src/api/alpha.txt');
+    h.gitAt(copy, 'commit', '-q', '-m', 'Add alpha');
+    const main = h.git$('rev-parse', 'HEAD');
+    const [run] = listWorkstreams(h.store.db, { batchId: batch.id });
+    if (!run) throw new Error('no workstream');
+    h.settle(run.id, WorkstreamState.Done);
+
+    h.shipper.checkBatch(batch.id);
+    await h.jobs.idle();
+
+    expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'OPEN', failure: null });
+    expect(h.cards()).toEqual([]);
+    const fix = h.only(
+      listWorkstreams(h.store.db, { batchId: batch.id }).filter((ws) => ws.id !== run.id),
+    );
+    expect(fix.state).toBe('QUEUED');
+    expect(getLocalCopy(h.store.db, batch.id)).toMatchObject({ step: 'open' });
+    expect(h.git$('rev-parse', 'HEAD')).toBe(main);
   });
 });

@@ -670,6 +670,8 @@ export interface Git extends ChatGit {
    * that brought another branch in is listed, the commits it brought are not.
    */
   commitsSince(repo: string, base: string, tip?: string): Promise<string[]>;
+  /** The newest commit on HEAD that changed `path`, or null when none did (a path never committed). */
+  lastCommitOf(repo: string, path: string): Promise<string | null>;
   /**
    * The commits `commitsSince` lists, each with its parents (more than one marks a merge) and its whole
    * message, oldest first.
@@ -5194,6 +5196,21 @@ export function createGit(opts: GitOptions = {}): Git {
       )
         .split('\n')
         .filter(Boolean);
+    },
+    async lastCommitOf(repo, path) {
+      const out = (
+        await git(await pinned(repo), [
+          'log',
+          '-1',
+          '--first-parent',
+          '--no-show-signature',
+          '--format=%H',
+          'HEAD',
+          '--',
+          path,
+        ])
+      ).trim();
+      return out === '' ? null : out;
     },
     async commitMessagesSince(repo, base, tip = 'HEAD') {
       // NUL between every field: a message is a session's to write, and it can hold any other byte.

@@ -3,7 +3,7 @@ export { batchBranchName } from './branch-name';
 export { LANE_BRANCH_DETAIL, laneBranchFor, laneBranchOf, type LaneBranch } from './lane-branch';
 export { otherTasksRuns, pathsLanesCommitted } from './lane-committed';
 export { folderOwners } from './folder-owners';
-export { landLaneWork } from './lane-landing';
+export { landedRunOf, landLaneWork } from './lane-landing';
 export {
   createBaseUpdates,
   gateNote,
@@ -66,7 +66,23 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
-export { readGateFailures, touchedBy } from './gate-failures';
+export { gateTailLines, readGateFailures, touchedBy } from './gate-failures';
+export { failureSignature } from './gate-failure-action';
+export {
+  fileUnownedFix,
+  GATE_FILES_POLL_MS,
+  INFRA_RERUN_MS,
+  unownedFixAreas,
+  waitForUnownedFix,
+} from './unowned-fix';
+export {
+  gateBlame,
+  type GateBlame,
+  type GateFacts,
+  type GateFactsInput,
+  type GateFileFacts,
+} from './gate-blame';
+export { infraLineOf, infraSignature, TIMEOUT_LINE } from './gate-infra-lines';
 export {
   MAX_POSTED_IMAGES,
   imagePath,
