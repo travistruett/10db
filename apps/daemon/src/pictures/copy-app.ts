@@ -46,7 +46,10 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
     .filter((line) => line !== '')
     .at(-1);
   if (last === undefined) return null;
-  const parsed = AppUrl.safeParse(last);
+  // An origin printed with its root slash (`http://127.0.0.1:9100/`) is that origin; any other path is refused.
+  const parsed = AppUrl.safeParse(
+    last.endsWith('/') && !last.endsWith('//') ? last.slice(0, -1) : last,
+  );
   if (!parsed.success || isDaemonAddress(parsed.data, daemonPort)) return null;
   return parsed.data;
 }
