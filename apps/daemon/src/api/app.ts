@@ -2150,8 +2150,8 @@ export function createApp(deps: ApiDeps) {
         ),
       ),
     )
-    .get('/projects/:projectId/area-overlaps', (c) =>
-      c.json(deps.services.areaOverlaps(ProjectId.parse(c.req.param('projectId')))),
+    .get('/projects/:projectId/area-overlaps', async (c) =>
+      c.json(await deps.services.areaOverlaps(ProjectId.parse(c.req.param('projectId')))),
     )
     .get('/goals/:goalId/pass-pages', async (c) =>
       c.json(await deps.services.goalPassPages(GoalId.parse(c.req.param('goalId')))),

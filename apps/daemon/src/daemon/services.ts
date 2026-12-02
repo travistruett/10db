@@ -215,7 +215,7 @@ import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '
 import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
 import { areaOverlaps, classifyPath } from '../guard';
-import { gitTrackedFiles } from '../shape';
+import { readTrackedFiles } from '../shape';
 import { taskSession } from '../chat';
 import {
   FiledEvalTask,
@@ -1014,9 +1014,9 @@ export function createServices(deps: {
       );
       return { areas, ...suggested };
     },
-    areaOverlaps: (projectId) => {
+    areaOverlaps: async (projectId) => {
       const project = getProject(db, projectId);
-      return areaOverlaps(gitTrackedFiles(project.repoPath), project);
+      return areaOverlaps(await readTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
     closePass: (passId, input) => deps.closes.close(passId, input),

@@ -551,7 +551,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   workbenchSetup(projectId: ProjectId, signal?: AbortSignal): Promise<WorkbenchSetupDto>;
   /** Which earlier area owns files each area also matches, read from the repository's tracked files. */
-  areaOverlaps(projectId: ProjectId): AreaOverlapsDto;
+  areaOverlaps(projectId: ProjectId): Promise<AreaOverlapsDto>;
   /** The page areas the goal's tasks committed in, read from git, for Work on This. */
   goalPassPages(goalId: GoalId): Promise<GoalPassPagesDto>;
   /** The task's turns, each with the files it changed against the turn before; reads git. */
