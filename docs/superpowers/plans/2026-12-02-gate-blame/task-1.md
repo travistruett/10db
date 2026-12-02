@@ -8,7 +8,9 @@ Implements spec §4's table.
 
 **Implements:** `gateBlame(facts: GateFacts): GateBlame`; `infraLineOf(tail)`; `infraSignature(line, command)`.
 
-**Rows:** the decision's eight, in order. A mix of classes falls to own. Every failing test file must be foreign
+**Rows:** the decision's eight. A crash or a timeout is read first, whatever files its output names: one free
+rerun, then a timed rerun when another run shares it, else own. Then rows 1 to 5 and 8, in order. A mix of
+classes falls to own. Every failing test file must be foreign
 for row 2, as `foreignGateFailure` required. Row 4 is own when `fixBlocked` (the fix task would claim an area the
 run holds).
 

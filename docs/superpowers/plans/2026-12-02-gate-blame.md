@@ -9,18 +9,20 @@ Size: Core (recovery and delivery). Stage 2 of `docs/superpowers/specs/2026-12-0
 **What changes for you.** A gate that fails on files your run didn't write costs it no attempt: it waits, and
 says on whom. It is charged at once when the evidence says it broke them (their writer's gate passed after writing
 them, and nobody wrote since). Files nobody owns get one fix task for the project, which later runs failing the
-same way join. A crashing gate (a dropped database connection, a dead type checker) reruns once for free. A ship
-gate never raises Out of Moves for "outside twice" on another task's files or a crash, and a separate copy's
-batch gets the fix task instead of a card.
+same way join. A crashing gate (a dropped database connection, a dead type checker) or a timeout reruns once for
+free; a run that times out twice on its own is charged. A ship gate never raises Out of Moves for "outside twice"
+on another task's files or a crash. A separate copy's batch gets the fix task instead of a card, and a Workbench
+pass whose close fails on its pages' files sends those pages the failure to fix.
 
 **What could go wrong, and how we'd know.** A run blamed wrongly: each hold posts a notice naming its reason, and
 Activity shows the gate evidence behind it. A hold that never ends: every hold ends when its owner stops, its fix
 task lands, or a file it names changes, and a cancel or shutdown ends it as before.
 
 **Calls you might disagree with.** A red base at a lane gate stays the run's own (only the pull request watch
-handles a red base). A Workbench pass's batch keeps its card: only its close ships it, and its close gates on
-its own path (follow-up filed). A commit made outside the commit tool has no known writer, so the evidence rule
-can't charge for it.
+handles a red base). A crash or timeout reruns once even when its output names the run's own files, since a
+dropped connection fails whatever was running. A pass whose close fails sends the failing lines to the signed-off
+pages it names, which reopen in new runs; you press Close Pass again once they are Ready. A commit made outside
+the commit tool has no known writer, so the evidence rule can't charge for it.
 
 **Needed from you.** Nothing.
 
@@ -68,4 +70,4 @@ API key, and a ChatGPT/Codex plan behave the same.
 2. [Facts](2026-12-02-gate-blame/task-2.md): `gateFacts`, `lastCommitOf`, evidence reads, the owner's notice.
 3. [Lane-gate hold](2026-12-02-gate-blame/task-3.md): `holdGate` in the runner, the unowned fix task, Gate waits.
 4. [Ship gates](2026-12-02-gate-blame/task-4.md): `shipBlame` and `gateFailureAction` by blame.
-5. [Copy batches get the fix task](2026-12-02-gate-blame/task-5.md).
+5. [Copy and pass batches get the fix task](2026-12-02-gate-blame/task-5.md).
