@@ -264,6 +264,7 @@ import {
 } from '../accounts';
 import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogue';
 import type { Clock, Timer } from '../clock';
+import type { GateFilesWait } from '../scheduler';
 import {
   allCheckouts,
   batchCardFields,
@@ -433,6 +434,7 @@ import {
   type StepEntry,
 } from '../team';
 import { addedStepWhy, noteStepsAdded } from './steps-added';
+import { foreignGateHold, waitForForeignFiles, type ForeignHold } from './gate-foreign-hold';
 import {
   fileTestValueFollowUps,
   judgeNewTests,
@@ -614,6 +616,7 @@ export interface RunnerOptions {
   readonly gateWaits?: {
     gateSlot(id: WorkstreamId, ahead: number): void;
     gateTurn(id: WorkstreamId): void;
+    gateFiles(id: WorkstreamId, input: GateFilesWait): void;
     endGate(id: WorkstreamId): void;
   };
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
@@ -6680,6 +6683,24 @@ export function createRunner(opts: RunnerOptions): Runner {
       cancelNow(id, ctl.fence);
       return;
     }
+    // In the project's own folder the check reads every task's uncommitted files: a failure that blames
+    // only another task's is not this run's, and waits for that task to settle them.
+    if (
+      result.exitCode !== 0 &&
+      !result.timedOut &&
+      checkout === project.repoPath &&
+      before.update?.kind !== 'uncarried'
+    ) {
+      const held = await foreignGateHold(
+        { db, git: opts.git },
+        { row, checkout, tail: result.tail, own: await ownChangedFiles(row, checkout) },
+      ).catch(() => null);
+      if (held !== null && !(await holdForForeignFiles(id, ctl, row, checkout, held))) return;
+      if (held !== null) {
+        await verify(id, ctl, asked);
+        return;
+      }
+    }
     const output = gateSummary(
       before.update === null ? null : gateNote(before.update),
       result.tail,
@@ -6874,6 +6895,56 @@ export function createRunner(opts: RunnerOptions): Runner {
           data: { stepIndex: fixAt, role: failedStep.role },
         });
     });
+  }
+
+  /**
+   * A gate that failed only on files another task left uncommitted in the shared folder: the run stays
+   * Verifying with no attempt used, says whose files hold it, and waits until they are committed or
+   * reverted, or the other task is no longer live. Answers whether the gate should run again; false for a
+   * stop, which has been dealt with (a cancel) or leaves the run Verifying for recovery to run again.
+   */
+  async function holdForForeignFiles(
+    id: WorkstreamId,
+    ctl: Control,
+    row: WorkstreamRow,
+    checkout: string,
+    held: ForeignHold,
+  ): Promise<boolean> {
+    const title = getTask(db, row.taskId).title;
+    const files = held.paths.join(', ');
+    opts.gateWaits?.gateFiles(id, { title: held.owner.title, paths: held.paths, on: held.owner });
+    opts.state.write((ctx) => {
+      postNotice(ctx, {
+        tier: CardTier.Notice,
+        projectId: row.projectId,
+        taskId: row.taskId,
+        key: `gate-held:${id}`,
+        tone: 'info',
+        line: `${title} waits for "${held.owner.title}" to settle files its gate read`,
+        body: `The check failed only on files another task left uncommitted in this folder: ${files}. They are "${held.owner.title}"'s, not this task's, so it is not sent back for them and loses no attempt. The check runs again once "${held.owner.title}" commits or reverts them.`,
+      });
+    });
+    opts.logger.info(
+      { workstreamId: id, paths: held.paths, on: held.owner.workstreamId },
+      'gate failed only on another task’s uncommitted files; waiting for it to settle them',
+    );
+    const abort = new AbortController();
+    ctl.gateAbort = abort;
+    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    try {
+      const outcome = await waitForForeignFiles(
+        { db, git: opts.git, clock: opts.clock },
+        { row, checkout, paths: held.paths, signal: abort.signal },
+      );
+      if (stopRequested(ctl) === 'cancelled') {
+        cancelNow(id, ctl.fence);
+        return false;
+      }
+      return outcome === 'settled' && !leavesStateAlone(stopRequested(ctl));
+    } finally {
+      ctl.gateAbort = null;
+      opts.gateWaits?.endGate(id);
+    }
   }
 
   /**

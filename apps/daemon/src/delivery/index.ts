@@ -63,6 +63,7 @@ export {
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
+export { readGateFailures, touchedBy } from './gate-failures';
 export {
   MAX_POSTED_IMAGES,
   imagePath,

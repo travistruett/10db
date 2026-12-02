@@ -52,7 +52,7 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { checkoutOf } from '../delivery';
+import { checkoutOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import {
   bookkeepingAt,
@@ -281,6 +281,24 @@ export function createWatcher(deps: {
     }
   >();
   const pending = new Map<string, Set<string>>();
+  // The lanes running in a checkout when each pending path was written, by checkout and path: a lane that
+  // stops running before its batch is read still wrote what it wrote. Taken with `pending` when a batch starts.
+  const writers = new Map<string, Map<string, readonly WorkstreamId[]>>();
+  // The lanes running in each checkout, read once and read again after the next lane change (`sync`), so an
+  // fs event costs no query.
+  let runningByRoot: Map<string, readonly WorkstreamId[]> | null = null;
+  const NO_LANES: readonly WorkstreamId[] = [];
+  function runningIn(root: string): readonly WorkstreamId[] {
+    if (runningByRoot === null) {
+      const read = new Map<string, WorkstreamId[]>();
+      for (const ws of listWorkstreamPlaces(db, { states: LANE_STATES })) {
+        const at = placeRootOf(ws);
+        read.set(at, [...(read.get(at) ?? []), ws.id]);
+      }
+      runningByRoot = read;
+    }
+    return runningByRoot.get(root) ?? NO_LANES;
+  }
   // Ordinary writes outside every claim not carded yet, by checkout and path: when each was first seen
   // and the lanes the card would name. Each is looked at again once it has waited `strayWaitMs`.
   interface HeldStray {
@@ -334,6 +352,7 @@ export function createWatcher(deps: {
     watched.get(root)?.handle.close();
     watched.delete(root);
     pending.delete(root);
+    writers.delete(root);
     // A batch still queued or running in this checkout keeps its verdicts until it has settled.
     void (queues.get(root) ?? Promise.resolve()).then(() => {
       if (!watched.has(root)) notHousekeeping.delete(root);
@@ -467,6 +486,14 @@ export function createWatcher(deps: {
     const set = pending.get(root) ?? new Set<string>();
     set.add(rel);
     pending.set(root, set);
+    const running = runningIn(root);
+    const byPath = writers.get(root) ?? new Map<string, readonly WorkstreamId[]>();
+    writers.set(root, byPath);
+    const seen = byPath.get(rel);
+    byPath.set(
+      rel,
+      seen === undefined || seen === running ? running : [...new Set([...seen, ...running])],
+    );
     timer ??= deps.clock.setTimeout(() => {
       timer = null;
       void flush();
@@ -964,13 +991,67 @@ export function createWatcher(deps: {
     return { strays: findStrays(paths, project, claims), candidates };
   }
 
-  /** Writes inside a claim whose holder isn't running, attributed to the sessions that are. */
-  function raiseForeign(
+  /**
+   * `foreign` less each path whose bytes and mode are what an active lane's own commits made it at its branch
+   * tip: a lane's committed work went through the commit tool's claim check, so the file is its own work,
+   * whichever lane's claim covers it now. Only a path the lane's commits changed counts (its blob at the tip
+   * differs from the one where the lane left its base), so restoring a file to the base's bytes is still a
+   * write. A sensitive path stays, and so does every path when git can't answer.
+   */
+  async function withoutCommitted<T extends { readonly path: string }>(
+    root: string,
+    foreign: readonly T[],
+    lanes: readonly WorkstreamPlace[],
+  ): Promise<T[]> {
+    const named = foreign.map((f) => f.path).filter((rel) => !isSensitivePath(rel));
+    if (named.length === 0) return [...foreign];
+    const same = new Set<string>();
+    try {
+      const onDisk = new Map((await deps.git.hashOnDisk(root, named)).map((f) => [f.path, f]));
+      for (const lane of lanes) {
+        const branch = laneBranchOf(getWorkstreamRow(db, lane.id));
+        if (branch === null) continue;
+        const tip = await deps.git.branchTip(root, branch.lane);
+        if (tip === null) continue;
+        const baseTip = await deps.git.branchTip(root, branch.base);
+        if (baseTip === null) continue;
+        const forkedAt = await deps.git.mergeBase(root, tip, baseTip);
+        if (forkedAt === null) continue;
+        const atFork = new Map(
+          (await deps.git.blobsAt(root, forkedAt, named)).map((f) => [f.path, f]),
+        );
+        for (const kept of await deps.git.blobsAt(root, tip, named)) {
+          const disk = onDisk.get(kept.path);
+          const before = atFork.get(kept.path);
+          const changedByLane = before?.blob !== kept.blob || before.mode !== kept.mode;
+          if (
+            changedByLane &&
+            disk !== undefined &&
+            kept.blob !== null &&
+            disk.blob === kept.blob &&
+            disk.mode === kept.mode
+          )
+            same.add(kept.path);
+        }
+      }
+    } catch (error) {
+      deps.logger.warn({ root, err: String(error) }, 'could not read what the lanes committed');
+      return [...foreign];
+    }
+    return foreign.filter((f) => !same.has(f.path));
+  }
+
+  /**
+   * Writes inside a claim none of whose holders wrote it, attributed to the lanes running when it was
+   * written (`writtenWhile`); a path with no record of its write is judged by the lanes running now.
+   */
+  async function raiseForeign(
     project: ProjectDto,
     site: Site,
     batchId: BatchId | null,
     paths: readonly string[],
-  ): void {
+    writtenWhile: ReadonlyMap<string, readonly WorkstreamId[]>,
+  ): Promise<void> {
     if (paths.length === 0) return;
     const isPerCopy = perCopyClaims(project);
     const places = listWorkstreamPlaces(db, { states: ACTIVE_STATES, projectId: project.id });
@@ -987,22 +1068,45 @@ export function createWatcher(deps: {
         .map((c) => ({ kind: c.kind, name: c.name })),
     }));
     const untrusted = new Set(withoutTrusted(project, site, paths));
-    const foreign = findForeignClaimWrites(
+    const found = findForeignClaimWrites(
       paths.filter((path) => untrusted.has(path)),
       project,
       holders,
+      (path) => {
+        const writers = writtenWhile.get(path);
+        return writers === undefined ? undefined : new Set(writers);
+      },
     );
+    const foreign = await withoutCommitted(site.root, found, places);
     if (foreign.length === 0) return;
-    const running = holders.filter((h) => h.running).map((h) => h.id);
-    const workstreamId = running.length === 1 ? (running[0] ?? null) : null;
+    const runningNow = holders.filter((h) => h.running).map((h) => h.id);
+    const writersOf = (path: string): WorkstreamId[] => [...(writtenWhile.get(path) ?? runningNow)];
+    const only = (ids: readonly WorkstreamId[]): WorkstreamId | null =>
+      ids.length === 1 ? (ids[0] ?? null) : null;
+    for (const { path, holders: claimedBy } of foreign.slice(0, BULK_LISTED))
+      deps.logger.info(
+        {
+          projectId: project.id,
+          path,
+          claimedBy,
+          claims: claimedBy.map((id) => ({
+            lane: id,
+            held: (held.get(id) ?? []).map((c) => `${c.kind}:${c.name}@${c.createdAt}`),
+          })),
+          writtenAt: writtenAt(site, path)?.toISOString() ?? null,
+          writers: writersOf(path),
+        },
+        "write inside another task's claim",
+      );
     const { sensitive, ordinary } = splitSensitive(foreign, (f) => f.path);
     const single = ({ path, holders: claimedBy }: (typeof foreign)[number]): void => {
+      const writers = writersOf(path);
       flagStamped(
         site,
         path,
         {
           projectId: project.id,
-          workstreamId,
+          workstreamId: only(writers),
           tier: CardTier.Ask,
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
@@ -1011,7 +1115,7 @@ export function createWatcher(deps: {
           body: labelled(site, path),
           detail: {
             path,
-            candidates: running,
+            candidates: writers,
             claimedBy,
             ...(isSensitivePath(path) ? sensitiveDetail : {}),
           },
@@ -1023,16 +1127,17 @@ export function createWatcher(deps: {
     sensitive.forEach(single);
     if (ordinary.length > STRAY_BULK_THRESHOLD) {
       const listed = ordinary.slice(0, BULK_LISTED).map((f) => f.path);
+      const writers = [...new Set(ordinary.flatMap((f) => writersOf(f.path)))];
       deps.inbox.flag({
         projectId: project.id,
-        workstreamId,
+        workstreamId: only(writers),
         tier: CardTier.Ask,
         urgency: Urgency.High,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.Guardrails),
         title: `${String(ordinary.length)} writes inside another task's claim`,
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(ordinary.length - listed.length)} more`,
-        detail: { count: ordinary.length, paths: listed, candidates: running },
+        detail: { count: ordinary.length, paths: listed, candidates: writers },
         foldKey: foreignBulkFoldKey(site.scope),
       });
       return;
@@ -1641,7 +1746,11 @@ export function createWatcher(deps: {
     return true;
   }
 
-  async function processBatch(root: string, allPaths: readonly string[]): Promise<void> {
+  async function processBatch(
+    root: string,
+    allPaths: readonly string[],
+    writtenWhile: ReadonlyMap<string, readonly WorkstreamId[]>,
+  ): Promise<void> {
     const entry = watched.get(root);
     if (!entry) return;
     const { projectId, batchId } = entry;
@@ -1754,12 +1863,13 @@ export function createWatcher(deps: {
       const seen = seenConfigs.get(entry.root)?.get(rel);
       if (card && seen) seen.cardId = card.id;
     }
-    raiseForeign(
+    await raiseForeign(
       project,
       site,
       batchId,
       inPass?.foreign.filter((rel) => !outside.has(rel)) ??
         reported.filter((rel) => !outside.has(rel)),
+      writtenWhile,
     );
   }
 
@@ -1794,9 +1904,11 @@ export function createWatcher(deps: {
         waiting.delete(root);
         const set = pending.get(root);
         pending.delete(root);
+        const writtenWhile = writers.get(root);
+        writers.delete(root);
         if (set === undefined) return;
         try {
-          await processBatch(root, [...set].sort());
+          await processBatch(root, [...set].sort(), writtenWhile ?? new Map());
         } catch (error) {
           deps.logger.warn({ root, err: String(error) }, 'watcher batch failed');
         } finally {
@@ -1834,6 +1946,7 @@ export function createWatcher(deps: {
   return {
     sync() {
       if (stopped) return;
+      runningByRoot = null;
       forgetEndedLanes();
       const wanted = new Map<string, { projectId: ProjectId; batchId: BatchId | null }>();
       for (const ws of listWorkstreamPlaces(db, { states: WATCHED_STATES })) {
