@@ -23,7 +23,9 @@ import {
   insertTask,
   insertWorkstream,
   listInbox,
+  listTasks,
   listTaskThread,
+  moveTask,
   pageActivity,
   patchWorkstream,
   releaseClaim,
@@ -40,6 +42,7 @@ import {
   InboxState,
   JudgeKind,
   mintId,
+  TaskId,
   WorkstreamState,
   type BatchId,
   type ProjectDto,
@@ -937,5 +940,181 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       prerequisite: true,
     });
     expect(overlap.json?.['taskId']).toEqual(expect.stringMatching(/^tsk_/));
+  });
+
+  it('attaches a reworded prerequisite to the open task it repeats and files nothing', async () => {
+    const lane = await seedSession(['api']);
+    const open = state.write((ctx) =>
+      insertTask(ctx, lane.project.id, {
+        title: 'Export the workbook evidence readers from ingest services',
+        acceptanceCriteria: ['the readers are exported'],
+        areas: ['api'],
+      }),
+    );
+    const before = listTasks(state.db, lane.project.id).length;
+    repeatsTitle = open.title;
+    const reworded = await lane.call('propose', {
+      opId: 'prereq-reworded-1',
+      kind: 'new_task',
+      title: 'Land the workbook evidence readers with their ingest service exports',
+      body: 'The readers exist; export them from the ingest services.',
+      prerequisite: true,
+    });
+    expect(reworded.json).toMatchObject({ taskId: open.id });
+    expect(reworded.json?.['note']).toContain('wait_on_prerequisite');
+    expect(listTasks(state.db, lane.project.id)).toHaveLength(before);
+  });
+
+  it('files a prerequisite once, and a prerequisite of that prerequisite joins one card on the root', async () => {
+    const root = await seedSession(['api']);
+    const other = await seedSession(['api'], undefined, { project: root.project, title: 'Lane B' });
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: root.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const prerequisite = (s: Pick<typeof root, 'call'>, opId: string, title: string) =>
+      s.call('propose', {
+        opId,
+        kind: 'new_task',
+        title,
+        body: 'The readers are committed on another lane that has not landed.',
+        prerequisite: true,
+      });
+
+    // The first prerequisite is filed; a reworded repeat from another lane attaches to it.
+    const tasksAtStart = listTasks(state.db, root.project.id).length;
+    const filed = await prerequisite(
+      root,
+      'chain-link-1',
+      'Land AMP-144 workbook evidence readers',
+    );
+    const filedId = TaskId.parse(filed.json?.['taskId']);
+    const link = getTask(state.db, filedId);
+    repeatsTitle = link.title;
+    const attached = await prerequisite(
+      other,
+      'chain-link-2',
+      'Make the existing evidence readers available',
+    );
+    expect(attached.json).toMatchObject({ taskId: filedId });
+    repeatsTitle = null;
+
+    // The filed task's own lane asks for more: nothing is filed, and its asks share one card on the root.
+    const ownLane = state.write((ctx) => {
+      // Waiting on it takes the prerequisite out of the Icebox, which a run needs to start.
+      moveTask(ctx, link.id, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, link.id, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    const linkLane = await connectSession(ownLane.id);
+    const first = await prerequisite(
+      linkLane,
+      'chain-link-3',
+      'Recover the failed gate of the owner lane',
+    );
+    expect(first.json).toMatchObject({ taskId: null });
+    expect(first.json?.['note']).toContain(getTask(state.db, root.task.id).title);
+    expect(proposalCards()).toHaveLength(1);
+    const second = await prerequisite(
+      linkLane,
+      'chain-link-4',
+      'Resume the owner gate at its last commit',
+    );
+    expect(second.json).toMatchObject({ taskId: null });
+    expect(second.json?.['note']).toContain('added yours to the card');
+    expect(proposalCards()).toHaveLength(1);
+    // Four prerequisite proposals in all, and one task filed.
+    expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
+  });
+
+  it('replays the AMP-144 prerequisites of 2026-12-02 and files at most one task where it filed 15', async () => {
+    // The owner lane has the readers committed on its lane branch, unlanded; three lanes need them.
+    const owner = await seedSession(['api']);
+    const project = owner.project;
+    const ownerBranch = `10db/lane/${owner.workstream.id.slice(-8)}`;
+    state.write((ctx) => {
+      patchWorkstream(ctx, owner.workstream.id, null, { laneBranch: ownerBranch });
+    });
+    const lanes = {
+      a: await seedSession(['api'], undefined, { project, title: 'AMP-151 ingest summary' }),
+      b: await seedSession(['api'], undefined, { project, title: 'AMP-152 evidence report' }),
+      c: await seedSession(['api'], undefined, { project, title: 'AMP-153 workbook export' }),
+    };
+    const tasksAtStart = listTasks(state.db, project.id).length;
+    let n = 0;
+    const ask = (s: Pick<typeof owner, 'call'>, title: string, body = 'The readers are needed.') =>
+      s.call('propose', {
+        opId: `amp-144-${String(++n)}`,
+        kind: 'new_task',
+        title,
+        body,
+        prerequisite: true,
+      });
+
+    // The first ask names no branch and repeats nothing open, so it is filed: the one task.
+    const filed = await ask(
+      lanes.a,
+      "Land AMP-144's applied workbook evidence readers with their ingest exports",
+    );
+    const filedId = TaskId.parse(filed.json?.['taskId']);
+    // From here the judge reads each rewording as the filed task, as a live judge is asked to.
+    repeatsTitle = getTask(state.db, filedId).title;
+    const answers = [
+      await ask(
+        lanes.b,
+        'Land the AMP-144 workbook evidence readers with their ingest service exports',
+      ),
+      await ask(
+        lanes.c,
+        'Make the existing workbook evidence readers available with their ingest service exports',
+      ),
+      await ask(lanes.a, 'Land workbook evidence readers and export them from ingest services'),
+      await ask(lanes.b, 'Export the AMP-144 evidence readers from the ingest services'),
+      await ask(
+        lanes.c,
+        'Recover the failed managed gate for the existing AMP-144 owner lane',
+        `The readers are committed on ${ownerBranch}.`,
+      ),
+      await ask(lanes.a, `Route integration to the owner of ${ownerBranch}`),
+      await ask(
+        lanes.b,
+        'Land the workbook evidence readers',
+        `Commit 40281d5f2 on ${ownerBranch} has them.`,
+      ),
+    ];
+    // Rewordings attach to the filed task; asks that name the owner's branch attach to the owner.
+    expect(answers.map((a) => a.json?.['taskId'])).toEqual([
+      ...Array<TaskId>(4).fill(filedId),
+      ...Array<TaskId>(3).fill(owner.task.id),
+    ]);
+
+    // The filed task's own lane can't land another lane's branch, and asks for more as it did that day.
+    const ownLane = state.write((ctx) => {
+      moveTask(ctx, filedId, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, filedId, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    const link = await connectSession(ownLane.id);
+    for (const title of [
+      'Recover the failed managed gate for the existing AMP-144 owner lane',
+      'Resume the existing AMP-144 owner gate at 2bcd55ac0',
+      'Link this task to the existing owner of the evidence readers lane',
+      'Resolve the owner of the evidence readers commit in the 10db task registry',
+      'Land the evidence readers the owner lane committed',
+      'Integrate the owner lane before this task',
+      'Make the owner lane land the workbook readers',
+    ])
+      await ask(link, title);
+
+    // Fifteen asks, as on the day; the day filed fifteen tasks.
+    expect(n).toBe(15);
+    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(1);
+    expect(
+      listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
+        (i) => i.kind === 'proposal',
+      ),
+    ).toHaveLength(1);
   });
 });

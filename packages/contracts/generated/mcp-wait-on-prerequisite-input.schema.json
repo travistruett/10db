@@ -8,9 +8,20 @@
       "description": "A unique ID for this call. Reuse it only when retrying the same call."
     },
     "taskId": {
+      "description": "The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project. Give exactly one of taskId, branch and commit.",
       "type": "string",
-      "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-      "description": "The prerequisite: the task you filed with propose (its taskId is in the answer) or an existing task of this project."
+      "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "branch": {
+      "description": "Instead of taskId: the lane branch (10db/lane/<id>) that holds work you need and has not landed. 10db finds the task that owns it, and you wait on that task.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "commit": {
+      "description": "Instead of taskId: a commit, on a lane branch that has not landed, that holds work you need. 10db finds the task that owns that lane, and you wait on it.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
     },
     "why": {
       "type": "string",
@@ -21,7 +32,6 @@
   },
   "required": [
     "opId",
-    "taskId",
     "why"
   ]
 }

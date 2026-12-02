@@ -1,0 +1,115 @@
+import { findRunsByLaneBranch, getWorkstreamRow, type DbReader } from '@10db/db';
+import type { ProjectId, TaskId, WorkstreamId } from '@10db/contracts';
+import { checkoutOf, LANE_BRANCH_PREFIX } from '../delivery';
+import { GitError, type Git } from '../git';
+
+/** What names the work a lane needs: the lane branch that holds it, or a commit on that branch. */
+export type LaneRef = { readonly branch: string } | { readonly commit: string };
+
+/** The task whose run owns the named lane branch, or why no task does. */
+export type LaneOwner =
+  | { readonly kind: 'task'; readonly taskId: TaskId }
+  | { readonly kind: 'none'; readonly why: string };
+
+const COMMIT = /^[0-9a-f]{7,64}$/i;
+/** A lane branch name written out in text: the prefix and the last eight characters of its run's id. */
+const LANE_BRANCH_IN_TEXT = new RegExp(`${LANE_BRANCH_PREFIX}[0-9a-f]{8}`, 'gi');
+
+/** The lane branches a text names (a lane's words about the work it needs), each once. */
+function laneBranchesNamedIn(text: string): string[] {
+  return [...new Set((text.match(LANE_BRANCH_IN_TEXT) ?? []).map((name) => name.toLowerCase()))];
+}
+
+/** A lane branch name as stored: with or without `refs/heads/`, in any case; null for any other name. */
+function laneBranchName(branch: string): string | null {
+  const bare = branch
+    .trim()
+    .replace(/^refs\/heads\//, '')
+    .toLowerCase();
+  return new RegExp(`^${LANE_BRANCH_PREFIX}[0-9a-f]{8}$`).test(bare) ? bare : null;
+}
+
+/** The earliest run of the project on `branch`: the one that made its commits, whichever later run reused it. */
+function ownerOfBranch(
+  db: DbReader,
+  projectId: ProjectId,
+  branch: string,
+  except: TaskId,
+): TaskId | null {
+  return (
+    findRunsByLaneBranch(db, projectId, branch).find((run) => run.taskId !== except)?.taskId ?? null
+  );
+}
+
+/** The task that owns the first lane branch a lane's words name, or null when they name none that has an owner. */
+export async function ownerNamedIn(
+  deps: { readonly db: DbReader; readonly git: Git },
+  asker: WorkstreamId,
+  text: string,
+): Promise<TaskId | null> {
+  for (const branch of laneBranchesNamedIn(text)) {
+    const owner = await resolveLaneOwner(deps, asker, { branch });
+    if (owner.kind === 'task') return owner.taskId;
+  }
+  return null;
+}
+
+/**
+ * The task that owns work a lane names by its lane branch or by a commit on one, so the lane can wait on that
+ * task without knowing its id. The lane's own task never owns it, and a commit that is already on the lane's
+ * base has no owner to wait for. Reads only: it never writes a ref or a file. A commit is looked for on the
+ * project's lane branches in the checkout the lane works in.
+ */
+export async function resolveLaneOwner(
+  deps: { readonly db: DbReader; readonly git: Git },
+  asker: WorkstreamId,
+  ref: LaneRef,
+): Promise<LaneOwner> {
+  const run = getWorkstreamRow(deps.db, asker);
+  if ('branch' in ref) {
+    const name = laneBranchName(ref.branch);
+    if (name === null)
+      return {
+        kind: 'none',
+        why: `${ref.branch} is not a lane branch (10db/lane/<id>), so no task owns it. Name the lane branch that holds the work, or a commit on it.`,
+      };
+    const owner = ownerOfBranch(deps.db, run.projectId, name, run.taskId);
+    return owner === null
+      ? {
+          kind: 'none',
+          why: `No other task of this project has a run on ${name}, so there is no task to wait for. Say in your handoff what is missing.`,
+        }
+      : { kind: 'task', taskId: owner };
+  }
+  if (!COMMIT.test(ref.commit))
+    return { kind: 'none', why: `${ref.commit} is not a commit id (7 to 64 hex digits).` };
+  const checkout = checkoutOf(deps.db, run);
+  try {
+    if (run.branch !== null && (await deps.git.isAncestor(checkout, ref.commit, run.branch)))
+      return {
+        kind: 'none',
+        why: `${ref.commit} is already on ${run.branch}, so it has landed and there is nothing to wait for. Carry on.`,
+      };
+    const lanes = await deps.git.localBranches(checkout, LANE_BRANCH_PREFIX);
+    const holders: TaskId[] = [];
+    for (const lane of lanes) {
+      if (!(await deps.git.isAncestor(checkout, ref.commit, lane.sha))) continue;
+      const owner = ownerOfBranch(deps.db, run.projectId, lane.name, run.taskId);
+      if (owner !== null) holders.push(owner);
+    }
+    const [owner] = holders;
+    return owner === undefined
+      ? {
+          kind: 'none',
+          why: `No other task's lane branch holds ${ref.commit}, so there is no task to wait for. Say in your handoff what is missing.`,
+        }
+      : { kind: 'task', taskId: owner };
+  } catch (error) {
+    if (error instanceof GitError)
+      return {
+        kind: 'none',
+        why: `10db could not find ${ref.commit} in this project's repository.`,
+      };
+    throw error;
+  }
+}
