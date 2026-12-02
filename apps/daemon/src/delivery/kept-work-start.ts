@@ -58,44 +58,42 @@ export async function putBackForStart(
 /** What the scheduler asks, last, before it launches a run. */
 export interface KeptWorkGate {
   /**
-   * Whether the run may launch while a take-out of its failed work is moving files. It writes
-   * nothing: a run's saved work goes back only once the run holds its lane and claims
-   * (`putBackAtStart`), so a run that waits in the queue never leaves files in the checkout where
-   * another lane's gate would read them.
+   * Whether the run may launch while a park of its task's work is moving files. It writes nothing: a
+   * run's saved work goes back only once the run holds its lane and claims (`putBackAtStart`), so a run
+   * that waits in the queue never leaves files in the checkout where another lane's gate would read
+   * them. False while a park of any run of the task is in flight.
    */
-  ready(run: Pick<WorkstreamDto, 'id'>): boolean;
+  ready(run: Pick<WorkstreamDto, 'id' | 'taskId'>): boolean;
   /**
-   * A failed run's work is about to leave Your folder for its lane branch. Until the returned
-   * function is called the run does not launch, so a Retry never starts on files the take-out is
-   * still moving; and the run's next start puts its work back again, however often it has failed.
+   * A run's work is about to leave Your folder for its lane branch. Until the returned function is
+   * called no run of the task launches, so a Retry or a new start never begins on files the park is
+   * still moving. Null when a park of the task is already in flight.
    */
-  takingOut(id: WorkstreamId): () => void;
-  /** Whether a take-out of the failed run's work is queued or running. */
-  isTakingOut(id: WorkstreamId): boolean;
+  parking(run: Pick<WorkstreamDto, 'id' | 'taskId'>): (() => void) | null;
+  /** Whether a park of one of the task's runs is queued or running. */
+  isParking(taskId: TaskId): boolean;
 }
 
 /** What the kept-work gate reads of the delivery context. */
 export type KeptWorkGateContext = Pick<DeliveryContext, 'onWorkQueued'>;
 
-/** Holds a failed run back while its work leaves Your folder. */
+/** Holds a task's runs back while a park moves its work out of Your folder. */
 export function createKeptWorkGate(ctx: KeptWorkGateContext): KeptWorkGate {
-  /** Runs whose failed work is leaving Your folder, with how many take-outs are still to finish. */
-  const leaving = new Map<WorkstreamId, number>();
+  const parking = new Set<TaskId>();
   return {
-    takingOut(id) {
-      leaving.set(id, (leaving.get(id) ?? 0) + 1);
+    parking(run) {
+      if (parking.has(run.taskId)) return null;
+      parking.add(run.taskId);
       let finished = false;
       return () => {
         if (finished) return;
         finished = true;
-        const left = (leaving.get(id) ?? 1) - 1;
-        if (left > 0) leaving.set(id, left);
-        else leaving.delete(id);
+        parking.delete(run.taskId);
         ctx.onWorkQueued();
       };
     },
-    isTakingOut: (id) => leaving.has(id),
-    ready: (run) => !leaving.has(run.id),
+    isParking: (taskId) => parking.has(taskId),
+    ready: (run) => !parking.has(run.taskId),
   };
 }
 

@@ -40,7 +40,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { claimScopeOf } from '../delivery';
+import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import { DEADLOCK_DETAIL, deadlockAnswers, taskLetter } from './claim-deadlock';
@@ -510,7 +510,8 @@ function heldNow(a: Asking): AcquireResult | null {
 /**
  * One try, in one write: the claim shares the workstream's lease, which the scheduler's heartbeat renews.
  * A claim held by a task queued behind this one is taken in the same write, but only while that task can't
- * run: its pair's record queues it behind this task, its row is `Queued` and it holds no lease. The take
+ * run: its pair's record queues it behind this task, its row is `Queued`, it holds no lease and it is not a
+ * lane run (the scheduler parks a lane run, which puts its files out first). The take
  * adds the claim to the pair's contested claims and records it for the queued task's next brief
  * (`recordTaken`); `takenFrom` names the task it was taken from.
  */
@@ -539,7 +540,10 @@ function tryAcquire(a: Asking): {
       queued?.yielder !== holder ||
       queued.behind !== me ||
       holderRow.state !== WorkstreamState.Queued ||
-      holderRow.leaseOwner !== null
+      holderRow.leaseOwner !== null ||
+      // A lane holder's claims cover its files in Your folder: the scheduler's park puts them out,
+      // then releases, and this wait's next poll acquires.
+      laneBranchOf(holderRow) !== null
     )
       return { outcome, takenFrom: null };
     const held = activeClaims(ctx.tx, holder).find(

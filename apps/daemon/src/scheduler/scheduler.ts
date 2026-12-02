@@ -66,7 +66,14 @@ import {
 import { CardTier, postNotice, type AutoCeilingCards, type WaitingRun } from '../inbox';
 import type { Clock, Timer } from '../clock';
 import { measureWork, WorkKind } from '../slow-work';
-import { batchLaunchVerdict, claimScopeOfBatch, LaunchVerdict, passCheckout } from '../delivery';
+import {
+  batchLaunchVerdict,
+  claimScopeOfBatch,
+  laneBranchOf,
+  LaunchVerdict,
+  passCheckout,
+  type KeptWorkGate,
+} from '../delivery';
 import type { StateStore } from '../events';
 import { holderWords, type FolderBlocker, type FolderHold } from '../folder-hold';
 import { existsAsEntry, GitTrustError } from '../git';
@@ -83,7 +90,8 @@ import {
   type AwaitedClaim,
 } from '../mcp';
 import { createTickReads, type TickReads } from './tick-reads';
-import { releaseFailedLaneClaims, untakenMessages } from '../runner';
+import { untakenMessages, type NeededClaim, type ParkContext } from '../runner';
+import { createParkSweep } from './owed-park';
 import { roomForLane } from './lane-room';
 import { passLaunch, PassLaunch } from './pass-launch';
 import { failedHolderWords, queueWait, type FoundWait, type QueueWaits } from './queue-waits';
@@ -158,16 +166,18 @@ export interface SchedulerOptions {
   readonly modelWait?: Pick<ModelListWait, 'holds'>;
   /**
    * Whether a run may launch as far as its task's saved Workbench work goes (call 33): false while a
-   * take-out is moving a failed run's work out of Your folder. It writes nothing: the work goes back
+   * park is moving a run's work of the task out of Your folder. It writes nothing: the work goes back
    * only once the run holds its lane and claims. Asked last, of a run every other check would launch now.
    */
-  readonly keptWork: {
-    ready(run: Pick<WorkstreamRow, 'id'>): boolean;
-    /**
-     * Whether a take-out of a failed run's work is queued or running. Such a run keeps its claims; one
-     * with none to wait for gives them up to a queued task that needs them. Without it none is waited for.
-     */
-    isTakingOut?(id: WorkstreamId): boolean;
+  readonly keptWork: Pick<KeptWorkGate, 'ready'>;
+  /**
+   * What the park sweep runs with. A lane run's claims cover its files in Your folder, so a run that
+   * is not running and holds claims it owes a park for (failed, cancelled, waiting, or needed by a
+   * waiting run) has its work moved onto its lane before the claims go. Without it nothing is parked.
+   */
+  readonly parks?: {
+    readonly ctx: ParkContext;
+    readonly gate: Pick<KeptWorkGate, 'parking' | 'isParking'>;
   };
   /** Where each tick records what every queued run it passed over waits for. */
   readonly waits?: QueueWaits;
@@ -202,6 +212,25 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   let started = false;
   /** Set by `stop()`, cleared by `start()`: a tick that was reading branches launches nothing. */
   let halted = false;
+  const sweep = opts.parks
+    ? createParkSweep({
+        db,
+        ctx: opts.parks.ctx,
+        gate: opts.parks.gate,
+        isRunning: (id) => opts.runner.isRunning(id),
+        now: () => opts.clock.now().getTime(),
+        logger: opts.logger,
+      })
+    : null;
+  /** What each holder's waiters need from it, collected over one tick for the park sweep. */
+  let needs = new Map<WorkstreamId, NeededClaim[]>();
+  const needClaim = (holder: WorkstreamId, need: NeededClaim): void => {
+    const known = needs.get(holder) ?? [];
+    if (
+      !known.some((n) => n.waiter === need.waiter && n.kind === need.kind && n.name === need.name)
+    )
+      needs.set(holder, [...known, need]);
+  };
   // Batches whose work is waiting for its branch and already reported, so a tick doesn't repeat the card.
   const warned = new Set<BatchId>();
   /** The batches whose checkout was seen on its branch since it was last seen off it. */
@@ -469,7 +498,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   /**
    * Takes each claim a running task waits for from a holder that is queued or paused and did not launch this
    * tick, so a run that is not running never keeps a running one waiting (its next launch takes the claim
-   * again). The holder's card says what it gave up; when its own launch needs a claim the waiter holds, the
+   * again). A lane holder is not released here: its park is owed and the sweep releases it. The holder's card says what it gave up; when its own launch needs a claim the waiter holds, the
    * two were deadlocked, and one Inbox line names both runs and the claim.
    */
   function freeAwaitedClaims(launchedIds: ReadonlySet<WorkstreamId>): void {
@@ -480,10 +509,18 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
         const holder = getWorkstreamRow(ctx.tx, want.holder);
         if (holder.state !== WorkstreamState.Queued && holder.state !== WorkstreamState.PausedLimit)
           return;
+        // A holder about to be verified keeps what the verification reads.
+        if (holder.nextAction.kind === 'verify') return;
         const row = activeClaims(ctx.tx, want.holder).find(
           (c) => c.kind === want.kind && c.name === want.name,
         );
         if (row === undefined) return;
+        // A lane holder's claims cover its files in Your folder: the park sweep puts them out and
+        // releases, recording the take.
+        if (laneBranchOf(holder) !== null) {
+          needClaim(want.holder, { waiter: want.waiter, kind: want.kind, name: want.name });
+          return;
+        }
         const waiterHolds = activeClaims(ctx.tx, want.waiter);
         const needs = claimRequestsForTask(
           getTask(ctx.tx, holder.taskId),
@@ -533,47 +570,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     });
   }
 
-  /**
-   * A failed lane run keeps its claims until its take-out has moved its files, and for good when the
-   * take-out could not. A queued run that needs one of them takes it from the failed run now, rather
-   * than wait for the builder to answer the failed card; a failed run whose take-out is still queued or
-   * running keeps them. The card says what was given up, and a Retry takes the areas again.
-   */
-  function freeFailedLaneClaims(reads: TickReads): void {
-    for (const ws of reads.runs) {
-      if (opts.runner.isRunning(ws.id)) continue;
-      const task = reads.task(ws.taskId);
-      const ask = claimAskOf(
-        reads,
-        ws,
-        task,
-        reads.project(ws.projectId),
-        reads.passOf(task) ?? null,
-      );
-      const waiter = task.title;
-      // Each release empties one failed run's claims, so the loop ends.
-      for (;;) {
-        const conflict = reads.claimConflict(ask);
-        if (conflict === null) break;
-        const holder = reads.holder(conflict.heldBy);
-        if (
-          holder.state !== WorkstreamState.Failed ||
-          opts.keptWork.isTakingOut?.(holder.workstreamId) === true
-        )
-          break;
-        const released = opts.state.write((ctx) =>
-          releaseFailedLaneClaims(ctx, holder.workstreamId, waiter),
-        );
-        reads.launched();
-        if (!released) break;
-        opts.logger.info(
-          { component: 'scheduler', workstreamId: holder.workstreamId, waiter: ws.id },
-          'a failed lane run gave up its claims to a queued task',
-        );
-      }
-    }
-  }
-
   /** Why a run's batch is not open: its copy waits for the copy in progress, or is being cut. */
   function copyWait(batch: BatchDto | null): FoundWait {
     const waiting =
@@ -608,8 +604,10 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
    */
   function launchQueued(snapshot: CheckoutSnapshot): number {
     const launchedIds = new Set<WorkstreamId>();
+    needs = new Map();
     const launched = launchAndRecord(snapshot, launchedIds);
     freeAwaitedClaims(launchedIds);
+    void sweep?.run(needs);
     return launched;
   }
 
@@ -630,7 +628,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           if (!opts.runner.isRunning(ws.id)) found(ws.id, queueWait.machine());
         return 0;
       }
-      freeFailedLaneClaims(reads);
       return launchLine(reads, snapshot, found, launchedIds);
     } finally {
       if (opts.waits) {
@@ -941,6 +938,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       }
       const conflict = reads.claimConflict(ask);
       if (conflict !== null) {
+        needClaim(conflict.heldBy, { waiter: ws.id, kind: conflict.kind, name: conflict.name });
         waitForClaim(reads, ws.id, ws.projectId, notice, conflict);
         reportLongParks(reads, ws, ask);
         found(ws.id, claimWait(reads, ws.projectId, conflict));
@@ -1130,6 +1128,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       halted = true;
       timer?.cancel();
       timer = null;
+      sweep?.stop();
     },
   };
 }

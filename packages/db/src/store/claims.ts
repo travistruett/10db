@@ -282,6 +282,16 @@ export function activeClaimsOf(
   return held;
 }
 
+/** The workstreams that hold an unreleased claim, each once, in one query. */
+export function workstreamsHoldingClaims(db: DbReader): WorkstreamId[] {
+  return db
+    .selectDistinct({ id: schema.claims.workstreamId })
+    .from(schema.claims)
+    .where(isNull(schema.claims.releasedAt))
+    .all()
+    .map((row) => row.id);
+}
+
 /** Every claim the workstream has held, released ones included: what a run that ended worked under. */
 export function claimsHeldBy(db: DbReader, workstreamId: WorkstreamId): ClaimRow[] {
   return db.select().from(schema.claims).where(eq(schema.claims.workstreamId, workstreamId)).all();

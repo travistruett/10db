@@ -23,12 +23,12 @@
 - A session of a separate copy's batch (builder, reviewer, takeover, on every start and resume) gets `TENDB_COPY_ID` from the batch's journal row through `copyIdForBatch` and `withCopyId`, never from the ambient environment. A copy batch whose row can't be read doesn't launch and fails with the error's reason. A copy's step checks run in the copy, and a batch's final check is the landing's gate, not the runner's.
 - A lane-branch run (`laneBranchOf(row)`, pinned by `laneBranchFor`) commits on its lane and
   is done once `landThenDone` lands it; a refused one fails as `landing_refused`. `claimedChanges`
-  counts a path held as the lane's tip has it as committed. A waiting or failed lane keeps its claims:
-  `lane-park.ts` `parkLane` commits a failed run's files on the lane, records kept work and claims, puts them back,
-  `putBackAtStart` restores as the retried run starts (`putBackFirst`), and releases the claims
-  (`decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`);
-  `releaseFailedLaneClaims` frees them sooner when a queued lane waits. It and `claimedChanges` skip
-  other lanes' commits (`pathsLanesCommitted`).
+  counts a path held as the lane's tip has it as committed. A waiting, failed or cancelled lane keeps its claims over
+  its files: `lane-park.ts` `parkLane` (the scheduler's park sweep, `scheduler/owed-park.ts`) commits them on the
+  lane, records kept work and claims, puts them back, and releases the claims; `putBackAtStart` restores as the
+  run starts (`putBackFirst`;
+  `decisions/2026-11-26-a-commit-directly-lane-commits-on-its-own-branch-until-its-gate-passes.md`).
+  `claimedChanges` skips other lanes' commits (`pathsLanesCommitted`).
 - The acceptance pass after the last gate is in `acceptance/AGENTS.md`.
 - A task has one failed card (`inbox/failed-card.ts`, fold key `failed:<taskId>`): `flagFailedRun`, which the runner and
   startup recovery call, folds a later run's failure into the open card. The card then speaks for that run: its body,

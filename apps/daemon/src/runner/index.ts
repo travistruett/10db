@@ -13,6 +13,13 @@ export {
   type StallRestartResult,
   type StopPassLane,
 } from './runner';
+export {
+  parkLane,
+  ParkReason,
+  type NeededClaim,
+  type OwedPark,
+  type ParkContext,
+} from './lane-park';
 export { startWait } from './start-wait';
 export { liveCheckCard, raiseBuilderCheck } from './builder-check';
 export { livePlanCard, planOf, raisePlanApproval } from './plan-approval';
@@ -21,5 +28,4 @@ export { endTurnSteps, finishEndedTurn, passOfWorkstream, queueUntaken } from '.
 export { raisePassCheck, raiseTurnFailed } from './pass-check';
 export { startTurnChecks, TURN_CHECK_TIMEOUT_MS, withTurnChecks } from './turn-checks';
 export { claimedChanges, handOverEdits, yieldClaimsWhileWaiting } from './claim-yield';
-export { releaseFailedLaneClaims, releaseReplacedLaneRun, subscribeLaneTakeOut } from './lane-park';
 export { fileFingerprint } from './start-dirt';

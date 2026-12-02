@@ -38,12 +38,17 @@
   that claim with its task's areas (`TickReads.parks`), so it launches only once the claim frees, holding it; the
   launch write calls `clearParks`, and a park past `CLAIM_PARK_REPORT_MS` (an hour) posts one Inbox line naming
   the runs and the claim.
-- A failed lane run does not keep claims a queued task needs. Before the launches, `freeFailedLaneClaims` takes
-  each queued run's claim conflict from `TickReads` and, when the holder is a failed run with no take-out running
-  (`opts.keptWork.isTakingOut`), releases its claims through `releaseFailedLaneClaims`, so the waiter launches on
-  that tick. A claim wait on a failed holder names the run and its open failed card (`TickReads.holderCard`,
-  `failedHolderWords`) and is not `endless`; with no card it stays endless
-  (`decisions/2026-12-02-a-failed-lane-run-gives-up-claims-a-queued-lane-waits-for.md`).
+- A lane run's claims cover its files in Your folder, so a lane run that is not running and holds claims owes a park
+  (`owed-park.ts` `owedPark`: database only; reasons failed, cancelled, prerequisite, claim_wait, yield, taken). After
+  each tick's launches the park sweep (`createParkSweep`) collects the holders waiting runs need (`awaitedClaims`
+  and this tick's claim conflicts) and starts `parkLane` for each owed run in the background under the task's
+  `keptWork.parking` gate, which holds the task's launches until the park ends. A `held` park keeps its claims and is
+  tried again after `PARK_RETRY_MS`; memory holds only parks in flight and that time. A lane holder is never
+  released by `freeAwaitedClaims` or `tryAcquire`; the sweep owes it `taken` or `yield`. A holder whose next action
+  is `verify` is skipped
+  (`decisions/2026-12-02-a-lane-holds-its-claims-while-its-work-is-in-the-folder.md`). A claim wait on a failed
+  holder names the run and its open failed card (`TickReads.holderCard`, `failedHolderWords`) and is not `endless`;
+  with no card it stays endless.
 - The missing-worktree and wrong-branch checks and the per-tick branch snapshot run for every queued batch that has a worktree, on any delivery, read from the batch; a pull-request project's shared batch is checked in the project folder as before. So a local project's separate copy never launches in Your folder.
 - A pass's page launches only while the pass's checkout (`passCheckout`: its copy, else Your folder) names the pass's branch; the tick's branch snapshot and the pass's folder card read that checkout.
 - A run whose last sessions ended before any prompt (`crashed:unsent`, `refused:unsent`) is held until `startWait` says (1, 5, then 15 minutes; `TickReads.startsAfter`); Run Next skips it. The runner requeues it without charging recovery attempts (`waitToStartAgain`). `decisions/2026-11-30-a-start-that-sent-no-prompt-waits-and-is-not-charged.md`.

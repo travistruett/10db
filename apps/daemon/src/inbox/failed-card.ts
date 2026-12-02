@@ -143,17 +143,6 @@ export function openFailedCardTitle(
 }
 
 /**
- * Adds a line to the task's open failed card after what it already says, once. Answers false when no
- * open card speaks for the run.
- */
-export function addToFailedCard(ctx: WriteContext, run: FailedRun, note: string): boolean {
-  const open = findOpenByFoldKey(ctx.tx, run.projectId, failedCardKey(run.taskId));
-  if (!open?.targets.some((t) => t.workstreamId === run.id)) return false;
-  if (!open.body.includes(note)) updateInboxItem(ctx, open.id, { body: `${open.body}\n\n${note}` });
-  return true;
-}
-
-/**
  * Says on the task's open failed card, after the run's own reason, what became of the run's work once
  * it failed. Each call replaces the last one's words. Answers false when no open card speaks for the
  * run, so the caller can say it another way.

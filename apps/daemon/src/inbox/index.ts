@@ -106,7 +106,6 @@ export {
 } from './trusted-writes';
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export {
-  addToFailedCard,
   flagFailedRun,
   noteOnFailedCard,
   openFailedCardTitle,

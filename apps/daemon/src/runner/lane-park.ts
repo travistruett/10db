@@ -1,17 +1,14 @@
-import { ClaimKind, EventType, WorkstreamId, WorkstreamState } from '@10db/contracts';
+import type { WorkstreamId } from '@10db/contracts';
+import { ClaimKind, WorkstreamState } from '@10db/contracts';
 import {
-  activeClaims,
   getProject,
   getTaskKeptWork,
   getTaskStartDirt,
   getWorkstreamRow,
-  latestWorkstreamOf,
-  listWorkstreamRows,
   releaseClaims,
   setTaskKeptWork,
   type DbReader,
   type WorkstreamRow,
-  type WriteContext,
 } from '@10db/db';
 import {
   folderOwners,
@@ -22,13 +19,11 @@ import {
   pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
-  type KeptWorkGate,
   type LaneBranch,
 } from '../delivery';
-import type { EventBus } from '../events';
 import { SecretHandling } from '../git';
 import { owningClaim } from '../guard';
-import { addToFailedCard, CardTier, noteOnFailedCard, postNotice } from '../inbox';
+import { CardTier, noteOnFailedCard, postNotice } from '../inbox';
 import { recordTaken } from '../mcp';
 import { withoutStartDirt } from './start-dirt';
 
@@ -82,50 +77,6 @@ export interface OwedPark {
 
 /** The task notice a park leaves when no failed card speaks for the run. */
 const parkKey = (row: WorkstreamRow): string => `lane-take-out:${row.taskId}`;
-
-/**
- * When a Your-folder run of a Commit Directly project fails, its work comes out of the folder, so a
- * later lane's gate never meets it: what it left uncommitted is committed on its lane branch, each
- * of its files goes back to the base's version, and the lane's tip becomes the task's kept work,
- * which a Retry or a new start puts back before its lane launches. The base never had any of it.
- *
- * The failed run keeps its claims until its park has its work out, so no lane starts on its
- * files meanwhile; a park that could not move them keeps the claims until the run is retried
- * or cancelled. A failed run still holding claims when this starts listening has a park to
- * finish (a restart cut it short, or recovery failed the run before this listened), and gets one.
- */
-export function subscribeLaneTakeOut(
-  bus: EventBus,
-  ctx: ParkContext,
-  gate: Pick<KeptWorkGate, 'takingOut'>,
-): () => void {
-  const db = ctx.state.db;
-  const owed = (row: WorkstreamRow): OwedPark | null =>
-    row.state === WorkstreamState.Failed && isLatest(db, row) && activeClaims(db, row.id).length > 0
-      ? { reason: ParkReason.Failed, takenBy: [] }
-      : null;
-  const queue = (failed: WorkstreamRow): void => {
-    // From the failure until the work is out, a Retry of the run waits: it never launches on files
-    // this job is still moving, and its start then puts the work back.
-    const done = gate.takingOut(failed.id);
-    void parkLane(ctx, failed.id, owed, new AbortController().signal).finally(done);
-  };
-  for (const row of listWorkstreamRows(db, { states: [WorkstreamState.Failed] })) {
-    if (laneBranchOf(row) !== null && owed(row) !== null) queue(row);
-  }
-  return bus.subscribe((event) => {
-    if (event.type !== EventType.WorkstreamChanged) return;
-    if (event.data['to'] !== WorkstreamState.Failed) return;
-    const id = WorkstreamId.safeParse(event.entityId);
-    if (!id.success) return;
-    const failed = getWorkstreamRow(db, id.data);
-    if (laneBranchOf(failed) !== null) queue(failed);
-  });
-}
-
-/** Whether `row` is its task's newest run, the one a park or a Retry acts on. */
-const isLatest = (db: DbReader, row: WorkstreamRow): boolean =>
-  latestWorkstreamOf(db, row.taskId)?.id === row.id;
 
 /**
  * Parks `id` on the project's Cut queue; resolves once claims are released or kept. `owed` is asked at the job's
@@ -204,58 +155,6 @@ async function parkWhenFree(
       'lane park finished',
     );
   }
-}
-
-/**
- * A new start of the task replaces its failed lane run, which a Retry would have continued: the
- * failed run lets go of the claims it kept because its work could not be taken out of Your folder
- * (or before its take-out's turn), so the new run and the tasks sharing its areas can start. A task
- * notice says where the replaced run's work may still be.
- */
-export function releaseReplacedLaneRun(w: WriteContext, id: WorkstreamId): void {
-  const row = getWorkstreamRow(w.tx, id);
-  const lane = laneBranchOf(row);
-  if (row.state !== WorkstreamState.Failed || lane === null) return;
-  if (releaseClaims(w, id) === 0) return;
-  postNotice(w, {
-    projectId: row.projectId,
-    tier: CardTier.Notice,
-    taskId: row.taskId,
-    key: parkKey(row),
-    tone: 'warning',
-    line: 'The replaced run’s files may still be in Your folder',
-    body: `A new run of this task starts in place of a failed one whose work was not taken out of Your folder. What the failed run committed is on branch ${lane.lane}; any of its files still in Your folder stay there, and the new run starts with them.`,
-  });
-}
-
-/**
- * A failed lane run whose take-out could not move its files, or has not run, keeps its claims; a
- * queued task that needs one of them gives them up here rather than wait for the builder to answer
- * the run's card. The card says so, with where the work is and that Retry takes the areas again.
- * Answers whether it released anything: it does nothing unless the run is still failed, is its
- * task's newest run and holds claims, so a Retry or a new start since the caller read it wins.
- */
-export function releaseFailedLaneClaims(
-  w: WriteContext,
-  id: WorkstreamId,
-  waiter: string,
-): boolean {
-  const row = getWorkstreamRow(w.tx, id);
-  const lane = laneBranchOf(row);
-  if (row.state !== WorkstreamState.Failed || lane === null || !isLatest(w.tx, row)) return false;
-  if (releaseClaims(w, id) === 0) return false;
-  const note = `10db gave up this run’s areas because “${waiter}” waits for them. Its files may still be in Your folder; what it committed is on branch ${lane.lane}. Retry takes the areas again and puts the work back.`;
-  if (!addToFailedCard(w, row, note))
-    postNotice(w, {
-      projectId: row.projectId,
-      tier: CardTier.Notice,
-      taskId: row.taskId,
-      key: `lane-claims-released:${row.taskId}`,
-      tone: 'warning',
-      line: 'The failed run gave up its areas to a waiting task',
-      body: note,
-    });
-  return true;
 }
 
 /** What one park did, and what its notice adds. */

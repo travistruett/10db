@@ -1636,7 +1636,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         patch: { currentSessionId: null },
         reason: 'cancelled by the builder',
       });
-      releaseClaims(ctx, id);
+      // A lane run's claims cover its files in Your folder: the scheduler's park puts them out, then releases.
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
       withdrawWaitCards(ctx, id);
     });
@@ -1674,8 +1675,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       reason,
     });
-    // A run on a lane branch keeps its claims until its work is out of Your folder
-    // (`subscribeLaneTakeOut`), so no lane starts on its files meanwhile.
+    // A run on a lane branch keeps its claims until its work is out of Your folder (the scheduler's
+    // park), so no lane starts on its files meanwhile.
     if (laneBranchOf(row) === null) releaseClaims(ctx, id);
     clearLease(ctx, id);
   }
@@ -3209,10 +3210,9 @@ export function createRunner(opts: RunnerOptions): Runner {
         reason: `waits for ${on}`,
       });
       // The prerequisite usually works in the same area, so a waiting run holds nothing or it could
-      // never start; the launch takes the claims again. This holds for a run on a lane branch too: its
-      // work stays on the lane, which lands on the base as it stands then, as for any run another
-      // task's work reached the base before.
-      releaseClaims(ctx, id);
+      // never start; the launch takes the claims again. A lane run keeps them over its files until
+      // the scheduler's park puts them out and releases.
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
     return true;
@@ -3220,9 +3220,10 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   /**
    * Whether the session that just handed off was parked on a claim another run holds (request_claim
-   * parks a wait that outlasts its slice). The run goes back to the queue holding nothing, so it opens
-   * no session while it waits and cannot hold a claim the other run asks for; the scheduler launches
-   * it once the claim frees, taking that claim with its task's areas.
+   * parks a wait that outlasts its slice). The run goes back to the queue and opens no session while it
+   * waits; a lane run keeps its claims until the scheduler's park puts its files out and releases them,
+   * so it cannot hold a claim the other run asks for. The scheduler launches it once the claim frees,
+   * taking that claim with its task's areas.
    */
   function parkedOnClaim(id: WorkstreamId, ctl: Control): boolean {
     const parks = parkedClaims(db, id);
@@ -3240,7 +3241,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         fence: ctl.fence,
         reason: `waits for ${on}`,
       });
-      releaseClaims(ctx, id);
+      if (laneBranchOf(getWorkstreamRow(ctx.tx, id)) === null) releaseClaims(ctx, id);
       clearLease(ctx, id);
     });
     return true;

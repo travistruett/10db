@@ -2040,11 +2040,14 @@ describe('runner', () => {
     engine = await createTestEngine(
       {
         Alpha: [[write('src/api/a.txt'), commit('op-edge-0001', ['src/api/a.txt']), turn]],
-        Beta: [[{ do: 'activity', summary: 'working' }, { do: 'hang' }]],
+        Beta: [[write('src/api/beta.txt'), { do: 'activity', summary: 'working' }, { do: 'hang' }]],
         Gamma: [[turn]],
       },
       { gateCommand: 'sleep 30' },
     );
+    // A cancelled lane run keeps its claims over its files until its park has put them out.
+    const released = (id: WorkstreamId) =>
+      waitFor(() => activeClaims(engine.store.db, id).length === 0);
 
     // A cancel that arrives before the session starts.
     const before = engine.addTask('Alpha').workstream;
@@ -2052,7 +2055,7 @@ describe('runner', () => {
     await engine.runner.cancel(before.id);
     expect(ws(before.id).state).toBe('CANCELLED');
     expect(engine.adapter.prompts).toEqual([]);
-    expect(activeClaims(engine.store.db, before.id)).toEqual([]);
+    await released(before.id);
 
     // A cancel while the session runs.
     const running = engine.addTask('Beta').workstream;
@@ -2060,9 +2063,15 @@ describe('runner', () => {
     await waitFor(
       () => listSessions(engine.store.db, running.id)[0]?.providerSessionId ?? undefined,
     );
+    await waitFor(() => existsSync(join(engine.repoPath, 'src/api/beta.txt')));
     await engine.runner.cancel(running.id);
     expect(ws(running.id).state).toBe('CANCELLED');
-    expect(activeClaims(engine.store.db, running.id)).toEqual([]);
+    await released(running.id);
+    // Its file left the folder for its lane, and its task's kept work records it.
+    expect(existsSync(join(engine.repoPath, 'src/api/beta.txt'))).toBe(false);
+    expect(getTaskKeptWork(engine.store.db, ws(running.id).taskId)?.claims).toEqual([
+      { kind: 'area', name: 'api' },
+    ]);
 
     // A cancel while the gate runs kills it.
     const verifying = engine.addTask('Gamma').workstream;
@@ -2073,6 +2082,87 @@ describe('runner', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(ws(verifying.id).state).toBe('CANCELLED');
     expect(listEvidence(engine.store.db, verifying.id)).toEqual([]);
+  });
+
+  // Value: protects=a waiting lane's files never sit in Your folder under another run's claim; fails_when=a
+  // release site lets a lane's claims go without first putting its files on its lane; why_new=escaped bug
+  // (Ampsio 6f94f95c, AMP-144, 2026-12-02): a lane waiting on a claim gave up its area and its files stayed,
+  // so the next lane's gate failed on them; no_claim=the live deadlock yield.
+  it('a lane waiting on a claim has its files put on its lane before another run takes its area, and its restart puts them back', async () => {
+    const ask = (opId: string, name: string) => ({
+      do: 'mcp' as const,
+      tool: 'request_claim',
+      args: { opId, kind: 'area', name, reason: `needs ${name}` },
+    });
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [
+            write('src/api/a.txt'),
+            commit('op-wait-0001', ['src/api/a.txt']),
+            write('src/api/b.txt'),
+            ask('op-wait-ui', 'ui'),
+            {
+              do: 'mcp',
+              tool: 'write_handoff',
+              args: handoffArgs('op-wait-handoff', 'Finish the ui change'),
+            },
+            turn,
+          ],
+          [{ do: 'await_signal', name: 'alpha-back' }, turn],
+        ],
+        Beta: [
+          [
+            { do: 'await_signal', name: 'alpha-parked' },
+            ask('op-beta-api', 'api'),
+            write('src/api/c.txt'),
+            commit('op-wait-0002', ['src/api/c.txt']),
+            turn,
+          ],
+        ],
+      },
+      {},
+      {},
+      { claims: { sliceMs: 200, pollMs: 10 } },
+    );
+    const repoGit = (...args: string[]) =>
+      execFileSync('git', ['-C', engine.repoPath, ...args], {
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    const inFolder = (path: string): boolean => existsSync(join(engine.repoPath, path));
+    const alpha = engine.addTask('Alpha', ['api']);
+    const beta = engine.addTask('Beta', ['ui']);
+    engine.launch(beta.workstream.id);
+    engine.launch(alpha.workstream.id);
+    await waitFor(
+      () =>
+        ws(alpha.workstream.id).state === 'QUEUED' && !engine.runner.isRunning(alpha.workstream.id),
+    );
+
+    // The run stopped, so the scheduler's sweep (the engine runs it as the lane frees) parks it.
+    await waitFor(() => activeClaims(engine.store.db, alpha.workstream.id).length === 0);
+
+    // Both files are on its lane, out of the folder; the kept work records the claim that owns them.
+    const lane = `10db/lane/${alpha.workstream.id.slice(-8)}`;
+    expect(repoGit('ls-tree', '-r', '--name-only', lane)).toContain('src/api/b.txt');
+    expect([inFolder('src/api/a.txt'), inFolder('src/api/b.txt')]).toEqual([false, false]);
+    expect(getTaskKeptWork(engine.store.db, alpha.task.id)?.claims).toEqual([
+      { kind: 'area', name: 'api' },
+    ]);
+    expect(activeClaims(engine.store.db, alpha.workstream.id)).toEqual([]);
+
+    // The other run takes the area and its step ends clean: it was never charged for the files.
+    engine.adapter.signal('alpha-parked');
+    await waitFor(() => ws(beta.workstream.id).state === 'DONE');
+    expect(listSessions(engine.store.db, beta.workstream.id)).toHaveLength(1);
+
+    // The restart puts both files back before its session begins.
+    engine.launch(alpha.workstream.id);
+    await waitFor(() => listSessions(engine.store.db, alpha.workstream.id).length === 2);
+    await waitFor(() => inFolder('src/api/a.txt') && inFolder('src/api/b.txt'));
+    engine.adapter.signal('alpha-back');
+    await engine.runner.cancel(alpha.workstream.id);
   });
 
   describe('while a first launch waits for its before picture', () => {
