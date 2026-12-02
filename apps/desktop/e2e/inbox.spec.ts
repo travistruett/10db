@@ -704,7 +704,8 @@ test('a shared folder holding two tasks is one card with their lines and the req
   // The request for a copy is counted, with its reason, and made no task or card of its own.
   await expect(page.getByText('needs a pinned checkout to run the e2e suite')).toBeVisible();
   // The recommended answer is the first button, and answering it takes the builder to the setting.
-  const first = page.getByRole('radio').first();
+  // Scoped to the answers: the Open and Done filter above the list is a radio group too.
+  const first = page.getByRole('radiogroup', { name: 'Answer' }).getByRole('radio').first();
   await expect(first).toHaveAccessibleName(/Open Settings › Workspace/);
   await first.click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
