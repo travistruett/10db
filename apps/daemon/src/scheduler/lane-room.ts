@@ -20,7 +20,8 @@ export interface LaneAsk {
  * cap and its account's limit. A pass's lanes are left out of their project's `maxLanes` and held to
  * the pass's page cap instead; any other lane is held to its project's `maxLanes`. Work the builder
  * watches in the UI Workbench takes one lane over the daemon-wide cap per pass, so it never waits on
- * background runs: a pass's copy setup, or the first lane of a pass with none running.
+ * background runs: a pass's copy setup, or the first lane of a pass with none running. A copy setup is
+ * a lane of the pass's copy, so like the pass's own lanes it is left out of its project's `maxLanes`.
  */
 export function roomForLane(counts: LaneCounts, ask: LaneAsk): boolean {
   const watched =
@@ -29,5 +30,6 @@ export function roomForLane(counts: LaneCounts, ask: LaneAsk): boolean {
   if (counts.global >= ask.global && !watched) return false;
   if ((counts.byAccount.get(ask.accountId) ?? 0) >= ask.accountCap) return false;
   if (ask.pass !== null) return (counts.byPass.get(ask.pass.id) ?? 0) < ask.pass.pageCap;
+  if ((ask.setsUp ?? null) !== null) return true;
   return (counts.byProject.get(ask.projectId) ?? 0) < ask.maxLanes;
 }

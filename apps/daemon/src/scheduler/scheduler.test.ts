@@ -1413,10 +1413,15 @@ describe('UI Workbench passes', () => {
   });
 
   it("starts a pass's copy setup at the daemon-wide cap, ahead of background work queued earlier", async () => {
-    const running = queue();
-    expect(await scheduler({ global: 1 }).tick()).toBe(1);
-    const background = queue();
-    const project = seedProject(store, { delivery: 'pull_request', areas: PAGES });
+    // The project's one lane and the Mac's one lane are both taken by its own background run.
+    const project = seedProject(store, {
+      delivery: 'pull_request',
+      areas: [...PAGES, { name: 'jobs', globs: ['jobs/**'] }],
+      maxLanes: 1,
+    });
+    const running = add(project, ['jobs']);
+    moveWorkstream(running.workstream.id, 'STARTING');
+    const background = add(project, ['jobs']);
     const { pass, batch } = openPass(project);
     // The setup runs in the pass's copy, on the pass's branch.
     const copy = tempDir('copy');
@@ -1436,9 +1441,9 @@ describe('UI Workbench passes', () => {
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
       });
     });
-    // The one lane is taken: the setup the builder waits on starts over the cap, the background run waits.
+    // The setup the builder waits on starts over both caps; the background run waits.
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
-    expect(launched.map((l) => l.id)).toEqual([running.workstream.id, setup.id]);
+    expect(launched.map((l) => l.id)).toEqual([setup.id]);
     expect(launched.map((l) => l.id)).not.toContain(background.workstream.id);
   });
 

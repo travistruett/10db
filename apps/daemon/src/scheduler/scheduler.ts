@@ -666,13 +666,14 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
           : (byPass.get(ask.pass.id) ?? 0);
       waitForSession(ws.id, working);
     };
-    // Work the builder is watching in the UI Workbench, a pass's pages and its copy's setup, goes first:
-    // a freed lane goes to it before the background queue, however long that queue is.
+    // Work the builder is watching in the UI Workbench, a pass's pages and its copy's setup, goes first
+    // after what the builder sent with Run Next: a freed lane goes to it before the background queue.
     const watched = (ws: WorkstreamRow): number => {
       const task = reads.task(ws.taskId);
       return reads.passOf(task) !== undefined || task.setsUpPass !== null ? 0 : 1;
     };
-    const line = reads.runs.toSorted((a, b) => watched(a) - watched(b) || queueOrder(a, b));
+    const rank = (ws: WorkstreamRow): number => (ws.runNextAt !== null ? 0 : 1 + watched(ws));
+    const line = reads.runs.toSorted((a, b) => rank(a) - rank(b) || queueOrder(a, b));
     // Open passes whose page this tick held for Your folder being off the pass's branch.
     const folderHeld = new Set<PassId>();
     for (const ws of line) {
@@ -788,7 +789,11 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       let needsRoom = false;
       if (!overCaps && !room) {
         // A project's own limit is never freed by a warm session, which it does not count.
-        if (inPass === null && (byProject.get(project.id) ?? 0) >= project.maxLanes) {
+        if (
+          inPass === null &&
+          task.setsUpPass === null &&
+          (byProject.get(project.id) ?? 0) >= project.maxLanes
+        ) {
           found(ws.id, queueWait.lane());
           continue;
         }
