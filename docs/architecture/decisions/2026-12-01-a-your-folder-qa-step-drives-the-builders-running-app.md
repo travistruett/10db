@@ -1,0 +1,69 @@
+# A QA step in the builder's folder drives their running app, signed in as the dev-login user
+
+- **Date:** 2026-12-01
+- **Amends:** `decisions/2026-12-01-frontend-work-gets-an-agent-browser-qa-step.md`. Its lane browser reached
+  only servers the lane started, so a QA step with no copy app command checked by reading. A QA step in the
+  builder's folder now also reaches the project's app address, signed in.
+
+## Decision
+
+- **Reach.** A QA step whose session's checkout is the project's own folder (`repoPath`) may reach the project's
+  `appUrl` port, besides the servers its lane started, when `appUrl` is a loopback address the lane browser
+  accepts (`localhost`, `127.0.0.1` or `[::1]`). This holds whoever started that server. The port is still
+  refused in these cases:
+  - it is the daemon's or a lane proxy's port;
+  - nothing listens on it;
+  - no listener is on loopback;
+  - the process that accepts the probe connection is not one of the `lsof` listeners.
+
+  Nothing else gains reach. Implement and Review steps, copies (with or without a copy app command), worktrees
+  and pass sessions keep the rules they had. In code: `lane-browser/builder-app.ts` (`builderAppFor`),
+  `LaneBrowserSession.builderApp`, and the builder-app rule in `portVerdict` (`lane-reach.ts`).
+
+- **Sign-in.** At that session's browser launch, the daemon seeds the browser context with the project's
+  pictures storage state (`browser/<project id>/state.json`). When none is kept, it runs the pictures dev login
+  first, once per project at a time, after bringing the dev stack up (`Pictures.laneSignIn`). A sign-in still
+  running after a second answers the call "10db is signing the browser in; try again in a minute". A failed one
+  launches the browser unsigned, and the note gives only the status line's fixed problem. The dev login's
+  output, its address and the state never reach a log, a note or a model. A project with no dev login command
+  launches unsigned.
+- **Brief.** That QA step is told three things:
+  - the builder's running app at `appUrl` serves this task's change, and it must not start or restart the app;
+  - it is signed in as the project's dev-login test user (or that there is no dev login);
+  - it makes synthetic data with made-up names through the app's pages, and a criterion naming a persona the
+    test user can't act as goes under "Not verified here", with why. Persona switching is a later task.
+- **Accepted cost.** QA writes synthetic data into the builder's local dev database, inside the dev-login tenant
+  pictures already use, and several QA lanes share that user. The dev stack is local, not live, so no hard limit
+  is crossed (`decisions/2026-11-12-10db-trusts-the-developer-and-contains-the-agent.md`).
+
+## Providers
+
+| Account                   | Behaviour                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| Claude plan               | Reach, sign-in and brief as above.                                                         |
+| Claude via Bedrock or key | The same: the reach rule, the sign-in and the seeded browser are daemon-side.              |
+| Codex (ChatGPT plan)      | The same browser tools over the same MCP server, with the same brief and the same seeding. |
+
+## Why
+
+Our two main projects could not be driven by QA.
+
+- Ampsio's tasks run in the builder's folder, and the project has no copy app command. Its app is a Compose
+  stack whose source is bind-mounted, so the running app at `http://localhost:8800` already serves a
+  Your-folder lane's edits. The lane browser refused it, because the lane did not start it.
+- Ampsio signs in through WorkOS, which a browser limited to loopback can't complete. Pictures already sign in
+  daemon-side with the project's dev login, so QA reuses that.
+
+The reach added is the one address the builder named as their app. The browser can't load anything beyond it.
+
+Turned down:
+
+- **A `browser_sign_in` tool.** It needs a contract and tool change on every provider. Seeding at launch needs
+  neither, and the model never handles the sign-in.
+- **Keying on "the task has no copy".** A worktree-mode task has no copy either, and the builder's app does not
+  serve its change.
+- **Letting the lane reach the daemon for 10db's own UI**, as pictures do with the read-only dev UI token. It is
+  its own decision. Until it is made, 10db's QA reaches `:1420`, finds the UI without its daemon, and lists those
+  criteria under "Not verified here".
+- **Giving a Your-folder QA step the copy app command.** It would start a second stack on names every such lane
+  shares, beside the builder's own.
