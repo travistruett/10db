@@ -15,7 +15,18 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Accordion, Anchor, Badge, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
+import {
+  Accordion,
+  Anchor,
+  Badge,
+  Button,
+  Code,
+  Group,
+  Kbd,
+  Radio,
+  Stack,
+  Text,
+} from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, RefObject } from 'react';
@@ -347,6 +358,8 @@ export function InboxCard({
   const attachTo = attachTaskOf(item);
   const link = cardLink(item);
   const opens = cardOpens(item);
+  // A report is what its card is for, so reading it is a button in the bar, and what it holds is a line of its own.
+  const report = opens?.to === 'radar_report' ? opens : null;
   // A card that closes itself when its cause clears is never dismissed, so with no answer to send it has no button.
   const closesItself = item.detail?.[CARD_CLOSES_ITSELF] === true;
   // Parking the task stops the run and records nothing, so the control goes while that is chosen.
@@ -414,7 +427,12 @@ export function InboxCard({
             Open Integrations
           </Anchor>
         )}
-        {opens === null ? null : <CardOpensLink opens={opens} />}
+        {opens === null || report !== null ? null : <CardOpensLink opens={opens} />}
+        {report?.counts === undefined ? null : (
+          <Text size="sm" c="dimmed">
+            {report.counts}
+          </Text>
+        )}
         <RouteLineRow item={item} people={people} mode={mode} />
         <SentNotice item={item} />
         {mode === StakeholderMode.Copy ? (
@@ -490,6 +508,16 @@ export function InboxCard({
             <OpenTaskLink taskId={taskOfCard} projectId={item.projectId} asButton />
           ),
           link === null ? null : <ExternalLink url={link} label="Open on GitHub" asButton />,
+          report === null ? null : (
+            <Button
+              variant="default"
+              renderRoot={(props) => (
+                <Link {...props} to="/radar/runs/$runId" params={{ runId: report.runId }} />
+              )}
+            >
+              {report.label}
+            </Button>
+          ),
         ]}
         error={error ?? batch.error}
         decision={

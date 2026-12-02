@@ -1,5 +1,5 @@
 import { CARD_OPENS, CardOpens, type InboxItemDto } from '@10db/contracts';
-import { Anchor, Button, Group, Text } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { isSettingsSectionKey } from '../settings/sections';
@@ -33,25 +33,16 @@ export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
         {opens.label}
       </Anchor>
     );
-  // A report is what its card is for, so reading it is the card's button, with what it holds beside it.
   if (opens.to === 'radar_report')
     return (
-      <Group gap="sm">
-        <Button
-          size="xs"
-          variant="light"
-          renderRoot={(props) => (
-            <Link {...props} to="/radar/runs/$runId" params={{ runId: opens.runId }} />
-          )}
-        >
-          {opens.label}
-        </Button>
-        {opens.counts === undefined ? null : (
-          <Text size="sm" c="dimmed">
-            {opens.counts}
-          </Text>
+      <Anchor
+        size="sm"
+        renderRoot={(props) => (
+          <Link {...props} to="/radar/runs/$runId" params={{ runId: opens.runId }} />
         )}
-      </Group>
+      >
+        {opens.label}
+      </Anchor>
     );
   return (
     <Anchor
