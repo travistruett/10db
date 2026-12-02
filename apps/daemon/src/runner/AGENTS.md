@@ -50,4 +50,3 @@
   reads a stop reason handles `stalled`: add a new reason to each, `leavesStateAlone` included.
 - `handoff-measures.ts`: measures no lane reads. Its peak, arm and crossing writes and the re-orientation rule are
   in `docs/architecture/db-storage.md`, "Handoff measures".
-- `rereadAcceptance(id)`: reads a landed loop run's acceptance again, with four outcomes (`read`, `not_ready`, `unreachable`, `not_needed`). It reads the run's own ranges from `baseHead` to the newest commit its evidence names, not the lane branch tip, which may be gone after landing, and falls back to the project's checkout when the batch worktree is gone. It records one Acceptance row and never changes the run's state. A read that leaves a provable criterion unread is `not_ready`, not recorded.
