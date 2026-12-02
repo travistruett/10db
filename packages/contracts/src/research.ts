@@ -280,7 +280,7 @@ export const ResearchRunDetailDto = z.strictObject({
 });
 export type ResearchRunDetailDto = z.infer<typeof ResearchRunDetailDto>;
 
-/** `GET /radar/runs`: newest first. */
+/** `GET /radar/runs`: newest first, archived one-off checks left out. */
 export const ResearchRunListDto = z.strictObject({ runs: z.array(ResearchRunDto) });
 export type ResearchRunListDto = z.infer<typeof ResearchRunListDto>;
 

@@ -263,7 +263,10 @@ function LoadedReport({
                                 onError: (error) => {
                                   notifications.show({
                                     color: 'red',
-                                    title: 'Couldn’t update the report',
+                                    title:
+                                      run.archivedAt === null
+                                        ? 'Couldn’t archive the report'
+                                        : 'Couldn’t unarchive the report',
                                     message: error.message,
                                   });
                                 },
