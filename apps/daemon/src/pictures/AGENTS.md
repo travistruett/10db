@@ -14,7 +14,10 @@
   forwards only the app's origin and a `CONNECT` to its host and port (`origin-guard.ts`, `proxyAllows`), and,
   for a shot of 10db's own dev UI, reads of the daemon's exact origin (`decisions/2026-11-12-the-pictures-browser-reads-the-daemon-for-10dbs-own-ui.md`);
   Playwright's routing (`requestAllowed`) is a first check only, because it never sees a redirect's next hop.
-  `shotOutcome` and `OVERLAY_SELECTORS` are pure. `src/pictures/browser.live.test.ts` runs the real headless
+  `shotOutcome` and `OVERLAY_SELECTORS` are pure. A load notes the first of the page's own data requests (fetch
+  or XHR on the app's origin) that answers 500 or more, by status and path, never its query; such a page shows the
+  app's error, not its pages, so `shotOutcome` fails it ("the app's /api/x answered 500") and it is never paired
+  or posted. `src/pictures/browser.live.test.ts` runs the real headless
   shell behind `TENDB_LIVE_BROWSER=1`, never in CI; a bump of `BROWSER_PIN` or `playwright-core` passes it first.
 - `pictures/`'s service (Workbench spec §10-§13): `startPictures` (`pictures.ts`) starts after recovery and drives
   one capture queue (`capture-queue.ts`, a pure step over §3.2 of the plan: one load at a time; a newer turn

@@ -128,6 +128,7 @@ import {
 } from './picture-routes';
 import { judgePreview, routeLoad, type RouteShot } from './preview-marks';
 import {
+  devLoginAt,
   signIn,
   SignInStep,
   sweepLoginLogs,
@@ -464,6 +465,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   const appUrls = new Map<ProjectId, AppUrl | null>();
   const devLogins = new Map<ProjectId, string | null>();
   const copyApps = new Map<ProjectId, string | null>();
+  const copyLogins = new Map<ProjectId, string | null>();
   const passStates = new Map<PassId, PassState>();
   /** A rehearsal's waiter by its request: answered or noted exactly once. */
   interface StoryWaiter {
@@ -1394,7 +1396,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       else
         deps.signInReporter.failed(
           project.id,
-          result.step === SignInStep.Setup ? null : project.devLoginCommand,
+          // The command that ran: at a copy, the copy's own dev login when the project has one.
+          result.step === SignInStep.Setup ? null : devLoginAt(project, site?.copy != null),
           result,
           at,
         );
@@ -2257,16 +2260,19 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const was = appUrls.get(projectId) ?? null;
     const loginWas = devLogins.get(projectId) ?? null;
     const copyAppWas = copyApps.get(projectId) ?? null;
+    const copyLoginWas = copyLogins.get(projectId) ?? null;
     appUrls.set(projectId, project.appUrl);
     devLogins.set(projectId, project.devLoginCommand);
     copyApps.set(projectId, project.copyAppCommand);
+    copyLogins.set(projectId, project.copyDevLoginCommand);
     // A QA lane's login still running is for the old address or command: it writes nothing back.
     if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
       laneRuns.get(projectId)?.abort.abort();
     }
     // A sign-in kept for another address or another dev login is not this one's; a copy's sign-in is
     // not either once its app may be served elsewhere.
-    if (copyAppWas !== project.copyAppCommand) forgetStorageState(deps.dataDir, projectId);
+    if (copyAppWas !== project.copyAppCommand || copyLoginWas !== project.copyDevLoginCommand)
+      forgetStorageState(deps.dataDir, projectId);
     if (was !== project.appUrl || loginWas !== project.devLoginCommand) {
       forgetStorageState(deps.dataDir, projectId);
       // The new address or command is checked at once, not when a picture is wanted.
@@ -2388,6 +2394,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     appUrls.set(project.id, project.appUrl);
     devLogins.set(project.id, project.devLoginCommand);
     copyApps.set(project.id, project.copyAppCommand);
+    copyLogins.set(project.id, project.copyDevLoginCommand);
   }
   if (projects.some((p) => p.archivedAt === null && p.appUrl !== null)) prepareBrowser();
   syncBrowser();

@@ -44,6 +44,7 @@ export function projectDto(overrides: Partial<ProjectDto> = {}): ProjectDto {
     localCopies: false,
     copyTeardownCommand: null,
     copyAppCommand: null,
+    copyDevLoginCommand: null,
     handoffPct: 40,
     nudgePct: 50,
     humanWaitMinutes: 10,

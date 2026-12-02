@@ -11,7 +11,15 @@ import {
 // A pass's copy app is healthy only when the dev login signs in there and the first page route still
 // loads signed in: an app that answers but sends the builder to a sign-in has no database behind it.
 
-export type SignedInLoad = 'stays' | 'lands_on_sign_in' | 'unchecked';
+/** What signing in at a copy's own app and loading a page there found. */
+export type SignedInLoad =
+  | { readonly outcome: 'stays' }
+  | { readonly outcome: 'unchecked' }
+  /** The dev login or the browser could not sign in there, or the page landed elsewhere: `problem` says which. */
+  | { readonly outcome: 'lands_on_sign_in'; readonly problem: string };
+
+/** The words for a signed-in page that loaded somewhere else, as a sign-in page does. */
+const LANDED_ELSEWHERE = 'the signed-in browser was sent away from the first page, as to a sign-in';
 
 export interface SignedInLoadDeps {
   readonly signIn: SignInDeps;
@@ -19,24 +27,29 @@ export interface SignedInLoadDeps {
   readonly project: (projectId: ProjectId) => SignInProject & Pick<ProjectDto, 'screens'>;
 }
 
-/**
- * Signs the pictures browser in at the copy's own site, with the dev login run in the copy under its
- * id, and loads `route` there. `stays`: the page loaded. `lands_on_sign_in`: the dev login or the
- * browser could not sign in, or the page landed elsewhere. `unchecked`: nothing could be said.
- */
-export function createSignedInLoad(
-  deps: SignedInLoadDeps,
-): (
+/** Signs in at a copy's own app and loads a page there; `copyDevLoginCommand` stands in for the project's. */
+export type SignedInLoadAt = (
   projectId: ProjectId,
   site: PictureSite,
   route: string,
   signal: AbortSignal,
-) => Promise<SignedInLoad> {
-  return async (projectId, site, route, signal) => {
-    const project = deps.project(projectId);
+  copyDevLoginCommand?: string,
+) => Promise<SignedInLoad>;
+
+/**
+ * Signs the pictures browser in at the copy's own site, with the copy's dev login run in the copy under
+ * its id, and loads `route` there. A copy dev login not saved yet is run in place of the project's.
+ */
+export function createSignedInLoad(deps: SignedInLoadDeps): SignedInLoadAt {
+  return async (projectId, site, route, signal, copyDevLoginCommand) => {
+    const saved = deps.project(projectId);
+    const project = copyDevLoginCommand === undefined ? saved : { ...saved, copyDevLoginCommand };
     const result = await signIn(deps.signIn, project, signal, site);
-    if (signal.aborted) return 'unchecked';
-    if (!result.ok) return result.step === SignInStep.Setup ? 'unchecked' : 'lands_on_sign_in';
+    if (signal.aborted) return { outcome: 'unchecked' };
+    if (!result.ok)
+      return result.step === SignInStep.Setup
+        ? { outcome: 'unchecked' }
+        : { outcome: 'lands_on_sign_in', problem: result.problem };
     const [viewport] = project.screens.viewports;
     const [theme] = project.screens.themes;
     const shot = await deps.camera.shoot({
@@ -48,8 +61,10 @@ export function createSignedInLoad(
       devUi: null,
       signal,
     });
-    if (shot.outcome === ShotOutcome.Clean) return 'stays';
-    return shot.outcome === ShotOutcome.Elsewhere ? 'lands_on_sign_in' : 'unchecked';
+    if (shot.outcome === ShotOutcome.Clean) return { outcome: 'stays' };
+    return shot.outcome === ShotOutcome.Elsewhere
+      ? { outcome: 'lands_on_sign_in', problem: LANDED_ELSEWHERE }
+      : { outcome: 'unchecked' };
   };
 }
 

@@ -335,14 +335,16 @@ const radarNewTopicRoute = createRoute({
 const radarTopicRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/radar/topics/$topicId',
-  // `starter` is the template a draft was made from, for its header; `help` opens Help Me Draft.
+  // `starter` is the template a draft was made from, for its header, and `recommended` says it came from a
+  // recommendation; `help` opens Help Me Draft.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { task?: TaskId; starter?: TopicStarterId; help?: 1 } => {
+  ): { task?: TaskId; starter?: TopicStarterId; recommended?: 1; help?: 1 } => {
     const starter = Object.values(TopicStarterId).find((id) => id === search['starter']);
     return {
       ...radarSearch(search),
       ...(starter === undefined ? {} : { starter }),
+      ...(search['recommended'] === 1 ? { recommended: 1 as const } : {}),
       ...(search['help'] === 1 ? { help: 1 as const } : {}),
     };
   },

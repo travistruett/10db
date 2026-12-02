@@ -153,44 +153,67 @@ async function load(
   const startedAt = Date.now();
   const left = (cap: number): number =>
     Math.max(1, Math.min(cap, budgetMs - (Date.now() - startedAt)));
-  let status: number | null;
+  // The page's own data requests that fail on the server while it loads: its error shows, not the app.
+  let dataError: PageLoad['dataError'] = null;
+  const appOrigin = new URL(url).origin;
+  const onResponse = (response: Response): void => {
+    if (dataError !== null || response.status() < 500) return;
+    const kind = response.request().resourceType();
+    if (kind !== 'fetch' && kind !== 'xhr') return;
+    const at = new URL(response.url());
+    // The path only: a query may carry what must not be kept.
+    if (at.origin === appOrigin) dataError = { status: response.status(), path: at.pathname };
+  };
+  page.on('response', onResponse);
   try {
-    const response = await page.goto(url, { waitUntil: 'load', timeout: left(LOAD_TIMEOUT_MS) });
-    if (unanswered(response)) {
+    return await loadWatched();
+  } finally {
+    page.off('response', onResponse);
+  }
+
+  async function loadWatched(): Promise<PageLoad> {
+    let status: number | null;
+    try {
+      const response = await page.goto(url, { waitUntil: 'load', timeout: left(LOAD_TIMEOUT_MS) });
+      if (unanswered(response)) {
+        return {
+          error: APP_DID_NOT_ANSWER,
+          landedUrl: null,
+          status: null,
+          overlayText: null,
+          unanswered: true,
+          dataError: null,
+        };
+      }
+      status = response?.status() ?? null;
+    } catch (error) {
       return {
-        error: APP_DID_NOT_ANSWER,
+        error: loadFailure(error),
         landedUrl: null,
         status: null,
         overlayText: null,
-        unanswered: true,
+        unanswered: false,
+        dataError: null,
       };
     }
-    status = response?.status() ?? null;
-  } catch (error) {
+    await page
+      .waitForLoadState('networkidle', { timeout: left(SETTLE_TIMEOUT_MS) })
+      .catch(() => undefined);
+    await page
+      // An expression, since the daemon is typed without the DOM.
+      .waitForFunction("document.fonts.status === 'loaded'", undefined, {
+        timeout: left(SETTLE_TIMEOUT_MS),
+      })
+      .catch(() => undefined);
     return {
-      error: loadFailure(error),
-      landedUrl: null,
-      status: null,
-      overlayText: null,
+      error: null,
+      landedUrl: page.url(),
+      status,
+      overlayText: await overlayOn(page),
       unanswered: false,
+      dataError,
     };
   }
-  await page
-    .waitForLoadState('networkidle', { timeout: left(SETTLE_TIMEOUT_MS) })
-    .catch(() => undefined);
-  await page
-    // An expression, since the daemon is typed without the DOM.
-    .waitForFunction("document.fonts.status === 'loaded'", undefined, {
-      timeout: left(SETTLE_TIMEOUT_MS),
-    })
-    .catch(() => undefined);
-  return {
-    error: null,
-    landedUrl: page.url(),
-    status,
-    overlayText: await overlayOn(page),
-    unanswered: false,
-  };
 }
 
 /** Feeds the page's fetch and XHR answers and failures to `calls`; scripts, images and the like are not the app's data. */
