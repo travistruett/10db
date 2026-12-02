@@ -9,7 +9,7 @@ import {
   projectCauseKey,
 } from './project-cause';
 
-export interface CauseAnswers {
+interface CauseAnswers {
   /**
    * Acts on an answer to a project's cause card in the answer's own write: every answer closes the cause (a
    * fault that persists reopens it, unpushed, within a day). Answers the work to do once the answer is

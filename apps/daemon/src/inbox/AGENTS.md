@@ -190,7 +190,8 @@
   rebuilds title, body and "Holding up" from the detail, which keeps `causeSymptoms`, `activityAt`,
   `workspaceAsks` and `claimWrites`. Only `gate-held:` lines count as tasks. `closeCause` is the one close
   (sweep, answer, workspace setting change) and remembers `cause_closed.<key>`: a reopen within 24 hours sets
-  `noPush`. The runner's hold timer is in memory, so a restart starts the 15 minutes again.
+  `noPush`. The runner's hold timer is in memory, so a restart starts the 15 minutes again. Run Gate Again
+  (`Runner.releaseHeldGates`) maps a held gate's abort to settled only after the cancel check, so a stop wins.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }` (`flagFailedRun`, from the
   run's `batchId`), and `resolveOverBatchCards` (`delivery/stale-cards.ts`, at start and on every `batch.updated`)
   closes it once the batch's pull request merged, or the batch is closed or abandoned.
