@@ -30,16 +30,18 @@ import { draftKey, useSessionDraft } from '../sessions/session-drafts';
 /** The conversation's first line: 10db's own setup message, which the builder did not write. */
 const SETUP_FIRST_LINE = 'New Topic draft';
 
-const INTRO = (
-  <Box px="md" pt="md">
-    <Text size="sm" c="var(--mantine-color-bright)">
-      Ask for suggestions: measures, files to read first, sources or a rhythm.
-    </Text>
-    <Text size="xs" c="dimmed" mt={6}>
-      Claude proposes in its reply and writes a field into the form only after you agree.
-    </Text>
-  </Box>
-);
+function Intro({ assistant }: { readonly assistant: string }) {
+  return (
+    <Box px="md" pt="md">
+      <Text size="sm" c="var(--mantine-color-bright)">
+        Ask for suggestions: measures, files to read first, sources or a rhythm.
+      </Text>
+      <Text size="xs" c="dimmed" mt={6}>
+        {assistant} proposes in its reply and writes a field into the form only after you agree.
+      </Text>
+    </Box>
+  );
+}
 
 const WORKING_STATES: ReadonlySet<string> = new Set([
   'starting',
@@ -58,7 +60,13 @@ function ownItem(item: ConversationItemDto): ConversationEntry | null | undefine
  * New Topic's optional conversation: the agent suggests, the builder agrees, and an agreed field is written into
  * the form. It is a Plan-style chat in the draft's first project, drawn without the session's own bar.
  */
-export function TopicConversation({ chat }: { readonly chat: ChatDto }) {
+export function TopicConversation({
+  chat,
+  assistant,
+}: {
+  readonly chat: ChatDto;
+  readonly assistant: string;
+}) {
   const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const { items, loading } = useConversationItemsState(chat.conversationId);
   const live = useConversationLive(chat.conversationId);
@@ -145,10 +153,10 @@ export function TopicConversation({ chat }: { readonly chat: ChatDto }) {
                   ? phase
                   : {
                       ...phase,
-                      placeholder: 'Ask Claude about this topic',
+                      placeholder: `Ask ${assistant} about this topic`,
                     }
               }
-              label="Ask Claude"
+              label={`Ask ${assistant}`}
               disabledReason={
                 daemon.kind === 'reconnecting' ? 'Reconnecting… your message stays here.' : null
               }
@@ -175,7 +183,7 @@ export function TopicConversation({ chat }: { readonly chat: ChatDto }) {
           <PageLoading shape={PageLoadingShape.Lines} label="Loading the conversation" />
         </Box>
       ) : null}
-      {agentSpoke ? null : INTRO}
+      {agentSpoke ? null : <Intro assistant={assistant} />}
       <ConversationList
         entries={entries}
         highlight={null}

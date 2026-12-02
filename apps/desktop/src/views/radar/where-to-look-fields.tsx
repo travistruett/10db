@@ -1,8 +1,16 @@
 import { TopicSourceKind, type TopicSource } from '@10db/contracts';
 import { HttpsUrl } from '@10db/contracts';
-import { ActionIcon, Group, Input, Select, Stack, TagsInput, TextInput } from '@mantine/core';
+import {
+  ActionIcon,
+  Button,
+  Group,
+  Input,
+  Select,
+  Stack,
+  TagsInput,
+  TextInput,
+} from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { Button } from '@mantine/core';
 
 /** The most the daemon keeps of each list. */
 const SOURCES_MAX = 30;
@@ -90,8 +98,8 @@ export function SourcesField({
           );
         })}
         <Button
-          variant="subtle"
-          size="compact-sm"
+          variant="default"
+          size="xs"
           style={{ alignSelf: 'flex-start' }}
           disabled={sources.length >= SOURCES_MAX}
           leftSection={<IconPlus size={14} stroke={1.5} />}
@@ -99,7 +107,7 @@ export function SourcesField({
             onChange([...sources, { url: '', kind: TopicSourceKind.Lead }], false);
           }}
         >
-          Add a source
+          Add Source
         </Button>
       </Stack>
     </Input.Wrapper>
@@ -138,7 +146,7 @@ export function TagsField({
   );
 }
 
-/** One input per measure, then Add a measure. A blank one stays in the form and is never sent. */
+/** One input per measure, then Add Measure. A blank one stays in the form and is never sent. */
 export function MeasuresField({
   measures,
   onChange,
@@ -189,8 +197,8 @@ export function MeasuresField({
           </Group>
         ))}
         <Button
-          variant="subtle"
-          size="compact-sm"
+          variant="default"
+          size="xs"
           style={{ alignSelf: 'flex-start' }}
           disabled={measures.length >= MEASURES_MAX}
           leftSection={<IconPlus size={14} stroke={1.5} />}
@@ -198,7 +206,7 @@ export function MeasuresField({
             onChange([...measures, ''], false);
           }}
         >
-          Add a measure
+          Add Measure
         </Button>
       </Stack>
     </Input.Wrapper>

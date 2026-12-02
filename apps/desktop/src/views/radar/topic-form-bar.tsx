@@ -1,5 +1,6 @@
-import { Button, Group, Text } from '@mantine/core';
+import { Button, Group, Text, Tooltip } from '@mantine/core';
 import dayjs from 'dayjs';
+import { TopicStep } from './topic-steps';
 import type { TopicForm } from './use-topic-form';
 
 /** What the draft's bar says: the field's error, or when the draft last saved. */
@@ -25,43 +26,45 @@ function DraftStatus({
 }
 
 /**
- * A draft's bar at the foot of the form: Discard Draft, how the draft is saved, Run Once Now and Save Topic.
- * Every button is one size.
+ * A draft's bar at the foot of the wizard: Discard Draft, how the draft is saved, then the way on. Back and Next
+ * walk the steps; the last step has Run Once Now and Save Topic. One button is filled at a time.
  */
 export function DraftBar({
   form,
   createdAt,
+  step,
+  nextProblem,
   runError,
   saveError,
   running,
   saving,
   canRun,
   onDiscard,
+  onBack,
+  onNext,
   onRun,
   onSave,
 }: {
   readonly form: TopicForm;
   readonly createdAt: string;
+  readonly step: TopicStep;
+  /** Why Next cannot be pressed yet; null when it can. */
+  readonly nextProblem: string | null;
   readonly runError: string | null;
   readonly saveError: string | null;
   readonly running: boolean;
   readonly saving: boolean;
   readonly canRun: boolean;
   readonly onDiscard: () => void;
+  readonly onBack: () => void;
+  readonly onNext: () => void;
   readonly onRun: () => void;
   readonly onSave: () => void;
 }) {
   const failure = runError ?? saveError;
   return (
     <Group justify="space-between" wrap="wrap" gap="xs">
-      <Button
-        variant="transparent"
-        color="red"
-        size="sm"
-        px={0}
-        style={{ flex: 'none' }}
-        onClick={onDiscard}
-      >
+      <Button variant="subtle" color="gray" size="sm" style={{ flex: 'none' }} onClick={onDiscard}>
         Discard Draft
       </Button>
       <Text
@@ -78,19 +81,41 @@ export function DraftBar({
         )}
       </Text>
       <Group gap="sm" wrap="nowrap" style={{ flex: 'none', marginLeft: 'auto' }}>
-        <Button
-          variant="default"
-          size="sm"
-          style={{ flex: 'none' }}
-          disabled={!canRun}
-          loading={running}
-          onClick={onRun}
-        >
-          Run Once Now
-        </Button>
-        <Button size="sm" style={{ flex: 'none' }} loading={saving} onClick={onSave}>
-          Save Topic
-        </Button>
+        {step === TopicStep.Topic ? null : (
+          <Button variant="default" size="sm" style={{ flex: 'none' }} onClick={onBack}>
+            Back
+          </Button>
+        )}
+        {step === TopicStep.Review ? (
+          <>
+            <Button
+              variant="default"
+              size="sm"
+              style={{ flex: 'none' }}
+              disabled={!canRun}
+              loading={running}
+              onClick={onRun}
+            >
+              Run Once Now
+            </Button>
+            <Button size="sm" style={{ flex: 'none' }} loading={saving} onClick={onSave}>
+              Save Topic
+            </Button>
+          </>
+        ) : (
+          <Tooltip label={nextProblem} disabled={nextProblem === null} withArrow>
+            <span>
+              <Button
+                size="sm"
+                style={{ flex: 'none' }}
+                disabled={nextProblem !== null}
+                onClick={onNext}
+              >
+                Next
+              </Button>
+            </span>
+          </Tooltip>
+        )}
       </Group>
     </Group>
   );
@@ -112,7 +137,7 @@ export function SavedBar({ form, saving }: { readonly form: TopicForm; readonly 
           {form.error}
         </Text>
       )}
-      <Button variant="default" size="sm" onClick={form.reset}>
+      <Button variant="subtle" color="gray" size="sm" onClick={form.reset}>
         Discard
       </Button>
       <Button

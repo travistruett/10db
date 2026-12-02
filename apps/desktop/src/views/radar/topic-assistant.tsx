@@ -7,10 +7,17 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TopicConversation } from './topic-conversation';
 
 /**
- * What Ask Claude holds: the draft's optional conversation. It is mounted only while the panel is open, and the
+ * What the assistant's panel holds: the draft's optional conversation. It is mounted only while the panel is open, and the
  * conversation starts the first time it is; closing the panel keeps it.
  */
-export function AskClaude({ topic }: { readonly topic: ResearchTopicDto }) {
+export function TopicAssistant({
+  topic,
+  assistant,
+}: {
+  readonly topic: ResearchTopicDto;
+  /** What the assistant is called: Claude or Codex. */
+  readonly assistant: string;
+}) {
   const start = useStartTopicConversation(topic.id);
   const chats = useOpenChats();
   const [attempt, setAttempt] = useState(0);
@@ -28,7 +35,7 @@ export function AskClaude({ topic }: { readonly topic: ResearchTopicDto }) {
   return (
     <>
       {chat !== null ? (
-        <TopicConversation chat={chat} />
+        <TopicConversation chat={chat} assistant={assistant} />
       ) : start.isError ? (
         <Stack p="md" gap="sm">
           <Alert color="red" title="Couldn't start the conversation">
