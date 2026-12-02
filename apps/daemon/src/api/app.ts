@@ -844,6 +844,16 @@ export function createApp(deps: ApiDeps) {
         ? c.json(deps.radar.discussReport(ResearchRunId.parse(c.req.param('id')), body))
         : c.json({ error: 'not_implemented' }, 501);
     })
+    .post('/radar/runs/:id/archive', (c) =>
+      deps.radar
+        ? c.json({ run: deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), true) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
+    .post('/radar/runs/:id/unarchive', (c) =>
+      deps.radar
+        ? c.json({ run: deps.radar.archiveRun(ResearchRunId.parse(c.req.param('id')), false) })
+        : c.json({ error: 'not_implemented' }, 501),
+    )
     .post('/radar/findings/:id/reopen', (c) =>
       deps.radar
         ? c.json({ finding: deps.radar.reopen(ResearchFindingId.parse(c.req.param('id'))) })
