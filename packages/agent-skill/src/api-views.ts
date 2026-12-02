@@ -104,7 +104,6 @@ export const BoardColumnView = z.object({ id: z.string(), name: z.string() });
 export const SavedHazards = z.object({ hazards: z.array(z.unknown()) });
 export const Adopted = z.looseObject({ id: z.string(), title: z.string() });
 export const Imported = z.looseObject({ created: z.boolean(), shapeId: z.string() });
-export const SavedAccount = z.object({ settings: z.unknown().optional() });
 
 /** A goal row of `GET /projects/:id/goals`, as far as `context` and the goal list read it. */
 export const GoalListView = z.looseObject({
