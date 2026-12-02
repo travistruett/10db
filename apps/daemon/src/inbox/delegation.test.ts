@@ -51,6 +51,7 @@ beforeEach(() => {
     onParkedAnswer: () => undefined,
     onAcceptanceAnswer: (ctx, item, answer) => {
       applyAcceptanceAnswer(ctx, item, answer);
+      return undefined;
     },
   });
 });

@@ -75,7 +75,12 @@ export interface ReporterRun {
   readonly uploads: Map<LinearPostId, NamedUpload>;
   /** The project's note steers status choices, so a status set is the agent's to choose, not 10db's pick. */
   readonly noteSteers: boolean;
-  /** The status 10db picked this run (`report_linear_post`), its newest pick alone: with no steering note, the only one that may be set. */
+  /**
+   * The run reports a loop issue, whose status 10db owns until Done: the note steers nothing, so 10db's pick is
+   * the only status that may be set, whatever the note says.
+   */
+  readonly loop: boolean;
+  /** The status 10db picked this run (`report_linear_post`), its newest pick alone: with no steering note or in a loop, the only one that may be set. */
   readonly pickedStatuses: Set<string>;
   /**
    * The label the project's convention adds with 10db's newest pick: the only one `save_issue` may add, by
@@ -148,7 +153,7 @@ function judgeWrite(
         return refuse('save_issue is for setting the status: give state.');
       if (state !== undefined) {
         if (typeof state !== 'string') return refuse('state must be a status name.');
-        if (!run.noteSteers && !run.pickedStatuses.has(state))
+        if ((run.loop || !run.noteSteers) && !run.pickedStatuses.has(state))
           return refuse(
             "state is not a status 10db picked for this run. Only the save_issue in report_linear_post's next can be set.",
           );

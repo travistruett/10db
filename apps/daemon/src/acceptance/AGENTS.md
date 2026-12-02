@@ -58,6 +58,17 @@
     limit, since only the builder's answer reaches them, and count it as the next round, so a second cancelled fix
     raises one new card; Drop takes the open criteria off every task of the chain (`followUpChainOf`).
 
+## Verified (`verified.ts`, the rule for Linear Done)
+
+- `isVerified` (pure) is true only on a full read of a run: its newest gate passed, every Review and QA step approved
+  (a review rejected at its limit keeps its Reject, so shipping it never counts), and every provable criterion (not
+  hands-only, not `deferredProof`) is accepted or has a result in the newest acceptance row that is not unread, not a
+  product call and not `unprovenResults`. No acceptance row, or a send-back as the newest, is an unread run. Hands-only
+  criteria alone need no row. `runVerified` reads those inputs from the store.
+- `chainVerified` (pure) is the issue's rule over its follow-up chain: something landed, no task is open, the newest
+  landing is verified, and every landing that is not was followed by a live later task. `linear/loop.ts` builds the
+  chain (`issueVerified`) and `statusMoveOf` calls it; nothing here reads or writes Linear.
+
 ## Criteria no lane can prove before the merge
 
 - `deferredProof` (`packages/contracts/src/deferred-proof.ts`, a closed pattern table the agent skill's `create` warns from
