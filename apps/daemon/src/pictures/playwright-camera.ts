@@ -26,7 +26,14 @@ import { requestAllowed, type CameraReach } from './origin-guard';
 import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
 import { capOverlayText, OVERLAY_SELECTORS } from './overlay';
-import { EVIDENCE_SCRIPT, pageNotReady, SettleReason, type PageEvidence } from './page-ready';
+import {
+  EVIDENCE_SCRIPT,
+  failedCallTracker,
+  pageNotReady,
+  SettleReason,
+  type FailedCallTracker,
+  type PageEvidence,
+} from './page-ready';
 import { decodePicture, GRID, motionCells } from './picture-diff';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { StorageState } from './storage-state';
@@ -209,13 +216,41 @@ async function load(
   }
 }
 
+/** Feeds the page's fetch and XHR answers and failures to `calls`; scripts, images and the like are not the app's data. */
+function watchCalls(page: Page, calls: FailedCallTracker): void {
+  const isCall = (type: string): boolean => type === 'fetch' || type === 'xhr';
+  page.on('response', (response) => {
+    const request = response.request();
+    if (isCall(request.resourceType()))
+      calls.answered(request.method(), response.url(), response.status());
+  });
+  page.on('requestfailed', (request) => {
+    if (isCall(request.resourceType()))
+      calls.failed(request.method(), request.url(), request.failure()?.errorText ?? '');
+  });
+}
+
 /** What the page's one fixed script answers. */
-const PageCounts = z.object({ busy: z.number(), infinite: z.number() });
+const PageCounts = z.object({
+  busy: z.number(),
+  infinite: z.number(),
+  alerts: z.number().default(0),
+  loadingText: z.number().default(0),
+});
 
 /** What the page says of itself, through 10db's one fixed script; a page that will not answer counts as ready. */
-async function evidenceOf(page: Page, readySelector: string | null): Promise<PageEvidence> {
+async function evidenceOf(
+  page: Page,
+  readySelector: string | null,
+  calls: FailedCallTracker | null,
+): Promise<PageEvidence> {
   const answer = await page.evaluate<unknown>(EVIDENCE_SCRIPT).catch(() => null);
-  const { busy, infinite } = PageCounts.safeParse(answer).data ?? { busy: 0, infinite: 0 };
+  const { busy, infinite, alerts, loadingText } = PageCounts.safeParse(answer).data ?? {
+    busy: 0,
+    infinite: 0,
+    alerts: 0,
+    loadingText: 0,
+  };
   let ready: boolean | null = null;
   if (readySelector !== null) {
     // `css=` keeps a project's string from picking another selector engine.
@@ -227,7 +262,14 @@ async function evidenceOf(page: Page, readySelector: string | null): Promise<Pag
         .isVisible()
         .catch(() => false));
   }
-  return { busyMarkers: busy, infiniteAnimations: infinite, readySelector: ready };
+  return {
+    busyMarkers: busy,
+    infiniteAnimations: infinite,
+    alerts,
+    loadingText,
+    failedCalls: calls?.count() ?? 0,
+    readySelector: ready,
+  };
 }
 
 interface Settled {
@@ -256,6 +298,8 @@ async function settle(
     readonly budgetMs: number;
     readonly viewport: { readonly width: number; readonly height: number };
     readonly signal: AbortSignal;
+    /** The calls the page made, when they are watched: a failed one means the app did not load. */
+    readonly calls?: FailedCallTracker;
   },
 ): Promise<Settled> {
   const until = clock.now().getTime() + input.budgetMs;
@@ -279,7 +323,7 @@ async function settle(
   let reason: SettleReason;
   for (;;) {
     input.signal.throwIfAborted();
-    const notReady = pageNotReady(await evidenceOf(page, input.readySelector));
+    const notReady = pageNotReady(await evidenceOf(page, input.readySelector, input.calls ?? null));
     if (notReady === null) {
       const png = await shoot();
       last = png;
@@ -575,6 +619,9 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             const page = await context.newPage();
             // Before the app's scripts run; its timers still run, so a page that loads through them settles.
             if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
+            // The app's own calls, and the daemon's for 10db's dev UI: what the guard lets through.
+            const calls = failedCallTracker((at) => requestAllowed(reach, at));
+            watchCalls(page, calls);
             const loaded = await load(page, url);
             const { outcome, reason } = shotOutcome(appUrl, route, loaded);
             if (outcome !== ShotOutcome.Clean && outcome !== ShotOutcome.Overlay) {
@@ -585,6 +632,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               budgetMs: settleMs,
               viewport,
               signal,
+              calls,
             });
             const kept = keepPage
               ? await pageKept(page)
