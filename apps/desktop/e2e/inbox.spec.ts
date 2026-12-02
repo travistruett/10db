@@ -1108,8 +1108,8 @@ test("a card is answered from a phone paired from the bar's Remote access card",
     // connect the window, which takes the Retry button away before the click lands. So the host's /health is
     // refused until the page itself has seen the click, which a flag set in the click's capture phase says: a
     // try can't pass in the gap between the test saying the host is back and the click arriving. The route is
-    // in place before the clock pauses, so the try the pause's jump fires is refused too, and its clock stays
-    // paused until the click. The jump leaves room for the round trip: a pause at a time already past throws.
+    // in place before the clock pauses, so the try the pause's jump fires is refused too, and the clock stays
+    // paused until Retry's try has reached the host. The jump leaves room for the round trip: a pause at a time already past throws.
     const retryClicked = await laptop.evaluateHandle(() => {
       const flag = { value: false };
       document.addEventListener(
@@ -1121,11 +1121,13 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       );
       return flag;
     });
-    await laptop.route(`${hostUrl}/health`, async (route) =>
-      (await retryClicked.evaluate((flag) => flag.value))
-        ? route.continue()
-        : route.abort('connectionrefused'),
-    );
+    let reachedHost = false;
+    await laptop.route(`${hostUrl}/health`, async (route) => {
+      if (!(await retryClicked.evaluate((flag) => flag.value)))
+        return route.abort('connectionrefused');
+      reachedHost = true;
+      return route.continue();
+    });
     await laptop.clock.pauseAt(await laptop.evaluate(() => Date.now() + 500));
     laptopStandIn = await startTlsStandIn({
       fqdn,
@@ -1135,9 +1137,11 @@ test("a card is answered from a phone paired from the bar's Remote access card",
       port: standInPort,
     });
     await laptop.getByRole('button', { name: 'Retry' }).click();
-    // Still paused: only Retry's own try can have reached the host, not the window's timer.
-    await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
+    // The clock is still paused, so a /health that reached the host can only be Retry's own try. Query results
+    // reach React through a timer the paused clock holds, so the rail is read only after the clock resumes.
+    await expect.poll(() => reachedHost).toBe(true);
     await laptop.clock.resume();
+    await expect(rail.getByRole('button', { name: 'Host: mac' })).toBeVisible();
     await laptop.unroute(`${hostUrl}/health`);
 
     // What works only on the Mac running 10db says so here and offers the host's way. New Project has no folder
