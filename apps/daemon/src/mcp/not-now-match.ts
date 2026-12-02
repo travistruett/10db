@@ -1,5 +1,6 @@
-import { clipText } from '@10db/contracts';
+import { clipText, ProposalKind } from '@10db/contracts';
 import type { AnsweredNoCandidate } from '@10db/db';
+import { ProposalChoice } from '../inbox';
 import { wordOverlap } from './follow-up-match';
 
 /** The share of words two titles must have in common for one proposal to ask for the other's work again. */
@@ -19,10 +20,10 @@ function pathsOf(text: string): Set<string> {
 }
 
 /**
- * The earlier proposal of the same lane, answered Not Now, that a new one asks for again: it names a path the
- * earlier one named, or its title or its whole text reads enough like the earlier one's. Words are compared,
- * so a narrower or reworded ask still matches; a miss files work the builder declined, and a false hit costs
- * one card, so the thresholds lean to the card.
+ * The earlier proposal of the same task, answered Not Now or rejected, that a new one asks for again: it names
+ * a path the earlier one named, or its title or its whole text reads enough like the earlier one's. Words are
+ * compared whatever kind either proposal is, so a narrower or reworded ask still matches. A reworded ask that
+ * shares few words is the judge's to match (`findProposalRepeat`).
  */
 export function overlappingNotNow(
   proposal: { readonly title: string; readonly body: string },
@@ -42,11 +43,13 @@ export function overlappingNotNow(
   );
 }
 
-/** The sentence a card gives for being raised: the earlier answer, with the builder's own words when they wrote some. */
-export function notNowReason(earlier: AnsweredNoCandidate): string {
+/** What a lane is told when its proposal asks for what the builder already turned down: the answer and the builder's own words. */
+export function heldNote(earlier: AnsweredNoCandidate): string {
+  const answer =
+    earlier.kind === ProposalKind.NewTask ? `answered ${ProposalChoice.NotNow}` : 'rejected';
   const said =
     earlier.note === null || earlier.note.trim() === ''
       ? ''
       : ` and wrote "${clipText(earlier.note.trim(), 300)}"`;
-  return `This lane's earlier proposal "${earlier.title}" (${earlier.id}) was answered Not Now${said}, and this asks for work that overlaps it`;
+  return `This asks for what this task's earlier proposal "${earlier.title}" (${earlier.id}) asked, which the builder ${answer}${said}. 10db raised no card. Don't propose it again, in other words or as another kind of proposal: carry on without it, and if the task can't meet its criteria without it, say so in your summary.`;
 }

@@ -786,7 +786,62 @@ describe('a proposal that repeats open work', () => {
 });
 
 describe('a proposal that overlaps work the builder answered Not Now', () => {
-  it('raises a card naming the earlier answer, and still files a prerequisite that overlaps nothing', async () => {
+  it('holds a reworded ask of the other kind with the earlier answer and no card, and still raises different work', async () => {
+    const lane = await seedSession(['api']);
+    const proposalCards = () =>
+      listInbox(state.db, { states: [InboxState.Open], projectId: lane.project.id }).filter(
+        (i) => i.kind === 'proposal',
+      );
+    const first = await lane.call('propose', {
+      opId: 'held-first',
+      kind: 'new_task',
+      title: 'Published Monday lists and semantic ranking',
+      body: 'Publish the Monday list and rank it semantically.',
+      kinds: ['auth'],
+    });
+    expect(first.json).toMatchObject({ taskId: null, note: null });
+    const [card] = proposalCards();
+    if (card === undefined) throw new Error('the first proposal raised no card');
+    inbox.answer(card.id, { choice: 'Not Now', note: 'Too big for this task' });
+
+    // A change to the running task that asks for the same outcome in other words: the judge matches it.
+    repeatsTitle = 'Published Monday lists and semantic ranking';
+    const reworded = await lane.call('propose', {
+      opId: 'held-reworded-change',
+      kind: 'change_task',
+      title: 'Weekly digest ordered by meaning',
+      body: 'Put the weekly digest in order of meaning, not recency; ranking only.',
+    });
+    expect(reworded.json?.['taskId']).toBeNull();
+    expect(reworded.json?.['note']).toContain('Too big for this task');
+    expect(reworded.json?.['note']).toContain('Not Now');
+    expect(proposalCards()).toEqual([]);
+
+    // Different work from the same lane is still a card; the builder's Reject then holds the same ask too.
+    repeatsTitle = null;
+    const different = await lane.call('propose', {
+      opId: 'held-different',
+      kind: 'change_task',
+      title: 'Pin the Rust toolchain for the desktop shell build',
+      body: 'The shell build floats on the latest stable compiler.',
+    });
+    expect(different.json).toMatchObject({ taskId: null, note: null });
+    const [changeCard] = proposalCards();
+    if (changeCard === undefined) throw new Error('different work raised no card');
+    inbox.answer(changeCard.id, { choice: 'reject', note: 'Leave the toolchain alone' });
+    repeatsTitle = 'Pin the Rust toolchain for the desktop shell build';
+    const again = await lane.call('propose', {
+      opId: 'held-other-kind',
+      kind: 'new_task',
+      title: 'Compiler version for the shell build is fixed',
+      body: 'Stop the shell build floating on the newest compiler.',
+    });
+    expect(again.json?.['note']).toContain('Leave the toolchain alone');
+    expect(again.json?.['note']).toContain('rejected');
+    expect(proposalCards()).toEqual([]);
+  });
+
+  it('holds a narrower prerequisite that shares its words with no card, and still files one that overlaps nothing', async () => {
     const lane = await seedSession(['api']);
     const other = await seedSession(['api'], undefined, { project: lane.project, title: 'Lane B' });
     const proposalCards = () =>
@@ -814,10 +869,10 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
       prerequisite: true,
     });
     expect(narrower.json).toMatchObject({ taskId: null });
-    const [again] = proposalCards();
-    expect(again?.body).toContain('Published Monday lists and semantic ranking');
-    expect(again?.body).toContain('Not Now');
-    expect(again?.body).toContain('Too big for this task');
+    expect(narrower.json?.['note']).toContain('Published Monday lists and semantic ranking');
+    expect(narrower.json?.['note']).toContain('Not Now');
+    expect(narrower.json?.['note']).toContain('Too big for this task');
+    expect(proposalCards()).toEqual([]);
 
     // Work that overlaps nothing answered Not Now is filed with no card, as is the same work from another lane.
     const unrelated = await lane.call('propose', {
