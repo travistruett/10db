@@ -45,7 +45,7 @@ const SEARCH_WORDS: Readonly<
   [ResearchSearchMode.CodexLive]: {
     tone: ConnectionTone.Works,
     label:
-      "Live search on OpenAI's servers, not checked by the judge, when a project's Web switch is on",
+      "Live search on OpenAI's servers, its page and query checked by the judge, when a project's Web switch is on",
   },
   [ResearchSearchMode.FetchOnly]: {
     tone: ConnectionTone.Off,

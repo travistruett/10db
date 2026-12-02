@@ -3,10 +3,15 @@ import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
 
 // When a project's sign-in is checked by itself: once the daemon listens, whenever its app address or
-// dev login command changes, and once a day for each project that has both.
+// dev login command changes, and once a day for each project that has both. While a project's picture
+// sign-in card is open it is checked every 15 minutes as well, so the card closes soon after the dev
+// login works again.
 
 /** How often the daily check runs. */
 export const SIGN_IN_CHECK_EVERY_MS = 24 * 60 * 60_000;
+
+/** How often a project with a picture sign-in card open is checked again. */
+export const SIGN_IN_RECHECK_EVERY_MS = 15 * 60_000;
 
 /** A project a sign-in check is worth running for: live, with an app address and a dev login. */
 export function checkable(
@@ -26,6 +31,8 @@ export interface SignInScheduleDeps {
   >[];
   /** Runs the check; `fresh` stops one under way, whose project changed since it began. */
   readonly check: (projectId: ProjectId, fresh: boolean) => Promise<unknown>;
+  /** Whether the project has a picture sign-in card open that a check that signs in would close. */
+  readonly cardOpen: (projectId: ProjectId) => boolean;
   /** Told a project has nothing to check any more (its app address or dev login command was cleared). */
   readonly nothingToCheck: (projectId: ProjectId) => void;
   /** Reads a project as it stands now. */
@@ -40,10 +47,11 @@ export interface SignInSchedule {
   stop(): void;
 }
 
-/** Starts the checks at daemon start and then every day, until stopped. */
+/** Starts the checks at daemon start, then every day and every 15 minutes for a card, until stopped. */
 export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
   let stopped = false;
   let timer: Timer | null = null;
+  let recheckTimer: Timer | null = null;
 
   const checkOne = async (projectId: ProjectId, fresh: boolean): Promise<void> => {
     try {
@@ -72,8 +80,24 @@ export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
     }, SIGN_IN_CHECK_EVERY_MS);
   };
 
+  const recheckCards = async (): Promise<void> => {
+    for (const project of deps.projects()) {
+      if (stopped) return;
+      if (checkable(project) && deps.cardOpen(project.id)) await checkOne(project.id, false);
+    }
+  };
+
+  const recheck = (): void => {
+    recheckTimer = deps.clock.setTimeout(() => {
+      void recheckCards().finally(() => {
+        if (!stopped) recheck();
+      });
+    }, SIGN_IN_RECHECK_EVERY_MS);
+  };
+
   void deps.ready.then(() => {
     if (stopped) return;
+    recheck();
     void runAll().finally(() => {
       if (!stopped) daily();
     });
@@ -88,6 +112,7 @@ export function startSignInSchedule(deps: SignInScheduleDeps): SignInSchedule {
     stop() {
       stopped = true;
       timer?.cancel();
+      recheckTimer?.cancel();
     },
   };
 }

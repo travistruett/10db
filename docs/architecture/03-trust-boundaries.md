@@ -1022,8 +1022,9 @@ sent through the guard hook to the conversation's judge (10db's judge, or the ru
   through the same hook; a limit is a recorded skip in a lane and a card in a pass, carried to the broker by its
   tool use id. Approvals stay closed (`approvalPolicy: 'never'`, no reviewer), so Codex's own refusal of a forced
   `rm` stands. Web search is `live` with the Web switch on and `disabled` with it off
-  (`decisions/2026-11-14-codex-searches-the-web-live-as-codex-and-claude-code-do.md`); it runs on OpenAI's servers,
-  where 10db's judge sees no search or page URL before it is fetched.
+  (`decisions/2026-11-14-codex-searches-the-web-live-as-codex-and-claude-code-do.md`); it runs on OpenAI's servers.
+  Codex's web tool reaches the hook as a `WebFetch` per page and a `WebSearch` per query, shape-checked and judged
+  by 10db's judge as Claude's are; only a search Codex runs itself, outside the hook, is not judged.
 
 ### 4.15 The review road: router, tunnel and door
 

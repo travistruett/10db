@@ -264,6 +264,8 @@ export interface PicturesDeps {
    * dev login, so 10db can offer to set one up. It is never told at start-up, so a declined offer holds.
    */
   readonly onNoSignIn?: (projectId: ProjectId) => void;
+  /** Whether a project has a sign-in card open, which is checked again every 15 minutes while it is. */
+  readonly signInCardOpen?: (projectId: ProjectId) => boolean;
   /**
    * 10db's own dev UI: the browser origin the daemon trusts as it, and its read-only token. A shot of
    * an app at that origin is handed the token and may read the daemon, since the dev UI draws nothing
@@ -2712,6 +2714,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     projects: () => listProjects(db),
     project: (projectId) => getProject(db, projectId),
     check: checkSignIn,
+    cardOpen: (projectId) => deps.signInCardOpen?.(projectId) ?? false,
     nothingToCheck: (projectId) => {
       signIns.delete(projectId);
       const project = getProject(db, projectId);
