@@ -123,6 +123,15 @@ export function foreignBulkFoldKey(scope: string): string {
   return `stray-write:${scope}:bulk-foreign`;
 }
 
+/** The key of the Activity notice for a write inside another task's claim, on a path that asks nothing. */
+export function foreignNoticeKey(scope: string, rel: string): string {
+  return `foreign-claim-write:${scope}:${rel}`;
+}
+
+export function foreignNoticeBulkKey(scope: string): string {
+  return `foreign-claim-write:${scope}:bulk`;
+}
+
 /** Whether a held claim covers the path: one of its areas or hazards is held. */
 function isClaimed(
   rel: string,
