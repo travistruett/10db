@@ -15,7 +15,8 @@
         "principle",
         "note",
         "plan_review",
-        "watchpoint"
+        "watchpoint",
+        "workspace"
       ]
     },
     "title": {
