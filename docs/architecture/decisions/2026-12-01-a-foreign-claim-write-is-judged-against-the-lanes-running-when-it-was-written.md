@@ -7,8 +7,10 @@
 - The watcher records, for each path it is told changed, the lanes running in that checkout at that moment. A write
   inside a held claim is foreign only when none of the claim's holders was among them; the card names those lanes,
   not the lanes running when the batch is read. A path with no record is judged by the holders running now.
-- A path whose content and mode equal what any active lane holds at its lane-branch tip is never foreign. It is any
-  lane's tip, not only the claim holder's.
+- A path whose content and mode equal what any active lane's own commits made it at its lane-branch tip is never
+  foreign. It is any lane's tip, not only the claim holder's, and only a path the lane changed: its blob at the tip
+  differs from the one where the lane forked from its base. Writing back the bytes a file held at the fork (a
+  restore, a stash) over another lane's uncommitted work is still carded, though every tip still holds them.
 - A sensitive path is never excused by either rule's content check, and a git error leaves every card in place.
 
 ## Why

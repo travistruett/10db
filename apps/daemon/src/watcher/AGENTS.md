@@ -55,8 +55,9 @@
   after `sync`, so an fs event costs no query). A batch takes that record with `pending`. `findForeignClaimWrites`
   cards a path only when no covering holder is among its writers, and the card names those writers, not the lanes
   running when the batch is read. A path with no record (`recheckStrays` re-adds without `enqueue`) is judged by the
-  holders running now. A path whose bytes and mode equal what any active lane holds at its branch tip
-  (`withoutCommitted`) is that lane's committed work and is never foreign, whichever claim covers it; a sensitive path
+  holders running now. A path whose bytes and mode equal what any active lane holds at its branch tip,
+  where the tip's blob differs from the one at the lane's merge base with its base branch (`withoutCommitted`), is
+  that lane's committed work and is never foreign, whichever claim covers it; a sensitive path
   is not excused this way, and a git error cards everything. Claims are exclusive by name only, while a file can
   match the globs of several areas, so two lanes' claims can both cover one file: a file written under one lane's
   claim is covered by the other's once the writer stops running. Each card is logged at info ("write inside another

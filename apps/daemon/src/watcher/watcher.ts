@@ -992,9 +992,11 @@ export function createWatcher(deps: {
   }
 
   /**
-   * `foreign` less each path whose bytes and mode are what an active lane holds at its branch tip: a lane's
-   * committed work went through the commit tool's claim check, so the file is its own work, whichever lane's
-   * claim covers it now. A sensitive path stays, and so does every path when git can't answer.
+   * `foreign` less each path whose bytes and mode are what an active lane's own commits made it at its branch
+   * tip: a lane's committed work went through the commit tool's claim check, so the file is its own work,
+   * whichever lane's claim covers it now. Only a path the lane's commits changed counts (its blob at the tip
+   * differs from the one where the lane left its base), so restoring a file to the base's bytes is still a
+   * write. A sensitive path stays, and so does every path when git can't answer.
    */
   async function withoutCommitted<T extends { readonly path: string }>(
     root: string,
@@ -1011,9 +1013,19 @@ export function createWatcher(deps: {
         if (branch === null) continue;
         const tip = await deps.git.branchTip(root, branch.lane);
         if (tip === null) continue;
+        const baseTip = await deps.git.branchTip(root, branch.base);
+        if (baseTip === null) continue;
+        const forkedAt = await deps.git.mergeBase(root, tip, baseTip);
+        if (forkedAt === null) continue;
+        const atFork = new Map(
+          (await deps.git.blobsAt(root, forkedAt, named)).map((f) => [f.path, f]),
+        );
         for (const kept of await deps.git.blobsAt(root, tip, named)) {
           const disk = onDisk.get(kept.path);
+          const before = atFork.get(kept.path);
+          const changedByLane = before?.blob !== kept.blob || before.mode !== kept.mode;
           if (
+            changedByLane &&
             disk !== undefined &&
             kept.blob !== null &&
             disk.blob === kept.blob &&

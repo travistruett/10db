@@ -686,12 +686,19 @@ describe('watcher', () => {
       state.write((ctx) => {
         patchWorkstream(ctx, lane.workstream.id, null, { laneBranch, branch: baseBranch });
       });
-      git('checkout', '-q', '-b', laneBranch);
+      // A file the lane's commits never touched still sits at its tip with the base's bytes.
       mkdirSync(join(repo.path, 'src/ui'), { recursive: true });
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'base');
+      git('add', 'src/ui/c.tsx');
+      git('commit', '-q', '-m', 'base work');
+      git('checkout', '-q', '-b', laneBranch);
       writeFileSync(join(repo.path, 'src/ui/b.tsx'), 'committed');
       git('add', 'src/ui/b.tsx');
       git('commit', '-q', '-m', 'lane work');
       git('checkout', '-q', baseBranch);
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'moved on');
+      git('add', 'src/ui/c.tsx');
+      git('commit', '-q', '-m', 'base moves on');
       watcher.sync();
 
       mkdirSync(join(repo.path, 'src/ui'), { recursive: true });
@@ -704,6 +711,12 @@ describe('watcher', () => {
       emit('src/ui/b.tsx');
       await watcher.flush();
       expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx']);
+
+      // Writing back the bytes a file held where the lane forked is no lane's commit, though its tip holds them.
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'base');
+      emit('src/ui/c.tsx');
+      await watcher.flush();
+      expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx', 'src/ui/c.tsx']);
     });
   });
 
