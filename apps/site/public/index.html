@@ -1309,31 +1309,24 @@
       }
 
       /* closing */
-      /* fit: who 10db is for, closing the walkthrough on its own grid: the heading in the rail's column, the
-   words in the content column, under a hairline that meets the spine. */
+      /* fit: who 10db is for, as its own section, in words only. */
       .fit {
-        padding-top: 120px;
-      }
-      .fit-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-        padding-top: 48px;
-        border-top: 1px solid var(--bg2);
+        padding-block: 200px 72px;
+        text-align: center;
       }
       .fit h2 {
-        margin: 0;
-        padding-right: 32px;
+        max-width: 20em;
+        margin: 0 auto 20px;
         color: var(--fg1);
-        font-size: clamp(1.4rem, 2.1vw, 1.8rem);
+        font-size: clamp(1.8rem, 3vw, 2.6rem);
         font-weight: 600;
-        line-height: 1.2;
-        letter-spacing: -0.03em;
+        line-height: 1.12;
+        letter-spacing: -0.035em;
         text-wrap: balance;
       }
       .fit p {
-        margin: 0;
-        padding-left: 64px;
-        max-width: calc(38em + 64px);
+        margin: 0 auto;
+        max-width: 34em;
         font-size: 1.15rem;
         line-height: 1.6;
       }
@@ -1434,16 +1427,6 @@
         .fr::after {
           display: none;
         }
-        .fit-grid {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 16px;
-        }
-        .fit h2 {
-          padding-right: 0;
-        }
-        .fit p {
-          padding-left: 0;
-        }
         .panels {
           padding-left: 0;
           box-shadow: none;
@@ -1492,7 +1475,7 @@
       }
       @media (max-width: 640px) {
         .fit {
-          padding-top: 72px;
+          padding-block: 120px 24px;
         }
         /* On a phone the walkthrough reads straight down; each part carries its own label and count. */
         .frail {
@@ -3454,15 +3437,13 @@
 
       <section class="fit">
         <div class="wrap">
-          <div class="fit-grid">
-            <h2>For people with one foot in engineering and one in product.</h2>
-            <p>
-              If you want a hosted builder that hides the code, 10db is too much machinery. If you'd
-              rather stay in your editor and steer one agent at a time, you don't need it yet. 10db
-              is for when you're running several agents on real repos and still care how the product
-              turns out.
-            </p>
-          </div>
+          <h2>For people who care about all of it.</h2>
+          <p>
+            The engineering principles, the product calls, the reviews, the evals, and knowing when
+            to pull the right person in. If you want a hosted builder that hides the code, 10db is
+            too much machinery. If you steer one agent at a time in your editor, you don't need it
+            yet. It's for when you're running several, on real repos, and won't let any of it slide.
+          </p>
         </div>
       </section>
 
