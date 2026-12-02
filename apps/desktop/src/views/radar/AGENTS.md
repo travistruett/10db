@@ -32,7 +32,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
 - New Topic (`new-topic.tsx`) is a Stepper wizard over the same form: Topic, When (with Options), Where to look
   (sources, then measures). `topic-steps.ts` says which fields a step needs before the next opens; a step opens when
   every one before it holds, so a starter can jump to the last. The draft still patches each field as committed, and
-  `DraftBar` is the one pinned bar (Discard Draft, the saved time, Back and Next; on the last step Run Once Now and
+  `DraftBar` is the one pinned bar (Discard Draft, a failed save if any, Back and Next; on the last step Run Once Now and
   Save Topic).
 - Help Me Draft is one button on the Topic step, named for no vendor; inside, the conversation names its agent, Claude
   or Codex (`assistant-name.ts`: the harness of the topic's first project's account, which is where the daemon starts

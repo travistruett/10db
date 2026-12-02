@@ -1251,7 +1251,6 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Next walks When (with the options) and Where to look, the last step, which saves.
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Schedule' })).toBeVisible();
-  await page.screenshot({});
   await expect(page.getByRole('region', { name: 'Options' })).toBeVisible();
   await expect(page.getByText(/Leave empty to use Radar’s cap of \d+k tokens/)).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -1336,14 +1335,12 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // What the assistant writes is outlined for a moment.
   await expect(page.locator('[data-changed]')).toHaveCount(1, { timeout: 60_000 });
   await expect(objective).toHaveValue('Lane prompts stay short and cheap', { timeout: 60_000 });
-  await page.screenshot({});
   await page.getByRole('button', { name: 'Close Help' }).click();
   // The starter's earlier steps hold, so the builder can jump straight to When and to the last step.
   await page.getByRole('button', { name: /^(\d )?When$/ }).click();
   await expect(page.getByRole('textbox', { name: 'Release name' })).toHaveValue(
     'anthropics/claude-code',
   );
-  await page.screenshot({});
   await page.getByRole('button', { name: /^(\d )?Where to look$/ }).click();
   await expect(page.getByRole('button', { name: 'Save Topic' })).toBeVisible();
   await page.getByRole('button', { name: 'Discard Draft' }).click();
