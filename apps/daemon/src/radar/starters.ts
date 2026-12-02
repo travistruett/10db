@@ -7,6 +7,7 @@ import {
   TopicStarterId,
   TOPIC_STARTER_NAMES,
   type TopicBriefFields,
+  type TopicRelease,
 } from '@10db/contracts';
 
 // The starter topics New Topic offers: briefs that work on any project, filled into a draft that the builder
@@ -29,6 +30,27 @@ function releases(name: string, repository: string, product: string): Starter {
     rhythm: {
       every: TopicEvery.OnRelease,
       release: { source: ReleaseSource.Github, name: repository, level: ReleaseLevel.Any },
+      check: ReleaseCheck.Weekly,
+      weekday: MONDAY,
+      time: '09:00',
+    },
+  };
+}
+
+/** A recommended release watch, worded for a dependency the project uses. */
+export function recommendedWatch(
+  recommendation: { readonly release: TopicRelease; readonly displayName: string },
+  project: string,
+): Starter {
+  const { displayName } = recommendation;
+  return {
+    name: `${displayName} releases`,
+    objective: `What each ${displayName} release changes for ${project}: deprecations, breaking changes, and new features its code could use.`,
+    measures: [`${project} never falls behind a ${displayName} release without a warning here`],
+    sources: [],
+    rhythm: {
+      every: TopicEvery.OnRelease,
+      release: { ...recommendation.release, level: ReleaseLevel.Minor },
       check: ReleaseCheck.Weekly,
       weekday: MONDAY,
       time: '09:00',
