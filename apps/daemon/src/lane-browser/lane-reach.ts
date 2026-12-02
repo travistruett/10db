@@ -125,6 +125,8 @@ export interface PortSession {
   readonly registeredCheckouts: readonly string[];
   /** The project lets lane commands bind localhost (`sandboxLoopback`). */
   readonly loopback: boolean;
+  /** The builder's app port a QA step in their folder may reach, whoever listens; null otherwise. */
+  readonly builderAppPort: number | null;
 }
 
 export type PortVerdict =
@@ -213,6 +215,16 @@ export function portVerdict(input: {
       return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
     }
     return accepted(connectTo, true);
+  }
+
+  // The builder's own app: whoever started it, but it must bind loopback and the process that accepts
+  // must be one of the listeners `lsof` shows.
+  if (port === session.builderAppPort) {
+    const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
+    if (connectTo === null) {
+      return { kind: 'refused', why: `${String(port)} is not bound to loopback` };
+    }
+    return accepted(connectTo, false);
   }
 
   const pubs: NonNullable<Exclude<PortReadings['compose'], 'unanswered'>> =

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { mintId, type BrowserAnswer } from '@10db/contracts';
+import { AppUrl, mintId, type BrowserAnswer } from '@10db/contracts';
 import { createEventBus, createStateStore } from '../src/events';
 import { createBrowserLaunches } from '../src/pictures';
 import { ManualClock, systemClock } from '../src/clock';
@@ -159,18 +159,23 @@ it('a lane browser reaches the server its lane started and is refused one that i
     registeredCheckouts: [],
     loopback: true,
     docker: false,
+    builderApp: null,
     members: () => [{ pid: LANE_PID, startedAt: STARTED, pgid: LANE_PID }],
   };
-  const tools = browserTools({
-    state: createStateStore(store, createEventBus()),
-    dataDir: root,
-    laneBrowser: { browsers, sessionOf: () => session },
-    pictures: undefined,
-    sessionId: session.sessionId,
-    signal: undefined,
-  });
-  const open = tools.find((tool) => tool.name === 'browser_open');
-  if (open === undefined) throw new Error('browser_open is not offered');
+  const openFor = (lane: LaneBrowserSession) => {
+    const tools = browserTools({
+      state: createStateStore(store, createEventBus()),
+      dataDir: root,
+      laneBrowser: { browsers, sessionOf: () => lane },
+      pictures: undefined,
+      sessionId: lane.sessionId,
+      signal: undefined,
+    });
+    const open = tools.find((tool) => tool.name === 'browser_open');
+    if (open === undefined) throw new Error('browser_open is not offered');
+    return open;
+  };
+  const open = openFor(session);
 
   const own = await open.run({ url: `http://127.0.0.1:${String(a.port)}/` });
   expect(own).toMatchObject({ page: { status: 200 } });
@@ -179,6 +184,16 @@ it('a lane browser reaches the server its lane started and is refused one that i
   const other = await open.run({ url: `http://127.0.0.1:${String(b.port)}/` });
   expect(other).toMatchObject({ page: { status: 403 } });
   expect(b.requests).toEqual([]);
+
+  // A QA step in the builder's folder reaches their app's port whoever started the server on it.
+  const builder = openFor({
+    ...session,
+    sessionId: mintId('Session'),
+    builderApp: { appUrl: AppUrl.parse(`http://127.0.0.1:${String(b.port)}`), port: b.port },
+  });
+  const theirs = await builder.run({ url: `http://127.0.0.1:${String(b.port)}/` });
+  expect(theirs).toMatchObject({ page: { status: 200 } });
+  expect(b.requests).toEqual(['/']);
 });
 
 it('a session ends at once while the browser is still downloading', async () => {
