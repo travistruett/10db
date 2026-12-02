@@ -32,6 +32,12 @@
 - The lane branch name is already stored on the run and ends in the last eight characters of the run's id, so the
   owner can be found with no new data.
 
+- A replay of that day's sequence (`mcp/mcp.test.ts`, "replays the AMP-144 prerequisites"): 15 prerequisite
+  proposals from three consumer lanes and the lane of the task they file, with the day's wordings, three of them
+  naming the owner's lane branch. Before this change the replay files 15 tasks, as the day did; after it, it files
+  1 and raises 1 builder card. The other 14: seven attach to an open task (four by the judge's wording match,
+  three to the branch's owner with no judge) and seven from the filed task's lane join the one chain card.
+
 ## Consequences
 
 - A judge that wrongly matches an open task attaches a prerequisite to the wrong task; the note names the task and

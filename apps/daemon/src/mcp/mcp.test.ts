@@ -1027,4 +1027,94 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     // Four prerequisite proposals in all, and one task filed.
     expect(listTasks(state.db, root.project.id)).toHaveLength(tasksAtStart + 1);
   });
+
+  it('replays the AMP-144 prerequisites of 2026-12-02 and files at most one task where it filed 15', async () => {
+    // The owner lane has the readers committed on its lane branch, unlanded; three lanes need them.
+    const owner = await seedSession(['api']);
+    const project = owner.project;
+    const ownerBranch = `10db/lane/${owner.workstream.id.slice(-8)}`;
+    state.write((ctx) => {
+      patchWorkstream(ctx, owner.workstream.id, null, { laneBranch: ownerBranch });
+    });
+    const lanes = {
+      a: await seedSession(['api'], undefined, { project, title: 'AMP-151 ingest summary' }),
+      b: await seedSession(['api'], undefined, { project, title: 'AMP-152 evidence report' }),
+      c: await seedSession(['api'], undefined, { project, title: 'AMP-153 workbook export' }),
+    };
+    const tasksAtStart = listTasks(state.db, project.id).length;
+    let n = 0;
+    const ask = (s: Pick<typeof owner, 'call'>, title: string, body = 'The readers are needed.') =>
+      s.call('propose', {
+        opId: `amp-144-${String(++n)}`,
+        kind: 'new_task',
+        title,
+        body,
+        prerequisite: true,
+      });
+
+    // The first ask names no branch and repeats nothing open, so it is filed: the one task.
+    const filed = await ask(
+      lanes.a,
+      "Land AMP-144's applied workbook evidence readers with their ingest exports",
+    );
+    const filedId = TaskId.parse(filed.json?.['taskId']);
+    // From here the judge reads each rewording as the filed task, as a live judge is asked to.
+    repeatsTitle = getTask(state.db, filedId).title;
+    const answers = [
+      await ask(
+        lanes.b,
+        'Land the AMP-144 workbook evidence readers with their ingest service exports',
+      ),
+      await ask(
+        lanes.c,
+        'Make the existing workbook evidence readers available with their ingest service exports',
+      ),
+      await ask(lanes.a, 'Land workbook evidence readers and export them from ingest services'),
+      await ask(lanes.b, 'Export the AMP-144 evidence readers from the ingest services'),
+      await ask(
+        lanes.c,
+        'Recover the failed managed gate for the existing AMP-144 owner lane',
+        `The readers are committed on ${ownerBranch}.`,
+      ),
+      await ask(lanes.a, `Route integration to the owner of ${ownerBranch}`),
+      await ask(
+        lanes.b,
+        'Land the workbook evidence readers',
+        `Commit 40281d5f2 on ${ownerBranch} has them.`,
+      ),
+    ];
+    // Rewordings attach to the filed task; asks that name the owner's branch attach to the owner.
+    expect(answers.map((a) => a.json?.['taskId'])).toEqual([
+      ...Array<TaskId>(4).fill(filedId),
+      ...Array<TaskId>(3).fill(owner.task.id),
+    ]);
+
+    // The filed task's own lane can't land another lane's branch, and asks for more as it did that day.
+    const ownLane = state.write((ctx) => {
+      moveTask(ctx, filedId, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, filedId, {
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+    });
+    const link = await connectSession(ownLane.id);
+    for (const title of [
+      'Recover the failed managed gate for the existing AMP-144 owner lane',
+      'Resume the existing AMP-144 owner gate at 2bcd55ac0',
+      'Link this task to the existing owner of the evidence readers lane',
+      'Resolve the owner of the evidence readers commit in the 10db task registry',
+      'Land the evidence readers the owner lane committed',
+      'Integrate the owner lane before this task',
+      'Make the owner lane land the workbook readers',
+    ])
+      await ask(link, title);
+
+    // Fifteen asks, as on the day; the day filed fifteen tasks.
+    expect(n).toBe(15);
+    expect(listTasks(state.db, project.id).length - tasksAtStart).toBe(1);
+    expect(
+      listInbox(state.db, { states: [InboxState.Open], projectId: project.id }).filter(
+        (i) => i.kind === 'proposal',
+      ),
+    ).toHaveLength(1);
+  });
 });
