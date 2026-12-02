@@ -35,10 +35,10 @@ export function RunSessionDrawer({
     <SurfaceDrawer
       opened={opened}
       onClose={onClose}
-      label="Run session"
-      closeLabel="Close Session"
+      label="What the run did"
+      closeLabel="Close"
       widthPx={720}
-      title="Session"
+      title="What the run did · read only"
     >
       <Box style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
         {loading ? (

@@ -9,7 +9,6 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
-import { SplitButton } from '../../shell/split-button';
 
 /** The starters in the order the menu lists them. */
 const STARTERS = [
@@ -22,7 +21,7 @@ const STARTERS = [
 ] as const;
 
 /** Opens New Topic, empty or on a starter's brief, in the project given (the rail's). */
-function useStartTopic(project: ProjectId | null): (starter?: TopicStarterId) => void {
+export function useStartTopic(project: ProjectId | null): (starter?: TopicStarterId) => void {
   const navigate = useNavigate();
   return (starter) => {
     void navigate({
@@ -35,33 +34,30 @@ function useStartTopic(project: ProjectId | null): (starter?: TopicStarterId) =>
   };
 }
 
-/** New Topic, with a menu to start from one of the starters. */
-export function NewTopicButton({ project }: { readonly project: ProjectId | null }) {
+/** The starters as `Menu.Item`s under a "Start from" label, for the rail's ⋯. */
+export function StarterMenuItems({
+  project,
+  onPicked,
+}: {
+  readonly project: ProjectId | null;
+  readonly onPicked?: () => void;
+}) {
   const start = useStartTopic(project);
   return (
-    <SplitButton
-      onClick={() => {
-        start();
-      }}
-      menuLabel="Start from a starter topic"
-      menu={
-        <>
-          <Menu.Label>Start from</Menu.Label>
-          {STARTERS.map((id) => (
-            <Menu.Item
-              key={id}
-              onClick={() => {
-                start(id);
-              }}
-            >
-              {TOPIC_STARTER_NAMES[id]}
-            </Menu.Item>
-          ))}
-        </>
-      }
-    >
-      New Topic
-    </SplitButton>
+    <>
+      <Menu.Label>New topic from a starter</Menu.Label>
+      {STARTERS.map((id) => (
+        <Menu.Item
+          key={id}
+          onClick={() => {
+            onPicked?.();
+            start(id);
+          }}
+        >
+          {TOPIC_STARTER_NAMES[id]}
+        </Menu.Item>
+      ))}
+    </>
   );
 }
 

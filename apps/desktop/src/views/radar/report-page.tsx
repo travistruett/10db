@@ -6,8 +6,18 @@ import {
   type ResearchRunId,
   type TaskId,
 } from '@10db/contracts';
-import { Alert, Button, Container, Group, Stack, Text } from '@mantine/core';
-import { IconRadar2 } from '@tabler/icons-react';
+import {
+  ActionIcon,
+  Alert,
+  Button,
+  Container,
+  Group,
+  Menu,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
+import { IconDots, IconRadar2 } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
@@ -20,8 +30,6 @@ import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
 import { PageIntro } from '../../shell/page-intro';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { fromNow, useNow } from '../../shell/relative';
-import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
 import { DiscussReport } from './discuss-report';
@@ -32,43 +40,50 @@ import { RunSessionDrawer } from './run-session-drawer';
 import { onlyProject } from './run-scope';
 import { markReportSeen } from './seen-reports';
 import { useRunAgain } from './use-run-again';
-import { accountWords, runWhen, searchWords, took, tokenWords } from './run-words';
+import { accountWords, runWhen, took, tokenWords } from './run-words';
 
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-/** What the byline says: how long, what it cost, where it ran and what it read; or, before it files, where it stands. */
+/** "10db", "3 projects" or "all projects": what the run checked against. */
+function scopeWords(run: ResearchRunDto, projects: readonly ProjectViewDto[]): string {
+  if (run.allProjects) return 'all projects';
+  const one = onlyProject(run, projects);
+  if (one !== null) return one.name;
+  return count(run.projectIds.length, 'project', 'projects');
+}
+
+/** What the byline says: what the run checks (or checked) against, and on which account. */
 function bylineOf(
   run: ResearchRunDto,
-  findings: readonly ResearchFindingDto[],
+  projects: readonly ProjectViewDto[],
   account: string | null,
-  now: number,
 ): string {
-  switch (run.state) {
-    case ResearchRunState.Queued:
-      return 'Waiting to start';
-    case ResearchRunState.Running:
-      return [`Started ${fromNow(run.startedAt, now)}`, account, searchWords(run.searchMode)]
-        .filter((part): part is string => part !== null)
-        .join(' · ');
-    case ResearchRunState.Filed:
-    case ResearchRunState.CutShort:
-    case ResearchRunState.Failed: {
-      const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
-      const read = [
-        run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
-        files > 0 ? count(files, 'file', 'files') : null,
-      ].filter((part): part is string => part !== null);
-      return [
-        took(run),
-        run.tokens === null ? null : tokenWords(run.tokens),
-        account,
-        read.length === 0 ? null : `read ${read.join(' and ')}`,
-      ]
-        .filter((part): part is string => part !== null)
-        .join(' · ');
-    }
-  }
+  const scope = scopeWords(run, projects);
+  const verb =
+    run.state === ResearchRunState.Queued
+      ? 'Waiting to check against'
+      : run.state === ResearchRunState.Running
+        ? 'Checking against'
+        : 'Checked against';
+  return account === null ? `${verb} ${scope}` : `${verb} ${scope} on ${account}`;
+}
+
+/** The run's own facts, under the report: when it finished, how long it took, what it read and what it cost. */
+function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]): string {
+  const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
+  const read = [
+    run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
+    files > 0 ? count(files, 'file', 'files') : null,
+  ].filter((part): part is string => part !== null);
+  return [
+    runWhen(run.endedAt ?? run.startedAt),
+    took(run),
+    read.length === 0 ? null : `read ${read.join(' and ')}`,
+    run.tokens === null ? null : tokenWords(run.tokens),
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
 }
 
 function Gone() {
@@ -132,7 +147,6 @@ function LoadedReport({
   const accounts = useAccounts().data;
   const topicNames = useTopicNames();
   const navigate = useNavigate();
-  const now = useNow();
   const hash = useLocation({ select: (location) => location.hash });
   const [traced, setTraced] = useState<TracedRecord | RecordRef | null>(null);
   const [sessionOpen, setSessionOpen] = useState(false);
@@ -147,8 +161,6 @@ function LoadedReport({
       void navigate({ to: '/radar/topics/$topicId', params: { topicId: run.topicId } });
     else void navigate({ to: '/radar/runs/$runId', params: { runId: next.id } });
   });
-  const account = accountWords(accounts?.find((a) => a.id === run.accountId)?.kind);
-  const one = onlyProject(run, projects);
   const working = run.state === ResearchRunState.Queued || run.state === ResearchRunState.Running;
   const failed = run.state === ResearchRunState.Failed;
   const hashed = hash.startsWith('finding-') ? hash : null;
@@ -161,65 +173,89 @@ function LoadedReport({
   };
   return (
     <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow
-        title={runLabel(run, topicNames)}
-        meta={
-          <Group gap="xs" wrap="nowrap">
-            {one === null ? null : <ScopeBadge name={one.name} projectId={one.id} />}
-            <Text span fz={12} c="dimmed">
-              {runWhen(run.startedAt)}
-            </Text>
-          </Group>
-        }
-      />
+      <TitleRow title={runLabel(run, topicNames)} />
       <Stack gap="lg">
         <PageIntro
-          description={bylineOf(run, findings, account, now)}
+          description={bylineOf(
+            run,
+            projects,
+            accountWords(accounts?.find((a) => a.id === run.accountId)?.kind),
+          )}
           actions={
-            <Group gap="xs" wrap="nowrap">
-              {again.error === null ? null : (
-                <Text size="xs" c="red" role="alert">
-                  {again.error}
-                </Text>
-              )}
-              {(working || failed) && run.conversationId !== null ? (
-                <Button
-                  variant="default"
-                  onClick={() => {
-                    setSessionOpen(true);
-                  }}
-                >
-                  Open Session
-                </Button>
-              ) : null}
-              {working ? null : (
-                <Button
-                  variant={failed ? 'filled' : 'default'}
-                  loading={again.pending}
-                  onClick={again.start}
-                >
-                  Run Again
-                </Button>
-              )}
-              {filed ? <DiscussReport run={run} projects={projects} /> : null}
-              {filed && run.topicId === null ? (
-                <Button
-                  variant="default"
-                  onClick={() => {
-                    void navigate({
-                      to: '/radar/topics/new',
-                      search: { from: run.id },
-                    });
-                  }}
-                >
-                  Track This
-                </Button>
-              ) : null}
-            </Group>
+            working ? undefined : (
+              <Group gap="xs" wrap="nowrap">
+                {again.error === null ? null : (
+                  <Text size="xs" c="red" role="alert">
+                    {again.error}
+                  </Text>
+                )}
+                {failed ? (
+                  <>
+                    {run.conversationId === null ? null : (
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          setSessionOpen(true);
+                        }}
+                      >
+                        See What It Did
+                      </Button>
+                    )}
+                    <Button size="sm" loading={again.pending} onClick={again.start}>
+                      Run Again
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {filed ? <DiscussReport run={run} projects={projects} /> : null}
+                    <Menu position="bottom-end" withinPortal>
+                      <Menu.Target>
+                        <Tooltip label="More" openDelay={500}>
+                          <ActionIcon variant="default" size="input-sm" aria-label="More">
+                            <IconDots size={16} stroke={1.5} />
+                          </ActionIcon>
+                        </Tooltip>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        <Menu.Item onClick={again.start}>Run Again</Menu.Item>
+                        {filed && run.topicId === null ? (
+                          <Menu.Item
+                            onClick={() => {
+                              void navigate({
+                                to: '/radar/topics/new',
+                                search: { from: run.id },
+                              });
+                            }}
+                          >
+                            Track This as a Topic
+                          </Menu.Item>
+                        ) : null}
+                        {run.conversationId === null ? null : (
+                          <Menu.Item
+                            onClick={() => {
+                              setSessionOpen(true);
+                            }}
+                          >
+                            See What It Did
+                          </Menu.Item>
+                        )}
+                      </Menu.Dropdown>
+                    </Menu>
+                  </>
+                )}
+              </Group>
+            )
           }
         />
         {working ? (
-          <ReportRunning run={run} queuedReason={null} />
+          <ReportRunning
+            run={run}
+            queuedReason={null}
+            onWatch={() => {
+              setSessionOpen(true);
+            }}
+          />
         ) : failed ? (
           <ReportFailed run={run} />
         ) : (
@@ -233,6 +269,11 @@ function LoadedReport({
               setTraced({ ...record, label });
             }}
           />
+        )}
+        {working ? null : (
+          <Text fz={12} c="dimmed">
+            {runFacts(run, findings)}
+          </Text>
         )}
       </Stack>
       <RunSessionDrawer
