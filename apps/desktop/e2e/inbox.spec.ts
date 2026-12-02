@@ -673,6 +673,46 @@ test('a run that stalled again asks Keep Trying, Change the Task or Give Up, and
   await expect(row).toHaveCount(0);
 });
 
+test('a shared folder holding two tasks is one card with their lines and the request for a copy, and its first answer opens Settings', async ({
+  page,
+}) => {
+  execFileSync(
+    'pnpm',
+    [
+      'exec',
+      'tsx',
+      'scripts/seed-folder-cause.ts',
+      resolve(E2E_DATA, '10db.sqlite'),
+      JSON.stringify({ projectId }),
+    ],
+    { cwd: resolve(import.meta.dirname, '../../daemon'), stdio: 'inherit' },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(inboxUrl(''));
+  const row = rowsOf(page).filter({
+    hasText: `${PROJECT_NAME}'s shared folder is holding 2 tasks`,
+  });
+  await expect(row).toHaveCount(1);
+  await row.click();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(
+    page.getByText('"Greet in the e2e" waits for "Tidy the e2e"\'s files'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('"Wave in the e2e" waits for fix task "Fix the e2e files"'),
+  ).toBeVisible();
+  // The request for a copy is counted, with its reason, and made no task or card of its own.
+  await expect(page.getByText('needs a pinned checkout to run the e2e suite')).toBeVisible();
+  // The recommended answer is the first button, and answering it takes the builder to the setting.
+  const first = page.getByRole('radio').first();
+  await expect(first).toHaveAccessibleName(/Open Settings › Workspace/);
+  await first.click();
+  await page.getByRole('button', { name: /^Send Answer/ }).click();
+  await expect(page).toHaveURL(/\/settings\/general/);
+  await page.goto(inboxUrl(''));
+  await expect(rowsOf(page).filter({ hasText: 'shared folder is holding' })).toHaveCount(0);
+});
+
 test("a status is in Activity, not in Open, and it is not the builder's", async ({
   page,
   request,

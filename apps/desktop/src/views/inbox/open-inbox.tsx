@@ -8,6 +8,7 @@ import {
 } from '@10db/contracts';
 import { Alert } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DaemonRequestError } from '../../daemon/client';
@@ -20,6 +21,7 @@ import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries'
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
 import { cardAnswer, recommended } from './card-answer';
+import { cardOpens } from './card-opens-link';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
 import {
@@ -93,6 +95,7 @@ export function OpenInbox({
   // 10db's own cards are not in the daemon's list, so a search or a kind would otherwise leave them showing.
   const ownCards = search.q === undefined && search.kind === undefined ? systemChecks : [];
   const answer = useAnswerInbox();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { client } = useDaemon();
   const { closeSheet, panelOverContent } = useFrameSlots();
@@ -278,12 +281,20 @@ export function OpenInbox({
       return;
     }
     const body = cardAnswer(selected, picked, note, recording);
+    // A card whose first answer is "open this Settings section" takes the builder there once it is answered.
+    const opens = cardOpens(selected);
+    const leadsToSettings = opens?.to === 'settings' && opens.label === picked ? opens : null;
     answer.mutate(
       { id, answer: body },
       {
         onSuccess: () => {
           dropCard(queryClient, client, id);
           setDraft((current) => (current?.id === key ? null : current));
+          if (leadsToSettings !== null)
+            void navigate({
+              to: '/settings/$section',
+              params: { section: leadsToSettings.section },
+            });
         },
         onError: (failure) => {
           if (failure instanceof DaemonRequestError && failure.status === 409) {

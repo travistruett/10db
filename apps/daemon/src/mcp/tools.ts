@@ -5,6 +5,7 @@ import {
   currentStep,
   DecisionRule,
   decisionDetail,
+  clipText,
   EventType,
   filedFollowUpLines,
   FOLLOW_UPS_HEADING,
@@ -126,6 +127,7 @@ import type { SetupHandOver } from '../copy-setup';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
   AnsweredAwayError,
+  attachToProjectCause,
   CardTier,
   carriesKinds,
   fileProposalByItself,
@@ -144,6 +146,7 @@ import {
   proposalOwns,
   raisedAsCardLine,
   raisePrerequisiteCard,
+  SymptomKind,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
 import { principleHit, proposePrinciple } from '../knowledge';
@@ -401,7 +404,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or another lane's waiting proposal raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. The followUps of complete_step (review roles) are a separate allowance: they do not count toward the 10 and the 10 does not block them. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once, whatever its size, with no card. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card. A request for a different workspace (a copy of the repository, a pinned checkout, or a 10db-managed source) is kind workspace, never new_task: it is a project setting the builder owns. 10db counts it with your reason on the project's shared-folder card, creates no task, and answers at once, so say in the body why the shared folder doesn't do and what you lack, then carry on.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
@@ -830,6 +833,36 @@ export function createToolHandlers(
             sourceId,
           });
           const ws = getWorkstreamRow(ctx.tx, workstreamId);
+          // A different workspace is a project setting, not a task: it is counted on the project's
+          // shared-folder card with the lane's reason, and nothing else is made of it.
+          if (input.kind === ProposalKind.Workspace) {
+            const lane = getTask(ctx.tx, ws.taskId);
+            attachToProjectCause(
+              ctx,
+              project.id,
+              {
+                kind: SymptomKind.WorkspaceProposal,
+                foldKey: `workspace-ask:${proposalId}`,
+                line: `"${lane.title}": ${clipText(input.body.trim() === '' ? input.title : input.body, 300)}`,
+              },
+              { open: true },
+            );
+            resolveProposal(ctx, proposalId, {
+              status: 'accepted',
+              rationale: 'Counted on the project’s shared-folder card',
+            });
+            return record(
+              'propose',
+              input.opId,
+              {
+                proposalId,
+                taskId: null,
+                principleId: null,
+                note: 'Counted on the shared-folder card with your reason; the builder decides in Settings › Workspace. No task was made. Carry on, or say in your handoff what you lack.',
+              },
+              ctx,
+            );
+          }
           const decided = (
             rule: DecisionRule,
             line: string,
