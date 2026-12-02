@@ -60,7 +60,7 @@ export function ResearchBox({
         ref={fieldRef}
         variant="unstyled"
         aria-label="What to research"
-        placeholder="Paste a link or a report, or ask a question. For example: “Does the new Claude Code hook event change how our lanes stop?”"
+        placeholder="Paste a link or a release note, or ask a question: “Does the new hook event change how our lanes stop?”"
         autosize
         minRows={3}
         maxRows={12}
@@ -85,18 +85,13 @@ export function ResearchBox({
         </Text>
       ) : null}
       <Group justify="space-between" align="center" wrap="wrap" gap="sm" mt="xs">
-        <Group gap="xs" wrap="nowrap">
-          <Text size="sm" c="dimmed" style={{ flex: 'none' }}>
-            Check against
-          </Text>
-          <ProjectsField
-            projects={projects}
-            value={checked}
-            onChange={onChecked}
-            onCard
-            ariaLabel="Check against"
-          />
-        </Group>
+        <ProjectsField
+          projects={projects}
+          value={checked}
+          onChange={onChecked}
+          onCard
+          ariaLabel="Project to check against"
+        />
         <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
           {start.isError ? (
             <Text size="xs" c="red" role="alert" maw={320}>

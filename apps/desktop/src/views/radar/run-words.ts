@@ -5,7 +5,6 @@ import {
   FindingState,
   FindingVerdict,
   ResearchRunState,
-  ResearchSearchMode,
   SetAsideReason,
   type FindingConfidence,
   type ResearchFindingDto,
@@ -203,20 +202,6 @@ const ACCOUNT_WORDS: Readonly<Record<SupportedAccountKind, string>> = {
 /** The account a run billed, in the words the byline uses: "Claude plan". */
 export function accountWords(kind: SupportedAccountKind | undefined): string | null {
   return kind === undefined ? null : ACCOUNT_WORDS[kind];
-}
-
-/** What reach a running run has, for its byline. */
-export function searchWords(mode: ResearchSearchMode): string {
-  switch (mode) {
-    case ResearchSearchMode.Web:
-      return 'web search';
-    case ResearchSearchMode.CodexLive:
-      return 'live search';
-    case ResearchSearchMode.FetchOnly:
-      return 'fetch only';
-    case ResearchSearchMode.None:
-      return 'no web';
-  }
 }
 
 /** A reason as a sentence: it ends in a full stop. */

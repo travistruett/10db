@@ -5,7 +5,7 @@ import {
   SourceRole,
   type FindingSource,
 } from '@10db/contracts';
-import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Box, Group, Stack, Text } from '@mantine/core';
 import dayjs from 'dayjs';
 import { openWebLink } from '../../desktop/tauri';
 import type { RecordRef } from '../../daemon/knowledge-queries';
@@ -30,6 +30,12 @@ function hostOf(url: string): string | null {
   return parsed?.protocol === 'https:' ? parsed.host.replace(/^www\./, '') : null;
 }
 
+const KIND_COLORS: Readonly<Record<SourceRole, string>> = {
+  [SourceRole.Primary]: 'blue',
+  [SourceRole.Lead]: 'gray',
+  [SourceRole.Yours]: 'grape',
+};
+
 function SourceRow({
   source,
   onOpenRecord,
@@ -40,22 +46,22 @@ function SourceRow({
   const host = hostOf(source.url);
   const record = source.kind === SourceRole.Yours ? knowledgeRecord(source.url) : null;
   const when = source.date === undefined ? null : dayjs(source.date);
+  const where = [host, when?.isValid() === true ? when.format('MMM D, YYYY') : source.date]
+    .filter((part): part is string => part !== null && part !== undefined)
+    .join(' · ');
   return (
-    <Group gap="sm" wrap="nowrap" align="baseline">
-      <Text
-        fz={12}
-        w={64}
-        style={{ flex: 'none' }}
-        {...(source.kind === SourceRole.Primary ? {} : { c: 'dimmed' })}
-      >
-        {KIND_LABELS[source.kind]}
-      </Text>
-      <Group gap={8} wrap="nowrap" align="baseline" style={{ flex: 1, minWidth: 0 }}>
+    <Group gap="md" wrap="nowrap" align="flex-start" px="md" py={10}>
+      <Box w={64} style={{ flex: 'none' }} pt={1}>
+        <Badge size="sm" variant="light" color={KIND_COLORS[source.kind]} tt="none">
+          {KIND_LABELS[source.kind]}
+        </Badge>
+      </Box>
+      <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
         {host !== null ? (
           <Anchor
             component="button"
             type="button"
-            fz={13}
+            fz={14}
             ta="left"
             style={{ overflowWrap: 'anywhere' }}
             onClick={() => {
@@ -68,7 +74,7 @@ function SourceRow({
           <Anchor
             component="button"
             type="button"
-            fz={13}
+            fz={14}
             ta="left"
             onClick={() => {
               onOpenRecord(record, source.title);
@@ -81,17 +87,20 @@ function SourceRow({
             {source.title}
           </Text>
         )}
-        <Text fz={12} c="dimmed" style={{ flex: 'none', whiteSpace: 'nowrap' }}>
-          {[host, when?.isValid() === true ? when.format('MMM D, YYYY') : source.date]
-            .filter((part): part is string => part !== null && part !== undefined)
-            .join(' · ')}
-        </Text>
-      </Group>
+        {where === '' ? null : (
+          <Text fz={12} c="dimmed">
+            {where}
+          </Text>
+        )}
+      </Stack>
     </Group>
   );
 }
 
-/** A finding's sources, one row each. */
+/**
+ * A finding's sources as a bordered list, one row each: its kind (Primary, Lead or Yours) as a badge, then its
+ * title as a link with the site and date under it.
+ */
 export function FindingSources({
   sources,
   onOpenRecord,
@@ -101,12 +110,28 @@ export function FindingSources({
 }) {
   if (sources.length === 0) return null;
   return (
-    <Stack gap={6} component="ul" m={0} p={0} style={{ listStyle: 'none' }} aria-label="Sources">
-      {sources.map((source) => (
-        <li key={`${source.kind}:${source.url}`}>
+    <Box
+      component="ul"
+      m={0}
+      p={0}
+      aria-label="Sources"
+      style={{
+        listStyle: 'none',
+        border: '1px solid var(--mantine-color-default-border)',
+        borderRadius: 'var(--mantine-radius-md)',
+        overflow: 'hidden',
+      }}
+    >
+      {sources.map((source, index) => (
+        <li
+          key={`${source.kind}:${source.url}`}
+          style={
+            index === 0 ? undefined : { borderTop: '1px solid var(--mantine-color-default-border)' }
+          }
+        >
           <SourceRow source={source} onOpenRecord={onOpenRecord} />
         </li>
       ))}
-    </Stack>
+    </Box>
   );
 }

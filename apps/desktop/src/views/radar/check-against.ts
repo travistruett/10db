@@ -29,21 +29,6 @@ export function projectsOf(
   return first === undefined ? null : { ids: [first, ...rest] };
 }
 
-/** "Findings go to acme-web's Board and Knowledge." or the several-project line. */
-export function whereFindingsGo(
-  checked: CheckedAgainst,
-  projects: readonly ProjectViewDto[],
-): string {
-  if (checked.length === 0) return 'Pick a project to check it against.';
-  const named = checked.includes(ALL_PROJECTS)
-    ? []
-    : projects.filter((p) => checked.includes(p.id));
-  const [only] = named;
-  if (named.length === 1 && only !== undefined)
-    return `Findings go to ${only.name}'s Board and Knowledge.`;
-  return 'Findings go to Knowledge for all projects. You pick a project for each task.';
-}
-
 /** The select's value for one project, or All projects for none. */
 export function startingChecked(project: ProjectId | null): CheckedAgainst {
   return project === null ? [ALL_PROJECTS] : [project];

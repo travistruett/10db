@@ -1,44 +1,8 @@
-/* The cause and effect grid: cause on top, effect below, split by hairlines and flat inside the card. */
-.grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-md);
-  overflow: hidden;
-}
-
-.grid[data-narrow] {
-  grid-template-columns: 1fr;
-}
-
-.cell {
-  min-width: 0;
-  padding: 12px;
-  overflow-wrap: anywhere;
-}
-
-.grid:not([data-narrow]) .cell:nth-child(odd) {
-  border-right: 1px solid var(--mantine-color-default-border);
-}
-
-.grid:not([data-narrow]) .cell:nth-child(-n + 2) {
-  border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
-.grid[data-narrow] .cell:not(:last-child) {
-  border-bottom: 1px solid var(--mantine-color-default-border);
-}
-
-.label {
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--mantine-color-dimmed);
-}
-
-/* Agent text is Markdown: keep its first and last blocks from adding space the cell already has. */
+/* Agent text is Markdown: keep its first and last blocks from adding space the section already has. */
 .text {
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .text > :first-child {
@@ -47,4 +11,25 @@
 
 .text > :last-child {
   margin-bottom: 0;
+}
+
+/* The two sides of a trade-off, each under its own small label. */
+.side {
+  padding-left: 12px;
+  border-left: 2px solid var(--mantine-color-default-border);
+}
+
+.side[data-side='do'] {
+  border-left-color: var(--mantine-color-teal-filled);
+}
+
+.side[data-side='dont'] {
+  border-left-color: var(--mantine-color-orange-filled);
+}
+
+.sideLabel {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-dimmed);
 }
