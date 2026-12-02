@@ -1,0 +1,113 @@
+import type { TaskId, WorkstreamId } from '@10db/contracts';
+import { TIMEOUT_LINE, type InfraLine } from './gate-infra-lines';
+
+/** Another task in the folder that can still write a file a gate failed on. */
+export interface GateOwner {
+  readonly taskId: TaskId;
+  readonly workstreamId: WorkstreamId;
+  readonly title: string;
+}
+
+/** What is known of one file a failed gate named. */
+export interface GateFileFacts {
+  readonly path: string;
+  /** A run that can still settle the file; null when none can. */
+  readonly owner: GateOwner | null;
+  /**
+   * The file's last writer was another run whose gate after that write passed, and no other run has
+   * written in the folder since.
+   */
+  readonly writerPassed: boolean;
+}
+
+/** Everything `gateBlame` reads, already resolved: it asks git and the database nothing. */
+export interface GateFacts {
+  /** The project's own folder, or a separate copy or worktree where other tasks' files arrive only by the base. */
+  readonly scope: 'folder' | 'copy';
+  readonly timedOut: boolean;
+  /** The files the failure names that are not secret, with what is known of each. */
+  readonly named: readonly GateFileFacts[];
+  /** A named file is one the run (or, at ship, the batch) changed, or a failing test file of it is. */
+  readonly ownNamed: boolean;
+  /** The files the base changed since the run started. */
+  readonly baseChanged: readonly string[];
+  /** The failure's own signature, for the one fix task a failure gets; null when it can't be read. */
+  readonly signature: string | null;
+  /** The infrastructure line the output shows, when it names no file. */
+  readonly infra: InfraLine | null;
+  /** Another run of the project failed with the same infrastructure signature within the hour. */
+  readonly infraSeenElsewhere: boolean;
+  /** This run's gate already ran again once for an infrastructure failure. */
+  readonly rerunUsed: boolean;
+}
+
+export type GateBlame =
+  | { readonly kind: 'own'; readonly why: string }
+  | {
+      readonly kind: 'foreign';
+      readonly owner: GateOwner;
+      readonly paths: readonly string[];
+    }
+  | { readonly kind: 'unowned'; readonly paths: readonly string[]; readonly signature: string }
+  | { readonly kind: 'base'; readonly paths: readonly string[] }
+  | {
+      readonly kind: 'infra';
+      readonly line: InfraLine;
+      /** 'once': the free rerun. 'timed': a shared failure, rerun on a timer with the run held. */
+      readonly rerun: 'once' | 'timed';
+    };
+
+function own(why: string): GateBlame {
+  return { kind: 'own', why };
+}
+
+/**
+ * Whom a failed gate is charged to. The first row that matches wins:
+ *
+ * 1. a named file is the run's: its own;
+ * 2. every named file has a run that can still settle it: foreign, held with no attempt;
+ * 3. every named file's last writer passed its gate after writing it and no one wrote since: the run
+ *    broke them (through a type or an import), its own;
+ * 4. every named file has no owner and no passing gate behind it, in the project's own folder: unowned;
+ * 5. every named file is one the base changed, in a copy: the base's;
+ * 6. no file is named and the output shows an infrastructure line: infra, rerun once for free, then
+ *    again on a timer only when another run of the project hit it too, else the run's own;
+ * 7. a timeout is the run's own unless two runs share it;
+ * 8. anything else, or output that can't be read: its own.
+ *
+ * Files of mixed classes fall to row 8, as a gate failure always has.
+ */
+export function gateBlame(facts: GateFacts): GateBlame {
+  const files = facts.named;
+  if (facts.ownNamed) return own('the failure names a file the run changed');
+  if (files.length > 0) {
+    const paths = files.map((f) => f.path).sort();
+    const owners = files.map((f) => f.owner);
+    const first = owners[0];
+    if (first !== null && first !== undefined && owners.every((o) => o !== null)) {
+      return { kind: 'foreign', owner: first, paths };
+    }
+    if (files.every((f) => f.writerPassed)) {
+      return own('the files were good when their writer finished, so this run broke them');
+    }
+    if (facts.scope === 'folder' && files.every((f) => f.owner === null && !f.writerPassed)) {
+      return { kind: 'unowned', paths, signature: facts.signature ?? paths.join('\n') };
+    }
+    if (facts.scope === 'copy' && files.every((f) => facts.baseChanged.includes(f.path))) {
+      return { kind: 'base', paths };
+    }
+    return own('the failure blames files of more than one kind');
+  }
+  if (facts.timedOut) {
+    return facts.infraSeenElsewhere
+      ? { kind: 'infra', line: TIMEOUT_LINE, rerun: 'timed' }
+      : own('the check timed out and no other run timed out the same way');
+  }
+  if (facts.infra !== null) {
+    if (!facts.rerunUsed) return { kind: 'infra', line: facts.infra, rerun: 'once' };
+    return facts.infraSeenElsewhere
+      ? { kind: 'infra', line: facts.infra, rerun: 'timed' }
+      : own('the check crashed again and no other run hit it');
+  }
+  return own('the failure names no file and shows no infrastructure line');
+}

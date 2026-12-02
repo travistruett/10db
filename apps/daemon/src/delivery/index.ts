@@ -66,6 +66,20 @@ export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-p
 export { taskChangedFiles } from './task-changed-files';
 export { readGateFailures, touchedBy } from './gate-failures';
 export {
+  gateBlame,
+  type GateBlame,
+  type GateFacts,
+  type GateFileFacts,
+  type GateOwner,
+} from './gate-blame';
+export {
+  infraLineOf,
+  infraSignature,
+  INFRA_LINES,
+  TIMEOUT_LINE,
+  type InfraLine,
+} from './gate-infra-lines';
+export {
   MAX_POSTED_IMAGES,
   imagePath,
   noteLines,
