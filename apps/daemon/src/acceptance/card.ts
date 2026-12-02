@@ -1,12 +1,14 @@
-import { coverageSection } from '../evals';
 import { CardTier, postNotice } from '../inbox';
 import { proofNeedsHands } from './hands';
-import { unaskedDescription, unprovenResults } from './read';
 import {
   AcceptanceChoice,
   AcceptanceDetail,
   AcceptanceVerdict,
+  BuilderOwns,
+  CardDecider,
+  CriterionStanding,
   DeferredProof,
+  decisionDetail,
   deferredProof,
   clipText,
   foundNote,
@@ -43,8 +45,16 @@ export function criteriaOnlyBuilderCanCheck(
   detail: AcceptanceDetail,
   reviewFollows: boolean,
 ): string[] {
-  return unprovenResults(detail.criteria, reviewFollows)
-    .filter((c) => proofNeedsHands(c.criterion) !== null)
+  // `unprovenResults` leaves hands-only criteria out, so the same filter is applied here without that exclusion.
+  return detail.criteria
+    .filter(
+      (c) =>
+        proofNeedsHands(c.criterion) !== null &&
+        deferredProof(c.criterion) === null &&
+        c.standing === undefined &&
+        (c.verdict === AcceptanceVerdict.NotMet ||
+          (c.verdict === AcceptanceVerdict.Unclear && !reviewFollows)),
+    )
     .map((c) => c.criterion);
 }
 
@@ -58,30 +68,6 @@ function followUpLine(followUp: FindingsFollowUp | null): string {
   return followUp === null
     ? 'Say it looks done, say it is not needed, or send the work back with a note.'
     : `The review findings are already filed as the task "${followUp.title}", which will send the work back. Say it looks done, or say it is not needed.`;
-}
-
-function bodyOf(
-  detail: AcceptanceDetail,
-  reviewFollows: boolean,
-  evalLines: readonly string[],
-  followUp: FindingsFollowUp | null,
-): string {
-  const unasked = unaskedDescription(detail.unasked);
-  const where = reviewFollows ? 'The work went on to review' : 'The work shipped';
-  const open = detail.criteria.filter((c) => c.verdict !== AcceptanceVerdict.Met);
-  const extra = [
-    ...(unasked === null
-      ? []
-      : ['', `It may also do something the task didn't ask for: ${unasked}`]),
-    ...coverageSection(evalLines),
-  ];
-  return [
-    `${where}. 10db sent the work back for fixes as often as it could, and this is what it found ${open.length === 1 ? 'for the criterion' : 'for each criterion'} it could not prove:`,
-    ...open.map((c) => `- ${c.criterion}: ${foundNote(c.note)}`),
-    ...extra,
-    '',
-    followUpLine(followUp),
-  ].join('\n');
 }
 
 const OPTIONS: readonly InboxOption[] = [
@@ -101,38 +87,9 @@ const OPTIONS: readonly InboxOption[] = [
   },
 ];
 
-/** What the card opens with: how much 10db could not prove, why that is the builder's call, and what a leftover does. */
-function acceptanceBrief(input: {
-  readonly taskTitle: string;
-  readonly unproven: number;
-  readonly total: number;
-  readonly reviewFollows: boolean;
-}): CardBrief {
-  const where = input.reviewFollows ? 'The work went on to review' : 'The work shipped';
-  return {
-    happened: clipText(
-      `10db could not prove ${String(input.unproven)} of ${String(input.total)} criteria for "${input.taskTitle}".`,
-      200,
-    ),
-    yours:
-      'Only you can say whether work with unproven criteria is good enough, or whether a criterion is still wanted.',
-    did: ['Sent the work back for fixes as often as its limits allow.', `${where}.`],
-    ifLeft: 'Stays here. Nothing waits on it, and the unproven criteria stay unproven.',
-  };
-}
-
 /** What the card offers: with the findings already filed as a task, Needs Work would file a second one. */
 const optionsFor = (followUp: FindingsFollowUp | null): InboxOption[] =>
   OPTIONS.filter((o) => followUp === null || o.label !== AcceptanceChoice.SendBack);
-
-/** The follow-up filed for the run's review findings, read from the steps that shipped at the limit. */
-function findingsFollowUpOf(
-  ctx: WriteContext,
-  workstreamId: WorkstreamId,
-): FindingsFollowUp | null {
-  const filed = getWorkstreamRow(ctx.tx, workstreamId).steps.find((s) => s.shippedAtLimit);
-  return filed?.shippedAtLimit ? { title: filed.shippedAtLimit.followUpTitle } : null;
-}
 
 /**
  * Says on the run's open acceptance card that its review findings are now a follow-up task, and drops the
@@ -155,8 +112,9 @@ export function noteFindingsFollowUp(
 
 /**
  * Notes, on the task and in Activity, each criterion the run could not prove that no lane can prove before the
- * merge (`deferredProof`): one the pull request's checks settle, or one that needs later runs or a later
- * measurement. It asks the builder nothing. A later pass of the same criterion replaces its notice (same key).
+ * merge (`deferredProof`): one the pull request's checks settle, one that needs later runs or a later
+ * measurement, and one nobody can judge better at a desk (by pattern or by the read's standing). It asks the
+ * builder nothing. A later pass of the same criterion replaces its notice (same key).
  */
 export function noteDeferredCriteria(
   ctx: WriteContext,
@@ -169,80 +127,99 @@ export function noteDeferredCriteria(
 ): void {
   const day = ctx.now.slice(0, 10);
   for (const r of input.results) {
-    const kind = deferredProof(r.criterion);
-    if (kind === null || r.verdict === AcceptanceVerdict.Met) continue;
+    if (r.verdict === AcceptanceVerdict.Met) continue;
+    const pattern = deferredProof(r.criterion);
+    const kind =
+      pattern ?? (r.standing === CriterionStanding.Unprovable ? DeferredProof.Unprovable : null);
+    if (kind === null) continue;
     postNotice(ctx, {
       tier: CardTier.Notice,
       projectId: input.projectId,
       taskId: input.taskId,
       key: `deferred-criterion:${input.taskId}:${r.criterion}`,
       tone: 'info',
-      line:
-        kind === DeferredProof.Later
-          ? `Check later (noted ${day}): ${r.criterion}`
-          : `Left to its pull request's checks: ${r.criterion}`,
-      body:
-        kind === DeferredProof.Later
-          ? `"${input.taskTitle}" has a criterion that only later runs or a later measurement can show, so no lane could prove it before the merge. It is noted here on ${day} as a reminder to look, and asks nothing of you now.`
-          : `"${input.taskTitle}" has a criterion about its pull request's checks, which only exist once the pull request is open. 10db reads them there; it asks nothing of you.`,
+      ...deferredNotice(kind, input.taskTitle, r.criterion, day),
     });
   }
 }
 
+function deferredNotice(
+  kind: DeferredProof,
+  taskTitle: string,
+  criterion: string,
+  day: string,
+): { line: string; body: string } {
+  switch (kind) {
+    case DeferredProof.Later:
+      return {
+        line: `Check later (noted ${day}): ${criterion}`,
+        body: `"${taskTitle}" has a criterion that only later runs or a later measurement can show, so no lane could prove it before the merge. It is noted here on ${day} as a reminder to look, and asks nothing of you now.`,
+      };
+    case DeferredProof.PullRequestChecks:
+      return {
+        line: `Left to its pull request's checks: ${criterion}`,
+        body: `"${taskTitle}" has a criterion about its pull request's checks, which only exist once the pull request is open. 10db reads them there; it asks nothing of you.`,
+      };
+    case DeferredProof.Unprovable:
+      return {
+        line: `Recorded as unproven: ${criterion}`,
+        body: `"${taskTitle}" has a check no lane can prove and you couldn't judge better at your desk: it is about flakes, load or many runs. 10db records it as unproven and asks nothing.`,
+      };
+    default:
+      return kind satisfies never;
+  }
+}
+
+/** What the product-call card opens with: which calls are the builder's, and that the work still lands. */
+function productCallBrief(taskTitle: string, calls: number): CardBrief {
+  return {
+    happened: clipText(
+      `10db can't tell whether ${calls === 1 ? 'one check' : `${String(calls)} checks`} for "${taskTitle}" ${calls === 1 ? 'is' : 'are'} met without a call of yours.`,
+      200,
+    ),
+    yours: 'It is a product or taste call: only you can say what you want here.',
+    did: ['Let the work go on: nothing waits on this card.'],
+    ifLeft: 'Stays here. The change lands as it is, and the check stays open.',
+  };
+}
+
 /**
- * Tells the builder which criteria the acceptance check could not settle on a run that went on. A workstream has
- * one live acceptance card: a second pass updates it. The run never waits on it. Criteria only the builder can
- * check are left off this card: they are asked once the change is in the builder's hands (`raiseTryItCards`), so
- * this returns null when they are all there is to ask. So are criteria no lane can prove before the merge
- * (`noteDeferredCriteria`). A run with no commits raises none: it built nothing, so there is nothing to confirm;
- * the failed run's card says so.
+ * Asks the builder the product calls the acceptance check found, as the calls they are: a criterion 10db can't
+ * settle without their say on what they want. The run never waits on it. A workstream has one live card, so a
+ * second pass updates it. Returns null when there are no calls.
  */
-export function raiseAcceptanceCard(
+export function raiseProductCallCard(
   ctx: WriteContext,
   input: {
-    workstreamId: WorkstreamId;
-    projectId: ProjectId;
-    taskTitle: string;
-    detail: AcceptanceDetail;
-    reviewFollows: boolean;
-    /** What the eval suites the change touched have to say; the card is never raised for them alone. */
-    evalLines: readonly string[];
-    /** How many commits the run made. */
-    commits: number;
+    readonly workstreamId: WorkstreamId;
+    readonly projectId: ProjectId;
+    readonly taskTitle: string;
+    readonly calls: readonly AcceptanceCriterionResult[];
   },
 ): InboxItemDto | null {
-  if (input.commits === 0) return null;
-  const later = new Set(criteriaOnlyBuilderCanCheck(input.detail, input.reviewFollows));
-  const left = new Set(
-    input.detail.criteria.map((c) => c.criterion).filter((c) => deferredProof(c) !== null),
-  );
-  const asked: AcceptanceDetail = {
-    ...input.detail,
-    criteria: input.detail.criteria.filter(
-      (c) => !later.has(c.criterion) && !left.has(c.criterion),
-    ),
-  };
-  if (
-    later.size + left.size > 0 &&
-    unprovenResults(asked.criteria, input.reviewFollows).length === 0
-  )
-    return null;
+  if (input.calls.length === 0) return null;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Acceptance && item.state === InboxState.Open,
   );
-  const followUp = findingsFollowUpOf(ctx, input.workstreamId);
-  const body = bodyOf(asked, input.reviewFollows, input.evalLines, followUp);
-  const title = `10db couldn't confirm this is done: ${input.taskTitle}`;
-  // The stored detail lists only what the card asks, so Looks Done never accepts a criterion it left off.
-  const options = optionsFor(followUp);
+  const body = [
+    "10db can't tell whether this is done without a call of yours:",
+    ...input.calls.map((c) => `- ${c.criterion}: ${foundNote(c.note)}`),
+    '',
+    'Say it is right as it is, that it is not needed, or what to change.',
+  ].join('\n');
+  const title = `Your call: ${input.taskTitle}`;
+  const options = [...OPTIONS];
+  // The stored detail lists only the calls, so Accept and Drop reach nothing else.
   const detail = withBrief(
-    { ...asked, reviewFollows: input.reviewFollows },
-    acceptanceBrief({
-      taskTitle: input.taskTitle,
-      unproven: unprovenResults(asked.criteria, input.reviewFollows).length,
-      total: asked.criteria.length,
-      reviewFollows: input.reviewFollows,
-    }),
+    {
+      criteria: [...input.calls],
+      unasked: null,
+      sentBack: false,
+      reviewFollows: false,
+      tryIt: false,
+      ...decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.ProductAndTaste }),
+    },
+    productCallBrief(input.taskTitle, input.calls.length),
     options,
   );
   if (live) return updateInboxItem(ctx, live.id, { title, body, options, detail });
@@ -252,7 +229,7 @@ export function raiseAcceptanceCard(
     title,
     body,
     options,
-    // Never Accept: a rule that recommended accepting unproven work would lower the builder's bar.
+    // Never Accept: a rule that recommended accepting would answer the builder's call for them.
     recommendation: null,
     category: 'product',
     urgency: 'normal',

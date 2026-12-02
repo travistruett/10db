@@ -465,7 +465,8 @@ import {
   checkAcceptance,
   noteFindingsFollowUp,
   noteDeferredCriteria,
-  raiseAcceptanceCard,
+  productCalls,
+  raiseProductCallCard,
 } from '../acceptance';
 import {
   coverageLinesOf,
@@ -6232,8 +6233,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * Records what the acceptance check read and decides the run's move, inside the write that ends the step. A
    * criterion not met sends the run back to the implement step that just ended while the rigor's rounds last
-   * (true: the caller does no more); otherwise the run goes on, leaving one card for what stayed unsettled
-   * (false). Verdicts of a criterion the task no longer names are dropped.
+   * (true: the caller does no more); otherwise the run goes on (false), with a card only for a product call.
+   * Verdicts of a criterion the task no longer names are dropped.
    */
   function sendBackForAcceptance(
     ctx: WriteContext,
@@ -6301,15 +6302,15 @@ export function createRunner(opts: RunnerOptions): Runner {
       taskTitle: task.title,
       results: criteria,
     });
-    if (move === AcceptanceMove.GoOnUnproven)
-      raiseAcceptanceCard(ctx, {
+    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
+    // product call is asked, at once, and the run goes on.
+    const calls = productCalls(criteria);
+    if (!sentBack && calls.length > 0)
+      raiseProductCallCard(ctx, {
         workstreamId: id,
         projectId: row.projectId,
         taskTitle: task.title,
-        detail,
-        reviewFollows: reviewFollows(plan, current.stepIndex),
-        evalLines: coverageLinesOf(ctx.tx, id),
-        commits: commitShas.length,
+        calls,
       });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.
