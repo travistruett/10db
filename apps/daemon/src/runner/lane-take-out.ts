@@ -17,6 +17,8 @@ import {
   jobKey,
   JobQueue,
   laneBranchOf,
+  otherTasksRuns,
+  pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
   type KeptWorkGate,
@@ -210,7 +212,16 @@ async function takeOut(
   // folder as it is, and the card names it.
   const secret = new Set(await git.secretPaths(checkout, taken));
   const secrets = taken.filter((p) => secret.has(p));
-  const paths = taken.filter((p) => !secret.has(p));
+  // A file whose bytes are what another task's unfinished lane committed is that lane's work, whether
+  // or not a claim of that lane covers it now: it stays in Your folder, never kept or put back here.
+  const others = await pathsLanesCommitted(
+    git,
+    db,
+    checkout,
+    otherTasksRuns(db, row),
+    taken.filter((p) => !secret.has(p)),
+  );
+  const paths = taken.filter((p) => !secret.has(p) && !others.has(p));
   if (paths.length === 0 && before.ranges.length === 0) return { kind: 'nothing' };
   // Everything the folder holds of the run goes on the lane branch first, so nothing is lost below.
   const laneTip = await git.branchTip(checkout, lane.lane);
