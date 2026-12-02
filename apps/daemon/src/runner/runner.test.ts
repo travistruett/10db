@@ -3692,12 +3692,14 @@ describe('a step that ends with changes in its claims', () => {
         encoding: 'utf8',
       }).trim();
     const inFolder = (path: string): boolean => existsSync(join(engine.repoPath, path));
-    // A Retry as the scheduler starts it: the run launches once its kept-work gate lets it.
+    // A Retry as the scheduler starts it: the run launches once its kept-work gate lets it. While it
+    // waits for its lane and claims its saved work stays out of Your folder, where another lane's
+    // gate would read it; the work goes back as the run starts.
     const retry = async (id: WorkstreamId): Promise<void> => {
       engine.retry(id);
-      expect(engine.keptWork.ready(ws(id))).toBe(false);
-      await engine.jobs.idle();
       expect(engine.keptWork.ready(ws(id))).toBe(true);
+      await engine.jobs.idle();
+      expect([inFolder('src/api/a.txt'), inFolder('src/api/b.txt')]).toEqual([false, false]);
       engine.launch(id);
       await engine.runner.idle();
       await engine.jobs.idle();
