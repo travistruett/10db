@@ -54,22 +54,32 @@ const RISK_WORDS: Readonly<Record<string, RegExp>> = {
   dependency: /\b(dependenc\w*|lockfile|package\.json|pnpm-lock\S*)\b/i,
 };
 
-/** What each seeded risk kind changes, in the builder's words. */
-const RISK_CONSEQUENCE: Readonly<Record<string, string>> = {
-  security: 'It changes what is exposed or trusted.',
-  auth: 'It changes who can sign in or read account data.',
-  migration: "It changes stored data in a way that can't simply be undone.",
-  dependency: 'It adds or changes code this project depends on.',
+/** What each seeded risk kind does, as the end of a sentence that starts with "it". */
+const RISK_EFFECT: Readonly<Record<string, string>> = {
+  security: 'changes what is exposed or trusted',
+  auth: 'changes who can sign in or read account data',
+  migration: "changes stored data in a way that can't simply be undone",
+  dependency: 'adds or changes code this project depends on',
 };
 
-/** One sentence for the risk kinds a proposal carries: the seeded ones by consequence, a builder-made one by its name. */
-function riskSentence(keys: readonly string[], known: readonly KnownKind[]): string {
+/**
+ * One sentence for the risk kinds a proposal carries: the seeded ones by consequence, a builder-made one by
+ * its name. A kind the lane declared is stated as fact. A risk only its text's words named is not: the
+ * words can sit in work that touches none of it (a read grant that mentions a migration), so it says what
+ * the risk would be if the words are right.
+ */
+function riskSentence(
+  keys: readonly string[],
+  known: readonly KnownKind[],
+  declared: boolean,
+): string {
   return [...new Set(keys)]
-    .map(
-      (key) =>
-        RISK_CONSEQUENCE[key] ??
-        `It touches work you marked ${known.find((k) => k.key === key)?.label ?? key}.`,
-    )
+    .map((key) => {
+      const effect = RISK_EFFECT[key];
+      if (effect === undefined)
+        return `It touches work you marked ${known.find((k) => k.key === key)?.label ?? key}.`;
+      return declared ? `It ${effect}.` : `Its text mentions ${key}; if it is, it ${effect}.`;
+    })
     .join(' ');
 }
 
@@ -205,11 +215,11 @@ export function proposalOwns(proposal: {
   readonly kinds?: readonly string[] | undefined;
   readonly known: readonly KnownKind[];
 }): BuilderOwns {
-  const keys = [
-    ...askingForCard(proposal.kinds, proposal.known),
-    ...undeclaredRisksNamed(proposal),
-  ];
-  if (keys.includes('migration')) return BuilderOwns.OneWayDoor;
+  const declared = askingForCard(proposal.kinds, proposal.known);
+  // Only a lane's own word that it migrates data makes the card a one-way door; a risk word in the text
+  // alone is a guardrail the builder looks at.
+  if (declared.includes('migration')) return BuilderOwns.OneWayDoor;
+  const keys = [...declared, ...undeclaredRisksNamed(proposal)];
   return keys.length > 0 ? BuilderOwns.Guardrails : BuilderOwns.ProductAndTaste;
 }
 
@@ -264,12 +274,12 @@ export function proposalFiling(proposal: {
   readonly prerequisite?: boolean | undefined;
 }): ProposalFiling {
   const asking = askingForCard(proposal.kinds, proposal.known);
-  const carries = asking.length === 0 ? null : riskSentence(asking, proposal.known);
+  const carries = asking.length === 0 ? null : riskSentence(asking, proposal.known, true);
   const structural = structuralReason(proposal);
   // A risk the lane declared is stated once, in the clause naming the kinds; this one names only the
   // risks its text mentions that it did not declare.
   const namedKeys = undeclaredRisksNamed(proposal);
-  const named = namedKeys.length === 0 ? null : riskSentence(namedKeys, proposal.known);
+  const named = namedKeys.length === 0 ? null : riskSentence(namedKeys, proposal.known, false);
   // Over the limit only counts when nothing else already sends the proposal to a person.
   const size =
     proposal.prerequisite !== true &&
