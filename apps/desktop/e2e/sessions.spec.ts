@@ -1114,7 +1114,8 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   }, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // The rail's Radar opens a page that asks once, with the cursor in the box, and offers the starters.
+  // The rail's Radar opens a page that asks once, with the cursor in the box; beside Research It, New Topic
+  // offers the templates.
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-radar/ })).toBeVisible();
   await page
@@ -1124,7 +1125,14 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(page).toHaveURL(/\/radar/);
   const box = page.getByRole('textbox', { name: 'What to research' });
   await expect(box).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'Keep watching' })).toBeVisible();
+  await page
+    .getByRole('region', { name: 'Research It' })
+    .getByRole('button', { name: 'New Topic' })
+    .click();
+  const newTopic = page.getByRole('dialog', { name: 'New Topic' });
+  await expect(newTopic.getByRole('button', { name: /Claude Code releases/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(newTopic).toHaveCount(0);
   await expect(page.getByText('Nothing to read yet')).toHaveCount(0);
   // The project field starts on the rail's project. A press on a row picks only that row, so picking another
   // project never quietly checks two; a row's tick adds it to the others.
@@ -1160,15 +1168,23 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(finding.getByText('Primary')).toBeVisible();
   await expect(finding.getByText(/^1 of \d$/)).toBeVisible();
 
-  // Home now lists the report to read, and the panel's Home row counts it; with no topic saved yet, the
-  // starters stay.
+  // Home now lists the report to read, and the panel's Home row counts it.
   await page.goto('/radar');
-  const toRead = page.getByRole('region', { name: 'To read' });
+  const toRead = page.getByRole('region', { name: 'Reports' });
   await expect(toRead.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(toRead.getByText('1 to read')).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Radar panel' }).getByText('1 to read'),
   ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keep watching' })).toBeVisible();
+  // A rail row's ⋯ holds what the report page's ⋯ does.
+  const railRow = page
+    .getByRole('navigation', { name: 'Radar panel' })
+    .getByRole('link', { name: /Should the lane profile/ });
+  await railRow.hover();
+  await page.getByRole('button', { name: 'Report actions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Run Again' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Check This Regularly' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // The Inbox holds a card that opens the report, and it closes once every finding is acted on.
   await page.goto('/inbox');
@@ -1230,6 +1246,10 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // the account it runs on (a Claude plan here), not started.
   await page.goto('/radar');
   await panel.getByRole('button', { name: 'New Topic' }).first().click();
+  await page
+    .getByRole('dialog', { name: 'New Topic' })
+    .getByRole('button', { name: 'Start From Scratch' })
+    .click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
   await expect(page.getByRole('button', { name: 'Help Me Draft' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ask Claude' })).toHaveCount(0);
@@ -1304,22 +1324,23 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await expect(panel.getByLabel('Paused')).toBeVisible();
-  // With a topic saved, Home stops offering the starters.
   await page.goto('/radar');
-  await expect(page.getByRole('heading', { name: 'Recent reports' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keep watching' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
   await scan(page, [1280, 480], 'Home with a topic');
 
-  // A starter opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
+  // A template opens a filled wizard and starts no conversation; the assistant starts it, and what it writes
   // lands in the form. The draft is discarded so nothing is scheduled.
-  await page.getByRole('button', { name: 'Start from a starter topic' }).click();
-  await page.getByRole('menuitem', { name: 'Claude Code releases' }).click();
+  await panel.getByRole('button', { name: 'New Topic' }).first().click();
+  await page
+    .getByRole('dialog', { name: 'New Topic' })
+    .getByRole('button', { name: /Claude Code releases/ })
+    .click();
   await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(
     'Claude Code releases',
     { timeout: 60_000 },
   );
-  await expect(page.getByText('From the Claude Code releases starter.')).toBeVisible();
+  await expect(page.getByText('From the Claude Code releases template.')).toBeVisible();
   const chats = await (
     await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
   ).text();
@@ -1343,6 +1364,23 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   );
   await page.getByRole('button', { name: /^(\d )?Where to look$/ }).click();
   await expect(page.getByRole('button', { name: 'Save Topic' })).toBeVisible();
+  await page.getByRole('button', { name: 'Discard Draft' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
+  await expect(page).toHaveURL(/\/radar$/);
+  // Help Me Draft in New Topic opens the wizard with the assistant already docked.
+  await page
+    .getByRole('region', { name: 'Research It' })
+    .getByRole('button', { name: 'New Topic' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'New Topic' })
+    .getByRole('button', { name: /Help Me Draft/ })
+    .click();
+  await expect(page).toHaveURL(/\/radar\/topics\/rtp_/);
+  const helpPanel = page
+    .getByRole('complementary', { name: 'Help Me Draft' })
+    .or(page.getByRole('dialog', { name: 'Help Me Draft' }));
+  await expect(helpPanel.getByRole('textbox', { name: 'Ask' })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Discard Draft' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Discard Draft' }).click();
   await expect(page).toHaveURL(/\/radar$/);

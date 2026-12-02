@@ -1,28 +1,10 @@
-/* A report to read: a raised card, three lines. */
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px;
-  min-width: 0;
-  color: var(--mantine-color-text);
-  text-decoration: none;
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-md);
-}
-
-.card:hover {
-  background: var(--mantine-color-default-hover);
-}
-
-/* A recent report: four fixed columns, so the names line up and truncate. */
+/* A report on Home: two lines, and what is open at the right. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 140px 190px 110px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  height: 44px;
-  padding: 0 16px;
+  padding: 10px 16px;
   color: var(--mantine-color-text);
   text-decoration: none;
   border-bottom: 1px solid var(--mantine-color-default-border);
@@ -36,8 +18,16 @@
   background: var(--mantine-color-default-hover);
 }
 
-.card:focus-visible,
 .row:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;
+}
+
+.headline {
+  color: var(--mantine-color-text);
+}
+
+.row[data-ready] .headline {
+  color: var(--mantine-color-bright);
+  font-weight: 500;
 }

@@ -40,8 +40,8 @@ import { sessionName } from './tab-info';
 /** Up to this many rows the panel draws every row; past it, only the rows in view. */
 export const VIRTUAL_FROM = 200;
 
-const ROW_HEIGHT = 32;
-const GROUP_HEIGHT = 32;
+const ROW_HEIGHT = 30;
+const GROUP_HEIGHT = 28;
 
 type Item =
   | { readonly kind: 'group'; readonly projectId: ProjectId }

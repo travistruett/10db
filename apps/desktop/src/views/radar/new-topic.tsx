@@ -52,10 +52,13 @@ export function NewTopic({
   topicId,
   projects,
   starter,
+  help,
 }: {
   readonly topicId: ResearchTopicId;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  /** Opens with Help Me Draft docked. */
+  readonly help: boolean;
 }) {
   const detail = useResearchTopic(topicId);
   const loaded = detail.data;
@@ -66,24 +69,26 @@ export function NewTopic({
         <PageLoading shape={PageLoadingShape.Lines} label="Loading the topic" />
       </Container>
     );
-  return <Loaded topic={loaded.topic} projects={projects} starter={starter} />;
+  return <Loaded topic={loaded.topic} projects={projects} starter={starter} help={help} />;
 }
 
 function Loaded({
   topic,
   projects,
   starter,
+  help,
 }: {
   readonly topic: ResearchTopicDto;
   readonly projects: readonly ProjectViewDto[];
   readonly starter: TopicStarterId | undefined;
+  readonly help: boolean;
 }) {
   const navigate = useNavigate();
   const form = useTopicForm(topic, true);
   const save = useSaveTopic(topic.id);
   const run = useRunTopic(topic.id);
   const remove = useDeleteTopic(topic.id);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(help);
   const [step, setStep] = useState<TopicStep>(TopicStep.Topic);
   // The assistant takes the panel's width while it is open, as Sessions' list folds while a Plan is.
   useFoldRadarPanel(asking);
@@ -174,6 +179,14 @@ function Loaded({
         opened: asking,
         onClose: () => {
           setAsking(false);
+          // Help came from the address; once closed, a reload or Forward doesn't open it again.
+          if (help)
+            void navigate({
+              to: '/radar/topics/$topicId',
+              params: { topicId: topic.id },
+              search: starter === undefined ? {} : { starter },
+              replace: true,
+            });
         },
         content: <TopicAssistant topic={topic} projects={projects} />,
       }}
@@ -203,7 +216,7 @@ function Loaded({
           title={STEP_TITLES[step]}
           description={
             step === TopicStep.Topic && starter !== undefined
-              ? `From the ${TOPIC_STARTER_NAMES[starter]} starter. Change anything, then save.`
+              ? `From the ${TOPIC_STARTER_NAMES[starter]} template. Change anything, then save.`
               : STEP_INTRO[step]
           }
           action={

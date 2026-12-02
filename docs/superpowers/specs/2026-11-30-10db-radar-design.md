@@ -19,8 +19,9 @@ and each finding is judged against the project's real files.
 - Fabricated sources: an Act finding must cite a primary source the run fetched. The `file_report` schema
   refuses it otherwise.
 - Spend: a cap per run, and the run counts as 10db's own work under the daily ceiling.
-- Private code in search queries: the judge reads Claude's web calls as it does any outbound call. Codex
-  searches run on OpenAI's servers and are not judged, and the report says so.
+- Private code in search queries: the judge reads Claude's web calls as it does any outbound call, and Codex's
+  web tool calls through the hook too; Settings › Radar says how each account reaches the web. A report notes
+  only what limited it, in plain words (`decisions/2026-12-02-a-radar-report-notes-only-what-limited-it-in-plain-words.md`).
 
 **Calls the builder might disagree with.**
 - One global rail item with a project filter.
@@ -118,8 +119,8 @@ goes through a tool into 10db's database.
 | Account | Search | Report header |
 |---|---|---|
 | Claude plan, Claude API key | WebSearch and WebFetch, judged | none |
-| Claude on Bedrock | WebFetch only. Claude Code has no WebSearch on Bedrock (code.claude.com/docs/en/amazon-bedrock). | "No open web search on this account" |
-| ChatGPT / Codex plan | `webSearch: 'live'` for this session only | "Searches ran on OpenAI's servers and were not judged" |
+| Claude on Bedrock | WebFetch only. Claude Code has no WebSearch on Bedrock (code.claude.com/docs/en/amazon-bedrock). | "This account can't search the web, so the report used the pages you gave it and your project's files." |
+| ChatGPT / Codex plan | `webSearch: 'live'` for this session only | none |
 
 M2 fixes `sessions/capabilities.ts`, which reports web search for Claude on every account kind, so Bedrock
 reports none. A Tavily or Exa key for accounts without search is a later milestone.
