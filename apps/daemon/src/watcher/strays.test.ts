@@ -5,6 +5,7 @@ import {
   findClaimed,
   findForeignClaimWrites,
   findStrays,
+  findWrittenDuring,
   isAlwaysIgnored,
   isLefthookChecksum,
   isSensitivePath,
@@ -335,5 +336,34 @@ describe('changedConfigKeys', () => {
     ],
   ])('%s', (_name, after, expected) => {
     expect(changedConfigKeys(before, after)).toEqual(expected);
+  });
+});
+
+describe('findWrittenDuring', () => {
+  // Value: protects=a run that paused on a wait still owns the uncommitted files it wrote during its sessions,
+  // while a file written between or after them (the builder's) stays a stray;
+  // fails_when=the paused run's own edits are carded as no task's, or a later write is excused;
+  // why_new=escaped bug: a paused lane's own AGENTS.md note carded as a file no task was working on;
+  // no_claim=nothing about which run wrote a file inside a window, only that a session was open then
+  const windows = [
+    { from: 1_000, until: 2_000 },
+    { from: 5_000, until: 6_000 },
+  ];
+  const at = (times: Record<string, number | null>) => (path: string) => times[path] ?? null;
+
+  it('counts a file last written while a session was open, ends included, and no other', () => {
+    expect(
+      findWrittenDuring(
+        ['a.md', 'b.md', 'between.md', 'later.md', 'before.md', 'gone.md'],
+        windows,
+        at({
+          'a.md': 1_000,
+          'b.md': 6_000,
+          'between.md': 3_000,
+          'later.md': 6_001,
+          'before.md': 999,
+        }),
+      ),
+    ).toEqual(['a.md', 'b.md']);
   });
 });
