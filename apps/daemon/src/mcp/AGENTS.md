@@ -42,12 +42,13 @@
   the three names the prerequisite. A `branch` (`10db/lane/<id>`) or a `commit` on one is resolved to its owner task
   by `lane-owner.ts` (`resolveLaneOwner`: `findRunsByLaneBranch`, the earliest run, never the asker's own task; read-only
   git for a commit), and an unresolved or already-landed one answers `waiting: false` with the reason
-  (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). A prerequisite
-  whose latest run failed, or that was cancelled, is refused in the same write (`dependencyWaits` `ended`), so no
-  dependency or card is stored. Otherwise one write adds the
+  (`decisions/2026-12-02-a-lane-waits-on-the-owner-of-unlanded-work-instead-of-filing-a-task-to-land-it.md`). One write adds the
   task's dependency, takes the prerequisite out of a parked column, raises one `waits-on:<task>:<prerequisite>` status card
   (`inbox/prerequisite-card.ts`, no workstream target, withdrawn when the run starts again or is cancelled)
-  and records the opId; then `McpDeps.startPrerequisite` starts it. Refusals are results (`waiting: false`,
+  and records the opId; then `McpDeps.startPrerequisite` starts it. A prerequisite whose latest run failed, or that
+  was cancelled (`dependencyWaits` `ended`), is still added, so the task starts again once the builder gets it
+  landed, but raises no waits-on card and starts nothing: the queued run's Stuck stall attaches to the owner's open
+  failure card (`stalls/sweep.ts`, `planAttach`), or with none open is the one card for that wait. Refusals are results (`waiting: false`,
   `message`): a Workbench page, itself, another project, a removed task, a loop. A prerequisite already done answers
   `waiting: false`. The runner's `parkedOnPrerequisite` queues the run when its session ends by handoff or turn end.
 - `report_pages` (`mcp/report-pages.ts`,

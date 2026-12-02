@@ -18,9 +18,12 @@
   joins the one card kept for the task the chain began from (fold key `prerequisite-chain:<root task>`), which the
   builder answers once. The chain is read from the first line of the filed task's description
   (`autoFiledPrerequisiteOf`), with a visited set and a depth limit.
-- `wait_on_prerequisite` on a task whose latest run failed, or that was cancelled, is refused in the same write
-  that would have added it, so nothing is stored: no dependency, no waiting card, and no per-waiting-task "Stuck"
-  card later. The lane is told to hand off naming it; the builder keeps the one card that owner's failure raised.
+- `wait_on_prerequisite` on a task whose latest run failed, or that was cancelled, still adds the dependency, so
+  the waiting task starts no further session and starts again once the builder gets the owner landed. It raises no
+  waits-on card: the queued run's Stuck stall attaches to the owner's open failure card ("Holding up: N tasks"),
+  so the builder sees that one card. A refusal was tried and dropped: a lane refused hands off naming the gap,
+  which starts a fresh session that meets the same refusal until its unasked-handoff limit, then ships without
+  the work, and with no dependency a retried owner never resumes it.
 
 ## Why
 

@@ -1714,26 +1714,30 @@ export function createToolHandlers(
         written = deps.state.write((ctx) => {
           const added = addPrerequisite(ctx, task.id, waitsOn);
           const { prerequisite } = added;
-          // A prerequisite that can't finish is no prerequisite: the lane is told, nothing is written (the
-          // throw undoes the dependency), and the builder keeps the one card that owner's failure raised.
-          const ended = dependencyWaits(ctx.tx, task.id).find(
-            (w) => w.taskId === prerequisite.id,
-          )?.ended;
-          if (ended !== null && ended !== undefined)
-            throw new InvalidError(
-              `${prerequisite.title} ${ended === 'failed' ? 'failed' : 'was cancelled'}, so waiting on it would never end. The builder already has its card. Commit what you have, write the handoff naming it as what is missing, and end your turn.`,
-            );
-          const result = added.waits
+          // An owner that failed or was cancelled stays the prerequisite, so the task starts again once
+          // the builder gets it landed. It raises no waiting card: the queued run's wait is listed on the
+          // owner's failure card, or, with none open, gets the one Stuck card a wait that can't end raises.
+          const ended = added.waits
+            ? (dependencyWaits(ctx.tx, task.id).find((w) => w.taskId === prerequisite.id)?.ended ??
+              null)
+            : null;
+          const lands = `Commit what you have, write the handoff naming what is left, and end your turn: no new session starts until it lands, then this task starts again from your handoff.`;
+          const result = !added.waits
             ? {
-                waiting: true,
-                message: `${prerequisite.title} is now this task's prerequisite. Commit what you have, write the handoff naming what is left, and end your turn: no new session starts until it lands, then this task starts again from your handoff.`,
-              }
-            : {
                 waiting: false,
                 message: `${prerequisite.title} has already landed, so nothing is left to wait for. Carry on.`,
-              };
+              }
+            : ended === null
+              ? {
+                  waiting: true,
+                  message: `${prerequisite.title} is now this task's prerequisite. ${lands}`,
+                }
+              : {
+                  waiting: true,
+                  message: `${prerequisite.title} is now this task's prerequisite, but it ${ended === 'failed' ? 'failed and waits for the builder on its own card' : 'was cancelled, so it lands only if the builder starts it again'}. Do not try to land or redo its work. ${lands}`,
+                };
           let start: TaskId | null = null;
-          if (added.waits) {
+          if (added.waits && ended === null) {
             // One card per task and prerequisite, so a repeat call folds into it.
             raisePrerequisiteCard(ctx, {
               projectId: task.projectId,
