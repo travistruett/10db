@@ -19,7 +19,7 @@ import {
   type StartDirtEntry,
   type WorkstreamRow,
 } from '@10db/db';
-import { checkoutOf, laneBranchOf } from '../delivery';
+import { checkoutOf, laneBranchOf, otherTasksRuns, pathsLanesCommitted } from '../delivery';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { findClaimed } from '../watcher';
@@ -28,7 +28,7 @@ import { fileFingerprint, withoutStartDirt } from './start-dirt';
 /** What reading a run's uncommitted changes asks of git. */
 export type ClaimGit = Pick<
   Git,
-  'changedPaths' | 'branchTip' | 'hashOnDisk' | 'blobAt' | 'secretPaths'
+  'changedPaths' | 'branchTip' | 'hashOnDisk' | 'blobAt' | 'secretPaths' | 'mergeBase' | 'blobsAt'
 >;
 
 /**
@@ -56,7 +56,14 @@ export async function claimedChanges(
   // A pass lane's claims name the pass's own areas: the whole-project page for a pass of one.
   const pass = passHoldingTask(db, getTask(db, row.taskId));
   const areas = pass ? [...passAreasOf(db, pass.id)] : project.areas;
-  const claimed = findClaimed(changed, { areas, hazards: project.hazards }, claims);
+  // A file another task's unfinished lane committed as the folder holds it is that lane's work in a
+  // shared folder, never this run's to commit.
+  const others = await pathsLanesCommitted(git, db, checkout, otherTasksRuns(db, row), changed);
+  const claimed = findClaimed(
+    changed.filter((p) => !others.has(p)),
+    { areas, hazards: project.hazards },
+    claims,
+  );
   const start = pass ? null : getTaskStartDirt(db, row.taskId);
   return withoutStartDirt(claimed, checkout, start).sort();
 }
