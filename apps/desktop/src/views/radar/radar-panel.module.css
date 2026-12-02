@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  height: 30px;
   padding-inline: 12px;
   border-radius: var(--mantine-radius-md);
   color: var(--mantine-color-text);
@@ -108,4 +108,45 @@
   height: 6px;
   border-radius: 50%;
   background: var(--mantine-primary-color-filled);
+}
+
+/* Home stands apart from the folders under it. */
+.home {
+  margin-bottom: 8px;
+}
+
+/* A row with a ⋯: the ⋯ sits over the row's end, where the age or marks are, and takes their place on hover. */
+.item {
+  position: relative;
+}
+
+.end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 22px;
+  justify-content: flex-end;
+}
+
+.menu {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 6px;
+  display: flex;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+
+.item:hover .menu,
+.item:focus-within .menu,
+.menu[data-open] {
+  opacity: 1;
+}
+
+.item:hover .end,
+.item:focus-within .end,
+.item:has(.menu[data-open]) .end {
+  visibility: hidden;
 }

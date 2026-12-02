@@ -3,8 +3,8 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  /* As tall and as wide as a panel row, so their fills line up; the virtual list's group height. */
-  height: 32px;
+  /* A little shorter than a panel row, so a folder sits close over its rows; the virtual list's group height. */
+  height: 28px;
   padding-inline: 12px;
   font-size: var(--mantine-font-size-sm);
   font-weight: 500;
