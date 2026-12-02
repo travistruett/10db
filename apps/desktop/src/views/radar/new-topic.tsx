@@ -19,7 +19,6 @@ import { ConfirmModal } from '../../shell/confirm-modal';
 import { ContentWidth } from '../../shell/content-width';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
-import { useAssistantName } from './assistant-name';
 import { PinnedBarPage } from './pinned-bar-page';
 import { useFoldRadarPanel } from './radar-panel-fold';
 import { RunOnceDrawer } from './run-once-drawer';
@@ -86,7 +85,6 @@ function Loaded({
   const remove = useDeleteTopic(topic.id);
   const [asking, setAsking] = useState(false);
   const [step, setStep] = useState<TopicStep>(TopicStep.Topic);
-  const assistant = useAssistantName(topic.projects, projects);
   // The assistant takes the panel's width while it is open, as Sessions' list folds while a Plan is.
   useFoldRadarPanel(asking);
   const [confirming, setConfirming] = useState(false);
@@ -170,19 +168,15 @@ function Loaded({
           }}
         />
       }
-      {...(assistant === null
-        ? {}
-        : {
-            aside: {
-              title: 'Help Me Draft',
-              closeLabel: 'Close Help',
-              opened: asking,
-              onClose: () => {
-                setAsking(false);
-              },
-              content: <TopicAssistant topic={topic} assistant={assistant} />,
-            },
-          })}
+      aside={{
+        title: 'Help Me Draft',
+        closeLabel: 'Close Help',
+        opened: asking,
+        onClose: () => {
+          setAsking(false);
+        },
+        content: <TopicAssistant topic={topic} projects={projects} />,
+      }}
     >
       <TitleRow
         title={name === '' ? 'New Topic' : name}
@@ -213,7 +207,7 @@ function Loaded({
               : STEP_INTRO[step]
           }
           action={
-            step === TopicStep.Topic && assistant !== null && !asking ? (
+            step === TopicStep.Topic && !asking ? (
               <Button
                 variant="default"
                 size="sm"
