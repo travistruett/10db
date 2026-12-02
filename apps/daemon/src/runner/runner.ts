@@ -6303,9 +6303,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       results: criteria,
     });
     // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
-    // product call is asked, at once, and the run goes on.
+    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
+    // decide on, and its `nothing_built` card says why.
     const calls = productCalls(criteria);
-    if (!sentBack && calls.length > 0)
+    if (!sentBack && commitShas.length > 0 && calls.length > 0)
       raiseProductCallCard(ctx, {
         workstreamId: id,
         projectId: row.projectId,

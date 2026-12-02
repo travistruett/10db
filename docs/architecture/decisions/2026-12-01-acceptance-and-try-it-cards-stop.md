@@ -10,7 +10,8 @@ A finished run raises no Acceptance card and no Try it card for what stayed unpr
 - **At the gate** a run that goes on with an unproven criterion records it on the acceptance evidence row and
   asks nothing. The one card it can raise is a product-call card: the existing Acceptance kind, declared as
   Product and Taste, worded as "Your call", for a criterion only the builder's call can settle. The run still lands.
-  Its answers are unchanged, so only the builder can Accept or Drop it.
+  Its answers are unchanged, so only the builder, or an agent the builder delegated Acceptance to, can Accept or
+  Drop it. A run with no commits raises none; its `nothing_built` card says why.
 - **A criterion no lane can prove and the builder couldn't judge better** (flakes, load, many runs) is a notice in
   Activity, "Recorded as unproven". It is never sent back and never asked.
 - **A criterion still unproven when the change lands** is filed as a fix task by the landed sweep, and after a task
