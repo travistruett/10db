@@ -9,24 +9,20 @@ import { Alert, Container, Stack, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { ContentWidth } from '../../shell/content-width';
-import { PageIntro, GuideLink } from '../../shell/page-intro';
+import { GuideLink } from '../../shell/page-intro';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { startingChecked, type CheckedAgainst } from './check-against';
 import { RADAR_GUIDE, RadarGuide } from './radar-guide';
-import { RecentReports, ToRead } from './report-lists';
+import { HomeReports, homeReports } from './report-lists';
 import { ResearchBox } from './research-box';
-import { isReadyToRead } from './run-words';
-import { StarterCards } from './starter-topics';
+import { StarterButtons } from './starter-topics';
 import { useSeenReports } from './seen-reports';
 
-/** Recent reports show this many runs. */
-const RECENT = 10;
-
 /**
- * Radar's home: Check something now (the Research It box), the reports waiting to be read, Keep watching (the
- * starters) until a topic is saved, and the recent reports.
+ * Radar's home: the Research It box with one line on what it does, then the reports (those to read stand out),
+ * then Keep watching (the starters) until a topic is saved.
  */
 export function RadarHome({
   runs,
@@ -58,33 +54,14 @@ export function RadarHome({
     field.current?.focus();
   }, []);
   const all = runs.data ?? [];
-  const toRead = all.filter(isReadyToRead);
   const loaded = runs.data !== undefined && topics !== undefined;
   // A draft isn't watching anything yet, so the starters stay until a topic is saved.
   const watching = topics?.some((t) => t.state !== TopicState.Draft) === true;
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title="Radar" />
-      <Stack gap="lg">
-        <PageIntro
-          description="Releases, posts and practices, checked against your projects."
-          guide={<GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>}
-        />
-        <section aria-labelledby="radar-check-now">
-          <Text
-            id="radar-check-now"
-            fz={14}
-            fw={600}
-            c="var(--mantine-color-bright)"
-            component="h2"
-            m={0}
-          >
-            Check something now
-          </Text>
-          <Text size="sm" c="dimmed" mt={4} mb="sm">
-            Radar reads it against the project’s code, goals and open tasks and files a report.
-            Nothing goes on your Board until you say so.
-          </Text>
+      <Stack gap={32} pt="xs">
+        <Stack gap={8}>
           <ResearchBox
             projects={projects}
             text={text}
@@ -96,7 +73,11 @@ export function RadarHome({
               void navigate({ to: '/radar/runs/$runId', params: { runId: run.id } });
             }}
           />
-        </section>
+          <Text fz={13} c="dimmed" px={4}>
+            Radar checks it against the project’s code, goals and open tasks, then files a report.{' '}
+            <GuideLink onOpen={guide.opener.onOpen}>{RADAR_GUIDE}</GuideLink>
+          </Text>
+        </Stack>
         {runs.error !== null ? (
           <Alert color="red" title="Couldn't load Radar">
             {runs.error.message}
@@ -105,7 +86,9 @@ export function RadarHome({
           <PageLoading shape={PageLoadingShape.List} rows={3} label="Loading Radar" />
         ) : (
           <>
-            {toRead.length > 0 ? <ToRead runs={toRead} projects={projects} seen={seen} /> : null}
+            {all.length === 0 ? null : (
+              <HomeReports runs={homeReports(all)} projects={projects} seen={seen} />
+            )}
             {watching ? null : (
               <section aria-labelledby="radar-keep-watching">
                 <Text
@@ -118,15 +101,12 @@ export function RadarHome({
                 >
                   Keep watching
                 </Text>
-                <Text size="sm" c="dimmed" mt={4} mb="sm">
-                  A topic checks on a rhythm and files a report when something changed. Start from
-                  one of these, or use New Topic in the panel.
+                <Text fz={13} c="dimmed" mt={2} mb="sm">
+                  A topic checks on a schedule or when a release ships, and files a report when
+                  something changed.
                 </Text>
-                <StarterCards project={railProject} />
+                <StarterButtons project={railProject} />
               </section>
-            )}
-            {all.length === 0 ? null : (
-              <RecentReports runs={all.slice(0, RECENT)} projects={projects} />
             )}
           </>
         )}

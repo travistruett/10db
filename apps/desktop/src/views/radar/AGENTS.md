@@ -12,9 +12,11 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   only for projects with work: Across projects first when it has any, then a folder per project holding its topics
   (a clock or tag, Draft, a pause icon, a dot for an unopened report from `seen-reports.ts`) and then its last 5
   one-off checks (a magnifier, a short age) and Show All. Search adds `GET /radar/search` hits.
-- Home (`radar-home.tsx`): Check something now (`research-box.tsx` with `ProjectsField`, which starts on the rail's
-  project; a row picks one project, its tick adds more; ⌘↵ submits), To read, Keep watching (`StarterCards`, until a
-  topic other than a draft exists) and Recent reports (`report-lists.tsx`, pills from `finding-pills.tsx`).
+- Home (`radar-home.tsx`): the Research It box (`research-box.tsx` with `ProjectsField`, which starts on the rail's
+  project; a row picks one project, its tick adds more; ⌘↵ submits) and one line on what it does, then Reports
+  (`report-lists.tsx`: one list, the newest 8 plus any still to read; a row leads with the brief's first sentence,
+  one to read is bright and marked New until opened, its open findings at the right from `finding-pills.tsx`), then
+  Keep watching (`StarterButtons`, a row of small buttons, until a topic other than a draft exists).
 - Report: `report-page.tsx` picks queued/running (`report-running.tsx`, with Watch It Work), failed
   (`report-failed.tsx`) or filed (`report-body.tsx`). The byline says what it checked and on which account; the run's
   facts sit under the report. `report-items.ts` makes one list of the findings (Act, Try, Watch) and what the run

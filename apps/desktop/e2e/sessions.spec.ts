@@ -1163,8 +1163,9 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   // Home now lists the report to read, and the panel's Home row counts it; with no topic saved yet, the
   // starters stay.
   await page.goto('/radar');
-  const toRead = page.getByRole('region', { name: 'To read' });
+  const toRead = page.getByRole('region', { name: 'Reports' });
   await expect(toRead.getByText('Should the lane profile list fewer entries?')).toBeVisible();
+  await expect(toRead.getByText('1 to read')).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Radar panel' }).getByText('1 to read'),
   ).toBeVisible();
@@ -1306,7 +1307,7 @@ test('Radar: a question in Research It files a report, its finding becomes a tas
   await expect(panel.getByLabel('Paused')).toBeVisible();
   // With a topic saved, Home stops offering the starters.
   await page.goto('/radar');
-  await expect(page.getByRole('heading', { name: 'Recent reports' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Keep watching' })).toHaveCount(0);
   await scan(page, [1280, 480], 'Home with a topic');
 
