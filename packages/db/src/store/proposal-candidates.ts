@@ -9,6 +9,7 @@ import {
   type ProjectId,
   type ProposalId,
   type TaskId,
+  type WorkstreamId,
 } from '@10db/contracts';
 import * as schema from '../schema';
 import type { DbReader } from './store';
@@ -100,6 +101,57 @@ export function doneTaskCandidates(
     .limit(OPEN_TASK_CANDIDATES)
     .all()
     .filter((task) => landed.has(task.id));
+}
+
+/** How many of a lane's answered-no proposals a new proposal is compared with, newest first. */
+export const ANSWERED_NO_CANDIDATES = 20;
+
+export interface AnsweredNoCandidate {
+  readonly id: ProposalId;
+  readonly title: string;
+  readonly body: string;
+  /** What the builder wrote with the answer; null when nothing. */
+  readonly note: string | null;
+}
+
+/**
+ * The new-task proposals one lane raised that the builder turned down on a card of their own (Not Now),
+ * newest first and bounded. A proposal that was merged into open work or joined another's card was never
+ * put to the builder, so it is not one.
+ */
+export function answeredNoCandidates(
+  db: DbReader,
+  projectId: ProjectId,
+  workstreamId: WorkstreamId,
+): AnsweredNoCandidate[] {
+  return db
+    .select({
+      id: schema.proposals.id,
+      title: schema.proposals.title,
+      body: schema.proposals.body,
+      note: schema.proposals.rationale,
+    })
+    .from(schema.proposals)
+    .innerJoin(schema.sources, eq(schema.sources.id, schema.proposals.sourceId))
+    .innerJoin(
+      schema.inboxItems,
+      and(
+        eq(schema.inboxItems.kind, 'proposal'),
+        ne(schema.inboxItems.state, InboxState.Open),
+        sql`json_extract(${schema.inboxItems.detail}, '$.proposalId') = ${schema.proposals.id}`,
+      ),
+    )
+    .where(
+      and(
+        eq(schema.proposals.projectId, projectId),
+        eq(schema.proposals.status, 'rejected'),
+        eq(schema.proposals.kind, ProposalKind.NewTask),
+        sql`json_extract(${schema.sources.ref}, '$.workstreamId') = ${workstreamId}`,
+      ),
+    )
+    .orderBy(desc(schema.proposals.createdAt), desc(schema.proposals.id))
+    .limit(ANSWERED_NO_CANDIDATES)
+    .all();
 }
 
 /**

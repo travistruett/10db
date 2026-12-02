@@ -17,6 +17,7 @@ import {
   jobKey,
   JobQueue,
   laneBranchOf,
+  pathsLanesCommitted,
   runCommits,
   type DeliveryContext,
   type KeptWorkGate,
@@ -172,6 +173,18 @@ function othersClaims(db: DbReader, row: WorkstreamRow) {
     .map((c) => ({ kind: c.kind, name: c.name }));
 }
 
+/** The project's runs of other tasks that have not finished, whose lane commits are their own work. */
+function otherLanes(db: DbReader, row: WorkstreamRow): WorkstreamId[] {
+  return listWorkstreams(db, { projectId: row.projectId })
+    .filter(
+      (w) =>
+        w.taskId !== row.taskId &&
+        w.state !== WorkstreamState.Done &&
+        w.state !== WorkstreamState.Cancelled,
+    )
+    .map((w) => w.id);
+}
+
 async function takeOut(
   ctx: TakeOutContext,
   row: WorkstreamRow,
@@ -210,7 +223,16 @@ async function takeOut(
   // folder as it is, and the card names it.
   const secret = new Set(await git.secretPaths(checkout, taken));
   const secrets = taken.filter((p) => secret.has(p));
-  const paths = taken.filter((p) => !secret.has(p));
+  // A file whose bytes are what another task's unfinished lane committed is that lane's work, whether
+  // or not a claim of that lane covers it now: it stays in Your folder, never kept or put back here.
+  const others = await pathsLanesCommitted(
+    git,
+    db,
+    checkout,
+    otherLanes(db, row),
+    taken.filter((p) => !secret.has(p)),
+  );
+  const paths = taken.filter((p) => !secret.has(p) && !others.has(p));
   if (paths.length === 0 && before.ranges.length === 0) return { kind: 'nothing' };
   // Everything the folder holds of the run goes on the lane branch first, so nothing is lost below.
   const laneTip = await git.branchTip(checkout, lane.lane);

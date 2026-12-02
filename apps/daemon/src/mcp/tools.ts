@@ -58,6 +58,7 @@ import {
   FollowUpOrigin,
   getProposal,
   recordJudgeOutcome,
+  answeredNoCandidates,
   getBatch,
   getInboxItem,
   getProject,
@@ -165,6 +166,7 @@ import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
 import { matchEarlierFollowUps } from './follow-up-match';
+import { notNowReason, overlappingNotNow } from './not-now-match';
 import { findProposalRepeat, type ProposalRepeat } from './proposal-match';
 import type { Judge } from '../judge';
 import { createPlanToolHandlers, PLAN_TOOL_DESCRIPTIONS } from './plan-tools';
@@ -1013,6 +1015,18 @@ export function createToolHandlers(
             stepCapReached: stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS,
             prerequisite: input.prerequisite,
           });
+          // Work the builder answered Not Now is theirs to decide again, however it is worded or sized: a
+          // narrower prerequisite included. The card names the earlier answer.
+          const declined =
+            input.kind === ProposalKind.NewTask
+              ? overlappingNotNow(input, answeredNoCandidates(ctx.tx, project.id, workstreamId))
+              : null;
+          if (declined !== null)
+            return raiseCard(
+              [filing.file ? null : filing.reason, `${notNowReason(declined)}.`]
+                .filter((s) => s !== null)
+                .join(' '),
+            );
           if (!filing.file) return raiseCard(filing.reason);
           if (isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
             return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);

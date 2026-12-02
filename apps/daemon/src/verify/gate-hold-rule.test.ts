@@ -23,6 +23,11 @@ describe('gateHoldReason', () => {
       { tail: 'gate: backend source is not current; start make watch and retry\n' },
       'gate: backend source is not current; start make watch and retry',
     ],
+    [
+      'a stale dev stack refusal',
+      { tail: 'make: host and backend:/backend source differ before generation\n' },
+      'make: host and backend:/backend source differ before generation',
+    ],
     ['an ordinary failure', { tail: '3 failed, 10 passed' }, null],
     ['a passing gate', { exitCode: 0, tail: '10db-hold: x' }, null],
     ['a timeout', { timedOut: true, tail: '10db-hold: x' }, null],

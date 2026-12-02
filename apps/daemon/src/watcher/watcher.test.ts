@@ -38,6 +38,7 @@ import {
   insertWorkstream,
   listInbox,
   getProject,
+  patchWorkstream,
   patchBatch,
   patchProject,
   transitionBatch,
@@ -285,9 +286,14 @@ describe('watcher', () => {
     inbox.answer(tracked.id, { choice: 'Revert' });
     inbox.answer(untracked.id, { choice: 'Revert' });
     await waitFor(() => !existsSync(join(repo.path, '.github/workflows/new.yml')));
-    await waitFor(
-      () => readFileSync(join(repo.path, '.github/workflows/ci.yml'), 'utf8') === 'on: push\n',
-    );
+    // The restore may replace the file, so a read in between finds it missing: wait past that.
+    await waitFor(() => {
+      try {
+        return readFileSync(join(repo.path, '.github/workflows/ci.yml'), 'utf8') === 'on: push\n';
+      } catch {
+        return undefined;
+      }
+    });
     // The removed file's bytes are kept under the home, in a folder named for when and what they were.
     const kept = join(home.path, '.10db', 'kept', project.id);
     const [stamped = ''] = readdirSync(kept);
@@ -617,6 +623,105 @@ describe('watcher', () => {
     expect(open[0]?.detail).toMatchObject({
       path: 'src/ui/b.tsx',
       claimedBy: [idle.workstream.id],
+    });
+  });
+
+  describe('a write inside a claim is judged by who was running when it was written', () => {
+    const leaveRunning = (id: WorkstreamId): void => {
+      state.write((ctx) => {
+        transitionWorkstream(ctx, id, { to: WorkstreamState.Verifying, fence: null });
+        transitionWorkstream(ctx, id, { to: WorkstreamState.Queued, fence: null });
+      });
+    };
+    const idleHolder = (title: string, areas: string[]) => {
+      const idle = seedWorkstream(base, { project, title, areas });
+      state.write((ctx) => {
+        acquireClaims(ctx, {
+          projectId: project.id,
+          workstreamId: idle.workstream.id,
+          requests: claimRequestsForTask(idle.task, project),
+          leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+        });
+      });
+      return idle;
+    };
+
+    it('does not card a lane for a write in its own claim that it left running before the batch', async () => {
+      const a = running('Alpha', ['api']);
+      watcher.sync();
+      touch('src/api/a.ts');
+      emit('src/api/a.ts');
+      leaveRunning(a.workstream.id);
+      await watcher.flush();
+      expect(flags()).toEqual([]);
+    });
+
+    it('names the lane that was running when it wrote, not the one running at the batch', async () => {
+      const a = running('Alpha', ['api']);
+      const idle = idleHolder('Beta', ['ui']);
+      watcher.sync();
+      touch('src/ui/b.tsx');
+      emit('src/ui/b.tsx');
+      leaveRunning(a.workstream.id);
+      // Another lane that holds no claim starts after the write.
+      const c = seedWorkstream(base, { project, title: 'Gamma', areas: ['api'] });
+      state.write((ctx) => {
+        transitionWorkstream(ctx, c.workstream.id, { to: WorkstreamState.Starting, fence: null });
+        transitionWorkstream(ctx, c.workstream.id, { to: WorkstreamState.Running, fence: null });
+      });
+      await watcher.flush();
+      const open = flags();
+      expect(open).toHaveLength(1);
+      expect(open[0]?.targets).toMatchObject([{ workstreamId: a.workstream.id }]);
+      expect(open[0]?.detail).toMatchObject({
+        path: 'src/ui/b.tsx',
+        candidates: [a.workstream.id],
+        claimedBy: [idle.workstream.id],
+      });
+      expect(open[0]?.detail?.['candidates']).not.toContain(c.workstream.id);
+    });
+
+    it('does not card content a lane committed on its branch, and cards any other content', async () => {
+      running('Alpha', ['api']);
+      const lane = idleHolder('Beta', ['ui']);
+      const git = (...args: string[]): string =>
+        execFileSync('git', args, { cwd: repo.path, env: isolatedGitEnv(), encoding: 'utf8' });
+      const baseBranch = git('rev-parse', '--abbrev-ref', 'HEAD').trim();
+      const laneBranch = '10db/lane/beta';
+      state.write((ctx) => {
+        patchWorkstream(ctx, lane.workstream.id, null, { laneBranch, branch: baseBranch });
+      });
+      // A file the lane's commits never touched still sits at its tip with the base's bytes.
+      mkdirSync(join(repo.path, 'src/ui'), { recursive: true });
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'base');
+      git('add', 'src/ui/c.tsx');
+      git('commit', '-q', '-m', 'base work');
+      git('checkout', '-q', '-b', laneBranch);
+      writeFileSync(join(repo.path, 'src/ui/b.tsx'), 'committed');
+      git('add', 'src/ui/b.tsx');
+      git('commit', '-q', '-m', 'lane work');
+      git('checkout', '-q', baseBranch);
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'moved on');
+      git('add', 'src/ui/c.tsx');
+      git('commit', '-q', '-m', 'base moves on');
+      watcher.sync();
+
+      mkdirSync(join(repo.path, 'src/ui'), { recursive: true });
+      writeFileSync(join(repo.path, 'src/ui/b.tsx'), 'committed');
+      emit('src/ui/b.tsx');
+      await watcher.flush();
+      expect(flags()).toEqual([]);
+
+      writeFileSync(join(repo.path, 'src/ui/b.tsx'), 'something else');
+      emit('src/ui/b.tsx');
+      await watcher.flush();
+      expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx']);
+
+      // Writing back the bytes a file held where the lane forked is no lane's commit, though its tip holds them.
+      writeFileSync(join(repo.path, 'src/ui/c.tsx'), 'base');
+      emit('src/ui/c.tsx');
+      await watcher.flush();
+      expect(flags().map((f) => f.body)).toEqual(['src/ui/b.tsx', 'src/ui/c.tsx']);
     });
   });
 

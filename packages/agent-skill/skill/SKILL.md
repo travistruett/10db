@@ -21,6 +21,16 @@ node $T edit <taskId> [patch.json] [--attach <path>]... [--dry-run]   # title, d
 node $T remove <taskId>                  # a task that has never started
 node $T start <taskId>                   # as the card menu's Start does
 node $T join <taskId> <batchId>          # start a task inside an open batch: one branch, one PR
+node $T next <taskId>                    # put a task first in line
+node $T hold <taskId>                    # hold a task's queued run
+node $T cancel <workstreamId>            # stop a queued or running run (ws_…), as the Factory's Cancel does
+node $T move <taskId> <column name|state>  # move a card to a column; `state` returns it to its state's
+                                         #   column (unparks it from Icebox)
+node $T close <taskId>                   # close a task
+node $T ship <batchId>                   # ship an open batch, as its Ship does
+node $T abandon <batchId>                # abandon a batch, as its Abandon does
+node $T inbox                            # open Inbox cards: id, kind, title, choices
+node $T answer <inboxId> <choice> [note] # answer an Inbox card with one of its choices
 node $T goal <projectId> <brief.md> [--dry-run]  # adopt a goal brief (goals spec §11)
 node $T goals <projectId|name> [goalId]  # list a project's goals (id, status, title, open and done tasks), or read one in full
 node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning effort's bundle into one Plan
@@ -87,7 +97,7 @@ Several tasks from one conversation: create each, then report them together.
 **Preview first** only when the user says dry run, preview, "draft it" or "don't create": run
 `create ... --dry-run`, show the draft and create nothing until they say so.
 
-## Edit, remove, start
+## Edit, remove, start, cancel
 
 - **Edit** an open task's title, why, description, criteria, rigor or kinds with a patch file holding only
   the fields that change. Areas can be edited too (`"areas": [...]`, the project's names) while none of
@@ -104,6 +114,8 @@ Several tasks from one conversation: create each, then report them together.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.
   The daemon can still refuse after answering (a dirty checkout, a git trust card); that refusal lands
   in the Inbox, so check it if the task doesn't move to In progress.
+- **Cancel** a run (its `ws_…` id) that 10db queued in the wrong place, or one the builder asked to stop.
+  It stops the run as the Factory's Cancel does. `start` prints the run's id for a direct start.
 - **Inbox cards** you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
