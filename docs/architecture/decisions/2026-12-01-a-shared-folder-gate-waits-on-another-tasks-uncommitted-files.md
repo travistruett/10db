@@ -4,8 +4,8 @@
 
 ## Decision
 
-When a run's step check fails in the project's own folder and its output names only files another live task
-left uncommitted there, the run is not sent back and loses no attempt. It stays Verifying, shows a Gate wait that
+When a run's step check fails in the project's own folder and its output names only files another writing task
+claims and left uncommitted there, the run is not sent back and loses no attempt. It stays Verifying, shows a Gate wait that
 names the other task and the files (`QueueWaits.gateFiles`), posts one notice on its task, and the check runs
 again once none of those files is uncommitted any more (polled every `GATE_FILES_POLL_MS`, on the injected clock).
 
@@ -14,9 +14,13 @@ again once none of those files is uncommitted any more (polled every `GATE_FILES
   foreign. Anything else, or anything it cannot tell, is the run's own failure and counts as before.
 - The run's own files are those of its own commits (`runCommits`); foreign files are the folder's changes less
   those and less secret files. A path the builder edited before the task started is foreign too.
-- A wait needs a live owner (`runner/gate-foreign-owner.ts`): another unfinished run in the project's own folder,
-  preferring one whose claims cover a held file. With none, nothing will settle the files, so the failure counts
-  as the run's. A stop ends the wait: a cancel cancels, a shutdown leaves the run Verifying for recovery.
+- A wait needs an owner that can settle the files (`runner/gate-foreign-owner.ts`): another run in the project's
+  own folder whose active claims cover a held file and that can still write (starting, running, handing off,
+  waiting on a person, paused on a limit, recovering or taken over). A queued, held or verifying run cannot, and
+  two held gates naming each other would wait forever, so none of them is an owner. With no owner (dirt nobody
+  claims, the task's start dirt, a run that has stopped writing) nothing is known to settle the files, so the
+  failure counts as the run's; the wait ends the same way when its owner stops writing. A stop ends the wait: a
+  cancel cancels, a shutdown leaves the run Verifying for recovery.
 - A gate that fails because the dev stack's source differs from the checkout's ("source differ before generation")
   is an environment refusal and is held like "start make watch" (`verify/gate-hold-rule.ts`), not counted.
 - No provider session is involved: the gate, the file read and the wait are daemon work, so a Claude plan, Claude

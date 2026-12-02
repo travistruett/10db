@@ -13,7 +13,7 @@ const LOG_BYTES_MAX = 256 * 1024;
 
 type HoldGit = Pick<Git, 'changedPaths' | 'secretPaths'>;
 
-/** A failed gate that blamed only files another live task left uncommitted. */
+/** A failed gate that blamed only uncommitted files another writing task claims. */
 export interface ForeignHold {
   readonly paths: readonly string[];
   readonly owner: ForeignOwner;
@@ -27,8 +27,8 @@ async function readCapped(path: string | null): Promise<string> {
 
 /**
  * Whether a failed gate in the project's own folder failed only on files another task left uncommitted
- * there (`own` being the run's own files, which it must not hold), and which live task could settle them.
- * Null when it did not, or no other task is live: the failure is the run's.
+ * there (`own` being the run's own files, which it must not hold), and which task could settle them
+ * (`foreignOwner`). Null when it did not, or no task can: the failure is the run's.
  */
 export async function foreignGateHold(
   deps: { readonly db: DbReader; readonly git: HoldGit },
@@ -58,7 +58,7 @@ export async function foreignGateHold(
 }
 
 /**
- * Waits until none of `paths` is left uncommitted in the folder, or no other task is live to settle them
+ * Waits until none of `paths` is left uncommitted in the folder, or no task can still settle them
  * ('settled': the gate runs again), or `signal` aborts ('stopped').
  */
 export async function waitForForeignFiles(
