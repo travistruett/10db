@@ -85,6 +85,7 @@ export function postRunNotice(
     });
     return;
   }
+  const title = named.slice(0, REPORT_NAME_MAX);
   inbox.flag({
     projectId,
     workstreamId: null,
@@ -92,11 +93,18 @@ export function postRunNotice(
     urgency: Urgency.Low,
     closesWhen: { by: 'withdrawn', when: 'the builder has acted on every finding of the report' },
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: `Report ready: ${named.slice(0, 60)}`,
-    body: [reportCounts(run), run.brief ?? ''].filter((part) => part !== '').join('\n\n'),
-    detail: { [CARD_OPENS]: opens },
+    title: `Report ready: ${title}`,
+    body: briefAfter(run.brief ?? '', title),
+    detail: { [CARD_OPENS]: { ...opens, counts: reportCounts(run) } },
     foldKey: foldKeyOf(run),
   });
+}
+
+/** The brief without its first sentence when the title already says it, so the card says it once. */
+function briefAfter(brief: string, title: string): string {
+  const text = brief.trim();
+  const first = text.split(/(?<=[.!?])\s/)[0] ?? '';
+  return first.replace(/\s+/g, ' ') === title ? text.slice(first.length).trimStart() : text;
 }
 
 /** What a report holds to act on and to try, counting only what is still open. */

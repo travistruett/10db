@@ -71,8 +71,13 @@ export const CardOpens = z.discriminatedUnion('to', [
   z.object({ to: z.literal('settings'), section: z.string().min(1), label: z.string().min(1) }),
   /** A file or folder on this Mac. */
   z.object({ to: z.literal('path'), path: z.string().startsWith('/'), label: z.string().min(1) }),
-  /** A Radar report, by its run. */
-  z.object({ to: z.literal('radar_report'), runId: ResearchRunId, label: z.string().min(1) }),
+  /** A Radar report, by its run, with what it holds to act on and to try ("1 to act on") beside the link. */
+  z.object({
+    to: z.literal('radar_report'),
+    runId: ResearchRunId,
+    label: z.string().min(1),
+    counts: z.string().min(1).optional(),
+  }),
 ]);
 export type CardOpens = z.infer<typeof CardOpens>;
 
