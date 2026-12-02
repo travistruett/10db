@@ -1,5 +1,5 @@
 export { ACCEPTANCE_DIFF_CAP, checkAcceptance } from './ask';
-export { AcceptanceMove, acceptanceMove, productCalls } from './read';
+export { AcceptanceMove, acceptanceMove } from './read';
 export {
   acceptedCriteria,
   applyAcceptanceAnswer,
